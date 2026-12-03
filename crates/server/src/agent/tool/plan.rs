@@ -15,7 +15,7 @@ pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<
     if all.is_empty() {
         return Ok(render(&p.no_repos, &[("root", &f.repos_root.display().to_string())]));
     }
-    let healths = f.issue.repo_health_list_async(f.ctx.now()).await.unwrap_or_default();
+    let healths = f.issue.repo_health_list(f.ctx.now()).await.unwrap_or_default();
     Ok(all
         .iter()
         .map(|r| {

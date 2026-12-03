@@ -367,8 +367,8 @@ pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) ->
             Arc::new(PublicDownload),
         ));
         let (runtime, opened) =
-            vibevalley_server::runtime::open_runtime_async(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
-        let board = Board::open_async(ctx.clone(), runtime, opened, None).await?;
+            vibevalley_server::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
+        let board = Board::open(ctx.clone(), runtime, opened, None).await?;
         Ok((board, ctx))
     })
 }
@@ -396,25 +396,25 @@ pub fn world(runtimes: Vec<Arc<dyn Runtime>>, tune: impl FnOnce(&mut BoardConfig
 }
 
 pub fn board_issue(board: &Board, id: &str) -> Option<Issue> {
-    block_on(board.issue_async(id)).ok().flatten()
+    block_on(board.issue(id)).ok().flatten()
 }
 
 pub fn board_issues(board: &Board) -> Vec<Issue> {
-    block_on(board.issues_async()).unwrap_or_default()
+    block_on(board.issues()).unwrap_or_default()
 }
 
 pub fn board_session(board: &Board, id: &str) -> Option<ProtocolSession> {
-    block_on(board.session_async(id))
+    block_on(board.session(id))
 }
 
 pub fn board_sessions(board: &Board) -> Vec<ProtocolSession> {
-    block_on(board.sessions_async()).unwrap_or_default()
+    block_on(board.sessions()).unwrap_or_default()
 }
 
 pub fn board_bundle(board: &Board) -> SliceBundle {
     block_on(async {
-        let raw_issues = board.raw_issues_async().await.unwrap_or_default();
-        let sessions = board.sessions_async().await.unwrap_or_default();
+        let raw_issues = board.raw_issues().await.unwrap_or_default();
+        let sessions = board.sessions().await.unwrap_or_default();
         let issues = derive_issues(&raw_issues, &sessions);
         let live = board.ctx().live.to_core_snapshot(false);
         let empty = vibevalley_core::slice_bundle(&empty_space_state(), vec![], 0);
@@ -461,8 +461,8 @@ pub fn board_bundle(board: &Board) -> SliceBundle {
     })
 }
 
-/// Event-driven waiter waking on `ctx.feed` (`dirty` + `cycles`) and `ctx.live`. Returns `None` on timeout.
-pub async fn try_wait_until_transition_async<T>(ctx: &Context, timeout: Duration, mut pred: impl FnMut() -> Option<T>) -> Option<T> {
+/// Async event-driven waiter waking on `ctx.feed` (`dirty` + `cycles`) and `ctx.live`.
+pub async fn await_transition<T>(ctx: &Context, timeout: Duration, what: &str, mut pred: impl FnMut() -> Option<T>) -> T {
     let mut dirty = ctx.feed.subscribe_dirty();
     let mut cycles = ctx.feed.subscribe_cycles();
     let mut live = ctx.live.subscribe_live();
@@ -493,13 +493,7 @@ pub async fn try_wait_until_transition_async<T>(ctx: &Context, timeout: Duration
     .await
     .ok()
     .flatten()
-}
-
-/// Async event-driven waiter waking on `ctx.feed` (`dirty` + `cycles`) and `ctx.live`.
-pub async fn wait_until_transition_async<T>(ctx: &Context, timeout: Duration, what: &str, pred: impl FnMut() -> Option<T>) -> T {
-    try_wait_until_transition_async(ctx, timeout, pred)
-        .await
-        .unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
+    .unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
 }
 
 /// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
@@ -543,26 +537,6 @@ pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: 
 /// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
 pub fn wait_until_transition<T>(ctx: &Context, timeout: Duration, what: &str, pred: impl FnMut() -> Option<T>) -> T {
     try_wait_until_transition(ctx, timeout, pred).unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
-}
-
-/// Async event-driven waiter subscribed to a single `SliceFeed`.
-pub async fn wait_until_slice_async<T>(ctx: &Context, kind: SliceKind, timeout: Duration, what: &str, mut pred: impl FnMut() -> Option<T>) -> T {
-    let mut sub = ctx.feed.subscribe(kind);
-    vibevalley_kit::task::timeout(timeout, async {
-        loop {
-            let _ = sub.borrow_and_update(false);
-            if let Some(val) = pred() {
-                return Some(val);
-            }
-            if !sub.changed().await {
-                return pred();
-            }
-        }
-    })
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
 }
 
 /// Sync event-driven waiter subscribed to a single `SliceFeed`.
@@ -765,25 +739,29 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
 
 /// Test-only synchronous convenience wrappers on [`vibevalley_server::Router`].
 pub trait RouterTestExt {
-    fn call_as(&self, caller: vibevalley_protocol::Caller, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope;
-    fn invoke<O: vibevalley_protocol::Op>(
+    fn call_as_sync(&self, caller: vibevalley_protocol::Caller, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope;
+    fn invoke_sync<O: vibevalley_protocol::Op>(
         &self,
         ctx: &vibevalley_server::gateway::api::CallerContext,
         input: O::Input,
     ) -> Result<O::Result, vibevalley_protocol::ApiError>
     where
         O::Result: serde::de::DeserializeOwned;
-    fn invoke_as<O: vibevalley_protocol::Op>(&self, caller: vibevalley_protocol::Caller, input: O::Input) -> Result<O::Result, vibevalley_protocol::ApiError>
+    fn invoke_as_sync<O: vibevalley_protocol::Op>(
+        &self,
+        caller: vibevalley_protocol::Caller,
+        input: O::Input,
+    ) -> Result<O::Result, vibevalley_protocol::ApiError>
     where
         O::Result: serde::de::DeserializeOwned;
 }
 
 impl RouterTestExt for vibevalley_server::Router {
-    fn call_as(&self, caller: vibevalley_protocol::Caller, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
-        vibevalley_kit::rt::block_on(self.call_as_async(caller, op, payload))
+    fn call_as_sync(&self, caller: vibevalley_protocol::Caller, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
+        vibevalley_kit::rt::block_on(self.call_as(caller, op, payload))
     }
 
-    fn invoke<O: vibevalley_protocol::Op>(
+    fn invoke_sync<O: vibevalley_protocol::Op>(
         &self,
         ctx: &vibevalley_server::gateway::api::CallerContext,
         input: O::Input,
@@ -791,13 +769,17 @@ impl RouterTestExt for vibevalley_server::Router {
     where
         O::Result: serde::de::DeserializeOwned,
     {
-        vibevalley_kit::rt::block_on(self.invoke_async::<O>(ctx, input))
+        vibevalley_kit::rt::block_on(self.invoke::<O>(ctx, input))
     }
 
-    fn invoke_as<O: vibevalley_protocol::Op>(&self, caller: vibevalley_protocol::Caller, input: O::Input) -> Result<O::Result, vibevalley_protocol::ApiError>
+    fn invoke_as_sync<O: vibevalley_protocol::Op>(
+        &self,
+        caller: vibevalley_protocol::Caller,
+        input: O::Input,
+    ) -> Result<O::Result, vibevalley_protocol::ApiError>
     where
         O::Result: serde::de::DeserializeOwned,
     {
-        vibevalley_kit::rt::block_on(self.invoke_as_async::<O>(caller, input))
+        vibevalley_kit::rt::block_on(self.invoke_as::<O>(caller, input))
     }
 }

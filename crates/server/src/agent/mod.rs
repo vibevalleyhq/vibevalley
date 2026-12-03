@@ -82,7 +82,7 @@ impl Agent {
     }
 
     /// Assembles `Resource`, `ToolRegistry`, `Mcp`, and `Orchestrator` into a unified [`Agent`] facade.
-    pub async fn assemble_async(parts: AgentAssemblyParts) -> Result<Arc<Self>, (&'static str, String)> {
+    pub async fn assemble(parts: AgentAssemblyParts) -> Result<Arc<Self>, (&'static str, String)> {
         let resource = Resource::with_pull(parts.ctx.clone(), parts.channel.clone(), parts.runtime.clone(), parts.pull.clone());
         let tool = Arc::new(ToolRegistry {
             ctx: parts.ctx.clone(),
@@ -100,7 +100,7 @@ impl Agent {
             repos_root: parts.repo.root().to_path_buf(),
         });
         let mcp = Mcp::with_home(tool.clone(), parts.version, parts.home.clone());
-        let orchestrator = Box::pin(Orchestrator::open_async(OrchestratorParts {
+        let orchestrator = Box::pin(Orchestrator::open(OrchestratorParts {
             ctx: parts.ctx,
             pending_execution: Some(parts.pending_execution),
             permissions: parts.permissions,
@@ -123,8 +123,8 @@ impl Agent {
     }
 
     /// Cooperatively shuts down runtime probes and the orchestrator.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.profile.close();
-        self.orchestrator.close_async().await;
+        self.orchestrator.close().await;
     }
 }

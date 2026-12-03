@@ -24,7 +24,7 @@ mod tests {
 
     use super::*;
 
-    async fn spawn_mock_async(router: Router) -> (SocketAddr, DropGuard) {
+    async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
@@ -55,13 +55,13 @@ mod tests {
             assert!(!public_https(&url::Url::parse(address).unwrap()), "{address}");
             assert!(
                 matches!(
-                    PublicDownload::get_bytes_async(address, Duration::from_secs(1), 1024).await,
+                    PublicDownload::get_bytes(address, Duration::from_secs(1), 1024).await,
                     Err(PublicDownloadError::BadUrl)
                 ),
-                "PublicDownload::get_bytes_async must reject {address}"
+                "PublicDownload::get_bytes must reject {address}"
             );
             assert!(
-                PublicDownload::fetch_async(
+                PublicDownload::fetch(
                     Request {
                         method: "GET",
                         url: address.into(),
@@ -73,7 +73,7 @@ mod tests {
                 )
                 .await
                 .is_err(),
-                "PublicDownload::fetch_async must reject {address}"
+                "PublicDownload::fetch must reject {address}"
             );
         }
         for address in ["https://example.com/image?signed=x", "https://8.8.8.8/image"] {
@@ -98,9 +98,9 @@ mod tests {
                 "/redir",
                 get(|| async { (StatusCode::FOUND, [(header::LOCATION, "http://127.0.0.1:1/other")]) }),
             );
-        let (addr, _guard) = spawn_mock_async(app).await;
+        let (addr, _guard) = spawn_mock(app).await;
 
-        let mut res = Http::fetch_async(
+        let mut res = Http::fetch(
             Request {
                 method: "POST",
                 url: format!("http://{addr}/upload"),
@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(body, "{\"ok\":true}");
         assert_eq!(seen.lock().as_ref(), Some(&(Some("ok".to_string()), b"payload".to_vec())));
 
-        let redirect = Http::fetch_async(
+        let redirect = Http::fetch(
             Request {
                 method: "GET",
                 url: format!("http://{addr}/redir"),
@@ -142,13 +142,13 @@ mod tests {
     #[tokio::test]
     async fn async_fetch_and_public_download_reject_bad_urls_and_stream_without_block_on() {
         let app = Router::new().route("/ping", get(|| async { ([(header::CONTENT_TYPE, "text/plain")], "hello") }));
-        let (addr, _guard) = spawn_mock_async(app).await;
+        let (addr, _guard) = spawn_mock(app).await;
 
         assert!(matches!(
-            PublicDownload::get_bytes_async("https://127.0.0.1/private", Duration::from_secs(1), 1024).await,
+            PublicDownload::get_bytes("https://127.0.0.1/private", Duration::from_secs(1), 1024).await,
             Err(PublicDownloadError::BadUrl)
         ));
-        let mut res = Http::fetch_async(
+        let mut res = Http::fetch(
             Request {
                 method: "GET",
                 url: format!("http://{addr}/ping"),
@@ -197,10 +197,10 @@ mod tests {
                     async move { ([(header::CONTENT_TYPE, "text/plain")], Body::from_stream(stream)) }
                 }),
             );
-        let (addr, _guard) = spawn_mock_async(app).await;
+        let (addr, _guard) = spawn_mock(app).await;
         let _stream_guard = stream_cancel.drop_guard();
 
-        let mut res = Http::fetch_async(
+        let mut res = Http::fetch(
             Request {
                 method: "GET",
                 url: format!("http://{addr}/chunks"),
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(read_res, Err(ReadError::TooLarge));
 
         let cancel = CancellationToken::new();
-        let mut res = Http::fetch_async(
+        let mut res = Http::fetch(
             Request {
                 method: "GET",
                 url: format!("http://{addr}/stalled"),

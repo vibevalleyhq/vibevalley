@@ -88,7 +88,7 @@ pub struct Orchestration {
 
 impl Orchestration {
     /// Starts all L4 cross-domain workflows and returns `(orchestration, connector)`.
-    pub async fn start_async(parts: OrchestrationParts) -> Result<(Arc<Self>, Arc<Connector>), ApiError> {
+    pub async fn start(parts: OrchestrationParts) -> Result<(Arc<Self>, Arc<Connector>), ApiError> {
         parts
             .board
             .register_after_round_hook(Arc::new(AutoReviewDispatcher::new(parts.runtime.clone())));
@@ -125,7 +125,7 @@ impl Orchestration {
         );
         let note = NoteWorkflow::start(parts.ctx.clone(), parts.note, parts.channel.clone(), parts.board.clone());
         let voice = VoiceWorkflow::new(parts.ctx.clone(), parts.voice, parts.channel.clone(), parts.orchestrator.clone());
-        let connector_wf = Box::pin(ConnectorWorkflow::open_async(
+        let connector_wf = Box::pin(ConnectorWorkflow::open(
             parts.ctx.clone(),
             parts.setting,
             parts.channel.clone(),
@@ -163,21 +163,21 @@ impl Orchestration {
     }
 
     /// Cooperatively shuts down every orchestration workflow concurrently.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         let mut set = tokio::task::JoinSet::new();
         {
             let delivery = self.delivery.clone();
-            set.spawn(async move { delivery.close_async().await });
+            set.spawn(async move { delivery.close().await });
             let issue_chat = self.issue_chat.clone();
-            set.spawn(async move { issue_chat.close_async().await });
+            set.spawn(async move { issue_chat.close().await });
             let issue_dispatch = self.issue_dispatch.clone();
-            set.spawn(async move { issue_dispatch.close_async().await });
+            set.spawn(async move { issue_dispatch.close().await });
             let session_chat = self.session_chat.clone();
-            set.spawn(async move { session_chat.close_async().await });
+            set.spawn(async move { session_chat.close().await });
             let cron = self.cron.clone();
-            set.spawn(async move { cron.close_async().await });
+            set.spawn(async move { cron.close().await });
             let connector = self.connector.clone();
-            set.spawn(async move { connector.close_async().await });
+            set.spawn(async move { connector.close().await });
         }
         while set.join_next().await.is_some() {}
     }

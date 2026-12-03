@@ -99,7 +99,7 @@ impl DebugDataSource for ServerDebugSources {
         Box::pin(async move {
             match kind {
                 DebugTrajectoryKind::IssueSession | DebugTrajectoryKind::WorkspaceChat => None,
-                DebugTrajectoryKind::Orchestrator => Some(self.agent.orchestrator.system_prompt_snapshot_async(session_id).await),
+                DebugTrajectoryKind::Orchestrator => Some(self.agent.orchestrator.system_prompt_snapshot(session_id).await),
             }
         })
     }
@@ -140,14 +140,14 @@ impl DebugDataSource for ServerDebugSources {
 
     fn state_snapshot_async(&self) -> BoxFuture<'_, DebugStateSnapshot> {
         Box::pin(async move {
-            let (raw_sessions, raw_issues) = self.board.projection_snapshot_async().await.unwrap_or_default();
-            let sessions = self.board.sessions_async().await.unwrap_or_default();
-            let issues = self.board.issues_async().await.unwrap_or_default();
+            let (raw_sessions, raw_issues) = self.board.projection_snapshot().await.unwrap_or_default();
+            let sessions = self.board.sessions().await.unwrap_or_default();
+            let issues = self.board.issues().await.unwrap_or_default();
             let channels = self.channel.channels_snapshot().await.unwrap_or_default();
             let user_mentions = self.channel.user_mentions_snapshot().await.unwrap_or_default();
             let notes = self.note.list(&NoteListRequest::default()).await.unwrap_or_default();
             let collab_rows = self.ctx.service.note.list_collab_snapshots(64).await.unwrap_or_default();
-            let collab = self.inspect_collab_states_async(&notes, collab_rows).await;
+            let collab = self.inspect_collab_states(&notes, collab_rows).await;
             let media_jobs = self.note.media.list().await.unwrap_or_default();
             let crons = self.cron.list().await.unwrap_or_default();
             let (call, call_reason) = self.ctx.live.call_snapshot();
@@ -242,7 +242,7 @@ impl DebugDataSource for ServerDebugSources {
 }
 
 impl ServerDebugSources {
-    async fn inspect_collab_states_async(
+    async fn inspect_collab_states(
         &self,
         notes: &[vibevalley_protocol::Note],
         collab_rows: Vec<crate::service::note::CollabSnapshotRow>,

@@ -26,7 +26,7 @@ use vibevalley_protocol::Millis;
 pub use api::{
     BoxFuture, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, GatewayPorts, HostDebugBridge, LiveVoiceLine, LiveVoiceOutbound,
     LiveVoicePort, MachineBus, MachineConnection, Mcp, RemoteAuth, RemoteDeviceIdentity, SharedFaultGate, SharedHostDebug, SharedLiveVoice, SharedMachineBus,
-    SharedMcp, SharedRemoteAuth, dispatch_mcp_message_async, dispatch_mcp_tunnel_async, refusal,
+    SharedMcp, SharedRemoteAuth, dispatch_mcp_message, dispatch_mcp_tunnel, refusal,
 };
 pub use error::{ApiResultExt, AsyncRequestKeys, LookIn, internal, internal_ctx, missing, refused, refused_t};
 pub use events::{DomainEvent, slice_mask_from_dirty, stage_domain_event, stage_domain_events};
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(ctx_from_kit.now(), 1_800_000_000_000);
         kit_clock.advance(Duration::from_millis(250));
         assert_eq!(ctx_from_kit.now(), 1_800_000_000_250);
-        assert!(ctx_from_kit.kit.close_async(Duration::from_secs(1)).await);
+        assert!(ctx_from_kit.kit.close(Duration::from_secs(1)).await);
         assert!(ctx_from_kit.token().is_cancelled());
 
         assert!(ctx.shutdown(Duration::from_secs(1)).await);

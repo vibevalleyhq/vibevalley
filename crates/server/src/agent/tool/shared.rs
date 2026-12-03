@@ -505,7 +505,7 @@ pub(super) fn serialize_markdown_doc(markdown: &str) -> Result<String, String> {
 
 /// Diverts an external agent's issue description edit into a reviewable `note_suggestion` on `body_note_id`.
 pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id: &str, author: &str, markdown: &str) -> Result<bool, String> {
-    let Ok(current) = tools.issue.get_async(issue_id).await else {
+    let Ok(current) = tools.issue.get(issue_id).await else {
         return Ok(false);
     };
     let existing_note = tools.note.get(&current.body_note_id).await.tool_api()?;
@@ -700,7 +700,7 @@ pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, r
         if let Some(repo) = &task.spawn_issue_repo {
             match tools
                 .issue
-                .create_async(NewIssue {
+                .create(NewIssue {
                     title: task.row_title.clone(),
                     description: task.rendered_prompt.clone(),
                     repo: Some(PathBuf::from(repo)),

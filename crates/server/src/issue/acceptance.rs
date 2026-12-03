@@ -188,7 +188,7 @@ impl Board {
     }
 
     /// The issue's acceptance table as last saved; none when it has no table or the file cannot be read.
-    pub async fn acceptance_doc_async(&self, issue: &Issue) -> Option<BaseDocument> {
+    pub async fn acceptance_doc(&self, issue: &Issue) -> Option<BaseDocument> {
         let note_id = issue.acceptance_note_id.as_deref()?;
         if let Some(storage) = self.storage()
             && let Ok(Some(bytes)) = storage.note.read_raw_entry(note_id, BASE_FILE).await
@@ -201,13 +201,13 @@ impl Board {
     }
 
     /// The issue's acceptance rows, in table order.
-    pub async fn acceptance_rows_async(&self, issue: &Issue) -> Vec<AcceptanceRow> {
-        self.acceptance_doc_async(issue).await.map(|d| acceptance_rows(&d)).unwrap_or_default()
+    pub async fn acceptance_rows(&self, issue: &Issue) -> Vec<AcceptanceRow> {
+        self.acceptance_doc(issue).await.map(|d| acceptance_rows(&d)).unwrap_or_default()
     }
 
     /// The standards the table holds, for redrafting.
     pub(super) async fn acceptance_standards(&self, issue: &Issue) -> Vec<String> {
-        self.acceptance_rows_async(issue)
+        self.acceptance_rows(issue)
             .await
             .into_iter()
             .filter(|r| r.kind == vibevalley_note::acceptance::AcceptanceRowKind::Standard)
@@ -220,7 +220,7 @@ impl Board {
         let Some(note_id) = issue.acceptance_note_id.clone() else {
             return Ok(());
         };
-        let Some(mut doc) = self.acceptance_doc_async(issue).await else {
+        let Some(mut doc) = self.acceptance_doc(issue).await else {
             return Ok(());
         };
         replace_standards(&mut doc, standards, at);

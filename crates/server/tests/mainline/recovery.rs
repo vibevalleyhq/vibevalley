@@ -144,7 +144,7 @@ fn regression_replies_and_reports_across_process_exit() {
             let issue = issue_id(&server);
             until(&server, "first report", || (count_reports(&server, &issue, "initial") == 1).then_some(()));
             // Close the comment dispatcher before posting so the comment + mailbox stay pending in SQLite across exit.
-            vibevalley_kit::rt::block_on(server.test_internals().issue_chat.close_async());
+            vibevalley_kit::rt::block_on(server.test_internals().issue_chat.close());
             comment(&listener, &issue, FOLLOW_UP);
             assert!(
                 vibevalley_kit::rt::block_on(server.test_internals().board.list_comments(&issue, None, None))
@@ -152,13 +152,13 @@ fn regression_replies_and_reports_across_process_exit() {
                     .iter()
                     .any(|c| c.send_key.as_deref() == Some(FOLLOW_UP))
             );
-            assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 1);
+            assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs(&issue)).unwrap().len(), 1);
             std::process::exit(81);
         }
         let issue = issue_id(&server);
         if matches!(window.as_str(), "report" | "posted") {
             let run = until(&server, "settled reply", || {
-                vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue))
+                vibevalley_kit::rt::block_on(server.test_internals().board.runs(&issue))
                     .unwrap()
                     .into_iter()
                     .find(|r| r.summary == FOLLOW_UP)
@@ -191,7 +191,7 @@ fn regression_replies_and_reports_across_process_exit() {
         assert_eq!(window, "git");
         until(&server, "replayed report", || (count_reports(&server, &issue, FOLLOW_UP) == 1).then_some(()));
         comment(&listener, &issue, FOLLOW_UP);
-        assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 2);
+        assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs(&issue)).unwrap().len(), 2);
         comment(&listener, &issue, UNKNOWN);
         until(&server, "scripted helper exits after the Git commit", || None::<()>);
     }
@@ -231,7 +231,7 @@ fn regression_replies_and_reports_across_process_exit() {
         comment(&listener, &issue, text);
         reply_id(&server, &issue, text);
     }
-    let runs = vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap();
+    let runs = vibevalley_kit::rt::block_on(server.test_internals().board.runs(&issue)).unwrap();
     assert_eq!(runs.len(), 3);
     assert_eq!(runs[2].outcome, Some(Outcome::Interrupted));
     let wire = call(&listener, "issue.run.list", json!({"id":issue}));

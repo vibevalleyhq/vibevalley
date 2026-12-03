@@ -103,10 +103,10 @@ fn vibevalley_token_from(opts: &SessionOptions) -> String {
 }
 
 fn setup_offline_image_provider(app: &vibevalley_server::App) {
-    let status = app.router().call_as(Caller::User, "provider.get", Value::Null);
+    let status = app.router().call_as_sync(Caller::User, "provider.get", Value::Null);
     assert_eq!(status.biz_code, 0, "{}", status.message);
     let rev = status.data.unwrap()["revision"].as_i64().unwrap();
-    let updated = app.router().call_as(
+    let updated = app.router().call_as_sync(
         Caller::User,
         "provider.update",
         json!({
@@ -139,7 +139,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let base_url = listener.url();
 
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
 
     // 1. Create a doc note
     let note_res = call("note.create", json!({ "title": "Cover & Import Doc", "noteType": "doc" }));
@@ -344,7 +344,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
 
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
 
     // 1. External Streamable HTTP MCP (no bearer token): check new tools listed & multimodal flows

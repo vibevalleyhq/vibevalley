@@ -418,7 +418,7 @@ pub fn embed_of(url: &str, html: &str) -> Option<Embed> {
 /// `readEmbed`: asynchronously reads a link's preview via DNS-pinned per-hop SSRF
 /// validation, or returns none when it cannot be read (not public, not a page, too slow, too big).
 pub async fn read_embed(link: &str) -> Option<Embed> {
-    let fetched = vibevalley_kit::net::outbound::PublicDownload::get_bytes_with_redirects_async(link, EMBED_TIMEOUT, BODY_MAX, REDIRECTS_MAX)
+    let fetched = vibevalley_kit::net::outbound::PublicDownload::get_bytes_with_redirects(link, EMBED_TIMEOUT, BODY_MAX, REDIRECTS_MAX)
         .await
         .ok()?;
     if !fetched.media_type.contains("text/html") {

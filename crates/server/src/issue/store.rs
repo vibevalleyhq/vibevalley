@@ -75,7 +75,7 @@ impl IssueState {
 
     /// Reads the board as stored without taking its lock, for inspection while
     /// another process holds it.
-    pub async fn snapshot_async(path: &Path) -> Result<SliceBundle> {
+    pub async fn snapshot(path: &Path) -> Result<SliceBundle> {
         let service = Service::open_config(&DatabaseConfig::Sqlite { path: path.to_path_buf() }).await?;
         let stored_sessions = service.session.all().await?;
         let stored_issues = service.issue.all().await?;
@@ -125,22 +125,22 @@ impl IssueState {
     }
 
     /// Marks board/inbox/farm slices dirty so derived projections refresh.
-    pub async fn refresh_issue_async(&self, _id: &str) {
+    pub async fn refresh_issue(&self, _id: &str) {
         self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX | SliceMask::FARM);
     }
 
-    pub async fn raw_issues_async(&self) -> Result<Vec<Issue>> {
+    pub async fn raw_issues(&self) -> Result<Vec<Issue>> {
         Ok(self.ctx.service.issue.all().await?)
     }
 
     /// Loads only the active board window (open issues + latest closed window + active session issues)
     /// for slice projections, avoiding full-table reads of archived closed issues.
-    pub async fn raw_issues_for_board_async(&self, include_ids: &[String]) -> Result<Vec<Issue>> {
+    pub async fn raw_issues_for_board(&self, include_ids: &[String]) -> Result<Vec<Issue>> {
         Ok(self.ctx.service.issue.list_board_window(BOARD_KEEP_CLOSED_ISSUES, include_ids).await?)
     }
 
     /// Loads active sessions and the board issue window from a single consistent read transaction.
-    pub async fn projection_snapshot_async(&self) -> Result<(Vec<Session>, Vec<Issue>)> {
+    pub async fn projection_snapshot(&self) -> Result<(Vec<Session>, Vec<Issue>)> {
         Ok(self
             .ctx
             .service
@@ -149,14 +149,14 @@ impl IssueState {
             .await?)
     }
 
-    pub async fn sessions_async(&self) -> Result<Vec<Session>> {
+    pub async fn sessions(&self) -> Result<Vec<Session>> {
         let stored = self.ctx.service.session.all().await?;
         let overlays = self.ctx.live.core_session_overlays();
         Ok(overlay_sessions(&stored, &overlays))
     }
 
-    pub async fn issues_async(&self) -> Result<Vec<Issue>> {
-        let (raw_issues, sessions, pulls) = tokio::try_join!(self.raw_issues_async(), self.sessions_async(), async {
+    pub async fn issues(&self) -> Result<Vec<Issue>> {
+        let (raw_issues, sessions, pulls) = tokio::try_join!(self.raw_issues(), self.sessions(), async {
             self.ctx.service.issue.list_pulls().await.map_err(BoardError::from)
         })?;
         let pulls_by_issue = best_pulls_by_issue(&pulls);
@@ -193,14 +193,14 @@ impl IssueState {
     }
 
     /// By id, number or `#number`. Uses indexed lookup + local subtree derivation (no full-table scan).
-    pub async fn issue_async(&self, reference: &str) -> Result<Option<Issue>> {
+    pub async fn issue(&self, reference: &str) -> Result<Option<Issue>> {
         let Some(target) = self.ctx.service.issue.get_by_ref(reference).await? else {
             return Ok(None);
         };
         Ok(Some(self.derive_single_issue(target).await?))
     }
 
-    pub async fn session_async(&self, id: &str) -> Result<Option<Session>> {
+    pub async fn session(&self, id: &str) -> Result<Option<Session>> {
         let Some(stored) = self.ctx.service.session.get(id).await? else {
             return Ok(None);
         };
@@ -209,13 +209,13 @@ impl IssueState {
     }
 
     /// A session that left the board, as it was when it did.
-    pub async fn past_session_async(&self, id: &str) -> Option<Session> {
+    pub async fn past_session(&self, id: &str) -> Option<Session> {
         self.ctx.service.session.past(id).await.ok().flatten()
     }
 
     /// Applies `change` to issue `id` under a per-issue sharded lock (no full-table scan, no
     /// cross-issue or cross-session lock contention) and returns the locally derived issue.
-    pub async fn change_async(&self, id: &str, change: IssueChange) -> Result<Issue> {
+    pub async fn change(&self, id: &str, change: IssueChange) -> Result<Issue> {
         let dirty = change.dirty_mask();
         let record_episode = matches!(change, IssueChange::Delivered(..));
         let resolved_id = self.ctx.service.issue.get_by_ref(id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?.id;
@@ -298,7 +298,7 @@ impl IssueState {
         self.derive_single_issue(saved_issue).await
     }
 
-    pub async fn put_issues_async(&self, issues: &[Issue]) -> Result<()> {
+    pub async fn put_issues(&self, issues: &[Issue]) -> Result<()> {
         let _guards = self.lock_issues_sorted(issues.iter().map(|i| i.id.clone())).await;
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
         self.ctx.service.issue.put_batch(issues).await?;
@@ -306,7 +306,7 @@ impl IssueState {
         Ok(())
     }
 
-    pub async fn remove_issue_async(&self, id: &str) -> Result<()> {
+    pub async fn remove_issue(&self, id: &str) -> Result<()> {
         let _guard = self.lock_issue(id).await;
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
         self.ctx.service.issue.remove(id).await?;
@@ -316,7 +316,7 @@ impl IssueState {
 
     /// The next sequence number for `counter`, strictly above `at_least`.
     /// Serialized atomically by the database `seq_counter` UPSERT (no global process lock).
-    pub async fn next_async(&self, counter: &str, at_least: i64) -> Result<i64> {
+    pub async fn next(&self, counter: &str, at_least: i64) -> Result<i64> {
         Ok(self.ctx.service.next_seq(counter, at_least).await?)
     }
 }

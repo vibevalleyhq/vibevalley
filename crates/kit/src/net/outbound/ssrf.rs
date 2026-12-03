@@ -150,13 +150,13 @@ impl std::error::Error for PublicDownloadError {}
 impl PublicDownload {
     /// Downloads a public HTTPS resource asynchronously with bound-DNS pinning,
     /// enforcing `timeout`, HTTP 200, and `max_bytes` (redirects disabled).
-    pub async fn get_bytes_async(address: &str, timeout: Duration, max_bytes: usize) -> Result<PublicBytes, PublicDownloadError> {
-        Self::get_bytes_with_redirects_async(address, timeout, max_bytes, 0).await
+    pub async fn get_bytes(address: &str, timeout: Duration, max_bytes: usize) -> Result<PublicBytes, PublicDownloadError> {
+        Self::get_bytes_with_redirects(address, timeout, max_bytes, 0).await
     }
 
     /// Downloads a public HTTPS resource, re-validating [`public_https`] and re-pinning
     /// DNS on every redirect hop up to `max_redirects`.
-    pub async fn get_bytes_with_redirects_async(
+    pub async fn get_bytes_with_redirects(
         address: &str,
         timeout: Duration,
         max_bytes: usize,
@@ -219,7 +219,7 @@ impl PublicDownload {
         }
     }
 
-    pub async fn fetch_async(r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
+    pub async fn fetch(r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
         if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
             return Err(FetchError::Network("cancelled".into()));
         }
@@ -250,7 +250,7 @@ impl PublicDownload {
 
 impl Fetch for PublicDownload {
     fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
-        Box::pin(Self::fetch_async(request, Some(cancel)))
+        Box::pin(Self::fetch(request, Some(cancel)))
     }
 }
 
@@ -340,7 +340,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    PublicDownload::get_bytes_async(bad, Duration::from_secs(1), 1024).await,
+                    PublicDownload::get_bytes(bad, Duration::from_secs(1), 1024).await,
                     Err(PublicDownloadError::BadUrl)
                 ),
                 "{bad} must be rejected"

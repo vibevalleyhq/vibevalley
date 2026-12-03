@@ -51,13 +51,13 @@ fn http_client() -> vibevalley_kit::http::Client {
 fn enable_and_pair(started: &vibevalley_server::App, platform: &str, name: &str, scope: Option<&str>) -> (String, String, Value) {
     let enabled = started
         .router()
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
     assert_eq!(enabled.biz_code, 0, "{}", enabled.message);
     let remote_url = enabled.data.unwrap()["url"].as_str().unwrap().to_string();
     let code = match scope {
         Some(s) => started.test_internals().remote.pair_create_with_scope(Some(s)).unwrap().code,
         None => {
-            let pair = started.router().call_as(Caller::User, "remote.pair.create", json!({}));
+            let pair = started.router().call_as_sync(Caller::User, "remote.pair.create", json!({}));
             assert_eq!(pair.biz_code, 0, "{}", pair.message);
             pair.data.unwrap()["code"].as_str().unwrap().to_string()
         }
@@ -95,15 +95,15 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     assert_eq!(journal.to_lowercase(), "wal");
 
     // Exercise writes across issue, channel, attachment, note, memory, cron, remote.
-    let issue = started.router().call_as(Caller::User, "issue.create", json!({ "title": "Single DB task" }));
+    let issue = started.router().call_as_sync(Caller::User, "issue.create", json!({ "title": "Single DB task" }));
     assert_eq!(issue.biz_code, 0, "{}", issue.message);
     let issue_id = issue.data.unwrap()["id"].as_str().unwrap().to_string();
 
-    let channel_id = started.router().call_as(Caller::User, "channel.list", json!({})).data.unwrap()[0]["id"]
+    let channel_id = started.router().call_as_sync(Caller::User, "channel.list", json!({})).data.unwrap()[0]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    let att = started.router().call_as(
+    let att = started.router().call_as_sync(
         Caller::User,
         "attachment.create",
         json!({
@@ -115,14 +115,14 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     assert_eq!(att.biz_code, 0, "{}", att.message);
     let att_id = att.data.unwrap()["id"].as_str().unwrap().to_string();
 
-    let sent = started.router().call_as(
+    let sent = started.router().call_as_sync(
         Caller::User,
         "channel.message.send",
         json!({ "id": channel_id, "text": "persisted across close", "attachments": [att_id] }),
     );
     assert_eq!(sent.biz_code, 0, "{}", sent.message);
 
-    let note = started.router().call_as(
+    let note = started.router().call_as_sync(
         Caller::User,
         "note.create",
         json!({
@@ -153,15 +153,15 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
 
     // Reopen the same home and verify all persisted records survive intact.
     let reopened = start_server(dir.path());
-    let issues = reopened.router().call_as(Caller::User, "issue.list", json!({})).data.unwrap();
+    let issues = reopened.router().call_as_sync(Caller::User, "issue.list", json!({})).data.unwrap();
     assert!(issues.as_array().unwrap().iter().any(|i| i["id"] == issue_id));
     let msgs = reopened
         .router()
-        .call_as(Caller::User, "channel.message.list", json!({ "id": channel_id }))
+        .call_as_sync(Caller::User, "channel.message.list", json!({ "id": channel_id }))
         .data
         .unwrap();
     assert!(msgs.to_string().contains("persisted across close"));
-    let notes = reopened.router().call_as(Caller::User, "note.list", json!({})).data.unwrap();
+    let notes = reopened.router().call_as_sync(Caller::User, "note.list", json!({})).data.unwrap();
     assert!(notes.as_array().unwrap().iter().any(|a| a["title"] == "Spec"));
     vibevalley_kit::rt::block_on(reopened.close());
 }
@@ -194,16 +194,16 @@ fn hub_invoke_enforces_rbac_and_fires_observer() {
 
     let issues = started
         .router()
-        .invoke::<ops::IssueList>(&CallerContext::local(), IssueFilter::default())
+        .invoke_sync::<ops::IssueList>(&CallerContext::local(), IssueFilter::default())
         .unwrap();
     assert!(issues.is_empty());
 
-    let remote_issues = started.router().invoke_as::<ops::IssueList>(Caller::Remote, IssueFilter::default()).unwrap();
+    let remote_issues = started.router().invoke_as_sync::<ops::IssueList>(Caller::Remote, IssueFilter::default()).unwrap();
     assert!(remote_issues.is_empty());
 
     let denied = started
         .router()
-        .invoke::<ops::SettingUpdate>(&CallerContext::from_caller(Caller::Session), SettingsUpdate::default())
+        .invoke_sync::<ops::SettingUpdate>(&CallerContext::from_caller(Caller::Session), SettingsUpdate::default())
         .unwrap_err();
     assert_eq!(denied.biz_code, BizCode::Forbidden);
 
@@ -224,7 +224,7 @@ fn subscribe_with_enforces_subscription_rbac_and_http_subscribe_authenticates() 
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path());
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let channel_id = started.router().call_as(Caller::User, "channel.list", json!({})).data.unwrap()[0]["id"]
+    let channel_id = started.router().call_as_sync(Caller::User, "channel.list", json!({})).data.unwrap()[0]["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -296,7 +296,7 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let payload_bytes = b"0123456789abcdef";
 
-    let created = started.router().call_as(
+    let created = started.router().call_as_sync(
         Caller::User,
         "attachment.create",
         json!({
@@ -477,7 +477,7 @@ fn slice_feed_caches_pre_encoded_json_arc_across_reads() {
     let json2 = started.ctx().feed.snapshot_json(SliceKind::Board);
     assert!(Arc::ptr_eq(&json1, &json2), "unchanged slice snapshot must reuse cached Arc<str>");
 
-    let created = started.router().call_as(Caller::User, "issue.create", json!({ "title": "Cached JSON test" }));
+    let created = started.router().call_as_sync(Caller::User, "issue.create", json!({ "title": "Cached JSON test" }));
     assert_eq!(created.biz_code, 0, "{}", created.message);
 
     vibevalley_kit::rt::block_on(started.ctx().feed.flush());
@@ -498,7 +498,7 @@ fn remote_supports_all_six_platforms_and_persists_scopes() {
     let started = start_server(dir.path());
     let enabled = started
         .router()
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
     assert_eq!(enabled.biz_code, 0, "{}", enabled.message);
 
     // Invalid scope on pair code creation must be refused.

@@ -83,7 +83,7 @@ pub(crate) async fn seed_starter_issues_on_boot(config: &Config, overrides: &Tes
     {
         return;
     }
-    if let Err(e) = board.seed_starter_issues_if_fresh_async(setting.status().locale).await {
+    if let Err(e) = board.seed_starter_issues_if_fresh(setting.status().locale).await {
         tracing::warn!(error = %e, "failed to seed starter issues");
     }
 }
@@ -161,10 +161,10 @@ pub(crate) fn register_session_reported_outbox(
         async move {
             let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
             if let Some(ic) = ic.upgrade() {
-                ic.handle_report_async(&report).await.map_err(|e| e.message)?;
+                ic.handle_report(&report).await.map_err(|e| e.message)?;
             }
             if let Some(sc) = sc.upgrade() {
-                sc.handle_report_async(&report).await;
+                sc.handle_report(&report).await;
             }
             if let Some(rt) = rt.upgrade()
                 && let Some(reported) = rt.session(&report.id).await
@@ -176,11 +176,11 @@ pub(crate) fn register_session_reported_outbox(
                         .on_session_reported(&reported.runtime, report.spent.as_ref().and_then(|s| s.cny).map(|n| n.0));
                 }
                 if let Some(g) = g.upgrade() {
-                    g.record_session_report_async(&reported, report.outcome).await;
+                    g.record_session_report(&reported, report.outcome).await;
                 }
             }
             if let Some(conn) = conn.upgrade() {
-                conn.on_session_reported_async(&report).await;
+                conn.on_session_reported(&report).await;
             }
             Ok::<(), String>(())
         }

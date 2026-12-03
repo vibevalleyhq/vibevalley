@@ -18,7 +18,7 @@ mod transcribe;
 mod voice;
 
 pub use client::Moss;
-pub use connect::{Closed, Incoming, LiveReader, LiveWriter, connect_async};
+pub use connect::{Closed, Incoming, LiveReader, LiveWriter, connect};
 pub use error::{ApiError, Error, ErrorCode, Limit};
 pub use frame::{pcm16_duration, pcm16_frames_duration, pcm16_to_wav};
 pub use live::{LiveFrame, ToolCall, split_instruction_chunks};

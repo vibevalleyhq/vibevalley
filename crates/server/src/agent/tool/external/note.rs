@@ -129,7 +129,7 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>,
         None => None,
     };
     let issue = match non_empty_trimmed(args.issue) {
-        Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.tool_api()?.id),
+        Some(i) => Some(tools.issue.get(&issue_ref(&i)).await.tool_api()?.id),
         None => None,
     };
     let req = NoteRequest {
@@ -515,7 +515,7 @@ pub(super) async fn tool_doc_append_block(tools: &ToolRegistry, _home: Option<&P
 pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseCreateRequest) -> ToolResult {
     req.title = require_non_empty(tool_name, "title", &req.title)?;
     let issue = match non_empty_trimmed(req.issue.take()) {
-        Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.tool_api()?.id),
+        Some(i) => Some(tools.issue.get(&issue_ref(&i)).await.tool_api()?.id),
         None => None,
     };
     api_json(create_base_with_links(tools, &ToolCaller::external(None).maker(), req, issue).await)

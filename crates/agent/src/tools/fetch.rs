@@ -126,7 +126,7 @@ impl WebFetchTool {
                 let download = tokio::select! {
                     biased;
                     () = cancel.cancelled() => return Err("aborted by the user".into()),
-                    res = PublicDownload::get_bytes_with_redirects_async(&cache_key, FETCH_TIMEOUT, MAX_FETCH_BYTES, MAX_REDIRECTS) => {
+                    res = PublicDownload::get_bytes_with_redirects(&cache_key, FETCH_TIMEOUT, MAX_FETCH_BYTES, MAX_REDIRECTS) => {
                         res.map_err(|e| format!("fetch failed: {e}"))?
                     }
                 };

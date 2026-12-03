@@ -244,7 +244,7 @@ fn downloaded_tuple(fetched: PublicBytes) -> (Vec<u8>, String, String) {
 }
 
 async fn download(address: &str) -> Result<(Vec<u8>, String, String), ApiError> {
-    let fetched = PublicDownload::get_bytes_async(address, DOWNLOAD, ATTACHMENT_MAX)
+    let fetched = PublicDownload::get_bytes(address, DOWNLOAD, ATTACHMENT_MAX)
         .await
         .map_err(|e| map_download_err(address, e))?;
     Ok(downloaded_tuple(fetched))

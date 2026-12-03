@@ -44,7 +44,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
         .unwrap();
 
     let status = remote
-        .enable_async(
+        .enable(
             RemoteEnableRequest {
                 bind_addr: Some("127.0.0.1".into()),
                 port: Some(0),
@@ -74,7 +74,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
     clock.advance(Duration::from_secs(101));
 
     let err = remote
-        .pair_exchange_async(RemotePairExchangeRequest {
+        .pair_exchange(RemotePairExchangeRequest {
             code: expiring.code,
             device_name: "iPhone".into(),
             platform: RemotePlatform::Ios,
@@ -88,7 +88,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
     clock.advance(Duration::from_millis(1));
     for _ in 0..9 {
         let err = remote
-            .pair_exchange_async(RemotePairExchangeRequest {
+            .pair_exchange(RemotePairExchangeRequest {
                 code: "AAAAAA".into(),
                 device_name: "iPhone".into(),
                 platform: RemotePlatform::Ios,
@@ -100,7 +100,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
     }
     clock.advance(Duration::from_millis(1));
     let limited = remote
-        .pair_exchange_async(RemotePairExchangeRequest {
+        .pair_exchange(RemotePairExchangeRequest {
             code: fresh.code.clone(),
             device_name: "iPhone".into(),
             platform: RemotePlatform::Ios,
@@ -114,7 +114,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
     // Advancing past RATE_LIMIT_WINDOW_MS clears the rate-limit window while `fresh` is still unexpired.
     clock.advance(Duration::from_millis((RATE_LIMIT_WINDOW_MS + 5_000) as u64));
     let paired = remote
-        .pair_exchange_async(RemotePairExchangeRequest {
+        .pair_exchange(RemotePairExchangeRequest {
             code: fresh.code,
             device_name: "iPhone 16".into(),
             platform: RemotePlatform::Ios,
@@ -152,7 +152,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
         let code = remote.pair_create().unwrap();
         clock.advance(Duration::from_millis(1));
         let res = remote
-            .pair_exchange_async(RemotePairExchangeRequest {
+            .pair_exchange(RemotePairExchangeRequest {
                 code: code.code,
                 device_name: format!("dev-{}", platform.as_str()),
                 platform,
@@ -171,7 +171,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
     assert!(scoped.pair_url.contains("scope=remote%3Adefault"));
     clock.advance(Duration::from_millis(1));
     let denied = remote
-        .pair_exchange_async(RemotePairExchangeRequest {
+        .pair_exchange(RemotePairExchangeRequest {
             code: scoped.code,
             device_name: "Runner".into(),
             platform: RemotePlatform::Machine,
@@ -181,7 +181,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
         .unwrap_err();
     assert_eq!(denied.biz_code, BizCode::Forbidden);
 
-    remote.close_async().await;
+    remote.close().await;
     ctx.service.close().await;
 }
 
@@ -196,7 +196,7 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
         .unwrap();
 
     let status = remote
-        .enable_async(
+        .enable(
             RemoteEnableRequest {
                 bind_addr: Some("127.0.0.1".into()),
                 port: Some(0),
@@ -210,7 +210,7 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
 
     let pair = remote.pair_create().unwrap();
     let exchanged = remote
-        .pair_exchange_async(RemotePairExchangeRequest {
+        .pair_exchange(RemotePairExchangeRequest {
             code: pair.code,
             device_name: "Async iPhone".into(),
             platform: RemotePlatform::Ios,
@@ -235,8 +235,8 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
     assert_eq!(second.device_id, exchanged.device.id);
     ctx.service.rollback_tx(tx).await.unwrap();
 
-    remote.disable_async().await.unwrap();
-    remote.close_async().await;
+    remote.disable().await.unwrap();
+    remote.close().await;
     ctx.service.close().await;
 }
 
@@ -293,7 +293,7 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
 
     // Without allow_lan, auto-bind falls back to loopback instead of plaintext LAN.
     let status = remote
-        .enable_with_probe_async(
+        .enable_with_probe(
             RemoteEnableRequest {
                 bind_addr: None,
                 port: Some(0),
@@ -319,7 +319,7 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
     assert!(pair.pair_url.contains(&pair.code));
 
     let exchanged = remote
-        .pair_exchange_async(RemotePairExchangeRequest {
+        .pair_exchange(RemotePairExchangeRequest {
             code: pair.code,
             device_name: "Wi-Fi Phone".into(),
             platform: RemotePlatform::Ios,
@@ -341,7 +341,7 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
         scope: SCOPE_REMOTE_CLIENT.into(),
     };
     let signed = remote
-        .sign_media_url_async(
+        .sign_media_url(
             &principal,
             vibevalley_protocol::RemoteMediaSignRequest {
                 path: "/api/v1/attachment/att_123".into(),
@@ -369,7 +369,7 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
 
     // Silent token rotation replaces the old token and extends expiration.
     clock.advance(std::time::Duration::from_secs(3600));
-    let rotated = remote.rotate_device_token_async(&principal).await.unwrap();
+    let rotated = remote.rotate_device_token(&principal).await.unwrap();
     assert_ne!(rotated.token, exchanged.token);
     assert!(rotated.device.expires_at.unwrap() > exchanged.device.expires_at.unwrap());
     assert!(RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token).await.is_err());
@@ -388,8 +388,8 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
         "expired device token must be rejected"
     );
 
-    remote.disable_async().await.unwrap();
-    remote.close_async().await;
+    remote.disable().await.unwrap();
+    remote.close().await;
     ctx.service.close().await;
 }
 
@@ -411,7 +411,7 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
         },
         lan_ip: Some("192.168.1.42".into()),
     };
-    let status = remote.status_with_probe_async(dual_probe).await.unwrap();
+    let status = remote.status_with_probe(dual_probe).await.unwrap();
     assert_eq!(status.lan_ip.as_deref(), Some("192.168.1.42"));
     assert_eq!(status.tailscale_ip.as_deref(), Some("100.64.1.23"));
     assert_eq!(status.tailscale_host.as_deref(), Some("studio-mac.tailnet.ts.net"));
@@ -419,7 +419,7 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
 
     // Switching explicit bind_addr updates both the live listener URL and generated pairing address.
     let first = remote
-        .enable_with_probe_async(
+        .enable_with_probe(
             RemoteEnableRequest {
                 bind_addr: Some("127.0.0.1".into()),
                 port: Some(0),
@@ -437,7 +437,7 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
         // Plaintext LAN bind is rejected by default without allow_lan: Some(true).
         assert!(
             remote
-                .enable_with_probe_async(
+                .enable_with_probe(
                     RemoteEnableRequest {
                         bind_addr: Some(real_lan.clone()),
                         port: None,
@@ -455,7 +455,7 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
 
         // Explicit allow_lan: Some(true) permits LAN binding.
         let switched = remote
-            .enable_with_probe_async(
+            .enable_with_probe(
                 RemoteEnableRequest {
                     bind_addr: Some(real_lan.clone()),
                     port: None,
@@ -474,7 +474,7 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
         assert_eq!(switched_pair.url, format!("http://{real_lan}:{}", switched.port));
     }
 
-    remote.disable_async().await.unwrap();
-    remote.close_async().await;
+    remote.disable().await.unwrap();
+    remote.close().await;
     ctx.service.close().await;
 }

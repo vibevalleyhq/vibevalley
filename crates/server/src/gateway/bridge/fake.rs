@@ -126,7 +126,7 @@ impl FakeServer {
     }
 
     /// Reads `state.json` (a [`SliceBundle`]) and `responses.json` from `dir` when present.
-    pub async fn from_dir_async(dir: &Path) -> Result<FakeServer, String> {
+    pub async fn from_dir(dir: &Path) -> Result<FakeServer, String> {
         let state = match tokio::fs::read_to_string(dir.join("state.json")).await {
             Ok(text) => Some(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -391,7 +391,7 @@ mod tests {
         bundle.board.issues.push(vibevalley_protocol::Issue::new("i1", 1, "Demo", 1));
         tokio::fs::write(dir.join("state.json"), serde_json::to_string(&bundle).unwrap()).await.unwrap();
         tokio::fs::write(dir.join("responses.json"), r#"{"repo.list": [{"id": "r"}]}"#).await.unwrap();
-        let fake = FakeServer::from_dir_async(&dir).await.unwrap();
+        let fake = FakeServer::from_dir(&dir).await.unwrap();
         assert_eq!(fake.slice_snapshot(SliceKind::Board)["issues"][0]["id"], "i1");
         assert_eq!(fake.call_sync("repo.list", Value::Null).data.unwrap()[0]["id"], "r");
         tokio::fs::remove_dir_all(&dir).await.unwrap();

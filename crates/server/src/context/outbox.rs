@@ -265,22 +265,22 @@ impl Outbox {
     }
 
     /// Queries the authoritative dead-letter (`failed`) count and refreshes the cached counter.
-    pub async fn failed_count_async(&self) -> Result<u64, ApiError> {
+    pub async fn failed_count(&self) -> Result<u64, ApiError> {
         self.dispatcher.failed_count().await.map_err(from_kit_err)
     }
 
     /// Lists up to `limit` dead-lettered (`failed`) outbox items newest-first.
-    pub async fn list_failed_async(&self, limit: u64) -> Result<Vec<OutboxDeadLetter>, ApiError> {
+    pub async fn list_failed(&self, limit: u64) -> Result<Vec<OutboxDeadLetter>, ApiError> {
         self.dispatcher.list_failed(limit).await.map_err(from_kit_err)
     }
 
     /// Replays a single dead-lettered (`failed`) item by ID, resetting its attempts and waking the dispatcher.
-    pub async fn replay_failed_async(&self, id: i64) -> Result<bool, ApiError> {
+    pub async fn replay_failed(&self, id: i64) -> Result<bool, ApiError> {
         self.dispatcher.replay_failed(id).await.map_err(from_kit_err)
     }
 
     /// Replays all dead-lettered (`failed`) items, resetting their attempts and waking the dispatcher.
-    pub async fn replay_all_failed_async(&self) -> Result<u64, ApiError> {
+    pub async fn replay_all_failed(&self) -> Result<u64, ApiError> {
         self.dispatcher.replay_all_failed().await.map_err(from_kit_err)
     }
 
@@ -685,14 +685,14 @@ mod tests {
             .0;
 
         assert_eq!(outbox.drain_once(10_000).await.unwrap(), 2);
-        assert_eq!(outbox.failed_count_async().await.unwrap(), 0);
+        assert_eq!(outbox.failed_count().await.unwrap(), 0);
 
         // Second attempt exhausts `max_attempts = 2` -> both enter dead-letter (`failed`) state.
         assert_eq!(outbox.drain_once(10_100).await.unwrap(), 2);
         assert_eq!(outbox.cached_failed_count(), 2);
-        assert_eq!(outbox.failed_count_async().await.unwrap(), 2);
+        assert_eq!(outbox.failed_count().await.unwrap(), 2);
 
-        let failed_items = outbox.list_failed_async(10).await.unwrap();
+        let failed_items = outbox.list_failed(10).await.unwrap();
         assert_eq!(failed_items.len(), 2);
         assert_eq!(failed_items[0].id, id2);
         assert_eq!(failed_items[1].id, id1);
@@ -701,18 +701,18 @@ mod tests {
         // Fix downstream handler and replay a single dead-letter item by ID.
         should_fail.store(false, Ordering::SeqCst);
         clock.set(20_000);
-        assert!(outbox.replay_failed_async(id1).await.unwrap());
-        assert!(!outbox.replay_failed_async(id1).await.unwrap(), "replaying non-failed row returns false");
+        assert!(outbox.replay_failed(id1).await.unwrap());
+        assert!(!outbox.replay_failed(id1).await.unwrap(), "replaying non-failed row returns false");
         assert_eq!(outbox.cached_failed_count(), 1);
         assert_eq!(outbox.drain_once(20_000).await.unwrap(), 1);
         assert_eq!(delivered.load(Ordering::SeqCst), 1);
 
         // Replay remaining dead-letter items in bulk.
-        assert_eq!(outbox.replay_all_failed_async().await.unwrap(), 1);
+        assert_eq!(outbox.replay_all_failed().await.unwrap(), 1);
         assert_eq!(outbox.cached_failed_count(), 0);
         assert_eq!(outbox.drain_once(20_000).await.unwrap(), 1);
         assert_eq!(delivered.load(Ordering::SeqCst), 2);
-        assert_eq!(outbox.failed_count_async().await.unwrap(), 0);
+        assert_eq!(outbox.failed_count().await.unwrap(), 0);
 
         service.close().await;
     }

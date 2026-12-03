@@ -30,7 +30,7 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// user-facing copy belongs in `crates/i18n/locales`).
 pub const CJK_LITERAL_CEILING: usize = 32;
 pub const MIRROR_ENUM_BRANCH_CEILING: usize = 1;
-pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 659;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 0;
 /// Shrink-only ceiling for non-test raw `.join(` path calls in security-sensitive storage/tool zones
 /// (`crates/note/src/storage.rs`, `crates/server/src/storage/`, `crates/server/src/agent/tool/`; #352).
 pub const RAW_PATH_JOIN_CEILING: usize = 67;
@@ -1636,14 +1636,14 @@ fn check_queue_lease_and_reconcile(files: &[SourceFile]) -> Vec<RatchetViolation
     }
 
     if let Some(app_file) = files.iter().find(|f| f.path == "crates/server/src/app.rs")
-        && !app_file.text.contains("run_startup_reconciliation_async")
+        && !app_file.text.contains("run_startup_reconciliation")
     {
         violations.push(RatchetViolation {
             rule: RustRatchetRule::QueueLeaseAndReconcile,
             file: app_file.path.clone(),
             line: 1,
-            message: "`create_app` must invoke `run_startup_reconciliation_async` on boot".to_owned(),
-            fix: "Call `crate::reconcile::run_startup_reconciliation_async(&ctx).await?;` right after `open_context(&config).await?`.".to_owned(),
+            message: "`create_app` must invoke `run_startup_reconciliation` on boot".to_owned(),
+            fix: "Call `crate::reconcile::run_startup_reconciliation(&ctx).await?;` right after `open_context(&config).await?`.".to_owned(),
             see: CONCURRENCY_DOC,
             details: Vec::new(),
         });

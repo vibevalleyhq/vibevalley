@@ -19,13 +19,13 @@ use crate::storage::Storage;
 impl Board {
     /// The board as stored, without taking it: for reading while another
     /// process holds it. Working sessions show as they were last stored.
-    pub async fn snapshot_async(path: &Path) -> Result<SliceBundle> {
-        IssueState::snapshot_async(path).await
+    pub async fn snapshot(path: &Path) -> Result<SliceBundle> {
+        IssueState::snapshot(path).await
     }
 
     /// Returns issue ids that currently hold a persisted human pause so boot
     /// session recovery skips auto-resuming them.
-    pub async fn paused_issue_ids_async(ctx: &Context) -> Result<HashSet<String>> {
+    pub async fn paused_issue_ids(ctx: &Context) -> Result<HashSet<String>> {
         let issues = ctx.service.issue.all().await?;
         Ok(issues.into_iter().filter(|i| i.mandate.is_paused()).map(|i| i.id).collect())
     }
@@ -104,7 +104,7 @@ impl Board {
     }
 
     /// Lets the board go: active sessions stop via the execution port and the lock is released.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.execution.close().await;
         self.lock.lock().take();
     }

@@ -89,7 +89,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
     let Some(reviewer) = runtime.driver().reviewer_profile() else {
         return;
     };
-    let (issues, sessions) = match tokio::try_join!(board.issues_async(), board.sessions_async()) {
+    let (issues, sessions) = match tokio::try_join!(board.issues(), board.sessions()) {
         Ok(pair) => pair,
         Err(err) => {
             tracing::warn!(error = %err, "orchestration.issue_execution auto-review failed to load issues/sessions");
@@ -111,7 +111,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
             continue;
         }
         let issue_guard = board.issue_lock(&issue.id).await;
-        let Some(fresh) = board.issue_async(&issue.id).await.ok().flatten() else {
+        let Some(fresh) = board.issue(&issue.id).await.ok().flatten() else {
             continue;
         };
         if fresh.status != IssueStatus::InReview
@@ -168,7 +168,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
             .map(|r| r.summary.trim())
             .filter(|s| !s.is_empty())
             .unwrap_or("(no summary provided)");
-        let rows = board.acceptance_rows_async(&fresh).await;
+        let rows = board.acceptance_rows(&fresh).await;
         let acceptance = if rows.is_empty() {
             "- (none specified)".to_string()
         } else {
@@ -211,7 +211,7 @@ pub(crate) async fn dispatch_collaborator(
     message_body: &str,
     _message_id: &str,
 ) -> Result<String> {
-    let fresh = board.stored_async(issue_id).await?;
+    let fresh = board.stored(issue_id).await?;
     if fresh.status.is_closed() {
         return Err(BoardError::Api(ApiError::new(
             BizCode::IssueRefused,
@@ -229,7 +229,7 @@ pub(crate) async fn dispatch_collaborator(
         fresh.title,
         message_body.trim()
     );
-    let sessions = board.sessions_async().await?;
+    let sessions = board.sessions().await?;
     let engine = runtime.session_engine();
     for s in sessions {
         if s.is_readonly_issue_helper()
@@ -297,7 +297,7 @@ fn trigger_kind_for(reason: DispatchReason) -> RunTriggerKind {
 impl IssueDispatchExecutor for BoardIssueDispatchExecutor {
     fn start_run<'a>(&'a self, issue_id: &'a str, agent_id: &'a str, reason: DispatchReason) -> BoxFuture<'a, std::result::Result<(), String>> {
         Box::pin(async move {
-            let Some(issue) = self.board.issue_async(issue_id).await.map_err(|e| e.to_string())? else {
+            let Some(issue) = self.board.issue(issue_id).await.map_err(|e| e.to_string())? else {
                 return Ok(());
             };
             if issue.status.is_closed() || issue.mandate.is_paused() || self.board.assigned_external(&issue) {
@@ -320,7 +320,7 @@ impl IssueDispatchExecutor for BoardIssueDispatchExecutor {
     fn notify_user<'a>(&'a self, issue_id: &'a str, user_id: &'a str, reason: DispatchReason) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             tracing::debug!(issue_id, user_id, ?reason, "orchestration.issue_dispatch notifying user");
-            if let Ok(Some(issue)) = self.board.issue_async(issue_id).await {
+            if let Ok(Some(issue)) = self.board.issue(issue_id).await {
                 let message = format!("Issue #{} ({}) needs attention ({reason:?})", issue.number, issue.title);
                 self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Info, message);
             }

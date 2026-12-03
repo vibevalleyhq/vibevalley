@@ -90,7 +90,7 @@ pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<St
         wants_user: a.wants_user,
     };
     let rep = &replies().issue;
-    let found = f.issue.list_async(&filter).await.tool_msg()?;
+    let found = f.issue.list(&filter).await.tool_msg()?;
     if found.is_empty() {
         return Ok(if a.wants_user == Some(true) {
             rep.list_empty_wants_user.clone()
@@ -121,7 +121,7 @@ pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> Result<Str
     let session_names: std::collections::HashMap<&str, &str> = sessions.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
     let timeline: Option<IssueTimeline> = f
         .issue
-        .runs_async(&item.id)
+        .runs(&item.id)
         .await
         .ok()
         .map(|runs| vibevalley_core::brief::milestones_of(&item, &runs, |s| session_names.get(s).map(|n| (*n).to_string())));
@@ -154,7 +154,7 @@ pub(super) async fn diff(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
-    Ok(match f.issue.diff_async(&item.id, None).await {
+    Ok(match f.issue.diff(&item.id, None).await {
         Ok(changes) => text::changes_text(&changes),
         Err(why) => render(&replies().issue.diff_failed, &[("msg", &why.message)]),
     })
@@ -197,7 +197,7 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
         findings: a.findings.map(OneOrMany::into_vec),
         text: a.text,
     };
-    Ok(match f.issue.review_from_input_async(input).await.tool_msg() {
+    Ok(match f.issue.review_from_input(input).await.tool_msg() {
         Ok(done) if a.pass => {
             let number = done.number.to_string();
             render(&rep.review_passed, &[("number", &number)])
@@ -228,7 +228,7 @@ pub(super) async fn comment(f: &ToolRegistry, _: &Who, a: CommentArgs) -> Result
         Err(why) => return Ok(why),
     };
     let rep = &replies().issue;
-    Ok(match f.issue.comment_async(&item.id, &a.text).await {
+    Ok(match f.issue.comment(&item.id, &a.text).await {
         Ok(_) => match f.worker_of(&item).await {
             Some(w) => {
                 let number = item.number.to_string();
@@ -252,7 +252,7 @@ pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<
     let number = item.number.to_string();
     let Some(w) = f.worker_of(&item).await else {
         if route.user {
-            return Ok(match f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await {
+            return Ok(match f.issue.stop_with_pause(&item.id, HumanPauseSource::UserChat).await {
                 Ok(()) => render(&rep.stop_paused, &[("number", &number)]),
                 Err(why) => why.to_string(),
             });
@@ -260,7 +260,7 @@ pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<
         return Ok(text::nobody_on(item.number));
     };
     let res = if route.user {
-        f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await.str_err()
+        f.issue.stop_with_pause(&item.id, HumanPauseSource::UserChat).await.str_err()
     } else {
         f.runtime.stop(&w.id).await.map(|_| ()).tool_msg()
     };
@@ -347,7 +347,7 @@ pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result
         upd.agent = Some(profile.id);
     }
     let rep = &replies().issue;
-    Ok(match f.issue.update_from_input_async(issue_update_input(item.id, upd)).await.tool_msg() {
+    Ok(match f.issue.update_from_input(issue_update_input(item.id, upd)).await.tool_msg() {
         Ok(done) => {
             let line = text::issue_line(&done, &f.who_of(&done).await, f.ctx.now());
             render(&rep.updated, &[("line", &text::slice_from(&line, 2))])
@@ -403,7 +403,7 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
     {
         let mut upgraded = IssueMandate::explicit(&route.envelope, item.mandate.auto_submit_pr);
         upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
-        let _ = f.issue.set_mandate_async(&item.id, upgraded).await;
+        let _ = f.issue.set_mandate(&item.id, upgraded).await;
     }
     Ok(match f.issue.status_from_input_async(&req).await.tool_msg() {
         Ok(done) => {
@@ -490,7 +490,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
         Ok(None) => {}
         Err(why) => return Ok(render(&rep.create_failed, &[("why", &why)])),
     }
-    let applied = match f.issue.create_from_request_with_mandate_async(&req, Some(mandate)).await.tool_msg() {
+    let applied = match f.issue.create_from_request_with_mandate(&req, Some(mandate)).await.tool_msg() {
         Ok(i) => i,
         Err(why) => return Ok(render(&rep.create_save_failed, &[("why", &why)])),
     };
@@ -506,7 +506,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
         return Ok(
             match f
                 .issue
-                .refine_async(&IssueRefineInput {
+                .refine(&IssueRefineInput {
                     id: applied.id.clone(),
                     ..Default::default()
                 })
@@ -654,7 +654,7 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
             agent: given(&t.agent).map(String::from),
         })
         .collect();
-    let children = f.issue.split_async(&issue.id, drafts).await.str_err()?;
+    let children = f.issue.split(&issue.id, drafts).await.str_err()?;
     let lines: Vec<String> = children.iter().map(|c| format!("- #{} {}", c.number, c.title)).collect();
     let number = issue.number.to_string();
     let count = children.len().to_string();
@@ -775,7 +775,7 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
         body,
         dry_run: None,
     };
-    let data = f.pull.publish_async(&req, Some(&issue.id)).await.tool_msg()?;
+    let data = f.pull.publish(&req, Some(&issue.id)).await.tool_msg()?;
     let url = data.url.clone().unwrap_or_else(|| data.branch.clone());
     let receipt = DeliveryReceipt::PullRequest {
         url,
@@ -785,7 +785,7 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
     };
     let _ = f
         .issue
-        .update_from_input_async(issue_update_input(
+        .update_from_input(issue_update_input(
             issue.id.clone(),
             IssueUpdate {
                 delivery_receipt: Some(receipt.clone()),
@@ -805,7 +805,7 @@ pub(super) struct DigestArgs {
 pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<String, String> {
     let digest = f
         .issue
-        .issue_digest_get_endpoint_async(&IssueDigestGetInput { window_hours: a.window_hours }, f.ctx.clock.as_ref())
+        .issue_digest_get_endpoint(&IssueDigestGetInput { window_hours: a.window_hours }, f.ctx.clock.as_ref())
         .await
         .tool_msg()?;
     let rep = &replies().issue;
@@ -914,7 +914,7 @@ pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggest
     };
     let created = f
         .issue
-        .issue_triage_suggest_endpoint_async(
+        .issue_triage_suggest_endpoint(
             Caller::Orchestrator,
             BacklogTriageSuggestInput {
                 issue_id: a.issue_id,

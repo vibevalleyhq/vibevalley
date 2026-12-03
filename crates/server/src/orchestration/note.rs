@@ -83,7 +83,7 @@ impl NoteWorkflow {
         });
     }
 
-    pub async fn list_notes_async(&self, req: &NoteListRequest) -> Result<Vec<Note>, ApiError> {
+    pub async fn list_notes(&self, req: &NoteListRequest) -> Result<Vec<Note>, ApiError> {
         let mut resolved = req.clone();
         if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             resolved.channel = Some(self.channel.place_of(&crate::channel::local_user_id(), ch).await?);
@@ -91,7 +91,7 @@ impl NoteWorkflow {
         self.note.list(&resolved).await
     }
 
-    pub async fn create_for_caller_async(&self, ctx: &CallerContext, req: &NoteRequest) -> Result<Note, ApiError> {
+    pub async fn create_for_caller(&self, ctx: &CallerContext, req: &NoteRequest) -> Result<Note, ApiError> {
         let (maker, _, _) = self.note.caller_meta(ctx);
         let sender = channel_sender(&maker.from);
         let mut resolved = req.clone();
@@ -118,22 +118,22 @@ impl NoteWorkflow {
         Ok(created)
     }
 
-    pub async fn version_for_caller_async(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Note, ApiError> {
+    pub async fn version_for_caller(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Note, ApiError> {
         self.note.version_for_caller(ctx, req).await
     }
 
-    pub async fn write_for_caller_async(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
+    pub async fn write_for_caller(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
         self.note.write_for_caller(ctx, req).await
     }
 
-    pub async fn authorize_understanding_async(&self, req: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
+    pub async fn authorize_understanding(&self, req: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
         if !self.channel.place_exists(&req.channel) {
             return Err(ApiError::new(BizCode::MediaRefused, t("server.media.inputInvalid", &[])));
         }
         self.note.media.authorize_understanding(req).await
     }
 
-    pub async fn start_understanding_for_caller_async(&self, caller: Caller, id: &str) -> Result<MediaUnderstandingJob, ApiError> {
+    pub async fn start_understanding_for_caller(&self, caller: Caller, id: &str) -> Result<MediaUnderstandingJob, ApiError> {
         let ch = self.channel.clone();
         self.note
             .media
@@ -141,8 +141,8 @@ impl NoteWorkflow {
             .await
     }
 
-    pub async fn issue_update_async(&self, ctx: &CallerContext, mut r: IssueUpdateInput) -> Result<AppliedIssue, ApiError> {
-        let current = self.board.get_async(&r.id).await?;
+    pub async fn issue_update(&self, ctx: &CallerContext, mut r: IssueUpdateInput) -> Result<AppliedIssue, ApiError> {
+        let current = self.board.get(&r.id).await?;
         if let Some(ref desc) = r.description
             && !matches!(ctx.caller, Caller::User)
         {
@@ -175,7 +175,7 @@ impl NoteWorkflow {
         }
 
         let next_title = r.title.clone();
-        let applied = self.board.issue_update_endpoint_async(r).await?;
+        let applied = self.board.issue_update_endpoint(r).await?;
 
         if let Some(title) = next_title
             && !title.trim().is_empty()
@@ -196,7 +196,7 @@ impl NoteWorkflow {
         Ok(applied)
     }
 
-    pub async fn base_run_agent_column_async(&self, ctx: &CallerContext, r: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
+    pub async fn base_run_agent_column(&self, ctx: &CallerContext, r: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
         let plan = self.note.prepare_base_agent_column(r).await?;
         let mut outcomes = Vec::with_capacity(plan.tasks.len());
         for task in &plan.tasks {
@@ -212,7 +212,7 @@ impl NoteWorkflow {
             if let Some(repo) = &task.spawn_issue_repo {
                 match self
                     .board
-                    .create_async(NewIssue {
+                    .create(NewIssue {
                         title: task.row_title.clone(),
                         description: task.rendered_prompt.clone(),
                         repo: Some(PathBuf::from(repo)),
@@ -246,7 +246,7 @@ impl NoteWorkflow {
         if raw.entity_kind() == EntityKind::Issue
             && let Some(found) = self
                 .board
-                .issue_async(trimmed)
+                .issue(trimmed)
                 .await
                 .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
         {
@@ -255,10 +255,10 @@ impl NoteWorkflow {
         Ok(EntityRef::from_parts(raw.entity_kind(), trimmed))
     }
 
-    pub async fn entity_link_list_async(&self, req: &EntityLinkListRequest) -> Result<EntityLinkListResult, ApiError> {
+    pub async fn entity_link_list(&self, req: &EntityLinkListRequest) -> Result<EntityLinkListResult, ApiError> {
         let entity_id = if req.entity_kind == EntityKind::Issue {
             self.board
-                .issue_async(req.entity_id.trim())
+                .issue(req.entity_id.trim())
                 .await
                 .ok()
                 .flatten()
@@ -281,7 +281,7 @@ impl NoteWorkflow {
             .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))
     }
 
-    pub async fn entity_link_upsert_async(&self, ctx: &CallerContext, req: &EntityLinkUpsertRequest) -> Result<EntityLink, ApiError> {
+    pub async fn entity_link_upsert(&self, ctx: &CallerContext, req: &EntityLinkUpsertRequest) -> Result<EntityLink, ApiError> {
         let source = self.resolve_entity_ref(&req.source).await?;
         let target = self.resolve_entity_ref(&req.target).await?;
         let origin = match ctx.caller {
@@ -319,7 +319,7 @@ impl NoteWorkflow {
         Ok(link)
     }
 
-    pub async fn entity_link_delete_async(&self, _ctx: &CallerContext, req: &EntityLinkDeleteRequest) -> Result<(), ApiError> {
+    pub async fn entity_link_delete(&self, _ctx: &CallerContext, req: &EntityLinkDeleteRequest) -> Result<(), ApiError> {
         let source = self.resolve_entity_ref(&req.source).await?;
         let target = self.resolve_entity_ref(&req.target).await?;
         self.ctx

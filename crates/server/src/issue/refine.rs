@@ -11,27 +11,27 @@ use super::store::{BoardError, IssueChange, Result};
 
 impl Board {
     /// Sends a drafting session to write the issue up from `words`.
-    pub async fn refine_words_async(&self, reference: &str, words: &str) -> Result<String> {
-        self.refine_with_async(reference, words, "").await
+    pub async fn refine_words(&self, reference: &str, words: &str) -> Result<String> {
+        self.refine_with(reference, words, "").await
     }
 
     /// `refine`, with the issue's discussion so far for the drafting prompt.
-    pub async fn refine_with_async(&self, reference: &str, words: &str, discussion: &str) -> Result<String> {
+    pub async fn refine_with(&self, reference: &str, words: &str, discussion: &str) -> Result<String> {
         let _work = self.work.lock().await;
-        let issue = self.stored_async(reference).await?;
+        let issue = self.stored(reference).await?;
         if issue.status != IssueStatus::Backlog {
             return Err(BoardError::Other("only an issue in the backlog is drafted".into()));
         }
         if let Some(r) = &issue.refining {
             return Err(BoardError::Refused(Refusal::Drafting { name: r.name.clone() }));
         }
-        let (space, repo) = self.room_async(&issue, "").await;
+        let (space, repo) = self.room(&issue, "").await;
         if space == 0 || repo == 0 {
             return Err(BoardError::NoRoom("no room for a drafting session".into()));
         }
         let local_cwd = self.resolve_issue_cwd(&issue, true).await;
         let word = words.trim();
-        let body_md = self.read_body_note_markdown_async(&issue).await;
+        let body_md = self.read_body_note_markdown(&issue).await;
         let standards = self.acceptance_standards(&issue).await;
         let mut prompt =
             vibevalley_core::refine::refinement_brief(&issue.title, &body_md, &standards, &issue.questions, word, issue.repo.as_deref(), discussion);

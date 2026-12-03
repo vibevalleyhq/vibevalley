@@ -74,7 +74,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         if !needs_core_snapshot {
             return Ok(None);
         }
-        match sources.board.projection_snapshot_async().await {
+        match sources.board.projection_snapshot().await {
             Ok((raw_sessions, mut raw_issues)) => {
                 let issue_ids: Vec<String> = raw_issues.iter().map(|i| i.id.clone()).collect();
                 let (crons_res, pulls_res) = tokio::join!(

@@ -109,7 +109,7 @@ fn the_users_commits_are_counted_once_per_repository() {
             Arc::new(PublicDownload),
         ));
         let repo = Repo::open(dir.path(), 2).await.unwrap();
-        let game = vibevalley_server::game::open_game_async(dir.path(), ctx.clone(), repo).await;
+        let game = vibevalley_server::game::open_game(dir.path(), ctx.clone(), repo).await;
         game.set_commits(&counted);
         assert_eq!(ctx.live.commits_snapshot().map(|c| c.total), Some(2));
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
@@ -123,7 +123,7 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
     let dir = tempfile::tempdir().unwrap();
     let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
     assert!(call("repo.create", json!({ "name": "demo" })).data.is_some());
 
@@ -224,7 +224,7 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
     assert_eq!(replayed.purchased, expected_progress.purchased);
     let after_templates = restarted
         .router()
-        .call_as(Caller::User, "repo.template.list", json!({ "id": "demo" }))
+        .call_as_sync(Caller::User, "repo.template.list", json!({ "id": "demo" }))
         .data
         .unwrap();
     assert!(after_templates["kinds"].as_array().unwrap().iter().any(|k| k["id"] == "purchased"));
@@ -237,7 +237,7 @@ fn daily_tasks_track_quality_metrics_dedup_churn_and_auto_settle_into_ledger() {
     let dir = tempfile::tempdir().unwrap();
     let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
     assert!(call("repo.create", json!({ "name": "demo" })).data.is_some());
     let issue = call("issue.create", json!({ "title": "Harden edge case", "repo": "demo", "deliver": "answer" }))

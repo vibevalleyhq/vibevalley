@@ -31,7 +31,7 @@ fn the_watch_routes_the_chat_to_a_session() {
     let hub = started.router().clone();
     let chat = started.test_internals().channel.clone();
     let call = |op: &str, p: Value| {
-        let e = hub.call_as(Caller::User, op, p);
+        let e = hub.call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
@@ -43,14 +43,14 @@ fn the_watch_routes_the_chat_to_a_session() {
     let id = issue["id"].as_str().unwrap().to_string();
     call("issue.status.update", json!({ "id": id, "status": "todo" }));
     let session = crate::support::wait_until_transition(started.ctx(), Duration::from_secs(30), "the session", || {
-        let issues = vibevalley_kit::rt::block_on(started.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(started.test_internals().board.issues()).unwrap_or_default();
         crate::support::board_sessions(started.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))
     });
     let runs = |sid: &str| -> usize {
         let events = hub
-            .call_as(Caller::User, "session.event.list", json!({ "id": sid }))
+            .call_as_sync(Caller::User, "session.event.list", json!({ "id": sid }))
             .data
             .unwrap_or(Value::Null);
         events["events"]
@@ -178,7 +178,7 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
     .unwrap();
     let hub = started.router().clone();
     let call = |op: &str, p: Value| {
-        let e = hub.call_as(Caller::User, op, p);
+        let e = hub.call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
@@ -312,7 +312,7 @@ fn pr2_direct_talk_reopen_passes_resume() {
     let helper = vibevalley_kit::rt::block_on(s1.test_internals().agent.profile.store.save(helper)).unwrap();
     let direct = s1
         .router()
-        .call_as(Caller::User, "channel.direct.create", json!({ "agent": "接续帮手" }))
+        .call_as_sync(Caller::User, "channel.direct.create", json!({ "agent": "接续帮手" }))
         .data
         .unwrap()
         .as_str()
@@ -320,9 +320,9 @@ fn pr2_direct_talk_reopen_passes_resume() {
         .to_string();
 
     s1.router()
-        .call_as(Caller::User, "channel.message.send", json!({ "id": direct, "text": "第一轮", "sendKey": "t1" }));
+        .call_as_sync(Caller::User, "channel.message.send", json!({ "id": direct, "text": "第一轮", "sendKey": "t1" }));
     crate::support::wait_until_channel_event(s1.test_internals().channel, Duration::from_secs(30), "first direct talk report", || {
-        let rows = s1.router().call_as(Caller::User, "channel.message.list", json!({ "id": direct })).data?;
+        let rows = s1.router().call_as_sync(Caller::User, "channel.message.list", json!({ "id": direct })).data?;
         rows.as_array()?.iter().any(|m| m["kind"] == "report" && m["text"] == "round-1").then_some(())
     });
     let session = vibevalley_kit::rt::block_on(s1.test_internals().runtime.session_engine().talker(&helper.id, &direct)).expect("talker session");
@@ -333,9 +333,9 @@ fn pr2_direct_talk_reopen_passes_resume() {
     // Reopen server so live process map is empty and `talk` must call `open_talk` with `resume`.
     let s2 = open_server(resumes.clone(), "round-2");
     s2.router()
-        .call_as(Caller::User, "channel.message.send", json!({ "id": direct, "text": "第二轮", "sendKey": "t2" }));
+        .call_as_sync(Caller::User, "channel.message.send", json!({ "id": direct, "text": "第二轮", "sendKey": "t2" }));
     crate::support::wait_until_channel_event(s2.test_internals().channel, Duration::from_secs(30), "second direct talk report", || {
-        let rows = s2.router().call_as(Caller::User, "channel.message.list", json!({ "id": direct })).data?;
+        let rows = s2.router().call_as_sync(Caller::User, "channel.message.list", json!({ "id": direct })).data?;
         rows.as_array()?.iter().any(|m| m["kind"] == "report" && m["text"] == "round-2").then_some(())
     });
     let recorded = resumes.lock().unwrap();
@@ -370,7 +370,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
     ))
     .unwrap();
     let call = |op: &str, p: Value| {
-        let e = started.router().call_as(Caller::User, op, p);
+        let e = started.router().call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
@@ -444,7 +444,7 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
     ))
     .unwrap();
     let call = |op: &str, p: Value| {
-        let e = started.router().call_as(Caller::User, op, p);
+        let e = started.router().call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
@@ -522,7 +522,7 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
     .unwrap();
     let hub = started.router().clone();
     let call = |op: &str, p: Value| {
-        let e = hub.call_as(Caller::User, op, p);
+        let e = hub.call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };

@@ -280,7 +280,7 @@ fn a_voice_is_cloned_once_from_the_users_sample() {
     let clone = |id: &str, name: &str| json!({"id":id,"connection":"moss","revision":revision,"input":audio,"name":name,"consent":true});
     // Only the user says whose voice a sample is, and says so each time.
     assert_ne!(
-        s.router().call_as(Caller::Orchestrator, "media.clone.create", clone("mine", "Mine")).biz_code,
+        s.router().call_as_sync(Caller::Orchestrator, "media.clone.create", clone("mine", "Mine")).biz_code,
         0
     );
     let mut silent = clone("mine", "Mine");

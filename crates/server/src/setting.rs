@@ -572,7 +572,7 @@ fn register_cached_prices(providers: Option<&Providers>) {
 impl Setting {
     /// Reads `<home>/settings.json`; one that cannot be read is set aside
     /// (`settings.json.bad`) and the settings start empty.
-    pub async fn open_async(config: SettingConfig) -> Arc<Setting> {
+    pub async fn open(config: SettingConfig) -> Arc<Setting> {
         let file = config.home.join(vibevalley_protocol::home::SETTINGS_FILE);
         let stored = match tokio::fs::read_to_string(&file).await {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
@@ -968,7 +968,7 @@ impl Setting {
 
     /// A key missing from the update is kept, an empty one cleared; nothing
     /// is saved when something cannot be right.
-    pub async fn save_async(&self, u: SettingsUpdate) -> Result<SettingsStatus, ApiError> {
+    pub async fn save(&self, u: SettingsUpdate) -> Result<SettingsStatus, ApiError> {
         let problem = settings_problem(&u);
         if !problem.is_empty() {
             return Err(ApiError::new(BizCode::SettingRefused, problem));
@@ -1074,7 +1074,7 @@ impl Setting {
     }
 
     /// Changes the providers under the settings' lock.
-    pub async fn update_providers_async(&self, change: impl FnOnce(&Providers) -> Result<Providers, ApiError>) -> Result<Providers, ApiError> {
+    pub async fn update_providers(&self, change: impl FnOnce(&Providers) -> Result<Providers, ApiError>) -> Result<Providers, ApiError> {
         let (providers, next) = {
             let guard = self.stored.lock();
             let providers = change(&guard.providers.clone().unwrap_or_default())?;

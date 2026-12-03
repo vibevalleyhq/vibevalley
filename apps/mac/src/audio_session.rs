@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_kit::task::{TaskGroup, Ticker};
-use vibevalley_realtime::moss::{Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect_async};
+use vibevalley_realtime::moss::{Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect};
 use vibevalley_server::gateway::api::LiveVoiceOutbound;
 
 /// Two-stage cancellation hierarchy for audio sessions:
@@ -231,21 +231,21 @@ pub(crate) trait LiveSource: Send {
 
 impl LiveSink for LiveWriter {
     fn send_event<'a>(&'a mut self, event: &'a LiveFrame) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
-        Box::pin(async move { self.send_async(event).await.map_err(|e| WireError::Failed(e.to_string())) })
+        Box::pin(async move { self.send(event).await.map_err(|e| WireError::Failed(e.to_string())) })
     }
 
     fn send_binary<'a>(&'a mut self, frame: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
-        Box::pin(async move { self.send_binary_async(frame).await.map_err(|e| WireError::Failed(e.to_string())) })
+        Box::pin(async move { self.send_binary(frame).await.map_err(|e| WireError::Failed(e.to_string())) })
     }
 
     fn close(self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        Box::pin(self.close_async())
+        Box::pin(self.close())
     }
 }
 
 impl LiveSource for LiveReader {
     fn recv<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<Incoming, WireError>> + Send + 'a>> {
-        Box::pin(async move { self.recv_async().await.map_err(|e| WireError::Failed(e.to_string())) })
+        Box::pin(async move { self.recv().await.map_err(|e| WireError::Failed(e.to_string())) })
     }
 }
 
@@ -272,7 +272,7 @@ pub(crate) async fn connect_moss(
     label: &'static str,
 ) -> Result<Option<(LiveWriter, LiveReader)>, WireError> {
     let key = vibevalley_kit::core::Secret::new(bearer_token);
-    match connect_async(url, &key, cancel).await {
+    match connect(url, &key, cancel).await {
         Ok(pair) => Ok(Some(pair)),
         Err(RealtimeError::Cancelled) => Ok(None),
         Err(err) => {

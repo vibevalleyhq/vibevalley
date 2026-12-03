@@ -131,17 +131,17 @@ mod tests {
             Arc::new(PublicDownload),
         ));
         let storage = Storage::open(&home, ctx.clone()).await.unwrap();
-        let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
+        let channel = crate::channel::open_chat(ctx.clone(), storage, false).await.unwrap();
         let repo = Repo::open(&work_root, 2).await.unwrap();
         let cfg = RuntimeConfig {
             data_dir: home.join("issues"),
             repos_dir: Some(repos_dir.clone()),
             ..RuntimeConfig::under(&home)
         };
-        let (runtime, _) = crate::runtime::open_runtime_with_registry_async(ctx.clone(), None, Arc::new(Registry::new()), cfg)
+        let (runtime, _) = crate::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), cfg)
             .await
             .unwrap();
-        let game = crate::game::open_game_async(&home, ctx.clone(), repo).await;
+        let game = crate::game::open_game(&home, ctx.clone(), repo).await;
 
         let mut issue = Issue::new("i1", 1, "Ship harvest", 10);
         issue.repo = Some("demo".into());
@@ -200,7 +200,7 @@ mod tests {
         }
         assert!(!game.plays_snapshot().contains_key("w1"));
 
-        game.close_async().await;
+        game.close().await;
         runtime.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
         ctx.service.close().await;

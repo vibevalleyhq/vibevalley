@@ -284,7 +284,7 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
         }
     };
     Ok(
-        match crate::gateway::api::dispatch_mcp_message_async(door, token, message_json.to_string()).await {
+        match crate::gateway::api::dispatch_mcp_message(door, token, message_json.to_string()).await {
             Ok(Some(answer_json)) => {
                 let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
                 mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))

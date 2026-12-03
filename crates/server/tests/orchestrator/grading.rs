@@ -105,7 +105,7 @@ fn regression_issue_criteria_grade_the_builtin_worker_with_only_its_own_delivery
     }
     assert!(json!(requests[3].messages).to_string().contains("use the required content"));
     drop(requests);
-    let runs = vibevalley_kit::rt::block_on(s.test_internals().board.runs_async(&id)).unwrap();
+    let runs = vibevalley_kit::rt::block_on(s.test_internals().board.runs(&id)).unwrap();
     assert_eq!(runs.len(), 1);
     let work = std::path::PathBuf::from(crate::support::board_session(s.test_internals().board, &run.session).unwrap().cwd.unwrap());
     assert_eq!(std::fs::read_to_string(work.join("graded.txt")).unwrap(), "required-content");

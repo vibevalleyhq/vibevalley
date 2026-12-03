@@ -9,7 +9,7 @@ use vibevalley_kit::time::DurationExt;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
 #[cfg(test)]
-use vibevalley_realtime::moss::connect_async;
+use vibevalley_realtime::moss::connect;
 use vibevalley_realtime::moss::{Effect, LiveReader, LiveWriter, Session, Setup, pcm16_to_wav};
 use vibevalley_server::gateway::api::{BoxFuture, LiveVoiceLine, LiveVoicePort, SharedLiveVoice};
 
@@ -1257,7 +1257,7 @@ mod tests {
         });
 
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect_async(&format!("ws://{addr}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{addr}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let mut updates = Vec::new();

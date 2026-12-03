@@ -212,7 +212,7 @@ impl Orchestrator {
     }
 
     /// `stop`: ends its turn under way and drops what waits for it.
-    pub async fn stop_async(&self, agent: Option<&str>) {
+    pub async fn stop(&self, agent: Option<&str>) {
         let id = self.target(agent);
         let Some(me) = self.state.lock().instances.get(&id).cloned() else { return };
         me.pending.store(false, Ordering::SeqCst);

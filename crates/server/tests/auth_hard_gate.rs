@@ -225,14 +225,14 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
 
     let created = app
         .router()
-        .call_as(Caller::User, "issue.create", json!({ "title": "Seed issue", "deliver": "answer" }));
+        .call_as_sync(Caller::User, "issue.create", json!({ "title": "Seed issue", "deliver": "answer" }));
     assert_eq!(created.biz_code, 0, "{}", created.message);
     let seed_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
     let default_channel = app.test_internals().channel.default_channel();
 
     // 1. Trigger a Patrol turn without user words.
     assert!(block_on(
-        app.test_internals().agent.orchestrator.hear_patrol_async(&default_channel, "发现工单无人处理")
+        app.test_internals().agent.orchestrator.hear_patrol(&default_channel, "发现工单无人处理")
     ));
     model.wait_seen("patrol turn completed", |seen| {
         seen.iter().any(|r| {
@@ -247,20 +247,20 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     crate::support::wait_until_channel_event(app.test_internals().channel, Duration::from_secs(10), "patrol reply", || {
         let msgs = app
             .router()
-            .call_as(Caller::User, "channel.message.list", json!({ "id": default_channel }))
+            .call_as_sync(Caller::User, "channel.message.list", json!({ "id": default_channel }))
             .data?;
         msgs.as_array()?.iter().any(|m| m["text"] == "巡查发现问题，已先汇报。").then_some(())
     });
 
     // Verify patrol created NO started issue and did NOT mutate #1.
-    let issues: Vec<Issue> = serde_json::from_value(app.router().call_as(Caller::User, "issue.list", json!({})).data.unwrap()).unwrap();
+    let issues: Vec<Issue> = serde_json::from_value(app.router().call_as_sync(Caller::User, "issue.list", json!({})).data.unwrap()).unwrap();
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].id, seed_id);
     assert_eq!(issues[0].status, IssueStatus::Backlog);
     assert_eq!(issues[0].priority, vibevalley_protocol::Priority::Medium);
 
     // 2. Schedule an approved user cron firing into the orchestrator.
-    let cron_res = app.router().call_as(
+    let cron_res = app.router().call_as_sync(
         Caller::User,
         "cron.create",
         json!({
@@ -271,18 +271,18 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     );
     assert_eq!(cron_res.biz_code, 0, "{}", cron_res.message);
     clock.advance(Duration::from_millis(1_500));
-    block_on(app.test_internals().orchestration.cron.tick_async());
+    block_on(app.test_internals().orchestration.cron.tick());
 
     crate::support::wait_until_channel_event(app.test_internals().channel, Duration::from_secs(10), "cron reply", || {
         let msgs = app
             .router()
-            .call_as(Caller::User, "channel.message.list", json!({ "id": default_channel }))
+            .call_as_sync(Caller::User, "channel.message.list", json!({ "id": default_channel }))
             .data?;
         msgs.as_array()?.iter().any(|m| m["text"] == "定时检查已更新优先级。").then_some(())
     });
 
     // Approved cron updated priority (`Tier 3`), while `done` (`Tier 4`) was STILL hard-rejected!
-    let updated_seed: Issue = serde_json::from_value(app.router().call_as(Caller::User, "issue.get", json!({ "id": seed_id })).data.unwrap()).unwrap();
+    let updated_seed: Issue = serde_json::from_value(app.router().call_as_sync(Caller::User, "issue.get", json!({ "id": seed_id })).data.unwrap()).unwrap();
     assert_eq!(updated_seed.priority, vibevalley_protocol::Priority::High);
     assert_eq!(updated_seed.status, IssueStatus::Backlog);
 
@@ -319,7 +319,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     // Mode 1: Drafting (`起草`)
     let draft_issue: Value = app
         .router()
-        .call_as(
+        .call_as_sync(
             Caller::User,
             "issue.create",
             json!({ "title": "Draft mode check", "repo": "farm", "agent": profile.id }),
@@ -329,7 +329,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     let draft_id = draft_issue["id"].as_str().unwrap().to_string();
     let refine = app
         .router()
-        .call_as(Caller::User, "issue.refine", json!({ "id": draft_id, "text": "查清楚需求" }));
+        .call_as_sync(Caller::User, "issue.refine", json!({ "id": draft_id, "text": "查清楚需求" }));
     assert_eq!(refine.biz_code, 0, "{}", refine.message);
 
     let draft_opts = opened_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -376,7 +376,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     // Mode 2: ReadOnlyAnswer (`只读问答`)
     let ans_issue: Value = app
         .router()
-        .call_as(
+        .call_as_sync(
             Caller::User,
             "issue.create",
             json!({ "title": "Readonly Q&A", "repo": "farm", "deliver": "answer", "agent": profile.id }),
@@ -386,7 +386,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     let ans_id = ans_issue["id"].as_str().unwrap().to_string();
     let ans_start = app
         .router()
-        .call_as(Caller::User, "issue.status.update", json!({ "id": ans_id, "status": "todo" }));
+        .call_as_sync(Caller::User, "issue.status.update", json!({ "id": ans_id, "status": "todo" }));
     assert_eq!(ans_start.biz_code, 0, "{}", ans_start.message);
 
     let ans_opts = opened_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -444,7 +444,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     // Mode 3: Execution (`执行`)
     let exec_issue: Value = app
         .router()
-        .call_as(
+        .call_as_sync(
             Caller::User,
             "issue.create",
             json!({ "title": "Exec work", "repo": "farm", "deliver": "change", "agent": profile.id }),
@@ -454,7 +454,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     let exec_id = exec_issue["id"].as_str().unwrap().to_string();
     let exec_start = app
         .router()
-        .call_as(Caller::User, "issue.status.update", json!({ "id": exec_id, "status": "todo" }));
+        .call_as_sync(Caller::User, "issue.status.update", json!({ "id": exec_id, "status": "todo" }));
     assert_eq!(exec_start.biz_code, 0, "{}", exec_start.message);
 
     let exec_opts = opened_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -501,7 +501,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     ))
     .unwrap();
     let profile = install_worker(&app1);
-    let created = app1.router().call_as(
+    let created = app1.router().call_as_sync(
         Caller::User,
         "issue.create",
         json!({ "title": "Pausable job", "repo": "app", "agent": profile.id }),
@@ -509,14 +509,14 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
     let started = app1
         .router()
-        .call_as(Caller::User, "issue.status.update", json!({ "id": issue_id, "status": "todo" }));
+        .call_as_sync(Caller::User, "issue.status.update", json!({ "id": issue_id, "status": "todo" }));
     assert_eq!(started.biz_code, 0, "{}", started.message);
 
     let working = wait_stage(app1.test_internals().board, &issue_id, StageKind::Working);
     let sid = working.latest_session_id().unwrap().clone();
 
     // Pause via `session.stop` (Caller::User).
-    let stopped = app1.router().call_as(Caller::User, "session.stop", json!({ "id": sid }));
+    let stopped = app1.router().call_as_sync(Caller::User, "session.stop", json!({ "id": sid }));
     assert_eq!(stopped.biz_code, 0, "{}", stopped.message);
     let paused = wait_stage(app1.test_internals().board, &issue_id, StageKind::Stuck);
     assert_eq!(paused.stage.stuck, Some(StuckReason::Interrupted));
@@ -543,15 +543,15 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     assert_eq!(reloaded_pause.source, vibevalley_protocol::HumanPauseSource::UserStop);
 
     // Non-user message & queue refresh MUST NOT resume the paused issue.
-    let non_user_res = block_on(app2.test_internals().board.tell_message_from_async(&issue_id, "auto ping", "non-user-1", false));
+    let non_user_res = block_on(app2.test_internals().board.tell_message_from(&issue_id, "auto ping", "non-user-1", false));
     assert!(non_user_res.is_err());
-    block_on(app2.test_internals().board.refresh_queue_async()).unwrap();
+    block_on(app2.test_internals().board.refresh_queue()).unwrap();
     assert!(board_issue(app2.test_internals().board, &issue_id).unwrap().mandate.is_paused());
 
     // Explicit user resume via `issue.status.update` clears `mandate.pause` and runs to review.
     let resumed = app2
         .router()
-        .call_as(Caller::User, "issue.status.update", json!({ "id": issue_id, "status": "todo" }));
+        .call_as_sync(Caller::User, "issue.status.update", json!({ "id": issue_id, "status": "todo" }));
     assert_eq!(resumed.biz_code, 0, "{}", resumed.message);
     let reviewing = wait_stage(app2.test_internals().board, &issue_id, StageKind::Reviewing);
     assert!(reviewing.mandate.pause.is_none());
@@ -603,7 +603,7 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
     app.set_mcp_url(door);
 
     let profile = install_worker(&app);
-    let created = app.router().call_as(
+    let created = app.router().call_as_sync(
         Caller::User,
         "issue.create",
         json!({ "title": "Report then disconnect", "repo": "app", "agent": profile.id }),
@@ -611,12 +611,12 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
     let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
     let started = app
         .router()
-        .call_as(Caller::User, "issue.status.update", json!({ "id": issue_id, "status": "todo" }));
+        .call_as_sync(Caller::User, "issue.status.update", json!({ "id": issue_id, "status": "todo" }));
     assert_eq!(started.biz_code, 0, "{}", started.message);
 
     let stuck = wait_stage(app.test_internals().board, &issue_id, StageKind::Stuck);
     assert_eq!(stuck.stage.stuck, Some(StuckReason::Failed));
-    let runs = block_on(app.test_internals().board.runs_async(&issue_id)).unwrap();
+    let runs = block_on(app.test_internals().board.runs(&issue_id)).unwrap();
     let last_run = runs.last().unwrap();
     assert_eq!(last_run.outcome, Some(Outcome::Failed));
     assert!(last_run.summary.contains("已完成补丁 commit 987654"), "{}", last_run.summary);

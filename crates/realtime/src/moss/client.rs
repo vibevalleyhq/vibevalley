@@ -13,7 +13,7 @@ use vibevalley_kit::net::outbound::{self, Fetch, FetchError, ReadError, read_max
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::task::{spawn, spawn_blocking, try_blocking};
 
-use super::connect::{LiveReader, LiveWriter, connect_async};
+use super::connect::{LiveReader, LiveWriter, connect};
 use super::error::{ApiError, Error};
 use super::file::{Deleted, File, Upload, file_id_ok};
 use super::model::{API_BASE, TranscribeModel};
@@ -110,11 +110,11 @@ impl Moss {
 
     /// Opens MOSS Live at `url` ([`super::Setup::url`] or [`super::Session::url`]) with this key.
     pub async fn connect_live(&self, url: &str, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
-        connect_async(url, &self.key, cancel).await
+        connect(url, &self.key, cancel).await
     }
 
     /// One-shot batch transcription of a WAV clip via `POST /audio/transcriptions`.
-    pub async fn transcribe_wav_async(&self, model: TranscribeModel, wav: Vec<u8>, cancel: &CancellationToken) -> Result<String, Error> {
+    pub async fn transcribe_wav(&self, model: TranscribeModel, wav: Vec<u8>, cancel: &CancellationToken) -> Result<String, Error> {
         let request = Transcription::new(
             model,
             Source::File {
@@ -127,8 +127,8 @@ impl Moss {
     }
 
     /// One cheap authenticated read; a refused key comes back as [`Error::Api`] with [`ApiError::rejects_key`].
-    pub async fn check_key_async(&self, cancel: &CancellationToken) -> Result<(), Error> {
-        self.voices_async(&VoiceQuery { limit: 1, after: None }, cancel).await.map(drop)
+    pub async fn check_key(&self, cancel: &CancellationToken) -> Result<(), Error> {
+        self.voices(&VoiceQuery { limit: 1, after: None }, cancel).await.map(drop)
     }
 
     pub async fn speech(&self, speech: &Speech, cancel: &CancellationToken) -> Result<AudioBytes, Error> {
@@ -208,7 +208,7 @@ impl Moss {
             .checked()
     }
 
-    pub async fn voices_async(&self, query: &VoiceQuery, cancel: &CancellationToken) -> Result<VoicePage, Error> {
+    pub async fn voices(&self, query: &VoiceQuery, cancel: &CancellationToken) -> Result<VoicePage, Error> {
         let path = query.path()?;
         Ok(self.call::<PageWire>(Method::Get, &path, None, SHORT, cancel).await?.into())
     }

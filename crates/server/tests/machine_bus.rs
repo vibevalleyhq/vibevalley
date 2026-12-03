@@ -47,7 +47,7 @@ fn http_client() -> vibevalley_kit::http::Client {
 fn enable_remote(started: &vibevalley_server::App) -> String {
     let enabled = started
         .router()
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
     assert_eq!(enabled.biz_code, 0, "{}", enabled.message);
     enabled.data.unwrap()["url"].as_str().unwrap().to_string()
 }
@@ -201,7 +201,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
     let machine_token = pair_device(&started, &remote_url, "machine", "Fleet Runner", Some(SCOPE_REMOTE_MACHINE));
 
     // Local machine is always present immediately at boot.
-    let initial = started.router().call_as(Caller::User, "machine.list", json!({}));
+    let initial = started.router().call_as_sync(Caller::User, "machine.list", json!({}));
     assert_eq!(initial.biz_code, 0, "{}", initial.message);
     let list: Vec<vibevalley_protocol::MachineInfo> = serde_json::from_value(initial.data.unwrap()).unwrap();
     assert_eq!(list.len(), 1);
@@ -243,7 +243,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         )
         .await;
 
-        crate::support::wait_until_transition_async(started.ctx(), Duration::from_secs(3), "gpu-1 inventory updated", || {
+        crate::support::await_transition(started.ctx(), Duration::from_secs(3), "gpu-1 inventory updated", || {
             let mut found = false;
             if let Ok(slice) =
                 serde_json::from_str::<vibevalley_protocol::SessionsSlice>(&started.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Sessions))
@@ -258,7 +258,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         .await;
 
         let listed: Vec<vibevalley_protocol::MachineInfo> =
-            serde_json::from_value(started.router().call_as(Caller::User, "machine.list", json!({})).data.unwrap()).unwrap();
+            serde_json::from_value(started.router().call_as_sync(Caller::User, "machine.list", json!({})).data.unwrap()).unwrap();
         let gpu = listed.iter().find(|m| m.id == "gpu-1").expect("gpu-1 in machine.list");
         assert_eq!(gpu.status, MachineStatus::Online);
         assert_eq!(gpu.runtimes.len(), 2);
@@ -279,7 +279,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         .await;
         assert!(matches!(recv_frame(&mut sbx_ws).await, MachineWireFrame::MachineHelloAck(_)));
 
-        crate::support::wait_until_transition_async(started.ctx(), Duration::from_secs(3), "sbx-9 online", || {
+        crate::support::await_transition(started.ctx(), Duration::from_secs(3), "sbx-9 online", || {
             let slice: vibevalley_protocol::SessionsSlice =
                 serde_json::from_str(&started.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Sessions)).ok()?;
             slice.machines.iter().any(|m| m.id == "sbx-9" && m.ephemeral && m.online).then_some(())
@@ -289,20 +289,20 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         // 3. Disconnect ephemeral sandbox -> emitted `MachineRemoved` drops it completely.
         let _ = sbx_ws.close().await;
         drop(sbx_ws);
-        crate::support::wait_until_transition_async(started.ctx(), Duration::from_secs(3), "sbx-9 removed", || {
+        crate::support::await_transition(started.ctx(), Duration::from_secs(3), "sbx-9 removed", || {
             let slice: vibevalley_protocol::SessionsSlice =
                 serde_json::from_str(&started.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Sessions)).ok()?;
             (!slice.machines.iter().any(|m| m.id == "sbx-9")).then_some(())
         })
         .await;
         let after_sbx: Vec<vibevalley_protocol::MachineInfo> =
-            serde_json::from_value(started.router().call_as(Caller::User, "machine.list", json!({})).data.unwrap()).unwrap();
+            serde_json::from_value(started.router().call_as_sync(Caller::User, "machine.list", json!({})).data.unwrap()).unwrap();
         assert!(!after_sbx.iter().any(|m| m.id == "sbx-9"));
 
         // 4. Disconnect persistent `gpu-1` -> stays listed with `Offline`.
         let _ = gpu_ws.close().await;
         drop(gpu_ws);
-        crate::support::wait_until_transition_async(started.ctx(), Duration::from_secs(3), "gpu-1 offline", || {
+        crate::support::await_transition(started.ctx(), Duration::from_secs(3), "gpu-1 offline", || {
             let slice: vibevalley_protocol::SessionsSlice =
                 serde_json::from_str(&started.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Sessions)).ok()?;
             slice
@@ -325,7 +325,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     let machine_token = pair_device(&started, &remote_url, "machine", "GPU Worker", Some(SCOPE_REMOTE_MACHINE));
 
     // Create a local repo with an `origin` remote URL so PR-first dispatch resolves `repo_ref`.
-    let repo_created = started.router().call_as(Caller::User, "repo.create", json!({ "name": "demo" }));
+    let repo_created = started.router().call_as_sync(Caller::User, "repo.create", json!({ "name": "demo" }));
     assert_eq!(repo_created.biz_code, 0, "{}", repo_created.message);
     let repo_path = dir.path().join("repos/demo");
     let git_status = std::process::Command::new("git")
@@ -361,7 +361,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     });
 
     // Create an issue pinned to `machineId: "gpu-dev"` and dispatch it via `issue.status.update`.
-    let created = started.router().call_as(
+    let created = started.router().call_as_sync(
         Caller::User,
         "issue.create",
         json!({
@@ -379,7 +379,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     let hub_dispatch = started.router().clone();
     let issue_id_for_dispatch = issue_id.clone();
     let dispatch_handle =
-        std::thread::spawn(move || hub_dispatch.call_as(Caller::User, "issue.status.update", json!({ "id": issue_id_for_dispatch, "status": "todo" })));
+        std::thread::spawn(move || hub_dispatch.call_as_sync(Caller::User, "issue.status.update", json!({ "id": issue_id_for_dispatch, "status": "todo" })));
 
     // Drive the remote WS side of `session.open`, `session.input`, partial events, DROP, RECONNECT, and lossless replay!
     let (session_id, mcp_token) = vibevalley_kit::rt::block_on(async {
@@ -706,7 +706,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
     let machine_token = pair_device(&started, &remote_url, "machine", "Attach Runner", Some(SCOPE_REMOTE_MACHINE));
 
     let payload = b"remote-machine-attachment-bytes";
-    let created = started.router().call_as(
+    let created = started.router().call_as_sync(
         Caller::User,
         "attachment.create",
         json!({

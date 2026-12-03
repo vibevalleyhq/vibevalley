@@ -27,7 +27,7 @@ fn a_split_queues_its_children_in_dependency_order_without_server_branch_merging
     let prompts = rt.prompts.clone();
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    let parent = block_on(w.board.create_async(issue("Big", Some(&main)))).unwrap();
+    let parent = block_on(w.board.create(issue("Big", Some(&main)))).unwrap();
     let drafts = vec![
         ChildDraft {
             id: "a".into(),
@@ -49,12 +49,12 @@ fn a_split_queues_its_children_in_dependency_order_without_server_branch_merging
         needs: vec!["x".into()],
         ..Default::default()
     }];
-    assert!(block_on(w.board.split_async(&parent.id, bad)).is_err());
-    let children = block_on(w.board.split_async(&parent.id, drafts)).unwrap();
+    assert!(block_on(w.board.split(&parent.id, bad)).is_err());
+    let children = block_on(w.board.split(&parent.id, drafts)).unwrap();
     assert_eq!(children.len(), 2);
     assert_eq!(children[1].blocked_by, vec![children[0].id.clone()]);
     assert!(
-        block_on(w.board.split_async(
+        block_on(w.board.split(
             &parent.id,
             vec![ChildDraft {
                 id: "c".into(),
@@ -110,9 +110,9 @@ fn directoryless_parent_can_split_and_complete_with_note_and_answer_receipts() {
         }
     });
     let w = world(vec![rt], |_| {});
-    let parent = block_on(w.board.create_async(issue("Write RFC", None))).unwrap();
+    let parent = block_on(w.board.create(issue("Write RFC", None))).unwrap();
     assert!(parent.repo.is_none());
-    let children = block_on(w.board.split_async(
+    let children = block_on(w.board.split(
         &parent.id,
         vec![
             ChildDraft {
@@ -168,8 +168,8 @@ fn a_draft_writes_the_issue_up_and_leaves_no_trace() {
     });
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(issue("Port", Some(&main)))).unwrap();
-    block_on(w.board.refine_async(&vibevalley_protocol::IssueRefineInput {
+    block_on(w.board.create(issue("Port", Some(&main)))).unwrap();
+    block_on(w.board.refine(&vibevalley_protocol::IssueRefineInput {
         id: "1".into(),
         text: Some("it should listen somewhere".into()),
         edit: None,
@@ -185,11 +185,11 @@ fn a_draft_writes_the_issue_up_and_leaves_no_trace() {
     let drafted = wait_issue(&w.board, "1", "drafted", |t| t.refining.is_none() && t.title != "Port");
     assert_eq!(drafted.title, "Serve on a port");
     assert_eq!(drafted.description, "Why it has none To do add a flag Files");
-    let markdown = block_on(w.board.read_body_note_markdown_async(&drafted));
+    let markdown = block_on(w.board.read_body_note_markdown(&drafted));
     assert!(markdown.contains("Why") && markdown.contains("it has none"), "{markdown}");
     assert!(markdown.contains("- add a flag"), "{markdown}");
     assert!(markdown.contains("- src/main.rs"), "{markdown}");
-    let rows = block_on(w.board.acceptance_rows_async(&drafted));
+    let rows = block_on(w.board.acceptance_rows(&drafted));
     assert_eq!(
         rows.iter().map(|r| (r.id.as_str(), r.standard.as_str())).collect::<Vec<_>>(),
         [("r1", "app --port 8080 serves")]

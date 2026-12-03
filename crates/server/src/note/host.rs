@@ -231,7 +231,7 @@ mod tests {
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: home.clone(),
             work_root: dir.path().join("work"),
             version: "test".into(),

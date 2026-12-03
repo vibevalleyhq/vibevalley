@@ -465,7 +465,7 @@ impl Voice {
     }
 
     /// Transcribes raw WAV bytes via MOSS Transcription (`Use::Transcription`).
-    pub async fn transcribe_wav_async(&self, wav: Vec<u8>) -> Result<String, ApiError> {
+    pub async fn transcribe_wav(&self, wav: Vec<u8>) -> Result<String, ApiError> {
         self.ensure_running()?;
         if wav.len() <= 44 || wav.len() > (16 << 20) || !wav.starts_with(b"RIFF") || &wav[8..12] != b"WAVE" {
             return Err(ApiError::new(BizCode::InvalidInput, t("server.voice.asr.badAudio", &[])));

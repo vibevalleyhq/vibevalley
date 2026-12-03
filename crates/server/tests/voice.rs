@@ -85,7 +85,7 @@ impl Farm {
     }
 
     fn call(&self, op: &str, payload: Value) -> Envelope {
-        self.app.router().call_as(Caller::User, op, payload)
+        self.app.router().call_as_sync(Caller::User, op, payload)
     }
 
     fn ok(&self, op: &str, payload: Value) -> Value {
@@ -275,13 +275,13 @@ fn a_farm_call_runs_over_moss_live() {
     assert!(input.ends_with("[来源：通话]\n现在有几张工单？"), "{input}");
 
     // Heard and said transcripts go into chat; sendKey deduplicates, greeting is skipped.
-    vibevalley_kit::rt::block_on(f.voice().heard_async(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
-    vibevalley_kit::rt::block_on(f.voice().heard_async(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().heard(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().heard(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
     assert_eq!(f.messages().iter().filter(|m| m["text"] == "现在有几张工单？").count(), 1);
     assert_eq!(f.message("现在有几张工单？").unwrap()["spoken"], true);
 
-    vibevalley_kit::rt::block_on(f.voice().said_async(&agent, " 我在呢。 ")).unwrap();
-    vibevalley_kit::rt::block_on(f.voice().said_async(&agent, "一共三张，两张在做。")).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().said(&agent, " 我在呢。 ")).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().said(&agent, "一共三张，两张在做。")).unwrap();
     assert!(f.message("我在呢。").is_none());
     let said = f.message("一共三张，两张在做。").expect("kept");
     assert_eq!((said["from"].as_str(), said["spoken"].as_bool()), (Some("orchestrator"), Some(true)), "{said}");
@@ -289,13 +289,13 @@ fn a_farm_call_runs_over_moss_live() {
     // The host's socket closing ends the call.
     drop(line);
     assert_eq!(
-        vibevalley_kit::rt::block_on(f.voice().heard_async(&agent, "喂", None, None))
+        vibevalley_kit::rt::block_on(f.voice().heard(&agent, "喂", None, None))
             .unwrap_err()
             .biz_code,
         BizCode::VoiceCallFailed
     );
     assert_eq!(
-        vibevalley_kit::rt::block_on(f.voice().said_async(&agent, "在")).unwrap_err().biz_code,
+        vibevalley_kit::rt::block_on(f.voice().said(&agent, "在")).unwrap_err().biz_code,
         BizCode::VoiceCallFailed
     );
     assert!(!f.voice().speak("没人听"));
@@ -368,11 +368,11 @@ fn asr_dictation_and_transcription_work_offline() {
     let update: Value = serde_json::from_str(&update_frame.to_json()).unwrap();
     assert_eq!(update["session"]["tools"], json!([]));
 
-    let bad = vibevalley_kit::rt::block_on(f.voice().transcribe_wav_async(b"not-wav".to_vec())).unwrap_err();
+    let bad = vibevalley_kit::rt::block_on(f.voice().transcribe_wav(b"not-wav".to_vec())).unwrap_err();
     assert_eq!(bad.biz_code, BizCode::InvalidInput);
 
     let wav = pcm16_to_wav(&[1, 0, 2, 0], 16_000, 1);
-    let transcribed = vibevalley_kit::rt::block_on(f.voice().transcribe_wav_async(wav)).unwrap();
+    let transcribed = vibevalley_kit::rt::block_on(f.voice().transcribe_wav(wav)).unwrap();
     assert_eq!(transcribed, "合成听写结果");
 
     // Unbinding Transcription disables batch transcription while leaving Live ASR line available.
@@ -408,7 +408,7 @@ fn asr_dictation_and_transcription_work_offline() {
 #[test]
 fn asr_transcript_polish_restores_punctuation_and_preserves_empty_fallback() {
     let f = farm(&["我想看一下日志。", "   "]);
-    let polished = vibevalley_kit::rt::block_on(f.voice().polish_transcript_async("呃 那个 我想我想 看一下 日志")).unwrap();
+    let polished = vibevalley_kit::rt::block_on(f.voice().polish_transcript("呃 那个 我想我想 看一下 日志")).unwrap();
     assert_eq!(polished, "我想看一下日志。");
     let seen = f.model.seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
@@ -420,6 +420,6 @@ fn asr_transcript_polish_restores_punctuation_and_preserves_empty_fallback() {
     drop(seen);
 
     // Empty model completion falls back cleanly to the trimmed raw transcript.
-    let kept = vibevalley_kit::rt::block_on(f.voice().polish_transcript_async("  keep raw text  ")).unwrap();
+    let kept = vibevalley_kit::rt::block_on(f.voice().polish_transcript("  keep raw text  ")).unwrap();
     assert_eq!(kept, "keep raw text");
 }

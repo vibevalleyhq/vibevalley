@@ -80,7 +80,7 @@ pub trait Realtime: Send + Sync {
     fn verify_async<'a>(&'a self, key: &'a Secret, model: &'a str) -> crate::BoxFuture<'a, Verdict>;
 }
 
-/// Verifies a MOSS API key via [`Moss::check_key_async`] (`GET /audio/voices?limit=1`)
+/// Verifies a MOSS API key via [`Moss::check_key`] (`GET /audio/voices?limit=1`)
 /// after validating that `model` is a known [`LiveModel`].
 pub struct HttpProbe(pub Arc<dyn Fetch>);
 
@@ -96,7 +96,7 @@ impl Realtime for HttpProbe {
             }
             let moss = Moss::with_fetch(self.0.clone(), vibevalley_kit::core::Secret::new(key.expose()));
             let cancel = CancellationToken::new();
-            match vibevalley_kit::task::timeout(Duration::from_secs(8), moss.check_key_async(&cancel)).await {
+            match vibevalley_kit::task::timeout(Duration::from_secs(8), moss.check_key(&cancel)).await {
                 Err(_) => {
                     cancel.cancel();
                     Verdict::Silent
@@ -124,7 +124,7 @@ impl Transcriber for HttpTranscriber {
         Box::pin(async move {
             let model = model.parse::<TranscribeModel>().map_err(|e| e.to_string())?;
             let moss = Moss::with_fetch(self.0.clone(), vibevalley_kit::core::Secret::new(key.expose()));
-            moss.transcribe_wav_async(model, wav, &CancellationToken::new())
+            moss.transcribe_wav(model, wav, &CancellationToken::new())
                 .await
                 .map_err(|e| redact(key, &e.to_string()))
         })

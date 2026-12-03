@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use vibevalley_kit::core::time::system_clock;
 use vibevalley_protocol::SayRequest;
 
-use super::{Saying, local_user_id, open_chat_async};
+use super::{Saying, local_user_id, open_chat};
 use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use crate::service::Service;
 use crate::storage::Storage;
@@ -30,7 +30,7 @@ async fn test_context(home: &std::path::Path) -> (Arc<Context>, Arc<Storage>) {
 async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
     let dir = tempfile::tempdir().unwrap();
     let (ctx, storage) = test_context(dir.path()).await;
-    let chat = open_chat_async(ctx.clone(), storage, false).await.unwrap();
+    let chat = open_chat(ctx.clone(), storage, false).await.unwrap();
     let gid = chat.default_channel();
 
     let (msg, _) = chat
@@ -84,7 +84,7 @@ async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
 async fn async_channel_operations_and_thread_idempotency() {
     let dir = tempfile::tempdir().unwrap();
     let (ctx, storage) = test_context(dir.path()).await;
-    let chat = open_chat_async(ctx.clone(), storage, false).await.unwrap();
+    let chat = open_chat(ctx.clone(), storage, false).await.unwrap();
 
     let cid = chat.open_channel("async-room", "native async room", "").await.unwrap().id;
 
@@ -120,7 +120,7 @@ async fn async_channel_operations_and_thread_idempotency() {
 async fn channel_follow_and_reports_emit_reset_when_history_catch_up_fails() {
     let dir = tempfile::tempdir().unwrap();
     let (ctx, storage) = test_context(dir.path()).await;
-    let chat = open_chat_async(ctx.clone(), storage, false).await.unwrap();
+    let chat = open_chat(ctx.clone(), storage, false).await.unwrap();
     let cid = chat.open_channel("reset-room", "reset room", "").await.unwrap().id;
 
     // Close DB so history catch-up fails inside the spawned follow/reports tasks.

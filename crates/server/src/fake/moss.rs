@@ -41,7 +41,7 @@ struct OfflineVendor(Arc<Mutex<State>>);
 
 impl Fetch for OfflineVendor {
     fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
-        Box::pin(async move { answer_async(&self.0, request, cancel).await })
+        Box::pin(async move { answer(&self.0, request, cancel).await })
     }
 }
 
@@ -81,7 +81,7 @@ fn empty(status: u16) -> Result<Response, FetchError> {
 }
 
 /// An answer that never arrives: waits out `timeout` unless `cancel` fires first.
-async fn never_async(timeout: Duration, cancel: CancellationToken) -> Result<Response, FetchError> {
+async fn never(timeout: Duration, cancel: CancellationToken) -> Result<Response, FetchError> {
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(FetchError::Network("cancelled".into())),
@@ -186,7 +186,7 @@ fn multipart(kind: &str, body: &[u8]) -> Vec<(String, Option<String>, Vec<u8>)> 
     out
 }
 
-async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToken) -> Result<Response, FetchError> {
+async fn answer(state: &Mutex<State>, r: Request, cancel: CancellationToken) -> Result<Response, FetchError> {
     if cancel.is_cancelled() {
         return Err(FetchError::Network("cancelled".into()));
     }
@@ -222,7 +222,7 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
     if path == format!("{MOSS}/images/generations") && r.method == "POST" && !form {
         let prompt = input["prompt"].as_str().unwrap_or("");
         if prompt.contains("[media:hold]") {
-            return never_async(r.timeout, cancel).await;
+            return never(r.timeout, cancel).await;
         }
         if prompt.contains("[media:unknown]") {
             return empty(503);
@@ -286,7 +286,7 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
             .map(|p| String::from_utf8_lossy(&p.2).to_string())
             .unwrap_or_default();
         if name.contains("[clone:hold]") {
-            return never_async(r.timeout, cancel).await;
+            return never(r.timeout, cancel).await;
         }
         if name.contains("[clone:unknown]") {
             return empty(503);
@@ -401,7 +401,7 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
             input["input"].as_str().unwrap_or("").to_string()
         };
         if text.contains("[audio:hold]") {
-            return never_async(r.timeout, cancel).await;
+            return never(r.timeout, cancel).await;
         }
         if text.contains("[audio:unknown]") {
             return empty(503);
@@ -436,7 +436,7 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
     if path == format!("{MOSS}/audio/speech") && r.method == "POST" && !form {
         let text = input["input"].as_str().unwrap_or("").to_string();
         if text.contains("[speech:hold]") {
-            return never_async(r.timeout, cancel).await;
+            return never(r.timeout, cancel).await;
         }
         if text.contains("[speech:unknown]") {
             return empty(503);
@@ -623,7 +623,7 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
             }
         };
         if hold {
-            return never_async(r.timeout, cancel).await;
+            return never(r.timeout, cancel).await;
         }
     }
     Err(FetchError::Network(format!("the offline network has no {} {}", r.method, path)))

@@ -99,7 +99,7 @@ impl IssueChat {
             async move {
                 let Some(ic) = w.upgrade() else { return Ok::<(), String>(()) };
                 let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
-                ic.handle_report_async(&report).await.map_err(|e| e.to_string())
+                ic.handle_report(&report).await.map_err(|e| e.to_string())
             }
         });
 
@@ -137,7 +137,7 @@ impl IssueChat {
         ic
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.cancel.cancel();
         let coordinator = self.coordinator.lock().take();
         if let Some(handle) = coordinator {
@@ -193,10 +193,10 @@ impl IssueChat {
 
     /// Persists durable session/helper reports directly to standalone `issue_comment`
     /// (idempotent on `report:<run_id>`), without touching any hidden thread channel.
-    pub(crate) async fn handle_report_async(&self, report: &OutboxSessionReported) -> Result<(), ApiError> {
-        let s = match self.board.session_async(&report.id).await {
+    pub(crate) async fn handle_report(&self, report: &OutboxSessionReported) -> Result<(), ApiError> {
+        let s = match self.board.session(&report.id).await {
             Some(s) => s,
-            None => match self.board.past_session_async(&report.id).await {
+            None => match self.board.past_session(&report.id).await {
                 Some(s) => s,
                 None => return Ok(()),
             },
@@ -238,7 +238,7 @@ impl IssueChat {
         if tokens.is_empty() {
             return None;
         }
-        let issue = self.board.issue_async(issue_id).await.ok().flatten();
+        let issue = self.board.issue(issue_id).await.ok().flatten();
         let primary_agent = issue.as_ref().and_then(|i| i.assigned_agent()).map(str::to_string);
         let driver = self.runtime.driver();
         let mut collaborators = Vec::new();
@@ -279,9 +279,9 @@ impl IssueChat {
     }
 
     async fn issue_sessions(&self) -> Vec<Session> {
-        let issues = self.board.issues_async().await.unwrap_or_default();
+        let issues = self.board.issues().await.unwrap_or_default();
         self.board
-            .sessions_async()
+            .sessions()
             .await
             .unwrap_or_default()
             .into_iter()
@@ -290,16 +290,16 @@ impl IssueChat {
     }
 
     async fn on_issue(&self, issue: &str) -> Option<Session> {
-        if let Ok(Some(item)) = self.board.issue_async(issue).await
+        if let Ok(Some(item)) = self.board.issue(issue).await
             && let Some(id) = item.latest_session_id()
-            && let Some(session) = self.board.session_async(id).await
+            && let Some(session) = self.board.session(id).await
             && !session.is_readonly_issue_helper()
         {
             return Some(session);
         }
-        let issues = self.board.issues_async().await.unwrap_or_default();
+        let issues = self.board.issues().await.unwrap_or_default();
         self.board
-            .sessions_async()
+            .sessions()
             .await
             .unwrap_or_default()
             .into_iter()
@@ -308,7 +308,7 @@ impl IssueChat {
     }
 
     pub(crate) async fn session_issue(&self, session_id: &str) -> Option<String> {
-        let s = self.board.session_async(session_id).await?;
+        let s = self.board.session(session_id).await?;
         if !s.is_board_worker() {
             return None;
         }
@@ -427,8 +427,8 @@ mod tests {
             http,
         ));
         let storage = Storage::open(dir, ctx.clone()).await.unwrap();
-        let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
-        let board = Board::open_standalone_async(ctx.clone(), Arc::new(vibevalley_oar::Registry::new()), BoardConfig::under(dir))
+        let channel = crate::channel::open_chat(ctx.clone(), storage, false).await.unwrap();
+        let board = Board::open_standalone(ctx.clone(), Arc::new(vibevalley_oar::Registry::new()), BoardConfig::under(dir))
             .await
             .unwrap();
         let cancel = ctx.task.child_token();
@@ -449,7 +449,7 @@ mod tests {
         let (ctx, board, channel, ic) = test_issue_chat(dir.path()).await;
 
         let issue = board
-            .create_async(crate::issue::NewIssue {
+            .create(crate::issue::NewIssue {
                 title: "Standalone comment without hidden thread".into(),
                 ..Default::default()
             })
@@ -494,8 +494,8 @@ mod tests {
         assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
         assert!(channel.issue_thread_id(&issue.id).is_none());
 
-        ic.close_async().await;
-        board.close_async().await;
+        ic.close().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
     }
 
@@ -505,7 +505,7 @@ mod tests {
         let (ctx, board, channel, ic) = test_issue_chat(dir.path()).await;
 
         let issue = board
-            .create_async(crate::issue::NewIssue {
+            .create(crate::issue::NewIssue {
                 title: "Standalone report comment".into(),
                 ..Default::default()
             })
@@ -535,8 +535,8 @@ mod tests {
         assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
         assert!(channel.issue_thread_id(&issue.id).is_none());
 
-        ic.close_async().await;
-        board.close_async().await;
+        ic.close().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
     }
 }

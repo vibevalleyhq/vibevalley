@@ -75,7 +75,7 @@ fn callers_are_held_to_can() {
     let dir = tempfile::tempdir().unwrap();
     let started = app(dir.path());
     // server.health.get is for the user and remote callers only.
-    let env = serde_json::to_value(started.router().call_as(Caller::Session, "server.health.get", Value::Null)).unwrap();
+    let env = serde_json::to_value(started.router().call_as_sync(Caller::Session, "server.health.get", Value::Null)).unwrap();
     assert_eq!(env["bizCode"], 200002);
     vibevalley_kit::rt::block_on(started.close());
 }
@@ -195,7 +195,7 @@ fn subscriptions_send_until_stopped_and_refuse_before_the_first_event() {
     let bad = router.subscribe("channel.follow", json!({ "id": "c1" })).unwrap_err();
     assert_eq!(serde_json::to_value(bad).unwrap()["bizCode"], 100001);
     let (id, mut rx) = router.subscribe("channel.follow", json!({ "id": general, "after": 0 })).unwrap();
-    let sent = router.call_as(Caller::User, "channel.message.send", json!({ "id": general, "text": "hi" }));
+    let sent = router.call_as_sync(Caller::User, "channel.message.send", json!({ "id": general, "text": "hi" }));
     assert_eq!(sent.biz_code, 0, "{}", sent.message);
     let first = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), rx.recv()).await })
         .unwrap()
@@ -361,7 +361,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
         json!({ "shell": "ready" })
     );
 
-    let set_override = router.call_as(Caller::User, "debug.override.set", json!({ "rpcDelayMs": 15, "sliceDelayMs": 0 }));
+    let set_override = router.call_as_sync(Caller::User, "debug.override.set", json!({ "rpcDelayMs": 15, "sliceDelayMs": 0 }));
     assert_eq!(set_override.biz_code, 0, "{}", set_override.message);
 
     let ctx = CallerContext {

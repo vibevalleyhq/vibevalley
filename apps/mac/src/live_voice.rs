@@ -10,7 +10,7 @@ use vibevalley_protocol::HostLiveVoicePhase as Phase;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
 use vibevalley_realtime::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
 #[cfg(test)]
-use vibevalley_realtime::moss::{Incoming, connect_async};
+use vibevalley_realtime::moss::{Incoming, connect};
 use vibevalley_server::gateway::api::{LiveVoiceOutbound, SharedLiveVoice};
 
 use crate::audio_session::{LiveSink, LiveSource, MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
@@ -535,7 +535,7 @@ mod tests {
             socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
@@ -576,7 +576,7 @@ mod tests {
                 .unwrap();
         });
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
@@ -678,7 +678,7 @@ mod tests {
             socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);

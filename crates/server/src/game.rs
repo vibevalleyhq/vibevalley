@@ -60,6 +60,6 @@ impl FarmHost for ServerFarmHost {
     }
 }
 
-pub async fn open_game_async(home: &Path, ctx: Arc<Context>, repo: Arc<Repo>) -> Arc<Game> {
-    Game::open_with_host_async(home, Arc::new(ServerFarmHost { ctx, repo })).await
+pub async fn open_game(home: &Path, ctx: Arc<Context>, repo: Arc<Repo>) -> Arc<Game> {
+    Game::open_with_host(home, Arc::new(ServerFarmHost { ctx, repo })).await
 }

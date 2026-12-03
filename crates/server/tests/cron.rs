@@ -27,7 +27,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let app = server(dir.path(), clock.clone());
     let crons = app.test_internals().cron;
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "lab".into();
@@ -76,7 +76,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     );
     let once = once.data.unwrap_or_else(|| panic!("{}", once.message));
     assert_eq!(once["agent"], helper.id.as_str());
-    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick());
     assert_eq!(
         vibevalley_kit::rt::block_on(
             app.test_internals()
@@ -90,7 +90,7 @@ fn crons_are_kept_refused_and_run_when_due() {
         0
     );
     clock.advance(Duration::from_secs(60));
-    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick());
     let made = vibevalley_kit::rt::block_on(
         app.test_internals()
             .orchestration
@@ -110,7 +110,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     assert!(!after.enabled && after.last_run == Some(at));
     // Run once: the next tick makes nothing new.
     clock.advance(Duration::from_secs(60));
-    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick());
     assert_eq!(
         vibevalley_kit::rt::block_on(
             app.test_internals()

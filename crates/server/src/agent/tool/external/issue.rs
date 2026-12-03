@@ -187,7 +187,7 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         limit: Some(500),
         wants_user: None,
     };
-    let mut issues = tools.issue.list_async(&filter).await.tool_api()?;
+    let mut issues = tools.issue.list(&filter).await.tool_api()?;
     if let Some(agent) = agent_filter.as_deref() {
         issues.retain(|issue| matches_agent(issue, agent));
     }
@@ -205,13 +205,13 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
 
 async fn tool_issue_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: RequiredIdArgs) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &issue_ref(&args.id))?;
-    api_json(tools.issue.get_async(&id).await)
+    api_json(tools.issue.get(&id).await)
 }
 
 async fn tool_issue_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: IssueCreateArgs) -> ToolResult {
     let title = require_non_empty(tool_name, "title", &args.title)?;
     let request = args.fields.into_create_request(title, args.body_note_id, args.priority, args.acceptance_preset);
-    let created: AppliedIssue = tools.issue.issue_create_endpoint_async(&request).await.tool_api()?;
+    let created: AppliedIssue = tools.issue.issue_create_endpoint(&request).await.tool_api()?;
     if let Some(target_status) = args.status
         && target_status != created.status
     {
@@ -225,7 +225,7 @@ async fn tool_issue_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name
             delivery_receipt: None,
             request_key: None,
         };
-        let updated = tools.issue.issue_status_update_endpoint_async(&status_req).await.map_err(|err| {
+        let updated = tools.issue.issue_status_update_endpoint(&status_req).await.map_err(|err| {
             format!(
                 "created issue #{} ({}), but failed to set status to {}: {}",
                 created.number,
@@ -267,9 +267,9 @@ async fn tool_issue_update(tools: &ToolRegistry, _home: Option<&Path>, tool_name
             delivery_receipt: None,
             request_key: None,
         };
-        tools.issue.issue_status_update_endpoint_async(&req).await.tool_api()?
+        tools.issue.issue_status_update_endpoint(&req).await.tool_api()?
     } else {
-        tools.issue.issue_update_endpoint_async(issue_update_input(id, edit)).await.tool_api()?
+        tools.issue.issue_update_endpoint(issue_update_input(id, edit)).await.tool_api()?
     };
     if let Some(new_title) = next_title
         && !new_title.trim().is_empty()
@@ -296,13 +296,13 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
         return Err(format!("{tool_name} requires non-empty issueId and text"));
     }
     let attachments: Vec<String> = args.attachments.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
-    let item = tools.issue.get_async(&id).await.tool_api()?;
+    let item = tools.issue.get(&id).await.tool_api()?;
     if item.status.is_closed() {
         return Err("issue is closed; reopen before commenting".into());
     }
     let existing_channel = tools.chat.issue_thread_id(&item.id);
     let session_channel = match item.latest_session_id() {
-        Some(sid) => tools.issue.session_async(sid).await.and_then(|s| s.channel_id().map(str::to_string)),
+        Some(sid) => tools.issue.session(sid).await.and_then(|s| s.channel_id().map(str::to_string)),
         None => None,
     };
     let thread = tools.chat.issue_thread(&item.id, &item.title, session_channel.as_deref()).await.tool_api()?;
@@ -327,7 +327,7 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
             }
             let _ = tools
                 .issue
-                .issue_update_endpoint_async(IssueUpdateInput {
+                .issue_update_endpoint(IssueUpdateInput {
                     id: item.id,
                     attachments: Some(merged),
                     ..Default::default()

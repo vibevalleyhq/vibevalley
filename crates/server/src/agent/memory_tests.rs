@@ -29,7 +29,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
     let service = Service::open(home.path()).await.unwrap();
     let ctx = test_context(service.clone());
     let registry = Arc::new(vibevalley_oar::Registry::new());
-    let profile = crate::agent::profile::open_profile_async(ctx.clone(), home.path(), &[], registry, false)
+    let profile = crate::agent::profile::open_profile(ctx.clone(), home.path(), &[], registry, false)
         .await
         .unwrap();
     let memories = super::open_memory(ctx.clone(), profile);
@@ -112,7 +112,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     assert_eq!(service.backend(), expected_backend);
     let ctx = test_context(service);
     let registry = Arc::new(vibevalley_oar::Registry::new());
-    let profile = crate::agent::profile::open_profile_async(ctx.clone(), home, &[], registry, false)
+    let profile = crate::agent::profile::open_profile(ctx.clone(), home, &[], registry, false)
         .await
         .unwrap();
     let memories = super::open_memory(ctx.clone(), profile);

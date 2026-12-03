@@ -168,10 +168,10 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     let (mut session, first) = Session::new(Setup::call(LiveModel::Live)).unwrap();
     let cancel = CancellationToken::new();
     let (mut writer, mut reader) = moss.connect_live(&format!("ws://{address}"), &cancel).await.unwrap();
-    writer.send_async(&first).await.unwrap();
+    writer.send(&first).await.unwrap();
     let mut played = Duration::ZERO;
     let closed = loop {
-        let effects = match vibevalley_kit::task::timeout(Duration::from_secs(5), reader.recv_async())
+        let effects = match vibevalley_kit::task::timeout(Duration::from_secs(5), reader.recv())
             .await
             .unwrap()
             .unwrap()
@@ -182,11 +182,11 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
         };
         for effect in effects {
             match effect {
-                Effect::Send(event) => writer.send_async(&event).await.unwrap(),
+                Effect::Send(event) => writer.send(&event).await.unwrap(),
                 Effect::Play { length, .. } => {
                     played += length;
                     for receipt in session.on_played(played) {
-                        writer.send_async(&receipt).await.unwrap();
+                        writer.send(&receipt).await.unwrap();
                     }
                 }
                 Effect::Ready { .. }

@@ -22,7 +22,7 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     ))
     .unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
     assert!(
         !call("repo.validate", json!({ "name": "bad name" })).data.unwrap()["problem"]
@@ -67,7 +67,7 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     assert!(does["does"][0].as_str().unwrap().contains("小帮手"), "{does}");
     let sent = call("issue.status.update", json!({ "id": id, "status": "todo" }));
     assert!(sent.data.is_some(), "{}", sent.message);
-    let issue = vibevalley_kit::rt::block_on(app.test_internals().board.issue_async(&id)).unwrap().unwrap();
+    let issue = vibevalley_kit::rt::block_on(app.test_internals().board.issue(&id)).unwrap().unwrap();
     let session = crate::support::board_sessions(app.test_internals().board)
         .into_iter()
         .find(|s| Some(&s.id) == issue.latest_session_id())
@@ -119,12 +119,12 @@ fn a_closed_farm_opens_again_in_the_same_process() {
     };
     let (cfg, ov) = open();
     let first = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
-    let made = first.router().call_as(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
+    let made = first.router().call_as_sync(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
     assert_eq!(made.biz_code, 0, "{}", made.message);
     vibevalley_kit::rt::block_on(first.close());
     let (cfg, ov) = open();
     let second = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).expect("the board's lock was let go");
-    let list = second.router().call_as(Caller::User, "issue.list", json!({})).data.unwrap();
+    let list = second.router().call_as_sync(Caller::User, "issue.list", json!({})).data.unwrap();
     assert!(list.to_string().contains("kept across a reopen"), "{list}");
     vibevalley_kit::rt::block_on(second.close());
 }
@@ -151,9 +151,9 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     assert!(!work.join("worktrees").exists(), "server must not create worktrees dir");
     assert!(vibevalley_kit::http::Client::builder().build().is_ok());
 
-    let health = app.router().call_as(Caller::User, "server.health.get", json!({})).data.unwrap();
+    let health = app.router().call_as_sync(Caller::User, "server.health.get", json!({})).data.unwrap();
     assert_eq!(health["version"], "9.8.7-test");
-    let setting = app.router().call_as(Caller::User, "setting.get", json!({})).data.unwrap();
+    let setting = app.router().call_as_sync(Caller::User, "setting.get", json!({})).data.unwrap();
     assert_eq!(setting["version"], "9.8.7-test");
 
     let missing_ops: Vec<&str> = vibevalley_protocol::ENDPOINTS
@@ -168,7 +168,7 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
         assert!(app.router().answers_subscription(sub), "unregistered subscription: {sub}");
     }
 
-    let missing_cron = app.router().call_as(Caller::User, "cron.update", json!({ "id": "missing" }));
+    let missing_cron = app.router().call_as_sync(Caller::User, "cron.update", json!({ "id": "missing" }));
     assert_eq!(missing_cron.biz_code, vibevalley_protocol::BizCode::CronNotFound.code());
 
     assert!(
@@ -196,7 +196,7 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
     .unwrap();
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
 
     let repo = call("repo.create", json!({ "name": "handover-repo" }));
     assert_eq!(repo.biz_code, 0, "{}", repo.message);
@@ -305,7 +305,7 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
     ))
     .unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
     let mounted = call("repo.mount", json!({ "path": ext_repo.display().to_string() }));
     let summary = mounted.data.unwrap_or_else(|| panic!("{}", mounted.message));

@@ -20,7 +20,7 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
     .unwrap();
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
     let ok = |op: &str, p: Value| {
         let e = call(op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
@@ -59,7 +59,7 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     let id = issue["id"].as_str().unwrap().to_string();
     ok("issue.status.update", json!({ "id": id, "status": "todo" }));
     let session = crate::support::wait_until_transition(app.ctx(), Duration::from_secs(30), "the session", || {
-        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues()).unwrap_or_default();
         crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))
@@ -201,7 +201,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
     ))
     .unwrap();
 
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
     let ok = |op: &str, p: Value| {
         let e = call(op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
@@ -231,7 +231,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         .expect("superseded profile stays in DB");
     assert_eq!(old_row.replaced_by.as_deref(), high_v2["id"].as_str());
 
-    let orch_prompt = crate::support::block_on(app.test_internals().agent.orchestrator.system_prompt_snapshot_async("orchestrator"));
+    let orch_prompt = crate::support::block_on(app.test_internals().agent.orchestrator.system_prompt_snapshot("orchestrator"));
     let p_high = orch_prompt
         .find("禁止绕过权限检查或静态边界")
         .expect("active farm profile in orchestrator prompt");
@@ -289,7 +289,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
             .cloned()
     });
     assert_eq!(compact_ep["kind"], "episode");
-    let orch_prompt_after = crate::support::block_on(app.test_internals().agent.orchestrator.system_prompt_snapshot_async("orchestrator"));
+    let orch_prompt_after = crate::support::block_on(app.test_internals().agent.orchestrator.system_prompt_snapshot("orchestrator"));
     assert!(
         !orch_prompt_after.contains("双库架构"),
         "compaction episode must never be auto-injected into orchestrator prompt"

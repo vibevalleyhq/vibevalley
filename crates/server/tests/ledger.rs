@@ -16,7 +16,7 @@ fn regression_failed_batch_changes_neither_database_nor_core() {
     );
     let result = vibevalley_kit::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1), Issue::new("second", 2, "Second", 1)], &[]));
     assert!(result.is_err());
-    assert!(vibevalley_kit::rt::block_on(IssueState::snapshot_async(&path)).unwrap().board.issues.is_empty());
+    assert!(vibevalley_kit::rt::block_on(IssueState::snapshot(&path)).unwrap().board.issues.is_empty());
     assert_eq!(
         vibevalley_kit::rt::block_on(sqlx::query_scalar::<_, i64>("select count(*) from issue").fetch_one(&mut db)).unwrap(),
         0
@@ -32,6 +32,6 @@ fn regression_invalid_stored_enum_fails_open_instead_of_losing_the_issue() {
     vibevalley_kit::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1)], &[])).unwrap();
     let mut db = inspect_db(&path);
     execute_sql(&mut db, "update issue set priority = 'unknown'");
-    assert!(vibevalley_kit::rt::block_on(IssueState::snapshot_async(&path)).is_err());
+    assert!(vibevalley_kit::rt::block_on(IssueState::snapshot(&path)).is_err());
     vibevalley_kit::rt::block_on(service.close());
 }

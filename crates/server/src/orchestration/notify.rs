@@ -286,7 +286,7 @@ impl NotifyRouter {
     }
 
     /// Evaluates quiet/dedupe/rate-limit rules and durably enqueues [`OutboxEvent::ConnectorNotify`].
-    pub async fn submit_event_async(
+    pub async fn submit_event(
         &self,
         ctx: &Context,
         target: Option<ConnectorID>,
@@ -456,17 +456,17 @@ mod tests {
         let e2 = sample_event("i2", "k2", PersonalEventKind::IssueReviewing { summary: "ready 2".into() });
 
         assert_eq!(
-            router.submit_event_async(&ctx, Some(ConnectorID::Weixin), &e1, Notify::All).await.unwrap(),
+            router.submit_event(&ctx, Some(ConnectorID::Weixin), &e1, Notify::All).await.unwrap(),
             NotifyDecision::Allow
         );
         // Second event within 60s window is deferred in Outbox until now + 60s.
         assert_eq!(
-            router.submit_event_async(&ctx, Some(ConnectorID::Weixin), &e2, Notify::All).await.unwrap(),
+            router.submit_event(&ctx, Some(ConnectorID::Weixin), &e2, Notify::All).await.unwrap(),
             NotifyDecision::DeferUntil(1_700_000_060_000)
         );
         // Duplicate is suppressed before touching Outbox.
         assert_eq!(
-            router.submit_event_async(&ctx, Some(ConnectorID::Weixin), &e1, Notify::All).await.unwrap(),
+            router.submit_event(&ctx, Some(ConnectorID::Weixin), &e1, Notify::All).await.unwrap(),
             NotifyDecision::Suppress(SuppressReason::Duplicate)
         );
 
@@ -544,11 +544,11 @@ mod tests {
         };
 
         assert_eq!(
-            router.submit_event_async(&ctx, Some(ConnectorID::Weixin), &perm, Notify::All).await.unwrap(),
+            router.submit_event(&ctx, Some(ConnectorID::Weixin), &perm, Notify::All).await.unwrap(),
             NotifyDecision::Allow
         );
         assert_eq!(
-            router.submit_event_async(&ctx, Some(ConnectorID::Weixin), &perm, Notify::All).await.unwrap(),
+            router.submit_event(&ctx, Some(ConnectorID::Weixin), &perm, Notify::All).await.unwrap(),
             NotifyDecision::Suppress(SuppressReason::Duplicate)
         );
         assert_eq!(outbox.drain_once(clock.now_ms()).await.unwrap(), 1);

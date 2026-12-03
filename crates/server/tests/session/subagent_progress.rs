@@ -77,7 +77,7 @@ fn open(home: &Path) -> App {
 }
 
 fn call(server: &App, op: &str, body: Value) -> Value {
-    let response = server.router().call_as(Caller::User, op, body);
+    let response = server.router().call_as_sync(Caller::User, op, body);
     response.data.unwrap_or_else(|| panic!("{op}: {}", response.message))
 }
 
@@ -94,7 +94,7 @@ fn regression_child_progress_outlives_log_retention_and_reopen() {
     call(&server, "issue.status.update", json!({"id":id,"status":"todo"}));
 
     let session = until("completed business round", || {
-        let issues = vibevalley_kit::rt::block_on(server.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(server.test_internals().board.issues()).unwrap_or_default();
         crate::support::board_sessions(server.test_internals().board)
             .into_iter()
             .find(|s| vibevalley_protocol::session_issue_id(&issues, &s.id) == Some(id) && s.last_run.is_some())

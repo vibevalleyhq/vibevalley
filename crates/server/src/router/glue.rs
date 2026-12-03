@@ -69,20 +69,20 @@ impl AppCore {
         lc.on_shutdown_blocking(Modules, "note", move || note.close());
         lc.on_shutdown_blocking(Modules, "voice", move || voice.close());
         let (game, storage, repo) = (self.game.clone(), self.storage.clone(), self.repo.clone());
-        lc.on_shutdown_async(Modules, "game", move || async move { game.close_async().await });
+        lc.on_shutdown_async(Modules, "game", move || async move { game.close().await });
         lc.on_shutdown_async(Modules, "storage", move || async move { storage.close().await });
         lc.on_shutdown_async(Modules, "repo", move || async move { repo.close().await });
         let (board, pull, orch, agent) = (self.board.clone(), self.pull.clone(), self.orchestration.clone(), self.agent.clone());
-        lc.on_shutdown_async(Modules, "board", move || async move { board.close_async().await });
-        lc.on_shutdown_async(Modules, "pull", move || async move { pull.close_async().await });
-        lc.on_shutdown_async(Modules, "orchestration", move || async move { orch.close_async().await });
-        lc.on_shutdown_async(Modules, "agent", move || async move { agent.close_async().await });
+        lc.on_shutdown_async(Modules, "board", move || async move { board.close().await });
+        lc.on_shutdown_async(Modules, "pull", move || async move { pull.close().await });
+        lc.on_shutdown_async(Modules, "orchestration", move || async move { orch.close().await });
+        lc.on_shutdown_async(Modules, "agent", move || async move { agent.close().await });
         let (rt, svc) = (self.runtime.clone(), self.ctx.service.clone());
         lc.on_shutdown_async(Runtime, "runtime", move || async move { rt.close().await });
         lc.on_shutdown_async(Persistence, "service", move || async move { svc.close().await });
     }
 
-    pub(crate) async fn close_all_async(&self) {
+    pub(crate) async fn close_all(&self) {
         set_observer(None);
         self.ctx.token().cancel();
         let _ = self
@@ -95,7 +95,7 @@ impl AppCore {
 }
 
 pub(crate) async fn repo_templates(c: &AppCore, id: &str) -> Result<RepoTemplates, ApiError> {
-    let issues = c.board.issues_async().await.map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
+    let issues = c.board.issues().await.map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
     let mut out = c.repo.templates(id, &issues, |a| c.agent.profile.is_orchestrator(a)).await?;
     c.game.append_purchased_templates(&mut out);
     Ok(out)
@@ -103,19 +103,19 @@ pub(crate) async fn repo_templates(c: &AppCore, id: &str) -> Result<RepoTemplate
 
 pub(crate) async fn issue_review(c: &AppCore, r: <ops::IssueReview as Op>::Input) -> Result<<ops::IssueReview as Op>::Result, ApiError> {
     let pass = r.pass;
-    let i = c.orchestration.issue.review_endpoint_async(r).await?;
-    c.game.record_issue_review_async(&i, pass).await;
+    let i = c.orchestration.issue.review_endpoint(r).await?;
+    c.game.record_issue_review(&i, pass).await;
     Ok(i)
 }
 
 pub(crate) async fn issue_status_update(c: &AppCore, r: &<ops::IssueStatusUpdate as Op>::Input) -> Result<<ops::IssueStatusUpdate as Op>::Result, ApiError> {
-    let a = c.orchestration.issue.status_update_endpoint_async(r).await?;
-    c.game.on_issue_status_updated_async(&a.id, a.status).await;
+    let a = c.orchestration.issue.status_update_endpoint(r).await?;
+    c.game.on_issue_status_updated(&a.id, a.status).await;
     Ok(a)
 }
 
 pub(crate) async fn issue_split(c: &AppCore, req: &vibevalley_protocol::IssueSplitInput) -> Result<String, ApiError> {
-    let split = c.board.issue_split_endpoint_async(req).await?;
+    let split = c.board.issue_split_endpoint(req).await?;
     c.game.on_issue_split();
     Ok(split)
 }
@@ -164,7 +164,7 @@ pub(crate) async fn library_add(
 pub(crate) async fn setting_update(c: &AppCore, r: <ops::SettingUpdate as Op>::Input) -> Result<<ops::SettingUpdate as Op>::Result, ApiError> {
     let locale_changed = r.locale.is_some();
     let github_token_changed = r.github_token.is_some();
-    let status = c.setting.save_async(r).await?;
+    let status = c.setting.save(r).await?;
     if locale_changed {
         c.ctx.mark_dirty(SliceMask::ALL);
     }
@@ -201,7 +201,7 @@ pub(crate) async fn session_send(c: &AppCore, ctx: &CallerContext, r: SessionSen
 pub(crate) async fn issue_diff(c: &AppCore, cal: Caller, r: &<ops::IssueDiffGet as Op>::Input) -> Result<<ops::IssueDiffGet as Op>::Result, ApiError> {
     c.orchestration
         .issue
-        .diff_endpoint_async(cal, &r.id, r.since_tree.as_deref(), Some(&|s| c.game.reviewed(s)))
+        .diff_endpoint(cal, &r.id, r.since_tree.as_deref(), Some(&|s| c.game.reviewed(s)))
         .await
 }
 
@@ -221,7 +221,7 @@ pub(crate) async fn open_sub_domain(core: &AppCore, input: DomainSubscription, s
         DomainSubscription::NoteSuggestionFollow(q) => core.note.follow_suggestions(&q.id, sink).await,
         DomainSubscription::NotePresenceFollow(q) => core.note.follow_presence(&q.id, sink).await,
         DomainSubscription::SessionWatch(q) => core.runtime.watch_session(q, sink).await,
-        DomainSubscription::IssueWatch(q) => core.orchestration.issue.watch_issue_async(q, sink).await,
+        DomainSubscription::IssueWatch(q) => core.orchestration.issue.watch_issue(q, sink).await,
     }
 }
 
@@ -247,7 +247,7 @@ impl Router {
     pub fn slice_watcher_counts(&self) -> BTreeMap<String, u32> {
         self.core.ctx.feed.watcher_counts()
     }
-    pub async fn invoke_async<O: Op>(&self, ctx: &CallerContext, input: O::Input) -> Result<O::Result, ApiError>
+    pub async fn invoke<O: Op>(&self, ctx: &CallerContext, input: O::Input) -> Result<O::Result, ApiError>
     where
         O::Result: DeserializeOwned,
     {
@@ -258,11 +258,11 @@ impl Router {
         }
         crate::context::ApiResultExt::map_internal(serde_json::from_value(env.data.unwrap_or(serde_json::Value::Null)))
     }
-    pub async fn invoke_as_async<O: Op>(&self, caller: Caller, input: O::Input) -> Result<O::Result, ApiError>
+    pub async fn invoke_as<O: Op>(&self, caller: Caller, input: O::Input) -> Result<O::Result, ApiError>
     where
         O::Result: DeserializeOwned,
     {
-        self.invoke_async::<O>(&CallerContext::from_caller(caller), input).await
+        self.invoke::<O>(&CallerContext::from_caller(caller), input).await
     }
     pub(crate) fn close_subscriptions(&self) {
         self.gw.subs.close_all();
@@ -288,7 +288,7 @@ mod tests {
         let router = app.router();
 
         let created = router
-            .invoke_as_async::<ops::IssueCreate>(
+            .invoke_as::<ops::IssueCreate>(
                 Caller::User,
                 IssueRequest {
                     title: "Router comment CRUD".into(),
@@ -300,7 +300,7 @@ mod tests {
 
         // Empty list works directly on the issue without opening any hidden thread channel.
         let initial = router
-            .invoke_as_async::<ops::IssueCommentList>(
+            .invoke_as::<ops::IssueCommentList>(
                 Caller::User,
                 IssueCommentListInput {
                     id: created.id.clone(),
@@ -336,7 +336,7 @@ mod tests {
         );
 
         let listed_standalone = router
-            .invoke_as_async::<ops::IssueCommentList>(
+            .invoke_as::<ops::IssueCommentList>(
                 Caller::User,
                 IssueCommentListInput {
                     id: created.id.clone(),
@@ -352,7 +352,7 @@ mod tests {
 
         // `issue.comment.create` RPC persists to standalone `issue_comment` and is returned by `issue.comment.list`.
         let applied = router
-            .invoke_as_async::<ops::IssueCommentCreate>(
+            .invoke_as::<ops::IssueCommentCreate>(
                 Caller::User,
                 IssueCommentCreateInput {
                     id: created.id.clone(),
@@ -370,7 +370,7 @@ mod tests {
         );
 
         let listed_after_rpc = router
-            .invoke_as_async::<ops::IssueCommentList>(
+            .invoke_as::<ops::IssueCommentList>(
                 Caller::User,
                 IssueCommentListInput {
                     id: created.id.clone(),
@@ -384,7 +384,7 @@ mod tests {
 
         // `issue.comment.delete` removes the target comment directly from `issue_comment`.
         router
-            .invoke_as_async::<ops::IssueCommentDelete>(
+            .invoke_as::<ops::IssueCommentDelete>(
                 Caller::User,
                 IssueCommentDeleteInput {
                     id: created.id.clone(),
@@ -394,7 +394,7 @@ mod tests {
             .await
             .unwrap();
         let remaining = router
-            .invoke_as_async::<ops::IssueCommentList>(
+            .invoke_as::<ops::IssueCommentList>(
                 Caller::User,
                 IssueCommentListInput {
                     id: created.id.clone(),

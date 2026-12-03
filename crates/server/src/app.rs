@@ -14,12 +14,12 @@ use crate::boot::{
     seat_orchestrators_and_watch, spawn_skin_event_bridge,
 };
 pub use crate::boot::{Overrides, TestOverrides};
-use crate::channel::{Chat, open_chat_async};
+use crate::channel::{Chat, open_chat};
 use crate::config::failed;
 pub use crate::config::{Config, StartError, StartErrorKind};
 use crate::connector::Connector;
 use crate::context::{Context, install_tls};
-use crate::cron::{Scheduler as CronScheduler, open_scheduler_async};
+use crate::cron::{Scheduler as CronScheduler, open_scheduler};
 use crate::debug::DebugKit;
 use crate::debug_sources::build_debug_kit;
 use crate::game::Game;
@@ -134,7 +134,7 @@ impl App {
     /// drains all tracked [`TaskGroup`] tasks, flushes trajectories, and closes the database pools.
     pub async fn close(&self) {
         self.router.close_subscriptions();
-        self.router.remote.close_async().await;
+        self.router.remote.close().await;
         let report = self.router.core.ctx.supervisor.shutdown(SUPERVISOR_SHUTDOWN_GRACE).await;
         if !report.is_clean() {
             tracing::warn!(
@@ -143,7 +143,7 @@ impl App {
                 "app.close supervised services timed out during shutdown"
             );
         }
-        self.router.core.close_all_async().await;
+        self.router.core.close_all().await;
         *self.home_lock.lock() = None;
     }
 }
@@ -171,7 +171,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     apply_env_overrides(&mut config, &mut overrides);
     let home_lock = crate::home::acquire_lock(&config.home).map_err(StartError::from_home_lock)?;
     let ctx = open_context(&config, &overrides).await?;
-    crate::reconcile::run_startup_reconciliation_async(&ctx).await?;
+    crate::reconcile::run_startup_reconciliation(&ctx).await?;
     let active_subscriptions = Arc::new(AtomicUsize::new(0));
 
     let Foundation { setting, provider, storage } = open_foundation(&ctx, &config, &storage_config).await?;
@@ -184,7 +184,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
         .clone()
         .unwrap_or_else(|| Arc::new(build_runtimes(&setting, &config.home, shared_execution, overrides.model_client.clone())));
     let machine = open_machine(ctx.clone(), registry.clone(), storage.clone(), config.version.clone());
-    let profile = Box::pin(crate::agent::profile::open_profile_with_machines_async(
+    let profile = Box::pin(crate::agent::profile::open_profile_with_machines(
         ctx.clone(),
         &config.home,
         &config.starters,
@@ -201,7 +201,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     let memory = crate::agent::memory::open_memory(ctx.clone(), profile.clone());
     crate::agent::memory::register_memory_outbox(&ctx, &memory);
 
-    let channel = Box::pin(open_chat_async(ctx.clone(), storage.clone(), config.link_previews))
+    let channel = Box::pin(open_chat(ctx.clone(), storage.clone(), config.link_previews))
         .await
         .map_err(|e| failed("the chat")(&e.message))?;
     Box::pin(seat_orchestrators_and_watch(&ctx, &profile, &channel)).await;
@@ -212,7 +212,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
 
     let BoardStack { repo, runtime, board, pull } = Box::pin(open_board_stack(&ctx, &config, &mut overrides, &setting, &storage, &profile, &memory)).await?;
 
-    let cron = open_scheduler_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
+    let cron = open_scheduler(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
     let voice = Voice::open(VoiceParts {
         ctx: ctx.clone(),
         setting: setting.clone(),
@@ -220,7 +220,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
         transcriber: overrides.voice_transcriber,
     });
 
-    let agent = Box::pin(Agent::assemble_async(AgentAssemblyParts {
+    let agent = Box::pin(Agent::assemble(AgentAssemblyParts {
         ctx: ctx.clone(),
         setting: setting.clone(),
         profile: profile.clone(),
@@ -242,7 +242,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     .await
     .map_err(|(what, e)| failed(what)(&e))?;
 
-    let (orchestration, connector) = Box::pin(Orchestration::start_async(OrchestrationParts {
+    let (orchestration, connector) = Box::pin(Orchestration::start(OrchestrationParts {
         ctx: ctx.clone(),
         setting: setting.clone(),
         channel: channel.clone(),
@@ -262,7 +262,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     .await
     .map_err(|e| failed("the connectors")(&e.message))?;
 
-    let game = crate::game::open_game_async(&config.home, ctx.clone(), repo.clone()).await;
+    let game = crate::game::open_game(&config.home, ctx.clone(), repo.clone()).await;
     game.count_commits(config.git_emails.clone());
     spawn_skin_event_bridge(&ctx, &game, &runtime, &channel).await;
     register_session_reported_outbox(
@@ -336,11 +336,11 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
 
     finish_boot_and_start_feeds(&core.ctx, &core.board, &core.channel, &core.cron, &core.note, &core.game, &core.repo);
     core.ctx.feed.flush().await;
-    if let Err(e) = core.board.refresh_queue_async().await {
+    if let Err(e) = core.board.refresh_queue().await {
         let _ = core.ctx.supervisor.shutdown(SUPERVISOR_SHUTDOWN_GRACE).await;
         return Err(failed("the queue")(&e));
     }
-    remote.restore_if_enabled_async(router.clone()).await;
+    remote.restore_if_enabled(router.clone()).await;
 
     Ok(App {
         router,
@@ -444,7 +444,7 @@ mod tests {
 
         let res = vibevalley_kit::rt::block_on(
             app.router()
-                .invoke_as_async::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ()),
+                .invoke_as::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ()),
         )
         .expect("diagnostic bundle export must work even when debug_enabled=false");
 

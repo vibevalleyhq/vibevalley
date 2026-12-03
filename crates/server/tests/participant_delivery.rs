@@ -101,7 +101,7 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
     let dir = tempfile::tempdir().unwrap();
     let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
-    let call = |op, p| ok(app.router().call_as(Caller::User, op, p));
+    let call = |op, p| ok(app.router().call_as_sync(Caller::User, op, p));
 
     let alice = ParticipantId::user("alice");
     let bob = ParticipantId::user("bob");
@@ -180,7 +180,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
 
     let room_id = ok(app
         .router()
-        .call_as(Caller::User, "channel.create", json!({ "name": "hop-room", "purpose": "hop test" })))
+        .call_as_sync(Caller::User, "channel.create", json!({ "name": "hop-room", "purpose": "hop test" })))
     .as_str()
     .unwrap()
     .to_owned();
@@ -310,9 +310,9 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     // Unified session.approval.list and session.stop work directly on the daemon session.
     let approvals = ok(app
         .router()
-        .call_as(Caller::User, "session.approval.list", json!({ "id": DEFAULT_ORCHESTRATOR })));
+        .call_as_sync(Caller::User, "session.approval.list", json!({ "id": DEFAULT_ORCHESTRATOR })));
     assert_eq!(approvals, json!([]));
-    ok(app.router().call_as(Caller::User, "session.stop", json!({ "id": DEFAULT_ORCHESTRATOR })));
+    ok(app.router().call_as_sync(Caller::User, "session.stop", json!({ "id": DEFAULT_ORCHESTRATOR })));
 
     // 2. Send a message addressed to a worker seat (not the orchestrator) in #general where the
     //    orchestrator is a member -> orchestrator receives `wakes: false` durable PassiveContext!
@@ -324,7 +324,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
         home: None,
     }))
     .unwrap();
-    ok(app.router().call_as(
+    ok(app.router().call_as_sync(
         Caller::User,
         "channel.message.send",
         json!({ "id": gid, "text": "背景信息：预算上限是 4200 元 @w9", "sendKey": "passive-1" }),
@@ -343,7 +343,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     //    on the very next `wakes: true` turn!
     vibevalley_kit::rt::block_on(app.close());
     let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
-    ok(reopened.router().call_as(
+    ok(reopened.router().call_as_sync(
         Caller::User,
         "channel.message.send",
         json!({ "id": gid, "text": "刚才提到的预算上限是多少？", "sendKey": "wake-after-restart-1" }),

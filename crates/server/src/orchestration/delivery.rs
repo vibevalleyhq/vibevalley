@@ -38,7 +38,7 @@ struct HumanAdapter {
 }
 
 impl HumanAdapter {
-    async fn deliver_async(&self, _user_id: &str, delivery: QueuedDelivery, _committed: Arc<Committed>) {
+    async fn deliver(&self, _user_id: &str, delivery: QueuedDelivery, _committed: Arc<Committed>) {
         self.ctx
             .dispatch_domain_events(vec![DomainEvent::HumanDeliverySettled { delivery_id: delivery.id }]);
         if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
@@ -49,7 +49,7 @@ impl HumanAdapter {
 
 /// Delivers channel messages addressed to agent profiles (`agent:<profile>`)
 /// and live sessions (`session:<id>`):
-/// - Daemon built-in orchestrator profiles -> `Orchestrator::deliver_channel_async`
+/// - Daemon built-in orchestrator profiles -> `Orchestrator::deliver_channel`
 ///   (`wakes: true` triggers turn; `wakes: false` appends durable `PassiveContext` mailbox).
 /// - Helper profile DMs -> `SessionChat::deliver_direct`.
 /// - Worker sessions mentioned in public channels -> `IssueChat::deliver_session`.
@@ -62,14 +62,14 @@ struct AgentAdapter {
 }
 
 impl AgentAdapter {
-    async fn deliver_async(&self, delivery: QueuedDelivery, committed: Arc<Committed>) {
+    async fn deliver(&self, delivery: QueuedDelivery, committed: Arc<Committed>) {
         match delivery.recipient.clone() {
             ParticipantId::Agent(profile) => {
                 if self.orchestrator.is_daemon_profile(&profile) {
                     if !self.orchestrator_listens {
                         return;
                     }
-                    match self.orchestrator.deliver_channel_async(&profile, &delivery, &committed).await {
+                    match self.orchestrator.deliver_channel(&profile, &delivery, &committed).await {
                         Ok(delivered) => {
                             if let Err(err) = self.channel.settle_delivery(delivery.id, delivered).await {
                                 tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %err.message, "agent adapter failed to settle daemon delivery");
@@ -140,10 +140,10 @@ impl RouterCore {
         match &delivery.recipient {
             ParticipantId::User(uid) => {
                 let uid = uid.clone();
-                self.human.deliver_async(&uid, delivery, committed).await;
+                self.human.deliver(&uid, delivery, committed).await;
             }
             ParticipantId::Agent(_) | ParticipantId::Session(_) => {
-                self.agent.deliver_async(delivery, committed).await;
+                self.agent.deliver(delivery, committed).await;
             }
         }
     }
@@ -292,7 +292,7 @@ impl DeliveryRouter {
         }
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.cancel.cancel();
         self.lane.close();
     }

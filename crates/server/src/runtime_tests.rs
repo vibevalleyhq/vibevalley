@@ -321,7 +321,7 @@ mod journal_tests {
         ctx.service.close().await;
         assert!(
             wall_start.elapsed() < Duration::from_secs(1),
-            "virtual-clock journal push & close_async must finish instantaneously, took {:?}",
+            "virtual-clock journal push & close must finish instantaneously, took {:?}",
             wall_start.elapsed()
         );
     }

@@ -424,7 +424,7 @@ impl Resource {
                 let Some(pull) = &self.pull else {
                     return Err(missing(uri));
                 };
-                let snap = pull.snapshot_async(&repo, number).await.map_err(|e| e.message)?;
+                let snap = pull.snapshot(&repo, number).await.map_err(|e| e.message)?;
                 match section {
                     None => pretty(serde_json::to_value(&snap).map_err(|e| e.to_string())?),
                     Some(PullSection::Checks) => pretty(json!({ "repo": snap.repo, "number": snap.number, "head": snap.head, "checks": snap.checks })),

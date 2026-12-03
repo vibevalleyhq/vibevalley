@@ -259,7 +259,7 @@ impl DebugKit {
         }
     }
 
-    pub async fn snapshot_async(&self) -> Result<DebugSnapshot, ApiError> {
+    pub async fn snapshot(&self) -> Result<DebugSnapshot, ApiError> {
         self.ensure_enabled()?;
         let redactor = Redactor::from_setting(&self.setting);
         let mut prior_redactions = 0u32;
@@ -270,7 +270,7 @@ impl DebugKit {
         let raw_sessions = extract_graph_sessions(&snap.issues, &snap.sessions, &probe.orchestrator_ids);
         let active_clients = host.clients.len() as u32;
         let graph = finish_graph(raw_sessions, std::mem::take(&mut host.clients), &redactor, &mut prior_redactions);
-        let outbox_failed = self.ctx.outbox.failed_count_async().await.unwrap_or(0);
+        let outbox_failed = self.ctx.outbox.failed_count().await.unwrap_or(0);
         let mut caches = std::mem::take(&mut host.caches);
         caches.push(DebugCacheStat {
             name: "outbox.failed".into(),
@@ -294,14 +294,14 @@ impl DebugKit {
 
     pub async fn outbox_failed_list(&self, limit: u64) -> Result<Vec<crate::context::OutboxDeadLetter>, ApiError> {
         self.ensure_enabled()?;
-        self.ctx.outbox.list_failed_async(limit).await
+        self.ctx.outbox.list_failed(limit).await
     }
 
     pub async fn outbox_replay(&self, id: Option<i64>) -> Result<u64, ApiError> {
         self.ensure_enabled()?;
         match id {
-            Some(item_id) => Ok(u64::from(self.ctx.outbox.replay_failed_async(item_id).await?)),
-            None => self.ctx.outbox.replay_all_failed_async().await,
+            Some(item_id) => Ok(u64::from(self.ctx.outbox.replay_failed(item_id).await?)),
+            None => self.ctx.outbox.replay_all_failed().await,
         }
     }
 
@@ -319,7 +319,7 @@ impl DebugKit {
         Ok(())
     }
 
-    pub async fn trajectory_list_async(&self) -> Result<Vec<DebugTrajectorySummary>, ApiError> {
+    pub async fn trajectory_list(&self) -> Result<Vec<DebugTrajectorySummary>, ApiError> {
         self.ensure_enabled()?;
         let snap = self.sources.state_snapshot_async().await;
         let index = trajectory::extract_trajectory_index(&snap.issues, &snap.sessions);
@@ -329,7 +329,7 @@ impl DebugKit {
         Ok(trajectory::list_summaries(&self.home, &index, self.sources.as_ref(), &redactor, &probe.orchestrator_ids, &mut count).await)
     }
 
-    pub async fn trajectory_get_async(&self, req: &DebugTrajectoryGetRequest) -> Result<DebugTrajectoryDetail, ApiError> {
+    pub async fn trajectory_get(&self, req: &DebugTrajectoryGetRequest) -> Result<DebugTrajectoryDetail, ApiError> {
         self.ensure_enabled()?;
         let id = req.id.trim();
         if !trajectory::is_safe_id(id) {
@@ -352,7 +352,7 @@ impl DebugKit {
         .await
     }
 
-    pub async fn trajectory_export_async(&self, req: &DebugTrajectoryExportRequest) -> Result<DebugTrajectoryExportResult, ApiError> {
+    pub async fn trajectory_export(&self, req: &DebugTrajectoryExportRequest) -> Result<DebugTrajectoryExportResult, ApiError> {
         self.ensure_enabled()?;
         let id = req.id.trim();
         if !trajectory::is_safe_id(id) {
@@ -386,7 +386,7 @@ impl DebugKit {
         Ok(self.collector.set_overrides(cfg))
     }
 
-    pub async fn bundle_export_async(&self) -> Result<DebugBundleResult, ApiError> {
+    pub async fn bundle_export(&self) -> Result<DebugBundleResult, ApiError> {
         // Read-only diagnostic bundle export is always available (not gated on VIBEVALLEY_DEBUG=1)
         // and every entry passes through the unified Redactor + contains_leak guard.
         let redactor = Redactor::from_setting(&self.setting);
@@ -399,7 +399,7 @@ impl DebugKit {
         let index = trajectory::extract_trajectory_index(&snap.issues, &snap.sessions);
         let active_clients = host.clients.len() as u32;
         let graph = finish_graph(raw_sessions, std::mem::take(&mut host.clients), &redactor, &mut prior_redactions);
-        let outbox_failed = self.ctx.outbox.failed_count_async().await.unwrap_or(0);
+        let outbox_failed = self.ctx.outbox.failed_count().await.unwrap_or(0);
         let mut caches = std::mem::take(&mut host.caches);
         caches.push(DebugCacheStat {
             name: "outbox.failed".into(),

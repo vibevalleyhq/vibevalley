@@ -67,7 +67,7 @@ impl CronWorkflow {
         let orchestrator_trigger: Option<OrchestratorTrigger> = orchestrator.map(|orch| {
             Arc::new(move |agent: String, channel: String, cron_id: String, line: String| {
                 let orch = orch.clone();
-                Box::pin(async move { orch.hear_cron_async(&agent, &channel, &cron_id, &line).await }) as crate::BoxFuture<'static, bool>
+                Box::pin(async move { orch.hear_cron(&agent, &channel, &cron_id, &line).await }) as crate::BoxFuture<'static, bool>
             }) as OrchestratorTrigger
         });
         let digest_sender: DigestSender = Arc::new(move |cron_id: String, at: Millis, targets: DigestTargets, text: String| {
@@ -120,7 +120,7 @@ impl CronWorkflow {
         &self.scheduler
     }
 
-    pub async fn add_async(&self, req: CronRequest, by: ActorKind) -> Result<Cron, ApiError> {
+    pub async fn add(&self, req: CronRequest, by: ActorKind) -> Result<Cron, ApiError> {
         let (channel_id, channel_name, channel_repo) = if let Some(chat) = &self.chat {
             let cid = match req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 None => chat.default_channel(),
@@ -153,9 +153,9 @@ impl CronWorkflow {
             .await
     }
 
-    pub async fn add_digest_async(&self, req: DigestCronRequest, by: ActorKind) -> Result<Cron, ApiError> {
+    pub async fn add_digest(&self, req: DigestCronRequest, by: ActorKind) -> Result<Cron, ApiError> {
         let text = format_digest_directive(&req.spec, &req.note);
-        self.add_async(
+        self.add(
             CronRequest {
                 name: req.name,
                 text,
@@ -170,12 +170,12 @@ impl CronWorkflow {
         .await
     }
 
-    pub async fn create_endpoint_async(&self, caller: Caller, req: CronRequest) -> Result<Cron, ApiError> {
+    pub async fn create_endpoint(&self, caller: Caller, req: CronRequest) -> Result<Cron, ApiError> {
         let by = match caller {
             Caller::User | Caller::Remote => ActorKind::User,
             Caller::Orchestrator | Caller::Session => ActorKind::Agent,
         };
-        self.add_async(req, by).await
+        self.add(req, by).await
     }
 
     /// Registers the 20 s cron ticker service on `ctx.supervisor`.
@@ -194,7 +194,7 @@ impl CronWorkflow {
                 if wf.ctx.task.is_cancelled() || wf.scheduler.is_closed() {
                     break;
                 }
-                wf.tick_async().await;
+                wf.tick().await;
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => break,
@@ -205,12 +205,12 @@ impl CronWorkflow {
         }));
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.scheduler.close().await;
         self.stop.cancel();
     }
 
-    pub async fn tick_async(&self) {
+    pub async fn tick(&self) {
         let due_list = self.scheduler.take_due().await;
         if !due_list.is_empty() {
             let _ = self.ctx.outbox.drain_once_now().await;
@@ -227,13 +227,13 @@ impl CronWorkflow {
             return self.to_orchestrator(cron, &words).await;
         };
         let found = match self.scheduler.issue_of(&cron.id).await {
-            Some(id) => self.board.issue_async(&id).await?,
+            Some(id) => self.board.issue(&id).await?,
             None => None,
         };
         let Some(issue) = found else {
             let made = self
                 .board
-                .create_async(NewIssue {
+                .create(NewIssue {
                     title: cron.name.clone(),
                     description: cron.text.clone(),
                     repo: cron.repo.clone().map(PathBuf::from),
@@ -359,11 +359,11 @@ mod tests {
             registry: registry.clone(),
             model: None,
         });
-        let (runtime, opened) = crate::runtime::open_runtime_async(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+        let (runtime, opened) = crate::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
-        let board = Board::open_async(ctx.clone(), runtime.clone(), opened, None).await.unwrap();
-        let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
+        let board = Board::open(ctx.clone(), runtime.clone(), opened, None).await.unwrap();
+        let scheduler = crate::cron::open_scheduler(ctx.clone()).await.unwrap();
 
         let heard = Arc::new(AtomicUsize::new(0));
         let heard_cb = heard.clone();
@@ -383,7 +383,7 @@ mod tests {
         crons.register_outbox();
 
         let past = crons
-            .add_async(
+            .add(
                 CronRequest {
                     name: "too late".into(),
                     text: "expired".into(),
@@ -400,7 +400,7 @@ mod tests {
 
         let due_at = clock.now_ms() + 60_000;
         let once = crons
-            .add_async(
+            .add(
                 CronRequest {
                     name: "standup".into(),
                     text: "post standup notes".into(),
@@ -418,22 +418,22 @@ mod tests {
         assert!(once.enabled);
 
         clock.advance(Duration::from_millis(59_999));
-        crons.tick_async().await;
+        crons.tick().await;
         assert_eq!(heard.load(Ordering::SeqCst), 0);
 
         clock.advance(Duration::from_millis(1));
-        crons.tick_async().await;
+        crons.tick().await;
         assert_eq!(heard.load(Ordering::SeqCst), 1);
         let after = scheduler.find(&once.id).await.unwrap();
         assert!(!after.enabled);
         assert_eq!(after.last_run, Some(due_at));
 
         clock.advance(Duration::from_secs(60));
-        crons.tick_async().await;
+        crons.tick().await;
         assert_eq!(heard.load(Ordering::SeqCst), 1);
 
-        crons.close_async().await;
-        board.close_async().await;
+        crons.close().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         service.close().await;
     }
@@ -458,11 +458,11 @@ mod tests {
         ));
         let registry = Arc::new(Registry::new());
         let driver = Arc::new(RuntimeDriver { registry, model: None });
-        let (runtime, opened) = crate::runtime::open_runtime_async(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+        let (runtime, opened) = crate::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
-        let board = Board::open_async(ctx.clone(), runtime, opened, None).await.unwrap();
-        let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
+        let board = Board::open(ctx.clone(), runtime, opened, None).await.unwrap();
+        let scheduler = crate::cron::open_scheduler(ctx.clone()).await.unwrap();
 
         type DigestCall = (String, i64, DigestTargets, String);
         let calls: Arc<Mutex<Vec<DigestCall>>> = Arc::new(Mutex::new(Vec::new()));
@@ -483,7 +483,7 @@ mod tests {
         crons.register_outbox();
 
         let skip_empty = crons
-            .add_digest_async(
+            .add_digest(
                 DigestCronRequest {
                     name: "静默简报".into(),
                     note: "有更新再发".into(),
@@ -501,7 +501,7 @@ mod tests {
             .unwrap();
 
         let regular = crons
-            .add_digest_async(
+            .add_digest(
                 DigestCronRequest {
                     name: "每日进展".into(),
                     note: "发到微信".into(),
@@ -519,7 +519,7 @@ mod tests {
             .unwrap();
 
         clock.advance(Duration::from_secs(10 * 60));
-        crons.tick_async().await;
+        crons.tick().await;
         let first_body = calls.lock()[0].3.clone();
         assert_eq!(calls.lock().len(), 1);
         assert_eq!(calls.lock()[0].0, regular.id);
@@ -529,7 +529,7 @@ mod tests {
         );
 
         let created = board
-            .create_async(NewIssue {
+            .create(NewIssue {
                 title: "接入微信个人推送".into(),
                 description: "完成 iLink 推送".into(),
                 ..Default::default()
@@ -539,7 +539,7 @@ mod tests {
         board.move_to_async(&created.id, IssueStatus::Done, None).await.unwrap();
 
         clock.advance(Duration::from_secs(10 * 60));
-        crons.tick_async().await;
+        crons.tick().await;
         let recorded = calls.lock().clone();
         assert_eq!(recorded.len(), 3);
         let ids: Vec<&str> = recorded.iter().skip(1).map(|c| c.0.as_str()).collect();
@@ -552,8 +552,8 @@ mod tests {
             recorded[1].3
         );
 
-        crons.close_async().await;
-        board.close_async().await;
+        crons.close().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         service.close().await;
     }

@@ -32,13 +32,13 @@ pub const MAX_CHILDREN: usize = 12;
 impl Board {
     /// Splits an open issue into child issues, all queued: each goes once
     /// the siblings it needs are done.
-    pub async fn split_async(&self, reference: &str, drafts: Vec<ChildDraft>) -> Result<Vec<Issue>> {
+    pub async fn split(&self, reference: &str, drafts: Vec<ChildDraft>) -> Result<Vec<Issue>> {
         let _work = self.work.lock().await;
-        let parent = self.stored_async(reference).await?;
+        let parent = self.stored(reference).await?;
         if parent.status.is_closed() {
             return Err(BoardError::Other(format!("issue #{} is closed", parent.number)));
         }
-        let all_issues = self.issues_async().await?;
+        let all_issues = self.issues().await?;
         if all_issues.iter().any(|t| t.parent.as_ref() == Some(&parent.id)) {
             return Err(BoardError::Other(format!("issue #{} is split already", parent.number)));
         }
@@ -79,7 +79,7 @@ impl Board {
         let at = self.ctx.now();
         let max_number = all_issues.iter().map(|t| t.number).max().unwrap_or(0);
         for d in &drafts {
-            let number = self.state.next_async("issue", max_number).await?;
+            let number = self.state.next("issue", max_number).await?;
             let id = format!("i{number}");
             ids.insert(d.id.clone(), id.clone());
             let (title, description) = if d.title.trim().is_empty() {
@@ -127,9 +127,9 @@ impl Board {
             made.push(id);
             children.push(child);
         }
-        self.state.put_issues_async(&children).await?;
+        self.state.put_issues(&children).await?;
         self.refresh_queue_locked().await;
-        let updated = self.issues_async().await?;
+        let updated = self.issues().await?;
         Ok(made.into_iter().filter_map(|id| updated.iter().find(|i| i.id == id).cloned()).collect())
     }
 }

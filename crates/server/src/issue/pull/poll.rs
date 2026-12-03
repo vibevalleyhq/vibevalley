@@ -19,7 +19,7 @@ const POLL_CONCURRENCY: usize = 4;
 /// Polls every tracked `open` PR's remote state in parallel (bounded); settles linked issues on `merged` / `closed`.
 pub async fn refresh(pulls: &Pull) {
     let _guard = pulls.refresh_lock.lock().await;
-    let open = pulls.open_pulls_async().await;
+    let open = pulls.open_pulls().await;
     let mut targets: Vec<(PullRecord, HostedRepo, HostRunner)> = Vec::with_capacity(open.len());
     for row in open {
         let Ok(hosted) = pulls.hosted_repo_of(&row.repo, Some(row.platform)).await else {
@@ -53,12 +53,12 @@ pub async fn refresh(pulls: &Pull) {
         if state == PullRequestState::Open {
             continue;
         }
-        if let Err(err) = pulls.set_state_async(&row.id, state, pulls.ctx.now()).await {
+        if let Err(err) = pulls.set_state(&row.id, state, pulls.ctx.now()).await {
             tracing::warn!(pull_id = %row.id, state = ?state, error = %err, "pull.poll failed to persist settled PR state");
             continue;
         }
         if let (Some(board), Some(issue_id)) = (pulls.board.as_ref(), row.issue_id.as_deref())
-            && let Err(err) = board.settle_pull_async(issue_id, state).await
+            && let Err(err) = board.settle_pull(issue_id, state).await
         {
             tracing::warn!(pull_id = %row.id, issue_id, state = ?state, error = %err, "pull.poll failed to settle linked issue for PR");
         }
@@ -77,7 +77,7 @@ struct PollEvent {
 /// Polls GitHub CI checks, reviews, and comments for every tracked `open` GitHub PR.
 pub async fn poll(pulls: &Pull) {
     let _guard = pulls.poll_lock.lock().await;
-    let open = pulls.open_pulls_async().await;
+    let open = pulls.open_pulls().await;
     let mut targets: Vec<(PullRecord, String)> = Vec::new();
     for row in open.into_iter().filter(|row| row.platform == PublishPlatform::Github) {
         let Ok(remote) = pulls.github_remote(&row.repo).await else {
@@ -182,7 +182,7 @@ async fn observe_checks(pulls: &Pull, row: &PullRecord, remote: &str, current: &
     }
     let text = format_ci_report(&pulls.gh, pulls.publisher.github_rest(), remote, &current.checks, &failed).await;
     let key = format!("{}#{}:ci:{revision}", row.repo, row.number);
-    if let Err(err) = board.tell_message_async(issue_id, &text, &key).await {
+    if let Err(err) = board.tell_message(issue_id, &text, &key).await {
         tracing::warn!(pull_id = %row.id, issue_id, key = %key, error = %err, "pull.poll failed to notify issue of CI verdict");
     }
 }
@@ -266,7 +266,7 @@ impl KnownPollState {
         }
         let round = event.bot.then(|| self.rounds.get(&event.round_key).copied().unwrap_or(self.bot_round + 1));
         let round_key = round.map(|_| event.round_key.as_str());
-        if let Err(err) = pulls.keep_event_async(&row.id, &event.key, round_key, round).await {
+        if let Err(err) = pulls.keep_event(&row.id, &event.key, round_key, round).await {
             tracing::warn!(pull_id = %row.id, event_key = %event.key, error = %err, "pull.poll failed to record PR event");
             return;
         }
@@ -277,7 +277,7 @@ impl KnownPollState {
         }
         if let (Some(board), Some(issue_id)) = (&pulls.board, linked_issue_id)
             && !event.text.is_empty()
-            && let Err(err) = board.tell_message_async(issue_id, &event.text, &event.key).await
+            && let Err(err) = board.tell_message(issue_id, &event.text, &event.key).await
         {
             tracing::warn!(pull_id = %row.id, issue_id, event_key = %event.key, error = %err, "pull.poll failed to deliver PR review/comment to issue");
         }
@@ -287,14 +287,14 @@ impl KnownPollState {
 async fn poll_one(pulls: &Pull, row: &PullRecord, remote: &str, current: GitHubPullSnapshot) {
     let at = pulls.ctx.now();
     let linked_open = match (row.issue_id.as_deref(), pulls.board.as_ref()) {
-        (Some(id), Some(board)) => board.issue_async(id).await.ok().flatten().filter(|issue| !issue.status.is_closed()),
+        (Some(id), Some(board)) => board.issue(id).await.ok().flatten().filter(|issue| !issue.status.is_closed()),
         _ => None,
     };
     let linked_issue_id = linked_open.as_ref().map(|issue| issue.id.as_str());
 
     observe_checks(pulls, row, remote, &current, linked_issue_id, at).await;
 
-    let Ok(known) = pulls.known_events_async(&row.id).await else {
+    let Ok(known) = pulls.known_events(&row.id).await else {
         return;
     };
     let mut state = KnownPollState::from_known(known);
@@ -305,11 +305,11 @@ async fn poll_one(pulls: &Pull, row: &PullRecord, remote: &str, current: GitHubP
 }
 
 impl Pull {
-    pub async fn refresh_async(&self) {
+    pub async fn refresh(&self) {
         refresh(self).await;
     }
 
-    pub async fn poll_async(&self) {
+    pub async fn poll(&self) {
         poll(self).await;
     }
 
@@ -326,8 +326,8 @@ impl Pull {
                 if p.closed.load(std::sync::atomic::Ordering::Relaxed) {
                     return false;
                 }
-                p.refresh_async().await;
-                p.poll_async().await;
+                p.refresh().await;
+                p.poll().await;
                 true
             }
         });

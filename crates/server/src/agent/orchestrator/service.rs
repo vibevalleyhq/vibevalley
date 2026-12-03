@@ -54,7 +54,7 @@ impl Orchestrator {
         });
     }
 
-    pub async fn open_async(mut p: Parts) -> vibevalley_agent::durable::Result<Arc<Orchestrator>> {
+    pub async fn open(mut p: Parts) -> vibevalley_agent::durable::Result<Arc<Orchestrator>> {
         let store = p.runtime.durable_store().clone();
         let pending = p.pending_execution.take();
         let o = Arc::new_cyclic(|weak| {
@@ -118,7 +118,7 @@ impl Orchestrator {
     /// `AgentAdapter`:
     /// - `wakes == false`: durably appends to `session_mailbox` (`MailboxSource::PassiveContext`) without waking.
     /// - `wakes == true`: enqueues & claims `MailboxSource::ChannelOrchestrator` and triggers a daemon turn.
-    pub async fn deliver_channel_async(self: &Arc<Self>, profile: &str, d: &QueuedDelivery, c: &Committed) -> Result<bool, ApiError> {
+    pub async fn deliver_channel(self: &Arc<Self>, profile: &str, d: &QueuedDelivery, c: &Committed) -> Result<bool, ApiError> {
         const HANDED_EMOJI: &str = "👀";
         if !self.is_daemon_profile(profile) {
             return Ok(false);
@@ -256,7 +256,7 @@ impl Orchestrator {
     }
 
     /// Hands a patrol alert without user words to the channel's orchestrator.
-    pub async fn hear_patrol_async(self: &Arc<Self>, channel: &str, line: &str) -> bool {
+    pub async fn hear_patrol(self: &Arc<Self>, channel: &str, line: &str) -> bool {
         let agent = self.chat.orchestrator_in(channel);
         self.hear(Input {
             agent: Some(agent),
@@ -309,7 +309,7 @@ impl Orchestrator {
         .then_some(reply)
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.closed.store(true, Ordering::Release);
         self.execution.close().await;
         self.mcp.close();
@@ -648,14 +648,14 @@ impl Orchestrator {
         })
     }
     /// Submits a voice call briefing line and waits up to `wait` for the orchestrator's answer.
-    pub async fn brief_wait_async(&self, line: String, wait: std::time::Duration) -> Option<String> {
+    pub async fn brief_wait(&self, line: String, wait: std::time::Duration) -> Option<String> {
         let me = self.me.upgrade()?;
         let mut reply = me.brief(line).await?;
         if wait.is_zero() { Some(String::new()) } else { Some(reply.whole(wait).await) }
     }
 
     /// Polishes a raw ASR transcript using `ProviderScene::Polish` (or `ProviderScene::Orchestrator` fallback).
-    pub async fn polish_text_async(&self, system: &str, text: &str) -> Result<String, String> {
+    pub async fn polish_text(&self, system: &str, text: &str) -> Result<String, String> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             return Ok(String::new());
@@ -709,7 +709,7 @@ impl Orchestrator {
     }
 
     /// Delivers a scheduled cron trigger into the target orchestrator instance.
-    pub async fn hear_cron_async(&self, agent: &str, channel: &str, cron_id: &str, line: &str) -> bool {
+    pub async fn hear_cron(&self, agent: &str, channel: &str, cron_id: &str, line: &str) -> bool {
         let Some(me) = self.me.upgrade() else { return false };
         me.hear(Input {
             agent: Some(agent.to_string()),

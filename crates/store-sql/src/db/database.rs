@@ -414,11 +414,6 @@ impl Database {
         }
     }
 
-    /// Alias for [`Self::close`].
-    pub async fn close_async(&self) {
-        self.close().await;
-    }
-
     /// Opens an explicit write transaction (`BEGIN IMMEDIATE` on SQLite).
     pub async fn begin_tx(&self) -> DbResult<Tx> {
         begin_write_tx(&self.write_conn).await

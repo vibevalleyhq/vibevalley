@@ -26,7 +26,7 @@ fn author_for_caller(caller: Caller, issue: &Issue) -> ActorRef {
 impl Board {
     /// Lists standalone comments attached directly to `reference`, oldest first.
     pub async fn list_comments(&self, reference: &str, limit: Option<usize>, before: Option<i64>) -> Result<Vec<IssueComment>, ApiError> {
-        let item = self.get_async(reference).await?;
+        let item = self.get(reference).await?;
         let limit = limit.map(|n| (n.clamp(1, 500)) as u64);
         self.ctx.service.issue.list_comments(&item.id, limit, before).await.map_internal()
     }
@@ -41,7 +41,7 @@ impl Board {
     /// Creates a standalone comment directly on `input.id`, returning `(comment, inserted)` so
     /// callers can distinguish a fresh insert from an idempotent `send_key` replay.
     pub(crate) async fn create_comment_with_status(&self, caller: Caller, input: &IssueCommentCreateInput) -> Result<(IssueComment, bool), ApiError> {
-        let item = self.get_async(&input.id).await?;
+        let item = self.get(&input.id).await?;
         if item.status.is_closed() {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.closedReopen", &[]));
         }
@@ -119,7 +119,7 @@ impl Board {
 
     /// Deletes a standalone comment owned by `reference` and withdraws any pending mailbox entry.
     pub async fn delete_comment(&self, reference: &str, comment_id: &str) -> Result<(), ApiError> {
-        let item = self.get_async(reference).await?;
+        let item = self.get(reference).await?;
         let deleted = self.ctx.service.issue.delete_comment(&item.id, comment_id).await.map_internal()?;
         if !deleted {
             return Err(ApiError::new(
@@ -136,7 +136,7 @@ impl Board {
 
     /// Counts standalone comments attached to `reference`.
     pub async fn count_comments(&self, reference: &str) -> Result<u64, ApiError> {
-        let item = self.get_async(reference).await?;
+        let item = self.get(reference).await?;
         self.ctx.service.issue.count_comments(&item.id).await.map_internal()
     }
 }
@@ -174,7 +174,7 @@ mod tests {
             .unwrap();
 
         let issue = board
-            .create_async(NewIssue {
+            .create(NewIssue {
                 title: "Standalone comment target".into(),
                 agent: "coder".into(),
                 ..Default::default()
@@ -282,7 +282,7 @@ mod tests {
 
         // Removing an unsent issue cascades comment deletion.
         let removable = board
-            .create_async(NewIssue {
+            .create(NewIssue {
                 title: "Cascade test".into(),
                 ..Default::default()
             })
@@ -300,10 +300,10 @@ mod tests {
             )
             .await
             .unwrap();
-        board.remove_async(&removable.id).await.unwrap();
+        board.remove(&removable.id).await.unwrap();
         assert_eq!(ctx.service.issue.count_comments(&removable.id).await.unwrap(), 0);
 
-        board.close_async().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
     }
 }

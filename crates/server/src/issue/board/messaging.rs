@@ -7,7 +7,7 @@ use super::{Board, Sent};
 use crate::service::issue::NewIssueComment;
 
 impl Board {
-    pub(super) async fn record_pre_hire_words_async(&self, issue: &Issue, words: &str, send_key: Option<&str>) -> Result<()> {
+    pub(super) async fn record_pre_hire_words(&self, issue: &Issue, words: &str, send_key: Option<&str>) -> Result<()> {
         let trimmed = words.trim();
         if trimmed.is_empty() {
             return Ok(());
@@ -41,11 +41,11 @@ impl Board {
             if words.is_empty() {
                 return Err(BoardError::WordsRequired);
             }
-            let initial = self.stored_async(reference).await?;
+            let initial = self.stored(reference).await?;
             let _issue_guard = self.issue_lock(&initial.id).await;
             let (issue, board_session) = {
                 let _work = self.work.lock().await;
-                let mut issue = self.stored_async(&initial.id).await?;
+                let mut issue = self.stored(&initial.id).await?;
                 if issue.status.is_closed() {
                     return Err(BoardError::Api(ApiError::new(
                         BizCode::IssueRefused,
@@ -66,7 +66,7 @@ impl Board {
             match issue.status {
                 IssueStatus::Backlog | IssueStatus::Todo => {
                     let _work = self.work.lock().await;
-                    self.record_pre_hire_words_async(&issue, words, None).await
+                    self.record_pre_hire_words(&issue, words, None).await
                 }
                 _ => {
                     {
@@ -86,13 +86,13 @@ impl Board {
         })
     }
 
-    pub async fn tell_message_async(&self, reference: &str, words: &str, key: &str) -> Result<()> {
+    pub async fn tell_message(&self, reference: &str, words: &str, key: &str) -> Result<()> {
         self.tell_message_inner(reference, words, key, false, false).await
     }
 
     /// Delivers a message that is NOT yet persisted in the issue thread (e.g. external PR/CI webhook);
-    /// when no session exists yet, records it via `record_pre_hire_words_async`.
-    pub async fn tell_message_from_async(&self, reference: &str, words: &str, key: &str, from_user: bool) -> Result<()> {
+    /// when no session exists yet, records it via `record_pre_hire_words`.
+    pub async fn tell_message_from(&self, reference: &str, words: &str, key: &str, from_user: bool) -> Result<()> {
         self.tell_message_inner(reference, words, key, from_user, false).await
     }
 
@@ -109,7 +109,7 @@ impl Board {
         if key.trim().is_empty() || words.trim().is_empty() {
             return Ok(());
         }
-        let issue = self.stored_async(reference).await?;
+        let issue = self.stored(reference).await?;
         if let Some(worker_id) = issue.latest_session_id() {
             let _ = self.execution.deliver_issue_message(worker_id, &issue.id, key, words, None).await?;
         }
@@ -120,9 +120,9 @@ impl Board {
         if key.trim().is_empty() || words.trim().is_empty() {
             return Err(BoardError::WordsRequired);
         }
-        let initial = self.stored_async(reference).await?;
+        let initial = self.stored(reference).await?;
         let _issue_guard = self.issue_lock(&initial.id).await;
-        let mut issue = self.stored_async(&initial.id).await?;
+        let mut issue = self.stored(&initial.id).await?;
         if issue.mandate.is_paused() && !from_user {
             return Err(BoardError::Api(ApiError::new(
                 BizCode::IssueRefused,
@@ -151,7 +151,7 @@ impl Board {
             return self.dispatch_replies_for_issue(&issue).await;
         }
         if !already_persisted {
-            self.record_pre_hire_words_async(&issue, words, Some(key)).await?;
+            self.record_pre_hire_words(&issue, words, Some(key)).await?;
         }
         if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
             return Ok(());
@@ -180,7 +180,7 @@ impl Board {
         if !self.execution.supports_direct_dispatch() {
             return;
         }
-        let issues = match self.issues_async().await {
+        let issues = match self.issues().await {
             Ok(issues) => issues,
             Err(e) => {
                 eprintln!("vibevalley: reading reply issues: {e}");
@@ -192,7 +192,7 @@ impl Board {
             .filter(|i| matches!(i.status, IssueStatus::InReview | IssueStatus::InProgress) && !i.mandate.is_paused())
         {
             let _issue_guard = self.issue_lock(&issue.id).await;
-            let Some(fresh) = self.issue_async(&issue.id).await.ok().flatten() else {
+            let Some(fresh) = self.issue(&issue.id).await.ok().flatten() else {
                 continue;
             };
             if fresh.mandate.is_paused() {
@@ -211,7 +211,7 @@ impl Board {
     }
 
     /// Records an explicit human pause on an issue without touching its runtime session.
-    pub async fn mark_human_pause_async(&self, issue_id: &str, source: HumanPauseSource, session_id: Option<String>) -> Result<Issue> {
+    pub async fn mark_human_pause(&self, issue_id: &str, source: HumanPauseSource, session_id: Option<String>) -> Result<Issue> {
         let pause = HumanPause {
             source,
             clear_condition: ResumeCondition::ExplicitUserResume,
@@ -226,14 +226,14 @@ impl Board {
 
     /// Stops the running turn of the issue's session (its drafter's while
     /// it is drafted) and records a persistent human pause.
-    pub async fn stop_async(&self, reference: &str) -> Result<()> {
-        self.stop_with_pause_async(reference, HumanPauseSource::UserStop).await
+    pub async fn stop(&self, reference: &str) -> Result<()> {
+        self.stop_with_pause(reference, HumanPauseSource::UserStop).await
     }
 
     /// Stops/pauses an issue on behalf of a human (`source`), persisting the pause
     /// across restarts until explicitly resumed by a user action.
-    pub async fn stop_with_pause_async(&self, reference: &str, source: HumanPauseSource) -> Result<()> {
-        let issue = self.stored_async(reference).await?;
+    pub async fn stop_with_pause(&self, reference: &str, source: HumanPauseSource) -> Result<()> {
+        let issue = self.stored(reference).await?;
         if issue.status.is_closed() {
             return Err(BoardError::Other("closed issue cannot be paused".into()));
         }
