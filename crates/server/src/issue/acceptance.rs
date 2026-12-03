@@ -109,15 +109,15 @@ impl Board {
         let (storage_id, size, paths) = if let Some(storage) = &self.storage() {
             let (metas, _) = storage
                 .note
-                .init_directory_async(note_id, NoteType::Base, &title, None, &[base_item(base_json.clone())])
+                .init_directory(note_id, NoteType::Base, &title, None, &[base_item(base_json.clone())])
                 .await
                 .map_err(BoardError::Api)?;
             storage
                 .note
-                .set_manifest_in_tree_async(note_id, NoteType::Base, &title, Some(false))
+                .set_manifest_in_tree(note_id, NoteType::Base, &title, Some(false))
                 .await
                 .map_err(BoardError::Api)?;
-            let (sid, total) = storage.note.snapshot_version_async(note_id).await.map_err(BoardError::Api)?;
+            let (sid, total) = storage.note.snapshot_version(note_id).await.map_err(BoardError::Api)?;
             (sid, total, metas.into_iter().map(|m| m.path).collect::<Vec<_>>())
         } else {
             (
@@ -180,7 +180,7 @@ impl Board {
             .await
         {
             if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory_async(note_id).await;
+                let _ = storage.note.delete_directory(note_id).await;
             }
             return Err(BoardError::Store(err));
         }
@@ -191,7 +191,7 @@ impl Board {
     pub async fn acceptance_doc_async(&self, issue: &Issue) -> Option<BaseDocument> {
         let note_id = issue.acceptance_note_id.as_deref()?;
         if let Some(storage) = self.storage()
-            && let Ok(Some(bytes)) = storage.note.read_raw_entry_async(note_id, BASE_FILE).await
+            && let Ok(Some(bytes)) = storage.note.read_raw_entry(note_id, BASE_FILE).await
         {
             return parse_base_document(std::str::from_utf8(&bytes).ok()?).ok();
         }
@@ -235,7 +235,7 @@ impl Board {
         let paths = if let Some(storage) = &self.storage() {
             storage
                 .note
-                .write_files_async(note_id, NoteType::Base, &row.title, &[base_item(base_json.clone())])
+                .write_files(note_id, NoteType::Base, &row.title, &[base_item(base_json.clone())])
                 .await
                 .map_err(BoardError::Api)?
                 .into_iter()
@@ -295,7 +295,7 @@ impl Board {
                 continue;
             }
             if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory_async(&id).await;
+                let _ = storage.note.delete_directory(&id).await;
             }
         }
         self.ctx.mark_dirty(SliceMask::COLLAB);

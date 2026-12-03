@@ -118,7 +118,7 @@ impl AttachmentStorage {
     }
 
     /// Decodes a base64 upload, writes it to CAS, and records metadata.
-    pub async fn attach_async(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
+    pub async fn attach(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
         let data = upload.data;
         let (id, bytes) = try_blocking(
             move || -> Result<(String, Vec<u8>), ApiError> {
@@ -148,7 +148,7 @@ impl AttachmentStorage {
     }
 
     /// Streams a local regular file directly from disk into CAS without base64 framing (`Caller::User` only).
-    pub async fn import_path_async(&self, input: AttachmentImportPathInput) -> Result<Attachment, ApiError> {
+    pub async fn import_path(&self, input: AttachmentImportPathInput) -> Result<Attachment, ApiError> {
         let (id, name, mime, size) = if self.backend.kind() == StorageKind::LocalFs {
             stream_import_to_cas(&self.cache_root, &input).await?
         } else {
@@ -163,7 +163,7 @@ impl AttachmentStorage {
     }
 
     /// Stores raw bytes once by their SHA-256 with no upload size cap.
-    pub async fn keep_async(&self, bytes: Vec<u8>, name: String, kind: String) -> Result<Attachment, ApiError> {
+    pub async fn keep(&self, bytes: Vec<u8>, name: String, kind: String) -> Result<Attachment, ApiError> {
         if bytes.is_empty() {
             return Err(refused(t("server.attachment.emptyFile", &[])));
         }
@@ -222,12 +222,12 @@ impl AttachmentStorage {
         })
     }
 
-    pub async fn by_id_async(&self, id: &str) -> Result<Option<Attachment>, ApiError> {
+    pub async fn by_id(&self, id: &str) -> Result<Option<Attachment>, ApiError> {
         self.ctx.service.storage.find_attachment(id).await.map_err(internal)
     }
 
     /// Resolves a deduplicated ordered list of attachment ids; fails if any id is missing.
-    pub async fn of_async(&self, ids: &[String]) -> Result<Vec<Attachment>, ApiError> {
+    pub async fn of(&self, ids: &[String]) -> Result<Vec<Attachment>, ApiError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -245,8 +245,8 @@ impl AttachmentStorage {
 
     /// Returns the absolute local filesystem path and media type for a kept attachment,
     /// transparently populating the local read-through cache when using a remote/memory backend.
-    pub async fn file_async(&self, id: &str) -> Result<AttachmentFile, ApiError> {
-        let a = self.by_id_async(id).await?.ok_or_else(|| no_attachment(id))?;
+    pub async fn file(&self, id: &str) -> Result<AttachmentFile, ApiError> {
+        let a = self.by_id(id).await?.ok_or_else(|| no_attachment(id))?;
         let path = self.materialize_local(&a.id).await?;
         Ok(AttachmentFile {
             path: path.to_string_lossy().into_owned(),
@@ -256,8 +256,8 @@ impl AttachmentStorage {
     }
 
     /// Reads a kept attachment's media type and raw bytes asynchronously.
-    pub async fn read_bytes_async(&self, id: &str) -> Result<(String, Vec<u8>), ApiError> {
-        let a = self.by_id_async(id).await?.ok_or_else(|| no_attachment(id))?;
+    pub async fn read_bytes(&self, id: &str) -> Result<(String, Vec<u8>), ApiError> {
+        let a = self.by_id(id).await?.ok_or_else(|| no_attachment(id))?;
         let key = attachment_key(&a.id);
         if let Some(local) = self.backend.local_path(&key) {
             let bytes = tokio::fs::read(&local).await.map_err(|_| no_attachment(id))?;
@@ -399,7 +399,7 @@ mod tests {
         std::fs::write(&sample, payload).expect("write sample");
 
         let att = files
-            .import_path_async(AttachmentImportPathInput {
+            .import_path(AttachmentImportPathInput {
                 path: sample.to_string_lossy().into_owned(),
                 name: None,
                 mime: None,
@@ -413,7 +413,7 @@ mod tests {
 
         let b64 = base64::engine::general_purpose::STANDARD.encode(payload);
         let att2 = files
-            .attach_async(AttachmentUpload {
+            .attach(AttachmentUpload {
                 name: "copy.png".into(),
                 r#type: "image/png".into(),
                 data: b64,
@@ -430,7 +430,7 @@ mod tests {
         let (dir, ctx, files) = test_storage().await;
 
         let rel = files
-            .import_path_async(AttachmentImportPathInput {
+            .import_path(AttachmentImportPathInput {
                 path: "relative/file.txt".into(),
                 name: None,
                 mime: None,
@@ -441,7 +441,7 @@ mod tests {
         let subdir = dir.path().join("folder");
         std::fs::create_dir_all(&subdir).expect("mkdir");
         let dir_res = files
-            .import_path_async(AttachmentImportPathInput {
+            .import_path(AttachmentImportPathInput {
                 path: subdir.to_string_lossy().into_owned(),
                 name: None,
                 mime: None,
@@ -452,7 +452,7 @@ mod tests {
         let empty = dir.path().join("empty.txt");
         std::fs::write(&empty, b"").expect("write empty");
         let empty_res = files
-            .import_path_async(AttachmentImportPathInput {
+            .import_path(AttachmentImportPathInput {
                 path: empty.to_string_lossy().into_owned(),
                 name: None,
                 mime: None,
@@ -467,7 +467,7 @@ mod tests {
             std::fs::write(&target, b"secret").expect("write target");
             std::os::unix::fs::symlink(&target, &link).expect("symlink");
             let link_res = files
-                .import_path_async(AttachmentImportPathInput {
+                .import_path(AttachmentImportPathInput {
                     path: link.to_string_lossy().into_owned(),
                     name: None,
                     mime: None,
@@ -479,7 +479,7 @@ mod tests {
         let custom = dir.path().join("blob");
         std::fs::write(&custom, b"hello world").expect("write custom");
         let att = files
-            .import_path_async(AttachmentImportPathInput {
+            .import_path(AttachmentImportPathInput {
                 path: custom.to_string_lossy().into_owned(),
                 name: Some("notes.md".into()),
                 mime: Some("text/markdown".into()),

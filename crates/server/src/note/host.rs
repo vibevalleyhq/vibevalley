@@ -12,7 +12,7 @@ use vibevalley_note::host::{ImportedAttachment, IssueAcceptanceNote, NoteBoxFutu
 use vibevalley_note::store_types::{
     FileChangeRow, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow,
 };
-use vibevalley_protocol::{ApiError, EntityLinkListRequest, EntityLinkListResult, MediaJob, SuggestionStatus};
+use vibevalley_protocol::{ApiError, MediaJob, SuggestionStatus};
 
 use super::media::Media;
 use crate::context::{ApiResultExt, Context};
@@ -127,11 +127,6 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn list_entity_links_async(&self, req: &EntityLinkListRequest) -> NoteBoxFuture<'_, Result<EntityLinkListResult, ApiError>> {
-        let req = req.clone();
-        Box::pin(async move { self.ctx.service.link.list_for_entity(&req).await.internal_ctx("note") })
-    }
-
     fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move { self.ctx.service.create_note_commit(commit).await.internal_ctx("note") })
     }
@@ -189,7 +184,7 @@ impl NoteHost for ServerNoteHost {
     fn read_attachment_for_import_async(&self, attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>> {
         let attachment_id = attachment_id.to_owned();
         Box::pin(async move {
-            let Some(att) = self.storage.by_id_async(&attachment_id).await? else {
+            let Some(att) = self.storage.by_id(&attachment_id).await? else {
                 return Ok(None);
             };
             let (_mime, bytes) = self.storage.read_attachment_bytes(&attachment_id).await?;
@@ -199,7 +194,7 @@ impl NoteHost for ServerNoteHost {
 
     fn media_job_async(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>> {
         let job_id = job_id.to_owned();
-        Box::pin(async move { self.media.get_async(&job_id).await })
+        Box::pin(async move { self.media.get(&job_id).await })
     }
 }
 
@@ -245,8 +240,8 @@ mod tests {
             storage_backend: None,
         })
         .await;
-        let storage = Storage::open_async(&home, ctx.clone()).await.unwrap();
-        let note = Manager::open_async(ctx.clone(), setting, storage).await.unwrap();
+        let storage = Storage::open(&home, ctx.clone()).await.unwrap();
+        let note = Manager::open(ctx.clone(), setting, storage).await.unwrap();
         note.set_stream_batch_window(Duration::ZERO);
 
         let user = Maker {
@@ -255,7 +250,7 @@ mod tests {
             run: None,
         };
         let created = note
-            .create_async(
+            .create(
                 &user,
                 &NoteRequest {
                     title: "Server Shutdown Flush".into(),
@@ -276,7 +271,7 @@ mod tests {
             .unwrap();
 
         let exp = note
-            .collab_export_async(&NoteCollabExportRequest {
+            .collab_export(&NoteCollabExportRequest {
                 id: created.id.clone(),
                 version_vector: None,
             })
@@ -288,7 +283,7 @@ mod tests {
         let update_b64 = BASE64.encode(peer.export_updates_since(&VersionVector::new()).unwrap());
 
         let _ = note
-            .collab_import_async(
+            .collab_import(
                 &user,
                 &NoteCollabImportRequest {
                     id: created.id.clone(),

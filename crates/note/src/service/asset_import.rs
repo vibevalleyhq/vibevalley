@@ -244,7 +244,7 @@ pub(super) async fn import_asset(mgr: &NoteManager, req: &NoteAssetImportRequest
     let meta = commit_meta_for_maker(&maker, Some(format!("Import asset {asset_path}")), mgr.host.now());
 
     let write_res = mgr
-        .write_files_with_meta_async(
+        .write_files_with_meta(
             &maker,
             &NoteFileWriteRequest {
                 id: req.id.clone(),
@@ -284,7 +284,7 @@ pub(super) async fn import_asset(mgr: &NoteManager, req: &NoteAssetImportRequest
             collapsed: None,
             children: None,
         };
-        mgr.doc_append_block_async(
+        mgr.doc_append_block(
             &maker,
             &NoteDocAppendBlockRequest {
                 id: req.id.clone(),
@@ -302,7 +302,7 @@ pub(super) async fn import_asset(mgr: &NoteManager, req: &NoteAssetImportRequest
     let cover = if req.set_as_cover == Some(true) {
         let cover_source = req.source.trimmed_non_empty().map(str::to_owned).or(Some(loaded.default_source));
         let cover_prompt = req.prompt.trimmed_non_empty().map(str::to_owned).or(loaded.default_prompt);
-        mgr.set_cover_async(&NoteCoverSetRequest {
+        mgr.set_cover(&NoteCoverSetRequest {
             id: req.id.clone(),
             seq: None,
             mime: None,
@@ -320,7 +320,7 @@ pub(super) async fn import_asset(mgr: &NoteManager, req: &NoteAssetImportRequest
         None
     };
 
-    let note = mgr.get_async(&req.id).await?;
+    let note = mgr.get(&req.id).await?;
     Ok(NoteAssetImportResult {
         note,
         asset_path,

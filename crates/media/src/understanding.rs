@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ApiError, LitFalse, MediaCleanup, MediaInputKind, MediaInputPhase, MediaInputReference, MediaSource, MediaUnderstandingAuthorization,
-    MediaUnderstandingAuthorizationRequest, MediaUnderstandingJob, MediaUnderstandingJobKind, MediaUnderstandingRequest, MediaUnderstandingStatus, Preview,
+    MediaUnderstandingAuthorizationRequest, MediaUnderstandingJob, MediaUnderstandingJobKind, MediaUnderstandingRequest, MediaUnderstandingStatus,
     ProviderScene,
 };
 
@@ -81,11 +81,11 @@ fn shown(r: &Record) -> Result<MediaUnderstandingJob, ApiError> {
 }
 
 impl Media {
-    pub async fn understanding_async(&self, request: MediaUnderstandingRequest) -> Result<MediaUnderstandingJob, ApiError> {
+    pub async fn understanding(&self, request: MediaUnderstandingRequest) -> Result<MediaUnderstandingJob, ApiError> {
         self.understanding_for(request, None).await
     }
 
-    pub async fn authorize_understanding_async(&self, r: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
+    pub async fn authorize_understanding(&self, r: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
         if r.channel.trim().is_empty() {
             return Err(invalid());
         }
@@ -313,24 +313,7 @@ impl Media {
         Ok((r, left))
     }
 
-    pub async fn preview_understanding_cleanup(&self, id: &str) -> Result<Preview, ApiError> {
-        let (r, left) = self.cleanable(id).await?;
-        if !left {
-            return Ok(Preview { does: vec![] });
-        }
-        let count = r.remote.iter().filter(|f| f.kept()).count() as i64;
-        Ok(Preview {
-            does: vec![
-                t(
-                    "server.media.cleanupPreview",
-                    &[("count", count.into()), ("connection", r.connection.clone().into())],
-                ),
-                t("server.media.cleanupReleasePreview", &[]),
-            ],
-        })
-    }
-
-    pub async fn understanding_cleanup_async(&self, id: &str) -> Result<MediaUnderstandingJob, ApiError> {
+    pub async fn understanding_cleanup(&self, id: &str) -> Result<MediaUnderstandingJob, ApiError> {
         let (r, left) = self.cleanable(id).await?;
         if left && self.change(id, &[r.phase], |r| r.cleanup = Some(MediaCleanup::Running)).await? {
             self.tidy_understanding(id).await;
@@ -383,7 +366,7 @@ mod tests {
         let revision = 1;
         host.bind_scene(ProviderScene::Understanding, "moss", revision, "moss-vl-1.0", "test-key");
 
-        let jobs = Media::open_with_host_async(host.clone()).await.unwrap();
+        let jobs = Media::open_with_host(host.clone()).await.unwrap();
 
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
         png.resize(24, 0);
@@ -403,7 +386,7 @@ mod tests {
             "channel": channel,
         }))
         .unwrap();
-        let job = jobs.authorize_understanding_async(auth_req).await.unwrap();
+        let job = jobs.authorize_understanding(auth_req).await.unwrap();
         assert_eq!(job.phase, MediaUnderstandingPhase::Authorized);
         assert_eq!(job.authorization.as_ref().unwrap().expires_at, 1_700_000_000_000 + APPROVAL);
         assert!(!host.get_input(reserved.id.clone()).await.unwrap().can_delete);

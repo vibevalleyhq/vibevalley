@@ -49,7 +49,7 @@ impl Board {
             return Ok(Vec::new());
         }
         if let Some(storage) = &self.storage {
-            return storage.of_async(ids).await.map_err(BoardError::Api);
+            return storage.of(ids).await.map_err(BoardError::Api);
         }
         let map = self.ctx.service.storage.find_attachments_map(ids).await?;
         let mut out = Vec::with_capacity(ids.len());

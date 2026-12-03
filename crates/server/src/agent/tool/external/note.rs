@@ -27,7 +27,7 @@ use crate::agent::tool::shared::{
 };
 
 async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> Result<(vibevalley_protocol::Note, String), String> {
-    let note = tools.note.get_async(id).await.tool_api()?;
+    let note = tools.note.get(id).await.tool_api()?;
     let entry = type_spec(note.note_type).entry_path.to_owned();
     Ok((note, entry))
 }
@@ -80,18 +80,14 @@ pub(super) async fn tool_note_list(tools: &ToolRegistry, _home: Option<&Path>, _
 pub(super) async fn tool_note_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteGetInput) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &args.id)?;
     let files_in = NoteFileListRequest { id: id.clone(), prefix: None };
-    let (note_res, files_res, sug_res) = tokio::join!(
-        tools.note.get_async(&id),
-        tools.note.list_files_async(&files_in),
-        tools.note.suggestions_async(&id),
-    );
+    let (note_res, files_res, sug_res) = tokio::join!(tools.note.get(&id), tools.note.list_files(&files_in), tools.note.suggestions(&id),);
     let note = note_res.tool_api()?;
     let files = files_res.tool_api()?.files;
     let suggestions = sug_res.tool_api()?;
     let manifest: Option<Value> = if files.iter().any(|f| f.path == "manifest.json") {
         tools
             .note
-            .get_file_async(&NoteFileGetRequest {
+            .get_file(&NoteFileGetRequest {
                 id,
                 path: "manifest.json".to_owned(),
                 version: None,
@@ -167,7 +163,7 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
         validate_prefix(pfx).tool_ctx(format_args!("vv_note_read invalid prefix '{pfx}'"))?;
     }
     if let Some(pfx) = prefix {
-        let listed = tools.note.list_files_async(&NoteFileListRequest { id, prefix: Some(pfx) }).await.tool_api()?;
+        let listed = tools.note.list_files(&NoteFileListRequest { id, prefix: Some(pfx) }).await.tool_api()?;
         let (files, meta) = paginate_vec(listed.files, args.page, 100, 500);
         return ok_json(&json!({
             "noteId": listed.note_id,
@@ -191,7 +187,7 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
     };
     let file = tools
         .note
-        .get_file_async(&NoteFileGetRequest {
+        .get_file(&NoteFileGetRequest {
             id: id.clone(),
             path: target_path,
             version: args.version,
@@ -255,7 +251,7 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
         out["version"] = json!(args.version.unwrap_or(note.version));
     }
     if args.include_files == Some(true)
-        && let Ok(listing) = tools.note.list_files_async(&NoteFileListRequest { id, prefix: None }).await
+        && let Ok(listing) = tools.note.list_files(&NoteFileListRequest { id, prefix: None }).await
     {
         out["files"] = json!(listing.files);
         out["seq"] = json!(listing.seq);
@@ -283,7 +279,7 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
             origin: Some(origin),
             summary,
         };
-        return api_json(tools.note.delete_file_with_meta_async(&maker, &req, &meta).await);
+        return api_json(tools.note.delete_file_with_meta(&maker, &req, &meta).await);
     }
 
     if args.files.is_some() && (args.content.is_some() || single_path.is_some()) {
@@ -333,7 +329,7 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
             note: ver_note.clone(),
         };
         let ver_meta = caller.commit_meta(tools, ver_note);
-        let note = tools.note.version_with_meta_async(&maker, &ver_req, &ver_meta).await.tool_api()?;
+        let note = tools.note.version_with_meta(&maker, &ver_req, &ver_meta).await.tool_api()?;
         ok_json(&json!({ "write": written, "note": note }))
     } else {
         ok_json(&written)
@@ -369,7 +365,7 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, 
     };
     let current = tools
         .note
-        .get_file_async(&NoteFileGetRequest {
+        .get_file(&NoteFileGetRequest {
             id: id.clone(),
             path: target_path.clone(),
             version: None,
@@ -413,7 +409,7 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
     let id = require_non_empty(tool_name, "id", &args.id)?;
     match args.action {
         SuggestAction::List => {
-            let list = tools.note.suggestions_async(&id).await.tool_api()?;
+            let list = tools.note.suggestions(&id).await.tool_api()?;
             let open_count = list.iter().filter(|s| s.status == SuggestionStatus::Open).count();
             let (suggestions, meta) = paginate_vec(list, args.page, 50, 200);
             ok_json(&json!({
@@ -432,10 +428,10 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
             let res = if args.action == SuggestAction::Accept {
                 tools
                     .note
-                    .accept_suggestion_async(DEFAULT_MCP_ORIGIN, &NoteSuggestionAcceptInput { id, suggestion })
+                    .accept_suggestion(DEFAULT_MCP_ORIGIN, &NoteSuggestionAcceptInput { id, suggestion })
                     .await
             } else {
-                tools.note.reject_suggestion_async(DEFAULT_MCP_ORIGIN, &id, &suggestion).await
+                tools.note.reject_suggestion(DEFAULT_MCP_ORIGIN, &id, &suggestion).await
             };
             api_json(res)
         }
@@ -473,7 +469,7 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
                 start_offset: args.start_offset,
                 end_offset: args.end_offset,
             };
-            api_json(tools.note.create_suggestion_async(DEFAULT_MCP_ORIGIN, &req).await)
+            api_json(tools.note.create_suggestion(DEFAULT_MCP_ORIGIN, &req).await)
         }
     }
 }
@@ -484,7 +480,7 @@ pub(super) async fn tool_note_tree_move(tools: &ToolRegistry, _home: Option<&Pat
         parent_id: non_empty_trimmed(args.parent_id),
         sort_order: args.sort_order.unwrap_or(0),
     };
-    api_json(tools.note.move_tree_async(&req).await)
+    api_json(tools.note.move_tree(&req).await)
 }
 
 pub(super) async fn tool_entity_link_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: EntityLinkListArgs) -> ToolResult {

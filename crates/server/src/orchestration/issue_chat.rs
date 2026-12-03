@@ -426,7 +426,7 @@ mod tests {
             http.clone(),
             http,
         ));
-        let storage = Storage::open_async(dir, ctx.clone()).await.unwrap();
+        let storage = Storage::open(dir, ctx.clone()).await.unwrap();
         let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
         let board = Board::open_standalone_async(ctx.clone(), Arc::new(vibevalley_oar::Registry::new()), BoardConfig::under(dir))
             .await

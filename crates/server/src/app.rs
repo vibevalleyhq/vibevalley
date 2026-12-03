@@ -206,7 +206,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
         .map_err(|e| failed("the chat")(&e.message))?;
     Box::pin(seat_orchestrators_and_watch(&ctx, &profile, &channel)).await;
 
-    let note = Box::pin(NoteManager::open_async(ctx.clone(), setting.clone(), storage.clone()))
+    let note = Box::pin(NoteManager::open(ctx.clone(), setting.clone(), storage.clone()))
         .await
         .map_err(|e| failed("notes")(&e.message))?;
 

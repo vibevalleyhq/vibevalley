@@ -21,16 +21,13 @@ async fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
 }
 
 pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
-    let (row, storage_id) = mgr.resolve_export_source_async(&req.id, req.version).await?;
+    let (row, storage_id) = mgr.resolve_export_source(&req.id, req.version).await?;
     let ty = row.note_type;
     if ty != NoteType::Doc {
         return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
     }
 
-    let doc_file = mgr
-        .storage
-        .read_file_async(&row.id, &row.title, "structure/doc.json", storage_id.as_deref())
-        .await?;
+    let doc_file = mgr.storage.read_file(&row.id, &row.title, "structure/doc.json", storage_id.as_deref()).await?;
     let doc = parse_doc_document(&doc_file.content).map_err(refused)?;
 
     let live_note_dir = mgr.storage.note_dir(&row.id);
@@ -38,7 +35,7 @@ pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> R
         Some(sid) => mgr.storage.snapshot_dir(&row.id, sid),
         None => live_note_dir.clone(),
     };
-    let cover = mgr.storage.cover_async(&row.id).await;
+    let cover = mgr.storage.cover(&row.id).await;
     let cover_path = cover.as_ref().map(|c| PathBuf::from(&c.path)).filter(|p| p.is_file());
     let cover_focal_y = cover.as_ref().and_then(|c| c.focal_y).map(|n| n.0);
 

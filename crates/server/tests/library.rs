@@ -63,7 +63,7 @@ fn keeps_what_the_user_says_with_a_file_and_what_a_ready_job_made_once_each() {
     assert!(uploaded[0]["origin"]["message"].is_string());
 
     let made = ok(call("attachment.create", file("cat.png", "not really a png", "image/png")));
-    crate::support::block_on(app.test_internals().note.library.record_made_async(&[
+    crate::support::block_on(app.test_internals().note.library.record_made(&[
         image("job-1", &made, "generating"),
         image("job-1", &made, "ready"),
         image("job-1", &made, "ready"),
@@ -165,7 +165,7 @@ fn refuses_what_does_not_name_one_public_source_or_is_not_the_callers_to_give() 
     }
     asks.push((req(json!({ "path": "a.png" })), helper.clone()));
     for (r, by) in &asks {
-        let e = vibevalley_kit::rt::block_on(library.add_async(r, by)).expect_err("refused");
+        let e = vibevalley_kit::rt::block_on(library.add(r, by)).expect_err("refused");
         assert_eq!(e.biz_code, BizCode::LibraryRefused, "{r:?}: {}", e.message);
     }
 
@@ -177,13 +177,13 @@ fn refuses_what_does_not_name_one_public_source_or_is_not_the_callers_to_give() 
         session: None,
         dir: Some(work.path().into()),
     };
-    let item = vibevalley_kit::rt::block_on(library.add_async(&req(json!({ "path": "plan.md" })), &inside)).unwrap();
+    let item = vibevalley_kit::rt::block_on(library.add(&req(json!({ "path": "plan.md" })), &inside)).unwrap();
     assert_eq!((item.attachment.name.as_str(), item.attachment.r#type.as_str()), ("plan.md", "text/markdown"));
     assert_eq!(
         serde_json::to_value(&item.origin).unwrap(),
         json!({ "kind": "fetched", "agent": "lab", "from": { "path": "plan.md" } })
     );
-    let e = vibevalley_kit::rt::block_on(library.add_async(&req(json!({ "path": "../../etc/hosts" })), &inside)).expect_err("outside");
+    let e = vibevalley_kit::rt::block_on(library.add(&req(json!({ "path": "../../etc/hosts" })), &inside)).expect_err("outside");
     assert_eq!(e.biz_code, BizCode::LibraryRefused);
 }
 
@@ -234,7 +234,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
     ok(s.router().call_as(Caller::User, "library.item.delete", json!({"id":ids[1]})));
     assert!(list(json!({"text":"Alpha"})).is_empty());
     assert_eq!(
-        std::fs::read(vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(&ids[1])).unwrap().path).unwrap(),
+        std::fs::read(vibevalley_kit::rt::block_on(s.test_internals().storage.file(&ids[1])).unwrap().path).unwrap(),
         b"a"
     );
     vibevalley_kit::rt::block_on(s.close());

@@ -190,7 +190,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Inbox"),
             },
-            SliceKind::Ops => match sources.note.media.list_async().await {
+            SliceKind::Ops => match sources.note.media.list().await {
                 Ok(media) => {
                     let input = OpsInput {
                         crons: sources.cron.list_async().await.unwrap_or_default(),

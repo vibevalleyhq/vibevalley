@@ -474,13 +474,13 @@ impl NoteManager {
         });
     }
 
-    pub async fn suggestions_async(&self, id: &str) -> Result<Vec<Suggestion>, ApiError> {
+    pub async fn suggestions(&self, id: &str) -> Result<Vec<Suggestion>, ApiError> {
         let _ = self.row(id).await?;
         let stored = self.host.stored_suggestions_async(id, SUGGESTIONS_LIMIT).await?;
         Ok(stored.into_iter().map(|s| s.wire).collect())
     }
 
-    pub async fn create_suggestion_async(&self, actor: &str, req: &NoteSuggestionCreateInput) -> Result<Suggestion, ApiError> {
+    pub async fn create_suggestion(&self, actor: &str, req: &NoteSuggestionCreateInput) -> Result<Suggestion, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
@@ -504,7 +504,7 @@ impl NoteManager {
             )));
         }
 
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw(&row.id, None).await?;
         let current_bytes = disk_files.get(&path);
         let base_hash = req.base_hash.clone().or_else(|| current_bytes.map(|b| sha256_hex_bytes(b)));
 
@@ -566,7 +566,7 @@ impl NoteManager {
         Ok(suggestion)
     }
 
-    pub async fn accept_suggestion_async(&self, resolver: &str, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
+    pub async fn accept_suggestion(&self, resolver: &str, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
         let note_id = self
             .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
@@ -634,7 +634,7 @@ impl NoteManager {
                         .internal_ctx(&format!("collab entry `{path}`"))?;
                     let written = self
                         .storage
-                        .write_files_async(
+                        .write_files(
                             &ctx.row.id,
                             ty,
                             &ctx.row.title,
@@ -674,7 +674,7 @@ impl NoteManager {
                     let mime = guess_mime(&path, new_content.as_bytes());
                     let written = self
                         .storage
-                        .write_files_async(
+                        .write_files(
                             &ctx.row.id,
                             ty,
                             &ctx.row.title,
@@ -691,7 +691,7 @@ impl NoteManager {
                     changed_files_meta.extend(written);
                 }
 
-                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
                 Ok(NoteTxAction::<String, String>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, meta)
                         .written(changed_files_meta)
@@ -719,7 +719,7 @@ impl NoteManager {
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", req.suggestion.as_str().into())])))
     }
 
-    pub async fn reject_suggestion_async(&self, resolver: &str, id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
+    pub async fn reject_suggestion(&self, resolver: &str, id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
         let _ = self.row(id).await?;
         let stored = self
             .host
@@ -751,7 +751,7 @@ impl NoteManager {
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))
     }
 
-    pub async fn update_presence_async(&self, req: &NotePresenceUpdateRequest) -> Result<Vec<NotePresence>, ApiError> {
+    pub async fn update_presence(&self, req: &NotePresenceUpdateRequest) -> Result<Vec<NotePresence>, ApiError> {
         let _ = self.row(&req.id).await?;
         let room = self.presence_room(&req.id);
         let mut evicted_ids = room.hub.evict_stale(self.host.now());
@@ -797,11 +797,11 @@ impl NoteManager {
             .collect()
     }
 
-    pub async fn history_list_async(&self, req: &NoteHistoryListRequest) -> Result<Vec<NoteHistoryEntry>, ApiError> {
+    pub async fn history_list(&self, req: &NoteHistoryListRequest) -> Result<Vec<NoteHistoryEntry>, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
         let row = self.row(&req.id).await?;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let mut entries: Vec<NoteHistoryEntry> = doc.history().internal_ctx("collab history")?.iter().rev().map(history_entry_to_wire).collect();
         let limit = req.limit.unwrap_or(50).clamp(1, 500) as usize;
@@ -809,12 +809,12 @@ impl NoteManager {
         Ok(entries)
     }
 
-    pub async fn history_preview_async(&self, req: &NoteHistoryPreviewRequest) -> Result<NoteHistoryPreviewResult, ApiError> {
+    pub async fn history_preview(&self, req: &NoteHistoryPreviewRequest) -> Result<NoteHistoryPreviewResult, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
         let row = self.row(&req.id).await?;
         let ty = row.note_type;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let frontiers = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
         let snap = doc.checkout_snapshot(&frontiers).internal_ctx("collab preview")?;
@@ -834,7 +834,7 @@ impl NoteManager {
         })
     }
 
-    pub async fn history_restore_async(&self, maker: &Maker, req: &NoteHistoryRestoreRequest) -> Result<Wire, ApiError> {
+    pub async fn history_restore(&self, maker: &Maker, req: &NoteHistoryRestoreRequest) -> Result<Wire, ApiError> {
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
         let note_id = self
             .commit_note_tx(&req.id, |ctx| async move {
@@ -878,15 +878,15 @@ impl NoteManager {
             })
             .await?
             .into_value();
-        self.get_async(&note_id).await
+        self.get(&note_id).await
     }
 
-    pub async fn history_fork_async(&self, maker: &Maker, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
+    pub async fn history_fork(&self, maker: &Maker, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let (row, disk_files, forked) = {
             let _guard = self.note_lock(&req.id).await;
             let row = self.row(&req.id).await?;
-            let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+            let disk_files = self.storage.read_all_raw(&row.id, None).await?;
             let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
             let forked = doc.fork_at(&target).internal_ctx("collab fork")?;
@@ -917,7 +917,7 @@ impl NoteManager {
         let forked_bytes = export_doc_snapshot(&forked)?;
 
         let (files_meta, _) = self.storage.materialize_directory(&new_id, ty, &new_title, &forked_files).await?;
-        let (storage_id, size) = self.storage.snapshot_version_async(&new_id).await?;
+        let (storage_id, size) = self.storage.snapshot_version(&new_id).await?;
 
         let channel_id = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
         let preview = extract_note_preview(ty, &forked_files);
@@ -965,10 +965,10 @@ impl NoteManager {
             .await?;
         self.cache_created_doc(&new_id, forked, at);
 
-        self.get_async(&new_id).await
+        self.get(&new_id).await
     }
 
-    pub async fn history_undo_origin_async(&self, maker: &Maker, req: &NoteHistoryUndoOriginRequest) -> Result<Wire, ApiError> {
+    pub async fn history_undo_origin(&self, maker: &Maker, req: &NoteHistoryUndoOriginRequest) -> Result<Wire, ApiError> {
         let note_id = self
             .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
@@ -1003,15 +1003,15 @@ impl NoteManager {
             })
             .await?
             .into_value();
-        self.get_async(&note_id).await
+        self.get(&note_id).await
     }
 
-    pub async fn history_compact_async(&self, req: &NoteHistoryCompactRequest) -> Result<Wire, ApiError> {
+    pub async fn history_compact(&self, req: &NoteHistoryCompactRequest) -> Result<Wire, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row(&req.id).await?;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let vv = doc.version_vector();
         let compacted = doc.compact_shallow_snapshot().internal_ctx("collab compact")?;
@@ -1020,15 +1020,15 @@ impl NoteManager {
         self.collab_cache
             .mark_flushed_and_shrink(&row.id, &vv, &compacted, at)
             .internal_ctx("collab compact shrink")?;
-        self.get_async(&row.id).await
+        self.get(&row.id).await
     }
 
-    pub async fn collab_export_async(&self, req: &NoteCollabExportRequest) -> Result<NoteCollabExportResult, ApiError> {
+    pub async fn collab_export(&self, req: &NoteCollabExportRequest) -> Result<NoteCollabExportResult, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row(&req.id).await?;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw(&row.id, None).await?;
         let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         if bootstrapped {
             self.flush_collab_room_locked(&row.id, FlushMode::FullOrCompact).await?;
@@ -1050,7 +1050,7 @@ impl NoteManager {
         })
     }
 
-    pub async fn collab_import_async(&self, maker: &Maker, req: &NoteCollabImportRequest) -> Result<NoteCollabImportResult, ApiError> {
+    pub async fn collab_import(&self, maker: &Maker, req: &NoteCollabImportRequest) -> Result<NoteCollabImportResult, ApiError> {
         let update_bytes = BASE64.decode(req.update.trim()).map_err(|e| refused(format!("invalid base64 update: {e}")))?;
         let client_vv = match req.client_version_vector.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(encoded) => Some(decode_version_vector(encoded).map_err(|e| refused(format!("invalid clientVersionVector: {e}")))?),
@@ -1155,7 +1155,7 @@ impl NoteManager {
         }
     }
 
-    pub async fn follow_files_async(&self, id: &str, after: i64, sink: Sink) -> Result<(), ApiError> {
+    pub async fn follow_files(&self, id: &str, after: i64, sink: Sink) -> Result<(), ApiError> {
         let row = self.row(id).await?;
         let rx = self.changes.subscribe();
 
@@ -1166,13 +1166,8 @@ impl NoteManager {
                 let _ = sink.send(&NoteEvent::Reset {});
                 last_seq = row.seq;
             } else {
-                let current_metas: HashMap<String, NoteFileMeta> = self
-                    .storage
-                    .list_files_async(&row.id, None)
-                    .await?
-                    .into_iter()
-                    .map(|m| (m.path.clone(), m))
-                    .collect();
+                let current_metas: HashMap<String, NoteFileMeta> =
+                    self.storage.list_files(&row.id, None).await?.into_iter().map(|m| (m.path.clone(), m)).collect();
                 for change in changes {
                     let files = change.paths.iter().filter_map(|p| current_metas.get(p).cloned()).collect();
                     let _ = sink.send(&NoteEvent::Files {
@@ -1209,8 +1204,8 @@ impl NoteManager {
         Ok(())
     }
 
-    pub async fn follow_suggestions_async(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
-        let initial = self.suggestions_async(id).await?;
+    pub async fn follow_suggestions(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
+        let initial = self.suggestions(id).await?;
         let _ = sink.send(&SuggestionEvent {
             tag: SuggestionEventKind::Suggestions,
             suggestions: initial,
@@ -1227,7 +1222,7 @@ impl NoteManager {
         Ok(())
     }
 
-    pub async fn follow_presence_async(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
+    pub async fn follow_presence(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
         let _ = self.row(id).await?;
         let Some(this) = self.me.upgrade() else {
             return Ok(());

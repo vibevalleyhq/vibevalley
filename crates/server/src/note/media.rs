@@ -55,44 +55,44 @@ impl MediaHost for ServerMediaHost {
     }
 
     fn get_input(&self, id: String) -> MediaBoxFuture<'_, Result<MediaInput, ApiError>> {
-        Box::pin(async move { self.storage.get_input_async(&id).await })
+        Box::pin(async move { self.storage.get_input(&id).await })
     }
 
     fn input_content(&self, id: String) -> MediaBoxFuture<'_, Result<AttachmentFile, ApiError>> {
-        Box::pin(async move { self.storage.input_content_async(&id).await })
+        Box::pin(async move { self.storage.input_content(&id).await })
     }
 
     fn create_input(&self, req: MediaInputRequest) -> MediaBoxFuture<'_, Result<MediaInput, ApiError>> {
-        Box::pin(async move { self.storage.create_input_async(&req).await })
+        Box::pin(async move { self.storage.create_input(&req).await })
     }
 
     fn upload_input(&self, id: String, bytes: Vec<u8>) -> MediaBoxFuture<'_, Result<MediaInput, ApiError>> {
-        Box::pin(async move { self.storage.upload_input_async(&id, Box::new(Cursor::new(bytes))).await })
+        Box::pin(async move { self.storage.upload_input(&id, Box::new(Cursor::new(bytes))).await })
     }
 
     fn adopt_input(&self, attachment_id: String) -> MediaBoxFuture<'_, Result<MediaInput, ApiError>> {
-        Box::pin(async move { self.storage.adopt_input_async(&attachment_id).await })
+        Box::pin(async move { self.storage.adopt_input(&attachment_id).await })
     }
 
     fn pin_inputs(&self, ids: Vec<String>, job_id: String) -> MediaBoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.storage.pin_inputs_async(&ids, &job_id).await })
+        Box::pin(async move { self.storage.pin_inputs(&ids, &job_id).await })
     }
 
     fn release_input_pins(&self, job_id: String) -> MediaBoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.storage.release_input_pins_async(&job_id).await })
+        Box::pin(async move { self.storage.release_input_pins(&job_id).await })
     }
 
     fn delete_input(&self, id: String) -> MediaBoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.storage.delete_input_async(&id).await })
+        Box::pin(async move { self.storage.delete_input(&id).await })
     }
 
     fn keep_attachment(&self, bytes: Vec<u8>, name: String, content_type: String) -> MediaBoxFuture<'_, Result<Attachment, ApiError>> {
-        Box::pin(async move { self.storage.keep_async(bytes, name, content_type).await })
+        Box::pin(async move { self.storage.keep(bytes, name, content_type).await })
     }
 
     fn require_attachment(&self, id: String) -> MediaBoxFuture<'_, Result<Attachment, ApiError>> {
         Box::pin(async move {
-            let mut found = self.storage.of_async(std::slice::from_ref(&id)).await?;
+            let mut found = self.storage.of(std::slice::from_ref(&id)).await?;
             found.pop().ok_or_else(|| ApiError::new(BizCode::NotFound, format!("missing attachment {id}")))
         })
     }
@@ -242,7 +242,7 @@ impl MediaHost for ServerMediaHost {
 
 pub async fn open_media_and_library(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<(Arc<Media>, Arc<Library>), ApiError> {
     let host: Arc<dyn MediaHost> = Arc::new(ServerMediaHost { ctx, setting, storage });
-    let media = Media::open_with_host_async(host.clone()).await?;
+    let media = Media::open_with_host(host.clone()).await?;
     let library = Library::open_with_host(host, Some(media.subscribe_job_updates()));
     Ok((media, library))
 }

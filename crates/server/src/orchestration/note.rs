@@ -80,7 +80,7 @@ impl NoteWorkflow {
             async move {
                 let (ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message)) = ev;
                 let Some(library) = lib.upgrade() else { return false };
-                let _ = library.record_said_async(&message).await;
+                let _ = library.record_said(&message).await;
                 true
             }
         });
@@ -91,7 +91,7 @@ impl NoteWorkflow {
         if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             resolved.channel = Some(self.channel.place_of_async(&crate::channel::local_user_id(), ch).await?);
         }
-        self.note.list_async(&resolved).await
+        self.note.list(&resolved).await
     }
 
     pub async fn create_for_caller_async(&self, ctx: &CallerContext, req: &NoteRequest) -> Result<Note, ApiError> {
@@ -101,7 +101,7 @@ impl NoteWorkflow {
         if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             resolved.channel = Some(self.channel.place_of_async(&sender, ch).await?);
         }
-        let created = self.note.create_for_caller_async(ctx, &resolved).await?;
+        let created = self.note.create_for_caller(ctx, &resolved).await?;
         if req.announce != Some(false)
             && let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty())
         {
@@ -122,25 +122,25 @@ impl NoteWorkflow {
     }
 
     pub async fn version_for_caller_async(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Note, ApiError> {
-        self.note.version_for_caller_async(ctx, req).await
+        self.note.version_for_caller(ctx, req).await
     }
 
     pub async fn write_for_caller_async(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
-        self.note.write_for_caller_async(ctx, req).await
+        self.note.write_for_caller(ctx, req).await
     }
 
     pub async fn authorize_understanding_async(&self, req: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
         if !self.channel.place_exists(&req.channel) {
             return Err(ApiError::new(BizCode::MediaRefused, t("server.media.inputInvalid", &[])));
         }
-        self.note.media.authorize_understanding_async(req).await
+        self.note.media.authorize_understanding(req).await
     }
 
     pub async fn start_understanding_for_caller_async(&self, caller: Caller, id: &str) -> Result<MediaUnderstandingJob, ApiError> {
         let ch = self.channel.clone();
         self.note
             .media
-            .start_understanding_for_caller_with_agent_async(caller, id, move |channel| ch.orchestrator_in(channel))
+            .start_understanding_for_caller_with_agent(caller, id, move |channel| ch.orchestrator_in(channel))
             .await
     }
 
@@ -149,11 +149,11 @@ impl NoteWorkflow {
         if let Some(ref desc) = r.description
             && !matches!(ctx.caller, Caller::User)
         {
-            let existing_note = self.note.get_async(&current.body_note_id).await?;
+            let existing_note = self.note.get(&current.body_note_id).await?;
             let proposed_json = serialize_markdown_doc(desc)?;
             let _ = self
                 .note
-                .create_suggestion_for_caller_async(
+                .create_suggestion_for_caller(
                     ctx,
                     &NoteSuggestionCreateInput {
                         id: current.body_note_id.clone(),
@@ -185,7 +185,7 @@ impl NoteWorkflow {
         {
             let _ = self
                 .note
-                .update_async(&NoteUpdateRequest {
+                .update(&NoteUpdateRequest {
                     id: applied.body_note_id.clone(),
                     title: Some(title),
                     parent_id: None,
@@ -200,7 +200,7 @@ impl NoteWorkflow {
     }
 
     pub async fn base_run_agent_column_async(&self, ctx: &CallerContext, r: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
-        let plan = self.note.prepare_base_agent_column_async(r).await?;
+        let plan = self.note.prepare_base_agent_column(r).await?;
         let mut outcomes = Vec::with_capacity(plan.tasks.len());
         for task in &plan.tasks {
             let mut outcome = ExecutedAgentCellOutcome {
@@ -238,7 +238,7 @@ impl NoteWorkflow {
             outcomes.push(outcome);
         }
         let (maker, _, _) = self.note.caller_meta(ctx);
-        self.note.apply_base_agent_column_outcomes_async(&maker, &plan, &outcomes).await
+        self.note.apply_base_agent_column_outcomes(&maker, &plan, &outcomes).await
     }
 
     async fn resolve_entity_ref(&self, raw: &EntityRef) -> Result<EntityRef, ApiError> {

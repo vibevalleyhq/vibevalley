@@ -70,7 +70,7 @@ impl AppCore {
         lc.on_shutdown_blocking(Modules, "voice", move || voice.close());
         let (game, storage, repo) = (self.game.clone(), self.storage.clone(), self.repo.clone());
         lc.on_shutdown_async(Modules, "game", move || async move { game.close_async().await });
-        lc.on_shutdown_async(Modules, "storage", move || async move { storage.close_async().await });
+        lc.on_shutdown_async(Modules, "storage", move || async move { storage.close().await });
         lc.on_shutdown_async(Modules, "repo", move || async move { repo.close_async().await });
         let (board, pull, orch, agent) = (self.board.clone(), self.pull.clone(), self.orchestration.clone(), self.agent.clone());
         lc.on_shutdown_async(Modules, "board", move || async move { board.close_async().await });
@@ -157,8 +157,8 @@ pub(crate) async fn library_add(
     ctx: &CallerContext,
     req: &vibevalley_protocol::LibraryAddRequest,
 ) -> Result<vibevalley_protocol::LibraryItem, ApiError> {
-    let by = c.note.added_by_for_caller_async(ctx).await;
-    c.note.library.add_async(req, &by).await
+    let by = c.note.added_by_for_caller(ctx).await;
+    c.note.library.add(req, &by).await
 }
 
 pub(crate) async fn setting_update(c: &AppCore, r: <ops::SettingUpdate as Op>::Input) -> Result<<ops::SettingUpdate as Op>::Result, ApiError> {
@@ -207,9 +207,9 @@ pub(crate) async fn issue_diff(c: &AppCore, cal: Caller, r: &<ops::IssueDiffGet 
 
 pub(crate) async fn dispatch_native_domain(s: &Storage, input: NativeEndpointInput) -> Result<NativeEndpointOutput, ApiError> {
     match input {
-        NativeEndpointInput::Attachment(id) => Ok(NativeEndpointOutput::AttachmentFile(s.file_async(&id).await?)),
-        NativeEndpointInput::MediaInput(id) => Ok(NativeEndpointOutput::AttachmentFile(s.input_content_async(&id).await?)),
-        NativeEndpointInput::MediaInputUpload(id, path) => Ok(NativeEndpointOutput::MediaInput(s.upload_input_file_async(&id, path).await?)),
+        NativeEndpointInput::Attachment(id) => Ok(NativeEndpointOutput::AttachmentFile(s.file(&id).await?)),
+        NativeEndpointInput::MediaInput(id) => Ok(NativeEndpointOutput::AttachmentFile(s.input_content(&id).await?)),
+        NativeEndpointInput::MediaInputUpload(id, path) => Ok(NativeEndpointOutput::MediaInput(s.upload_input_file(&id, path).await?)),
     }
 }
 
@@ -217,9 +217,9 @@ pub(crate) async fn open_sub_domain(core: &AppCore, input: DomainSubscription, s
     match input {
         DomainSubscription::ChannelFollow(q) => core.channel.follow(&q.id, q.after, sink),
         DomainSubscription::ChannelReports(q) => core.channel.reports(q.after, sink),
-        DomainSubscription::NoteFollow(q) => core.note.follow_files_async(&q.id, q.after, sink).await,
-        DomainSubscription::NoteSuggestionFollow(q) => core.note.follow_suggestions_async(&q.id, sink).await,
-        DomainSubscription::NotePresenceFollow(q) => core.note.follow_presence_async(&q.id, sink).await,
+        DomainSubscription::NoteFollow(q) => core.note.follow_files(&q.id, q.after, sink).await,
+        DomainSubscription::NoteSuggestionFollow(q) => core.note.follow_suggestions(&q.id, sink).await,
+        DomainSubscription::NotePresenceFollow(q) => core.note.follow_presence(&q.id, sink).await,
         DomainSubscription::SessionWatch(q) => core.runtime.watch_session_async(q, sink).await,
         DomainSubscription::IssueWatch(q) => core.orchestration.issue.watch_issue_async(q, sink).await,
     }

@@ -14,10 +14,10 @@ use crate::store_types::StoredSuggestion;
 use crate::{parse_manifest, validate_deletable_path, validate_note_path};
 
 impl NoteManager {
-    pub async fn list_files_async(&self, req: &NoteFileListRequest) -> Result<NoteFileListResult, ApiError> {
+    pub async fn list_files(&self, req: &NoteFileListRequest) -> Result<NoteFileListResult, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let row = self.row(&req.id).await?;
-        let files = self.storage.list_files_async(&row.id, req.prefix.as_deref()).await?;
+        let files = self.storage.list_files(&row.id, req.prefix.as_deref()).await?;
         Ok(NoteFileListResult {
             note_id: row.id,
             seq: row.seq,
@@ -25,7 +25,7 @@ impl NoteManager {
         })
     }
 
-    pub async fn get_file_async(&self, req: &NoteFileGetRequest) -> Result<NoteFileContent, ApiError> {
+    pub async fn get_file(&self, req: &NoteFileGetRequest) -> Result<NoteFileContent, ApiError> {
         if req.version.is_none() {
             self.flush_pending_writes(&req.id).await;
         }
@@ -45,10 +45,10 @@ impl NoteManager {
             }
             None => None,
         };
-        self.storage.read_file_async(&row.id, &row.title, &req.path, storage_id.as_deref()).await
+        self.storage.read_file(&row.id, &row.title, &req.path, storage_id.as_deref()).await
     }
 
-    pub async fn write_files_with_meta_async(&self, maker: &Maker, req: &NoteFileWriteRequest, meta: &CommitMeta) -> Result<NoteFileWriteResult, ApiError> {
+    pub async fn write_files_with_meta(&self, maker: &Maker, req: &NoteFileWriteRequest, meta: &CommitMeta) -> Result<NoteFileWriteResult, ApiError> {
         if req.files.is_empty() {
             return Err(refused("No files supplied"));
         }
@@ -190,9 +190,9 @@ impl NoteManager {
                         }
                     }
                 }
-                let written_metas = self.storage.write_files_async(&ctx.row.id, ty, &ctx.row.title, &direct_items).await?;
+                let written_metas = self.storage.write_files(&ctx.row.id, ty, &ctx.row.title, &direct_items).await?;
 
-                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
                 for m in &written_metas {
                     if let Some(bytes) = fresh_disk.get(&m.path) {
                         upsert_file_for_write(&ctx.doc, &m.path, &m.mime, bytes)?;
@@ -240,7 +240,7 @@ impl NoteManager {
         }
     }
 
-    pub async fn delete_file_with_meta_async(&self, maker: &Maker, req: &NoteFileDeleteRequest, meta: &CommitMeta) -> Result<NoteFileDeleteResult, ApiError> {
+    pub async fn delete_file_with_meta(&self, maker: &Maker, req: &NoteFileDeleteRequest, meta: &CommitMeta) -> Result<NoteFileDeleteResult, ApiError> {
         validate_deletable_path(&req.path).map_err(refused)?;
         let path = req.path.trim().to_string();
 
@@ -258,7 +258,7 @@ impl NoteManager {
                 if req.summary.is_some() {
                     effective_meta.summary = req.summary.clone();
                 }
-                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
 
                 Ok(NoteTxAction::<_, std::convert::Infallible>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, effective_meta).deleted(vec![path.clone()]),

@@ -61,7 +61,7 @@ impl NoteManager {
         }
         let bytes = self
             .storage
-            .read_raw_entry_async(&row.id, "structure/base.json")
+            .read_raw_entry(&row.id, "structure/base.json")
             .await?
             .ok_or_else(|| refused("missing structure/base.json"))?;
         let raw = std::str::from_utf8(&bytes).map_err(|e| refused(format!("base.json UTF-8 error: {e}")))?;
@@ -69,7 +69,7 @@ impl NoteManager {
     }
 
     /// Projects `structure/base.json` into a filtered, sorted, grouped, summarized [`BaseViewSnapshot`].
-    pub async fn base_view_async(&self, req: &BaseViewRequest) -> Result<BaseViewSnapshot, ApiError> {
+    pub async fn base_view(&self, req: &BaseViewRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let row = self.row(&req.id).await?;
         let ty = row.note_type;
@@ -78,7 +78,7 @@ impl NoteManager {
         }
         let bytes = self
             .storage
-            .read_raw_entry_async(&row.id, "structure/base.json")
+            .read_raw_entry(&row.id, "structure/base.json")
             .await?
             .ok_or_else(|| refused("missing structure/base.json"))?;
         let raw_files = BTreeMap::from([("structure/base.json".to_owned(), bytes)]);
@@ -100,7 +100,7 @@ impl NoteManager {
 
                 let written_metas = self
                     .storage
-                    .write_files_async(
+                    .write_files(
                         &ctx.row.id,
                         ty,
                         &ctx.row.title,
@@ -199,7 +199,7 @@ impl NoteManager {
             return;
         }
         let ty = row.note_type;
-        let _ = self.storage.sync_manifest_title_async(&row.id, ty, trimmed).await;
+        let _ = self.storage.sync_manifest_title(&row.id, ty, trimmed).await;
         let _ = self
             .host
             .update_note_meta_async(NoteMetaUpdate {
@@ -235,7 +235,7 @@ impl NoteManager {
                 })
                 .transpose()
                 .map_err(refused)?;
-            let created = Box::pin(self.create_async(
+            let created = Box::pin(self.create(
                 maker,
                 &NoteRequest {
                     markdown: None,
@@ -267,7 +267,7 @@ impl NoteManager {
                 .map_err(refused)?;
                 let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Update row page blocks".to_owned()), self.host.now());
                 let _ = self
-                    .write_files_with_meta_async(
+                    .write_files_with_meta(
                         maker,
                         &NoteFileWriteRequest {
                             id: row.note_id.clone(),
@@ -352,7 +352,7 @@ impl NoteManager {
     }
 
     /// Inserts or updates a row in `structure/base.json` and returns the updated [`BaseViewSnapshot`].
-    pub async fn base_upsert_row_async(&self, maker: &Maker, req: &BaseUpsertRowRequest) -> Result<BaseViewSnapshot, ApiError> {
+    pub async fn base_upsert_row(&self, maker: &Maker, req: &BaseUpsertRowRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let base_row = self.row(&req.id).await?;
         let mut doc = self.load_base_doc(&req.id).await?;
@@ -399,7 +399,7 @@ impl NoteManager {
         self.sync_base_row_to_doc_annotation(maker, &doc, &sheet_id, &row_id, req.origin.as_deref())
             .await;
 
-        self.base_view_async(&BaseViewRequest {
+        self.base_view(&BaseViewRequest {
             query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
@@ -409,7 +409,7 @@ impl NoteManager {
     }
 
     /// Validates target sheet & `AgentAction` column and prepares rendered prompts per target row.
-    pub async fn prepare_base_agent_column_async(&self, req: &BaseRunAgentColumnRequest) -> Result<PreparedAgentColumnRun, ApiError> {
+    pub async fn prepare_base_agent_column(&self, req: &BaseRunAgentColumnRequest) -> Result<PreparedAgentColumnRun, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let doc = self.load_base_doc(&req.id).await?;
         let sheet = match req.sheet_id.as_deref() {
@@ -469,7 +469,7 @@ impl NoteManager {
     }
 
     /// Commits [`ExecutedAgentCellOutcome`]s into `structure/base.json` and returns [`BaseRunAgentColumnResult`].
-    pub async fn apply_base_agent_column_outcomes_async(
+    pub async fn apply_base_agent_column_outcomes(
         &self,
         maker: &Maker,
         plan: &PreparedAgentColumnRun,
@@ -512,7 +512,7 @@ impl NoteManager {
         if !updated_row_ids.is_empty() {
             let encoded = serialize_base_document(&doc).map_err(refused)?;
             let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Run Base Agent Column".to_owned()), now);
-            self.write_files_with_meta_async(
+            self.write_files_with_meta(
                 maker,
                 &NoteFileWriteRequest {
                     id: plan.note_id.clone(),
@@ -543,7 +543,7 @@ impl NoteManager {
     }
 
     /// Creates a new `base` note from a template or custom sheets, applying decoration and Row=Page Doc bindings.
-    pub async fn base_create_async(&self, maker: &Maker, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {
+    pub async fn base_create(&self, maker: &Maker, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {
         let mut doc = if let Some(sheets) = &req.sheets
             && !sheets.is_empty()
         {
@@ -564,7 +564,7 @@ impl NoteManager {
         }
         let encoded = serialize_base_document(&doc).map_err(refused)?;
         let note = self
-            .create_async(
+            .create(
                 maker,
                 &NoteRequest {
                     markdown: None,
@@ -583,7 +583,7 @@ impl NoteManager {
             )
             .await?;
         let snapshot = self
-            .base_view_async(&BaseViewRequest {
+            .base_view(&BaseViewRequest {
                 query: None,
                 id: note.id.clone(),
                 sheet_id: None,
@@ -594,7 +594,7 @@ impl NoteManager {
     }
 
     /// Atomically adds, updates, deletes, or reorders columns on a Base sheet.
-    pub async fn base_column_mutate_async(&self, maker: &Maker, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
+    pub async fn base_column_mutate(&self, maker: &Maker, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let mut doc = self.load_base_doc(&req.id).await?;
         let sheet = match req.sheet_id.as_deref() {
@@ -727,7 +727,7 @@ impl NoteManager {
         }
 
         self.save_base_doc(maker, &req.id, &doc, req.origin.clone(), "Mutate base schema").await?;
-        self.base_view_async(&BaseViewRequest {
+        self.base_view(&BaseViewRequest {
             query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
@@ -737,7 +737,7 @@ impl NoteManager {
     }
 
     /// Atomically adds, updates, deletes, or reorders views and sheet decoration on a Base sheet.
-    pub async fn base_view_mutate_async(&self, maker: &Maker, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
+    pub async fn base_view_mutate(&self, maker: &Maker, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let mut doc = self.load_base_doc(&req.id).await?;
         let sheet = match req.sheet_id.as_deref() {
@@ -824,7 +824,7 @@ impl NoteManager {
         }
 
         self.save_base_doc(maker, &req.id, &doc, req.origin.clone(), "Mutate base view").await?;
-        self.base_view_async(&BaseViewRequest {
+        self.base_view(&BaseViewRequest {
             query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
@@ -834,7 +834,7 @@ impl NoteManager {
     }
 
     /// Atomically adds, updates, deletes, or reorders Base rows with schema validation and Row=Page Doc lifecycle.
-    pub async fn base_row_mutate_async(&self, maker: &Maker, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
+    pub async fn base_row_mutate(&self, maker: &Maker, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let base_row = self.row(&req.id).await?;
         let mut doc = self.load_base_doc(&req.id).await?;
@@ -976,11 +976,11 @@ impl NoteManager {
                 && child_row.parent_id.as_deref() == Some(req.id.as_str())
                 && !child_row.in_tree
             {
-                let _ = self.remove_async(&doc_id).await;
+                let _ = self.remove(&doc_id).await;
             }
         }
 
-        self.base_view_async(&BaseViewRequest {
+        self.base_view(&BaseViewRequest {
             query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),

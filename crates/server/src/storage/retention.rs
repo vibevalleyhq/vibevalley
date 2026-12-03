@@ -380,7 +380,7 @@ impl Housekeeper {
     }
 
     /// Signals the supervised periodic housekeeping loop to stop cleanly.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.stop.cancel();
     }
 
@@ -1140,7 +1140,7 @@ mod tests {
         let remaining_ids: Vec<i64> = remaining.iter().map(|r| r.id).collect();
         assert_eq!(remaining_ids, vec![pending_id, failed_id]);
 
-        housekeeper.close_async().await;
+        housekeeper.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
         ctx.service.close().await;
     }
@@ -1163,19 +1163,13 @@ mod tests {
 
         // 1. Old unreferenced attachment (should be reclaimed after grace period).
         let old_orphan = storage
-            .keep_async(b"old-orphan-bytes".to_vec(), "orphan.bin".into(), "application/octet-stream".into())
+            .keep(b"old-orphan-bytes".to_vec(), "orphan.bin".into(), "application/octet-stream".into())
             .await
             .unwrap();
         // 2. Old attachment referenced by an Issue (must be protected).
-        let issue_ref = storage
-            .keep_async(b"issue-ref-bytes".to_vec(), "issue.png".into(), "image/png".into())
-            .await
-            .unwrap();
+        let issue_ref = storage.keep(b"issue-ref-bytes".to_vec(), "issue.png".into(), "image/png".into()).await.unwrap();
         // 3. Old attachment referenced inside a Note file (must be protected).
-        let note_ref = storage
-            .keep_async(b"note-ref-bytes".to_vec(), "note.png".into(), "image/png".into())
-            .await
-            .unwrap();
+        let note_ref = storage.keep(b"note-ref-bytes".to_vec(), "note.png".into(), "image/png".into()).await.unwrap();
         storage
             .backend
             .put(
@@ -1186,10 +1180,7 @@ mod tests {
             .await
             .unwrap();
         // 4. Old attachment referenced by an active media_input hash (must be protected).
-        let media_ref = storage
-            .keep_async(b"media-ref-bytes".to_vec(), "clip.mp4".into(), "video/mp4".into())
-            .await
-            .unwrap();
+        let media_ref = storage.keep(b"media-ref-bytes".to_vec(), "clip.mp4".into(), "video/mp4".into()).await.unwrap();
         let _ = ctx
             .service
             .storage
@@ -1235,7 +1226,7 @@ mod tests {
         // Advance clock by 25 hours so `old_orphan` is past grace, then upload a brand-new unreferenced attachment.
         clock.set(t0 + 25 * (HOUR_SECS as i64) * 1000);
         let fresh_orphan = storage
-            .keep_async(b"fresh-orphan-bytes".to_vec(), "fresh.bin".into(), "application/octet-stream".into())
+            .keep(b"fresh-orphan-bytes".to_vec(), "fresh.bin".into(), "application/octet-stream".into())
             .await
             .unwrap();
 
@@ -1253,11 +1244,11 @@ mod tests {
         assert_eq!(report.removed_count, 1);
         assert_eq!(report.removed_bytes, old_orphan.size as u64);
         assert!(!storage.attachment.exists_blob(&old_orphan.id).await);
-        assert!(storage.by_id_async(&old_orphan.id).await.unwrap().is_none());
+        assert!(storage.by_id(&old_orphan.id).await.unwrap().is_none());
 
         for protected in [&fresh_orphan.id, &issue_ref.id, &note_ref.id, &media_ref.id] {
             assert!(storage.attachment.exists_blob(protected).await, "expected {protected} to survive GC");
-            assert!(storage.by_id_async(protected).await.unwrap().is_some());
+            assert!(storage.by_id(protected).await.unwrap().is_some());
         }
 
         // Also test unindexed dangling blob on disk (not in `attachment` table) once past grace window.
@@ -1275,7 +1266,7 @@ mod tests {
         assert!(cleaned_dangling.removed_count >= 1);
         assert!(!storage.attachment.exists_blob(&dangling_id).await);
 
-        storage.close_async().await;
+        storage.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
         ctx.service.close().await;
     }
@@ -1493,7 +1484,7 @@ mod tests {
         ctx.service.issue.set_pull_state(&open_pull.id, PullRequestState::Merged, t0 + 1).await.unwrap();
         assert!(ctx.service.issue.known_pull_events(&open_pull.id).await.unwrap().is_empty());
 
-        storage.close_async().await;
+        storage.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
         ctx.service.close().await;
     }
@@ -1665,7 +1656,7 @@ mod tests {
 
         // 3. Orphan attachment uploaded at t0 (reclaimed automatically by run_housekeeping after grace).
         let orphan_att = storage
-            .keep_async(b"orphan-periodic-bytes".to_vec(), "orphan.bin".into(), "application/octet-stream".into())
+            .keep(b"orphan-periodic-bytes".to_vec(), "orphan.bin".into(), "application/octet-stream".into())
             .await
             .unwrap();
 
@@ -1816,7 +1807,7 @@ mod tests {
         assert_eq!(active_conv.id, "conv-active");
         assert_eq!(active_task.id, "task-active");
 
-        storage.close_async().await;
+        storage.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
         ctx.service.close().await;
     }

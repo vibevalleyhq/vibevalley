@@ -202,7 +202,7 @@ impl NoteManager {
                     expected_hash: None,
                 });
             }
-            let metas = self.storage.write_files_async(note_id, ty, title, &items).await?;
+            let metas = self.storage.write_files(note_id, ty, title, &items).await?;
             return Ok((metas, Vec::new(), delta));
         }
 
@@ -229,8 +229,8 @@ mod tests {
     use vibevalley_kit::sync::{CancellationToken, Mutex};
     use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{
-        ApiError, BizCode, EntityLinkListRequest, EntityLinkListResult, MediaJob, NoteCollabExportRequest, NoteCollabImportRequest, NoteFileEncoding,
-        NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryListRequest, NoteHistoryRestoreRequest, NoteRequest, NoteType, SuggestionStatus,
+        ApiError, BizCode, MediaJob, NoteCollabExportRequest, NoteCollabImportRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,
+        NoteHistoryListRequest, NoteHistoryRestoreRequest, NoteRequest, NoteType, SuggestionStatus,
     };
 
     use crate::collab::{CollabCacheConfig, CollabDoc, CommitMeta};
@@ -388,15 +388,6 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn list_entity_links_async(&self, _req: &EntityLinkListRequest) -> NoteBoxFuture<'_, Result<EntityLinkListResult, ApiError>> {
-            Box::pin(async {
-                Ok(EntityLinkListResult {
-                    outgoing: vec![],
-                    backlinks: vec![],
-                })
-            })
-        }
-
         fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             st.notes.insert(
@@ -546,13 +537,13 @@ mod tests {
         mgr.set_stream_batch_window(Duration::ZERO);
         let user = user_maker();
 
-        let created = mgr.create_async(&user, &doc_req("Hot Note")).await.unwrap();
+        let created = mgr.create(&user, &doc_req("Hot Note")).await.unwrap();
         assert_eq!(host.snapshot_reads(), 0, "create_async seeds cache directly without reading DB");
 
         // Repeated reads and edits hit the hot LRU cache with zero snapshot reads from DB.
         for i in 1..=3 {
             let meta = commit_meta_for_maker(&user, Some(format!("edit {i}")), host.now());
-            mgr.write_files_with_meta_async(
+            mgr.write_files_with_meta(
                 &user,
                 &NoteFileWriteRequest {
                     id: created.id.clone(),
@@ -573,14 +564,14 @@ mod tests {
             .unwrap();
         }
         let _ = mgr
-            .collab_export_async(&NoteCollabExportRequest {
+            .collab_export(&NoteCollabExportRequest {
                 id: created.id.clone(),
                 version_vector: None,
             })
             .await
             .unwrap();
         let _ = mgr
-            .history_list_async(&NoteHistoryListRequest {
+            .history_list(&NoteHistoryListRequest {
                 id: created.id.clone(),
                 limit: Some(10),
             })
@@ -609,9 +600,9 @@ mod tests {
         mgr.set_stream_batch_window(Duration::ZERO);
         let user = user_maker();
 
-        let n1 = mgr.create_async(&user, &doc_req("Room A")).await.unwrap();
+        let n1 = mgr.create(&user, &doc_req("Room A")).await.unwrap();
         let exp = mgr
-            .collab_export_async(&NoteCollabExportRequest {
+            .collab_export(&NoteCollabExportRequest {
                 id: n1.id.clone(),
                 version_vector: None,
             })
@@ -627,7 +618,7 @@ mod tests {
 
         let writes_before = host.snapshot_writes();
         let _ = mgr
-            .collab_import_async(
+            .collab_import(
                 &user,
                 &NoteCollabImportRequest {
                     id: n1.id.clone(),
@@ -643,8 +634,8 @@ mod tests {
         assert_eq!(mgr.collab_cache_stats().dirty_rooms, 1);
 
         // Creating two more notes fills capacity=2 and evicts n1 from LRU, triggering eviction flush!
-        let _n2 = mgr.create_async(&user, &doc_req("Room B")).await.unwrap();
-        let _n3 = mgr.create_async(&user, &doc_req("Room C")).await.unwrap();
+        let _n2 = mgr.create(&user, &doc_req("Room B")).await.unwrap();
+        let _n3 = mgr.create(&user, &doc_req("Room C")).await.unwrap();
 
         // Wait briefly for the spawned eviction flush (or drain explicitly if already finished).
         let _ = mgr.flush_due_collab_rooms().await.unwrap();
@@ -662,7 +653,7 @@ mod tests {
         let update2 = BASE64.encode(peer2.export_updates_since(&loro::VersionVector::new()).unwrap());
         let writes_before_shutdown = host.snapshot_writes();
         let _ = mgr
-            .collab_import_async(
+            .collab_import(
                 &user,
                 &NoteCollabImportRequest {
                     id: n1.id.clone(),
@@ -693,10 +684,10 @@ mod tests {
         mgr.set_stream_batch_window(Duration::ZERO);
         let user = user_maker();
 
-        let created = mgr.create_async(&user, &doc_req("Asset Note")).await.unwrap();
+        let created = mgr.create(&user, &doc_req("Asset Note")).await.unwrap();
         let png_bytes = b"\x89PNG\r\n\x1a\nfake-binary-asset";
         let meta1 = commit_meta_for_maker(&user, Some("add asset and text".into()), host.now());
-        mgr.write_files_with_meta_async(
+        mgr.write_files_with_meta(
             &user,
             &NoteFileWriteRequest {
                 id: created.id.clone(),
@@ -726,7 +717,7 @@ mod tests {
         .unwrap();
 
         let hist_v1 = mgr
-            .history_list_async(&NoteHistoryListRequest {
+            .history_list(&NoteHistoryListRequest {
                 id: created.id.clone(),
                 limit: Some(5),
             })
@@ -737,7 +728,7 @@ mod tests {
         // Mutate only structure/notes.md while leaving asset/photo.png untouched.
         host.clock.advance(Duration::from_secs(2));
         let meta2 = commit_meta_for_maker(&user, Some("edit text only".into()), host.now());
-        mgr.write_files_with_meta_async(
+        mgr.write_files_with_meta(
             &user,
             &NoteFileWriteRequest {
                 id: created.id.clone(),
@@ -763,7 +754,7 @@ mod tests {
         // Restore to v1: only structure/notes.md should change; asset/photo.png must not be rewritten.
         host.clock.advance(Duration::from_secs(2));
         let _ = mgr
-            .history_restore_async(
+            .history_restore(
                 &user,
                 &NoteHistoryRestoreRequest {
                     id: created.id.clone(),
@@ -795,9 +786,9 @@ mod tests {
         mgr.set_stream_batch_window(Duration::ZERO);
         let user = user_maker();
 
-        let created = mgr.create_async(&user, &doc_req("Age Flush Note")).await.unwrap();
+        let created = mgr.create(&user, &doc_req("Age Flush Note")).await.unwrap();
         let exp = mgr
-            .collab_export_async(&NoteCollabExportRequest {
+            .collab_export(&NoteCollabExportRequest {
                 id: created.id.clone(),
                 version_vector: None,
             })
@@ -811,7 +802,7 @@ mod tests {
 
         let writes_before = host.snapshot_writes();
         let _ = mgr
-            .collab_import_async(
+            .collab_import(
                 &user,
                 &NoteCollabImportRequest {
                     id: created.id.clone(),
@@ -835,7 +826,7 @@ mod tests {
         peer.commit(&CommitMeta::user("user", Some("v2".into()), host.now())).unwrap();
         let upd2 = BASE64.encode(peer.export_updates_since(&loro::VersionVector::new()).unwrap());
         let _ = mgr
-            .collab_import_async(
+            .collab_import(
                 &user,
                 &NoteCollabImportRequest {
                     id: created.id.clone(),

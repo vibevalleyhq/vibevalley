@@ -101,18 +101,18 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         http.clone(),
         http,
     ));
-    let storage = crate::storage::Storage::open_async(dir.path(), ctx.clone()).await.unwrap();
+    let storage = crate::storage::Storage::open(dir.path(), ctx.clone()).await.unwrap();
     let (runtime, opened) = crate::runtime::open_runtime_with_registry_async(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
     let board = Board::with_storage(ctx.clone(), runtime, opened, None, Some(storage.clone())).await.unwrap();
 
     let att1 = storage
-        .keep_async(b"spec document bytes".to_vec(), "spec.md".into(), "text/markdown".into())
+        .keep(b"spec document bytes".to_vec(), "spec.md".into(), "text/markdown".into())
         .await
         .unwrap();
     let att2 = storage
-        .keep_async(b"\x89PNG\r\n\x1a\nmock".to_vec(), "mockup.png".into(), "image/png".into())
+        .keep(b"\x89PNG\r\n\x1a\nmock".to_vec(), "mockup.png".into(), "image/png".into())
         .await
         .unwrap();
 
@@ -244,7 +244,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         .unwrap_err();
     assert_eq!(err_canceled.biz_code, BizCode::IssueRefused);
 
-    storage.close_async().await;
+    storage.close().await;
     board.close_async().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }

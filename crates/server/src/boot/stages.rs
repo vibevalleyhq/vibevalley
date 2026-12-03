@@ -37,7 +37,7 @@ pub(crate) async fn open_foundation(ctx: &Arc<Context>, config: &Config, storage
     })
     .await;
     let provider = Arc::new(Provider::new(setting.clone(), ctx.http.clone(), ctx.clock.clone()));
-    let storage = Storage::open_with_config_async(&config.home, storage_config, ctx.clone())
+    let storage = Storage::open_with_config(&config.home, storage_config, ctx.clone())
         .await
         .map_err(|e| failed("the storage")(&e.message))?;
     Ok(Foundation { setting, provider, storage })

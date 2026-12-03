@@ -508,11 +508,11 @@ pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id:
     let Ok(current) = tools.issue.get_async(issue_id).await else {
         return Ok(false);
     };
-    let existing_note = tools.note.get_async(&current.body_note_id).await.tool_api()?;
+    let existing_note = tools.note.get(&current.body_note_id).await.tool_api()?;
     let proposed_json = serialize_markdown_doc(markdown)?;
     tools
         .note
-        .create_suggestion_async(
+        .create_suggestion(
             author,
             &NoteSuggestionCreateInput {
                 id: current.body_note_id,
@@ -603,7 +603,7 @@ pub(super) async fn post_note_card(tools: &ToolRegistry, maker: &Maker, channel:
 }
 
 pub(super) async fn create_note_with_card(tools: &ToolRegistry, maker: &Maker, req: &NoteRequest) -> Result<Note, ApiError> {
-    let created = tools.note.create_async(maker, req).await?;
+    let created = tools.note.create(maker, req).await?;
     if req.announce != Some(false)
         && let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty())
     {
@@ -627,9 +627,9 @@ pub(super) async fn write_note_files(
     meta: &CommitMeta,
     req: &NoteFileWriteRequest,
 ) -> Result<NoteFileWriteResult, ApiError> {
-    let written = tools.note.write_files_with_meta_async(maker, req, meta).await?;
+    let written = tools.note.write_files_with_meta(maker, req, meta).await?;
     if req.announce == Some(true)
-        && let Ok(note) = tools.note.get_async(&req.id).await
+        && let Ok(note) = tools.note.get(&req.id).await
         && let Ok(channels) = tools.ctx.service.link.linked_channel_ids_for_note(&note.id).await
         && let Some(ch) = channels.first().map(String::as_str)
     {
@@ -660,7 +660,7 @@ pub(super) async fn list_notes(
     };
     tools
         .note
-        .list_async(&NoteListRequest {
+        .list(&NoteListRequest {
             channel,
             issue,
             note_type,
@@ -681,11 +681,11 @@ pub(super) async fn create_base_with_links(
     };
     req.issue = resolved_issue;
     req.parent_id = non_empty_trimmed(req.parent_id);
-    tools.note.base_create_async(maker, &req).await
+    tools.note.base_create(maker, &req).await
 }
 
 pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, req: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
-    let plan = tools.note.prepare_base_agent_column_async(req).await?;
+    let plan = tools.note.prepare_base_agent_column(req).await?;
     let mut outcomes = Vec::with_capacity(plan.tasks.len());
     for task in &plan.tasks {
         let mut outcome = ExecutedAgentCellOutcome {
@@ -722,12 +722,12 @@ pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, r
         }
         outcomes.push(outcome);
     }
-    tools.note.apply_base_agent_column_outcomes_async(maker, &plan, &outcomes).await
+    tools.note.apply_base_agent_column_outcomes(maker, &plan, &outcomes).await
 }
 
 pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, id: &str) -> Result<DocView, String> {
     let id = require_non_empty(tool_name, "id", id)?;
-    tools.note.doc_view_async(&id).await.for_caller(caller)
+    tools.note.doc_view(&id).await.for_caller(caller)
 }
 
 pub(super) async fn doc_append_block(
@@ -739,14 +739,14 @@ pub(super) async fn doc_append_block(
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     let maker = caller.prepare_origin(&mut req.origin);
     req.after_block_id = non_empty_trimmed(req.after_block_id);
-    tools.note.doc_append_block_async(&maker, &req).await.for_caller(caller)
+    tools.note.doc_append_block(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.view_id = non_empty_trimmed(req.view_id);
-    tools.note.base_view_async(&req).await.for_caller(caller)
+    tools.note.base_view(&req).await.for_caller(caller)
 }
 
 pub(super) async fn base_column_mutate(
@@ -759,7 +759,7 @@ pub(super) async fn base_column_mutate(
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.column_id = non_empty_trimmed(req.column_id);
-    tools.note.base_column_mutate_async(&maker, &req).await.for_caller(caller)
+    tools.note.base_column_mutate(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_view_mutate(
@@ -772,7 +772,7 @@ pub(super) async fn base_view_mutate(
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.view_id = non_empty_trimmed(req.view_id);
-    tools.note.base_view_mutate_async(&maker, &req).await.for_caller(caller)
+    tools.note.base_view_mutate(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_row_mutate(
@@ -784,7 +784,7 @@ pub(super) async fn base_row_mutate(
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
-    tools.note.base_row_mutate_async(&maker, &req).await.for_caller(caller)
+    tools.note.base_row_mutate(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_upsert_row(
@@ -797,7 +797,7 @@ pub(super) async fn base_upsert_row(
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.row_id = non_empty_trimmed(req.row_id);
-    tools.note.base_upsert_row_async(&maker, &req).await.for_caller(caller)
+    tools.note.base_upsert_row(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_run_agent_column(
@@ -820,7 +820,7 @@ pub(super) async fn set_note_cover(
     mut req: NoteCoverSetRequest,
 ) -> Result<Option<NoteCover>, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
-    tools.note.set_cover_async(&req).await.for_caller(caller)
+    tools.note.set_cover(&req).await.for_caller(caller)
 }
 
 pub(super) async fn import_note_asset(
@@ -831,5 +831,5 @@ pub(super) async fn import_note_asset(
 ) -> Result<NoteAssetImportResult, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.origin = Some(non_empty_trimmed(req.origin.take()).unwrap_or_else(|| caller.resolved_origin()));
-    tools.note.import_asset_async(&req).await.for_caller(caller)
+    tools.note.import_asset(&req).await.for_caller(caller)
 }

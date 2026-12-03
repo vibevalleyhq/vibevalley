@@ -22,7 +22,7 @@ async fn test_context(home: &std::path::Path) -> (Arc<Context>, Arc<Storage>) {
         Arc::new(Http),
         Arc::new(PublicDownload),
     ));
-    let storage = Storage::open_async(home, ctx.clone()).await.unwrap();
+    let storage = Storage::open(home, ctx.clone()).await.unwrap();
     (ctx, storage)
 }
 

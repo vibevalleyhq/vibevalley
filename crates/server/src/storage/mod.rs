@@ -42,13 +42,13 @@ impl Storage {
     /// Opens attachment CAS, staged media input storage, and note directory storage under `home`
     /// using the default [`LocalFsBackend`], awaiting the initial staged-input recovery sweep and
     /// starting the periodic sweepers on `ctx.task`.
-    pub async fn open_async(home: &Path, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
+    pub async fn open(home: &Path, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
         let backend: Arc<dyn StorageBackend> = Arc::new(LocalFsBackend::new(home));
         Self::open_with_backend(home, backend, ctx).await
     }
 
     /// Opens [`Storage`] using a validated [`StorageConfig`] (`LocalFs`, `S3`, or `Memory`).
-    pub async fn open_with_config_async(home: &Path, config: &StorageConfig, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
+    pub async fn open_with_config(home: &Path, config: &StorageConfig, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
         let backend = build_backend(config).map_err(internal)?;
         Self::open_with_backend(home, backend, ctx).await
     }
@@ -66,7 +66,7 @@ impl Storage {
         policy: RetentionPolicy,
     ) -> Result<Arc<Self>, ApiError> {
         let attachment = AttachmentStorage::open_with_backend(home, backend.clone(), ctx.clone());
-        let media_input = MediaInputStorage::open_async(home, ctx.clone(), attachment.clone()).await?;
+        let media_input = MediaInputStorage::open(home, ctx.clone(), attachment.clone()).await?;
         let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clock.clone());
         let housekeeper = Housekeeper::open_and_start(home, backend.clone(), attachment.clone(), ctx, policy);
         Ok(Arc::new(Self {
@@ -88,9 +88,9 @@ impl Storage {
     }
 
     /// Stops the staged media input and retention sweepers cleanly.
-    pub async fn close_async(&self) {
-        self.housekeeper.close_async().await;
-        self.media_input.close_async().await;
+    pub async fn close(&self) {
+        self.housekeeper.close().await;
+        self.media_input.close().await;
     }
 
     /// Executes one bounded retention cleanup pass across append-only tables and disk artifacts.
@@ -112,88 +112,88 @@ impl Storage {
         self.attachment.path_of(id)
     }
 
-    pub async fn attach_async(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
-        self.attachment.attach_async(upload).await
+    pub async fn attach(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
+        self.attachment.attach(upload).await
     }
 
-    pub async fn import_path_async(&self, input: AttachmentImportPathInput) -> Result<Attachment, ApiError> {
-        self.attachment.import_path_async(input).await
+    pub async fn import_path(&self, input: AttachmentImportPathInput) -> Result<Attachment, ApiError> {
+        self.attachment.import_path(input).await
     }
 
-    pub async fn keep_async(&self, bytes: Vec<u8>, name: String, kind: String) -> Result<Attachment, ApiError> {
-        self.attachment.keep_async(bytes, name, kind).await
+    pub async fn keep(&self, bytes: Vec<u8>, name: String, kind: String) -> Result<Attachment, ApiError> {
+        self.attachment.keep(bytes, name, kind).await
     }
 
-    pub async fn by_id_async(&self, id: &str) -> Result<Option<Attachment>, ApiError> {
-        self.attachment.by_id_async(id).await
+    pub async fn by_id(&self, id: &str) -> Result<Option<Attachment>, ApiError> {
+        self.attachment.by_id(id).await
     }
 
-    pub async fn of_async(&self, ids: &[String]) -> Result<Vec<Attachment>, ApiError> {
-        self.attachment.of_async(ids).await
+    pub async fn of(&self, ids: &[String]) -> Result<Vec<Attachment>, ApiError> {
+        self.attachment.of(ids).await
     }
 
-    pub async fn file_async(&self, id: &str) -> Result<AttachmentFile, ApiError> {
-        self.attachment.file_async(id).await
+    pub async fn file(&self, id: &str) -> Result<AttachmentFile, ApiError> {
+        self.attachment.file(id).await
     }
 
-    pub async fn read_bytes_async(&self, id: &str) -> Result<(String, Vec<u8>), ApiError> {
-        self.attachment.read_bytes_async(id).await
+    pub async fn read_bytes(&self, id: &str) -> Result<(String, Vec<u8>), ApiError> {
+        self.attachment.read_bytes(id).await
     }
 
     pub async fn read_attachment_bytes(&self, id: &str) -> Result<(String, Vec<u8>), ApiError> {
-        self.attachment.read_bytes_async(id).await
+        self.attachment.read_bytes(id).await
     }
 
-    pub async fn get_input_async(&self, id: &str) -> Result<MediaInput, ApiError> {
-        self.media_input.get_async(id).await
+    pub async fn get_input(&self, id: &str) -> Result<MediaInput, ApiError> {
+        self.media_input.get(id).await
     }
 
-    pub async fn list_inputs_async(&self) -> Result<Vec<MediaInput>, ApiError> {
-        self.media_input.list_async().await
+    pub async fn list_inputs(&self) -> Result<Vec<MediaInput>, ApiError> {
+        self.media_input.list().await
     }
 
-    pub async fn create_input_async(&self, req: &MediaInputRequest) -> Result<MediaInput, ApiError> {
-        self.media_input.create_async(req).await
+    pub async fn create_input(&self, req: &MediaInputRequest) -> Result<MediaInput, ApiError> {
+        self.media_input.create(req).await
     }
 
-    pub async fn adopt_input_async(&self, attachment_id: &str) -> Result<MediaInput, ApiError> {
+    pub async fn adopt_input(&self, attachment_id: &str) -> Result<MediaInput, ApiError> {
         self.media_input.adopt(attachment_id).await
     }
 
-    pub async fn delete_input_async(&self, id: &str) -> Result<(), ApiError> {
-        self.media_input.delete_async(id).await
+    pub async fn delete_input(&self, id: &str) -> Result<(), ApiError> {
+        self.media_input.delete(id).await
     }
 
-    pub async fn preview_delete_input_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_delete_input(&self, id: &str) -> Result<Preview, ApiError> {
         self.media_input.preview_delete(id).await
     }
 
-    pub async fn upload_input_async(&self, id: &str, source: Box<dyn Read + Send>) -> Result<MediaInput, ApiError> {
-        self.media_input.upload_async(id, source).await
+    pub async fn upload_input(&self, id: &str, source: Box<dyn Read + Send>) -> Result<MediaInput, ApiError> {
+        self.media_input.upload(id, source).await
     }
 
-    pub async fn upload_input_file_async(&self, id: &str, path: PathBuf) -> Result<MediaInput, ApiError> {
-        self.media_input.upload_file_async(id, path).await
+    pub async fn upload_input_file(&self, id: &str, path: PathBuf) -> Result<MediaInput, ApiError> {
+        self.media_input.upload_file(id, path).await
     }
 
-    pub async fn input_content_async(&self, id: &str) -> Result<AttachmentFile, ApiError> {
-        self.media_input.content_async(id).await
+    pub async fn input_content(&self, id: &str) -> Result<AttachmentFile, ApiError> {
+        self.media_input.content(id).await
     }
 
     pub async fn sweep_inputs(&self) -> Result<(), ApiError> {
-        self.media_input.sweep_async().await
+        self.media_input.sweep().await
     }
 
     pub(crate) async fn pin_inputs_in_tx(&self, tx: &Tx, ids: &[String], holder: &str) -> Result<(), ApiError> {
         self.media_input.pin_in_tx(tx, ids, holder).await
     }
 
-    pub async fn pin_inputs_async(&self, ids: &[String], holder: &str) -> Result<(), ApiError> {
-        self.media_input.pin_async(ids, holder).await
+    pub async fn pin_inputs(&self, ids: &[String], holder: &str) -> Result<(), ApiError> {
+        self.media_input.pin(ids, holder).await
     }
 
-    pub async fn release_input_pins_async(&self, holder: &str) -> Result<(), ApiError> {
-        self.media_input.release_async(holder).await
+    pub async fn release_input_pins(&self, holder: &str) -> Result<(), ApiError> {
+        self.media_input.release(holder).await
     }
 }
 

@@ -17,106 +17,106 @@ use super::{AddedBy, Manager};
 use crate::context::api::CallerContext;
 
 impl Manager {
-    pub(crate) async fn create_for_caller_async(&self, ctx: &CallerContext, req: &NoteRequest) -> Result<Wire, ApiError> {
-        self.create_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn create_for_caller(&self, ctx: &CallerContext, req: &NoteRequest) -> Result<Wire, ApiError> {
+        self.create(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn version_for_caller_async(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Wire, ApiError> {
+    pub(crate) async fn version_for_caller(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Wire, ApiError> {
         let (m, _, t) = self.caller_meta(ctx);
-        self.version_with_meta_async(&m, req, &t).await
+        self.version_with_meta(&m, req, &t).await
     }
 
-    pub(crate) async fn write_for_caller_async(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
+    pub(crate) async fn write_for_caller(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
         let (m, _, t) = self.caller_meta(ctx);
-        self.write_files_with_meta_async(&m, req, &t).await
+        self.write_files_with_meta(&m, req, &t).await
     }
 
-    pub(crate) async fn delete_file_for_caller_async(&self, ctx: &CallerContext, req: &NoteFileDeleteRequest) -> Result<NoteFileDeleteResult, ApiError> {
+    pub(crate) async fn delete_file_for_caller(&self, ctx: &CallerContext, req: &NoteFileDeleteRequest) -> Result<NoteFileDeleteResult, ApiError> {
         let (m, _, t) = self.caller_meta(ctx);
-        self.delete_file_with_meta_async(&m, req, &t).await
+        self.delete_file_with_meta(&m, req, &t).await
     }
 
-    pub(crate) async fn create_suggestion_for_caller_async(&self, ctx: &CallerContext, req: &NoteSuggestionCreateInput) -> Result<Suggestion, ApiError> {
-        self.create_suggestion_async(&self.caller_meta(ctx).1, req).await
+    pub(crate) async fn create_suggestion_for_caller(&self, ctx: &CallerContext, req: &NoteSuggestionCreateInput) -> Result<Suggestion, ApiError> {
+        self.create_suggestion(&self.caller_meta(ctx).1, req).await
     }
 
-    pub(crate) async fn accept_suggestion_for_caller_async(&self, ctx: &CallerContext, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
-        self.accept_suggestion_async(&self.caller_meta(ctx).1, req).await
+    pub(crate) async fn accept_suggestion_for_caller(&self, ctx: &CallerContext, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
+        self.accept_suggestion(&self.caller_meta(ctx).1, req).await
     }
 
-    pub(crate) async fn reject_suggestion_for_caller_async(&self, ctx: &CallerContext, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
-        self.reject_suggestion_async(&self.caller_meta(ctx).1, &req.id, &req.suggestion).await
+    pub(crate) async fn reject_suggestion_for_caller(&self, ctx: &CallerContext, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
+        self.reject_suggestion(&self.caller_meta(ctx).1, &req.id, &req.suggestion).await
     }
 
-    pub(crate) async fn history_restore_for_caller_async(&self, ctx: &CallerContext, req: &NoteHistoryRestoreRequest) -> Result<Wire, ApiError> {
-        self.history_restore_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn history_restore_for_caller(&self, ctx: &CallerContext, req: &NoteHistoryRestoreRequest) -> Result<Wire, ApiError> {
+        self.history_restore(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn history_fork_for_caller_async(&self, ctx: &CallerContext, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
-        self.history_fork_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn history_fork_for_caller(&self, ctx: &CallerContext, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
+        self.history_fork(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn history_undo_origin_for_caller_async(&self, ctx: &CallerContext, req: &NoteHistoryUndoOriginRequest) -> Result<Wire, ApiError> {
-        self.history_undo_origin_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn history_undo_origin_for_caller(&self, ctx: &CallerContext, req: &NoteHistoryUndoOriginRequest) -> Result<Wire, ApiError> {
+        self.history_undo_origin(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn collab_import_for_caller_async(&self, ctx: &CallerContext, req: &NoteCollabImportRequest) -> Result<NoteCollabImportResult, ApiError> {
-        self.collab_import_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn collab_import_for_caller(&self, ctx: &CallerContext, req: &NoteCollabImportRequest) -> Result<NoteCollabImportResult, ApiError> {
+        self.collab_import(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn doc_append_block_for_caller_async(&self, ctx: &CallerContext, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
-        self.doc_append_block_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn doc_append_block_for_caller(&self, ctx: &CallerContext, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
+        self.doc_append_block(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn doc_apply_ops_for_caller_async(&self, ctx: &CallerContext, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
-        self.doc_apply_ops_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn doc_apply_ops_for_caller(&self, ctx: &CallerContext, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
+        self.doc_apply_ops(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn base_create_for_caller_async(&self, ctx: &CallerContext, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {
-        self.base_create_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn base_create_for_caller(&self, ctx: &CallerContext, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {
+        self.base_create(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn base_column_mutate_for_caller_async(&self, ctx: &CallerContext, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_column_mutate_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn base_column_mutate_for_caller(&self, ctx: &CallerContext, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
+        self.base_column_mutate(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn base_view_mutate_for_caller_async(&self, ctx: &CallerContext, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_view_mutate_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn base_view_mutate_for_caller(&self, ctx: &CallerContext, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
+        self.base_view_mutate(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn base_row_mutate_for_caller_async(&self, ctx: &CallerContext, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_row_mutate_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn base_row_mutate_for_caller(&self, ctx: &CallerContext, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
+        self.base_row_mutate(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn base_upsert_row_for_caller_async(&self, ctx: &CallerContext, req: &BaseUpsertRowRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_upsert_row_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn base_upsert_row_for_caller(&self, ctx: &CallerContext, req: &BaseUpsertRowRequest) -> Result<BaseViewSnapshot, ApiError> {
+        self.base_upsert_row(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn annotation_upsert_for_caller_async(
+    pub(crate) async fn annotation_upsert_for_caller(
         &self,
         ctx: &CallerContext,
         req: &NoteAnnotationUpsertRequest,
     ) -> Result<NoteAnnotationMutationResult, ApiError> {
-        self.annotation_upsert_async(&self.caller_meta(ctx).0, req).await
+        self.annotation_upsert(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn annotation_delete_for_caller_async(
+    pub(crate) async fn annotation_delete_for_caller(
         &self,
         ctx: &CallerContext,
         req: &NoteAnnotationDeleteRequest,
     ) -> Result<NoteAnnotationMutationResult, ApiError> {
-        self.annotation_delete_async(&self.caller_meta(ctx).0, req).await
+        self.annotation_delete(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn base_sync_review_for_caller_async(&self, ctx: &CallerContext, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
-        self.base_sync_review_async(&self.caller_meta(ctx).0, req).await
+    pub(crate) async fn base_sync_review_for_caller(&self, ctx: &CallerContext, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
+        self.base_sync_review(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn issue_evidence_attach_for_caller_async(&self, ctx: &CallerContext, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
-        self.issue_evidence_attach_async(&self.caller_meta(ctx).0, input).await
+    pub(crate) async fn issue_evidence_attach_for_caller(&self, ctx: &CallerContext, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
+        self.issue_evidence_attach(&self.caller_meta(ctx).0, input).await
     }
 
-    pub(crate) async fn added_by_for_caller_async(&self, caller: &CallerContext) -> AddedBy {
+    pub(crate) async fn added_by_for_caller(&self, caller: &CallerContext) -> AddedBy {
         match caller.caller {
             Caller::User | Caller::Remote => AddedBy::User,
             Caller::Orchestrator => AddedBy::Agent {

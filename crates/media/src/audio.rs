@@ -106,11 +106,11 @@ impl Media {
         self.audio(Ask::VoiceDesign(request), source).await
     }
 
-    pub async fn clone_voice_async(&self, request: MediaCloneRequest) -> Result<MediaAudioJob, ApiError> {
+    pub async fn clone_voice(&self, request: MediaCloneRequest) -> Result<MediaAudioJob, ApiError> {
         self.audio(Ask::Clone(request), MediaSource::User {}).await
     }
 
-    pub async fn transcription_async(&self, request: MediaTranscriptionRequest) -> Result<MediaAudioJob, ApiError> {
+    pub async fn transcription(&self, request: MediaTranscriptionRequest) -> Result<MediaAudioJob, ApiError> {
         self.audio(Ask::Transcription(request), MediaSource::User {}).await
     }
 
@@ -396,7 +396,7 @@ impl Media {
         self.found(id).await.ok().filter(|r| r.ask.is_audio()).ok_or_else(|| refused("missing"))
     }
 
-    pub async fn audio_resume_async(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
+    pub async fn audio_resume(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
         shown(&self.resumed(self.audio_job(id).await?).await?)
     }
 
@@ -408,7 +408,7 @@ impl Media {
         Ok(r)
     }
 
-    pub async fn preview_audio_cleanup_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_audio_cleanup(&self, id: &str) -> Result<Preview, ApiError> {
         let r = self.cleanable_audio(id).await?;
         let count = r.remote.iter().filter(|f| f.kept()).count() as i64;
         let does = if count == 0 {
@@ -422,7 +422,7 @@ impl Media {
         Ok(Preview { does })
     }
 
-    pub async fn audio_cleanup_async(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
+    pub async fn audio_cleanup(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
         self.cleanable_audio(id).await?;
         self.tidy_audio(id).await;
         shown(&self.found(id).await?)

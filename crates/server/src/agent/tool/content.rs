@@ -89,7 +89,7 @@ pub(super) async fn image_for_who(f: &ToolRegistry, who: &Who, req: MediaImageRe
             };
             json_string(&f.note.media.image(req, source).await.tool_msg()?)
         }
-        Who::Helper(_) => json_string(&f.note.media.create_image_for_caller_async(Caller::Session, req).await.tool_msg()?),
+        Who::Helper(_) => json_string(&f.note.media.create_image_for_caller(Caller::Session, req).await.tool_msg()?),
     }
 }
 
@@ -103,13 +103,13 @@ pub(super) async fn understand(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> R
 json_op!(speech(f, who, req: MediaSpeechRequest) => f.note.media.speech(req, mandate(who)?));
 json_op!(dialogue(f, who, req: MediaSpeakersRequest) => f.note.media.speakers(req, mandate(who)?));
 json_op!(voice_design(f, who, req: MediaVoiceDesignRequest) => f.note.media.voice_design(req, mandate(who)?));
-json_op!(job_get(f, _who, a: LooseIdArgs) => f.note.media.get_async(&a.id));
-json_op!(job_list(f, _who, _a: EmptyArgs) => f.note.media.list_async());
-json_op!(job_cancel(f, _who, a: LooseIdArgs) => f.note.media.cancel_async(&a.id));
-json_op!(job_download(f, _who, a: LooseIdArgs) => f.note.media.retry_download_async(&a.id));
+json_op!(job_get(f, _who, a: LooseIdArgs) => f.note.media.get(&a.id));
+json_op!(job_list(f, _who, _a: EmptyArgs) => f.note.media.list());
+json_op!(job_cancel(f, _who, a: LooseIdArgs) => f.note.media.cancel(&a.id));
+json_op!(job_download(f, _who, a: LooseIdArgs) => f.note.media.retry_download(&a.id));
 
 pub(super) async fn library_list(f: &ToolRegistry, _who: &Who, req: LibraryListRequest) -> Result<String, String> {
-    let items = f.note.library.list_async(&req).await.tool_msg()?;
+    let items = f.note.library.list(&req).await.tool_msg()?;
     if items.is_empty() {
         return Ok(replies().content.library_empty.clone());
     }
@@ -130,12 +130,7 @@ pub(super) async fn library_add(f: &ToolRegistry, who: &Who, req: LibraryAddRequ
             dir: me.cwd.as_deref().map(PathBuf::from),
         },
     };
-    let item = f
-        .note
-        .library
-        .add_async(&req, &by)
-        .await
-        .map_err(|e| render(&c.failed, &[("msg", &e.message)]))?;
+    let item = f.note.library.add(&req, &by).await.map_err(|e| render(&c.failed, &[("msg", &e.message)]))?;
     Ok(render(&c.library_added, &[("name", &item.attachment.name), ("id", &item.attachment.id)]))
 }
 
@@ -217,7 +212,7 @@ pub(super) async fn note_version(f: &ToolRegistry, who: &Who, mut a: NoteVersion
     let caller = ToolCaller::from_who(who);
     let maker = caller.maker();
     let meta = caller.commit_meta(f, a.req.note.clone());
-    json_string(&f.note.version_with_meta_async(&maker, &a.req, &meta).await.tool_msg()?)
+    json_string(&f.note.version_with_meta(&maker, &a.req, &meta).await.tool_msg()?)
 }
 
 pub(super) async fn note_link_list(f: &ToolRegistry, who: &Who, req: EntityLinkListRequest) -> Result<String, String> {
@@ -253,9 +248,9 @@ pub(super) async fn note_base_create(f: &ToolRegistry, who: &Who, req: BaseCreat
     json_string(&create_base_with_links(f, &ToolCaller::from_who(who).maker(), req, issue).await.tool_msg()?)
 }
 
-json_op!(note_get(f, _who, a: LooseIdArgs) => f.note.get_async(&a.id));
-json_op!(note_content(f, _who, a: NoteContentArgs) => f.note.content_async(&a.id, a.version));
-json_op!(note_tree_move(f, _who, req: NoteTreeMoveRequest) => f.note.move_tree_async(&req));
+json_op!(note_get(f, _who, a: LooseIdArgs) => f.note.get(&a.id));
+json_op!(note_content(f, _who, a: NoteContentArgs) => f.note.content(&a.id, a.version));
+json_op!(note_tree_move(f, _who, req: NoteTreeMoveRequest) => f.note.move_tree(&req));
 caller_json_op!(note_doc_view(f, caller, a: LooseIdArgs) => doc_view(f, &caller, "note_doc_view", &a.id));
 caller_json_op!(note_doc_append_block(f, caller, req: NoteDocAppendBlockRequest) => doc_append_block(f, &caller, "note_doc_append_block", req));
 caller_json_op!(note_base_view(f, caller, req: BaseViewRequest) => base_view(f, &caller, "note_base_view", req));
@@ -264,18 +259,18 @@ caller_json_op!(note_base_view_mutate(f, caller, req: BaseViewMutateRequest) => 
 caller_json_op!(note_base_row_mutate(f, caller, req: BaseRowMutateRequest) => base_row_mutate(f, &caller, "note_base_row_mutate", req));
 caller_json_op!(note_base_upsert_row(f, caller, req: BaseUpsertRowRequest) => base_upsert_row(f, &caller, "note_base_upsert_row", req));
 caller_json_op!(note_base_run_agent_column(f, caller, req: BaseRunAgentColumnRequest) => base_run_agent_column(f, &caller, "note_base_run_agent_column", req));
-json_op!(note_type_list(f, _who, _a: EmptyArgs) => f.note.list_types_async());
-json_op!(note_type_read(f, _who, req: NoteTypeReadRequest) => f.note.read_type_async(&req));
-json_op!(note_suggestion_list(f, _who, a: LooseIdArgs) => f.note.suggestions_async(a.id.trim()));
+json_op!(note_type_list(f, _who, _a: EmptyArgs) => f.note.list_types());
+json_op!(note_type_read(f, _who, req: NoteTypeReadRequest) => f.note.read_type(&req));
+json_op!(note_suggestion_list(f, _who, a: LooseIdArgs) => f.note.suggestions(a.id.trim()));
 
 pub(super) async fn note_file_list(f: &ToolRegistry, _who: &Who, mut req: NoteFileListRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(&f.note.list_files_async(&req).await.tool_msg()?)
+    json_string(&f.note.list_files(&req).await.tool_msg()?)
 }
 
 pub(super) async fn note_file_get(f: &ToolRegistry, _who: &Who, mut req: NoteFileGetRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(&f.note.get_file_async(&req).await.tool_msg()?)
+    json_string(&f.note.get_file(&req).await.tool_msg()?)
 }
 
 pub(super) async fn note_file_write(f: &ToolRegistry, who: &Who, mut req: NoteFileWriteRequest) -> Result<String, String> {
@@ -290,12 +285,12 @@ pub(super) async fn note_file_delete(f: &ToolRegistry, who: &Who, mut req: NoteF
     req.id = req.id.trim().to_string();
     let caller = ToolCaller::from_who(who);
     let meta = caller.commit_meta(f, req.summary.clone());
-    json_string(&f.note.delete_file_with_meta_async(&caller.maker(), &req, &meta).await.tool_msg()?)
+    json_string(&f.note.delete_file_with_meta(&caller.maker(), &req, &meta).await.tool_msg()?)
 }
 
 pub(super) async fn note_suggestion_create(f: &ToolRegistry, who: &Who, mut req: NoteSuggestionCreateInput) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(&f.note.create_suggestion_async(&ToolCaller::from_who(who).actor(), &req).await.tool_msg()?)
+    json_string(&f.note.create_suggestion(&ToolCaller::from_who(who).actor(), &req).await.tool_msg()?)
 }
 
 pub(super) async fn note_cover_set(f: &ToolRegistry, who: &Who, req: NoteCoverSetRequest) -> Result<String, String> {

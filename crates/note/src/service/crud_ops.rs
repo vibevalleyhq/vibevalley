@@ -18,7 +18,7 @@ use crate::{extract_note_preview, starter, type_spec};
 
 impl NoteManager {
     /// Saves, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
-    pub async fn set_cover_async(&self, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
+    pub async fn set_cover(&self, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
         let cover = self
             .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
@@ -26,7 +26,7 @@ impl NoteManager {
                 if !mutation.touched_directory {
                     return Ok(NoteTxAction::Skip(mutation.cover));
                 }
-                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
                 for m in &mutation.written_files {
                     if let Some(bytes) = fresh_disk.get(&m.path) {
                         upsert_file_for_write(&ctx.doc, &m.path, &m.mime, bytes)?;
@@ -61,7 +61,7 @@ impl NoteManager {
         Ok(cover)
     }
 
-    pub async fn create_async(&self, maker: &Maker, req: &NoteRequest) -> Result<Wire, ApiError> {
+    pub async fn create(&self, maker: &Maker, req: &NoteRequest) -> Result<Wire, ApiError> {
         let title = self.check_title(&req.title)?;
         let ty = req.note_type;
 
@@ -97,11 +97,11 @@ impl NoteManager {
         let in_tree = req.in_tree.unwrap_or(true);
 
         let id = new_id("note");
-        let (metas, raw_files) = self.storage.init_directory_async(&id, ty, &title, None, &initial_files).await?;
+        let (metas, raw_files) = self.storage.init_directory(&id, ty, &title, None, &initial_files).await?;
         if !in_tree {
-            self.storage.set_manifest_in_tree_async(&id, ty, &title, Some(false)).await?;
+            self.storage.set_manifest_in_tree(&id, ty, &title, Some(false)).await?;
         }
-        let (storage_id, size) = self.storage.snapshot_version_async(&id).await?;
+        let (storage_id, size) = self.storage.snapshot_version(&id).await?;
 
         let at = self.host.now();
         let meta = commit_meta_for_maker(maker, req.note.clone().or_else(|| Some(format!("Create {title}"))), at);
@@ -157,7 +157,7 @@ impl NoteManager {
             })
             .await
         {
-            let _ = self.storage.delete_directory_async(&id).await;
+            let _ = self.storage.delete_directory(&id).await;
             return Err(err);
         }
         self.cache_created_doc(&id, doc, at);
@@ -166,15 +166,15 @@ impl NoteManager {
             self.ensure_base_row_pages(maker, &id, &title).await?;
         }
 
-        self.get_async(&id).await
+        self.get(&id).await
     }
 
     pub async fn version(&self, maker: &Maker, req: &NoteVersionRequest) -> Result<Wire, ApiError> {
         let meta = commit_meta_for_maker(maker, req.note.clone(), self.host.now());
-        self.version_with_meta_async(maker, req, &meta).await
+        self.version_with_meta(maker, req, &meta).await
     }
 
-    pub async fn version_with_meta_async(&self, maker: &Maker, req: &NoteVersionRequest, meta: &CommitMeta) -> Result<Wire, ApiError> {
+    pub async fn version_with_meta(&self, maker: &Maker, req: &NoteVersionRequest, meta: &CommitMeta) -> Result<Wire, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let row = self.row(&req.id).await?;
         let ty = row.note_type;
@@ -193,13 +193,13 @@ impl NoteManager {
                 summary: req.note.clone(),
                 announce: Some(false),
             };
-            self.write_files_with_meta_async(maker, &write_req, meta).await?;
+            self.write_files_with_meta(maker, &write_req, meta).await?;
         }
 
         let _guard = self.note_lock(&req.id).await;
         let fresh = self.row(&req.id).await?;
         let next_ver = fresh.version + 1;
-        let (storage_id, size) = self.storage.snapshot_version_async(&fresh.id).await?;
+        let (storage_id, size) = self.storage.snapshot_version(&fresh.id).await?;
         let at = self.host.now();
         let by_name = self.actor_name(&maker.by);
         let note = req.note.clone().filter(|s| !s.is_empty());
@@ -216,10 +216,10 @@ impl NoteManager {
             })
             .await?;
 
-        self.get_async(&fresh.id).await
+        self.get(&fresh.id).await
     }
 
-    pub async fn update_async(&self, req: &NoteUpdateRequest) -> Result<Wire, ApiError> {
+    pub async fn update(&self, req: &NoteUpdateRequest) -> Result<Wire, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
@@ -246,10 +246,10 @@ impl NoteManager {
 
         let target_title = new_title.as_deref().unwrap_or(&row.title);
         if new_title.is_some() {
-            self.storage.sync_manifest_title_async(&row.id, ty, target_title).await?;
+            self.storage.sync_manifest_title(&row.id, ty, target_title).await?;
         }
         if let Some(in_tree) = req.in_tree {
-            self.storage.set_manifest_in_tree_async(&row.id, ty, target_title, Some(in_tree)).await?;
+            self.storage.set_manifest_in_tree(&row.id, ty, target_title, Some(in_tree)).await?;
         }
 
         self.host
@@ -270,7 +270,7 @@ impl NoteManager {
             {
                 self.sync_row_page_title_to_parent_base(&row.id, pid, updated_t).await;
             }
-            let meta = self.storage.list_files_async(&row.id, Some("manifest.json")).await?;
+            let meta = self.storage.list_files(&row.id, Some("manifest.json")).await?;
             let seq = self.row(&row.id).await?.seq;
             self.emit_change(
                 &row.id,
@@ -283,10 +283,10 @@ impl NoteManager {
                 },
             );
         }
-        self.get_async(&row.id).await
+        self.get(&row.id).await
     }
 
-    pub async fn move_tree_async(&self, req: &NoteTreeMoveRequest) -> Result<Wire, ApiError> {
+    pub async fn move_tree(&self, req: &NoteTreeMoveRequest) -> Result<Wire, ApiError> {
         let row = self.row(&req.id).await?;
         let at = self.host.now();
         let parent_id = req.parent_id.clone().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
@@ -300,15 +300,15 @@ impl NoteManager {
                 at,
             })
             .await?;
-        self.get_async(&req.id).await
+        self.get(&req.id).await
     }
 
-    pub async fn remove_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
         self.flush_pending_writes(id).await;
         let _guard = self.note_lock(id).await;
         let _ = self.row(id).await?;
         self.host.delete_note_async(id).await?;
-        self.storage.delete_directory_async(id).await?;
+        self.storage.delete_directory(id).await?;
         self.invalidate_collab_room(id);
         self.presence_rooms.lock().remove(id);
         Ok(())

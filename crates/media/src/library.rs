@@ -93,7 +93,7 @@ impl Library {
                     let weak = weak.clone();
                     async move {
                         let Some(l) = weak.upgrade() else { return false };
-                        if let Err(e) = l.record_made_async(&jobs).await {
+                        if let Err(e) = l.record_made(&jobs).await {
                             tracing::warn!(error = %e.message, "library recording failed");
                         }
                         true
@@ -120,7 +120,7 @@ impl Library {
     }
 
     /// Records ready media job outputs once per `(attachment_id, source_job_id)`.
-    pub async fn record_made_async(&self, jobs: &[MediaJob]) -> Result<(), ApiError> {
+    pub async fn record_made(&self, jobs: &[MediaJob]) -> Result<(), ApiError> {
         for job in jobs {
             let Some((id, job_kind, attachment, updated_at)) = ready_made(job) else {
                 continue;
@@ -134,7 +134,7 @@ impl Library {
     }
 
     /// Indexes attachments from a user chat message.
-    pub async fn record_said_async(&self, message: &ChatMessage) -> Result<(), ApiError> {
+    pub async fn record_said(&self, message: &ChatMessage) -> Result<(), ApiError> {
         if !matches!(message.actor, Actor::User { .. }) || message.kind != MessageKind::Chat {
             return Ok(());
         }
@@ -149,11 +149,11 @@ impl Library {
         Ok(())
     }
 
-    pub async fn list_async(&self, req: &LibraryListRequest) -> Result<Vec<LibraryItem>, ApiError> {
+    pub async fn list(&self, req: &LibraryListRequest) -> Result<Vec<LibraryItem>, ApiError> {
         self.host.list_library_items(req.clone(), LIST_MAX).await
     }
 
-    pub async fn add_async(&self, req: &LibraryAddRequest, by: &AddedBy) -> Result<LibraryItem, ApiError> {
+    pub async fn add(&self, req: &LibraryAddRequest, by: &AddedBy) -> Result<LibraryItem, ApiError> {
         let sources = [given(&req.attachment), given(&req.url), given(&req.path)]
             .iter()
             .filter(|s| s.is_some())
@@ -205,12 +205,12 @@ impl Library {
         self.found(&attachment.id).await
     }
 
-    pub async fn remove_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
         self.found(id).await?;
         self.host.remove_library_item(id.to_string(), self.host.now()).await
     }
 
-    pub async fn preview_remove_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_remove(&self, id: &str) -> Result<Preview, ApiError> {
         let item = self.found(id).await?;
         Ok(Preview {
             does: vec![t("server.library.preview.remove", &[("name", item.attachment.name.into())])],
@@ -332,18 +332,18 @@ mod tests {
         .unwrap();
 
         let library = Library::open_with_host(host.clone(), None);
-        library.record_made_async(std::slice::from_ref(&job)).await.unwrap();
-        library.record_made_async(std::slice::from_ref(&job)).await.unwrap();
+        library.record_made(std::slice::from_ref(&job)).await.unwrap();
+        library.record_made(std::slice::from_ref(&job)).await.unwrap();
         let stored = library.found(&attachment.id).await.unwrap();
         assert_eq!(stored.attachment, attachment);
         assert!(matches!(stored.origin, LibraryOrigin::Generated { ref job, .. } if job == "job"));
 
-        library.remove_async(&attachment.id).await.unwrap();
+        library.remove(&attachment.id).await.unwrap();
         library.close();
         drop(library);
 
         let library = Library::open_with_host(host.clone(), None);
-        library.record_made_async(&[job]).await.unwrap();
+        library.record_made(&[job]).await.unwrap();
         assert_eq!(library.found(&attachment.id).await.unwrap_err().biz_code, BizCode::LibraryNotFound);
         assert_eq!(std::fs::read(host.attachment_path(&attachment.id)).unwrap(), b"image");
 

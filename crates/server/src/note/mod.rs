@@ -53,7 +53,7 @@ impl Deref for Manager {
 }
 
 impl Manager {
-    pub async fn open_async(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<Arc<Self>, ApiError> {
+    pub async fn open(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<Arc<Self>, ApiError> {
         let (media, library) = media::open_media_and_library(ctx.clone(), setting, storage.clone()).await?;
         let host: Arc<dyn NoteHost> = Arc::new(ServerNoteHost {
             ctx: ctx.clone(),
@@ -89,7 +89,7 @@ impl Manager {
         self.media.subscribe_announcements()
     }
 
-    pub async fn export_html_async(&self, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
+    pub async fn export_html(&self, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
         export::export_html(self, req).await
     }
 }

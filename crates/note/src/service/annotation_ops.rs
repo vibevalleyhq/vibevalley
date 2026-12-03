@@ -33,7 +33,7 @@ struct AnnotationBaseSyncTarget<'a> {
 
 impl NoteManager {
     async fn load_doc_for_note(&self, id: &str) -> Result<DocDocument, ApiError> {
-        let raw_files = self.storage.read_all_raw_async(id, None).await?;
+        let raw_files = self.storage.read_all_raw(id, None).await?;
         if let Some(bytes) = raw_files.get("structure/doc.json")
             && let Ok(text) = std::str::from_utf8(bytes)
         {
@@ -54,7 +54,7 @@ impl NoteManager {
     ) -> Result<(), ApiError> {
         let now = self.host.now();
         let meta = super::collab_ops::commit_meta_for_maker(maker, Some(summary.to_owned()), now);
-        self.write_files_with_meta_async(
+        self.write_files_with_meta(
             maker,
             &NoteFileWriteRequest {
                 id: note_id.to_owned(),
@@ -114,7 +114,7 @@ impl NoteManager {
 
     /// Upserts a non-destructive [`MediaAnnotation`] onto a `doc` media/compare block or `media` note
     /// without mutating image bytes, and optionally syncs its linked `base` checklist row.
-    pub async fn annotation_upsert_async(&self, maker: &Maker, req: &NoteAnnotationUpsertRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
+    pub async fn annotation_upsert(&self, maker: &Maker, req: &NoteAnnotationUpsertRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let row = self.row(&req.id).await?;
         let ty = row.note_type;
@@ -194,7 +194,7 @@ impl NoteManager {
                 })
             }
             NoteType::Media => {
-                let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
+                let raw_files = self.storage.read_all_raw(&row.id, None).await?;
                 let raw = raw_files
                     .get("structure/media.json")
                     .and_then(|b| std::str::from_utf8(b).ok())
@@ -250,7 +250,7 @@ impl NoteManager {
     }
 
     /// Deletes a [`MediaAnnotation`] from a `doc` media/compare block or `media` note and clears any linked `BaseRow.annotationRef`.
-    pub async fn annotation_delete_async(&self, maker: &Maker, req: &NoteAnnotationDeleteRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
+    pub async fn annotation_delete(&self, maker: &Maker, req: &NoteAnnotationDeleteRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let row = self.row(&req.id).await?;
         let ty = row.note_type;
@@ -321,7 +321,7 @@ impl NoteManager {
                 })
             }
             NoteType::Media => {
-                let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
+                let raw_files = self.storage.read_all_raw(&row.id, None).await?;
                 let raw = raw_files
                     .get("structure/media.json")
                     .and_then(|b| std::str::from_utf8(b).ok())
@@ -349,7 +349,7 @@ impl NoteManager {
 
     /// Bidirectionally reconciles all `MediaAnnotation`s in a `doc` note with an embedded `base`
     /// review checklist, creating the built-in Review Checklist `base` + `baseEmbed` block if absent.
-    pub async fn base_sync_review_async(&self, maker: &Maker, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
+    pub async fn base_sync_review(&self, maker: &Maker, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let doc_row = self.row(&req.id).await?;
         let ty = doc_row.note_type;
@@ -370,7 +370,7 @@ impl NoteManager {
             let template_doc = acceptance_base_document(AcceptancePreset::UiReview, &[], req.spawn_issue_repo.as_deref(), self.host.now());
             let template_json = serialize_base_document(&template_doc).map_err(refused)?;
             let created = self
-                .create_async(
+                .create(
                     maker,
                     &NoteRequest {
                         markdown: None,
@@ -442,7 +442,7 @@ impl NoteManager {
         }
 
         let base_snapshot = self
-            .base_view_async(&BaseViewRequest {
+            .base_view(&BaseViewRequest {
                 query: None,
                 id: base_note_id.clone(),
                 sheet_id: Some(outcome.sheet_id.clone()),

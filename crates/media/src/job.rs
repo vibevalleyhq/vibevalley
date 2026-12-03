@@ -133,7 +133,7 @@ pub struct Media {
 }
 
 impl Media {
-    pub async fn open_with_host_async(host: Arc<dyn MediaHost>) -> Result<Arc<Media>, ApiError> {
+    pub async fn open_with_host(host: Arc<dyn MediaHost>) -> Result<Arc<Media>, ApiError> {
         let cancel = host.task_group().child_token();
         let jobs = Arc::new(Media {
             moss: Moss { fetch: host.http() },
@@ -641,7 +641,7 @@ impl Media {
                 Err(e) if e.retryable() => {}
                 Err(_) => break,
             }
-            if stop.wait_timeout_async(POLL).await {
+            if stop.wait_timeout(POLL).await {
                 return;
             }
         }
@@ -1080,11 +1080,11 @@ impl Media {
         Ok(())
     }
 
-    pub async fn list_async(&self) -> Result<Vec<MediaJob>, ApiError> {
+    pub async fn list(&self) -> Result<Vec<MediaJob>, ApiError> {
         Ok(self.recent().await?.iter().map(Record::view).collect())
     }
 
-    pub async fn get_async(&self, id: &str) -> Result<MediaJob, ApiError> {
+    pub async fn get(&self, id: &str) -> Result<MediaJob, ApiError> {
         Ok(self.found(id).await?.view())
     }
 
@@ -1094,7 +1094,7 @@ impl Media {
         }
     }
 
-    pub async fn cancel_async(&self, id: &str) -> Result<MediaJob, ApiError> {
+    pub async fn cancel(&self, id: &str) -> Result<MediaJob, ApiError> {
         let r = self.found(id).await?;
         if active(r.phase) {
             let unsent = matches!(r.ask, Ask::Understanding(_)) && matches!(r.phase, Phase::Authorized | Phase::Queued);
@@ -1115,10 +1115,10 @@ impl Media {
             self.schedule_async().await;
             self.settle(id).await;
         }
-        self.get_async(id).await
+        self.get(id).await
     }
 
-    pub async fn retry_download_async(&self, id: &str) -> Result<MediaJob, ApiError> {
+    pub async fn retry_download(&self, id: &str) -> Result<MediaJob, ApiError> {
         self.open_for_work()?;
         let r = self.found(id).await?;
         if matches!(r.phase, Phase::Ready | Phase::Downloading) {
@@ -1133,7 +1133,7 @@ impl Media {
         })
         .await?;
         self.schedule_async().await;
-        self.get_async(id).await
+        self.get(id).await
     }
 
     pub(super) async fn resumed(&self, r: Record) -> Result<Record, ApiError> {
@@ -1157,7 +1157,7 @@ impl Media {
         Ok(updated)
     }
 
-    pub async fn resume_async(&self, id: &str) -> Result<MediaSpeechJob, ApiError> {
+    pub async fn resume(&self, id: &str) -> Result<MediaSpeechJob, ApiError> {
         let r = self.found(id).await?;
         if !matches!(r.ask, Ask::Speech(_)) {
             return Err(refused("missing"));
@@ -1165,7 +1165,7 @@ impl Media {
         Ok(speech_view(&self.resumed(r).await?))
     }
 
-    pub async fn preview_release_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_release(&self, id: &str) -> Result<Preview, ApiError> {
         let r = self.found(id).await?;
         if active(r.phase) || !r.releasable() {
             return Err(refused("releaseUnavailable"));
@@ -1182,7 +1182,7 @@ impl Media {
         Ok(Preview { does })
     }
 
-    pub async fn release_async(&self, id: &str) -> Result<MediaJob, ApiError> {
+    pub async fn release(&self, id: &str) -> Result<MediaJob, ApiError> {
         let r = self.found(id).await?;
         if active(r.phase) || !r.releasable() {
             return Err(refused("releaseUnavailable"));
@@ -1201,7 +1201,7 @@ impl Media {
             })
             .await?;
         }
-        self.get_async(id).await
+        self.get(id).await
     }
 
     pub fn close(&self) {
@@ -1216,7 +1216,7 @@ impl Media {
         self.runs().clear();
     }
 
-    pub async fn create_image_for_caller_async(&self, caller: Caller, request: MediaImageRequest) -> Result<MediaImageJob, ApiError> {
+    pub async fn create_image_for_caller(&self, caller: Caller, request: MediaImageRequest) -> Result<MediaImageJob, ApiError> {
         let source = match caller {
             Caller::User | Caller::Session => MediaSource::User {},
             _ => return Err(refused("userRequired")),
@@ -1224,28 +1224,28 @@ impl Media {
         self.image(request, source).await
     }
 
-    pub async fn create_speech_for_caller_async(&self, caller: Caller, request: MediaSpeechRequest) -> Result<MediaSpeechJob, ApiError> {
+    pub async fn create_speech_for_caller(&self, caller: Caller, request: MediaSpeechRequest) -> Result<MediaSpeechJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
         self.speech(request, MediaSource::User {}).await
     }
 
-    pub async fn create_speakers_for_caller_async(&self, caller: Caller, request: MediaSpeakersRequest) -> Result<MediaAudioJob, ApiError> {
+    pub async fn create_speakers_for_caller(&self, caller: Caller, request: MediaSpeakersRequest) -> Result<MediaAudioJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
         self.speakers(request, MediaSource::User {}).await
     }
 
-    pub async fn create_voice_design_for_caller_async(&self, caller: Caller, request: MediaVoiceDesignRequest) -> Result<MediaAudioJob, ApiError> {
+    pub async fn create_voice_design_for_caller(&self, caller: Caller, request: MediaVoiceDesignRequest) -> Result<MediaAudioJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
         self.voice_design(request, MediaSource::User {}).await
     }
 
-    pub async fn start_understanding_for_caller_with_agent_async(
+    pub async fn start_understanding_for_caller_with_agent(
         &self,
         caller: Caller,
         id: &str,
@@ -1299,7 +1299,7 @@ mod tests {
     async fn regression_speech_claim_gone_does_not_block_tokio_worker_on_drop() {
         let dir = tempfile::tempdir().unwrap();
         let host = FakeMediaHost::new(dir.path().to_path_buf(), vibevalley_kit::core::time::system_clock());
-        let jobs = Media::open_with_host_async(host.clone()).await.unwrap();
+        let jobs = Media::open_with_host(host.clone()).await.unwrap();
 
         let job_id = "speech-drop-1";
         let req = MediaSpeechRequest {

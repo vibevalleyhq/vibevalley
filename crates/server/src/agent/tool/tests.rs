@@ -537,7 +537,7 @@ async fn entity_link_governance_and_parsed_preservation() {
     // Note edit (same-tx parsed extraction) preserves existing agent links on the note!
     let note = intern
         .note
-        .create_async(
+        .create(
             &maker,
             &vibevalley_protocol::NoteRequest {
                 markdown: None,

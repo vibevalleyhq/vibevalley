@@ -158,7 +158,7 @@ impl ReviewProvider for Bound {
             };
             let notes = o
                 .note
-                .list_async(&vibevalley_protocol::NoteListRequest {
+                .list(&vibevalley_protocol::NoteListRequest {
                     channel: None,
                     issue: Some(issue.id.clone()),
                     note_type: None,

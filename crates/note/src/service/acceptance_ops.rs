@@ -108,7 +108,7 @@ impl NoteManager {
             EvidenceSource::Attachment(a) => (None, Some(a)),
         };
         let imported = self
-            .import_asset_async(&NoteAssetImportRequest {
+            .import_asset(&NoteAssetImportRequest {
                 id: note_id.to_owned(),
                 source_path,
                 attachment_id,
@@ -174,7 +174,7 @@ impl NoteManager {
     }
 
     /// `issue.evidence.attach`: an image on one side of a compare pair in a row of the issue's acceptance table.
-    pub async fn issue_evidence_attach_async(&self, maker: &Maker, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
+    pub async fn issue_evidence_attach(&self, maker: &Maker, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
         let (issue_number, acceptance_note_id) = self
             .host
             .issue_acceptance_note_async(&input.id)

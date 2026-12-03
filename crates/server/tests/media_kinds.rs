@@ -118,7 +118,7 @@ fn bind(s: &App, key: &str) -> i64 {
 fn input(s: &App, kind: &str, mime: &str, name: &str, bytes: Vec<u8>) -> String {
     let made = ok(s, "media.input.create", json!({"kind":kind,"mime":mime,"name":name,"size":bytes.len()}));
     let id = made["id"].as_str().unwrap().to_string();
-    vibevalley_kit::rt::block_on(s.test_internals().storage.media_input.upload_async(&id, Box::new(Cursor::new(bytes)))).unwrap();
+    vibevalley_kit::rt::block_on(s.test_internals().storage.media_input.upload(&id, Box::new(Cursor::new(bytes)))).unwrap();
     id
 }
 fn sample(s: &App) -> String {
@@ -194,7 +194,7 @@ fn a_dialogue_and_a_designed_voice_are_followed_kept_and_released() {
     let ready = wait(&s, "talk", "ready");
     assert_eq!((&ready["format"], &ready["contentType"]), (&json!("wav"), &json!("audio/wav")));
     assert_eq!(ready["metadata"]["sampleRate"].as_f64(), Some(24000.0));
-    assert!(vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap())).is_ok());
+    assert!(vibevalley_kit::rt::block_on(s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap())).is_ok());
     // The same request is the same job; another under its id is refused; nothing is asked of the vendor twice.
     assert_eq!(ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."))["phase"], "ready");
     refused(&s, "media.dialogue.create", dialogue("talk", revision, "Something else."));

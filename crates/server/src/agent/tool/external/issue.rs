@@ -173,7 +173,7 @@ async fn tool_issue_evidence(tools: &ToolRegistry, _home: Option<&Path>, tool_na
         source_path: non_empty_trimmed(args.source_path),
         attachment_id: non_empty_trimmed(args.attachment_id),
     };
-    api_json(tools.note.issue_evidence_attach_async(&maker, &input).await)
+    api_json(tools.note.issue_evidence_attach(&maker, &input).await)
 }
 
 async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: IssueListArgs) -> ToolResult {
@@ -276,7 +276,7 @@ async fn tool_issue_update(tools: &ToolRegistry, _home: Option<&Path>, tool_name
     {
         let _ = tools
             .note
-            .update_async(&NoteUpdateRequest {
+            .update(&NoteUpdateRequest {
                 id: applied.body_note_id.clone(),
                 title: Some(new_title),
                 parent_id: None,
@@ -354,7 +354,7 @@ async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool
     api_json(
         tools
             .storage
-            .attach_async(AttachmentUpload {
+            .attach(AttachmentUpload {
                 name,
                 r#type: mime,
                 data: base64::engine::general_purpose::STANDARD.encode(&bytes),
@@ -367,7 +367,7 @@ async fn tool_attachment_read(tools: &ToolRegistry, home: Option<&Path>, tool_na
     let id = require_non_empty(tool_name, "id", &args.id)?;
     let att = tools
         .storage
-        .by_id_async(&id)
+        .by_id(&id)
         .await
         .tool_api()?
         .ok_or_else(|| format!("attachment not found: {id}"))?;

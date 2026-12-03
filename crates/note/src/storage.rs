@@ -389,7 +389,7 @@ impl NoteStorage {
 
     /// Hydrates a local note directory (or snapshot) from the configured remote/memory [`StorageBackend`].
     /// Returns the number of files written to disk.
-    pub async fn restore_from_backend_async(&self, note_id: &str, storage_id: Option<&str>) -> Result<usize, ApiError> {
+    pub async fn restore_from_backend(&self, note_id: &str, storage_id: Option<&str>) -> Result<usize, ApiError> {
         if !self.mirrors_to_remote() {
             return Ok(0);
         }
@@ -442,7 +442,7 @@ impl NoteStorage {
     }
 
     /// Initializes `<home>/note/<id>/` with starter files for `note_type` plus any caller overrides.
-    pub async fn init_directory_async(
+    pub async fn init_directory(
         &self,
         id: &str,
         note_type: NoteType,
@@ -504,7 +504,7 @@ impl NoteStorage {
     }
 
     /// Lists all files inside `<home>/note/<id>/` matching optional `prefix`.
-    pub async fn list_files_async(&self, id: &str, prefix: Option<&str>) -> Result<Vec<NoteFileMeta>, ApiError> {
+    pub async fn list_files(&self, id: &str, prefix: Option<&str>) -> Result<Vec<NoteFileMeta>, ApiError> {
         let prefix_owned = prefix.unwrap_or("").trim().to_owned();
         if !prefix_owned.is_empty() {
             validate_prefix(&prefix_owned).map_err(refused)?;
@@ -521,7 +521,7 @@ impl NoteStorage {
     }
 
     /// Reads one file from live directory or from immutable version snapshot `storage_id`.
-    pub async fn read_file_async(&self, note_id: &str, title: &str, path: &str, storage_id: Option<&str>) -> Result<NoteFileContent, ApiError> {
+    pub async fn read_file(&self, note_id: &str, title: &str, path: &str, storage_id: Option<&str>) -> Result<NoteFileContent, ApiError> {
         validate_note_path(path).map_err(refused)?;
         let root = match storage_id {
             Some(sid) => self.snapshot_dir(note_id, sid),
@@ -559,7 +559,7 @@ impl NoteStorage {
     }
 
     /// Reads every file from either the live directory or an immutable snapshot as `(path -> bytes)`.
-    pub async fn read_all_raw_async(&self, note_id: &str, storage_id: Option<&str>) -> Result<BTreeMap<String, Vec<u8>>, ApiError> {
+    pub async fn read_all_raw(&self, note_id: &str, storage_id: Option<&str>) -> Result<BTreeMap<String, Vec<u8>>, ApiError> {
         let root = match storage_id {
             Some(sid) => self.snapshot_dir(note_id, sid),
             None => self.note_dir(note_id),
@@ -576,7 +576,7 @@ impl NoteStorage {
     }
 
     /// Reads one raw entry from live `<home>/note/<id>/<rel_path>` without scanning or reading sibling asset files.
-    pub async fn read_raw_entry_async(&self, note_id: &str, rel_path: &str) -> Result<Option<Vec<u8>>, ApiError> {
+    pub async fn read_raw_entry(&self, note_id: &str, rel_path: &str) -> Result<Option<Vec<u8>>, ApiError> {
         validate_note_path(rel_path).map_err(refused)?;
         let abs = self.note_dir(note_id).join(rel_path);
         match tokio::fs::read(&abs).await {
@@ -586,21 +586,8 @@ impl NoteStorage {
         }
     }
 
-    /// Reads all files as [`NoteFileContent`] (used for directory summary and version snapshots).
-    pub async fn read_all_contents(&self, note_id: &str, title: &str, storage_id: Option<&str>) -> Result<Vec<NoteFileContent>, ApiError> {
-        let metas = match storage_id {
-            Some(sid) => list_dir_files(Some(&self.file_hash_cache), &self.snapshot_dir(note_id, sid), None, self.clock.now_ms()).await?,
-            None => self.list_files_async(note_id, None).await?,
-        };
-        let mut out = Vec::with_capacity(metas.len());
-        for m in metas {
-            out.push(self.read_file_async(note_id, title, &m.path, storage_id).await?);
-        }
-        Ok(out)
-    }
-
     /// Validates, checks optimistic `expected_hash`, writes files atomically, and returns updated [`NoteFileMeta`].
-    pub async fn write_files_async(&self, note_id: &str, note_type: NoteType, title: &str, items: &[NoteFileWriteItem]) -> Result<Vec<NoteFileMeta>, ApiError> {
+    pub async fn write_files(&self, note_id: &str, note_type: NoteType, title: &str, items: &[NoteFileWriteItem]) -> Result<Vec<NoteFileMeta>, ApiError> {
         let root = self.note_dir(note_id);
         let now_at = self.clock.now_ms();
         tokio::fs::create_dir_all(root.join(STRUCTURE_DIR)).await.map_err(internal)?;
@@ -684,7 +671,7 @@ impl NoteStorage {
     }
 
     /// Updates `title` inside `manifest.json` after `note.update`.
-    pub async fn sync_manifest_title_async(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<(), ApiError> {
+    pub async fn sync_manifest_title(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<(), ApiError> {
         let root = self.note_dir(note_id);
         if tokio::fs::try_exists(&root).await.map_err(internal)? {
             refresh_manifest_files(&root, note_id, note_type, title).await?;
@@ -702,7 +689,7 @@ impl NoteStorage {
     }
 
     /// Updates `in_tree` visibility flag inside `manifest.json`.
-    pub async fn set_manifest_in_tree_async(&self, note_id: &str, note_type: NoteType, title: &str, in_tree: Option<bool>) -> Result<(), ApiError> {
+    pub async fn set_manifest_in_tree(&self, note_id: &str, note_type: NoteType, title: &str, in_tree: Option<bool>) -> Result<(), ApiError> {
         let root = self.note_dir(note_id);
         let manifest_abs = root.join(MANIFEST_FILE);
         if tokio::fs::try_exists(&root).await.map_err(internal)? {
@@ -795,7 +782,7 @@ impl NoteStorage {
     }
 
     /// Creates an immutable snapshot under `<home>/note_snapshot/<id>/<storage_id>/` and returns `(storage_id, total_bytes)`.
-    pub async fn snapshot_version_async(&self, note_id: &str) -> Result<(String, i64), ApiError> {
+    pub async fn snapshot_version(&self, note_id: &str) -> Result<(String, i64), ApiError> {
         let src_root = self.note_dir(note_id);
         let storage_id = uuid::Uuid::now_v7().to_string();
         let dst_root = self.snapshot_dir(note_id, &storage_id);
@@ -817,7 +804,7 @@ impl NoteStorage {
     }
 
     /// Deletes `<home>/note/<id>/` and any version snapshots under `<home>/note_snapshot/<id>/`.
-    pub async fn delete_directory_async(&self, note_id: &str) -> Result<(), ApiError> {
+    pub async fn delete_directory(&self, note_id: &str) -> Result<(), ApiError> {
         self.preview_cache.forget(note_id);
         self.cover_cache.forget(note_id);
         let live = self.rooted_note_dir(note_id)?.into_path_buf();
@@ -959,7 +946,7 @@ impl NoteStorage {
     }
 
     /// Reads the cover metadata for `note_id` if present (cached in memory).
-    pub async fn cover_async(&self, note_id: &str) -> Option<NoteCover> {
+    pub async fn cover(&self, note_id: &str) -> Option<NoteCover> {
         let Ok(cover) = self
             .cover_cache
             .remember(note_id.to_owned(), || async {
@@ -1083,7 +1070,7 @@ impl NoteStorage {
     async fn update_cover_focal_only(&self, note_id: &str, note_type: NoteType, title: &str, focal_y: Option<JsNumber>) -> Result<CoverMutation, ApiError> {
         let clamped = clamp_focal_y(focal_y)?.ok_or_else(|| refused("note.cover.set requires clear, focalY, assetPath, or data/mime"))?;
         let root = self.note_dir(note_id);
-        let existing = self.cover_async(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
+        let existing = self.cover(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
         let now_at = self.clock.now_ms();
         let mut stored = if let Ok(parsed) = vibevalley_kit::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await {
             parsed
@@ -1313,7 +1300,7 @@ impl NoteStorage {
         }
 
         let seq = req.seq.unwrap_or(0);
-        if let Some(existing) = self.cover_async(note_id).await
+        if let Some(existing) = self.cover(note_id).await
             && existing.seq > seq
         {
             return Ok(CoverMutation {
@@ -1354,12 +1341,6 @@ impl NoteStorage {
             deleted_files: Vec::new(),
             touched_directory: false,
         })
-    }
-
-    /// Stores a derived auto-captured cover image under `<home>/note/<id>/.cover-<seq>-<ts>.<ext>` + `.cover.json`.
-    pub async fn write_cover(&self, note_id: &str, req: &NoteCoverSetRequest) -> Result<NoteCover, ApiError> {
-        let mutation = self.mutate_cover(note_id, NoteType::Doc, "note", 0, req).await?;
-        mutation.cover.ok_or_else(|| refused("cover was cleared"))
     }
 }
 

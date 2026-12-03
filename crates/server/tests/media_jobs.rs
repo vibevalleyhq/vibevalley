@@ -186,7 +186,7 @@ fn generation_is_idempotent_download_retries_without_generating_again_and_librar
     assert_eq!(backend.downloads.load(Ordering::SeqCst), 2);
     assert_eq!(
         std::fs::read(
-            vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap()))
+            vibevalley_kit::rt::block_on(s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap()))
                 .unwrap()
                 .path
         )

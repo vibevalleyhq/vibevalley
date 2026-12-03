@@ -120,7 +120,7 @@ impl Unfurler {
         self.cache.flush();
     }
 
-    pub async fn unfurl_async(&self, raw_url: &str) -> Result<EmbedMeta, ApiError> {
+    pub async fn unfurl(&self, raw_url: &str) -> Result<EmbedMeta, ApiError> {
         let parsed = url::Url::parse(raw_url.trim()).map_err(|e| ApiError::new(BizCode::NoteRefused, format!("invalid embed url: {e}")))?;
         validate_unfurl_url(&parsed)?;
 
@@ -499,7 +499,7 @@ mod tests {
         {
             fetch.enqueue_ok(MemoryResponse::redirect(302, *target));
             let err = unfurler
-                .unfurl_async(&format!("https://example.com/hop-{i}"))
+                .unfurl(&format!("https://example.com/hop-{i}"))
                 .await
                 .expect_err("private/loopback redirect must fail");
             assert_eq!(err.biz_code, BizCode::NoteRefused, "expected NoteRefused for {target}");

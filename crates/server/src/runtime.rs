@@ -123,14 +123,14 @@ impl RuntimeEnv for ServerRuntimeEnv {
     ) -> RuntimeBoxFuture<'a, Option<std::result::Result<String, String>>> {
         Box::pin(async move {
             let storage = self.storage.as_ref()?;
-            Some(storage.keep_async(bytes, filename, media_type).await.map(|att| att.id).map_err(|e| e.message))
+            Some(storage.keep(bytes, filename, media_type).await.map(|att| att.id).map_err(|e| e.message))
         })
     }
 
     fn attachment_file_async<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Option<std::result::Result<(String, String), ApiError>>> {
         Box::pin(async move {
             let storage = self.storage.as_ref()?;
-            Some(storage.file_async(id).await.map(|f| (f.path, f.r#type)))
+            Some(storage.file(id).await.map(|f| (f.path, f.r#type)))
         })
     }
 

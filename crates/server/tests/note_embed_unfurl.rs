@@ -178,7 +178,7 @@ async fn offline_and_transient_network_errors_fall_back_to_canonical_meta() {
     let unfurler = Unfurler::new(clock, fetch, true);
 
     let yt = unfurler
-        .unfurl_async("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12")
+        .unfurl("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12")
         .await
         .expect("recognized provider falls back cleanly");
     assert_eq!(yt.provider, EmbedKind::Youtube);
@@ -188,7 +188,7 @@ async fn offline_and_transient_network_errors_fall_back_to_canonical_meta() {
     // Disabled outbound fetcher still returns canonical parsed metadata.
     let disabled = Unfurler::new(Arc::new(ManualClock::new(0)), Arc::new(MemoryFetch::new()), false);
     let figma = disabled
-        .unfurl_async("https://www.figma.com/design/key99/System-Stage")
+        .unfurl("https://www.figma.com/design/key99/System-Stage")
         .await
         .expect("offline canonical figma");
     assert_eq!(figma.provider, EmbedKind::Figma);

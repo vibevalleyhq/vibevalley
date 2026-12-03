@@ -468,13 +468,13 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
     let ctx = test_ctx(dir.path()).await;
 
     let cfg = StorageConfig::S3(mock.s3_config(Some("space-a")));
-    let storage = Storage::open_with_config_async(dir.path(), &cfg, ctx.clone()).await.unwrap();
+    let storage = Storage::open_with_config(dir.path(), &cfg, ctx.clone()).await.unwrap();
     assert_eq!(storage.backend_kind(), StorageKind::S3);
 
     // 1. Upload CAS attachment -> stored in S3 under `space-a/attachments/<sha256>`, not in `<home>/attachments/`.
     let png_bytes = b"\x89PNG\r\n\x1a\n0123456789abcdef".to_vec();
     let att = storage
-        .attach_async(AttachmentUpload {
+        .attach(AttachmentUpload {
             name: "hero.png".into(),
             r#type: "image/png".into(),
             data: base64::engine::general_purpose::STANDARD.encode(&png_bytes),
@@ -486,17 +486,17 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
 
     // 2. First `file_async` fetches from S3 and populates the local read-through cache.
     assert_eq!(mock.state.get_count.load(Ordering::Relaxed), 0);
-    let file1 = storage.file_async(&att.id).await.unwrap();
+    let file1 = storage.file(&att.id).await.unwrap();
     assert_eq!(mock.state.get_count.load(Ordering::Relaxed), 1);
     assert!(Path::new(&file1.path).is_file());
     assert_eq!(std::fs::read(&file1.path).unwrap(), png_bytes);
 
     // 3. Second `file_async` and `read_bytes_async` hit the local read-through cache (zero extra S3 GETs!).
-    let file2 = storage.file_async(&att.id).await.unwrap();
+    let file2 = storage.file(&att.id).await.unwrap();
     assert_eq!(file2.path, file1.path);
     assert_eq!(mock.state.get_count.load(Ordering::Relaxed), 1);
 
-    let (mime, read_back) = storage.read_bytes_async(&att.id).await.unwrap();
+    let (mime, read_back) = storage.read_bytes(&att.id).await.unwrap();
     assert_eq!(mime, "image/png");
     assert_eq!(read_back, png_bytes);
     assert_eq!(mock.state.get_count.load(Ordering::Relaxed), 1);
@@ -515,22 +515,19 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
         "size": png_bytes.len()
     }))
     .unwrap();
-    let reserved = storage.create_input_async(&req).await.unwrap();
-    let ready = storage
-        .upload_input_async(&reserved.id, Box::new(Cursor::new(png_bytes.clone())))
-        .await
-        .unwrap();
+    let reserved = storage.create_input(&req).await.unwrap();
+    let ready = storage.upload_input(&reserved.id, Box::new(Cursor::new(png_bytes.clone()))).await.unwrap();
     assert_eq!(ready.phase, MediaInputPhase::Ready);
-    storage.pin_inputs_async(std::slice::from_ref(&ready.id), "job-s3").await.unwrap();
-    let media_file = storage.input_content_async(&ready.id).await.unwrap();
+    storage.pin_inputs(std::slice::from_ref(&ready.id), "job-s3").await.unwrap();
+    let media_file = storage.input_content(&ready.id).await.unwrap();
     assert_eq!(std::fs::read(&media_file.path).unwrap(), png_bytes);
-    storage.release_input_pins_async("job-s3").await.unwrap();
+    storage.release_input_pins("job-s3").await.unwrap();
 
     // 6. NoteStorage mirrors files + version snapshots to S3 and restores cleanly after local wipe.
-    let (_metas, _raw) = storage.note.init_directory_async("note-1", NoteType::Doc, "Spec", None, &[]).await.unwrap();
+    let (_metas, _raw) = storage.note.init_directory("note-1", NoteType::Doc, "Spec", None, &[]).await.unwrap();
     storage
         .note
-        .write_files_async(
+        .write_files(
             "note-1",
             NoteType::Doc,
             "Spec",
@@ -544,28 +541,24 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
         )
         .await
         .unwrap();
-    let (snap_id, _) = storage.note.snapshot_version_async("note-1").await.unwrap();
+    let (snap_id, _) = storage.note.snapshot_version("note-1").await.unwrap();
 
     // Wipe local note dir and restore from S3 backend.
     std::fs::remove_dir_all(storage.note.note_dir("note-1")).unwrap();
     assert!(!storage.note.note_dir("note-1").exists());
-    let restored_count = storage.note.restore_from_backend_async("note-1", None).await.unwrap();
+    let restored_count = storage.note.restore_from_backend("note-1", None).await.unwrap();
     assert!(restored_count >= 2);
-    let restored_note = storage.note.read_file_async("note-1", "Spec", "structure/notes.md", None).await.unwrap();
+    let restored_note = storage.note.read_file("note-1", "Spec", "structure/notes.md", None).await.unwrap();
     assert_eq!(restored_note.content, "# Mirrored to S3\n");
 
     // Wipe local snapshot dir and restore snapshot from S3 backend.
     std::fs::remove_dir_all(storage.note.snapshot_dir("note-1", &snap_id)).unwrap();
-    let restored_snap = storage.note.restore_from_backend_async("note-1", Some(&snap_id)).await.unwrap();
+    let restored_snap = storage.note.restore_from_backend("note-1", Some(&snap_id)).await.unwrap();
     assert!(restored_snap >= 2);
-    let snap_note = storage
-        .note
-        .read_file_async("note-1", "Spec", "structure/notes.md", Some(&snap_id))
-        .await
-        .unwrap();
+    let snap_note = storage.note.read_file("note-1", "Spec", "structure/notes.md", Some(&snap_id)).await.unwrap();
     assert_eq!(snap_note.content, "# Mirrored to S3\n");
 
-    storage.close_async().await;
+    storage.close().await;
     ctx.shutdown(Duration::from_secs(2)).await;
     ctx.service.close().await;
 }
@@ -581,10 +574,10 @@ async fn create_app_with_storage_boots_cleanly_on_memory_backend() {
 
     let att = internals
         .storage
-        .keep_async(b"memory-backed-blob".to_vec(), "memo.txt".into(), "text/plain".into())
+        .keep(b"memory-backed-blob".to_vec(), "memo.txt".into(), "text/plain".into())
         .await
         .unwrap();
-    let local_file = internals.storage.file_async(&att.id).await.unwrap();
+    let local_file = internals.storage.file(&att.id).await.unwrap();
     assert_eq!(std::fs::read(&local_file.path).unwrap(), b"memory-backed-blob");
 
     app.close().await;
