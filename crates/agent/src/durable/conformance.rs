@@ -797,7 +797,7 @@ mod tests {
     enum BackendKind {
         Memory,
         Jsonl,
-        SeaOrm,
+        Sql,
     }
 
     async fn open_backend(kind: BackendKind, root: &std::path::Path, idx: usize) -> Result<Store> {
@@ -810,14 +810,14 @@ mod tests {
                     read_only: false,
                 },
             ),
-            BackendKind::SeaOrm => Store::sqlite_memory().await,
+            BackendKind::Sql => Store::sqlite_memory().await,
         }
     }
 
     #[tokio::test]
     async fn unified_contract_suite_all_three_backends() -> Result<()> {
         let tmp = tempdir().expect("tempdir");
-        for kind in [BackendKind::Memory, BackendKind::Jsonl, BackendKind::SeaOrm] {
+        for kind in [BackendKind::Memory, BackendKind::Jsonl, BackendKind::Sql] {
             let mut counter = 0usize;
             let root = tmp.path().to_path_buf();
             run_storage_conformance(|| {
@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unified_reopen_roundtrip_jsonl_and_sea_orm() -> Result<()> {
+    async fn unified_reopen_roundtrip_jsonl_and_sql() -> Result<()> {
         let tmp = tempdir().expect("tempdir");
         let jsonl_dir = tmp.path().join("reopen-jsonl");
         run_reopen_conformance(|| {

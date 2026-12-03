@@ -1,349 +1,118 @@
-use sea_orm_migration::{prelude::*, schema::*};
+use vibevalley_kit::db::migrate::SqlMigration;
 
-#[derive(DeriveMigrationName)]
-pub struct Migration;
+pub const VERSION: &str = "m20261124_000001_create_durable_tables";
 
-#[derive(DeriveIden)]
-enum DurableConversation {
-    Table,
-    Id,
-    OwnerTaskId,
-    ParentId,
-    ForkEntrySeq,
-    HeadSeq,
-    NextSeq,
-    ProviderAffinity,
-    MetadataJson,
-    CreatedAtMs,
-    UpdatedAtMs,
-}
+pub const MIGRATION: SqlMigration = SqlMigration::shared(
+    VERSION,
+    r#"
+CREATE TABLE IF NOT EXISTS "durable_conversation" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "owner_task_id" TEXT NOT NULL DEFAULT '',
+    "parent_id" TEXT NOT NULL DEFAULT '',
+    "fork_entry_seq" BIGINT NOT NULL DEFAULT 0,
+    "head_seq" BIGINT NOT NULL DEFAULT 1,
+    "next_seq" BIGINT NOT NULL DEFAULT 1,
+    "provider_affinity" TEXT NOT NULL DEFAULT '',
+    "metadata_json" TEXT NOT NULL DEFAULT '{}',
+    "created_at_ms" BIGINT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL
+);
 
-#[derive(DeriveIden)]
-enum DurableEntry {
-    Table,
-    ConversationId,
-    Seq,
-    Kind,
-    PayloadJson,
-    CreatedAtMs,
-}
+CREATE INDEX IF NOT EXISTS "durable_conversation_owner_idx"
+    ON "durable_conversation" ("owner_task_id");
 
-#[derive(DeriveIden)]
-enum DurableDocument {
-    Table,
-    ScopeKind,
-    ScopeId,
-    DocKind,
-    Rev,
-    StateJson,
-    UpdatedAtMs,
-}
+CREATE TABLE IF NOT EXISTS "durable_entry" (
+    "conversation_id" TEXT NOT NULL,
+    "seq" BIGINT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "payload_json" TEXT NOT NULL,
+    "created_at_ms" BIGINT NOT NULL,
+    PRIMARY KEY ("conversation_id", "seq")
+);
 
-#[derive(DeriveIden)]
-enum DurableSubmission {
-    Table,
-    Id,
-    ConversationId,
-    RequestId,
-    Kind,
-    Status,
-    PayloadJson,
-    NotifyTaskId,
-    ResultJson,
-    CreatedAtMs,
-    UpdatedAtMs,
-}
+CREATE TABLE IF NOT EXISTS "durable_document" (
+    "scope_kind" TEXT NOT NULL,
+    "scope_id" TEXT NOT NULL,
+    "doc_kind" TEXT NOT NULL,
+    "rev" BIGINT NOT NULL,
+    "state_json" TEXT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL,
+    PRIMARY KEY ("scope_kind", "scope_id", "doc_kind")
+);
 
-#[derive(DeriveIden)]
-enum DurableTask {
-    Table,
-    Id,
-    ConversationId,
-    OwnerTaskId,
-    DedupKey,
-    Kind,
-    IsModelTask,
-    Status,
-    TerminalReason,
-    RestartCount,
-    RestartLimit,
-    PhaseName,
-    CheckpointJson,
-    WakeUntilMs,
-    WaitMode,
-    WaitTaskIdsJson,
-    WaitSignalName,
-    MemoJson,
-    ResultJson,
-    ErrorText,
-    CreatedAtMs,
-    UpdatedAtMs,
-}
+CREATE TABLE IF NOT EXISTS "durable_submission" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "conversation_id" TEXT NOT NULL,
+    "request_id" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "status" TEXT NOT NULL,
+    "payload_json" TEXT NOT NULL,
+    "notify_task_id" TEXT NOT NULL DEFAULT '',
+    "result_json" TEXT NOT NULL DEFAULT '{}',
+    "created_at_ms" BIGINT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL
+);
 
-#[derive(DeriveIden)]
-enum DurableSignal {
-    Table,
-    Id,
-    InsertSeq,
-    TaskId,
-    SignalName,
-    SignalKey,
-    PayloadJson,
-    Consumed,
-    ConsumedAtMs,
-    CreatedAtMs,
-}
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_submission_conv_req_uidx"
+    ON "durable_submission" ("conversation_id", "request_id");
 
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(DurableConversation::Table)
-                    .if_not_exists()
-                    .col(text(DurableConversation::Id).primary_key())
-                    .col(text(DurableConversation::OwnerTaskId).default(""))
-                    .col(text(DurableConversation::ParentId).default(""))
-                    .col(big_integer(DurableConversation::ForkEntrySeq).default(0))
-                    .col(big_integer(DurableConversation::HeadSeq).default(1))
-                    .col(big_integer(DurableConversation::NextSeq).default(1))
-                    .col(text(DurableConversation::ProviderAffinity).default(""))
-                    .col(text(DurableConversation::MetadataJson).default("{}"))
-                    .col(big_integer(DurableConversation::CreatedAtMs))
-                    .col(big_integer(DurableConversation::UpdatedAtMs))
-                    .to_owned(),
-            )
-            .await?;
+CREATE TABLE IF NOT EXISTS "durable_task" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "conversation_id" TEXT NOT NULL DEFAULT '',
+    "owner_task_id" TEXT NOT NULL DEFAULT '',
+    "dedup_key" TEXT NOT NULL DEFAULT '',
+    "kind" TEXT NOT NULL,
+    "is_model_task" BOOLEAN NOT NULL DEFAULT FALSE,
+    "status" TEXT NOT NULL,
+    "terminal_reason" TEXT NOT NULL DEFAULT '',
+    "restart_count" INTEGER NOT NULL DEFAULT 0,
+    "restart_limit" INTEGER NOT NULL DEFAULT 5,
+    "phase_name" TEXT NOT NULL DEFAULT '',
+    "checkpoint_json" TEXT NOT NULL DEFAULT '{}',
+    "wake_until_ms" BIGINT NOT NULL DEFAULT 0,
+    "wait_mode" TEXT NOT NULL DEFAULT '',
+    "wait_task_ids_json" TEXT NOT NULL DEFAULT '[]',
+    "wait_signal_name" TEXT NOT NULL DEFAULT '',
+    "memo_json" TEXT NOT NULL DEFAULT '{}',
+    "result_json" TEXT NOT NULL DEFAULT '{}',
+    "error_text" TEXT NOT NULL DEFAULT '',
+    "created_at_ms" BIGINT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL
+);
 
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_conversation_owner_idx")
-                    .table(DurableConversation::Table)
-                    .col(DurableConversation::OwnerTaskId)
-                    .to_owned(),
-            )
-            .await?;
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_task_owner_dedup"
+    ON "durable_task" ("owner_task_id", "dedup_key")
+    WHERE "dedup_key" <> '';
 
-        manager
-            .create_table(
-                Table::create()
-                    .table(DurableEntry::Table)
-                    .if_not_exists()
-                    .col(text(DurableEntry::ConversationId))
-                    .col(big_integer(DurableEntry::Seq))
-                    .col(text(DurableEntry::Kind))
-                    .col(text(DurableEntry::PayloadJson))
-                    .col(big_integer(DurableEntry::CreatedAtMs))
-                    .primary_key(Index::create().col(DurableEntry::ConversationId).col(DurableEntry::Seq))
-                    .to_owned(),
-            )
-            .await?;
+CREATE INDEX IF NOT EXISTS "durable_task_owner_idx"
+    ON "durable_task" ("owner_task_id");
 
-        manager
-            .create_table(
-                Table::create()
-                    .table(DurableDocument::Table)
-                    .if_not_exists()
-                    .col(text(DurableDocument::ScopeKind))
-                    .col(text(DurableDocument::ScopeId))
-                    .col(text(DurableDocument::DocKind))
-                    .col(big_integer(DurableDocument::Rev))
-                    .col(text(DurableDocument::StateJson))
-                    .col(big_integer(DurableDocument::UpdatedAtMs))
-                    .primary_key(
-                        Index::create()
-                            .col(DurableDocument::ScopeKind)
-                            .col(DurableDocument::ScopeId)
-                            .col(DurableDocument::DocKind),
-                    )
-                    .to_owned(),
-            )
-            .await?;
+CREATE INDEX IF NOT EXISTS "durable_task_status_idx"
+    ON "durable_task" ("status");
 
-        manager
-            .create_table(
-                Table::create()
-                    .table(DurableSubmission::Table)
-                    .if_not_exists()
-                    .col(text(DurableSubmission::Id).primary_key())
-                    .col(text(DurableSubmission::ConversationId))
-                    .col(text(DurableSubmission::RequestId))
-                    .col(text(DurableSubmission::Kind))
-                    .col(text(DurableSubmission::Status))
-                    .col(text(DurableSubmission::PayloadJson))
-                    .col(text(DurableSubmission::NotifyTaskId).default(""))
-                    .col(text(DurableSubmission::ResultJson).default("{}"))
-                    .col(big_integer(DurableSubmission::CreatedAtMs))
-                    .col(big_integer(DurableSubmission::UpdatedAtMs))
-                    .to_owned(),
-            )
-            .await?;
+CREATE INDEX IF NOT EXISTS "durable_task_conv_idx"
+    ON "durable_task" ("conversation_id");
 
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_submission_conv_req_uidx")
-                    .table(DurableSubmission::Table)
-                    .col(DurableSubmission::ConversationId)
-                    .col(DurableSubmission::RequestId)
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
+CREATE TABLE IF NOT EXISTS "durable_signal" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "insert_seq" BIGINT NOT NULL,
+    "task_id" TEXT NOT NULL,
+    "signal_name" TEXT NOT NULL,
+    "signal_key" TEXT NOT NULL DEFAULT '',
+    "payload_json" TEXT NOT NULL DEFAULT '{}',
+    "consumed" BOOLEAN NOT NULL DEFAULT FALSE,
+    "consumed_at_ms" BIGINT NOT NULL DEFAULT 0,
+    "created_at_ms" BIGINT NOT NULL
+);
 
-        manager
-            .create_table(
-                Table::create()
-                    .table(DurableTask::Table)
-                    .if_not_exists()
-                    .col(text(DurableTask::Id).primary_key())
-                    .col(text(DurableTask::ConversationId).default(""))
-                    .col(text(DurableTask::OwnerTaskId).default(""))
-                    .col(text(DurableTask::DedupKey).default(""))
-                    .col(text(DurableTask::Kind))
-                    .col(boolean(DurableTask::IsModelTask).default(false))
-                    .col(text(DurableTask::Status))
-                    .col(text(DurableTask::TerminalReason).default(""))
-                    .col(integer(DurableTask::RestartCount).default(0))
-                    .col(integer(DurableTask::RestartLimit).default(5))
-                    .col(text(DurableTask::PhaseName).default(""))
-                    .col(text(DurableTask::CheckpointJson).default("{}"))
-                    .col(big_integer(DurableTask::WakeUntilMs).default(0))
-                    .col(text(DurableTask::WaitMode).default(""))
-                    .col(text(DurableTask::WaitTaskIdsJson).default("[]"))
-                    .col(text(DurableTask::WaitSignalName).default(""))
-                    .col(text(DurableTask::MemoJson).default("{}"))
-                    .col(text(DurableTask::ResultJson).default("{}"))
-                    .col(text(DurableTask::ErrorText).default(""))
-                    .col(big_integer(DurableTask::CreatedAtMs))
-                    .col(big_integer(DurableTask::UpdatedAtMs))
-                    .to_owned(),
-            )
-            .await?;
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_signal_task_key"
+    ON "durable_signal" ("task_id", "signal_name", "signal_key")
+    WHERE "signal_key" <> '';
 
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_task_owner_dedup")
-                    .table(DurableTask::Table)
-                    .col(DurableTask::OwnerTaskId)
-                    .col(DurableTask::DedupKey)
-                    .unique()
-                    .and_where(Expr::col(DurableTask::DedupKey).ne(""))
-                    .to_owned(),
-            )
-            .await?;
+CREATE INDEX IF NOT EXISTS "durable_signal_task_pending_idx"
+    ON "durable_signal" ("task_id", "signal_name", "consumed");
 
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_task_owner_idx")
-                    .table(DurableTask::Table)
-                    .col(DurableTask::OwnerTaskId)
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_task_status_idx")
-                    .table(DurableTask::Table)
-                    .col(DurableTask::Status)
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_task_conv_idx")
-                    .table(DurableTask::Table)
-                    .col(DurableTask::ConversationId)
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table(DurableSignal::Table)
-                    .if_not_exists()
-                    .col(text(DurableSignal::Id).primary_key())
-                    .col(big_integer(DurableSignal::InsertSeq))
-                    .col(text(DurableSignal::TaskId))
-                    .col(text(DurableSignal::SignalName))
-                    .col(text(DurableSignal::SignalKey).default(""))
-                    .col(text(DurableSignal::PayloadJson).default("{}"))
-                    .col(boolean(DurableSignal::Consumed).default(false))
-                    .col(big_integer(DurableSignal::ConsumedAtMs).default(0))
-                    .col(big_integer(DurableSignal::CreatedAtMs))
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_signal_task_key")
-                    .table(DurableSignal::Table)
-                    .col(DurableSignal::TaskId)
-                    .col(DurableSignal::SignalName)
-                    .col(DurableSignal::SignalKey)
-                    .unique()
-                    .and_where(Expr::col(DurableSignal::SignalKey).ne(""))
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_signal_task_pending_idx")
-                    .table(DurableSignal::Table)
-                    .col(DurableSignal::TaskId)
-                    .col(DurableSignal::SignalName)
-                    .col(DurableSignal::Consumed)
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_index(
-                Index::create()
-                    .if_not_exists()
-                    .name("durable_signal_order")
-                    .table(DurableSignal::Table)
-                    .col(DurableSignal::InsertSeq)
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-
-        Ok(())
-    }
-
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for table in [
-            DurableSignal::Table.into_iden(),
-            DurableTask::Table.into_iden(),
-            DurableSubmission::Table.into_iden(),
-            DurableDocument::Table.into_iden(),
-            DurableEntry::Table.into_iden(),
-            DurableConversation::Table.into_iden(),
-        ] {
-            manager.drop_table(Table::drop().if_exists().table(table).to_owned()).await?;
-        }
-        Ok(())
-    }
-}
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_signal_order"
+    ON "durable_signal" ("insert_seq");
+"#,
+);

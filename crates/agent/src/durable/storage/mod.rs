@@ -5,11 +5,11 @@ pub mod live;
 mod memory;
 mod ops;
 mod query;
-pub mod sea_orm;
+pub mod sql;
 
 pub use jsonl::{JsonlOptions, JsonlStorage};
 pub use memory::MemoryStorage;
-pub use sea_orm::{DbTx, SeaOrmStorage};
+pub use sql::{DbTx, SqlStorage};
 pub use vibevalley_kit::db::query::QueryValue as FilterValue;
 pub use vibevalley_kit::db::query::{Col, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QuerySpec, QueryValue, SortDir};
 

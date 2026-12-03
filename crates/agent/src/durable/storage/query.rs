@@ -1,5 +1,5 @@
 //! Unified `QuerySpec` / `CursorPage` / `SqlQueryBuilder` execution engine shared by
-//! `MemoryStorage` (`MemoryState`), `JsonlStorage`, and `SeaOrmStorage`.
+//! `MemoryStorage` (`MemoryState`), `JsonlStorage`, and `SqlStorage`.
 
 use std::cmp::Ordering;
 
@@ -450,7 +450,7 @@ where
     paginate_rows(matched, &prepared, &lookup, true)
 }
 
-/// Builds a dialect-aware parameterized SQL statement via [`SqlQueryBuilder`] for `SeaOrmStorage`.
+/// Builds a dialect-aware parameterized SQL statement via [`SqlQueryBuilder`] for `SqlStorage`.
 ///
 /// Returns `(built_sql, needs_post_cursor_filter)`. When `needs_post_cursor_filter` is `true`,
 /// the caller passes the fetched rows through [`paginate_sql_rows`] to apply exact composite
