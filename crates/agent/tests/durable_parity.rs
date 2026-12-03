@@ -569,7 +569,7 @@ async fn regression_domain_write_and_settlement_share_the_outer_commit() -> Resu
             store
                 .write(move |tx| {
                     Box::pin(async move {
-                        sea_orm::ConnectionTrait::execute_unprepared(tx.transaction(), "INSERT INTO domain_result VALUES ('run')").await?;
+                        vibevalley_kit::db::qb::exec_raw_sql(&mut *tx.sql_tx().await, "INSERT INTO domain_result VALUES ('run')").await?;
                         tx.settle(&sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
                         tx.put_document("run", "run", "issue.report", &json!("report")).await?;
                         Ok(())
@@ -649,7 +649,7 @@ async fn async_write_shares_outer_commit_and_flushes_telemetry_on_commit_only() 
         let sub_id = submission.id.as_str();
         store.write_with(sub_id, |tx, sub_id| {
             Box::pin(async move {
-                sea_orm::ConnectionTrait::execute_unprepared(tx.transaction(), "INSERT INTO domain_async VALUES ('run')").await?;
+                vibevalley_kit::db::qb::exec_raw_sql(&mut *tx.sql_tx().await, "INSERT INTO domain_async VALUES ('run')").await?;
                 tx.settle(sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
                 tx.put_document("run", "run", "issue.report", &json!("report")).await?;
                 Ok(())

@@ -1,56 +1,63 @@
-//! Dual-backend SeaORM `StorageBackend` supporting SQLite and PostgreSQL.
+//! Dual-backend SQL `StorageBackend` supporting SQLite and PostgreSQL via `vibevalley_kit::db`.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::FutureExt as _;
-use sea_orm::{
-    AccessMode, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, SqliteTransactionMode, SqlxSqliteConnector, TransactionOptions,
-    TransactionTrait,
-};
-use sea_orm_migration::MigratorTrait;
 use serde_json::Value;
-use tokio::sync::{Mutex as AsyncMutex, mpsc};
-use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlitePoolConfig, connect_sqlite_pool, connect_sqlite_url};
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard, mpsc};
+use vibevalley_kit::db::engine::{DbBackendKind, PostgresPoolConfig, SqlPool, SqlitePoolConfig, connect_sqlite_pool, connect_sqlite_url};
+use vibevalley_kit::db::qb::SqlTx;
 use vibevalley_kit::sync::Mutex;
 
 use super::live::LiveHub;
 use super::ops;
 use super::{BoxFuture, CursorPage, PruneReport, QuerySpec, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
-use crate::durable::migration::Migrator;
+use crate::durable::migration;
 use crate::durable::{
     CommitStats, Conversation, Document, DocumentEvent, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, now_ms,
 };
 
-/// Active SeaORM transaction exposed to `WriteCallback` / `Tx::db_tx()` for same-transaction domain writes.
-pub struct DbTx<'a>(&'a DatabaseTransaction);
+/// Active SQL transaction exposed via `Tx::db_tx()` / `Tx::sql_tx()` for same-transaction domain writes.
+pub struct DbTx<'a> {
+    tx: &'a AsyncMutex<SqlTx>,
+    backend: DbBackendKind,
+}
 
 impl<'a> DbTx<'a> {
-    pub fn new(tx: &'a DatabaseTransaction) -> Self {
-        Self(tx)
+    pub fn new(tx: &'a AsyncMutex<SqlTx>, backend: DbBackendKind) -> Self {
+        Self { tx, backend }
     }
 
-    pub fn inner(&self) -> &'a DatabaseTransaction {
-        self.0
+    pub fn backend(&self) -> DbBackendKind {
+        self.backend
+    }
+
+    /// Acquires mutable access to the active [`SqlTx`].
+    ///
+    /// Drop the returned guard before calling durable `Tx` methods on the same transaction
+    /// to avoid re-locking.
+    pub async fn lock(&self) -> MutexGuard<'a, SqlTx> {
+        self.tx.lock().await
     }
 }
 
-struct SeaOrmInner {
-    write_conn: Mutex<Option<DatabaseConnection>>,
-    read_conn: Mutex<Option<DatabaseConnection>>,
+struct SqlInner {
+    write_pool: Mutex<Option<SqlPool>>,
+    read_pool: Mutex<Option<SqlPool>>,
     write_lock: AsyncMutex<()>,
-    backend: DbBackend,
-    owns_conns: bool,
+    backend: DbBackendKind,
+    owns_pools: bool,
     read_only: bool,
     hub: LiveHub,
 }
 
-impl Drop for SeaOrmInner {
+impl Drop for SqlInner {
     fn drop(&mut self) {
         self.hub.mark_closed();
         let _guard = vibevalley_kit::rt::handle().enter();
-        self.read_conn.get_mut().take();
-        self.write_conn.get_mut().take();
+        self.read_pool.get_mut().take();
+        self.write_pool.get_mut().take();
     }
 }
 
@@ -60,11 +67,11 @@ fn durable_postgres_pool_config(url: &str) -> Result<PostgresPoolConfig> {
     Ok(cfg)
 }
 
-/// SeaORM-backed `StorageBackend` supporting both SQLite and PostgreSQL.
+/// `SqlPool`-backed `StorageBackend` supporting both SQLite and PostgreSQL.
 #[derive(Clone)]
-pub struct SeaOrmStorage(Arc<SeaOrmInner>);
+pub struct SqlStorage(Arc<SqlInner>);
 
-impl SeaOrmStorage {
+impl SqlStorage {
     /// Connects to a SQLite or PostgreSQL database URL, runs durable migrations, and opens storage.
     pub async fn connect(url: &str) -> Result<Self> {
         Self::connect_with_clock(url, now_ms).await
@@ -74,154 +81,146 @@ impl SeaOrmStorage {
     pub async fn connect_with_clock(url: &str, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
         if url.starts_with("sqlite:") {
             let cfg = SqlitePoolConfig::writer("").with_foreign_keys(false).with_slow_query_threshold(None);
-            let pool = connect_sqlite_url(url, &cfg).await?;
-            let conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
-            return Self::init(conn, None, true, false, clock).await;
+            let pool = SqlPool::Sqlite(connect_sqlite_url(url, &cfg).await?);
+            return Self::init(pool, None, true, false, clock).await;
         }
         #[cfg(feature = "postgres")]
         {
             let pg_cfg = durable_postgres_pool_config(url)?;
-            let pool = vibevalley_kit::db::engine::connect_postgres_pool(&pg_cfg).await?;
-            let conn = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-            Self::init(conn, None, true, false, clock).await
+            let pool = SqlPool::Postgres(vibevalley_kit::db::engine::connect_postgres_pool(&pg_cfg).await?);
+            Self::init(pool, None, true, false, clock).await
         }
         #[cfg(not(feature = "postgres"))]
         {
             let _ = durable_postgres_pool_config(url)?;
-            Err(Error::Invalid("postgres feature is not enabled for durable SeaOrmStorage".into()))
+            Err(Error::Invalid("postgres feature is not enabled for durable SqlStorage".into()))
         }
     }
 
-    /// Opens a file-backed SQLite database using SeaORM (with WAL and split read pool).
+    /// Opens a file-backed SQLite database (with WAL and split read pool).
     pub async fn open_sqlite(path: &Path) -> Result<Self> {
         Self::open_sqlite_with_clock(Some(path), now_ms).await
     }
 
-    /// Opens an in-memory SQLite database using SeaORM.
+    /// Opens an in-memory SQLite database.
     pub async fn sqlite_memory() -> Result<Self> {
         Self::open_sqlite_with_clock(None, now_ms).await
     }
 
-    /// Opens a file-backed or in-memory SQLite database using SeaORM with a custom clock.
+    /// Opens a file-backed or in-memory SQLite database with a custom clock.
     pub async fn open_sqlite_with_clock(path: Option<&Path>, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
-        let (write_conn, read_conn) = match path {
+        let (write_pool, read_pool) = match path {
             Some(file) => {
                 let write_cfg = SqlitePoolConfig::writer(file).with_foreign_keys(false).with_slow_query_threshold(None);
-                let write_pool = connect_sqlite_pool(&write_cfg).await?;
-                let write_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(write_pool);
-                Migrator::up(&write_conn, None).await?;
+                let write_pool = SqlPool::Sqlite(connect_sqlite_pool(&write_cfg).await?);
+                migration::up(&write_pool).await?;
 
                 let read_cfg = SqlitePoolConfig::reader(file, 4).with_slow_query_threshold(None);
-                let read_pool = connect_sqlite_pool(&read_cfg).await?;
-                let read_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(read_pool);
-                (write_conn, Some(read_conn))
+                let read_pool = SqlPool::Sqlite(connect_sqlite_pool(&read_cfg).await?);
+                (write_pool, Some(read_pool))
             }
             None => {
                 let write_cfg = SqlitePoolConfig::in_memory().with_foreign_keys(false);
-                let write_pool = connect_sqlite_pool(&write_cfg).await?;
-                let write_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(write_pool);
-                Migrator::up(&write_conn, None).await?;
-                (write_conn, None)
+                let write_pool = SqlPool::Sqlite(connect_sqlite_pool(&write_cfg).await?);
+                migration::up(&write_pool).await?;
+                (write_pool, None)
             }
         };
-        let backend = write_conn.get_database_backend();
-        Ok(Self(Arc::new(SeaOrmInner {
-            write_conn: Mutex::new(Some(write_conn)),
-            read_conn: Mutex::new(read_conn),
+        let backend = write_pool.backend();
+        Ok(Self(Arc::new(SqlInner {
+            write_pool: Mutex::new(Some(write_pool)),
+            read_pool: Mutex::new(read_pool),
             write_lock: AsyncMutex::new(()),
             backend,
-            owns_conns: true,
+            owns_pools: true,
             read_only: false,
             hub: LiveHub::new(Arc::new(clock)),
         })))
     }
 
-    /// Opens a file-backed SQLite database in read-only mode via SeaORM.
+    /// Opens a file-backed SQLite database in read-only mode.
     pub async fn open_sqlite_read_only(path: &Path) -> Result<Self> {
         if !path.is_file() {
             return Err(Error::Invalid(format!("sqlite database does not exist: {}", path.display())));
         }
         let read_cfg = SqlitePoolConfig::reader(path, 4).with_slow_query_threshold(None);
-        let read_pool = connect_sqlite_pool(&read_cfg).await?;
-        let read_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(read_pool);
-        let backend = read_conn.get_database_backend();
-        Ok(Self(Arc::new(SeaOrmInner {
-            write_conn: Mutex::new(None),
-            read_conn: Mutex::new(Some(read_conn)),
+        let read_pool = SqlPool::Sqlite(connect_sqlite_pool(&read_cfg).await?);
+        let backend = read_pool.backend();
+        Ok(Self(Arc::new(SqlInner {
+            write_pool: Mutex::new(None),
+            read_pool: Mutex::new(Some(read_pool)),
             write_lock: AsyncMutex::new(()),
             backend,
-            owns_conns: true,
+            owns_pools: true,
             read_only: true,
             hub: LiveHub::new(Arc::new(now_ms)),
         })))
     }
 
-    /// Wraps externally managed `DatabaseConnection` handles (e.g., server's shared pools) and runs durable migrations.
-    pub async fn from_sea_orm_conns(
-        write: DatabaseConnection,
-        read: Option<DatabaseConnection>,
+    /// Wraps externally managed [`SqlPool`] handles (e.g., server's shared pools) and runs durable migrations.
+    pub async fn from_sql_pools(
+        write: SqlPool,
+        read: Option<SqlPool>,
         clock: impl Fn() -> i64 + Send + Sync + 'static,
     ) -> Result<Self> {
         Self::init(write, read, false, false, clock).await
     }
 
     async fn init(
-        write: DatabaseConnection,
-        read: Option<DatabaseConnection>,
-        owns_conns: bool,
+        write: SqlPool,
+        read: Option<SqlPool>,
+        owns_pools: bool,
         read_only: bool,
         clock: impl Fn() -> i64 + Send + Sync + 'static,
     ) -> Result<Self> {
         if !read_only {
-            Migrator::up(&write, None).await?;
+            migration::up(&write).await?;
         }
-        let backend = write.get_database_backend();
-        Ok(Self(Arc::new(SeaOrmInner {
-            write_conn: Mutex::new(Some(write)),
-            read_conn: Mutex::new(read),
+        let backend = write.backend();
+        Ok(Self(Arc::new(SqlInner {
+            write_pool: Mutex::new(Some(write)),
+            read_pool: Mutex::new(read),
             write_lock: AsyncMutex::new(()),
             backend,
-            owns_conns,
+            owns_pools,
             read_only,
             hub: LiveHub::new(Arc::new(clock)),
         })))
     }
 
-    fn clone_read_conn(&self) -> Result<DatabaseConnection> {
+    fn clone_read_pool(&self) -> Result<SqlPool> {
         if self.0.hub.is_closed() {
             return Err(Error::Closed);
         }
-        if let Some(conn) = self.0.read_conn.lock().as_ref() {
-            return Ok(conn.clone());
+        if let Some(pool) = self.0.read_pool.lock().as_ref() {
+            return Ok(pool.clone());
         }
         self.0
-            .write_conn
+            .write_pool
             .lock()
             .as_ref()
             .cloned()
-            .ok_or_else(|| Error::Invalid("sea-orm storage has no connection".into()))
+            .ok_or_else(|| Error::Invalid("sql storage has no pool".into()))
     }
 
-    fn clone_write_conn(&self) -> Result<DatabaseConnection> {
+    fn clone_write_pool(&self) -> Result<SqlPool> {
         if self.0.hub.is_closed() {
             return Err(Error::Closed);
         }
         self.0
-            .write_conn
+            .write_pool
             .lock()
             .as_ref()
             .cloned()
-            .ok_or_else(|| Error::Invalid("sea-orm storage has no writer connection".into()))
+            .ok_or_else(|| Error::Invalid("sql storage has no writer pool".into()))
     }
 }
 
-impl StorageBackend for SeaOrmStorage {
+impl StorageBackend for SqlStorage {
     fn kind(&self) -> &'static str {
         match self.0.backend {
-            DbBackend::Sqlite => "sqlite",
-            DbBackend::Postgres => "postgres",
-            DbBackend::MySql => "mysql",
-            _ => "sea_orm",
+            DbBackendKind::Sqlite => "sqlite",
+            DbBackendKind::Postgres => "postgres",
         }
     }
 
@@ -235,12 +234,13 @@ impl StorageBackend for SeaOrmStorage {
 
     fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let conn = self.clone_read_conn()?;
-            let txn = conn.begin_with_options(self.read_tx_options()).await?;
+            let pool = self.clone_read_pool()?;
+            let txn = AsyncMutex::new(SqlTx::begin_read(&pool).await?);
             let outcome = {
-                let reader = SeaOrmTx(&txn);
+                let reader = SqlTxView(&txn);
                 std::panic::AssertUnwindSafe(op.call(&reader)).catch_unwind().await
             };
+            let txn = txn.into_inner();
             match outcome {
                 Ok(Ok(())) => {
                     txn.commit().await?;
@@ -261,19 +261,20 @@ impl StorageBackend for SeaOrmStorage {
     fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             if self.0.read_only {
-                return Err(Error::Invalid("sea-orm storage is open read-only".into()));
+                return Err(Error::Invalid("sql storage is open read-only".into()));
             }
             let _write_guard = self.0.write_lock.lock().await;
-            let conn = self.clone_write_conn()?;
+            let pool = self.clone_write_pool()?;
             self.0.hub.record_request();
 
-            let txn = conn.begin_with_options(self.write_tx_options()).await?;
+            let txn = AsyncMutex::new(SqlTx::begin_write(&pool).await?);
             let now = self.now_ms();
             let outcome = {
-                let view = SeaOrmTx(&txn);
-                let db_tx = DbTx::new(&txn);
+                let view = SqlTxView(&txn);
+                let db_tx = DbTx::new(&txn, self.0.backend);
                 std::panic::AssertUnwindSafe(op.call(&view, &view, Some(&db_tx), now)).catch_unwind().await
             };
+            let txn = txn.into_inner();
 
             match outcome {
                 Ok(Ok(write_outcome)) => {
@@ -316,9 +317,9 @@ impl StorageBackend for SeaOrmStorage {
                 return Err(Error::Invalid("durable store is read-only".into()));
             }
             let _write_guard = self.0.write_lock.lock().await;
-            let conn = self.0.write_conn.lock().clone().ok_or(Error::Closed)?;
-            let tx = conn.begin_with_options(self.write_tx_options()).await?;
-            let report = ops::prune_expired_batch(&tx, before_ms, limit).await?;
+            let pool = self.0.write_pool.lock().clone().ok_or(Error::Closed)?;
+            let mut tx = SqlTx::begin_write(&pool).await?;
+            let report = ops::prune_expired_batch(&mut tx, before_ms, limit).await?;
             tx.commit().await?;
             Ok(report)
         })
@@ -334,14 +335,14 @@ impl StorageBackend for SeaOrmStorage {
                 return Ok(());
             }
             self.0.hub.mark_closed();
-            let read_conn = self.0.read_conn.lock().take();
-            let write_conn = self.0.write_conn.lock().take();
-            if self.0.owns_conns {
-                if let Some(conn) = read_conn {
-                    let _ = conn.close().await;
+            let read_pool = self.0.read_pool.lock().take();
+            let write_pool = self.0.write_pool.lock().take();
+            if self.0.owns_pools {
+                if let Some(pool) = read_pool {
+                    pool.close().await;
                 }
-                if let Some(conn) = write_conn {
-                    let _ = conn.close().await;
+                if let Some(pool) = write_pool {
+                    pool.close().await;
                 }
             }
             Ok(())
@@ -349,155 +350,195 @@ impl StorageBackend for SeaOrmStorage {
     }
 }
 
-impl SeaOrmStorage {
-    fn read_tx_options(&self) -> TransactionOptions {
-        match self.0.backend {
-            DbBackend::Postgres => TransactionOptions {
-                access_mode: Some(AccessMode::ReadOnly),
-                ..Default::default()
-            },
-            _ => TransactionOptions::default(),
-        }
-    }
+struct SqlTxView<'a>(&'a AsyncMutex<SqlTx>);
 
-    fn write_tx_options(&self) -> TransactionOptions {
-        match self.0.backend {
-            DbBackend::Sqlite => TransactionOptions {
-                sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
-                ..Default::default()
-            },
-            _ => TransactionOptions::default(),
-        }
-    }
-}
-
-struct SeaOrmTx<'a>(&'a DatabaseTransaction);
-
-impl SeaOrmTx<'_> {
-    /// Wraps each write operation in a nested savepoint on PostgreSQL so a caught SQL
+impl SqlTxView<'_> {
+    /// Wraps each write operation in a savepoint on PostgreSQL so a caught SQL
     /// constraint error (e.g. duplicate `create_conversation`) does not abort the outer tx (`25P02`).
-    async fn write_op<T>(&self, f: impl for<'c> AsyncFnOnce(&'c DatabaseTransaction) -> Result<T>) -> Result<T> {
-        if self.0.get_database_backend() == DbBackend::Postgres {
-            let sp = self.0.begin().await?;
-            match f(&sp).await {
-                Ok(val) => {
-                    sp.commit().await?;
-                    Ok(val)
-                }
-                Err(err) => {
-                    let _ = sp.rollback().await;
-                    Err(err)
-                }
-            }
-        } else {
-            f(self.0).await
-        }
+    async fn write_op<T>(&self, f: impl AsyncFnOnce(&mut SqlTx) -> Result<T>) -> Result<T> {
+        let mut guard = self.0.lock().await;
+        guard.with_savepoint("durable_op", f).await
     }
 }
 
-impl StorageRead for SeaOrmTx<'_> {
+impl StorageRead for SqlTxView<'_> {
     fn document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Option<Document>>> {
-        Box::pin(ops::document(self.0, scope, id, kind))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::document(&mut tx, scope, id, kind).await
+        })
     }
 
     fn documents_by_kind_async<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
-        Box::pin(ops::documents_by_kind(self.0, scope, kind))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::documents_by_kind(&mut tx, scope, kind).await
+        })
     }
 
     fn documents_by_scope<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
-        Box::pin(ops::documents_by_scope(self.0, scope, id))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::documents_by_scope(&mut tx, scope, id).await
+        })
     }
 
     fn conversation_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>> {
-        Box::pin(ops::conversation(self.0, id))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::conversation(&mut tx, id).await
+        })
     }
 
     fn conversations(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
-        Box::pin(ops::conversations(self.0))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::conversations(&mut tx).await
+        })
     }
 
     fn conversations_by_owner_task<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
-        Box::pin(ops::conversations_by_owner_task(self.0, owner_task_id))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::conversations_by_owner_task(&mut tx, owner_task_id).await
+        })
     }
 
     fn entries_from_async<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
-        Box::pin(ops::entries_from(self.0, conv, from_seq))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::entries_from(&mut tx, conv, from_seq).await
+        })
     }
 
     fn entries_within_async<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
-        Box::pin(ops::entries_within(self.0, conv, first_seq, last_seq))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::entries_within(&mut tx, conv, first_seq, last_seq).await
+        })
     }
 
     fn submission<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
-        Box::pin(ops::submission(self.0, id))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::submission(&mut tx, id).await
+        })
     }
 
     fn submission_by_request_async<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
-        Box::pin(ops::submission_by_request(self.0, conv, request_id))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::submission_by_request(&mut tx, conv, request_id).await
+        })
     }
 
     fn submissions_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Submission>>> {
-        Box::pin(ops::submissions(self.0, conv))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::submissions(&mut tx, conv).await
+        })
     }
 
     fn task_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
-        Box::pin(ops::task(self.0, id))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::task(&mut tx, id).await
+        })
     }
 
     fn task_by_dedup<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
-        Box::pin(ops::task_by_dedup(self.0, owner, key))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::task_by_dedup(&mut tx, owner, key).await
+        })
     }
 
     fn tasks_by_conversation_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
-        Box::pin(ops::tasks_by_conversation(self.0, conv))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::tasks_by_conversation(&mut tx, conv).await
+        })
     }
 
     fn children<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
-        Box::pin(ops::children(self.0, owner))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::children(&mut tx, owner).await
+        })
     }
 
     fn tasks_by_status(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
-        Box::pin(ops::tasks_by_status(self.0, status))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::tasks_by_status(&mut tx, status).await
+        })
     }
 
     fn active_tasks(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
-        Box::pin(ops::active_tasks(self.0))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::active_tasks(&mut tx).await
+        })
     }
 
     fn signals<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
-        Box::pin(ops::signals(self.0, task_id, include_consumed))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::signals(&mut tx, task_id, include_consumed).await
+        })
     }
 
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
-        Box::pin(ops::signal_by_key(self.0, task_id, name, key))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::signal_by_key(&mut tx, task_id, name, key).await
+        })
     }
 
     fn query_documents<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Document>>> {
-        Box::pin(ops::query_documents(self.0, spec))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::query_documents(&mut tx, spec).await
+        })
     }
 
     fn query_conversations<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Conversation>>> {
-        Box::pin(ops::query_conversations(self.0, spec))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::query_conversations(&mut tx, spec).await
+        })
     }
 
     fn query_entries<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Entry>>> {
-        Box::pin(ops::query_entries(self.0, spec))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::query_entries(&mut tx, spec).await
+        })
     }
 
     fn query_submissions<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Submission>>> {
-        Box::pin(ops::query_submissions(self.0, spec))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::query_submissions(&mut tx, spec).await
+        })
     }
 
     fn query_tasks<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Task>>> {
-        Box::pin(ops::query_tasks(self.0, spec))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::query_tasks(&mut tx, spec).await
+        })
     }
 
     fn query_signals<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Signal>>> {
-        Box::pin(ops::query_signals(self.0, spec))
+        Box::pin(async move {
+            let mut tx = self.0.lock().await;
+            ops::query_signals(&mut tx, spec).await
+        })
     }
 }
 
-impl StorageWrite for SeaOrmTx<'_> {
+impl StorageWrite for SqlTxView<'_> {
     fn put_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>> {
         Box::pin(self.write_op(async move |tx| ops::put_document(tx, scope, id, kind, state, now_ms).await))
     }
