@@ -399,6 +399,39 @@ dev-mac:
 dev-server:
     cargo run -p vibevalley-server
 
+# Back up and remove local dev server.db (+ -wal/-shm) so next boot recreates from baseline.
+# Defaults to ~/.vibevalley-dev (or $VIBEVALLEY_HOME); pass channel (dev|alpha|beta|release) explicitly to target another channel.
+[group('tool')]
+db-reset channel="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "{{ channel }}" ]]; then
+        case "{{ channel }}" in
+            dev) home_dir="$HOME/.vibevalley-dev" ;;
+            alpha) home_dir="$HOME/.vibevalley-alpha" ;;
+            beta) home_dir="$HOME/.vibevalley-beta" ;;
+            release|final|stable) home_dir="$HOME/.vibevalley" ;;
+            *) echo "unknown channel '{{ channel }}' (expected dev|alpha|beta|release)" >&2; exit 1 ;;
+        esac
+    elif [[ -n "${VIBEVALLEY_HOME:-}" ]]; then
+        home_dir="$VIBEVALLEY_HOME"
+    else
+        home_dir="$HOME/.vibevalley-dev"
+    fi
+    db="$home_dir/server.db"
+    if [[ ! -f "$db" && ! -f "$db-wal" && ! -f "$db-shm" ]]; then
+        echo "No database found at $db"
+        exit 0
+    fi
+    if [[ -f "$db" ]]; then
+        ts="$(date +%Y%m%d-%H%M%S)"
+        bak="$home_dir/server.db.bak-$ts"
+        cp -p "$db" "$bak"
+        echo "Backed up $db -> $bak"
+    fi
+    rm -f "$db" "$db-wal" "$db-shm"
+    echo "Removed $db (+ -wal/-shm). Next boot will recreate cleanly from baseline."
+
 [group('tool')]
 shim-test:
     swift test --package-path apps/shim

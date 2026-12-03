@@ -41,6 +41,33 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 const READ_POOL_MAX_CONNECTIONS: u32 = 6;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 const MIGRATION_BACKUPS_KEEP: usize = 5;
+const BASELINE_MIGRATION_VERSION: &str = "m20261203_000001_baseline";
+
+async fn has_pre_squash_server_migrations(conn: &DatabaseConnection) -> DbResult<bool> {
+    let raw_backend = conn.get_database_backend();
+    let table_exists_sql = match raw_backend {
+        DatabaseBackend::Postgres => {
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'seaql_server_migrations' LIMIT 1"
+        }
+        _ => "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seaql_server_migrations' LIMIT 1",
+    };
+    if conn.query_one_raw(Statement::from_string(raw_backend, table_exists_sql)).await?.is_none() {
+        return Ok(false);
+    }
+    let rows = conn
+        .query_all_raw(Statement::from_string(raw_backend, "SELECT version FROM seaql_server_migrations"))
+        .await?;
+    if rows.is_empty() {
+        return Ok(false);
+    }
+    for row in rows {
+        let version: String = row.try_get_by_index(0)?;
+        if version == BASELINE_MIGRATION_VERSION {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 
 async fn sqlite_has_user_tables(conn: &DatabaseConnection) -> DbResult<bool> {
     let count: i64 = conn
@@ -89,14 +116,16 @@ fn next_migration_backup_path(backup_dir: &Path, ts_ms: u128) -> PathBuf {
     backup_dir.join(format!("{ts_ms}-{}.db", std::process::id()))
 }
 
-async fn backup_sqlite_before_migration(conn: &DatabaseConnection, db_path: &Path) -> DbResult<Option<PathBuf>> {
+async fn backup_sqlite_before_migration(conn: &DatabaseConnection, db_path: &Path, force_backup: bool) -> DbResult<Option<PathBuf>> {
     if !sqlite_has_user_tables(conn).await? {
         return Ok(None);
     }
-    let server_pending = !migration::Migrator::get_pending_migrations(conn).await?.is_empty();
-    let durable_pending = !vibevalley_agent::durable::migration::Migrator::get_pending_migrations(conn).await?.is_empty();
-    if !server_pending && !durable_pending {
-        return Ok(None);
+    if !force_backup {
+        let server_pending = !migration::Migrator::get_pending_migrations(conn).await?.is_empty();
+        let durable_pending = !vibevalley_agent::durable::migration::Migrator::get_pending_migrations(conn).await?.is_empty();
+        if !server_pending && !durable_pending {
+            return Ok(None);
+        }
     }
 
     let Some(home) = db_path.parent() else {
@@ -146,10 +175,19 @@ pub struct Database {
 }
 
 async fn run_migrations_and_verify(conn: &DatabaseConnection, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
+    let pre_squash = has_pre_squash_server_migrations(conn).await?;
     if backend == DbBackend::Sqlite
         && let Some(path) = db_path
     {
-        let _ = backup_sqlite_before_migration(conn, path).await?;
+        let _ = backup_sqlite_before_migration(conn, path, pre_squash).await?;
+    }
+    if pre_squash {
+        tracing::info!(
+            backend = ?backend,
+            baseline = BASELINE_MIGRATION_VERSION,
+            "clearing pre-squash server migration history before applying baseline"
+        );
+        conn.execute_unprepared("DELETE FROM seaql_server_migrations;").await?;
     }
     tracing::info!(backend = ?backend, path = ?db_path, "running database migrations");
     migration::Migrator::up(conn, None).await?;

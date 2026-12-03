@@ -32,6 +32,11 @@
 - **单航班脏合并与 6 路切片**：`StateFeed` 经 `SliceWakeGate`（受 `loom` 检验）合并脏信号，仅对命中切片查库并投影为共享 `Arc<str>` JSON 写入 `tokio::sync::watch`，未脏切片零开销。文案仅在投影时填入；`BoardSummary`/`MediaSummary`/`ChannelSummary` 只含结构化枚举与计数。`SliceBundle` 仅用于离线夹具。
 - **薄 `Router` 与 `DebugKit`**：无条件分配非零 `trace_id` 并跨 `spawn_traced` 传播 span；`debug.*` 仅 `VIBEVALLEY_DEBUG=1` + `Caller::User` 启用（否则 `BizCode::Refused`），诊断包统一脱敏；桌面远程调试走 VDP（[客户端](docs/subsystems/app.md#本地轻应用与-vdp-远程调试)）。
 
+### 数据库迁移策略
+
+- **首次公开发布前（pre-1.0 / 首个公开 alpha/beta 标签之前）**：允许将服务端表结构变更压扁为 `crates/store-sql/src/db/migration/` 下的单一基线迁移，不堆叠历史增量迁移或旧数据清洗脚本；所有基线 `CREATE TABLE` / `CREATE INDEX` 与 FTS5 / GIN DDL 均带 `IF NOT EXISTS`，保证在已最新本机库上重跑幂等。本机开发库偏离基线时运行 `just db-reset`（默认备份 `~/.vibevalley-dev/server.db` 为 `server.db.bak-<timestamp>` 并删除 `-wal`/`-shm`，不触碰其他通道除非显式传参或设 `VIBEVALLEY_HOME`），下次启动干净重建。
+- **首次公开发布后**：切换为严格前向增量迁移（由 `seaql_server_migrations` / `seaql_migrations` 跟踪，已发布迁移永不原地修改）；SQLite 存在待执行迁移时启动自动执行 `VACUUM INTO` 备份至 `<home>/backup/`（滚动保留 5 份），配合写表 `revision` 乐观锁与启动期 `verify_schema` 全表全列校验守住升级安全（#307）。
+
 ### 收件箱
 
 `crates/core/src/inbox.rs` 从当域任务、频道提及、待批定时任务与 `pi.inbox` 实时纯算 9 类 `InboxKind`（带稳定 id、`who` 与预填 `words`）：`review`、`ask`、`fix`、`interrupted`、`conflict`、`quiet`、`mention`、`cron-ask`、`budget_reached`。子任务自动合入不单独生 `review`；页面经 `freshOf`（`apps/mac/ui/features/inbox/fresh.ts`）过滤首次存量，避免重复响铃。
