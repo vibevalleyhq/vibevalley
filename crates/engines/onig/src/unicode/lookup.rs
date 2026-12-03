@@ -1,5 +1,5 @@
-use super::fold_data::{FOLD_MULTI, FOLD1_GROUPS, FOLD1_MAP, FOLD1_POOL};
-use super::props_data::{CTYPE_EXTENDEDPICTOGRAPHIC, PROP_NAMES, PROP_RANGES, PROP_SLICES};
+use super::fold_data::fold_tables;
+use super::props_data::{CTYPE_EXTENDEDPICTOGRAPHIC, ctype_ranges, lookup_prop_name};
 
 pub const MAX_CODEPOINT: u32 = 0x10_FFFF;
 
@@ -207,9 +207,10 @@ impl CharSet {
         }
 
         let mut extra = self.ranges.clone();
-        // Iterate FOLD1_MAP entries that overlap with `self.ranges` in O(N + M).
+        // Iterate fold1_map entries that overlap with `self.ranges` in O(N + M).
+        let tables = fold_tables();
         let mut r_idx = 0usize;
-        for &(cp, gid) in FOLD1_MAP {
+        for &(cp, gid) in &tables.fold1_map {
             while r_idx < self.ranges.len() && self.ranges[r_idx].1 < cp {
                 r_idx += 1;
             }
@@ -217,8 +218,8 @@ impl CharSet {
                 break;
             }
             if self.ranges[r_idx].0 <= cp {
-                let (off, cnt) = FOLD1_GROUPS[gid as usize];
-                let slice = &FOLD1_POOL[off as usize..(off as usize + cnt as usize)];
+                let (off, cnt) = tables.fold1_groups[gid as usize];
+                let slice = &tables.fold1_pool[off as usize..(off as usize + cnt as usize)];
                 for &equiv in slice {
                     extra.push((equiv, equiv));
                 }
@@ -280,11 +281,6 @@ pub fn test_byte(mask: &[u64; 4], byte: u8) -> bool {
     (mask[(byte >> 6) as usize] & (1u64 << (byte & 63))) != 0
 }
 
-fn ctype_ranges(ctype: u16) -> &'static [(u32, u32)] {
-    let (off, cnt) = PROP_SLICES[ctype as usize];
-    &PROP_RANGES[off as usize..(off as usize + cnt as usize)]
-}
-
 /// Looks up a Unicode property name (e.g. `\p{Letter}`, `\p{L}`, `\p{In_Basic_Latin}`, `\p{Word}`).
 pub fn lookup_property(raw_name: &str) -> Option<CharSet> {
     if !raw_name.is_ascii() {
@@ -297,8 +293,7 @@ pub fn lookup_property(raw_name: &str) -> Option<CharSet> {
         }
         norm.push(b.to_ascii_lowercase() as char);
     }
-    let idx = PROP_NAMES.binary_search_by_key(&norm.as_str(), |&(name, _)| name).ok()?;
-    let ctype = PROP_NAMES[idx].1;
+    let ctype = lookup_prop_name(&norm)?;
     Some(CharSet::from_sorted_slice(ctype_ranges(ctype)))
 }
 
@@ -436,10 +431,11 @@ fn in_ranges(ranges: &[(u32, u32)], cp: u32) -> bool {
 /// Returns the single-codepoint case-fold equivalence class of `cp`, if any.
 #[inline]
 pub fn fold1_equivalents(cp: u32) -> Option<&'static [u32]> {
-    let idx = FOLD1_MAP.binary_search_by_key(&cp, |&(c, _)| c).ok()?;
-    let gid = FOLD1_MAP[idx].1 as usize;
-    let (off, cnt) = FOLD1_GROUPS[gid];
-    Some(&FOLD1_POOL[off as usize..(off as usize + cnt as usize)])
+    let tables = fold_tables();
+    let idx = tables.fold1_map.binary_search_by_key(&cp, |&(c, _)| c).ok()?;
+    let gid = tables.fold1_map[idx].1 as usize;
+    let (off, cnt) = tables.fold1_groups[gid];
+    Some(&tables.fold1_pool[off as usize..(off as usize + cnt as usize)])
 }
 
 /// Canonical single-codepoint fold value (minimum code point in the fold1 class, or `cp` itself).
@@ -451,15 +447,7 @@ pub fn fold1_canonical(cp: u32, ascii_only: bool) -> u32 {
         }
         return cp;
     }
-    if cp < 128 {
-        // Note: 'k'/'K' folds with U+212A (KELVIN SIGN) and 's'/'S' with U+017F (LONG S),
-        // and the minimum codepoint in their fold1 groups is 'K'/'S' (0x4B/0x53),
-        // so use the table lookup for full equivalence.
-        if let Some(group) = fold1_equivalents(cp) {
-            return group[0];
-        }
-        return cp;
-    }
+    // Use the table lookup even for ASCII so 'k'/'K' <-> U+212A and 's'/'S' <-> U+017F fold consistently.
     if let Some(group) = fold1_equivalents(cp) {
         return group[0];
     }
@@ -481,8 +469,10 @@ pub fn chars_eq_icase(a: char, b: char, ascii_only: bool) -> bool {
 /// If `cp` has a multi-codepoint case fold expansion (e.g. `ß` -> `["s", "s"]`), returns it.
 #[inline]
 pub fn fold_multi_expansion(cp: u32) -> Option<&'static [u32]> {
-    let idx = FOLD_MULTI.binary_search_by_key(&cp, |&(c, _)| c).ok()?;
-    Some(FOLD_MULTI[idx].1)
+    let tables = fold_tables();
+    let idx = tables.fold_multi.binary_search_by_key(&cp, |&(c, _, _)| c).ok()?;
+    let (_, off, cnt) = tables.fold_multi[idx];
+    Some(&tables.fold_multi_pool[off as usize..(off as usize + cnt as usize)])
 }
 
 /// Expands a UTF-8 slice into its Unicode case-folded sequence of canonical codepoints.

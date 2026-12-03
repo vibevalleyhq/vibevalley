@@ -1,5 +1,5 @@
 use super::is_extended_pictographic;
-use super::segment_data::{EGCB_RANGES, WB_RANGES};
+use super::segment_data::{egcb_type, wb_type};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SegmentMode {
@@ -41,30 +41,6 @@ const WB_RI: u8 = 15;
 const WB_SINGLE_QUOTE: u8 = 16;
 const WB_WSEG_SPACE: u8 = 17;
 const WB_ZWJ: u8 = 18;
-
-fn lookup_type(table: &[(u32, u32, u8)], cp: u32) -> u8 {
-    let mut low = 0usize;
-    let mut high = table.len();
-    while low < high {
-        let mid = (low + high) >> 1;
-        if cp > table[mid].1 {
-            low = mid + 1;
-        } else {
-            high = mid;
-        }
-    }
-    if low < table.len() && cp >= table[low].0 { table[low].2 } else { 0 }
-}
-
-#[inline]
-fn egcb_type(cp: u32) -> u8 {
-    lookup_type(EGCB_RANGES, cp)
-}
-
-#[inline]
-fn wb_type(cp: u32) -> u8 {
-    lookup_type(WB_RANGES, cp)
-}
 
 #[inline]
 fn prev_char(s: &str, pos: usize) -> Option<(usize, char)> {
