@@ -1,5 +1,6 @@
-use sea_orm::{DbBackend, PaginatorTrait, Statement};
 use serde_json::json;
+use vibevalley_kit::db::engine::{SqlitePoolConfig, connect_sqlite_pool};
+use vibevalley_kit::db::{SqlPool, exec_raw_sql, query_scalar, table};
 
 use super::*;
 
@@ -63,10 +64,10 @@ async fn rename_relocate_touch() {
 
     assert!(matches!(s.relocate_project(a.id, &b.path).await, Err(StoreError::Db(_))));
 
-    s.run(async |conn| {
-        projects::Entity::update_many()
-            .col_expr(projects::Column::LastOpenedMs, Expr::value(1i64))
-            .exec(conn)
+    s.run(async |pool| {
+        table(projects::TABLE)
+            .update(|u| u.set(projects::last_opened_ms, 1i64))
+            .exec(pool)
             .await?;
         Ok(())
     })
@@ -168,9 +169,9 @@ async fn removing_a_project_removes_everything_it_owns() {
     assert_eq!(s.projects().await.unwrap(), vec![keep.clone()]);
     assert_eq!(s.layout(p.id).await.unwrap(), None);
     assert!(s.terminals(p.id).await.unwrap().is_empty());
-    s.run(async |conn| {
-        assert_eq!(layouts::Entity::find().count(conn).await?, 1);
-        assert_eq!(terminals::Entity::find().count(conn).await?, 1);
+    s.run(async |pool| {
+        assert_eq!(table(layouts::TABLE).count(pool).await?, 1);
+        assert_eq!(table(terminals::TABLE).count(pool).await?, 1);
         Ok(())
     })
     .await
@@ -229,13 +230,7 @@ async fn on_disk_reopen_keeps_data_and_migrations_are_idempotent() {
         s.set_terminals(p.id, &[terminal("t1", p.id), terminal("t2", p.id)]).await.unwrap();
         s.set_setting("k", &json!([true, null])).await.unwrap();
         let mode: String = s
-            .run(async |conn| {
-                let row = conn
-                    .query_one_raw(Statement::from_string(DbBackend::Sqlite, "PRAGMA journal_mode"))
-                    .await?
-                    .unwrap();
-                Ok(row.try_get_by_index(0)?)
-            })
+            .run(async |pool| Ok(query_scalar::<String>(pool, "PRAGMA journal_mode").await?.unwrap()))
             .await
             .unwrap();
         assert_eq!(mode, "wal");
@@ -245,15 +240,14 @@ async fn on_disk_reopen_keeps_data_and_migrations_are_idempotent() {
 
     for _ in 0..2 {
         let s = Store::open(&path).await.unwrap();
-        s.run(async |conn| {
+        s.run(async |pool| {
             for (sql, expected) in [
                 ("PRAGMA user_version", Store::schema_version()),
                 ("PRAGMA foreign_keys", 1),
                 ("PRAGMA busy_timeout", 5000),
                 ("PRAGMA synchronous", 1),
             ] {
-                let row = conn.query_one_raw(Statement::from_string(DbBackend::Sqlite, sql)).await?.unwrap();
-                let actual: i64 = row.try_get_by_index(0)?;
+                let actual: i64 = query_scalar(pool, sql).await?.unwrap();
                 assert_eq!(actual, expected, "{sql}");
             }
             Ok(())
@@ -275,9 +269,10 @@ async fn on_disk_reopen_keeps_data_and_migrations_are_idempotent() {
 async fn opens_existing_legacy_user_version_1_database() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("legacy state#1?.db");
-    let url = sqlite_file_url(&path);
-    let conn = Database::connect(&url).await.unwrap();
-    conn.execute_unprepared(
+    let cfg = SqlitePoolConfig::writer(&path).with_keep_alive(true).with_slow_query_threshold(None);
+    let raw_pool = SqlPool::Sqlite(connect_sqlite_pool(&cfg).await.unwrap());
+    exec_raw_sql(
+        &raw_pool,
         r#"
         CREATE TABLE projects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -312,7 +307,7 @@ async fn opens_existing_legacy_user_version_1_database() {
     )
     .await
     .unwrap();
-    conn.close().await.unwrap();
+    raw_pool.close().await;
 
     let s = Store::open(&path).await.unwrap();
     let projects = s.projects().await.unwrap();
@@ -339,8 +334,8 @@ async fn refuses_a_database_from_a_newer_build() {
     let path = dir.path().join("state.db");
     let store = Store::open(&path).await.unwrap();
     store
-        .run(async |conn| {
-            conn.execute_unprepared("PRAGMA user_version = 2147483647").await?;
+        .run(async |pool| {
+            exec_raw_sql(pool, "PRAGMA user_version = 2147483647").await?;
             Ok(())
         })
         .await

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use sea_orm::{DatabaseConnection, DatabaseTransaction, DbErr, SqliteTransactionMode, TransactionOptions, TransactionTrait};
 use serde::{Deserialize, Serialize};
+use vibevalley_kit::db::QbError;
 
-use super::entities::projects;
+use super::schema::ProjectRow;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -40,10 +40,10 @@ pub struct SavedTerminal {
     pub scrollback: String,
 }
 
-impl From<DbErr> for StoreError {
-    fn from(e: DbErr) -> Self {
+impl From<QbError> for StoreError {
+    fn from(e: QbError) -> Self {
         match e {
-            DbErr::RecordNotFound(_) => StoreError::NotFound,
+            QbError::RowNotFound => StoreError::NotFound,
             other => StoreError::Db(other.to_string()),
         }
     }
@@ -55,7 +55,7 @@ impl From<serde_json::Error> for StoreError {
     }
 }
 
-pub(super) fn project_from_model(row: projects::Model) -> Project {
+pub(super) fn project_from_row(row: ProjectRow) -> Project {
     Project {
         id: row.id,
         path: row.path.into(),
@@ -63,12 +63,4 @@ pub(super) fn project_from_model(row: projects::Model) -> Project {
         position: row.position,
         last_opened_ms: row.last_opened_ms,
     }
-}
-
-pub(crate) async fn begin_write_tx(conn: &DatabaseConnection) -> Result<DatabaseTransaction> {
-    let opts = TransactionOptions {
-        sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
-        ..Default::default()
-    };
-    Ok(conn.begin_with_options(opts).await?)
 }
