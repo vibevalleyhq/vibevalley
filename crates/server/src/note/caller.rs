@@ -8,7 +8,8 @@ use vibevalley_note::service::{Maker, NOTE_USER_ORIGIN, commit_meta_for_maker};
 use vibevalley_protocol::{
     ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseUpsertRowRequest, BaseViewMutateRequest,
     BaseViewSnapshot, Caller, ComparePair, DocView, IssueEvidenceInput, Note as Wire, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult,
-    NoteAnnotationUpsertRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult,
+    NoteAnnotationUpsertRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult,
     NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCollabImportRequest, NoteCollabImportResult, NoteDocAppendBlockRequest,
     NoteDocApplyOpsRequest, NoteFileDeleteRequest,
     NoteFileDeleteResult, NoteFileWriteRequest, NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest,
@@ -104,6 +105,14 @@ impl Manager {
         req: &NoteCanvasPinImageRequest,
     ) -> Result<NoteCanvasMutationResult, ApiError> {
         self.canvas_pin_image(&self.caller_meta(ctx).0, req).await
+    }
+
+    pub(crate) async fn canvas_apply_template_for_caller(
+        &self,
+        ctx: &CallerContext,
+        req: &NoteCanvasApplyTemplateRequest,
+    ) -> Result<NoteCanvasApplyTemplateResult, ApiError> {
+        self.canvas_apply_template(&self.caller_meta(ctx).0, req).await
     }
 
     pub(crate) async fn base_create_for_caller(&self, ctx: &CallerContext, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {

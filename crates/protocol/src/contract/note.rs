@@ -2191,6 +2191,26 @@ crate::wire_enum! {
     }
 }
 
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum WhiteboardMeetingTemplateId {
+        #[default]
+        Architecture => "architecture",
+        Kickoff => "kickoff",
+        Brainstorm => "brainstorm",
+        Retro => "retro",
+    }
+}
+
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum WhiteboardTemplateMode {
+        #[default]
+        Apply => "apply",
+        Organize => "organize",
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -2388,6 +2408,36 @@ pub struct NoteCanvasMeetingWrapUpResult {
     pub doc_id: NoteId,
     pub doc_title: String,
     pub created_issues: Vec<NoteCanvasWrapUpIssue>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasApplyTemplateRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub template: WhiteboardMeetingTemplateId,
+    pub mode: Option<WhiteboardTemplateMode>,
+    pub agent: Option<CanvasAgentPresence>,
+    pub origin: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasApplyTemplateResult {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub note_id: NoteId,
+    pub seq: i64,
+    pub template: WhiteboardMeetingTemplateId,
+    pub mode: WhiteboardTemplateMode,
+    pub frame_ids: Vec<String>,
+    pub created_ids: Vec<String>,
+    pub moved_ids: Vec<String>,
+    pub bounds: CanvasRect,
 }
 
 // ============================================================================
@@ -3213,6 +3263,8 @@ crate::typescript::module! {
     CanvasFramePlacement,
     CanvasFlowDirection,
     CanvasStickyCategory,
+    WhiteboardMeetingTemplateId,
+    WhiteboardTemplateMode,
     CanvasRect,
     CanvasAgentPresence,
     NoteCanvasAllocateFrameRequest,
@@ -3226,6 +3278,8 @@ crate::typescript::module! {
     NoteCanvasMeetingWrapUpRequest,
     NoteCanvasWrapUpIssue,
     NoteCanvasMeetingWrapUpResult,
+    NoteCanvasApplyTemplateRequest,
+    NoteCanvasApplyTemplateResult,
     BaseColumnKind,
     BaseViewKind,
     BaseRowDensity,

@@ -543,7 +543,35 @@
       "wrappingUp": "Wrapping up…",
       "wrapUpDone": "Archived minutes “{title}”",
       "wrapUpDoneWithIssues": "Archived “{title}” and created {n} issues",
-      "openMinutes": "Open minutes"
+      "openMinutes": "Open minutes",
+      "templates": {
+        "button": "Templates",
+        "title": "Meeting templates",
+        "subtitle": "Lay out structured zones before a call, or organize a freeform board after",
+        "apply": "Apply",
+        "organize": "Organize",
+        "applying": "Applying…",
+        "appliedToast": "Applied “{name}” template ({n} zones)",
+        "organizedToast": "Organized {n} elements into “{name}”",
+        "emptyStarterTitle": "Start with a meeting template",
+        "emptyStarterHint": "Lay out four structured zones right away, or organize scattered notes anytime",
+        "architecture": {
+          "name": "Architecture War Room",
+          "desc": "Goals & Scope · System Flow · Risks & Trade-offs · Actions"
+        },
+        "kickoff": {
+          "name": "Product Kickoff",
+          "desc": "Pain & Goals · User Journey · Visuals · Decisions & Plan"
+        },
+        "brainstorm": {
+          "name": "Brainstorm & Cluster",
+          "desc": "Ideas · Clusters · Constraints · Shortlist"
+        },
+        "retro": {
+          "name": "Sailboat Retro",
+          "desc": "Wind (Wins) · Anchor (Blockers) · Reefs (Risks) · Next"
+        }
+      }
     }
   },
   "standalone": {

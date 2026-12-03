@@ -634,6 +634,12 @@ export type CanvasFlowDirection = (typeof CanvasFlowDirectionValues)[number];
 export const CanvasStickyCategoryValues = ["topic", "decision", "risk", "todo"] as const;
 export type CanvasStickyCategory = (typeof CanvasStickyCategoryValues)[number];
 
+export const WhiteboardMeetingTemplateIdValues = ["architecture", "kickoff", "brainstorm", "retro"] as const;
+export type WhiteboardMeetingTemplateId = (typeof WhiteboardMeetingTemplateIdValues)[number];
+
+export const WhiteboardTemplateModeValues = ["apply", "organize"] as const;
+export type WhiteboardTemplateMode = (typeof WhiteboardTemplateModeValues)[number];
+
 export type CanvasRect = { x: number, y: number, w: number, h: number, };
 
 export type CanvasAgentPresence = { id?: string, name?: string, avatar?: string, color?: string, status?: string, };
@@ -659,6 +665,10 @@ export type NoteCanvasMeetingWrapUpRequest = { id: NoteId, docTitle?: string, cr
 export type NoteCanvasWrapUpIssue = { id: IssueId, number: number, title: string, };
 
 export type NoteCanvasMeetingWrapUpResult = { docId: NoteId, docTitle: string, createdIssues: Array<NoteCanvasWrapUpIssue>, };
+
+export type NoteCanvasApplyTemplateRequest = { id: NoteId, template: WhiteboardMeetingTemplateId, mode?: WhiteboardTemplateMode, agent?: CanvasAgentPresence, origin?: string, summary?: string, };
+
+export type NoteCanvasApplyTemplateResult = { noteId: NoteId, seq: number, template: WhiteboardMeetingTemplateId, mode: WhiteboardTemplateMode, frameIds: Array<string>, createdIds: Array<string>, movedIds: Array<string>, bounds: CanvasRect, };
 
 export const BaseColumnKindValues = ["text", "number", "select", "multiSelect", "date", "checkbox", "media", "issueRef", "agentRef", "agentAction", "noteRef", "formula", "rating", "progress", "url", "compare"] as const;
 export type BaseColumnKind = (typeof BaseColumnKindValues)[number];

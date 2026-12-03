@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use serde_json::{Map, Value, json};
 use vibevalley_protocol::{
     CanvasFlowDirection, CanvasFlowNodeInput, CanvasFramePlacement, CanvasRect, CanvasStickyCategory, JsNumber, NoteCanvasAddStickyRequest,
-    NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest,
+    NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, WhiteboardMeetingTemplateId,
+    WhiteboardTemplateMode,
 };
 
 use crate::collab::{CollabDoc, CollabError, DocSnapshot};
@@ -1002,7 +1003,7 @@ fn place_item(
 }
 
 /// When an existing Frame expands and would encroach on sibling top-level frames/elements
-/// to its right, cascades them (and their child elements) rightward to preserve `FRAME_GAP`.
+/// to its right or below, cascades them (and their child elements) to preserve `FRAME_GAP`.
 fn push_overlapping_siblings_right(doc: &mut CanvasDocument, source_id: &str, source_rect: Rect, changed: &mut Vec<ElementPatch>) {
     let mut queue: VecDeque<(String, Rect)> = VecDeque::new();
     queue.push_back((source_id.to_owned(), source_rect));
@@ -1013,22 +1014,33 @@ fn push_overlapping_siblings_right(doc: &mut CanvasDocument, source_id: &str, so
         if iterations > 64 {
             break;
         }
-        let mut to_shift: Vec<(String, f64, Rect)> = Vec::new();
+        let mut to_shift: Vec<(String, f64, f64, Rect)> = Vec::new();
         for (other_id, _is_container, other_rect) in doc.top_level_rects() {
             if other_id == src_id {
                 continue;
             }
-            if other_rect.x >= src_rect.x && src_rect.intersects_with_margin(other_rect, FRAME_GAP - 0.5) {
+            if !src_rect.intersects_with_margin(other_rect, FRAME_GAP - 0.5) {
+                continue;
+            }
+            // Same horizontal band -> push rightward; strictly below -> push downward.
+            if other_rect.y > src_rect.y + 40.0 && other_rect.x < src_rect.right() && other_rect.right() > src_rect.x {
+                let target_y = round1(src_rect.bottom() + FRAME_GAP);
+                let dy = round1(target_y - other_rect.y);
+                if dy > 0.5 {
+                    let shifted = Rect::new(other_rect.x, other_rect.y + dy, other_rect.w, other_rect.h);
+                    to_shift.push((other_id, 0.0, dy, shifted));
+                }
+            } else if other_rect.x >= src_rect.x {
                 let target_x = round1(src_rect.right() + FRAME_GAP);
                 let dx = round1(target_x - other_rect.x);
                 if dx > 0.5 {
                     let shifted = Rect::new(other_rect.x + dx, other_rect.y, other_rect.w, other_rect.h);
-                    to_shift.push((other_id, dx, shifted));
+                    to_shift.push((other_id, dx, 0.0, shifted));
                 }
             }
         }
-        for (sib_id, dx, shifted_rect) in to_shift {
-            translate_subtree(doc, &sib_id, dx, 0.0, changed);
+        for (sib_id, dx, dy, shifted_rect) in to_shift {
+            translate_subtree(doc, &sib_id, dx, dy, changed);
             queue.push_back((sib_id, shifted_rect));
         }
     }
@@ -1061,7 +1073,12 @@ pub fn sync_canvas_patches_into_doc(collab: &CollabDoc, doc: &CanvasDocument, ch
     let mut patched_ids: HashSet<&str> = HashSet::with_capacity(changed_elements.len());
     for (id, val) in changed_elements {
         patched_ids.insert(id.as_str());
-        collab.entry_patch_json(&format!("elements/{id}"), val)?;
+        let path = format!("elements/{id}");
+        if val.is_null() {
+            collab.entry_delete(&path)?;
+        } else {
+            collab.entry_patch_json(&path, val)?;
+        }
     }
     for (id, val) in &doc.elements {
         if patched_ids.contains(id.as_str()) {
@@ -1451,6 +1468,697 @@ pub fn format_canvas_snapshot_for_voice(board_title: &str, note_id: &str, doc: &
         "flowEdgeCount": summary.flow_edges.len(),
         "imageCount": summary.images.len(),
         "selected": selected,
+    })
+}
+
+/// Result of applying or organizing a board with a curated 4-zone meeting template.
+#[derive(Debug, Clone)]
+pub struct AppliedTemplate {
+    pub template: WhiteboardMeetingTemplateId,
+    pub mode: WhiteboardTemplateMode,
+    pub frame_ids: Vec<String>,
+    pub created_ids: Vec<String>,
+    pub moved_ids: Vec<String>,
+    pub bounds: Rect,
+    pub changed: Vec<ElementPatch>,
+}
+
+struct TemplateZoneSpec {
+    slot: &'static str,
+    title: &'static str,
+    fill: &'static str,
+    base_w: f64,
+    base_h: f64,
+    starter_category: CanvasStickyCategory,
+    starter_title: &'static str,
+    starter_body: &'static str,
+}
+
+fn template_zones(template: WhiteboardMeetingTemplateId) -> [TemplateZoneSpec; 4] {
+    match template {
+        WhiteboardMeetingTemplateId::Architecture => [
+            TemplateZoneSpec {
+                slot: "z1",
+                title: "1. 目标与边界",
+                fill: "water",
+                base_w: 540.0,
+                base_h: 460.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "核心目标与非目标",
+                starter_body: "明确 SLA、吞吐上限与不纳入本期的范围",
+            },
+            TemplateZoneSpec {
+                slot: "z2",
+                title: "2. 系统架构与核心流程",
+                fill: "lavender",
+                base_w: 1120.0,
+                base_h: 460.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "端到端数据流与关键模块",
+                starter_body: "在此绘制核心链路流程图或贴入架构草图",
+            },
+            TemplateZoneSpec {
+                slot: "z3",
+                title: "3. 风险与权衡",
+                fill: "peach",
+                base_w: 820.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Risk,
+                starter_title: "关键瓶颈与降级策略",
+                starter_body: "记录单点故障、并发冲突与方案取舍",
+            },
+            TemplateZoneSpec {
+                slot: "z4",
+                title: "4. 行动项",
+                fill: "leaf",
+                base_w: 840.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Todo,
+                starter_title: "拆分一期落地工单与负责人",
+                starter_body: "散会归档将自动把待办便签转为工单",
+            },
+        ],
+        WhiteboardMeetingTemplateId::Kickoff => [
+            TemplateZoneSpec {
+                slot: "z1",
+                title: "1. 痛点与目标",
+                fill: "water",
+                base_w: 540.0,
+                base_h: 460.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "用户痛点与成功指标",
+                starter_body: "写清当前卡点与上线后的可衡量目标",
+            },
+            TemplateZoneSpec {
+                slot: "z2",
+                title: "2. 核心用户旅程",
+                fill: "lavender",
+                base_w: 1120.0,
+                base_h: 460.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "关键入口与主链路步骤",
+                starter_body: "用流程图梳理从触发到完成的关键节点",
+            },
+            TemplateZoneSpec {
+                slot: "z3",
+                title: "3. 界面草图与视觉参考",
+                fill: "peach",
+                base_w: 820.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "低保真草图与竞品参考",
+                starter_body: "贴入界面截图、设计稿或概念图",
+            },
+            TemplateZoneSpec {
+                slot: "z4",
+                title: "4. 拍板与排期",
+                fill: "leaf",
+                base_w: 840.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Todo,
+                starter_title: "确认里程碑与首周交付项",
+                starter_body: "写明关键拍板结论与待跟进工单",
+            },
+        ],
+        WhiteboardMeetingTemplateId::Brainstorm => [
+            TemplateZoneSpec {
+                slot: "z1",
+                title: "1. 灵感发散",
+                fill: "sun",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "先求数量，不急着否决",
+                starter_body: "每人 3 分钟快速贴出点子、案例或参考图",
+            },
+            TemplateZoneSpec {
+                slot: "z2",
+                title: "2. 方案聚类",
+                fill: "water",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "合并相近方向，提炼主题",
+                starter_body: "把相似便签归组并连线梳理因果关系",
+            },
+            TemplateZoneSpec {
+                slot: "z3",
+                title: "3. 争议与约束",
+                fill: "peach",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Risk,
+                starter_title: "技术、成本与体验约束",
+                starter_body: "标出高争议点与需要验证的前提假设",
+            },
+            TemplateZoneSpec {
+                slot: "z4",
+                title: "4. 精选落地",
+                fill: "leaf",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Todo,
+                starter_title: "挑出 Top 2 方案进入原型验证",
+                starter_body: "把拍板结论与下一步行动转成可执行待办",
+            },
+        ],
+        WhiteboardMeetingTemplateId::Retro => [
+            TemplateZoneSpec {
+                slot: "z1",
+                title: "1. 做得好（顺风）",
+                fill: "leaf",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Decision,
+                starter_title: "值得继续保持的实践",
+                starter_body: "记录本轮提速最明显的方法与协作亮点",
+            },
+            TemplateZoneSpec {
+                slot: "z2",
+                title: "2. 卡点（锚点）",
+                fill: "peach",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Topic,
+                starter_title: "拖慢进度的主要阻力",
+                starter_body: "定位反复返工、等待阻塞或信息断层",
+            },
+            TemplateZoneSpec {
+                slot: "z3",
+                title: "3. 潜在风险（暗礁）",
+                fill: "lavender",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Risk,
+                starter_title: "下轮可能爆发的隐患",
+                starter_body: "提前标出技术债、性能拐点或外部依赖",
+            },
+            TemplateZoneSpec {
+                slot: "z4",
+                title: "4. 下轮改进",
+                fill: "sun",
+                base_w: 760.0,
+                base_h: 420.0,
+                starter_category: CanvasStickyCategory::Todo,
+                starter_title: "定 1–3 条可验证的改进行动",
+                starter_body: "每条行动明确验收方式，散会直接转工单",
+            },
+        ],
+    }
+}
+
+fn template_frame_id(template: WhiteboardMeetingTemplateId, slot: &str) -> String {
+    format!("tpl_{}_{}", template.as_str(), slot)
+}
+
+fn template_starter_id(template: WhiteboardMeetingTemplateId, slot: &str) -> String {
+    format!("tpl_{}_{}_guide", template.as_str(), slot)
+}
+
+fn build_frame_value(id: &str, title: &str, fill: &str, rect: Rect) -> Value {
+    let mut obj = Map::new();
+    obj.insert("id".to_owned(), json!(id));
+    obj.insert("type".to_owned(), json!("container"));
+    obj.insert("x".to_owned(), json!(round1(rect.x)));
+    obj.insert("y".to_owned(), json!(round1(rect.y)));
+    obj.insert("w".to_owned(), json!(round1(rect.w)));
+    obj.insert("h".to_owned(), json!(round1(rect.h)));
+    obj.insert("z".to_owned(), json!(1));
+    obj.insert("title".to_owned(), json!(title));
+    obj.insert("fill".to_owned(), json!(fill));
+    Value::Object(obj)
+}
+
+fn build_starter_sticky_value(id: &str, frame_id: &str, spec: &TemplateZoneSpec, rect: Rect) -> Value {
+    let (fill, badge) = sticky_style(spec.starter_category);
+    let mut obj = Map::new();
+    obj.insert("id".to_owned(), json!(id));
+    obj.insert("type".to_owned(), json!("shape"));
+    obj.insert("shape".to_owned(), json!("sticky"));
+    obj.insert("parentId".to_owned(), json!(frame_id));
+    obj.insert("x".to_owned(), json!(round1(rect.x)));
+    obj.insert("y".to_owned(), json!(round1(rect.y)));
+    obj.insert("w".to_owned(), json!(round1(rect.w)));
+    obj.insert("h".to_owned(), json!(round1(rect.h)));
+    obj.insert("z".to_owned(), json!(10));
+    obj.insert("title".to_owned(), json!(spec.starter_title));
+    obj.insert("body".to_owned(), json!(spec.starter_body));
+    obj.insert("badge".to_owned(), json!(badge));
+    obj.insert("fill".to_owned(), json!(fill));
+    obj.insert("category".to_owned(), json!(spec.starter_category.as_str()));
+    Value::Object(obj)
+}
+
+fn union_rects(rects: &[Rect]) -> Rect {
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for r in rects {
+        min_x = min_x.min(r.x);
+        min_y = min_y.min(r.y);
+        max_x = max_x.max(r.right());
+        max_y = max_y.max(r.bottom());
+    }
+    if !min_x.is_finite() {
+        return Rect::new(ORIGIN_X, ORIGIN_Y, DEFAULT_FRAME_W, DEFAULT_FRAME_H);
+    }
+    Rect::new(round1(min_x), round1(min_y), round1(max_x - min_x), round1(max_y - min_y))
+}
+
+fn compute_grid_rects(origin_x: f64, origin_y: f64, sizes: [(f64, f64); 4]) -> [Rect; 4] {
+    let row1_h = sizes[0].1.max(sizes[1].1);
+    let row2_h = sizes[2].1.max(sizes[3].1);
+    let row1_w = sizes[0].0 + FRAME_GAP + sizes[1].0;
+    let row2_w = sizes[2].0 + FRAME_GAP + sizes[3].0;
+    let grid_w = row1_w.max(row2_w);
+
+    let r0 = Rect::new(round1(origin_x), round1(origin_y), round1(sizes[0].0), round1(row1_h));
+    let r1 = Rect::new(
+        round1(origin_x + sizes[0].0 + FRAME_GAP),
+        round1(origin_y),
+        round1((grid_w - sizes[0].0 - FRAME_GAP).max(sizes[1].0)),
+        round1(row1_h),
+    );
+    let row2_y = round1(origin_y + row1_h + FRAME_GAP);
+    let r2 = Rect::new(round1(origin_x), row2_y, round1(sizes[2].0), round1(row2_h));
+    let r3 = Rect::new(
+        round1(origin_x + sizes[2].0 + FRAME_GAP),
+        row2_y,
+        round1((grid_w - sizes[2].0 - FRAME_GAP).max(sizes[3].0)),
+        round1(row2_h),
+    );
+    [r0, r1, r2, r3]
+}
+
+fn route_sticky_zone(template: WhiteboardMeetingTemplateId, category: CanvasStickyCategory) -> usize {
+    match (template, category) {
+        (WhiteboardMeetingTemplateId::Architecture, CanvasStickyCategory::Topic | CanvasStickyCategory::Decision) => 0,
+        (WhiteboardMeetingTemplateId::Architecture, CanvasStickyCategory::Risk) => 2,
+        (WhiteboardMeetingTemplateId::Architecture, CanvasStickyCategory::Todo) => 3,
+
+        (WhiteboardMeetingTemplateId::Kickoff, CanvasStickyCategory::Topic | CanvasStickyCategory::Risk) => 0,
+        (WhiteboardMeetingTemplateId::Kickoff, CanvasStickyCategory::Decision | CanvasStickyCategory::Todo) => 3,
+
+        (WhiteboardMeetingTemplateId::Brainstorm, CanvasStickyCategory::Topic) => 0,
+        (WhiteboardMeetingTemplateId::Brainstorm, CanvasStickyCategory::Risk) => 2,
+        (WhiteboardMeetingTemplateId::Brainstorm, CanvasStickyCategory::Decision | CanvasStickyCategory::Todo) => 3,
+
+        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Decision) => 0,
+        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Topic) => 1,
+        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Risk) => 2,
+        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Todo) => 3,
+    }
+}
+
+fn route_flowchart_zone(_template: WhiteboardMeetingTemplateId) -> usize {
+    1
+}
+
+fn route_image_zone(template: WhiteboardMeetingTemplateId) -> usize {
+    match template {
+        WhiteboardMeetingTemplateId::Architecture => 1,
+        WhiteboardMeetingTemplateId::Kickoff => 2,
+        WhiteboardMeetingTemplateId::Brainstorm => 0,
+        WhiteboardMeetingTemplateId::Retro => 1,
+    }
+}
+
+enum OrganizeBlock {
+    /// Connected flowchart component preserving relative node positions.
+    Cluster {
+        members: Vec<(String, Rect)>,
+        bbox_w: f64,
+        bbox_h: f64,
+    },
+    /// Individual sticky, image, or standalone card.
+    Single { id: String, w: f64, h: f64 },
+}
+
+/// Applies a curated 4-zone meeting template (`apply`) or reorganizes an existing
+/// freeform whiteboard into the template's 4 semantic zones (`organize`).
+pub fn apply_meeting_template(doc: &mut CanvasDocument, req: &NoteCanvasApplyTemplateRequest) -> Result<AppliedTemplate, String> {
+    let template = req.template;
+    let mode = req.mode.unwrap_or_default();
+    let zones = template_zones(template);
+    let frame_ids: Vec<String> = zones.iter().map(|z| template_frame_id(template, z.slot)).collect();
+
+    match mode {
+        WhiteboardTemplateMode::Apply => apply_template_fresh(doc, template, &zones, &frame_ids),
+        WhiteboardTemplateMode::Organize => organize_board_into_template(doc, template, &zones, &frame_ids),
+    }
+}
+
+fn apply_template_fresh(
+    doc: &mut CanvasDocument,
+    template: WhiteboardMeetingTemplateId,
+    zones: &[TemplateZoneSpec; 4],
+    frame_ids: &[String],
+) -> Result<AppliedTemplate, String> {
+    let frame_id_set: HashSet<&str> = frame_ids.iter().map(String::as_str).collect();
+    let existing_template_rects: Vec<Rect> = frame_ids.iter().filter_map(|id| doc.element_rect(id)).collect();
+    if existing_template_rects.len() == 4 {
+        return Ok(AppliedTemplate {
+            template,
+            mode: WhiteboardTemplateMode::Apply,
+            frame_ids: frame_ids.to_vec(),
+            created_ids: Vec::new(),
+            moved_ids: Vec::new(),
+            bounds: union_rects(&existing_template_rects),
+            changed: Vec::new(),
+        });
+    }
+
+    // Place below any existing non-template top-level elements so we never overlap them.
+    let other_rects: Vec<Rect> = doc
+        .top_level_rects()
+        .into_iter()
+        .filter(|(id, _, _)| !frame_id_set.contains(id.as_str()))
+        .map(|(_, _, r)| r)
+        .collect();
+    let start_y = if other_rects.is_empty() {
+        ORIGIN_Y
+    } else {
+        let max_bottom = other_rects.iter().map(|r| r.bottom()).fold(ORIGIN_Y, f64::max);
+        round1(max_bottom + FRAME_GAP)
+    };
+
+    let sizes = [
+        (zones[0].base_w, zones[0].base_h),
+        (zones[1].base_w, zones[1].base_h),
+        (zones[2].base_w, zones[2].base_h),
+        (zones[3].base_w, zones[3].base_h),
+    ];
+    let rects = compute_grid_rects(ORIGIN_X, start_y, sizes);
+
+    let mut created_ids = Vec::new();
+    let mut changed = Vec::new();
+
+    for (idx, spec) in zones.iter().enumerate() {
+        let fid = &frame_ids[idx];
+        let frect = if let Some(existing) = doc.element_rect(fid) {
+            existing
+        } else {
+            let val = build_frame_value(fid, spec.title, spec.fill, rects[idx]);
+            doc.elements.insert(fid.clone(), val.clone());
+            created_ids.push(fid.clone());
+            changed.push((fid.clone(), val));
+            rects[idx]
+        };
+
+        let starter_id = template_starter_id(template, spec.slot);
+        if !doc.elements.contains_key(&starter_id) && doc.child_rects(fid).is_empty() {
+            let sticky_rect = Rect::new(
+                round1(frect.x + FRAME_PAD),
+                round1(frect.y + FRAME_HEADER_H + FRAME_PAD),
+                DEFAULT_STICKY_W,
+                DEFAULT_STICKY_H,
+            );
+            let sticky_val = build_starter_sticky_value(&starter_id, fid, spec, sticky_rect);
+            doc.elements.insert(starter_id.clone(), sticky_val.clone());
+            created_ids.push(starter_id.clone());
+            changed.push((starter_id, sticky_val));
+        }
+    }
+
+    Ok(AppliedTemplate {
+        template,
+        mode: WhiteboardTemplateMode::Apply,
+        frame_ids: frame_ids.to_vec(),
+        created_ids,
+        moved_ids: Vec::new(),
+        bounds: union_rects(&rects),
+        changed,
+    })
+}
+
+fn organize_board_into_template(
+    doc: &mut CanvasDocument,
+    template: WhiteboardMeetingTemplateId,
+    zones: &[TemplateZoneSpec; 4],
+    frame_ids: &[String],
+) -> Result<AppliedTemplate, String> {
+    let frame_id_set: HashSet<&str> = frame_ids.iter().map(String::as_str).collect();
+
+    // 1. Collect arrows & build undirected adjacency for flowchart connected components.
+    let mut arrows: Vec<(String, String, String)> = Vec::new();
+    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+    let mut arrow_endpoints: HashSet<String> = HashSet::new();
+
+    for (id, val) in &doc.elements {
+        let Some(obj) = val.as_object() else { continue };
+        let el_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        if matches!(el_type, "arrow" | "edge") {
+            let from_id = obj
+                .get("from")
+                .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            let to_id = obj
+                .get("to")
+                .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            if !from_id.is_empty() && !to_id.is_empty() && doc.elements.contains_key(&from_id) && doc.elements.contains_key(&to_id) {
+                adj.entry(from_id.clone()).or_default().push(to_id.clone());
+                adj.entry(to_id.clone()).or_default().push(from_id.clone());
+                arrow_endpoints.insert(from_id.clone());
+                arrow_endpoints.insert(to_id.clone());
+            }
+            arrows.push((id.clone(), from_id, to_id));
+        }
+    }
+
+    // 2. Partition all non-container, non-arrow elements into semantic zones.
+    let mut zone_blocks: [Vec<OrganizeBlock>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut visited_cluster: HashSet<String> = HashSet::new();
+    let mut old_containers: Vec<String> = Vec::new();
+
+    let all_ids: Vec<String> = doc.elements.keys().cloned().collect();
+
+    // First pass: extract connected flowchart components so relative geometry stays intact.
+    for id in &all_ids {
+        if !arrow_endpoints.contains(id) || visited_cluster.contains(id) {
+            continue;
+        }
+        let mut comp_ids = Vec::new();
+        let mut q = VecDeque::new();
+        visited_cluster.insert(id.clone());
+        q.push_back(id.clone());
+        while let Some(u) = q.pop_front() {
+            comp_ids.push(u.clone());
+            if let Some(nbrs) = adj.get(&u) {
+                for v in nbrs {
+                    if visited_cluster.insert(v.clone()) {
+                        q.push_back(v.clone());
+                    }
+                }
+            }
+        }
+        comp_ids.sort();
+        let mut members = Vec::new();
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for cid in comp_ids {
+            if let Some(r) = doc.element_rect(&cid) {
+                min_x = min_x.min(r.x);
+                min_y = min_y.min(r.y);
+                max_x = max_x.max(r.right());
+                max_y = max_y.max(r.bottom());
+                members.push((cid, r));
+            }
+        }
+        if !members.is_empty() && min_x.is_finite() {
+            let normalized: Vec<(String, Rect)> = members
+                .into_iter()
+                .map(|(cid, r)| (cid, Rect::new(round1(r.x - min_x), round1(r.y - min_y), r.w, r.h)))
+                .collect();
+            zone_blocks[route_flowchart_zone(template)].push(OrganizeBlock::Cluster {
+                members: normalized,
+                bbox_w: round1(max_x - min_x),
+                bbox_h: round1(max_y - min_y),
+            });
+        }
+    }
+
+    // Second pass: classify remaining elements (stickies, images, standalone shapes).
+    let mut title_banners: Vec<(String, Rect)> = Vec::new();
+    for id in &all_ids {
+        if visited_cluster.contains(id) {
+            continue;
+        }
+        let Some(val) = doc.elements.get(id) else { continue };
+        let Some(obj) = val.as_object() else { continue };
+        let el_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        if matches!(el_type, "arrow" | "edge") {
+            continue;
+        }
+        if matches!(el_type, "container" | "frame" | "group") {
+            if !frame_id_set.contains(id.as_str()) {
+                old_containers.push(id.clone());
+            }
+            continue;
+        }
+        let Some(r) = value_rect(val) else { continue };
+        if el_type == "text" && obj.get("variant").and_then(Value::as_str) == Some("title") {
+            title_banners.push((id.clone(), r));
+            continue;
+        }
+        let shape = obj.get("shape").and_then(Value::as_str).unwrap_or("");
+        let target_zone = if el_type == "image" {
+            route_image_zone(template)
+        } else if el_type == "shape" && (shape == "sticky" || obj.get("category").is_some()) {
+            route_sticky_zone(template, infer_sticky_category(obj))
+        } else {
+            route_flowchart_zone(template)
+        };
+        zone_blocks[target_zone].push(OrganizeBlock::Single {
+            id: id.clone(),
+            w: r.w,
+            h: r.h,
+        });
+    }
+
+    // 3. Pack each zone's blocks into relative frame coordinates with zero overlap.
+    let mut zone_placements: [Vec<(String, f64, f64)>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut zone_sizes: [(f64, f64); 4] = [(0.0, 0.0); 4];
+
+    for z in 0..4 {
+        let base_w = zones[z].base_w;
+        let base_h = zones[z].base_h;
+        let max_inner_w = (base_w - FRAME_PAD * 2.0).max(DEFAULT_STICKY_W);
+
+        let mut cursor_x = FRAME_PAD;
+        let mut cursor_y = FRAME_HEADER_H + FRAME_PAD;
+        let mut row_h = 0.0_f64;
+        let mut max_right = base_w - FRAME_PAD;
+        let mut max_bottom = base_h - FRAME_PAD;
+
+        for block in &zone_blocks[z] {
+            match block {
+                OrganizeBlock::Cluster { members, bbox_w, bbox_h } => {
+                    if cursor_x > FRAME_PAD + 0.5 {
+                        cursor_x = FRAME_PAD;
+                        cursor_y = round1(cursor_y + row_h + ITEM_GAP);
+                    }
+                    for (mid, rel_r) in members {
+                        let px = round1(cursor_x + rel_r.x);
+                        let py = round1(cursor_y + rel_r.y);
+                        zone_placements[z].push((mid.clone(), px, py));
+                    }
+                    max_right = max_right.max(cursor_x + *bbox_w);
+                    max_bottom = max_bottom.max(cursor_y + *bbox_h);
+                    cursor_y = round1(cursor_y + *bbox_h + FLOW_ROW_GAP);
+                    cursor_x = FRAME_PAD;
+                    row_h = 0.0;
+                }
+                OrganizeBlock::Single { id, w, h } => {
+                    if cursor_x > FRAME_PAD + 0.5 && (cursor_x - FRAME_PAD) + *w > max_inner_w + 1.0 {
+                        cursor_x = FRAME_PAD;
+                        cursor_y = round1(cursor_y + row_h + ITEM_GAP);
+                        row_h = 0.0;
+                    }
+                    zone_placements[z].push((id.clone(), round1(cursor_x), round1(cursor_y)));
+                    max_right = max_right.max(cursor_x + *w);
+                    max_bottom = max_bottom.max(cursor_y + *h);
+                    cursor_x = round1(cursor_x + *w + ITEM_GAP);
+                    row_h = row_h.max(*h);
+                }
+            }
+        }
+
+        let need_w = round1((max_right + FRAME_PAD).max(base_w));
+        let need_h = round1((max_bottom + FRAME_PAD).max(base_h));
+        zone_sizes[z] = (need_w, need_h);
+    }
+
+    // 4. Compute aligned non-overlapping 2×2 grid for the 4 template frames (below any top title banner).
+    let mut grid_origin_y = ORIGIN_Y;
+    let mut created_ids = Vec::new();
+    let mut moved_ids = Vec::new();
+    let mut changed = Vec::new();
+    let mut node_new_frame: HashMap<String, String> = HashMap::new();
+
+    if !title_banners.is_empty() {
+        let mut banner_y = 24.0;
+        for (bid, brect) in &title_banners {
+            if let Some(val) = doc.elements.get_mut(bid)
+                && let Some(obj) = val.as_object_mut()
+            {
+                obj.insert("x".to_owned(), json!(ORIGIN_X));
+                obj.insert("y".to_owned(), json!(round1(banner_y)));
+                obj.remove("parentId");
+                changed.push((bid.clone(), val.clone()));
+                moved_ids.push(bid.clone());
+            }
+            banner_y = round1(banner_y + brect.h + 20.0);
+        }
+        grid_origin_y = grid_origin_y.max(round1(banner_y + 12.0));
+    }
+
+    let frame_rects = compute_grid_rects(ORIGIN_X, grid_origin_y, zone_sizes);
+
+    for (z, spec) in zones.iter().enumerate() {
+        let fid = &frame_ids[z];
+        let existed = doc.elements.contains_key(fid);
+        let val = build_frame_value(fid, spec.title, spec.fill, frame_rects[z]);
+        doc.elements.insert(fid.clone(), val.clone());
+        if !existed {
+            created_ids.push(fid.clone());
+        }
+        changed.push((fid.clone(), val));
+    }
+
+    for (z, placements) in zone_placements.iter().enumerate() {
+        let fid = &frame_ids[z];
+        let frect = frame_rects[z];
+        for (el_id, rel_x, rel_y) in placements {
+            if let Some(val) = doc.elements.get_mut(el_id)
+                && let Some(obj) = val.as_object_mut()
+            {
+                let nx = round1(frect.x + *rel_x);
+                let ny = round1(frect.y + *rel_y);
+                obj.insert("x".to_owned(), json!(nx));
+                obj.insert("y".to_owned(), json!(ny));
+                obj.insert("parentId".to_owned(), json!(fid));
+                changed.push((el_id.clone(), val.clone()));
+                moved_ids.push(el_id.clone());
+                node_new_frame.insert(el_id.clone(), fid.clone());
+            }
+        }
+    }
+
+    // 5. Update bound arrows' parentId to match their source node's new frame (preserving bindings).
+    for (arrow_id, from_id, _to_id) in arrows {
+        if let Some(target_fid) = node_new_frame.get(&from_id)
+            && let Some(val) = doc.elements.get_mut(&arrow_id)
+            && let Some(obj) = val.as_object_mut()
+        {
+            obj.insert("parentId".to_owned(), json!(target_fid));
+            changed.push((arrow_id.clone(), val.clone()));
+            moved_ids.push(arrow_id);
+        }
+    }
+
+    // 6. Remove emptied legacy non-template containers so they never ghost-overlap the organized grid.
+    for old_id in old_containers {
+        if doc.elements.remove(&old_id).is_some() {
+            changed.push((old_id, Value::Null));
+        }
+    }
+
+    Ok(AppliedTemplate {
+        template,
+        mode: WhiteboardTemplateMode::Organize,
+        frame_ids: frame_ids.to_vec(),
+        created_ids,
+        moved_ids,
+        bounds: union_rects(&frame_rects),
+        changed,
     })
 }
 
@@ -1922,5 +2630,203 @@ mod tests {
         assert_eq!(snap["stickies"]["todo"].as_array().unwrap().len(), 3);
         assert_eq!(snap["selected"][0]["id"], "n1");
         assert_eq!(snap["selected"][0]["title"], "Voice Hub");
+    }
+
+    fn assert_zero_overlap(rects: &[Rect], label: &str) {
+        for i in 0..rects.len() {
+            for j in (i + 1)..rects.len() {
+                assert!(
+                    !rects[i].intersects_with_margin(rects[j], 0.0),
+                    "{label}: rect[{i}] ({:?}) overlapped rect[{j}] ({:?})",
+                    rects[i],
+                    rects[j]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn all_four_meeting_templates_apply_cleanly_without_overlap_and_are_idempotent() {
+        for template in [
+            WhiteboardMeetingTemplateId::Architecture,
+            WhiteboardMeetingTemplateId::Kickoff,
+            WhiteboardMeetingTemplateId::Brainstorm,
+            WhiteboardMeetingTemplateId::Retro,
+        ] {
+            let mut doc = CanvasDocument::default();
+            let req = NoteCanvasApplyTemplateRequest {
+                id: "wb_tpl".into(),
+                template,
+                mode: Some(WhiteboardTemplateMode::Apply),
+                agent: None,
+                origin: None,
+                summary: None,
+            };
+            let res = apply_meeting_template(&mut doc, &req).expect("apply template");
+            assert_eq!(res.frame_ids.len(), 4);
+            assert_eq!(res.created_ids.len(), 8); // 4 frames + 4 starter guide stickies
+            assert!(res.moved_ids.is_empty());
+
+            let frame_rects: Vec<Rect> = res.frame_ids.iter().map(|id| doc.element_rect(id).expect("frame rect")).collect();
+            assert_zero_overlap(&frame_rects, template.as_str());
+
+            for (idx, fid) in res.frame_ids.iter().enumerate() {
+                let children = doc.child_rects(fid);
+                assert_eq!(children.len(), 1, "zone {idx} of {} should have 1 starter sticky", template.as_str());
+                let frect = frame_rects[idx];
+                assert!(children[0].x >= frect.x && children[0].right() <= frect.right());
+                assert!(children[0].y >= frect.y + FRAME_HEADER_H && children[0].bottom() <= frect.bottom());
+            }
+
+            // Re-applying the same template is idempotent.
+            let again = apply_meeting_template(&mut doc, &req).expect("idempotent re-apply");
+            assert!(again.created_ids.is_empty());
+            assert!(again.changed.is_empty());
+        }
+    }
+
+    #[test]
+    fn organize_mode_routes_stickies_images_and_flowcharts_into_semantic_zones_preserving_bound_arrows() {
+        for template in [
+            WhiteboardMeetingTemplateId::Architecture,
+            WhiteboardMeetingTemplateId::Kickoff,
+            WhiteboardMeetingTemplateId::Brainstorm,
+            WhiteboardMeetingTemplateId::Retro,
+        ] {
+            let mut doc = CanvasDocument::default();
+
+            // Seed a messy freeform board: ad-hoc frame, 3-node flowchart with 2 bound arrows,
+            // 4 scattered stickies (one per category), and 1 pinned image.
+            let flow = draw_flowchart(
+                &mut doc,
+                &NoteCanvasDrawFlowchartRequest {
+                    id: "wb_org".into(),
+                    frame_id: Some("legacy_frm".into()),
+                    frame_title: Some("Ad-hoc Scratch".into()),
+                    frame_fill: None,
+                    direction: Some(CanvasFlowDirection::Lr),
+                    nodes: vec![
+                        CanvasFlowNodeInput { id: "fn_a".into(), title: "Client".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                        CanvasFlowNodeInput { id: "fn_b".into(), title: "Auth".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                        CanvasFlowNodeInput { id: "fn_c".into(), title: "Queue".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                    ],
+                    edges: vec![
+                        CanvasFlowEdgeInput { id: Some("e_ab".into()), from: "fn_a".into(), to: "fn_b".into(), label: Some("JWT".into()), style: None, curve: None },
+                        CanvasFlowEdgeInput { id: Some("e_bc".into()), from: "fn_b".into(), to: "fn_c".into(), label: Some("Enqueue".into()), style: None, curve: None },
+                    ],
+                    agent: None,
+                    origin: None,
+                    summary: None,
+                },
+                "legacy_frm",
+            )
+            .unwrap();
+            assert_eq!(flow.frame_id.as_deref(), Some("legacy_frm"));
+            let orig_ab_dx = doc.element_rect("fn_b").unwrap().x - doc.element_rect("fn_a").unwrap().x;
+            let orig_bc_dx = doc.element_rect("fn_c").unwrap().x - doc.element_rect("fn_b").unwrap().x;
+
+            for (sid, cat, title) in [
+                ("stk_topic", CanvasStickyCategory::Topic, "Define p99 SLA"),
+                ("stk_dec", CanvasStickyCategory::Decision, "Adopt Loro CRDT"),
+                ("stk_risk", CanvasStickyCategory::Risk, "Token replay window"),
+                ("stk_todo", CanvasStickyCategory::Todo, "Ship refresh mutex"),
+            ] {
+                add_sticky(
+                    &mut doc,
+                    &NoteCanvasAddStickyRequest {
+                        id: "wb_org".into(),
+                        category: cat,
+                        title: title.into(),
+                        body: None,
+                        sticky_id: Some(sid.into()),
+                        frame_id: None,
+                        near_element_id: None,
+                        x: Some(JsNumber(90.0)),
+                        y: Some(JsNumber(90.0)),
+                        w: None,
+                        h: None,
+                        agent: None,
+                        origin: None,
+                        summary: None,
+                    },
+                    sid,
+                )
+                .unwrap();
+            }
+
+            pin_image(
+                &mut doc,
+                &NoteCanvasPinImageRequest {
+                    id: "wb_org".into(),
+                    uri: "asset/wireframe.png".into(),
+                    attachment_id: None,
+                    alt: Some("Wireframe".into()),
+                    element_id: Some("img_wire".into()),
+                    frame_id: None,
+                    near_element_id: None,
+                    x: Some(JsNumber(100.0)),
+                    y: Some(JsNumber(100.0)),
+                    w: None,
+                    h: None,
+                    agent: None,
+                    origin: None,
+                    summary: None,
+                },
+                "img_wire",
+            )
+            .unwrap();
+
+            let res = apply_meeting_template(
+                &mut doc,
+                &NoteCanvasApplyTemplateRequest {
+                    id: "wb_org".into(),
+                    template,
+                    mode: Some(WhiteboardTemplateMode::Organize),
+                    agent: None,
+                    origin: None,
+                    summary: None,
+                },
+            )
+            .expect("organize board");
+
+            assert_eq!(res.frame_ids.len(), 4);
+            assert!(!doc.elements.contains_key("legacy_frm"), "legacy emptied frame should be cleaned up");
+
+            // 1. All 4 template frames must have zero overlap.
+            let frame_rects: Vec<Rect> = res.frame_ids.iter().map(|id| doc.element_rect(id).unwrap()).collect();
+            assert_zero_overlap(&frame_rects, &format!("organize-frames-{}", template.as_str()));
+
+            // 2. Every child inside each frame must have zero overlap and stay within its frame bounds.
+            for (z, fid) in res.frame_ids.iter().enumerate() {
+                let children = doc.child_rects(fid);
+                assert_zero_overlap(&children, &format!("organize-children-{}-z{z}", template.as_str()));
+                let fr = frame_rects[z];
+                for c in children {
+                    assert!(c.x >= fr.x && c.right() <= fr.right() + 0.5);
+                    assert!(c.y >= fr.y + FRAME_HEADER_H && c.bottom() <= fr.bottom() + 0.5);
+                }
+            }
+
+            // 3. Flowchart cluster keeps relative spacing & bound arrows keep their endpoints + updated parentId.
+            let flow_frame = &res.frame_ids[route_flowchart_zone(template)];
+            assert_eq!(doc.elements["fn_a"]["parentId"], *flow_frame);
+            assert_eq!(doc.elements["fn_b"]["parentId"], *flow_frame);
+            assert_eq!(doc.elements["fn_c"]["parentId"], *flow_frame);
+            assert_eq!(doc.elements["e_ab"]["parentId"], *flow_frame);
+            assert_eq!(doc.elements["e_ab"]["from"]["id"], "fn_a");
+            assert_eq!(doc.elements["e_ab"]["to"]["id"], "fn_b");
+            assert_eq!(doc.elements["e_bc"]["parentId"], *flow_frame);
+            let new_ab_dx = doc.element_rect("fn_b").unwrap().x - doc.element_rect("fn_a").unwrap().x;
+            let new_bc_dx = doc.element_rect("fn_c").unwrap().x - doc.element_rect("fn_b").unwrap().x;
+            assert!((new_ab_dx - orig_ab_dx).abs() < 0.2);
+            assert!((new_bc_dx - orig_bc_dx).abs() < 0.2);
+
+            // 4. Stickies and image landed in their exact semantic zones.
+            assert_eq!(doc.elements["stk_topic"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Topic)]);
+            assert_eq!(doc.elements["stk_dec"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Decision)]);
+            assert_eq!(doc.elements["stk_risk"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Risk)]);
+            assert_eq!(doc.elements["stk_todo"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Todo)]);
+            assert_eq!(doc.elements["img_wire"]["parentId"], res.frame_ids[route_image_zone(template)]);
+        }
     }
 }

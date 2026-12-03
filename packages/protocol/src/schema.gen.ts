@@ -5496,6 +5496,8 @@ export const NoteDocApplyOpsRequest = z.object({
 export const CanvasFramePlacement = z.enum(T.CanvasFramePlacementValues) satisfies Codec<T.CanvasFramePlacement>;
 export const CanvasFlowDirection = z.enum(T.CanvasFlowDirectionValues) satisfies Codec<T.CanvasFlowDirection>;
 export const CanvasStickyCategory = z.enum(T.CanvasStickyCategoryValues) satisfies Codec<T.CanvasStickyCategory>;
+export const WhiteboardMeetingTemplateId = z.enum(T.WhiteboardMeetingTemplateIdValues) satisfies Codec<T.WhiteboardMeetingTemplateId>;
+export const WhiteboardTemplateMode = z.enum(T.WhiteboardTemplateModeValues) satisfies Codec<T.WhiteboardTemplateMode>;
 export const CanvasRect = z.object({
   x: z.number(),
   y: z.number(),
@@ -5615,6 +5617,24 @@ export const NoteCanvasMeetingWrapUpResult = z.object({
   docTitle: z.string(),
   createdIssues: z.array(NoteCanvasWrapUpIssue),
 }) satisfies Codec<T.NoteCanvasMeetingWrapUpResult>;
+export const NoteCanvasApplyTemplateRequest = z.object({
+  id: NoteId,
+  template: WhiteboardMeetingTemplateId,
+  mode: z.exactOptional(WhiteboardTemplateMode),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasApplyTemplateRequest>;
+export const NoteCanvasApplyTemplateResult = z.object({
+  noteId: NoteId,
+  seq: z.number(),
+  template: WhiteboardMeetingTemplateId,
+  mode: WhiteboardTemplateMode,
+  frameIds: z.array(z.string()),
+  createdIds: z.array(z.string()),
+  movedIds: z.array(z.string()),
+  bounds: CanvasRect,
+}) satisfies Codec<T.NoteCanvasApplyTemplateResult>;
 export const BaseSheet = z.object({
   id: z.string(),
   name: z.string(),

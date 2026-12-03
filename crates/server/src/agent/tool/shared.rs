@@ -12,7 +12,8 @@ use vibevalley_protocol::{
     AcceptancePreset, ActorRef, ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseRunAgentColumnRequest,
     BaseRunAgentColumnResult, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest, BaseViewSnapshot, DocView, EntityKind, EntityLink,
     EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
-    NoteAssetImportRequest, NoteAssetImportResult, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest,
+    NoteAssetImportRequest, NoteAssetImportResult, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
+    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest,
     NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCard, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest,
     NoteFileWriteRequest,
     NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session,
@@ -788,6 +789,17 @@ pub(super) async fn canvas_pin_image(
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     let maker = caller.prepare_origin(&mut req.origin);
     tools.note.canvas_pin_image(&maker, &req).await.for_caller(caller)
+}
+
+pub(super) async fn canvas_apply_template(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCanvasApplyTemplateRequest,
+) -> Result<NoteCanvasApplyTemplateResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    tools.note.canvas_apply_template(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {

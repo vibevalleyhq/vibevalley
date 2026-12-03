@@ -230,6 +230,7 @@ fn entries() -> Vec<ToolEntry> {
         entry!("note.canvas.drawFlowchart", "note_canvas_draw_flowchart", vibevalley_protocol::NoteCanvasDrawFlowchartRequest => content::note_canvas_draw_flowchart),
         entry!("note.canvas.addSticky", "note_canvas_add_sticky", vibevalley_protocol::NoteCanvasAddStickyRequest => content::note_canvas_add_sticky),
         entry!("note.canvas.pinImage", "note_canvas_pin_image", vibevalley_protocol::NoteCanvasPinImageRequest => content::note_canvas_pin_image),
+        entry!("note.canvas.applyTemplate", "note_canvas_apply_template", vibevalley_protocol::NoteCanvasApplyTemplateRequest => content::note_canvas_apply_template),
         entry!("note.base.create", "note_base_create", vibevalley_protocol::BaseCreateRequest => content::note_base_create),
         entry!("note.base.view", "note_base_view", vibevalley_protocol::BaseViewRequest => content::note_base_view),
         entry!("note.base.mutateColumn", "note_base_schema_mutate", vibevalley_protocol::BaseColumnMutateRequest => content::note_base_schema_mutate),

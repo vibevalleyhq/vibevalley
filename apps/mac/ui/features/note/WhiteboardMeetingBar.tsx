@@ -1,7 +1,15 @@
 import { computed, effect, Image, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { HostLiveVoicePhase, NoteCanvasMeetingWrapUpResult, NoteId, ViewportRect } from "@vibevalley/protocol";
+import type {
+  HostLiveVoicePhase,
+  NoteCanvasApplyTemplateResult,
+  NoteCanvasMeetingWrapUpResult,
+  NoteId,
+  ViewportRect,
+  WhiteboardMeetingTemplateId,
+  WhiteboardTemplateMode,
+} from "@vibevalley/protocol";
 
 import { roleAvatarUrl } from "../../design/art";
 import { Button } from "../../design/Button";
@@ -9,6 +17,7 @@ import { defaultWorkerAvatar } from "../../design/domain/avatar";
 import { useDesignHost } from "../../design/host";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
+import { Popover } from "../../design/Popover";
 import { Dot } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
@@ -81,11 +90,49 @@ function voiceBadgeMeta(phase: HostLiveVoicePhase, muted: boolean, speaking: boo
   return { dot: "idle", bgClass: "bg-side", textClass: "text-muted", label: t("web.note.whiteboard.meeting.statusReady") };
 }
 
+export interface MeetingTemplateItem {
+  readonly id: WhiteboardMeetingTemplateId;
+  readonly dot: "water" | "leaf" | "wheat" | "berry";
+}
+
+export const MEETING_TEMPLATES: readonly MeetingTemplateItem[] = [
+  { id: "architecture", dot: "water" },
+  { id: "kickoff", dot: "berry" },
+  { id: "brainstorm", dot: "wheat" },
+  { id: "retro", dot: "leaf" },
+];
+
+export function templateCopy(id: WhiteboardMeetingTemplateId): { readonly name: string; readonly desc: string } {
+  switch (id) {
+    case "architecture":
+      return {
+        name: t("web.note.whiteboard.meeting.templates.architecture.name"),
+        desc: t("web.note.whiteboard.meeting.templates.architecture.desc"),
+      };
+    case "kickoff":
+      return {
+        name: t("web.note.whiteboard.meeting.templates.kickoff.name"),
+        desc: t("web.note.whiteboard.meeting.templates.kickoff.desc"),
+      };
+    case "brainstorm":
+      return {
+        name: t("web.note.whiteboard.meeting.templates.brainstorm.name"),
+        desc: t("web.note.whiteboard.meeting.templates.brainstorm.desc"),
+      };
+    case "retro":
+      return {
+        name: t("web.note.whiteboard.meeting.templates.retro.name"),
+        desc: t("web.note.whiteboard.meeting.templates.retro.desc"),
+      };
+  }
+}
+
 export interface WhiteboardMeetingBarProps {
   readonly noteId: NoteId;
   readonly title: string;
   readonly active: boolean;
   readonly readOnly?: boolean | undefined;
+  readonly elementCount?: number | undefined;
   readonly peers: readonly PresenceBadgePeer[];
   readonly selectedIds: readonly string[];
   readonly selectedLabels: readonly string[];
@@ -94,6 +141,7 @@ export interface WhiteboardMeetingBarProps {
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onViewportContextSync?: ((ctx: MeetingViewportContext) => void) | undefined;
   readonly onWrappedUp?: ((result: NoteCanvasMeetingWrapUpResult) => void) | undefined;
+  readonly onTemplateApplied?: ((result: NoteCanvasApplyTemplateResult) => void) | undefined;
 }
 
 export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
@@ -103,6 +151,7 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
   const voicePhase = signal<HostLiveVoicePhase>("idle");
   const voiceMuted = signal(false);
   const voiceSpeaking = signal(false);
+  const templatesOpen = signal(false);
   const voiceSessionId = () => `wb-meeting-${String(props.noteId)}`;
   let polling = false;
 
@@ -169,10 +218,108 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
     });
   };
 
+  const runTemplate = (template: WhiteboardMeetingTemplateId, mode: WhiteboardTemplateMode) => {
+    if (props.readOnly === true || act.busy()) return;
+    templatesOpen.set(false);
+    void act.run(async () => {
+      const res = await api.note.canvas.applyTemplate({
+        id: props.noteId,
+        template,
+        mode,
+      });
+      const copy = templateCopy(template);
+      const msg =
+        mode === "organize"
+          ? t("web.note.whiteboard.meeting.templates.organizedToast", { name: copy.name, n: res.movedIds.length })
+          : t("web.note.whiteboard.meeting.templates.appliedToast", { name: copy.name, n: res.frameIds.length });
+      toast(msg, "info");
+      props.onTemplateApplied?.(res);
+    });
+  };
+
+  const hasElements = () => (props.elementCount ?? 0) > 0;
+
+  const renderTemplatePopover = () => (
+    <Popover
+      open={templatesOpen()}
+      onOpenChange={(e) => templatesOpen.set(e.open)}
+      layer="wb-meeting-templates"
+      triggerTestId="wb-meeting-templates-trigger"
+      placement="bottom"
+      align="start"
+      offset={6}
+      popupClass="w-84 rounded-xl border border-line bg-elevated p-3 shadow-float"
+      trigger={
+        <Button
+          size="compact"
+          tone="plain"
+          icon="catalog"
+          testID="wb-meeting-templates-trigger"
+          disabled={props.readOnly === true || act.busy()}
+          onPress={() => templatesOpen.set(!templatesOpen())}
+        >
+          {t("web.note.whiteboard.meeting.templates.button")}
+        </Button>
+      }
+    >
+      <View
+        ref={(el) => {
+          templatesMenuRef = el;
+        }}
+        testID="wb-meeting-templates-menu"
+        class="gap-2.5"
+      >
+        <View class="gap-0.5">
+          <Text class="text-xs font-semibold text-ink">{t("web.note.whiteboard.meeting.templates.title")}</Text>
+          <Text class="text-2xs text-muted">{t("web.note.whiteboard.meeting.templates.subtitle")}</Text>
+        </View>
+        <View class="gap-1.5">
+          <Each of={MEETING_TEMPLATES} key={(item) => item.id}>
+            {(item) => {
+              const copy = () => templateCopy(item().id);
+              return (
+                <View testID={`wb-tpl-card-${item().id}`} class="gap-1.5 rounded-lg border border-line bg-page px-2.5 py-2">
+                  <View class="flex-row items-center gap-1.5">
+                    <Dot tone={item().dot} size={6} ring={false} />
+                    <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{copy().name}</Text>
+                  </View>
+                  <Text class="text-2xs text-muted">{copy().desc}</Text>
+                  <View class="flex-row items-center gap-1.5 pt-0.5">
+                    <Button
+                      size="compact"
+                      tone="plain"
+                      icon="add"
+                      testID={`wb-tpl-apply-${item().id}`}
+                      disabled={props.readOnly === true || act.busy()}
+                      onPress={() => runTemplate(item().id, "apply")}
+                    >
+                      {t("web.note.whiteboard.meeting.templates.apply")}
+                    </Button>
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      icon="shuffle"
+                      testID={`wb-tpl-organize-${item().id}`}
+                      disabled={props.readOnly === true || act.busy() || !hasElements()}
+                      onPress={() => runTemplate(item().id, "organize")}
+                    >
+                      {t("web.note.whiteboard.meeting.templates.organize")}
+                    </Button>
+                  </View>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      </View>
+    </Popover>
+  );
+
   let toggleRef: ViewRef | undefined;
   let barRef: ViewRef | undefined;
   let selectionRef: ViewRef | undefined;
   let wrapUpRef: ViewRef | undefined;
+  let templatesMenuRef: ViewRef | undefined;
 
   useVdpNode({
     testId: "wb-meeting-toggle",
@@ -199,6 +346,11 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
     getRef: () => wrapUpRef,
     onPress: () => runWrapUp(),
   });
+  useVdpNode({
+    testId: "wb-meeting-templates-menu",
+    role: "dialog",
+    getRef: () => templatesMenuRef,
+  });
 
   const peerAvatarSrc = (peer: PresenceBadgePeer) => {
     const dir = assetsDir();
@@ -210,15 +362,17 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
     <If
       when={props.active}
       else={
-        <View
-          ref={(el) => {
-            toggleRef = el;
-          }}
-          class="pointer-events-auto"
-        >
-          <Button size="compact" tone="plain" icon="call" testID="wb-meeting-toggle" disabled={props.readOnly === true} onPress={() => props.onToggle()}>
-            {t("web.note.whiteboard.meeting.toggle")}
-          </Button>
+        <View class="pointer-events-auto flex-row items-center gap-1.5">
+          <View
+            ref={(el) => {
+              toggleRef = el;
+            }}
+          >
+            <Button size="compact" tone="plain" icon="call" testID="wb-meeting-toggle" disabled={props.readOnly === true} onPress={() => props.onToggle()}>
+              {t("web.note.whiteboard.meeting.toggle")}
+            </Button>
+          </View>
+          {renderTemplatePopover()}
         </View>
       }
     >
@@ -268,6 +422,8 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
           <Icon name="realtime" size={11} tone={props.selectedIds.length > 0 ? "accent" : "muted"} />
           <Text class={`text-2xs font-medium tabular-nums ${props.selectedIds.length > 0 ? "text-ink" : "text-muted"}`}>{selectionLabel()}</Text>
         </View>
+
+        {renderTemplatePopover()}
 
         <View
           ref={(el) => {
