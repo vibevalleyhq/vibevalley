@@ -464,7 +464,7 @@ pub(super) async fn message_by_send_key_impl(tx: &Tx, sender: &str, key: &str) -
     let mut guard = tx.lock().await;
     Ok(table(channel_message::TABLE)
         .where_eq(msg_cols::sender_id, sender)
-        .where_eq(msg_cols::send_key, key)
+        .where_eq(msg_cols::send_key, Some(key))
         .first(&mut *guard)
         .await?
         .map(msg_row_from_model))
@@ -709,7 +709,7 @@ async fn settle_delivery_impl(db: &Database, id: i64, status: &str, at: i64) -> 
                     .where_any(|sub| {
                         sub.where_eq(part_cols::participant_id, delivery.recipient_id.as_str())
                             .where_eq(part_cols::participant_id, agent_prefixed.as_str())
-                            .where_eq(part_cols::agent_id, delivery.recipient_id.as_str())
+                            .where_eq(part_cols::agent_id, Some(delivery.recipient_id.as_str()))
                     })
                     .order_desc(part_cols::channel_id)
                     .value(part_cols::participant_id, &mut *guard)
@@ -944,7 +944,7 @@ impl ChannelService {
         super::super::prune_by_cutoff_batch(&self.db, channel_delivery::TABLE, deliv_cols::id, limit, |q| {
             q.where_ne(deliv_cols::status, "pending")
                 .where_not_null(deliv_cols::settled_at)
-                .where_lt(deliv_cols::settled_at, before_ms)
+                .where_lt(deliv_cols::settled_at, Some(before_ms))
         })
         .await
     }

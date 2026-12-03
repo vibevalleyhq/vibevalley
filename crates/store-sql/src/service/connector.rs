@@ -24,7 +24,7 @@ pub use vibevalley_work::store_types::{ConnectorAccountRow, ConnectorInboundRow,
 pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = vibevalley_kit::queue::outbox::DEFAULT_OUTBOX_LEASE_MS;
 
 fn with_expired_lease(q: TableQuery<connector_outbox::Row>, at: i64) -> TableQuery<connector_outbox::Row> {
-    q.where_any(|sub| sub.where_null(outbox_cols::locked_until).where_lte(outbox_cols::locked_until, at))
+    q.where_any(|sub| sub.where_null(outbox_cols::locked_until).where_lte(outbox_cols::locked_until, Some(at)))
 }
 
 fn with_outbox_claimable(q: TableQuery<connector_outbox::Row>, at: i64) -> TableQuery<connector_outbox::Row> {
@@ -186,7 +186,7 @@ impl ConnectorService {
 
     pub async fn accounts_in(&self, channel: &str) -> DbResult<i64> {
         Ok(table(connector_account::TABLE)
-            .where_eq(acct_cols::channel_id, channel)
+            .where_eq(acct_cols::channel_id, Some(channel))
             .count(self.db.read_pool())
             .await?)
     }
@@ -431,7 +431,7 @@ impl ConnectorService {
     pub async fn message_of_ext(&self, id: ConnectorID, ext: &str) -> DbResult<Option<String>> {
         if let Some(message_id) = table(connector_outbox::TABLE)
             .where_eq(outbox_cols::connector, id.as_str())
-            .where_eq(outbox_cols::ext_id, ext)
+            .where_eq(outbox_cols::ext_id, Some(ext))
             .value(outbox_cols::message_id, self.db.read_pool())
             .await?
         {

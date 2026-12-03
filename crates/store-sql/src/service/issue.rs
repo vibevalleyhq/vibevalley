@@ -391,7 +391,7 @@ fn issue_upsert_spec(u: UpsertSpec) -> UpsertSpec {
 
 async fn put_issue_checked_impl(mut db: impl ReborrowExec, t: &Issue, expected_revision: i64) -> DbResult<i64> {
     use issue::cols as c;
-    ensure_issue_body_notes_impl(db.as_exec(), &[t]).await?;
+    ensure_issue_body_notes_impl(&mut db, &[t]).await?;
     let exec = db.as_exec();
     let mut q = RawQuery::new(exec.backend());
     q.sql("SELECT \"auto_review\", \"revision\" FROM \"issue\" WHERE \"id\" = ")
@@ -424,7 +424,7 @@ async fn put_issue_checked_impl(mut db: impl ReborrowExec, t: &Issue, expected_r
 
 async fn put_issue_impl(mut db: impl ReborrowExec, t: &Issue) -> DbResult<()> {
     use issue::cols as c;
-    ensure_issue_body_notes_impl(db.as_exec(), &[t]).await?;
+    ensure_issue_body_notes_impl(&mut db, &[t]).await?;
     let existing_auto_review: Option<StoredAutoReview> = table(issue::TABLE)
         .where_eq(c::id, t.id.as_str())
         .value(c::auto_review, db.as_exec())
@@ -458,7 +458,7 @@ async fn put_issues_batch_impl(mut db: impl ReborrowExec, issues: &[Issue]) -> D
             deduped.push(item);
         }
     }
-    ensure_issue_body_notes_impl(db.as_exec(), &deduped).await?;
+    ensure_issue_body_notes_impl(&mut db, &deduped).await?;
 
     let mut existing_map: HashMap<String, Option<StoredAutoReview>> = HashMap::with_capacity(deduped.len());
     for chunk in deduped.chunks(MAX_SQL_BIND_PARAMS) {

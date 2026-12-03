@@ -35,7 +35,7 @@ flowchart LR
 
 ## 模型和不变量
 
-- **单一真源与 `Outbox`**：写库只经 `ctx.service`，不维护内存影子库；外部投递同事务写 `outbox_item`，提交后 `mark_dirty(mask)` 唤醒 `StateFeed`。`crates/store-sql` 外禁导 `sea_orm::` 与 `db::entity`。
+- **单一真源与 `Outbox`**：写库只经 `ctx.service`，不维护内存影子库；外部投递同事务写 `outbox_item`，提交后 `mark_dirty(mask)` 唤醒 `StateFeed`。`crates/store-sql` 外禁导 `db::entity`。
 - **单航班脏合并**：`StateFeed` 经 `SliceWakeGate`（受 `loom` 检验）合并脏信号，只重算命中切片并共享 `Arc<str>`，未脏切片零开销；`LiveState` 只存瞬态不落库。
 - **统一信封与幂等**：命令走 `POST /api/v1/<路径>`，返回 `{ bizCode, message, data?, error? }`；`requestKey`（≤ 64 字符）5 分钟幂等缓存成功结果；`debug.*` 仅 `VIBEVALLEY_DEBUG=1` + 本机用户启用。
 - **签名级鉴权**：`gateway/http/auth.rs` 在 handler 签名声明提取器（`Authenticated` / `AuthenticatedQuery` / `LocalOnly` / 机器 WS），禁在函数体散写鉴权。

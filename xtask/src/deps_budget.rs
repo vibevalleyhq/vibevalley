@@ -7,10 +7,10 @@ use std::path::Path;
 use std::process::Command;
 
 /// Third-party crates (name and version) the workspace's normal and build dependencies compile for macOS.
-pub const EXTERNAL_CRATES_CEILING: usize = 728;
+pub const EXTERNAL_CRATES_CEILING: usize = 708;
 
 /// Third-party crate names compiled in two or more versions.
-pub const DUPLICATE_CRATES_CEILING: usize = 56;
+pub const DUPLICATE_CRATES_CEILING: usize = 55;
 
 const TARGET: &str = "aarch64-apple-darwin";
 

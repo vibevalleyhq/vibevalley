@@ -33,7 +33,7 @@ fn apply_claimable_filter(q: TableQuery<session_mailbox::Row>, at: i64) -> Table
         q.where_eq(session_mailbox::cols::status, DbMailboxStatus::Pending).where_all(|q| {
             q.where_eq(session_mailbox::cols::status, DbMailboxStatus::Claimed).where_any(|q| {
                 q.where_null(session_mailbox::cols::locked_until)
-                    .where_lte(session_mailbox::cols::locked_until, at)
+                    .where_lte(session_mailbox::cols::locked_until, Some(at))
             })
         })
     })
@@ -296,7 +296,7 @@ impl SessionService {
             .where_eq(session_mailbox::cols::status, DbMailboxStatus::Claimed)
             .where_any(|q| {
                 q.where_null(session_mailbox::cols::locked_until)
-                    .where_lte(session_mailbox::cols::locked_until, at)
+                    .where_lte(session_mailbox::cols::locked_until, Some(at))
             })
             .update(|s| {
                 s.set(session_mailbox::cols::status, DbMailboxStatus::Pending)

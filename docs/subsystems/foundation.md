@@ -25,7 +25,7 @@
 flowchart TD
   R0["Ring 0: kit"] --> R1["Ring 1: protocol / core / i18n"]
   R1 --> R2["Ring 2: note / farm / media / work / execution / oar / agent / machine / mcp / rich"]
-  R2 --> L2["L2 Store: store-sql (SeaORM isolated)"]
+  R2 --> L2["L2 Store: store-sql (sql_table! isolated)"]
   L2 --> R3["Ring 3: server (App -> Router -> Gateway) / cli / apps/mac"]
   R1 -->|"just gen-protocol"| TS["packages/protocol (shapes / schema / endpoints / client .gen.ts)"]
 ```
@@ -39,7 +39,7 @@ flowchart TD
 ### 契约规则和数据库
 
 - **Rust 生成 TS**：改 `crates/protocol/src/contract/` 后跑 `just gen-protocol`，不手改生成物；进程内桥用 `trusted(link)` 免解码，远程门用 `validated(link)` 走 Zod；共享计算留在 Rust，禁 TS 孪生实现。
-- **双后端 SQL（SQLite + PostgreSQL）**：SeaORM + SeaQuery 共用 `Database`；SQLite 开 WAL + 读写池分离（单连接串行写），传 `VIBEVALLEY_DATABASE_URL` 切 PG；启动期 `verify_schema` 核验表结构。
+- **双后端 SQL（SQLite + PostgreSQL）**：`vibevalley_kit::db`（`SqlPool` + `qb`）共用 `Database`；SQLite 开 WAL + 读写池分离（单连接串行写），传 `VIBEVALLEY_DATABASE_URL` 切 PG；启动期 `verify_schema` 核验表结构。
 
 ### 测试金字塔
 
@@ -58,7 +58,7 @@ flowchart TD
 
 ## 为什么这样
 
-- **扁平单数装配 + `store-sql` 独占 SeaORM**：目录直映无环 DAG，避免多层人工分组与分散查询难审计。
+- **扁平单数装配 + `store-sql` 独占表定义**：目录直映无环 DAG，避免多层人工分组与分散查询难审计。
 - **零新依赖 `xtask`**：纯 `std` 词法分析保秒级编译，避免多套外部配置漂移。
 - **模型提示仅留中文**：省去双语提示调优与评测漂移。
 

@@ -104,7 +104,7 @@ async fn upsert_checked_impl<'a>(db: impl IntoExec<'a>, c: &Cron, issue_id: Opti
 async fn set_issue_impl(mut db: impl ReborrowExec, id: &str, issue_id: Option<&str>) -> DbResult<()> {
     if let Some(iid) = issue_id {
         table(cron::TABLE)
-            .where_eq(cols::issue_id, iid)
+            .where_eq(cols::issue_id, Some(iid))
             .where_ne(cols::id, id)
             .update(|s| s.set(cols::issue_id, Option::<String>::None))
             .exec(db.as_exec())
@@ -150,7 +150,7 @@ impl CronService {
 
     pub async fn cron_of_issue(&self, issue_id: &str) -> DbResult<Option<String>> {
         Ok(table(cron::TABLE)
-            .where_eq(cols::issue_id, issue_id)
+            .where_eq(cols::issue_id, Some(issue_id))
             .value(cols::id, self.db.read_pool())
             .await?)
     }

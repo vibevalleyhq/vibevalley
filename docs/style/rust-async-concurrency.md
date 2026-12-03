@@ -12,7 +12,7 @@
 
 ## Hub 与 Axum 网关收敛
 
-- **派发与阻塞池**：[lib.rs](crates/server/src/lib.rs) 对 I/O 或长耗时端点用 `Hub::on_async` / `on_subscription_async`，极短内存读保留 `Hub::on`；同步文件/外部调用走 `spawn_blocking_traced`（自动传播 `Dispatch` 与 `Span`）；数据库查询用异步 SeaORM `DatabaseConnection` 直接 `.await`。
+- **派发与阻塞池**：[lib.rs](crates/server/src/lib.rs) 对 I/O 或长耗时端点用 `Hub::on_async` / `on_subscription_async`，极短内存读保留 `Hub::on`；同步文件/外部调用走 `spawn_blocking_traced`（自动传播 `Dispatch` 与 `Span`）；数据库查询用异步 `vibevalley_kit::db::SqlPool` 直接 `.await`。
 - **强类型鉴权提取器**（[auth.rs](crates/server/src/gateway/http/auth.rs)，处理函数内不再手写 header 校验）：
 
 | 提取器 | 校验规则 | 典型路由 |

@@ -357,7 +357,7 @@ pub(super) async fn delete_channel_impl(tx: &Tx, id: &str) -> DbResult<()> {
         .sql(")");
     q_part.exec(&mut *guard).await?;
 
-    table(channel::TABLE).where_eq(cols::parent_id, id).delete(&mut *guard).await?;
+    table(channel::TABLE).where_eq(cols::parent_id, Some(id)).delete(&mut *guard).await?;
 
     table(channel_message::TABLE).where_eq(msg_cols::channel_id, id).delete(&mut *guard).await?;
 

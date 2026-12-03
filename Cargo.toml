@@ -73,16 +73,6 @@ resvg = { version = "0.48.1", default-features = false }
 roxmltree = "0.21.2"
 rquickjs = { package = "quickjs-jit", version = "0.14.2" }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
-sea-orm = { version = "2.0.4", default-features = false, features = [
-  "macros",
-  "with-json",
-  "with-uuid",
-  "runtime-tokio-rustls",
-  "sqlx-sqlite",
-  "sqlite-use-returning-for-3_35",
-] }
-sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-sqlite", "sqlite-use-returning-for-3_35"] }
-sea-query = { version = "1.0.2", default-features = false, features = ["backend-sqlite", "with-json", "with-uuid", "thread-safe"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }

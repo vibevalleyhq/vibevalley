@@ -60,15 +60,6 @@ const READ_POOL_MAX_CONNECTIONS: u32 = 6;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 const MIGRATION_BACKUPS_KEEP: usize = 5;
 
-/// Temporary bridge until `durable-sql` merges (`Store::from_sql_pools` + `durable::migration::{up, has_pending_migrations}`).
-fn durable_sea_orm_bridge(pool: &SqlPool) -> sea_orm::DatabaseConnection {
-    match pool {
-        SqlPool::Sqlite(p) => sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(p.clone()),
-        #[cfg(feature = "postgres")]
-        SqlPool::Postgres(p) => sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(p.clone()),
-    }
-}
-
 async fn has_pre_squash_server_migrations(pool: &SqlPool) -> DbResult<bool> {
     let table_exists_sql = match pool.backend() {
         DbBackend::Postgres => {
@@ -142,15 +133,9 @@ async fn backup_sqlite_before_migration(pool: &SqlPool, db_path: &Path, force_ba
     }
     if !force_backup {
         let server_pending = migration::has_pending_migrations(pool).await?;
-        // TODO(integrator): replace with `vibevalley_agent::durable::migration::has_pending_migrations(pool).await` once durable-sql merges.
-        let durable_pending = {
-            use sea_orm_migration::MigratorTrait as _;
-            let conn = durable_sea_orm_bridge(pool);
-            !vibevalley_agent::durable::migration::Migrator::get_pending_migrations(&conn)
-                .await
-                .map_err(|e| DbError::custom(e.to_string()))?
-                .is_empty()
-        };
+        let durable_pending = vibevalley_agent::durable::migration::has_pending_migrations(pool)
+            .await
+            .map_err(|e| DbError::custom(e.to_string()))?;
         if !server_pending && !durable_pending {
             return Ok(None);
         }
@@ -219,14 +204,9 @@ async fn run_migrations_and_verify(pool: &SqlPool, backend: DbBackend, db_path: 
     }
     tracing::info!(backend = ?backend, path = ?db_path, "running database migrations");
     migration::up(pool).await?;
-    // TODO(integrator): replace with `vibevalley_agent::durable::migration::up(pool).await` once durable-sql merges.
-    {
-        use sea_orm_migration::MigratorTrait as _;
-        let conn = durable_sea_orm_bridge(pool);
-        vibevalley_agent::durable::migration::Migrator::up(&conn, None)
-            .await
-            .map_err(|e| DbError::custom(e.to_string()))?;
-    }
+    vibevalley_agent::durable::migration::up(pool)
+        .await
+        .map_err(|e| DbError::custom(e.to_string()))?;
 
     if let Err(err) = verify::verify_schema(pool, backend, db_path).await {
         if let Some(report) = err.schema_mismatch() {
@@ -399,17 +379,18 @@ impl Database {
         if let Some(store) = self.durable.lock().clone() {
             return Ok(store);
         }
-        // TODO(integrator): replace with `Store::from_sql_pools(self.write_pool.clone(), ..., now_ms)` once durable-sql merges.
         let store = match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
-                let write_conn = durable_sea_orm_bridge(&self.write_pool);
-                let read_conn = durable_sea_orm_bridge(&self.read_pool);
-                vibevalley_agent::durable::Store::from_sea_orm_conns(write_conn, Some(read_conn), vibevalley_agent::durable::now_ms).await?
+                vibevalley_agent::durable::Store::from_sql_pools(
+                    self.write_pool.clone(),
+                    Some(self.read_pool.clone()),
+                    vibevalley_agent::durable::now_ms,
+                )
+                .await?
             }
             #[cfg(feature = "postgres")]
             DbBackendState::Postgres => {
-                let write_conn = durable_sea_orm_bridge(&self.write_pool);
-                vibevalley_agent::durable::Store::from_sea_orm_conns(write_conn, None, vibevalley_agent::durable::now_ms).await?
+                vibevalley_agent::durable::Store::from_sql_pools(self.write_pool.clone(), None, vibevalley_agent::durable::now_ms).await?
             }
         };
         let mut slot = self.durable.lock();

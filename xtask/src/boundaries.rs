@@ -812,14 +812,17 @@ fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex
     let stripped = strip_comments_keep_strings(raw);
     let mut tables: Vec<(usize, String)> = Vec::new();
     let mut cursor = 0usize;
-    while let Some(rel_idx) = stripped[cursor..].find("table_name") {
+    while let Some(rel_idx) = stripped[cursor..].find("sql_table!") {
         let start = cursor + rel_idx;
         let line = index.line_at(start);
-        cursor = start + "table_name".len();
-        let after_kw = stripped[cursor..].trim_start();
-        if let Some(after_eq) = after_kw.strip_prefix('=') {
-            let after_eq = after_eq.trim_start();
-            if let Some(after_quote) = after_eq.strip_prefix('"')
+        cursor = start + "sql_table!".len();
+        let after_macro = stripped[cursor..].trim_start();
+        if let Some(body) = after_macro.strip_prefix('{').or_else(|| after_macro.strip_prefix('('))
+            && let Some(paren_open) = body.find('(')
+            && let Some(paren_close) = body[paren_open + 1..].find(')')
+        {
+            let inner = body[paren_open + 1..paren_open + 1 + paren_close].trim();
+            if let Some(after_quote) = inner.strip_prefix('"')
                 && let Some(end_quote) = after_quote.find('"')
             {
                 tables.push((line, after_quote[..end_quote].to_owned()));
@@ -834,10 +837,10 @@ fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex
             file: file_path.to_owned(),
             line,
             message: format!(
-                "entity file `{file_name}` declares {} `table_name` attribute(s), expected exactly 1 (`{stem}`)",
+                "entity file `{file_name}` declares {} `sql_table!` table(s), expected exactly 1 (`{stem}`)",
                 tables.len()
             ),
-            fix: format!("Keep one `Model` with `#[sea_orm(table_name = \"{stem}\")]` in `db/entity/{file_name}`."),
+            fix: format!("Keep one `sql_table! {{ pub cols (\"{stem}\") -> Row {{ ... }} }}` in `db/entity/{file_name}`."),
             details: Vec::new(),
         });
     } else if tables[0].1 != stem {
@@ -845,8 +848,8 @@ fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex
             rule: BoundaryRule::OneTableOneEntityFile,
             file: file_path.to_owned(),
             line: tables[0].0,
-            message: format!("entity file `{file_name}` declares `table_name = \"{}\"` instead of `\"{stem}\"`", tables[0].1),
-            fix: format!("Rename the file or update `table_name` so `db/entity/{stem}.rs` owns table `{stem}`."),
+            message: format!("entity file `{file_name}` declares `sql_table!` table `\"{}\"` instead of `\"{stem}\"`", tables[0].1),
+            fix: format!("Rename the file or update the `sql_table!` table name so `db/entity/{stem}.rs` owns table `{stem}`."),
             details: Vec::new(),
         });
     }
@@ -1885,10 +1888,10 @@ mod tests {
             ),
             sf("crates/server/src/issue/board.rs", "use sea_orm::EntityTrait;\nuse crate::db::entity::issue;\n"),
             sf("crates/server/src/db/mod.rs", "#[cfg(test)]\nmod tests { use crate::db::entity::channel; }\n"),
-            sf("crates/server/src/db/entity/issue.rs", "#[sea_orm(table_name = \"issue\")]\npub struct Model;"),
+            sf("crates/server/src/db/entity/issue.rs", "vibevalley_kit::sql_table! { pub cols (\"issue\") -> Row { pub id: String } }"),
             sf(
                 "crates/server/src/db/entity/wrong_name.rs",
-                "#[sea_orm(table_name = \"other\")]\npub struct Model;",
+                "vibevalley_kit::sql_table! { pub cols (\"other\") -> Row { pub id: String } }",
             ),
             sf("crates/server/src/work/old.rs", "pub struct Old;\n"),
         ];

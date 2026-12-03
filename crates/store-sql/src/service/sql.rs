@@ -33,9 +33,9 @@ impl ReborrowExec for SqlTx {
     }
 }
 
-impl ReborrowExec for &mut SqlTx {
+impl<T: ReborrowExec + ?Sized> ReborrowExec for &mut T {
     fn as_exec(&mut self) -> ExecRef<'_> {
-        (&mut **self).into_exec()
+        (**self).as_exec()
     }
 }
 

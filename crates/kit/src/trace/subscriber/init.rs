@@ -13,7 +13,7 @@ use super::rotate::{DEFAULT_MAX_LOG_AGE_DAYS, DEFAULT_MAX_LOG_BYTES, DEFAULT_MAX
 
 /// Unified default log filter shared by standalone `vibevalley-server` and desktop `vibevalley-mac`.
 pub const DEFAULT_LOG_FILTER: &str =
-    "warn,vibevalley_mac=info,vibevalley_server=info,vibevalley_oar=info,vibevalley_agent=info,vibevalley_machine=info,sea_orm_migration=info";
+    "warn,vibevalley_mac=info,vibevalley_server=info,vibevalley_oar=info,vibevalley_agent=info,vibevalley_machine=info";
 
 /// Process profile selecting the log file name under `<home>/logs/`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
