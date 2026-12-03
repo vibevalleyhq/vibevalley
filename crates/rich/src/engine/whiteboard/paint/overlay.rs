@@ -11,7 +11,7 @@ use crate::engine::whiteboard::model::{AnchorSide, BoardDoc, ElementId, ElementK
 use crate::engine::whiteboard::snap::{SnapAxis, SnapGuide};
 
 use super::cards::paint_ink_stroke;
-use super::palette::WhiteboardPalette;
+use super::palette::{WhiteboardPalette, parse_hex_hsla};
 use super::primitives::{fill_and_stroke_circle, fill_and_stroke_rect, fill_and_stroke_round_rect, fill_round_rect_shadowed};
 
 pub fn paint_overlay_layer(controller: &WhiteboardController, viewport_size: (f32, f32), dark: bool) -> Drawing {
@@ -522,6 +522,73 @@ fn paint_presence_cursor(
     painter
 }
 
+pub const MINIMAP_DEFAULT_WIDTH: f32 = 164.0;
+pub const MINIMAP_DEFAULT_HEIGHT: f32 = 108.0;
+const MINIMAP_PADDING: f64 = 8.0;
+const MINIMAP_WORLD_MARGIN: f64 = 60.0;
+
+/// Bidirectional coordinate projection between world space and minimap pixel space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MinimapTransform {
+    pub world_bounds: Rect2,
+    pub minimap_size: (f64, f64),
+    pub scale: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl MinimapTransform {
+    pub fn compute(content_bounds: Option<Rect2>, world_view: Rect2, minimap_size: (f32, f32)) -> Self {
+        let mw = f64::from(minimap_size.0.max(60.0));
+        let mh = f64::from(minimap_size.1.max(40.0));
+        let world_bounds = content_bounds.map_or(world_view, |c| c.union(world_view)).expand(MINIMAP_WORLD_MARGIN);
+        let inner_w = (mw - MINIMAP_PADDING * 2.0).max(1.0);
+        let inner_h = (mh - MINIMAP_PADDING * 2.0).max(1.0);
+        let scale = (inner_w / world_bounds.w.max(1.0)).min(inner_h / world_bounds.h.max(1.0));
+        let offset_x = MINIMAP_PADDING + (inner_w - world_bounds.w * scale) * 0.5 - world_bounds.x * scale;
+        let offset_y = MINIMAP_PADDING + (inner_h - world_bounds.h * scale) * 0.5 - world_bounds.y * scale;
+        Self {
+            world_bounds,
+            minimap_size: (mw, mh),
+            scale,
+            offset_x,
+            offset_y,
+        }
+    }
+
+    pub fn world_to_minimap(self, world: Point2) -> Point2 {
+        Point2::new(world.x * self.scale + self.offset_x, world.y * self.scale + self.offset_y)
+    }
+
+    pub fn minimap_to_world(self, minimap: Point2) -> Point2 {
+        Point2::new((minimap.x - self.offset_x) / self.scale, (minimap.y - self.offset_y) / self.scale)
+    }
+
+    pub fn world_rect_to_minimap(self, rect: Rect2) -> Rect2 {
+        let tl = self.world_to_minimap(Point2::new(rect.x, rect.y));
+        Rect2::new(tl.x, tl.y, rect.w * self.scale, rect.h * self.scale)
+    }
+
+    pub fn viewport_rect_in_minimap(self, world_view: Rect2) -> Rect2 {
+        let raw = self.world_rect_to_minimap(world_view);
+        let (mw, mh) = self.minimap_size;
+        let vx = raw.x.clamp(2.0, (mw - 10.0).max(2.0));
+        let vy = raw.y.clamp(2.0, (mh - 10.0).max(2.0));
+        let vw = raw.w.clamp(8.0, (mw - vx - 2.0).max(8.0));
+        let vh = raw.h.clamp(8.0, (mh - vy - 2.0).max(8.0));
+        Rect2::new(vx, vy, vw, vh)
+    }
+
+    pub fn pan_camera_to_minimap_point(self, minimap_pos: Point2, camera: Camera, viewport_size: (f64, f64)) -> Camera {
+        let world = self.minimap_to_world(minimap_pos);
+        Camera {
+            pan_x: viewport_size.0.max(1.0) * 0.5 - world.x * camera.zoom,
+            pan_y: viewport_size.1.max(1.0) * 0.5 - world.y * camera.zoom,
+            zoom: camera.zoom,
+        }
+    }
+}
+
 pub fn paint_minimap(
     doc: &BoardDoc,
     lookup: &HashMap<ElementId, Rect2>,
@@ -542,50 +609,282 @@ pub fn paint_minimap_painter(
     dark: bool,
 ) -> Painter {
     let pal = WhiteboardPalette::for_mode(dark);
-    let mw = minimap_size.0.max(60.0);
-    let mh = minimap_size.1.max(40.0);
-
-    let mut painter = fill_and_stroke_round_rect(
-        Painter::new(),
-        Bounds::new(point(px(0.0), px(0.0)), size(px(mw), px(mh))),
-        8.0,
-        pal.side,
-        pal.line,
-        1.0,
-    );
-
     let world_view = camera.visible_world_rect(f64::from(viewport_size.0.max(1.0)), f64::from(viewport_size.1.max(1.0)));
-    let world_bounds = doc.content_bounds().map_or(world_view, |c| c.union(world_view)).expand(60.0);
+    let xf = MinimapTransform::compute(doc.content_bounds(), world_view, minimap_size);
+    let mw = xf.minimap_size.0 as f32;
+    let mh = xf.minimap_size.1 as f32;
 
-    let sx = f64::from(mw - 12.0) / world_bounds.w.max(1.0);
-    let sy = f64::from(mh - 12.0) / world_bounds.h.max(1.0);
-    let s = sx.min(sy);
-    let ox = 6.0 + (f64::from(mw - 12.0) - world_bounds.w * s) * 0.5 - world_bounds.x * s;
-    let oy = 6.0 + (f64::from(mh - 12.0) - world_bounds.h * s) * 0.5 - world_bounds.y * s;
+    let mut painter = Painter::new()
+        .begin_path()
+        .fill_color(pal.side)
+        .round_rect(Bounds::new(point(px(0.0), px(0.0)), size(px(mw), px(mh))), px(6.0))
+        .fill();
 
+    // Pass 1: Frames (containers) and claims sit beneath foreground elements.
     for el in &doc.elements {
-        if el.is_arrow() {
-            continue;
+        match &el.kind {
+            ElementKind::Container { fill, .. } => {
+                let mr = xf.world_rect_to_minimap(el.bbox(lookup));
+                let mb = Bounds::new(
+                    point(px(mr.x as f32), px(mr.y as f32)),
+                    size(px(mr.w.max(4.0) as f32), px(mr.h.max(3.0) as f32)),
+                );
+                let bg = Hsla {
+                    a: 0.35,
+                    ..pal.tone(fill).fill
+                };
+                painter = fill_and_stroke_round_rect(painter, mb, 2.0, bg, pal.container_border, 0.8);
+            }
+            ElementKind::Claim { .. } => {
+                let mr = xf.world_rect_to_minimap(el.bbox(lookup));
+                let mb = Bounds::new(
+                    point(px(mr.x as f32), px(mr.y as f32)),
+                    size(px(mr.w.max(4.0) as f32), px(mr.h.max(3.0) as f32)),
+                );
+                let bg = Hsla {
+                    a: 0.16,
+                    ..pal.presence_coral
+                };
+                painter = fill_and_stroke_round_rect(painter, mb, 2.0, bg, pal.presence_coral, 0.8);
+            }
+            _ => {}
         }
-        let r = el.bbox(lookup);
-        let fill = match &el.kind {
-            ElementKind::Shape { shape, fill, .. } => pal.shape_tone(*shape, fill).fill,
-            ElementKind::Timeline { .. } => pal.timeline_start,
-            ElementKind::Container { .. } => pal.container_header_bg,
-            _ => pal.muted,
-        };
-        let mb = Bounds::new(
-            point(px((r.x * s + ox) as f32), px((r.y * s + oy) as f32)),
-            size(px((r.w * s).max(3.0) as f32), px((r.h * s).max(2.0) as f32)),
-        );
-        painter = painter.begin_path().fill_color(fill).round_rect(mb, px(1.5)).fill();
     }
 
-    let vx = (world_view.x * s + ox).clamp(2.0, f64::from(mw - 6.0)) as f32;
-    let vy = (world_view.y * s + oy).clamp(2.0, f64::from(mh - 6.0)) as f32;
-    let vw = (world_view.w * s).clamp(8.0, f64::from(mw) - f64::from(vx) - 2.0) as f32;
-    let vh = (world_view.h * s).clamp(8.0, f64::from(mh) - f64::from(vy) - 2.0) as f32;
-    let vb = Bounds::new(point(px(vx), px(vy)), size(px(vw), px(vh)));
+    // Pass 2: Shapes, stickies, images, tables, timelines, texts, stickers, strokes, and arrows.
+    for el in &doc.elements {
+        if matches!(el.kind, ElementKind::Container { .. } | ElementKind::Claim { .. }) {
+            continue;
+        }
+        if let ElementKind::Arrow { from, to, bends, curve, .. } = &el.kind {
+            if let Some(geom) = route_arrow(from, to, bends, *curve, lookup) {
+                let s_pt = xf.world_to_minimap(geom.start);
+                let e_pt = xf.world_to_minimap(geom.end);
+                painter = painter
+                    .stroke_color(Hsla { a: 0.55, ..pal.muted })
+                    .line_width(0.8)
+                    .begin_path()
+                    .move_to(s_pt.x as f32, s_pt.y as f32)
+                    .line_to(e_pt.x as f32, e_pt.y as f32)
+                    .stroke();
+            }
+            continue;
+        }
+        let mr = xf.world_rect_to_minimap(el.bbox(lookup));
+        let mb = Bounds::new(
+            point(px(mr.x as f32), px(mr.y as f32)),
+            size(px(mr.w.max(3.0) as f32), px(mr.h.max(2.0) as f32)),
+        );
+        match &el.kind {
+            ElementKind::Shape { shape, fill, .. } => {
+                let tone = pal.shape_tone(*shape, fill);
+                painter = fill_and_stroke_round_rect(painter, mb, 1.5, tone.fill, Hsla { a: 0.45, ..tone.border }, 0.6);
+            }
+            ElementKind::Image { .. } => {
+                let tone = pal.tone_water;
+                painter = fill_and_stroke_round_rect(painter, mb, 1.5, tone.fill, tone.border, 0.7);
+            }
+            ElementKind::Table { fill, .. } => {
+                let tone = pal.tone(fill);
+                painter = fill_and_stroke_round_rect(painter, mb, 1.5, tone.fill, tone.border, 0.6);
+            }
+            ElementKind::Timeline { .. } => {
+                painter = painter.begin_path().fill_color(pal.timeline_start).round_rect(mb, px(1.5)).fill();
+            }
+            ElementKind::Path { stroke, .. } => {
+                let base = parse_hex_hsla(stroke).unwrap_or(pal.ink);
+                let fill = Hsla { a: 0.72, ..base };
+                painter = painter.begin_path().fill_color(fill).round_rect(mb, px(1.0)).fill();
+            }
+            _ => {
+                painter = painter.begin_path().fill_color(Hsla { a: 0.7, ..pal.muted }).round_rect(mb, px(1.2)).fill();
+            }
+        }
+    }
 
-    fill_and_stroke_rect(painter, vb, pal.selection_soft, pal.selection, 1.2)
+    let vr = xf.viewport_rect_in_minimap(world_view);
+    let vb = Bounds::new(point(px(vr.x as f32), px(vr.y as f32)), size(px(vr.w as f32), px(vr.h as f32)));
+    fill_and_stroke_round_rect(painter, vb, 3.0, pal.selection_soft, pal.selection, 1.4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::whiteboard::model::{ElementRecord, ShapeKind, StrokePoint, StrokeStyle, TextAlign, WbFill};
+    use nsh_core::canvas::CanvasOp;
+
+    #[test]
+    fn minimap_transform_roundtrip_normal_and_negative_coordinates() {
+        let content = Rect2::new(-420.0, -260.0, 960.0, 620.0);
+        let view = Rect2::new(-120.0, -80.0, 400.0, 300.0);
+        let xf = MinimapTransform::compute(Some(content), view, (MINIMAP_DEFAULT_WIDTH, MINIMAP_DEFAULT_HEIGHT));
+
+        for world_pt in [
+            Point2::new(-420.0, -260.0),
+            Point2::new(0.0, 0.0),
+            Point2::new(540.0, 360.0),
+            Point2::new(-85.5, 142.25),
+        ] {
+            let mm = xf.world_to_minimap(world_pt);
+            let back = xf.minimap_to_world(mm);
+            assert!((back.x - world_pt.x).abs() < 1e-6, "x roundtrip mismatch: {world_pt:?} -> {mm:?} -> {back:?}");
+            assert!((back.y - world_pt.y).abs() < 1e-6, "y roundtrip mismatch: {world_pt:?} -> {mm:?} -> {back:?}");
+            assert!(mm.x >= 0.0 && mm.x <= f64::from(MINIMAP_DEFAULT_WIDTH));
+            assert!(mm.y >= 0.0 && mm.y <= f64::from(MINIMAP_DEFAULT_HEIGHT));
+        }
+    }
+
+    #[test]
+    fn minimap_transform_empty_board_uses_viewport_bounds() {
+        let cam = Camera {
+            pan_x: -100.0,
+            pan_y: 50.0,
+            zoom: 1.0,
+        };
+        let view = cam.visible_world_rect(1000.0, 600.0);
+        let xf = MinimapTransform::compute(None, view, (MINIMAP_DEFAULT_WIDTH, MINIMAP_DEFAULT_HEIGHT));
+
+        assert!(xf.scale.is_finite() && xf.scale > 0.0);
+        let center_mm = xf.world_to_minimap(view.center());
+        assert!((center_mm.x - f64::from(MINIMAP_DEFAULT_WIDTH) * 0.5).abs() < 1e-6);
+        assert!((center_mm.y - f64::from(MINIMAP_DEFAULT_HEIGHT) * 0.5).abs() < 1e-6);
+
+        let vp_mm = xf.viewport_rect_in_minimap(view);
+        assert!(vp_mm.x >= 2.0 && vp_mm.y >= 2.0);
+        assert!(vp_mm.right() <= f64::from(MINIMAP_DEFAULT_WIDTH) - 1.9);
+        assert!(vp_mm.bottom() <= f64::from(MINIMAP_DEFAULT_HEIGHT) - 1.9);
+    }
+
+    #[test]
+    fn minimap_click_to_pan_centers_camera_and_preserves_zoom() {
+        let content = Rect2::new(-300.0, -200.0, 1400.0, 900.0);
+        let cam = Camera {
+            pan_x: 0.0,
+            pan_y: 0.0,
+            zoom: 1.5,
+        };
+        let viewport = (900.0, 600.0);
+        let view = cam.visible_world_rect(viewport.0, viewport.1);
+        let xf = MinimapTransform::compute(Some(content), view, (MINIMAP_DEFAULT_WIDTH, MINIMAP_DEFAULT_HEIGHT));
+
+        let target_world = Point2::new(620.0, -110.0);
+        let click_mm = xf.world_to_minimap(target_world);
+        let panned = xf.pan_camera_to_minimap_point(click_mm, cam, viewport);
+
+        assert!((panned.zoom - cam.zoom).abs() < 1e-9, "click-to-pan must preserve camera zoom");
+        let new_center = panned.visible_world_rect(viewport.0, viewport.1).center();
+        assert!((new_center.x - target_world.x).abs() < 1e-6);
+        assert!((new_center.y - target_world.y).abs() < 1e-6);
+    }
+
+    #[test]
+    fn paint_minimap_renders_frames_shapes_images_strokes_and_viewport_rect() {
+        let mut doc = BoardDoc::new("Minimap");
+        doc.elements.push(ElementRecord {
+            id: ElementId::new("f1"),
+            rev: 1,
+            parent_id: None,
+            group_id: None,
+            z: 0,
+            locked: false,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            kind: ElementKind::Container {
+                x: -100.0,
+                y: -80.0,
+                w: 500.0,
+                h: 360.0,
+                title: "Frame".to_owned(),
+                fill: WbFill::Side,
+                stroke: None,
+                collapsed: false,
+            },
+            extra: Default::default(),
+        });
+        doc.elements.push(ElementRecord {
+            id: ElementId::new("s1"),
+            rev: 1,
+            parent_id: None,
+            group_id: None,
+            z: 1,
+            locked: false,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            kind: ElementKind::Shape {
+                x: 20.0,
+                y: 20.0,
+                w: 140.0,
+                h: 90.0,
+                shape: ShapeKind::Sticky,
+                title: "Note".to_owned(),
+                body: String::new(),
+                fill: WbFill::Sun,
+                stroke: None,
+                stroke_style: StrokeStyle::Solid,
+                corner_radius: None,
+                sticker: None,
+                sticker_svg: None,
+                badge: None,
+                align: TextAlign::Left,
+            },
+            extra: Default::default(),
+        });
+        doc.elements.push(ElementRecord {
+            id: ElementId::new("img1"),
+            rev: 1,
+            parent_id: None,
+            group_id: None,
+            z: 2,
+            locked: false,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            kind: ElementKind::Image {
+                x: 200.0,
+                y: 40.0,
+                w: 160.0,
+                h: 120.0,
+                uri: "asset://img".to_owned(),
+                attachment_id: None,
+                alt: Some("Mock".to_owned()),
+                crop: None,
+            },
+            extra: Default::default(),
+        });
+        doc.elements.push(ElementRecord {
+            id: ElementId::new("ink1"),
+            rev: 1,
+            parent_id: None,
+            group_id: None,
+            z: 3,
+            locked: false,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            kind: ElementKind::Path {
+                points: vec![
+                    StrokePoint { x: 40.0, y: 180.0, pressure: 0.5 },
+                    StrokePoint { x: 180.0, y: 220.0, pressure: 0.6 },
+                ],
+                stroke: "#dd6f57".to_owned(),
+                stroke_width: 3.0,
+                mode: InkMode::Pen,
+            },
+            extra: Default::default(),
+        });
+
+        let ctrl = WhiteboardController::new(doc);
+        let drawing = paint_minimap(
+            &ctrl.doc,
+            &ctrl.lookup,
+            Camera::default(),
+            (900.0, 600.0),
+            (MINIMAP_DEFAULT_WIDTH, MINIMAP_DEFAULT_HEIGHT),
+            false,
+        );
+        let fill_count = drawing.ops.iter().filter(|op| matches!(op, CanvasOp::Fill(_, _))).count();
+        let stroke_count = drawing.ops.iter().filter(|op| matches!(op, CanvasOp::Stroke(_))).count();
+        // Background + frame + sticky + image + ink stroke + viewport rect = 6 fills.
+        assert!(fill_count >= 6, "expected at least 6 minimap fills, got {fill_count}");
+        // Frame border + sticky border + image border + viewport rect border = 4 strokes.
+        assert!(stroke_count >= 4, "expected at least 4 minimap strokes, got {stroke_count}");
+    }
 }

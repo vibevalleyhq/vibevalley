@@ -325,7 +325,7 @@ pub(super) fn build_style_bar(st: &WbState) -> impl IntoElement {
                 },
             ));
 
-        let minimap_reserve = if st.minimap_open.get() { 172.0 } else { 0.0 };
+        let minimap_reserve = if st.minimap_open.get() { 184.0 } else { 0.0 };
         view()
             .absolute()
             .bottom(px(56.0))

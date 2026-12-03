@@ -10,11 +10,11 @@ use super::types::{AnimatedPresencePose, AnimationStepResult, ControllerEffect, 
 
 const POSE_EPS: f64 = 0.4;
 const ZOOM_EPS: f64 = 0.002;
-const STAGGER_STEP_SECS: f32 = 0.05;
-const MAX_STAGGER_SPAN_SECS: f32 = 0.32;
-const POP_IN_DURATION_SECS: f32 = 0.26;
-const STROKE_REVEAL_DURATION_SECS: f32 = 0.24;
-const PRESENCE_GLIDE_DURATION_SECS: f64 = 0.18;
+const STAGGER_STEP_SECS: f32 = 0.095;
+const MAX_STAGGER_SPAN_SECS: f32 = 1.10;
+const POP_IN_DURATION_SECS: f32 = 0.38;
+const STROKE_REVEAL_DURATION_SECS: f32 = 0.44;
+const PRESENCE_GLIDE_DURATION_SECS: f64 = 0.28;
 
 /// Smooth cubic ease-out curve mapping `t` in `[0, 1]` to `[0, 1]`.
 pub fn ease_out_cubic(t: f32) -> f32 {
@@ -51,6 +51,22 @@ impl WhiteboardController {
         } else {
             false
         }
+    }
+
+    /// Pans the camera to `target` (e.g. from minimap click/drag). When `animate` is true and
+    /// `smooth_animations` is enabled, glides smoothly via `camera_target`; otherwise snaps immediately.
+    pub fn pan_camera_to(&mut self, target: Camera, animate: bool) -> Vec<ControllerEffect> {
+        let mut effects = Vec::new();
+        self.mark_user_moved_camera();
+        self.cancel_follow(&mut effects);
+        if animate && self.smooth_animations && !camera_close(self.camera, target) {
+            self.camera_target = Some(target);
+        } else {
+            self.camera = target;
+            self.camera_target = None;
+            effects.push(ControllerEffect::ViewportChanged { zoom: self.camera.zoom });
+        }
+        effects
     }
 
     pub fn displayed_pose(&self, p: &Presence) -> AnimatedPresencePose {
@@ -595,7 +611,7 @@ mod tests {
         let mut ctrl = WhiteboardController::new(BoardDoc::new("Stagger"));
         ctrl.smooth_animations = true;
 
-        // Small batch: 3 elements receive 50ms stagger delays (0ms, 50ms, 100ms).
+        // Small batch: 3 elements receive 95ms stagger delays (0ms, 95ms, 190ms).
         let entries = [
             make_entry(&make_shape("a", 0.0, 0.0), 1),
             make_entry(&make_shape("b", 220.0, 0.0), 1),
@@ -604,27 +620,30 @@ mod tests {
         ctrl.apply_remote_delta(&entries, &[], 1);
         assert_eq!(ctrl.element_appear.len(), 3);
         assert!((ctrl.element_appear[&ElementId::new("a")].delay_secs - 0.0).abs() < 1e-5);
-        assert!((ctrl.element_appear[&ElementId::new("b")].delay_secs - 0.05).abs() < 1e-5);
-        assert!((ctrl.element_appear[&ElementId::new("c")].delay_secs - 0.10).abs() < 1e-5);
+        assert!((ctrl.element_appear[&ElementId::new("b")].delay_secs - 0.095).abs() < 1e-5);
+        assert!((ctrl.element_appear[&ElementId::new("c")].delay_secs - 0.19).abs() < 1e-5);
+        assert!((ctrl.element_appear[&ElementId::new("a")].duration_secs - POP_IN_DURATION_SECS).abs() < 1e-5);
 
-        // After 30ms: "a" is advancing, "b" and "c" are still waiting on stagger delay.
-        let s1 = ctrl.step_animations(0.03, false);
+        // After 50ms: "a" is advancing, "b" and "c" are still waiting on stagger delay.
+        let s1 = ctrl.step_animations(0.05, false);
         assert!(s1.presence_moved);
         assert!(s1.still_animating);
         assert!(ctrl.element_appear[&ElementId::new("a")].progress > 0.0);
         assert_eq!(ctrl.element_appear[&ElementId::new("b")].progress, 0.0);
         assert_eq!(ctrl.element_appear[&ElementId::new("c")].progress, 0.0);
 
-        // Large batch of 20 elements must cap stagger span and finish within 600ms.
+        // Large batch of 20 elements must cap stagger span at ~1100ms and finish within 1500ms.
         let mut big = WhiteboardController::new(BoardDoc::new("LargeBatch"));
         big.smooth_animations = true;
         let many: Vec<WhiteboardEntry> = (0..20).map(|i| make_entry(&make_shape(&format!("n{i}"), (i as f64) * 20.0, 0.0), 1)).collect();
         big.apply_remote_delta(&many, &[], 1);
+        let max_delay = big.element_appear.values().map(|s| s.delay_secs).fold(0.0_f32, f32::max);
         let max_finish = big.element_appear.values().map(|s| s.delay_secs + s.duration_secs).fold(0.0_f32, f32::max);
-        assert!(max_finish <= 0.60, "large batch must finish within 600ms, got {max_finish}s");
+        assert!(max_delay <= MAX_STAGGER_SPAN_SECS + 1e-4, "large batch stagger must cap at {MAX_STAGGER_SPAN_SECS}s, got {max_delay}s");
+        assert!(max_finish <= 1.50, "large batch must finish within 1500ms, got {max_finish}s");
 
-        // Step 600ms total and verify complete idle settle.
-        for _ in 0..12 {
+        // Step 1500ms total and verify complete idle settle.
+        for _ in 0..30 {
             big.step_animations(0.05, false);
         }
         assert!(big.element_appear.is_empty());
@@ -632,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn stroke_reveal_uses_240ms_and_hides_end_arrowhead_until_late_progress() {
+    fn stroke_reveal_uses_440ms_and_hides_end_arrowhead_until_late_progress() {
         let mut ctrl = WhiteboardController::new(BoardDoc::new("Flow"));
         ctrl.smooth_animations = true;
 
@@ -647,8 +666,8 @@ mod tests {
         let hidden = BTreeSet::new();
         let dismissed = BTreeSet::new();
 
-        // Advance to early stroke progress (t ~ 0.25 -> ease_out ~ 0.58 <= 0.85): end arrowhead not yet drawn.
-        ctrl.step_animations(0.06, false);
+        // Advance to early stroke progress (t ~ 0.18 -> ease_out ~ 0.45 <= 0.82): end arrowhead not yet drawn.
+        ctrl.step_animations(0.08, false);
         let early = paint_board_frame(&FramePaintInput {
             controller: &ctrl,
             viewport_size: (600.0, 400.0),
@@ -661,8 +680,8 @@ mod tests {
         });
         let early_fills = early.ops.iter().filter(|op| matches!(op, CanvasOp::Fill(_, _))).count();
 
-        // Finish animation so full arrow + arrowhead are painted.
-        for _ in 0..8 {
+        // Finish animation (440ms + 95ms stagger) so full arrow + arrowhead are painted.
+        for _ in 0..12 {
             ctrl.step_animations(0.05, false);
         }
         assert!(!ctrl.needs_animation());
@@ -681,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn presence_cursor_and_region_bounds_glide_over_180ms() {
+    fn presence_cursor_and_region_bounds_glide_over_280ms() {
         let mut ctrl = WhiteboardController::new(BoardDoc::new("Presence"));
         ctrl.smooth_animations = true;
 
@@ -693,8 +712,9 @@ mod tests {
         ctrl.apply_live_presences(&[], vec![make_presence("a1", 300.0, 260.0, Some((240.0, 140.0)))]);
         assert!(ctrl.needs_animation());
 
-        // Halfway through 180ms (90ms): smoothly interpolated between start and target.
-        let mid = ctrl.step_animations(0.09, false);
+        // Halfway through 280ms (140ms via two 70ms ticks): smoothly interpolated between start and target.
+        let _ = ctrl.step_animations(0.07, false);
+        let mid = ctrl.step_animations(0.07, false);
         assert!(mid.presence_moved);
         assert!(mid.still_animating);
         let pose = ctrl.displayed_pose(&ctrl.doc.presences[0]);
@@ -703,8 +723,9 @@ mod tests {
         assert!(pose.w.unwrap() > 120.0 && pose.w.unwrap() < 240.0);
         assert!(pose.h.unwrap() > 80.0 && pose.h.unwrap() < 140.0);
 
-        // Remaining 90ms settles exactly at target with zero idle wakeups.
-        let done = ctrl.step_animations(0.09, false);
+        // Remaining 140ms settles exactly at target with zero idle wakeups.
+        let _ = ctrl.step_animations(0.07, false);
+        let done = ctrl.step_animations(0.07, false);
         assert!(done.presence_moved);
         assert!(!done.still_animating);
         assert!(!ctrl.needs_animation());

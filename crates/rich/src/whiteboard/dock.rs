@@ -1,14 +1,16 @@
 use nsh_core::prelude::*;
 use vibevalley_i18n::t_in;
 
-use crate::engine::whiteboard::{BoardAction, ControllerEffect, ShapeKind, Tool, paint_minimap_painter};
+use crate::engine::whiteboard::{
+    BoardAction, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, Point2, ShapeKind, Tool, paint_minimap_painter,
+};
 use crate::theme::AdaptiveUi;
 
 use super::chrome::{
-    ICON_ARROW, ICON_CARD, ICON_CURSOR, ICON_ERASER, ICON_FRAME, ICON_HAND, ICON_HIGHLIGHTER, ICON_PEN, ICON_RECT, ICON_STICKER, ICON_STICKY, ICON_TABLE,
-    ICON_TEXT, ICON_TIMELINE, floating_card, floating_pill, pill_divider, pill_icon_btn, pill_text_btn,
+    ICON_ARROW, ICON_CARD, ICON_CURSOR, ICON_ERASER, ICON_FIT, ICON_FRAME, ICON_HAND, ICON_HIGHLIGHTER, ICON_MINIMAP, ICON_MINUS, ICON_PEN, ICON_PLUS,
+    ICON_RECT, ICON_STICKER, ICON_STICKY, ICON_TABLE, ICON_TEXT, ICON_TIMELINE, floating_card, floating_pill, pill_divider, pill_icon_btn, pill_text_btn,
 };
-use super::state::{ToolKindTag, WbState};
+use super::state::{ToolKindTag, WbState, animations_disabled};
 
 fn build_bottom_dock(st: &WbState) -> impl IntoElement {
     let st = st.clone();
@@ -190,75 +192,127 @@ fn build_bottom_dock(st: &WbState) -> impl IntoElement {
                 ));
         }
 
-        dock = dock
-            .child(pill_divider())
-            .child(
-                view()
-                    .test_id("wb-chat")
-                    .role(AccessibilityRole::Button)
-                    .flex_row()
-                    .items_center()
-                    .gap(px(4.0))
-                    .rounded(px(999.0))
-                    .bg(AdaptiveUi::ACCENT)
-                    .px(px(10.0))
-                    .py(px(4.0))
-                    .cursor_pointer()
-                    .on_press({
-                        let st = st.clone();
-                        move |_: &PressEvent| st.run_action(BoardAction::AskOrchestrator)
-                    })
-                    .child(
-                        text(t_in(l.as_str(), "web.note.whiteboard.chatWithOrchestrator", &[]))
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(AdaptiveColor {
-                                light: rgb(0xfefefe).to_hsla(),
-                                dark: rgb(0x151413).to_hsla(),
-                            }),
-                    ),
-            )
-            .child(pill_divider())
-            .child(
-                pill_text_btn("wb-zoom-out", "-", false, false, {
+        dock = dock.child(pill_divider()).child(
+            view()
+                .test_id("wb-chat")
+                .role(AccessibilityRole::Button)
+                .flex_row()
+                .items_center()
+                .gap(px(4.0))
+                .rounded(px(999.0))
+                .bg(AdaptiveUi::ACCENT)
+                .px(px(10.0))
+                .py(px(4.0))
+                .cursor_pointer()
+                .active(|s| s.opacity(0.85))
+                .on_press({
                     let st = st.clone();
-                    move || st.run_action(BoardAction::ZoomBy(-0.15))
+                    move |_: &PressEvent| st.run_action(BoardAction::AskOrchestrator)
                 })
-                .label(SharedString::from(t_in(l.as_str(), "web.note.whiteboard.zoomOut", &[]))),
-            )
-            .child(pill_text_btn("wb-zoom-reset", &format!("{}%", st.zoom_pct.get()), false, false, {
-                let st = st.clone();
-                move || st.run_action(BoardAction::ResetZoom)
-            }))
-            .child(
-                pill_text_btn("wb-zoom-in", "+", false, false, {
-                    let st = st.clone();
-                    move || st.run_action(BoardAction::ZoomBy(0.15))
-                })
-                .label(SharedString::from(t_in(l.as_str(), "web.note.whiteboard.zoomIn", &[]))),
-            )
-            .child(pill_text_btn("wb-fit", &t_in(l.as_str(), "web.note.whiteboard.fitView", &[]), false, false, {
-                let st = st.clone();
-                move || st.run_action(BoardAction::FitToContent)
-            }))
-            .child(pill_text_btn(
-                "wb-minimap-toggle",
-                if is_en { "Map" } else { "缩略图" },
-                st.minimap_open.get(),
-                false,
-                {
-                    let minimap_open = st.minimap_open;
-                    move || minimap_open.set(!minimap_open.get_untracked())
-                },
-            ));
+                .child(
+                    text(t_in(l.as_str(), "web.note.whiteboard.chatWithOrchestrator", &[]))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(AdaptiveColor {
+                            light: rgb(0xfefefe).to_hsla(),
+                            dark: rgb(0x151413).to_hsla(),
+                        }),
+                ),
+        );
 
         dock.into_element()
     })
 }
 
-fn build_minimap_panel(st: &WbState) -> View {
-    let mw = 152.0_f32;
-    let mh = 96.0_f32;
+fn pan_from_minimap_pos(st: &WbState, minimap_pos: Point2, mw: f32, mh: f32, animate: bool) {
+    let effs = {
+        let mut ctrl = st.controller.borrow_mut();
+        ctrl.smooth_animations = !animations_disabled();
+        let vw_vh = st.viewport_size.get_untracked();
+        let viewport = (f64::from(vw_vh.0.max(1.0)), f64::from(vw_vh.1.max(1.0)));
+        let world_view = ctrl.camera.visible_world_rect(viewport.0, viewport.1);
+        let xf = MinimapTransform::compute(ctrl.doc.content_bounds(), world_view, (mw, mh));
+        let target = xf.pan_camera_to_minimap_point(minimap_pos, ctrl.camera, viewport);
+        ctrl.pan_camera_to(target, animate)
+    };
+    st.dispatch_effects(effs, false, !animate);
+}
+
+fn build_zoom_bar(st: &WbState) -> impl IntoElement {
+    let st = st.clone();
+    dynamic(move || {
+        let l = st.loc_str();
+        let is_en = l.starts_with("en");
+        let pct_label = format!("{}%", st.zoom_pct.get());
+        floating_pill()
+            .test_id("wb-zoom-bar")
+            .rounded(px(10.0))
+            .gap(px(2.0))
+            .px(px(4.0))
+            .py(px(3.0))
+            .child(pill_icon_btn(
+                "wb-zoom-out",
+                &t_in(l.as_str(), "web.note.whiteboard.zoomOut", &[]),
+                ICON_MINUS,
+                false,
+                false,
+                {
+                    let st = st.clone();
+                    move || st.run_action(BoardAction::ZoomBy(-0.15))
+                },
+            ))
+            .child(
+                pill_text_btn("wb-zoom-reset", &pct_label, false, false, {
+                    let st = st.clone();
+                    move || st.run_action(BoardAction::ResetZoom)
+                })
+                .px(px(6.0)),
+            )
+            .child(pill_icon_btn(
+                "wb-zoom-in",
+                &t_in(l.as_str(), "web.note.whiteboard.zoomIn", &[]),
+                ICON_PLUS,
+                false,
+                false,
+                {
+                    let st = st.clone();
+                    move || st.run_action(BoardAction::ZoomBy(0.15))
+                },
+            ))
+            .child(pill_divider())
+            .child(pill_icon_btn(
+                "wb-fit",
+                &t_in(l.as_str(), "web.note.whiteboard.fitView", &[]),
+                ICON_FIT,
+                false,
+                false,
+                {
+                    let st = st.clone();
+                    move || st.run_action(BoardAction::FitToContent)
+                },
+            ))
+            .child(pill_icon_btn(
+                "wb-minimap-toggle",
+                if is_en { "Minimap" } else { "缩略图" },
+                ICON_MINIMAP,
+                st.minimap_open.get(),
+                false,
+                {
+                    let minimap_open = st.minimap_open;
+                    let minimap_user_toggled = st.minimap_user_toggled.clone();
+                    move || {
+                        minimap_user_toggled.set(true);
+                        minimap_open.set(!minimap_open.get_untracked());
+                    }
+                },
+            ))
+            .into_element()
+    })
+}
+
+fn build_zoom_minimap_cluster(st: &WbState) -> View {
+    let mw = MINIMAP_DEFAULT_WIDTH;
+    let mh = MINIMAP_DEFAULT_HEIGHT;
 
     let minimap_panel = {
         let st = st.clone();
@@ -268,6 +322,8 @@ fn build_minimap_panel(st: &WbState) -> View {
             }
             let st_paint = st.clone();
             let st_press = st.clone();
+            let st_move = st.clone();
+            let st_up = st.clone();
             let minimap_view = canvas(move || {
                 let _ = st_paint.canvas_tick.get();
                 let is_dark = dark();
@@ -280,37 +336,35 @@ fn build_minimap_panel(st: &WbState) -> View {
             .h(px(mh))
             .cursor_pointer()
             .on_press_down(move |e: &PressEvent| {
-                let effs = {
-                    let mut ctrl = st_press.controller.borrow_mut();
-                    let mut out = Vec::new();
-                    ctrl.mark_user_moved_camera();
-                    ctrl.cancel_follow(&mut out);
-                    let vw_vh = st_press.viewport_size.get_untracked();
-                    let world_view = ctrl.camera.visible_world_rect(f64::from(vw_vh.0), f64::from(vw_vh.1));
-                    let bounds = ctrl.doc.content_bounds().map_or(world_view, |c| c.union(world_view)).expand(60.0);
-                    let sx = f64::from(mw - 12.0) / bounds.w.max(1.0);
-                    let sy = f64::from(mh - 12.0) / bounds.h.max(1.0);
-                    let s = sx.min(sy);
-                    let ox = 6.0 + (f64::from(mw - 12.0) - bounds.w * s) * 0.5 - bounds.x * s;
-                    let oy = 6.0 + (f64::from(mh - 12.0) - bounds.h * s) * 0.5 - bounds.y * s;
-                    let wx = (f64::from(e.position.x.0) - ox) / s;
-                    let wy = (f64::from(e.position.y.0) - oy) / s;
-                    ctrl.camera.pan_x = f64::from(vw_vh.0) * 0.5 - wx * ctrl.camera.zoom;
-                    ctrl.camera.pan_y = f64::from(vw_vh.1) * 0.5 - wy * ctrl.camera.zoom;
-                    out.push(ControllerEffect::ViewportChanged { zoom: ctrl.camera.zoom });
-                    out
-                };
-                st_press.dispatch_effects(effs, false, false);
+                st_press.minimap_dragging.set(true);
+                let pos = Point2::new(f64::from(e.position.x.0), f64::from(e.position.y.0));
+                pan_from_minimap_pos(&st_press, pos, mw, mh, true);
+            })
+            .on_mouse_move(move |e: &MouseEvent| {
+                if !st_move.minimap_dragging.get() {
+                    return;
+                }
+                if e.pressed_button.is_none() {
+                    st_move.minimap_dragging.set(false);
+                    return;
+                }
+                let pos = Point2::new(f64::from(e.position.x.0), f64::from(e.position.y.0));
+                pan_from_minimap_pos(&st_move, pos, mw, mh, false);
+            })
+            .on_mouse_up(move |_: &MouseEvent| {
+                st_up.minimap_dragging.set(false);
             });
             floating_card()
                 .test_id("wb-minimap-card")
                 .mb(px(6.0))
-                .p(px(2.0))
+                .p(px(3.0))
                 .rounded(px(8.0))
                 .child(minimap_view)
                 .into_element()
         })
     };
+
+    let zoom_bar = build_zoom_bar(st);
 
     view()
         .test_id("wb-zoom-hud")
@@ -319,30 +373,41 @@ fn build_minimap_panel(st: &WbState) -> View {
         .flex_shrink_0()
         .pointer_events(PointerEvents::BoxNone)
         .child(minimap_panel)
+        .child(zoom_bar)
 }
 
-// Unified bottom HUD row: centers the single bottom dock (tools + zoom controls) while
-// allowing the optional minimap card to expand cleanly above it.
+// Unified bottom HUD row: centers the tool dock on wide viewports while anchoring the
+// Zoom + Minimap cluster cleanly in the bottom-right corner without overlapping on narrow viewports.
 pub(super) fn build_bottom_hud(st: &WbState) -> View {
     let bottom_dock = build_bottom_dock(st);
-    let minimap_panel = build_minimap_panel(st);
+    let zoom_cluster = build_zoom_minimap_cluster(st);
     view()
         .test_id("wb-bottom-hud")
         .absolute()
         .bottom(px(12.0))
         .left(px(12.0))
         .right(px(12.0))
-        .flex_col()
-        .items_center()
-        .gap(px(6.0))
+        .flex_row()
+        .items_end()
+        .gap(px(8.0))
         .pointer_events(PointerEvents::BoxNone)
+        .child(view().flex_1().min_w(px(0.0)).pointer_events(PointerEvents::BoxNone))
         .child(
             view()
-                .w_full()
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .flex_row()
+                .justify_center()
+                .pointer_events(PointerEvents::BoxNone)
+                .child(bottom_dock),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(MINIMAP_DEFAULT_WIDTH + 8.0))
                 .flex_row()
                 .justify_end()
                 .pointer_events(PointerEvents::BoxNone)
-                .child(minimap_panel),
+                .child(zoom_cluster),
         )
-        .child(bottom_dock)
 }

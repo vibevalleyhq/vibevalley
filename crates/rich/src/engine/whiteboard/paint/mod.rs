@@ -17,7 +17,8 @@ use crate::engine::whiteboard::spatial::SpatialIndex;
 
 pub use elements::{paint_board_into_painter, paint_board_into_painter_animated, paint_board_into_painter_ex};
 pub use overlay::{
-    paint_minimap, paint_minimap_painter, paint_overlay_layer, paint_overlay_layer_painter, paint_overlay_layer_painter_filtered, paint_presences_into_painter,
+    MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, paint_minimap, paint_minimap_painter, paint_overlay_layer, paint_overlay_layer_painter,
+    paint_overlay_layer_painter_filtered, paint_presences_into_painter,
 };
 pub use palette::{FillTone, WhiteboardPalette, parse_hex_hsla};
 pub use primitives::paint_grid;

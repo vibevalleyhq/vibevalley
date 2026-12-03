@@ -37,6 +37,8 @@ pub(super) fn presence_adaptive_color_for(p: &Presence) -> AdaptiveColor {
     AdaptiveColor { light: hsla, dark: hsla }
 }
 
+pub(super) const ELEVATED_BG: AdaptiveColor = AdaptiveUi::pair(rgb(0xffffff).to_hsla(), rgb(0x22201d).to_hsla());
+
 pub(super) fn floating_pill() -> View {
     view()
         .flex_row()
@@ -45,7 +47,7 @@ pub(super) fn floating_pill() -> View {
         .rounded(px(12.0))
         .border(px(1.0))
         .border_color(AdaptiveUi::LINE)
-        .bg(AdaptiveUi::PAGE)
+        .bg(ELEVATED_BG)
         .px(px(6.0))
         .py(px(4.0))
         .shadow_md()
@@ -56,7 +58,7 @@ pub(super) fn floating_card() -> View {
         .rounded(px(12.0))
         .border(px(1.0))
         .border_color(AdaptiveUi::LINE)
-        .bg(AdaptiveUi::PAGE)
+        .bg(ELEVATED_BG)
         .shadow_lg()
 }
 
@@ -82,9 +84,10 @@ pub(super) fn pill_text_btn(tid: &str, label: &str, active: bool, danger: bool, 
         .rounded(px(7.0))
         .px(px(8.0))
         .py(px(4.0))
-        .bg(if active { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
+        .bg(if active { AdaptiveUi::SELECTED } else { ELEVATED_BG })
         .cursor_pointer()
         .hover(|s| s.bg(AdaptiveUi::HOVER))
+        .active(|s| s.bg(AdaptiveUi::SELECTED).opacity(0.85))
         .on_press(move |_: &PressEvent| on_press())
         .child(
             text(label.to_owned())
@@ -115,13 +118,14 @@ pub(super) fn pill_icon_btn(tid: &str, label: &str, icon_svg: &'static str, acti
         .items_center()
         .justify_center()
         .rounded(px(7.0))
-        .bg(if active { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
+        .bg(if active { AdaptiveUi::SELECTED } else { ELEVATED_BG })
         .child(svg(ImageSrc::svg_markup(icon_svg)).size(px(14.0)).text_color(fg));
 
     if !disabled {
         el = el
             .cursor_pointer()
             .hover(|s| s.bg(AdaptiveUi::HOVER))
+            .active(|s| s.bg(AdaptiveUi::SELECTED).opacity(0.85))
             .on_press(move |_: &PressEvent| on_press());
     }
     el
@@ -157,3 +161,7 @@ pub(super) const ICON_ERASER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" 
 pub(super) const ICON_STICKER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 14.5c1 1.8 6 1.8 7 0"/></svg>"#;
 pub(super) const ICON_UNDO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>"#;
 pub(super) const ICON_REDO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>"#;
+pub(super) const ICON_MINUS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>"#;
+pub(super) const ICON_PLUS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>"#;
+pub(super) const ICON_FIT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>"#;
+pub(super) const ICON_MINIMAP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="10" width="7" height="6" rx="1"/></svg>"#;
