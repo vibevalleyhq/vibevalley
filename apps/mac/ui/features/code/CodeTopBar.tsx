@@ -31,17 +31,21 @@ function SlotTrigger(props: SlotButtonProps) {
   return (
     <View
       testID={props.testId}
-      class={`h-full min-w-0 flex-row items-center gap-2 border-r border-line px-3 ${props.disabled === true ? "opacity-50" : "cursor-pointer hover:bg-hover"}`}
+      class={`h-full w-full min-w-0 flex-row items-center gap-2 overflow-hidden border-r border-line px-3 ${props.disabled === true ? "opacity-50" : "cursor-pointer hover:bg-hover"}`}
     >
-      <Icon name={props.icon} size={15} tone={props.active === true ? "accent" : "muted"} />
-      <View class="min-w-0 flex-1">
+      <View class="shrink-0">
+        <Icon name={props.icon} size={15} tone={props.active === true ? "accent" : "muted"} />
+      </View>
+      <View class="min-w-0 flex-1 overflow-hidden">
         <Text class="truncate text-2xs leading-tight text-faint">{props.label}</Text>
-        <View class="flex-row items-center gap-1.5">
-          <Text class="min-w-0 truncate text-xs leading-tight font-semibold text-ink">{props.value}</Text>
+        <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+          <Text class="min-w-0 flex-1 truncate text-xs leading-tight font-semibold text-ink">{props.value}</Text>
           <If when={props.meta}>{(meta) => <Text class="shrink-0 text-2xs text-muted tabular-nums">{meta()}</Text>}</If>
         </View>
       </View>
-      <Icon name="choose" size={12} tone="faint" />
+      <View class="shrink-0">
+        <Icon name="choose" size={12} tone="faint" />
+      </View>
     </View>
   );
 }

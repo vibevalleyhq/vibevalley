@@ -1565,8 +1565,8 @@ mod tests {
         let palette = Palette::light();
         let text = "let count = 42;";
         let syntax = vec![(0..3, HighlightKind::Keyword), (12..14, HighlightKind::Number)];
-        let emphasis = vec![2..6];
-        let merged = merge_highlight_ranges(text.len(), text, &syntax, &emphasis, palette.added_emphasis, &palette);
+        let emphasis = 2..6;
+        let merged = merge_highlight_ranges(text.len(), text, &syntax, std::slice::from_ref(&emphasis), palette.added_emphasis, &palette);
         let ranges: Vec<Range<usize>> = merged.iter().map(|(r, _)| r.clone()).collect();
         assert_eq!(ranges, vec![0..2, 2..3, 3..6, 12..14]);
         assert!(merged[0].1.color.is_some() && merged[0].1.background_color.is_none());
@@ -1585,7 +1585,7 @@ mod tests {
             source_syntax: vec![Vec::new(); 12],
             hunk_syntax: vec![vec![Vec::new(); 6]],
         };
-        let initial = rows_with_state(&[f.clone()], &[prep.clone()], Mode::Unified, &HashSet::new(), &ExpansionState::default());
+        let initial = rows_with_state(std::slice::from_ref(&f), std::slice::from_ref(&prep), Mode::Unified, &HashSet::new(), &ExpansionState::default());
         assert!(matches!(initial[1], Row::Hunk { can_expand_up: true, hidden_lines: 4, .. }));
         assert!(matches!(initial.last(), Some(Row::ExpandTail { hidden_lines: 3, .. })));
 
