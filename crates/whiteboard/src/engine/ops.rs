@@ -5,9 +5,7 @@ use crate::engine::codec::{
     encode_meta_write,
 };
 use crate::engine::hit::{container_at_point, expand_with_children};
-use crate::engine::model::{
-    ArrowEndpoint, BoardDoc, BoardMeta, ElementId, ElementKind, ElementRecord, Rect2, ShapeKind, StrokeStyle, Vec2, WbFill,
-};
+use crate::engine::model::{ArrowEndpoint, BoardDoc, BoardMeta, ElementId, ElementKind, ElementRecord, Rect2, ShapeKind, StrokeStyle, Vec2, WbFill};
 
 pub const DEFAULT_HISTORY_LIMIT: usize = 200;
 

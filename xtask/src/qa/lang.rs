@@ -7,11 +7,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::qa::{FormInfo, FormKind, Lang, Visibility, normalize_posix_path, stable_hash_hex, to_rel_posix};
 use crate::codegraph::{
-    LineIndex, is_cfg_test_predicate, is_ident_char, is_ident_start, next_char_len, scan_rust_char_literal_end, scan_rust_comment_end,
-    scan_rust_quoted_string, scan_rust_raw_string,
+    LineIndex, is_cfg_test_predicate, is_ident_char, is_ident_start, next_char_len, scan_rust_char_literal_end, scan_rust_comment_end, scan_rust_quoted_string,
+    scan_rust_raw_string,
 };
+use crate::qa::{FormInfo, FormKind, Lang, Visibility, normalize_posix_path, stable_hash_hex, to_rel_posix};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

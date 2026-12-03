@@ -8,9 +8,9 @@ use serde::Serialize;
 
 use crate::arch_audit::{ArchAuditConfig, ArchAuditReport, ArchViolation, audit_server_architecture_report, audit_server_architecture_with_config};
 use crate::codegraph::{
-    CodeGraph, RustToken as Token, RustTokenKind as TokenKind, SourceFile, classify_crate, compute_instability, count_pub_symbols,
-    extract_rust_path_refs, is_audited_rust_path, is_snake_case_module_name, resolve_crate_relative_segments, round2, server_file_module_path,
-    tokenize_rust, top_level_module_of_server_file, walk_matching_files, write_stdout_line,
+    CodeGraph, RustToken as Token, RustTokenKind as TokenKind, SourceFile, classify_crate, compute_instability, count_pub_symbols, extract_rust_path_refs,
+    is_audited_rust_path, is_snake_case_module_name, resolve_crate_relative_segments, round2, server_file_module_path, tokenize_rust,
+    top_level_module_of_server_file, walk_matching_files, write_stdout_line,
 };
 
 /// Non-test code line threshold above which a file is reported as oversized.

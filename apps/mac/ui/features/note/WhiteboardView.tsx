@@ -21,6 +21,7 @@ import { api } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
+import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import {
   whiteboardNative,
   type VvWhiteboardBatchEvent,
@@ -29,7 +30,6 @@ import {
   type VvWhiteboardSelectionEvent,
   type VvWhiteboardViewportEvent,
 } from "../../infra/whiteboard";
-import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveBase64File, saveTextFile, useNoteDirectory } from "./views/noteFiles";

@@ -192,7 +192,7 @@ impl Context {
 
     #[cfg(test)]
     pub(crate) fn test_default(service: Arc<Service>) -> Arc<Self> {
-        Self::test_with_clock(service, vibevalley_kit::core::time::system_clock())
+        Self::test_with_clock(service, Arc::new(vibevalley_kit::core::time::SystemClock))
     }
 
     #[cfg(test)]

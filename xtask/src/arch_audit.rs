@@ -8,10 +8,10 @@ use serde::Serialize;
 
 use crate::codegraph::{
     CodeGraph, CodeSite, LineIndex, RustPathRef as PathRef, RustToken as Token, RustTokenKind as TokenKind, SourceFile, count_non_test_code_lines,
-    extract_cycles_from_scc as cg_extract_cycles, extract_rust_path_refs, extract_sql_table_names, is_pub_or_pub_crate_visibility,
-    is_snake_case_module_name, resolve_crate_relative_segments, scan_rust_string_literals_with_offsets, server_file_module_path, server_rel_path,
-    skip_turbofish, skip_visibility_parens, strip_rust_comments_keep_strings as strip_rust_comments_preserving_strings, tarjan_scc, tokenize_rust,
-    top_level_module_of_server_file, walk_matching_files,
+    extract_cycles_from_scc as cg_extract_cycles, extract_rust_path_refs, extract_sql_table_names, is_pub_or_pub_crate_visibility, is_snake_case_module_name,
+    resolve_crate_relative_segments, scan_rust_string_literals_with_offsets, server_file_module_path, server_rel_path, skip_turbofish, skip_visibility_parens,
+    strip_rust_comments_keep_strings as strip_rust_comments_preserving_strings, tarjan_scc, tokenize_rust, top_level_module_of_server_file,
+    walk_matching_files,
 };
 
 const ARCH_DOC: &str = "docs/architecture.md";

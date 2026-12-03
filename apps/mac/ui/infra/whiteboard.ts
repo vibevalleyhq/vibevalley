@@ -107,14 +107,16 @@ export interface VvWhiteboardModule {
   VvWhiteboard: (props: VvWhiteboardProps) => JSX.Element;
 }
 
-let cached: VvWhiteboardModule | null | undefined;
+let loaded = false;
+let cached: VvWhiteboardModule | undefined;
 
 export function whiteboardNative(): VvWhiteboardModule | undefined {
-  if (cached !== undefined) return cached ?? undefined;
+  if (loaded) return cached;
+  loaded = true;
   try {
     cached = nativeModule<VvWhiteboardModule>("vibevalley/whiteboard");
   } catch {
-    cached = null;
+    cached = undefined;
   }
-  return cached ?? undefined;
+  return cached;
 }

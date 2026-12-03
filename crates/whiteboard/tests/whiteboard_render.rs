@@ -1239,8 +1239,8 @@ fn whiteboard_arrow_label_collision_avoidance() {
 
 #[test]
 fn whiteboard_and_svg_stage_use_sans_serif_font_stack() {
-    use vibevalley_whiteboard::engine::{BoardDoc, ElementKind, ElementRecord, TextAlign, TextVariant, export_svg};
     use vibevalley_rich::prepare_svg_stage;
+    use vibevalley_whiteboard::engine::{BoardDoc, ElementKind, ElementRecord, TextAlign, TextVariant, export_svg};
 
     let mut doc = BoardDoc::default();
     doc.elements.push(ElementRecord::new(
