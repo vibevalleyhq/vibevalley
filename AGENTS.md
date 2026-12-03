@@ -86,8 +86,8 @@ agent 照已有代码抄、走最短的路，挡住一类问题按成本从低�
 
 - 改 Rust 服务端、契约或核心包：读 [crates/AGENTS.md](crates/AGENTS.md) 与 [architecture.md](docs/architecture.md)。
 - 改桌面、移动或官网界面：读 [apps/AGENTS.md](apps/AGENTS.md) 与 [Agent UI 指南](docs/design/08-agent-ui-guide.md)。
-- 写文档或改用语：读 [docs/AGENTS.md](docs/AGENTS.md) 与 [docs/README.md](docs/README.md)。
-- 提 PR、实机验收、架构重构或代码简化：按需加载 [.agents/skills/README.md](.agents/skills/README.md) 对应 skill。
+- 写文档或改 Skill：读 [docs/AGENTS.md](docs/AGENTS.md)、[docs/README.md](docs/README.md) 并照 [vv-docs](.agents/skills/vv-docs/SKILL.md) 核对预算与减法。
+- 改完代码交卷前：照 [vv-comments](.agents/skills/vv-comments/SKILL.md) 扫本次 diff 新增注释，大改动/高危变动照 [vv-review](.agents/skills/vv-review/SKILL.md) 分层核查；其余按需加载 [.agents/skills/README.md](.agents/skills/README.md)。
 
 ## 编辑本文
 

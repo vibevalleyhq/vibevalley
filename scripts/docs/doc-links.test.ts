@@ -100,3 +100,24 @@ test("compact root AGENTS.md under the 10 KB ceiling passes the check", () => {
   expect(result.status).toBe(0);
   expect(result.stderr).toBe("");
 });
+
+test("subdirectory AGENTS.md exceeding the 5 KB L1.5 ceiling fails the check", () => {
+  const padding = "规".repeat(1700);
+  const result = checkDocs({
+    "docs/README.md": "[规矩](docs/AGENTS.md)\n",
+    "docs/AGENTS.md": `# AGENTS\n\n${padding}\n`,
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("exceeds 5000-byte L1.5 directory ceiling");
+  expect(result.stderr).toContain("Fix:");
+});
+
+test("L3 reference doc exceeding 15 KB emits a soft warning without failing", () => {
+  const padding = "文".repeat(5200);
+  const result = checkDocs({
+    "docs/README.md": "[大文档](docs/subsystems/big.md)\n",
+    "docs/subsystems/big.md": `# 大文档\n\n${padding}\n`,
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toContain("doc budget warn: docs/subsystems/big.md");
+});

@@ -19,15 +19,15 @@
 | `scripts/gen/{capabilities,primitives,i18n}.ts` | 生成并校验 `capabilities.md`、`primitives.md` 与双语词典（含 `zh` 英文残值守卫） |
 | `scripts/audit/{oxlint-plugin,deadcode,patrol,comment-review}.ts`、`scripts/release/{regression,verify-server}.ts` | 自定义 lint、`knip` 死代码、确定性巡检、注释审查、PR 回归门禁与隔离沙箱 |
 | `justfile`、`xtask/src/{flow,boundaries,ratchets,arch_audit,trace,map,deps,ssot}.rs`、`xtask/src/qa/` | 两级门禁编排：`just check`/`just pr`（按改动裁剪、缓存复用、不含 `rust-tests`）与 `just release-check`（全量含 `rust-tests`/`doctest`/沙箱）；边界、棘轮、15 条 `arch-audit` 与 QA 套件 |
-| `.agents/skills/`、`design/{sync-assets,diorama}.sh` | 仓库 skills（含 `vv-governance` 与 `vv-patrol`，`.claude/skills` 软链至此）；素材同步脚本 |
+| `.agents/skills/`、`design/{sync-assets,diorama}.sh` | 仓库 skills（含 `vv-review`、`vv-governance`、`vv-docs`、`vv-patrol`，`.claude/skills` 软链至此）；素材同步脚本 |
 
 ## 模型和不变量
 
 - **双层 SSOT**：未上线规划、缺陷与提案留 VibeValley Issues（带 `Category`/`Domain Tags`/`priority`/`criteria`，`architecture` 须写 `Alternatives considered`）；长期架构现状沉淀进 `docs/subsystems/*.md`，`## 还没做的` 仅用 `#NN` 索引 Issue。
-- **链接、上限与报错规范**：文档链接从仓库根写起，反引号源码路径须存在，根目录 `AGENTS.md` 受 10 KB L1 上下文上限守卫（`doc-links.ts`）；自定义 lint 报错须含原因、`Fix:` 与 `See`；`xtask` 诊断统一 `--json` 输出（`rule`/`file`/`line`/`symbol`/`why`/`fix_hint`）。
+- **链接、预算与报错规范**：文档链接从仓库根写起，反引号源码路径须存在；文档与 Skill 受四档上下文预算守卫（`doc-links.ts` 守根 `AGENTS.md` 10 KB、子目录 `AGENTS.md` 5 KB 与 L3 15 KB 软预警，`skills.ts` 守 `description` 300 B / 总 3 KB、`SKILL.md` 5 KB、`references` 6 KB、总 65 KB），撞线按 [vv-docs](.agents/skills/vv-docs/SKILL.md) 整篇重写；自定义 lint 报错须含原因、`Fix:` 与 `See`；`xtask` 诊断统一 `--json` 输出（`rule`/`file`/`line`/`symbol`/`why`/`fix_hint`）。
 - **按语言静态门禁与度量原则**：Rust 靠类型、`clippy -D warnings` 与测试；TS 靠 `tsrs` + `oxlint`，`apps/mac/ui` 靠 `mac-nsh-check`。原生 `xtask` 产出 `crap`/`dry`/`mutate`/`uml`/`ssot` 度量，不引入外部重复 CLI，也不对文件/函数行数设机械硬门槛。
 - **虚拟时钟、死代码与回归保护**：异步超时用 `start_paused` + `ManualClock` + `TurnGate` 替代 `sleep`；4 个原子内核走 `just rust-loom`。`just deadcode` 零容忍死代码；改/删 `regression:` 测试或 `fix/` 未补回归测试须在 PR `## Regression` 说明。
-- **微 Loop 熔断、活文档与四步验收**：需求先在工单活文档写 3–8 行目标与 `criteria` 再派工；探索走 `spike/*`（不合 `main`），生产单 Checkpoint ≤ 15 文件。执行会话按「局部改动 → 读真实输出 → 对照自检」循环，同一前提连败 2 次即熔断上报；高危评审与性能优化按 [interrogate](.agents/skills/vv-governance/references/interrogate.md)、[blast-radius](.agents/skills/vv-governance/references/blast-radius.md) 与 [benchmark-checklist](.agents/skills/vv-governance/references/benchmark-checklist.md) 执行。
+- **微 Loop 熔断、活文档与四步验收**：需求先在工单活文档写 3–8 行目标与 `criteria` 再派工；探索走 `spike/*`（不合 `main`），生产单 Checkpoint ≤ 15 文件。执行会话按「局部改动 → 读真实输出 → 对照自检」循环，同一前提连败 2 次即熔断上报；高危评审与性能优化按 [interrogate](.agents/skills/vv-review/references/interrogate.md)、[blast-radius](.agents/skills/vv-review/references/blast-radius.md) 与 [benchmark-checklist](.agents/skills/vv-review/references/benchmark-checklist.md) 执行。
 
 | 验收台阶 | 最小客观证据 |
 |---|---|

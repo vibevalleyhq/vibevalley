@@ -20,7 +20,7 @@ description: 用确定性传感器驱动 VibeValley 无人值守巡检（/goal�
 
 1. **读账本（独立分支或 worktree）**：`just patrol status --ledger /tmp/vv-patrol-decisions.tsv`，防重复试错。
 2. **串行选靶（禁并发 `cargo`）**：跑 `just patrol scan --ledger /tmp/vv-patrol-decisions.tsv`（全套加 `--profile full --json`），只取 1 个最小写集假设；改前先读对应 `docs/subsystems/*.md` 的「为什么这样」。
-3. **单假设最小改动与分流**：遵循「先减后加」与「同前提连败 2 次强制停手证伪前提」（[vv-governance](.agents/skills/vv-governance/SKILL.md#3-复盘防复发与停手纪律)）。触及对外 HTTP `v1`、产品取舍或既有架构决策时，记 `verdict=needs-human` 跳过。
+3. **单假设最小改动与分流**：遵循「先减后加」与「同前提连败 2 次强制停手证伪前提」（[vv-governance](.agents/skills/vv-governance/SKILL.md#2-复盘防复发与停手纪律)）。触及对外 HTTP `v1`、产品取舍或既有架构决策时，记 `verdict=needs-human` 跳过。
 4. **门禁验证**：全仓跑 `just check --base origin/main`；纯 Rust 单模块跑 `just check --only rust,audit --base origin/main`；UI 加跑 `just vdp <scene> --ui-only`。
 5. **Keep / Revert + 棘轮 + 记账**：
    - **Keep**：门禁全绿且指标实质改善 → 单独英文 commit + 同批下调 `xtask` 天花板。
