@@ -99,8 +99,6 @@ type DragDropOutcome =
 
 export const BOARD_PAD_X = 12;
 export const BOARD_LANE_GAP = 10;
-/** Wide enough that a collapsed lane's name (「已完成」, "In progress") stays on one line instead of breaking per character. */
-export const BOARD_COLLAPSED_LANE_WIDTH = 80;
 const inside = (r: DragRect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 const LANE_GAP_TOLERANCE = Math.ceil(BOARD_LANE_GAP / 2) + 2;
 

@@ -1,10 +1,18 @@
 import "../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
-import type { ConnectorState, ConnectorStatus, SessionApproval } from "@vibevalley/protocol";
+import type { ConnectorState, ConnectorStatus, Issue, SessionApproval } from "@vibevalley/protocol";
 
+import { closedShown } from "../features/issue/model/cards";
 import { fakeHost } from "../fixtures/fakeHost";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../fixtures/scenarios";
+
+function visibleBoardCardCount(issues: readonly Issue[]): number {
+  const open = issues.filter((i) => i.status !== "done" && i.status !== "canceled").length;
+  const done = Math.min(issues.filter((i) => i.status === "done").length, closedShown);
+  const canceled = Math.min(issues.filter((i) => i.status === "canceled").length, closedShown);
+  return open + done + canceled;
+}
 
 type Opened = Awaited<ReturnType<typeof open>>;
 
@@ -186,7 +194,7 @@ test("typical scenario verifies multi-stage BDD transitions and virtual-clock po
     durationMs: 0,
   };
 
-  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.filter((i) => i.status !== "done" && i.status !== "canceled").length);
+  expect(app.count("id:issue-card")).toBe(visibleBoardCardCount(fixture.state.board.issues));
   await app.press("id:issue-view-list");
   expect(app.count("id:issues-page")).toBe(1);
   await app.press("id:issue-view-board");
@@ -419,7 +427,7 @@ test("extreme scenario verifies long CJK/EN strings, conflict files, failed chec
     durationMs: 0,
   };
 
-  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.filter((i) => i.status !== "done" && i.status !== "canceled").length);
+  expect(app.count("id:issue-card")).toBe(visibleBoardCardCount(fixture.state.board.issues));
   row.stepsPassed++;
 
   await visit(app, fake, "/issues/i-ext-conflict", row, () => {
@@ -471,7 +479,7 @@ test("edge scenario verifies boardSummary, mediaSummary (all 8 MediaPhase), all 
   expect(boardSummary?.laneCounts).toEqual({ backlog: 2, todo: 1, inProgress: 8, inReview: 4, done: 7, canceled: 2 });
   expect(boardSummary?.runningSlots).toBe(2);
   expect(boardSummary?.maxRunning).toBe(6);
-  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.filter((i) => i.status !== "done" && i.status !== "canceled").length);
+  expect(app.count("id:issue-card")).toBe(visibleBoardCardCount(fixture.state.board.issues));
   expect(app.shows("id:lane-backlog >> text:2")).toBe(true);
   expect(app.shows("id:lane-todo >> text:1")).toBe(true);
   expect(app.shows("id:lane-in_progress >> text:8")).toBe(true);

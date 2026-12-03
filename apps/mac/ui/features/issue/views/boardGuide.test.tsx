@@ -11,6 +11,7 @@ import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../../../fixtures/scenarios";
+import { closedShown } from "../model/cards";
 
 const sampleRuntimeReady: RuntimeInfo = {
   id: "claude",
@@ -124,15 +125,13 @@ test("empty board always renders the unified toolbar, kanban columns, and calm e
   expect(app.texts()).toContain(t("web.issue.list.emptyFiltered"));
 });
 
-test("regression: a collapsed lane keeps its name on one line instead of breaking it per character", async () => {
+test("regression: closed lanes stay expanded at full width alongside open lanes", async () => {
   setLocale("en");
   const { app } = await mountBoard("typical", undefined, { locale: "en", width: 1920, height: 820 });
-  const lineHeight = app.layout("id:lane-collapsed-label-done")!.height;
-  for (const lane of ["done", "canceled"] as const) {
-    const label = app.layout(`id:lane-collapsed-label-${lane}`);
-    expect(label).toBeDefined();
-    expect(label!.height).toBe(lineHeight);
-    expect(app.layout(`id:lane-${lane}`)!.width).toBe(80);
+  for (const lane of ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] as const) {
+    expect(app.count(`id:lane-collapsed-${lane}`)).toBe(0);
+    expect(app.count(`id:lane-count-${lane}`)).toBe(1);
+    expect(app.layout(`id:lane-${lane}`)!.width).toBeGreaterThanOrEqual(288);
   }
   setLocale("zh");
 });
@@ -356,6 +355,7 @@ test("6-lane Kanban fits all 6 lanes at 1920px, enforces >= 288px lane min width
   const canceled1920 = wide.app.layout("id:lane-canceled")!;
   const backlog1920 = wide.app.layout("id:lane-backlog")!;
   expect(backlog1920.width).toBeGreaterThanOrEqual(288);
+  expect(canceled1920.width).toBeGreaterThanOrEqual(288);
   expect(backlog1920.x).toBeGreaterThanOrEqual(76);
   expect(canceled1920.x + canceled1920.width).toBeLessThanOrEqual(1920);
 
@@ -367,7 +367,7 @@ test("6-lane Kanban fits all 6 lanes at 1920px, enforces >= 288px lane min width
   expect(backlog1280.width).toBeGreaterThanOrEqual(288);
   expect(canceled1280.x).toBeGreaterThanOrEqual(scroll1280.x + scroll1280.width);
 
-  await laptop.app.scroll("id:board-scroll", 700);
+  await laptop.app.scroll("id:board-scroll", 1200);
   const canceledAfterScroll = laptop.app.layout("id:lane-canceled")!;
   expect(canceledAfterScroll.x).toBeLessThan(canceled1280.x);
   expect(canceledAfterScroll.x + canceledAfterScroll.width).toBeLessThanOrEqual(scroll1280.x + scroll1280.width + 16);
@@ -604,10 +604,13 @@ test("the owner filter keeps only my issues from the palette's link and from the
   const issues = base.board.issues.map((i) => (mine.has(i.id) ? { ...i, owner: { kind: "user" as const, id: "self" } } : i));
   const state: SliceBundle = { ...base, board: { ...base.board, issues } };
   const openCount = issues.filter((i) => i.status !== "done" && i.status !== "canceled").length;
+  const doneShown = Math.min(issues.filter((i) => i.status === "done").length, closedShown);
+  const canceledShown = Math.min(issues.filter((i) => i.status === "canceled").length, closedShown);
+  const visibleCount = openCount + doneShown + canceledShown;
   const { app, fake } = await mountBoard("typical", undefined, { state, width: 1920, height: 900 });
-  await fake.pumpUntil(app, () => app.count("id:issue-card") === openCount);
-  expect(app.count("id:lane-collapsed-done")).toBe(1);
-  expect(app.count("id:lane-collapsed-canceled")).toBe(1);
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === visibleCount);
+  expect(app.count("id:lane-collapsed-done")).toBe(0);
+  expect(app.count("id:lane-collapsed-canceled")).toBe(0);
 
   // The palette's "Only mine" is a link with `owner=me`.
   await app.host.send("route", "/issues?owner=me");
@@ -617,5 +620,5 @@ test("the owner filter keeps only my issues from the palette's link and from the
   await app.press("id:issue-filter-popover");
   await fake.pumpUntil(app, () => app.count("id:filter-popover-clear") === 1);
   await app.press("id:filter-popover-clear");
-  await fake.pumpUntil(app, () => app.count("id:issue-card") === openCount);
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === visibleCount);
 });

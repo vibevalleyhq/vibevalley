@@ -1,7 +1,6 @@
 import { computed, effect, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
@@ -15,7 +14,6 @@ import { useIssues } from "../model/history";
 import { buildIssueIndex } from "../model/meta";
 import { CardSurface } from "./board/CardView";
 import {
-  BOARD_COLLAPSED_LANE_WIDTH,
   BOARD_LANE_GAP,
   BOARD_PAD_X,
   boardLaneWidth,
@@ -59,7 +57,6 @@ export function IssueBoard(props: BoardProps) {
   const narrow = computed(() => windowSize().width < 700);
   const scrollWidth = signal<number | undefined>(undefined);
   const folded = signal<ReadonlySet<string>>(new Set());
-  const toggledLanes = signal<ReadonlySet<Lane>>(new Set());
   const issues = useIssues();
   const issueIndex = computed(() => buildIssueIndex(props.allIssues ?? issues()));
   const isSelected = createSelector(() => props.selected);
@@ -71,12 +68,6 @@ export function IssueBoard(props: BoardProps) {
     if (next.has(key)) next.delete(key);
     else next.add(key);
     folded.set(next);
-  };
-  const toggleLaneCollapse = (l: Lane) => {
-    const next = new Set(toggledLanes());
-    if (next.has(l)) next.delete(l);
-    else next.add(l);
-    toggledLanes.set(next);
   };
   const availableBoardWidth = computed(() => {
     const measured = scrollWidth();
@@ -116,41 +107,8 @@ export function IssueBoard(props: BoardProps) {
     if (byLane.todo.length === 0) return "todo";
     return lanes.find((l) => byLane[l].length === 0);
   });
-  const laneCollapsed = computed<Record<Lane, boolean>>(() => {
-    const toggled = toggledLanes();
-    const byLane = cardsByLane();
-    const counts = laneCounts();
-    const hasOpenCards = lanes.some((l) => !isClosedIssueStatus(l) && byLane[l].length > 0);
-    const result: Record<Lane, boolean> = { backlog: false, todo: false, in_progress: false, in_review: false, done: false, canceled: false };
-    for (const l of lanes) {
-      if (narrow() || props.loading) {
-        result[l] = false;
-        continue;
-      }
-      const isEmptyLane = byLane[l].length === 0 && counts[l] === 0;
-      const defaultCollapsed = !isEmptyLane && hasOpenCards && isClosedIssueStatus(l);
-      result[l] = toggled.has(l) ? !defaultCollapsed : defaultCollapsed;
-    }
-    return result;
-  });
-  const collapsedCount = computed(() => lanes.filter((l) => laneCollapsed()[l]).length);
-  const expandedCount = computed(() => lanes.length - collapsedCount());
-  const laneWidth = computed(() => {
-    if (effectiveGroupBy() !== "none") {
-      return boardLaneWidth(availableBoardWidth(), lanes.length);
-    }
-    const exp = expandedCount();
-    const col = collapsedCount();
-    if (exp <= 0) return boardLaneWidth(availableBoardWidth(), lanes.length);
-    const remaining = Math.max(240, availableBoardWidth() - col * (BOARD_COLLAPSED_LANE_WIDTH + BOARD_LANE_GAP));
-    return boardLaneWidth(remaining, exp);
-  });
-  const totalContentWidth = computed(() => {
-    if (effectiveGroupBy() !== "none") {
-      return lanes.length * laneWidth() + (lanes.length - 1) * BOARD_LANE_GAP + 16;
-    }
-    return collapsedCount() * BOARD_COLLAPSED_LANE_WIDTH + expandedCount() * laneWidth() + (lanes.length - 1) * BOARD_LANE_GAP + 16;
-  });
+  const laneWidth = computed(() => boardLaneWidth(availableBoardWidth(), lanes.length));
+  const totalContentWidth = computed(() => lanes.length * laneWidth() + (lanes.length - 1) * BOARD_LANE_GAP + 16);
   const hasMoreRight = computed(() => !narrow() && totalContentWidth() - scrollOffsetX() - availableBoardWidth() > 4);
   effect(() => {
     if (narrow() || props.loading || scrolledInitialLane || !boardScrollRef) return;
@@ -161,13 +119,7 @@ export function IssueBoard(props: BoardProps) {
       scrolledInitialLane = true;
       return;
     }
-    const collapsed = laneCollapsed();
-    const lw = laneWidth();
-    let offsetX = 0;
-    for (let i = 0; i < firstNonEmptyIdx; i++) {
-      const l = lanes[i];
-      if (l !== undefined) offsetX += (collapsed[l] ? BOARD_COLLAPSED_LANE_WIDTH : lw) + BOARD_LANE_GAP;
-    }
+    const offsetX = firstNonEmptyIdx * (laneWidth() + BOARD_LANE_GAP);
     if (offsetX > 0) {
       boardScrollRef.scrollTo({ x: offsetX, animated: false });
       scrollOffsetX.set(offsetX);
@@ -229,8 +181,6 @@ export function IssueBoard(props: BoardProps) {
                         laneWidth={laneWidth()}
                         cards={cardsByLane()[l()]}
                         count={laneCounts()[l()]}
-                        collapsed={laneCollapsed()[l()]}
-                        onToggleCollapse={() => toggleLaneCollapse(l())}
                         emptyMode={l() === primaryEmptyLane() ? "full" : "quiet"}
                         showClear={props.filtered === true && props.cards.length === 0 && props.onClearFilter !== undefined && l() === primaryEmptyLane()}
                         drag={drag}
