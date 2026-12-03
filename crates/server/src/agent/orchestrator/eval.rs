@@ -25,27 +25,7 @@ struct EvalCase {
     expect: Vec<String>,
 }
 
-/// What the model had in front of it before a turn: the last summary, then every message since.
-fn told_before(entries: &[execution::EvalEntry]) -> Vec<Message> {
-    let from = entries.iter().rposition(|e| matches!(e, execution::EvalEntry::Compacted { .. })).unwrap_or(0);
-    entries[from..]
-        .iter()
-        .map(|e| match e {
-            execution::EvalEntry::Compacted { summary } => Message::system(summary.clone()),
-            execution::EvalEntry::Message(message) => message.clone(),
-            execution::EvalEntry::TurnStarted { input } => Message::user(input.clone()),
-        })
-        .collect()
-}
-
-/// A turn's own messages, up to where the next turn starts.
-fn message_of_turn(entry: &execution::EvalEntry) -> Option<Option<Message>> {
-    match entry {
-        execution::EvalEntry::TurnStarted { .. } => None,
-        execution::EvalEntry::Message(message) => Some(Some(message.clone())),
-        execution::EvalEntry::Compacted { .. } => Some(None),
-    }
-}
+use vibevalley_agent::orchestrator::{message_of_turn, told_before};
 
 impl Orchestrator {
     /// Keeps the turn that answered step `on` of its log as a case to replay: what it had been told before, what it was
