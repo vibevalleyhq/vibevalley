@@ -1,13 +1,15 @@
-//! MOSS Live setup builders, tool-call decoding, key verification, and batch transcription
-//! backed by [`vibevalley_realtime::moss`].
+//! MOSS Live setup builders and tool-call decoding backed by [`vibevalley_realtime::moss`],
+//! plus key verification and batch WAV transcription backed by [`vibevalley_media::vendor::Moss`].
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
-use vibevalley_kit::sync::CancellationToken;
+use vibevalley_media::Stop;
+use vibevalley_media::vendor::{Moss, Reason};
+use vibevalley_protocol::TRANSCRIPTION_MODELS;
 pub use vibevalley_realtime::moss::pcm16_to_wav;
-use vibevalley_realtime::moss::{Error, LiveModel, Moss, Setup, ToolCall, TranscribeModel, split_instruction_chunks};
+use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall, split_instruction_chunks};
 
 use super::prompt;
 use crate::context::http::Fetch;
@@ -94,37 +96,43 @@ impl Realtime for HttpProbe {
             if model.parse::<LiveModel>().is_err() {
                 return Verdict::Refused(format!("unsupported MOSS Live model: {model}"));
             }
-            let moss = Moss::with_fetch(self.0.clone(), vibevalley_kit::core::Secret::new(key.expose()));
-            let cancel = CancellationToken::new();
-            match vibevalley_kit::task::timeout(Duration::from_secs(8), moss.check_key(&cancel)).await {
+            let moss = Moss { fetch: self.0.clone() };
+            let stop = Stop::default();
+            match vibevalley_kit::task::timeout(Duration::from_secs(8), moss.check_key(key.expose(), &stop)).await {
                 Err(_) => {
-                    cancel.cancel();
+                    stop.abort();
                     Verdict::Silent
                 }
                 Ok(Ok(())) => Verdict::Ok,
-                Ok(Err(Error::Timeout)) => Verdict::Silent,
-                Ok(Err(Error::Api(err))) if err.rejects_key() => Verdict::Refused(redact(key, &err.to_string())),
-                Ok(Err(Error::Network(why))) => Verdict::Unreachable(redact(key, &why)),
+                Ok(Err(err)) if err.reason == Reason::Timeout => Verdict::Silent,
+                Ok(Err(err)) if err.reason == Reason::Credentials || matches!(err.status, Some(401 | 403)) => {
+                    Verdict::Refused(redact(key, &err.to_string()))
+                }
+                Ok(Err(err)) if err.reason == Reason::Network => {
+                    Verdict::Unreachable(redact(key, err.message.as_deref().unwrap_or("network error")))
+                }
                 Ok(Err(other)) => Verdict::Failed(redact(key, &other.to_string())),
             }
         })
     }
 }
 
-/// One-shot speech-to-text provider used by `Voice::transcribe_wav_async` for batch ASR fallback.
+/// One-shot speech-to-text provider used by `Voice::transcribe_wav` for batch ASR fallback.
 pub trait Transcriber: Send + Sync {
     fn transcribe_wav_async<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>>;
 }
 
-/// Transcribes a short WAV clip directly via [`Moss::transcribe_wav_async`] (`POST /audio/transcriptions`).
+/// Transcribes a short WAV clip directly via [`Moss::transcribe_wav`] (`POST /audio/transcriptions`).
 pub struct HttpTranscriber(pub Arc<dyn Fetch>);
 
 impl Transcriber for HttpTranscriber {
     fn transcribe_wav_async<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
-            let model = model.parse::<TranscribeModel>().map_err(|e| e.to_string())?;
-            let moss = Moss::with_fetch(self.0.clone(), vibevalley_kit::core::Secret::new(key.expose()));
-            moss.transcribe_wav(model, wav, &CancellationToken::new())
+            if !TRANSCRIPTION_MODELS.contains(&model) {
+                return Err(format!("unknown MOSS transcription model: {model}"));
+            }
+            let moss = Moss { fetch: self.0.clone() };
+            moss.transcribe_wav(key.expose(), model, wav, &Stop::default())
                 .await
                 .map_err(|e| redact(key, &e.to_string()))
         })

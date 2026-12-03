@@ -598,21 +598,21 @@ async fn fetch_models_for_adapter(
         });
     }
     if adapter == ProviderConnectionAdapter::Moss {
-        const CANONICAL_MOSS_MODELS: [&str; 12] = [
-            "moss-live-1.0",
-            "moss-image-base-1.0",
-            "moss-image-sft-1.0",
-            "moss-tts-2.0-flash-preview",
-            "moss-tts-1.5-flash",
-            "moss-tts-1.0-pro",
-            "moss-ttsd-1.0",
-            "moss-voice-generator-1.0",
-            "moss-transcribe-diarize-pro",
-            "moss-transcribe-diarize-flash-2026-09-02",
-            "moss-vl-1.0",
-            "moss-vl-realtime-1.0",
+        let canonical = [
+            vibevalley_protocol::LIVE_MODELS[0],
+            vibevalley_protocol::IMAGE_MODELS[0],
+            vibevalley_protocol::IMAGE_MODELS[1],
+            vibevalley_protocol::SPEECH_MODELS[0],
+            vibevalley_protocol::SPEECH_MODELS[2],
+            vibevalley_protocol::SPEECH_MODELS[4],
+            vibevalley_protocol::SPEAKERS_MODELS[0],
+            vibevalley_protocol::VOICE_DESIGN_MODELS[0],
+            vibevalley_protocol::TRANSCRIPTION_MODELS[0],
+            vibevalley_protocol::TRANSCRIPTION_MODELS[2],
+            vibevalley_protocol::UNDERSTANDING_MODELS[0],
+            vibevalley_protocol::VISION_MODELS[0],
         ];
-        for id in CANONICAL_MOSS_MODELS {
+        for id in canonical {
             if seen_ids.insert(id.to_string()) {
                 models.push(ProviderModel {
                     id: id.into(),

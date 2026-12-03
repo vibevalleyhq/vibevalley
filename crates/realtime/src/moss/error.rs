@@ -260,10 +260,6 @@ impl Error {
             Self::Decode(_) | Self::Limit(_) | Self::Cancelled => false,
         }
     }
-
-    pub(crate) fn decode(what: impl fmt::Display) -> Self {
-        Self::Decode(what.to_string())
-    }
 }
 
 #[cfg(test)]

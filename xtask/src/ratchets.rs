@@ -2078,7 +2078,7 @@ mod tests {
                 "apps/mac/src/hosted/mod.rs",
                 "fn ok(h: &Handle) { h.attach_clients(); remote.attach_headers(); }\nfn bad(app: &App) { app.attach_observer(); }\n",
             ),
-            sf("crates/server/src/work/session/sessions.rs", "pub async fn attach_binding_async() {}\n"),
+            sf("crates/server/src/work/session/sessions.rs", "pub async fn attach_binding() {}\n"),
             sf(
                 "crates/server/src/note/tests.rs",
                 "pub struct Notes;\n// EventBus and app::hub in comments are ignored\n",

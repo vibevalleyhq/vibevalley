@@ -21,6 +21,5 @@ vibevalley-core = { workspace = true }
 vibevalley-i18n = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["net-client"] }
 vibevalley-protocol = { workspace = true }
-vibevalley-realtime = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }

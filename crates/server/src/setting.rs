@@ -1123,23 +1123,13 @@ impl crate::context::api::RemoteConfigStore for Setting {
 mod tests {
     use std::path::Path;
 
-    use vibevalley_realtime::moss::{DialogueModel, LiveModel, SpeechModel, TranscribeModel, VoiceDesignModel};
+    use vibevalley_realtime::moss::LiveModel;
 
     use super::*;
 
     #[test]
     fn moss_model_allowlists_match_realtime_client_enums() {
         assert_eq!(LIVE_MODELS.as_slice(), LiveModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>());
-        assert_eq!(SPEECH_MODELS.as_slice(), SpeechModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>());
-        assert_eq!(SPEAKERS_MODELS.as_slice(), DialogueModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>());
-        assert_eq!(
-            VOICE_DESIGN_MODELS.as_slice(),
-            VoiceDesignModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>()
-        );
-        assert_eq!(
-            TRANSCRIPTION_MODELS.as_slice(),
-            TranscribeModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>()
-        );
     }
 
     #[test]

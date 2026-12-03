@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::mpsc;
 use vibevalley_i18n::t;
 use vibevalley_kit::sync::Mutex;
-use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, Validation, VoiceCall, VoiceFix, VoiceGrant};
-use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall, TranscribeModel};
+use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
+use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall};
 
 use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
 use crate::context::Context;
@@ -193,7 +193,7 @@ impl Voice {
         self.setting
             .providers()
             .account(Use::Transcription)
-            .is_some_and(|account| account.model.parse::<TranscribeModel>().is_ok())
+            .is_some_and(|account| TRANSCRIPTION_MODELS.contains(&account.model.as_str()))
     }
 
     /// The account MOSS Live calls on, or why there is none, as the voice page says it.
