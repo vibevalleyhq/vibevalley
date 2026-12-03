@@ -6,20 +6,15 @@ pub mod render;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::{VennDb, normalize_text};
 pub use types::{VennModel, VennStyle, VennSubset, VennText};
 
-pub struct VennDiagram;
-
-impl DiagramSpec for VennDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Venn
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    VennDiagram,
+    DiagramType::Venn,
+    parse = |src, ctx| {
         let mut db = VennDb::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -29,4 +24,4 @@ impl DiagramSpec for VennDiagram {
         parser::parse_venn(src, &mut db, ctx.origin)?;
         Ok(ParsedModel::Venn(db.into_model()))
     }
-}
+);

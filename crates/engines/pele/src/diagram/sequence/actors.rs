@@ -1,5 +1,5 @@
 use crate::IconResolver;
-use crate::svg::builder::{label_svg, num};
+use crate::svg::builder::{label_svg, num, rect_box, xy_attrs};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::Label;
 
@@ -173,16 +173,12 @@ pub fn draw_actor(kind: ActorKind, cx: f64, top: f64, size: ActorSize, label: &L
             let bw = size.w - STACK;
             let bh = size.h - STACK;
             format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}"{shape}{rounded}/><rect x="{}" y="{}" width="{}" height="{}"{shape}{rounded}/>{}"#,
-                num(left + STACK),
-                num(top),
+                r#"<rect {}{shape}{rounded}/><rect {} width="{}" height="{}"{shape}{rounded}/>{}"#,
+                rect_box(left + STACK, top, bw, bh),
+                xy_attrs(left, top + STACK),
                 num(bw),
                 num(bh),
-                num(left),
-                num(top + STACK),
-                num(bw),
-                num(bh),
-                label_svg(label, left + bw / 2.0, top + STACK + bh / 2.0, text_cls, theme, icons,),
+                label_svg(label, left + bw / 2.0, top + STACK + bh / 2.0, text_cls, theme, icons,)
             )
         }
         ActorKind::Queue => {
@@ -200,12 +196,9 @@ pub fn draw_actor(kind: ActorKind, cx: f64, top: f64, size: ActorSize, label: &L
             )
         }
         ActorKind::Participant | ActorKind::Actor | ActorKind::Boundary | ActorKind::Control | ActorKind::Entity | ActorKind::Database => format!(
-            r#"<rect x="{}" y="{}" width="{}" height="{}"{shape}{rounded}/>{}"#,
-            num(left),
-            num(top),
-            num(size.w),
-            num(size.h),
-            label_svg(label, cx, top + size.h / 2.0, text_cls, theme, icons),
+            r#"<rect {}{shape}{rounded}/>{}"#,
+            rect_box(left, top, size.w, size.h),
+            label_svg(label, cx, top + size.h / 2.0, text_cls, theme, icons)
         ),
     }
 }

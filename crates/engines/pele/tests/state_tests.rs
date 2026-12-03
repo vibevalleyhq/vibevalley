@@ -11,7 +11,8 @@ use vibevalley_pele::diagram::state::{EdgePattern, StateDb, StateNodeShape};
 use vibevalley_pele::{ErrorCode, LinkInfo, MathSvg, ParseOptions, ParsedModel, detect_type, parse, render, supports};
 
 use crate::support::{
-    Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture, resolved_options,
+    Mutator, PAYLOADS, assert_close_msg as assert_close, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options,
+    dark_options, load_fixture, resolved_options, try_render_css, try_render_resolved,
 };
 
 fn parse_raw(src: &str) -> StateDb {
@@ -36,20 +37,6 @@ fn draw_resolved(body: &str) -> String {
     render(&format!("stateDiagram-v2\n{body}"), &resolved_options()).unwrap().svg
 }
 
-fn try_render_css(src: &str) -> Option<String> {
-    match render(src, &css_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn try_render_resolved(src: &str) -> Option<String> {
-    match render(src, &resolved_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
 fn place(svg: &str, id: &str) -> (f64, f64) {
     let re = Regex::new(&format!(r#"data-id="{}" transform="translate\(([-\d.]+),([-\d.]+)\)""#, regex::escape(id))).unwrap();
     let caps = re.captures(svg).unwrap_or_else(|| panic!("no node {id} in SVG"));
@@ -62,10 +49,6 @@ fn rect_of(svg: &str, id: &str) -> (f64, f64) {
     let re = Regex::new(r#"<rect x="[-\d.]+" y="[-\d.]+" width="([\d.]+)" height="([\d.]+)""#).unwrap();
     let caps = re.captures(&svg[at..]).unwrap_or_else(|| panic!("no rect in {id}"));
     (caps[1].parse().unwrap(), caps[2].parse().unwrap())
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, msg: &str) {
-    assert!((a - b).abs() <= tol, "{msg}: {a} vs {b} (tol={tol})");
 }
 
 #[test]

@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::time::Instant;
 
 use regex::Regex;
 use roxmltree::Document;
@@ -10,7 +9,10 @@ use vibevalley_pele::diagram::git::{
 };
 use vibevalley_pele::{ErrorCode, ParseOptions, ParsedModel, PeleError, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    Mutator, PAYLOADS, assert_inert_resolved, assert_resvg_parses, assert_timed_cases, check_both as check_both_modes, css_options, dark_options, load_fixture,
+    resolved_options,
+};
 
 const FLOW: &str = r#"
   commit id: "init"
@@ -50,21 +52,6 @@ fn commit_centers(svg: &str) -> Vec<(f64, f64)> {
         }
     }
     out
-}
-
-fn check_both_modes(src: &str) -> bool {
-    let css = match render(src, &css_options()) {
-        Ok(r) => r.svg,
-        Err(_) => return false,
-    };
-    let ctx: String = src.chars().take(160).collect();
-    assert_inert(&css, &ctx);
-    assert!(!css.contains("NaN") && !css.contains("Infinity"), "non-finite coord in {ctx}");
-
-    let resolved = render(src, &resolved_options()).expect("resolved render should succeed when css succeeded");
-    assert_inert_resolved(&resolved.svg, &ctx);
-    assert_resvg_parses(&resolved.svg, &ctx);
-    true
 }
 
 #[test]
@@ -674,10 +661,5 @@ fn git_stress_worst_cases() {
             }),
         ),
     ];
-    for (name, run) in cases {
-        let start = Instant::now();
-        run();
-        let elapsed = start.elapsed().as_millis();
-        assert!(elapsed < 3000, "git stress '{name}' took {elapsed}ms");
-    }
+    assert_timed_cases(&cases, 3000);
 }

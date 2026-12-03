@@ -1,3 +1,4 @@
+use crate::svg::builder::circle_box;
 use crate::svg::builder::num;
 use crate::svg::edges::{marker, marker_trim};
 
@@ -58,12 +59,7 @@ pub fn class_marker(kind: RelationEnd, x: f64, y: f64, dx: f64, dy: f64, color: 
                 num(my - ny * half),
             )
         }
-        RelationEnd::Type(RelationType::Lollipop) => format!(
-            r#"<circle class="pele-marker" cx="{}" cy="{}" r="{}"/>"#,
-            num(x - dx * RING),
-            num(y - dy * RING),
-            num(RING),
-        ),
+        RelationEnd::Type(RelationType::Lollipop) => format!(r#"<circle class="pele-marker" {}/>"#, circle_box(x - dx * RING, y - dy * RING, RING)),
         RelationEnd::Type(RelationType::Dependency) => marker("arrow_point", x, y, dx, dy, color, bg),
         RelationEnd::None => String::new(),
     }

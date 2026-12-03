@@ -1,5 +1,5 @@
 use crate::diagram::RenderContext;
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{circle_box, esc_text, label_svg, num, rect_box, xy_attrs};
 use crate::svg::theme::resolve_style;
 
 use super::super::db::SeqDb;
@@ -96,12 +96,9 @@ impl TimelinePainter<'_, '_, '_> {
             self.layout.max_x = x + ACT_W;
         }
         self.activations_out.push(format!(
-            r#"<rect class="pele-activation" data-id="{}" x="{}" y="{}" width="{}" height="{}" rx="2"/>"#,
+            r#"<rect class="pele-activation" data-id="{}" {} rx="2"/>"#,
             esc_text(col.id),
-            num(x),
-            num(start),
-            num(ACT_W),
-            num(bottom - start),
+            rect_box(x, start, ACT_W, bottom - start)
         ));
         bottom
     }
@@ -168,12 +165,9 @@ impl TimelinePainter<'_, '_, '_> {
                     let plate = self.crosses(l, l + label_w);
                     if plate {
                         inner.push_str(&format!(
-                            r#"<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="{}" stroke="none"/>"#,
-                            num(l - 3.0),
-                            num(cy - label_h / 2.0 + 2.0),
-                            num(label_w + 6.0),
-                            num(label_h - 4.0),
-                            self.ctx.theme.bg(),
+                            r#"<rect {} rx="3" fill="{}" stroke="none"/>"#,
+                            rect_box(l - 3.0, cy - label_h / 2.0 + 2.0, label_w + 6.0, label_h - 4.0),
+                            self.ctx.theme.bg()
                         ));
                     }
                     let fill_color = if plate {
@@ -191,19 +185,7 @@ impl TimelinePainter<'_, '_, '_> {
                 }
             }
             let tab_w = self.layout.frames_pool[fidx].tab_w;
-            inner.push_str(&format!(
-                r#"<rect x="{x}" y="{}" width="{}" height="{}" fill="{}"{}/><text class="pele-frame-kind" x="{}" y="{}" text-anchor="middle" font-size="{}" font-weight="{}" fill="{}" stroke="none">{frame_kind_s}</text>"#,
-                num(frame_top),
-                num(tab_w),
-                num(TAB_H),
-                self.ctx.theme.surface(),
-                self.rounded_standalone,
-                num(frame_x0 + tab_w / 2.0),
-                num(frame_top + TAB_H / 2.0 + self.m.tiny * 0.35),
-                num(self.m.tiny),
-                self.ctx.theme.heading_weight(),
-                self.ctx.theme.muted(),
-            ));
+            inner.push_str(&format!(r#"<rect x="{x}" y="{}" width="{}" height="{}" fill="{}"{}/><text class="pele-frame-kind" {} text-anchor="middle" font-size="{}" font-weight="{}" fill="{}" stroke="none">{frame_kind_s}</text>"#, num(frame_top), num(tab_w), num(TAB_H), self.ctx.theme.surface(), self.rounded_standalone, xy_attrs(frame_x0 + tab_w / 2.0, frame_top + TAB_H / 2.0 + self.m.tiny * 0.35), num(self.m.tiny), self.ctx.theme.heading_weight(), self.ctx.theme.muted()));
             let title_w = self.layout.frames_pool[fidx].title.width;
             let title_h = self.layout.frames_pool[fidx].title.height;
             if title_w > 0.0 {
@@ -213,12 +195,9 @@ impl TimelinePainter<'_, '_, '_> {
                 let plate = self.crosses(l, l + title_w);
                 if plate {
                     inner.push_str(&format!(
-                        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="{}" stroke="none"/>"#,
-                        num(l - 3.0),
-                        num(cy - title_h / 2.0 + 2.0),
-                        num(title_w + 6.0),
-                        num(title_h - 4.0),
-                        self.ctx.theme.bg(),
+                        r#"<rect {} rx="3" fill="{}" stroke="none"/>"#,
+                        rect_box(l - 3.0, cy - title_h / 2.0 + 2.0, title_w + 6.0, title_h - 4.0),
+                        self.ctx.theme.bg()
                     ));
                 }
                 let fill_color = if plate {
@@ -261,13 +240,10 @@ impl TimelinePainter<'_, '_, '_> {
             self.layout.max_x = x + w;
         }
         self.notes_out.push_str(&format!(
-            r#"<g class="pele-note" data-id="i{}"><rect x="{}" y="{}" width="{}" height="{}"{}/>{label_out}</g>"#,
+            r#"<g class="pele-note" data-id="i{}"><rect {}{}/>{label_out}</g>"#,
             esc_text(&msg.id),
-            num(x),
-            num(top),
-            num(w),
-            num(h),
-            self.rounded_standalone,
+            rect_box(x, top, w, h),
+            self.rounded_standalone
         ));
         self.y = top + h;
     }
@@ -328,18 +304,14 @@ impl TimelinePainter<'_, '_, '_> {
             let color = line_override.as_deref().unwrap_or(self.ctx.theme.line());
             if circle_from {
                 inner.push_str(&format!(
-                    r#"<circle class="pele-central" cx="{}" cy="{}" r="{}" fill="{color}" stroke="none"/>"#,
-                    num(ax),
-                    num(top),
-                    num(CENTRAL_R),
+                    r#"<circle class="pele-central" {} fill="{color}" stroke="none"/>"#,
+                    circle_box(ax, top, CENTRAL_R)
                 ));
             }
             if circle_to {
                 inner.push_str(&format!(
-                    r#"<circle class="pele-central" cx="{}" cy="{}" r="{}" fill="{color}" stroke="none"/>"#,
-                    num(ax),
-                    num(bottom),
-                    num(CENTRAL_R),
+                    r#"<circle class="pele-central" {} fill="{color}" stroke="none"/>"#,
+                    circle_box(ax, bottom, CENTRAL_R)
                 ));
             }
             if bw > 0.0 {
@@ -437,19 +409,15 @@ impl TimelinePainter<'_, '_, '_> {
             }
             if circle_from {
                 inner.push_str(&format!(
-                    r#"<circle class="pele-central" cx="{}" cy="{}" r="{}" fill="{color}" stroke="none"/>"#,
-                    num(ax),
-                    num(line_y),
-                    num(CENTRAL_R),
+                    r#"<circle class="pele-central" {} fill="{color}" stroke="none"/>"#,
+                    circle_box(ax, line_y, CENTRAL_R)
                 ));
                 x0 = ax + dir * CENTRAL_R;
             }
             if circle_to {
                 inner.push_str(&format!(
-                    r#"<circle class="pele-central" cx="{}" cy="{}" r="{}" fill="{color}" stroke="none"/>"#,
-                    num(bx),
-                    num(line_y),
-                    num(CENTRAL_R),
+                    r#"<circle class="pele-central" {} fill="{color}" stroke="none"/>"#,
+                    circle_box(bx, line_y, CENTRAL_R)
                 ));
                 x1 = bx - dir * CENTRAL_R;
             }
@@ -495,12 +463,9 @@ impl TimelinePainter<'_, '_, '_> {
                 let plate = self.crosses(ll, ll + label_w);
                 let back = if plate {
                     format!(
-                        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="{}" stroke="none"/>"#,
-                        num(ll - 3.0),
-                        num(cy - label_h / 2.0 + 2.0),
-                        num(label_w + 6.0),
-                        num(label_h - 4.0),
-                        self.ctx.theme.bg(),
+                        r#"<rect {} rx="3" fill="{}" stroke="none"/>"#,
+                        rect_box(ll - 3.0, cy - label_h / 2.0 + 2.0, label_w + 6.0, label_h - 4.0),
+                        self.ctx.theme.bg()
                     )
                 } else {
                     String::new()

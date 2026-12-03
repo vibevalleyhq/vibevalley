@@ -1,8 +1,7 @@
 use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::title_room;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc_text, label_svg, num, push_group};
 use crate::svg::theme::{class_names, resolve_style};
 use crate::svg::title::title_label;
 use crate::text::literal::break_label;
@@ -229,26 +228,10 @@ pub(super) fn finish_sequence<'a>(
             timeline.notes_out,
         ));
     }
-    if !actors_out.is_empty() {
-        body.push_str(&format!(r#"<g class="pele-nodes">{actors_out}</g>"#));
-    }
+    push_group(&mut body, "pele-nodes", &actors_out);
     body.push_str("</g>");
 
-    let svg = svg_document(
-        "sequence",
-        width,
-        height,
-        m.size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
-        &body,
-    );
+    let svg = ctx.svg_doc("sequence", (width, height, m.size), (db.acc_title.as_deref(), db.acc_descr.as_deref()), &body);
 
     DrawOutcome::Done(Rendered {
         svg,

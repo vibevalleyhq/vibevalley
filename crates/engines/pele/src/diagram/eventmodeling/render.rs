@@ -4,9 +4,8 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::turn_to_fit;
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box, xy_attrs};
 use crate::svg::edges::{marker, marker_trim};
-use crate::svg::root::{Accessible, svg_document};
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, layout_label};
 use crate::text::literal::{break_label, left_label_svg, literal_label};
@@ -163,12 +162,9 @@ fn draw(model: &EventModelingModel, ctx: &RenderContext<'_>, down: bool) -> Rend
         band.y = y;
         band.h += 2.0 * LANE_PAD;
         lanes_svg.push_str(&format!(
-            r#"<g class="pele-cluster pele-em-lane" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"{rounded}/>{}</g>"#,
+            r#"<g class="pele-cluster pele-em-lane" data-id="{}"><rect {} fill="{}"{rounded}/>{}</g>"#,
             esc_text(&band.lane.label),
-            num(left),
-            num(y),
-            num(lane_width),
-            num(band.h),
+            rect_box(left, y, lane_width, band.h),
             ctx.theme.surface(),
             label_svg(
                 &band.label,
@@ -177,7 +173,7 @@ fn draw(model: &EventModelingModel, ctx: &RenderContext<'_>, down: bool) -> Rend
                 &lane_label_attrs,
                 ctx.theme,
                 None,
-            ),
+            )
         ));
         y += band.h + LANE_GAP;
     }
@@ -311,12 +307,9 @@ fn draw(model: &EventModelingModel, ctx: &RenderContext<'_>, down: bool) -> Rend
         let h = 2.0 * BOX_PAD_Y + head.height + rows.len() as f64 * small_step;
         let cy = bottom + if cards_svg.is_empty() && bands.is_empty() { 0.0 } else { CARD_GAP };
         cards_svg.push_str(&format!(
-            r#"<g class="pele-em-{kind}" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{rounded}/>{}{}</g>"#,
+            r#"<g class="pele-em-{kind}" data-id="{}"><rect {} fill="{}" stroke="{}"{rounded}/>{}{}</g>"#,
             esc_text(frame),
-            num(left),
-            num(cy),
-            num(w),
-            num(h),
+            rect_box(left, cy, w, h),
             ctx.theme.bg(),
             ctx.theme.border(),
             label_svg(
@@ -333,7 +326,7 @@ fn draw(model: &EventModelingModel, ctx: &RenderContext<'_>, down: bool) -> Rend
                 cy + BOX_PAD_Y + head.height + small_step / 2.0 + small * 0.35,
                 small_step,
                 &card_body_attrs,
-            ),
+            )
         ));
         bottom = cy + h;
         cards_right = cards_right.max(w);
@@ -359,27 +352,13 @@ fn draw(model: &EventModelingModel, ctx: &RenderContext<'_>, down: bool) -> Rend
         "{}{lanes_svg}{edges_svg}{nodes_svg}{cards_svg}",
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
     );
-    let svg = svg_document(
+    ctx.finish(
         "eventmodeling",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }
 
 struct VPlaced {
@@ -499,21 +478,7 @@ fn vertical_event_model(model: &EventModelingModel, ctx: &RenderContext<'_>) -> 
             }
         };
         let reset_cls = if b.reset { " pele-em-reset" } else { "" };
-        nodes_svg.push_str(&format!(
-            r#"<g class="pele-cluster pele-em-lane" data-id="{}">{}<g class="pele-node pele-em-{}{reset_cls}" data-id="{}"><rect {frame} fill="{}" stroke="{}"{rounded}/>{overlay}{}<text class="pele-em-frame" x="{}" y="{}" text-anchor="end" font-size="{}" fill="{}">{}</text>{data_svg}</g></g>"#,
-            esc_text(lane_text),
-            left_label_svg(&lane, pad + BOX_PAD_X, y, &lane_attrs, ctx.theme),
-            b.kind.as_str(),
-            esc_text(&b.id),
-            ctx.theme.bg(),
-            ctx.theme.border(),
-            label_svg(&name, pad + BOX_PAD_X + name.width / 2.0, cy + BOX_PAD_Y + name.height / 2.0, &name_attrs, ctx.theme, None),
-            num(pad + w - BOX_PAD_X),
-            num(cy + BOX_PAD_Y + small),
-            num(mono),
-            ctx.theme.muted(),
-            esc(&b.id),
-        ));
+        nodes_svg.push_str(&format!(r#"<g class="pele-cluster pele-em-lane" data-id="{}">{}<g class="pele-node pele-em-{}{reset_cls}" data-id="{}"><rect {frame} fill="{}" stroke="{}"{rounded}/>{overlay}{}<text class="pele-em-frame" {} text-anchor="end" font-size="{}" fill="{}">{}</text>{data_svg}</g></g>"#, esc_text(lane_text), left_label_svg(&lane, pad + BOX_PAD_X, y, &lane_attrs, ctx.theme), b.kind.as_str(), esc_text(&b.id), ctx.theme.bg(), ctx.theme.border(), label_svg(&name, pad + BOX_PAD_X + name.width / 2.0, cy + BOX_PAD_Y + name.height / 2.0, &name_attrs, ctx.theme, None), xy_attrs(pad + w - BOX_PAD_X, cy + BOX_PAD_Y + small), num(mono), ctx.theme.muted(), esc(&b.id)));
         placed.push(VPlaced {
             y: cy,
             h,
@@ -575,12 +540,9 @@ fn vertical_event_model(model: &EventModelingModel, ctx: &RenderContext<'_>) -> 
         let h = 2.0 * BOX_PAD_Y + head.height + body.height;
         let rows: Vec<String> = body.lines.iter().map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>()).collect();
         cards_svg.push_str(&format!(
-            r#"<g class="pele-em-{kind}" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{rounded}/>{}{}</g>"#,
+            r#"<g class="pele-em-{kind}" data-id="{}"><rect {} fill="{}" stroke="{}"{rounded}/>{}{}</g>"#,
             esc_text(frame),
-            num(pad),
-            num(y),
-            num(w),
-            num(h),
+            rect_box(pad, y, w, h),
             ctx.theme.bg(),
             ctx.theme.border(),
             label_svg(
@@ -597,7 +559,7 @@ fn vertical_event_model(model: &EventModelingModel, ctx: &RenderContext<'_>) -> 
                 y + BOX_PAD_Y + head.height + body.line_height / 2.0 + small * 0.35,
                 body.line_height,
                 &card_body_attrs,
-            ),
+            )
         ));
         bottom = y + h;
         y = bottom + CARD_GAP;
@@ -622,25 +584,11 @@ fn vertical_event_model(model: &EventModelingModel, ctx: &RenderContext<'_>) -> 
         "{}{edges_svg}{nodes_svg}{cards_svg}",
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
     );
-    let svg = svg_document(
+    ctx.finish(
         "eventmodeling",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

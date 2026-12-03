@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use indexmap::IndexMap;
 use regex::Regex;
 use roxmltree::Document;
@@ -9,7 +7,10 @@ use vibevalley_pele::diagram::timeline::{TimelineDirection, TimelinePeriod, lexe
 use vibevalley_pele::util::yaml::YamlValue;
 use vibevalley_pele::{METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, TextMeasurer, TextStyle, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert_resolved, assert_resvg_parses, assert_timed_cases, check_both_modes, css_options, dark_options, fuzz_with, load_fixture,
+    resolved_options,
+};
 
 const SOCIAL: &str = "timeline\n  title History of Social Media\n  2002 : LinkedIn\n  2004 : Facebook : Google\n  2005 : YouTube\n";
 
@@ -36,21 +37,6 @@ fn rects_of(svg: &str) -> Vec<(f64, f64, f64, f64, String)> {
             )
         })
         .collect()
-}
-
-fn check_both_modes(src: &str, extra_css: &RenderOptions<'_>, extra_res: &RenderOptions<'_>) -> bool {
-    let css = match render(src, extra_css) {
-        Ok(r) => r.svg,
-        Err(_) => return false,
-    };
-    let ctx: String = src.chars().take(160).collect();
-    assert_inert(&css, &ctx);
-    assert!(!css.contains("NaN") && !css.contains("Infinity"), "non-finite coord in {ctx}");
-
-    let resolved = render(src, extra_res).expect("resolved render should succeed when css succeeded");
-    assert_inert_resolved(&resolved.svg, &ctx);
-    assert_resvg_parses(&resolved.svg, &ctx);
-    true
 }
 
 #[test]
@@ -472,29 +458,27 @@ fn timeline_security_corpus_payloads_options_and_mutated_fuzz() {
     }
 
     // Mutated inputs fuzzing
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend([
-        ":",
-        " : ",
-        "\n",
-        "title ",
-        "section ",
-        "accTitle: ",
-        "accDescr {",
-        "}",
-        "<br>",
-        " TD",
-        "#",
-        "%%",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    let mut fuzz_rendered = 0;
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 && check_both_modes(&src, &css, &res) {
-            fuzz_rendered += 1;
-        }
-    }
+    let fuzz_rendered = fuzz_with(
+        &corpus,
+        &[
+            ":",
+            " : ",
+            "\n",
+            "title ",
+            "section ",
+            "accTitle: ",
+            "accDescr {",
+            "}",
+            "<br>",
+            " TD",
+            "#",
+            "%%",
+        ],
+        3,
+        1000,
+        Some(4000),
+        |src| check_both_modes(src, &css, &res),
+    );
     assert!(fuzz_rendered > 100, "expected >100 mutated renders, got {fuzz_rendered}");
 }
 
@@ -612,10 +596,5 @@ fn timeline_stress_worst_cases() {
             }),
         ),
     ];
-    for (name, run) in cases {
-        let start = Instant::now();
-        run();
-        let elapsed = start.elapsed().as_millis();
-        assert!(elapsed < 3000, "timeline stress '{name}' took {elapsed}ms");
-    }
+    assert_timed_cases(&cases, 3000);
 }

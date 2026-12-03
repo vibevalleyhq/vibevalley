@@ -4,8 +4,7 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{Fitted, fit_text, title_room, turn_to_fit};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc, label_svg, num, rect_box, xy_attrs};
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, layout_label};
 use crate::text::literal::literal_label;
@@ -161,15 +160,12 @@ fn draw(model: &PacketModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
             let w = (count as f64) * bit_width - gap;
 
             fields.push_str(&format!(
-                r#"<g class="pele-node" data-id="{}-{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{rounded}/>"#,
+                r#"<g class="pele-node" data-id="{}-{}"><rect {} fill="{}" stroke="{}"{rounded}/>"#,
                 block.start,
                 block.end,
-                num(x),
-                num(y),
-                num(w),
-                num(rh),
+                rect_box(x, y, w, rh),
                 ctx.theme.surface(),
-                ctx.theme.border(),
+                ctx.theme.border()
             ));
             if down {
                 fields.push_str(&label_svg(&down_labels[index][b_idx], x + w / 2.0, y + rh / 2.0, "", ctx.theme, ctx.icons));
@@ -189,10 +185,9 @@ fn draw(model: &PacketModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
                         format!(r#" font-size="{}""#, num(text.size))
                     };
                     fields.push_str(&format!(
-                        r#"<text x="{}" y="{}"{fs_attr}>{}</text>"#,
-                        num(x + w / 2.0),
-                        num(y + rh / 2.0 + text.size * 0.35),
-                        esc(&text.text),
+                        r#"<text {}{fs_attr}>{}</text>"#,
+                        xy_attrs(x + w / 2.0, y + rh / 2.0 + text.size * 0.35),
+                        esc(&text.text)
                     ));
                 }
             }
@@ -204,18 +199,13 @@ fn draw(model: &PacketModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
             let leading = if descending { block.end } else { block.start };
             let trailing = if descending { block.start } else { block.end };
             if count == 1 {
-                bits_svg.push_str(&format!(
-                    r#"<text x="{}" y="{}" text-anchor="middle">{leading}</text>"#,
-                    num(x + w / 2.0),
-                    num(y - 4.0),
-                ));
+                bits_svg.push_str(&format!(r#"<text {} text-anchor="middle">{leading}</text>"#, xy_attrs(x + w / 2.0, y - 4.0)));
             } else {
                 bits_svg.push_str(&format!(
-                    r#"<text x="{}" y="{}">{leading}</text><text x="{}" y="{}" text-anchor="end">{trailing}</text>"#,
-                    num(x),
-                    num(y - 4.0),
+                    r#"<text {}>{leading}</text><text x="{}" y="{}" text-anchor="end">{trailing}</text>"#,
+                    xy_attrs(x, y - 4.0),
                     num(x + w),
-                    num(y - 4.0),
+                    num(y - 4.0)
                 ));
             }
         }
@@ -247,25 +237,11 @@ fn draw(model: &PacketModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
         ctx.icons,
     ));
 
-    let svg = svg_document(
+    ctx.finish(
         "packet",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

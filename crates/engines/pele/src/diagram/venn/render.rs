@@ -5,9 +5,8 @@ use indexmap::IndexMap;
 use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{circle_box, esc_text, label_svg, num, push_group};
 use crate::svg::ink::ink;
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::{ResolvedStyle, resolve_style};
 use crate::text::label::{Label, layout_label};
 
@@ -91,13 +90,7 @@ pub fn render_venn(model: &VennModel, ctx: &RenderContext<'_>) -> Rendered {
         }
         let style = style_of(&key);
         let text = subset.label.as_deref().or_else(|| (subset.sets.len() == 1).then_some(subset.sets[0].as_str()));
-        let mut base = TextStyle::NONE;
-        if style.bold {
-            base |= TextStyle::BOLD;
-        }
-        if style.italic {
-            base |= TextStyle::ITALIC;
-        }
+        let base = style.text_style();
         let others: Vec<usize> = neighbors[smallest].iter().copied().filter(|i| !within.contains(i)).collect();
         let mut spot = find_spot(&circles, &inside, &others);
         let across = !others.is_empty() && spot.margin < circles[smallest].r * 0.2;
@@ -226,11 +219,9 @@ pub fn render_venn(model: &VennModel, ctx: &RenderContext<'_>) -> Rendered {
         let key = vec![c.id.clone()];
         let shape_style = regions.get(&key).map_or("", |r| r.style.shape.as_str());
         sets_out.push_str(&format!(
-            r#"<circle class="pele-venn-set" data-id="{}" cx="{}" cy="{}" r="{}" fill="{color}" fill-opacity="0.2" stroke="{color}"{shape_style}/>"#,
+            r#"<circle class="pele-venn-set" data-id="{}" {} fill="{color}" fill-opacity="0.2" stroke="{color}"{shape_style}/>"#,
             esc_text(&c.id),
-            num(c.x),
-            num(c.y),
-            num(c.r),
+            circle_box(c.x, c.y, c.r)
         ));
     }
 
@@ -310,29 +301,8 @@ pub fn render_venn(model: &VennModel, ctx: &RenderContext<'_>) -> Rendered {
     let mut content = String::new();
     content.push_str(&label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons));
     content.push_str(&format!(r#"<g class="pele-venn-sets">{sets_out}</g>"#));
-    if !overlaps.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-venn-overlaps">{overlaps}</g>"#));
-    }
-    if !labels.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-venn-labels">{labels}</g>"#));
-    }
+    push_group(&mut content, "pele-venn-overlaps", &overlaps);
+    push_group(&mut content, "pele-venn-labels", &labels);
 
-    let svg = svg_document(
-        "venn",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible::default(),
-        &content,
-    );
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+    ctx.finish("venn", (width, height, size), (None, None), &content, Vec::new())
 }

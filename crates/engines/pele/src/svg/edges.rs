@@ -3,7 +3,7 @@ use std::f64::consts::PI;
 
 use crate::IconResolver;
 use crate::layout::layered::ease;
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box};
 use crate::svg::ink::{extract_css_prop, ink};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::Label;
@@ -748,12 +748,9 @@ pub fn edge_label_svg(id: &str, label: &Label, x: f64, y: f64, attrs: &str, them
     let w = label.width + 8.0;
     let h = label.height;
     format!(
-        r#"<g class="pele-edge-label" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="{}"/>{}</g>"#,
+        r#"<g class="pele-edge-label" data-id="{}"><rect {} rx="3" fill="{}"/>{}</g>"#,
         esc_text(id),
-        num(x - w / 2.0),
-        num(y - h / 2.0),
-        num(w),
-        num(h),
+        rect_box(x - w / 2.0, y - h / 2.0, w, h),
         theme.bg(),
         label_svg(label, x, y, attrs, theme, icons)
     )
@@ -812,5 +809,102 @@ pub fn loop_path(
         ey: if sideways { cy + h / 2.0 } else { cy + spread },
         edx: if sideways { -spread / len } else { -reach / len },
         edy: if sideways { -reach / len } else { -spread / len },
+    }
+}
+
+pub fn append_edge_layers(content: &mut String, casings: &str, edges: &str, struck_titles: &str, labels: &str, edge_size: Option<f64>, theme: &SvgTheme) {
+    content.push_str(&casings_svg(casings, theme));
+    if !edges.is_empty() {
+        content.push_str(&format!(
+            r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round">{edges}</g>"#,
+            theme.line(),
+        ));
+    }
+    if !struck_titles.is_empty() {
+        content.push_str(&format!(r#"<g class="pele-cluster-titles">{struck_titles}</g>"#));
+    }
+    if !labels.is_empty() {
+        if let Some(sz) = edge_size {
+            content.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels}</g>"#, num(sz)));
+        } else {
+            content.push_str(&format!(r#"<g class="pele-edge-labels">{labels}</g>"#));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_edge_paint(
+    path: &EdgePath,
+    endpoints: &[f64],
+    fills: &[Fill],
+    line_style: &str,
+    stroke_opt: Option<&str>,
+    start_type: &str,
+    end_type: &str,
+    thick: bool,
+    theme: &SvgTheme,
+    casings: &mut String,
+) -> (String, String) {
+    let over = over_fills(&path.d, endpoints, fills, line_style, path.tokens.as_deref(), theme);
+    let default_stroke = stroke_opt.map(crate::svg::builder::esc).unwrap_or_else(|| theme.line().to_string());
+    match over {
+        OverFill::Ink(c) => (c.clone(), format!(r#" stroke="{c}""#)),
+        OverFill::Casing => {
+            casings.push_str(&edge_casing(path, start_type, end_type, line_style, thick, theme));
+            (default_stroke, String::new())
+        }
+        OverFill::None => (default_stroke, String::new()),
+    }
+}
+
+/// Spreads edge endpoints that share a node side in order of where they head so markers do not collide.
+pub fn spread_route_ends(
+    cnodes: &[crate::layout::compound::CNode],
+    cedges: &mut [crate::layout::compound::CEdge],
+    node_size: impl Fn(usize) -> (f64, f64),
+    end_margin: f64,
+    end_step: f64,
+) {
+    let mut sides: std::collections::BTreeMap<usize, Vec<(usize, usize, f64)>> = std::collections::BTreeMap::new();
+    for (ei, edge) in cedges.iter().enumerate() {
+        let route = &edge.route;
+        if edge.src == edge.dst || route.len() < 6 {
+            continue;
+        }
+        for at in [0usize, route.len() - 3] {
+            let node = if at == 0 { edge.src } else { edge.dst };
+            let c = &cnodes[node];
+            let dx = route[at] - c.x;
+            let dy = route[at + 1] - c.y;
+            let next = if at == 0 { 3 } else { at - 3 };
+            let side = if (dy.abs() - c.h / 2.0).abs() < 0.5 {
+                if dy < 0.0 { 0usize } else { 2usize }
+            } else if (dx.abs() - c.w / 2.0).abs() < 0.5 {
+                if dx < 0.0 { 3usize } else { 1usize }
+            } else {
+                continue;
+            };
+            let toward = route[if side.is_multiple_of(2) { next } else { next + 1 }];
+            sides.entry(node * 4 + side).or_default().push((ei, at, toward));
+        }
+    }
+    for (key, mut list) in sides {
+        if list.len() < 2 {
+            continue;
+        }
+        let node = key >> 2;
+        let vertical = key % 2 == 1;
+        let (w, h) = node_size(node);
+        let span = (if vertical { h } else { w }) - 2.0 * end_margin;
+        let step = 0.0f64.max(end_step.min(span / (list.len() - 1) as f64));
+        list.sort_by(|a, b| a.2.total_cmp(&b.2));
+        for (j, &(ei, at, _)) in list.iter().enumerate() {
+            let offset = (j as f64 - (list.len() - 1) as f64 / 2.0) * step;
+            if vertical {
+                cedges[ei].route[at + 1] = cnodes[node].y + offset;
+            } else {
+                cedges[ei].route[at] = cnodes[node].x + offset;
+            }
+        }
     }
 }

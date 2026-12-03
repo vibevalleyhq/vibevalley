@@ -4,13 +4,11 @@ use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{tighten, title_room};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box, xy_attrs};
 use crate::svg::theme::class_names;
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, layout_label};
 use crate::text::literal::{left_label_svg, literal_label};
-use crate::util::yaml::YamlValue;
 use crate::{MonospacePart, Rendered};
 
 use super::icons::{BUILTIN_PACK, FILE_GLYPH, FOLDER_GLYPH, get_node_icon, glyph_for, icon_config};
@@ -31,11 +29,7 @@ pub struct TreeSettings {
 }
 
 fn setting(config: &DiagramConfig, key: &str, fallback: f64, min: f64, max: f64) -> f64 {
-    let val = config.section("treeView").and_then(|s| s.get(key)).and_then(YamlValue::as_f64);
-    match val {
-        Some(v) if v.is_finite() && v >= min && v <= max => v,
-        _ => fallback,
-    }
+    config.section_f64_in("treeView", key, fallback, min, max)
 }
 
 pub fn tree_settings(config: &DiagramConfig) -> TreeSettings {
@@ -249,12 +243,9 @@ fn draw(model: &TreeViewModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
         if row.highlighted {
             let hx = inset + row.x - HIGHLIGHT_OVERHANG;
             inner.push_str(&format!(
-                r#"<rect class="pele-tree-highlight" x="{}" y="{}" width="{}" height="{}" fill="{}" fill-opacity="0.14"{rounded}/>"#,
-                num(hx),
-                num(top + row.top + 1.0),
-                num(total_width - inset + HIGHLIGHT_OVERHANG - hx),
-                num(row.height - 2.0),
-                ctx.theme.accent(),
+                r#"<rect class="pele-tree-highlight" {} fill="{}" fill-opacity="0.14"{rounded}/>"#,
+                rect_box(hx, top + row.top + 1.0, total_width - inset + HIGHLIGHT_OVERHANG - hx, row.height - 2.0),
+                ctx.theme.accent()
             ));
         }
         if let Some(icon_name) = &row.icon {
@@ -264,14 +255,7 @@ fn draw(model: &TreeViewModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
                 .icons
                 .and_then(|f| f(icon_name))
                 .unwrap_or_else(|| format!(r#"<path d="{glyph}" stroke="{}" stroke-width="1.5"/>"#, ctx.theme.muted()));
-            inner.push_str(&format!(
-                r#"<svg class="pele-icon" data-icon="{}" x="{}" y="{}" width="{}" height="{}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{drawn}</svg>"#,
-                esc_text(icon_name),
-                num(inset + row.x),
-                num(cy - icon_size / 2.0),
-                num(icon_size),
-                num(icon_size),
-            ));
+            inner.push_str(&format!(r#"<svg class="pele-icon" data-icon="{}" {} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{drawn}</svg>"#, esc_text(icon_name), rect_box(inset + row.x, cy - icon_size / 2.0, icon_size, icon_size)));
         }
         let weight_attr = if directory { dir_weight.as_str() } else { "" };
         if let Some(lbl) = &row.label {
@@ -279,10 +263,9 @@ fn draw(model: &TreeViewModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
             inner.push_str(&left_label_svg(lbl, inset + row.label_x, top + row.top + settings.padding_y, &attrs, ctx.theme));
         } else if !row.text.is_empty() {
             inner.push_str(&format!(
-                r#"<text class="pele-label" x="{}" y="{}"{weight_attr}{family} xml:space="preserve">{}</text>"#,
-                num(inset + row.label_x),
-                num(cy + baseline),
-                esc(&row.text),
+                r#"<text class="pele-label" {}{weight_attr}{family} xml:space="preserve">{}</text>"#,
+                xy_attrs(inset + row.label_x, cy + baseline),
+                esc(&row.text)
             ));
         }
         if let Some(desc_lbl) = &row.description {
@@ -296,11 +279,10 @@ fn draw(model: &TreeViewModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
             ));
         } else if let Some(desc_raw) = &node.description {
             inner.push_str(&format!(
-                r#"<text class="pele-tree-description" x="{}" y="{}" font-style="italic" fill="{}" xml:space="preserve">{}</text>"#,
-                num(inset + desc_x),
-                num(cy + baseline),
+                r#"<text class="pele-tree-description" {} font-style="italic" fill="{}" xml:space="preserve">{}</text>"#,
+                xy_attrs(inset + desc_x, cy + baseline),
                 ctx.theme.muted(),
-                esc(&decode_entities(desc_raw)),
+                esc(&decode_entities(desc_raw))
             ));
         }
         let kind_cls = if directory { "dir" } else { "file" };
@@ -322,25 +304,11 @@ fn draw(model: &TreeViewModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
     }
     content.push_str(&body);
 
-    let svg = svg_document(
+    ctx.finish(
         "treeView",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

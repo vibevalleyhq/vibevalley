@@ -3,21 +3,16 @@ pub mod parser;
 pub mod render;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use model::{PacketBlock, PacketModel};
 
-pub struct PacketDiagram;
-
-impl DiagramSpec for PacketDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Packet
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    PacketDiagram,
+    DiagramType::Packet,
+    parse = |src, ctx| {
         let ast = parser::parse_packet(src, ctx.origin)?;
         let model = model::build_packet(ast, ctx.config, ctx.title)?;
         Ok(ParsedModel::Packet(model))
     }
-}
+);

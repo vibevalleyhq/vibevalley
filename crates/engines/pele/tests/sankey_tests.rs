@@ -11,7 +11,8 @@ use vibevalley_pele::diagram::sankey::parser::prepare_text_for_parsing;
 use vibevalley_pele::{ErrorCode, METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, TextMeasurer, TextStyle, parse, render, supports};
 
 use crate::support::{
-    Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture, resolved_options,
+    PAYLOADS, assert_close, assert_inert_resolved, assert_resvg_parses, assert_well_formed, check_both, check_corpus, css_options, dark_options, fuzz_mutated,
+    load_fixture, resolved_options,
 };
 
 const BASIC: &str = "sankey\na,b,5\na,c,3\nb,d,4\nc,d,1.239\n";
@@ -29,10 +30,6 @@ fn node_attr(svg: &str, id: &str, attr: &str) -> String {
         .attribute(attr)
         .unwrap_or_else(|| panic!("missing attr {attr} on node {id}"))
         .to_string()
-}
-
-fn assert_close(actual: f64, expected: f64, tol: f64) {
-    assert!((actual - expected).abs() <= tol, "expected {actual} to be within {tol} of {expected}");
 }
 
 fn build_sankey(rows: &[(&str, &str, f64)]) -> SankeyModel {
@@ -357,21 +354,7 @@ Upgraded to Pro,Stayed on Pro,284";
 fn sankey_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
     let corpus = load_fixture("sankey-corpus.json");
     assert_eq!(corpus.len(), 19);
-    let mut rendered_corpus = 0usize;
-    for src in &corpus {
-        if let Ok(r) = render(src, &css_options()) {
-            assert_inert(&r.svg, src);
-            rendered_corpus += 1;
-        }
-        if let Ok(r) = render(src, &resolved_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-        if let Ok(r) = render(src, &dark_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-    }
+    let rendered_corpus = check_corpus(&corpus, true);
     assert!(rendered_corpus >= 8, "rendered_corpus={rendered_corpus}");
 
     let body = "a,b,2\nb,c,1\n";
@@ -387,33 +370,18 @@ fn sankey_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
             format!("---\nconfig:\n  sankey:\n    nodeColors:\n      a: {j}\n---\nsankey\n{body}"),
             format!("---\nconfig:\n  sankey:\n    nodeAlignment: {j}\n    labelStyle: {j}\n---\nsankey\n{body}"),
         ];
-        for src in templates {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-                rendered_hostile += 1;
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-                assert_resvg_parses(&r.svg, &src);
-            }
-        }
+        rendered_hostile += templates.iter().filter(|src| check_both(src)).count();
     }
     assert!(rendered_hostile > 200, "rendered_hostile={rendered_hostile}");
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&["\"", "\"\"", ",", "\n", "a,b,1", "1e308", "-1", "NaN", "sankey\n", "linkColor: ", "prefix: "]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-            }
-        }
-    }
+    fuzz_mutated(
+        &corpus,
+        &["\"", "\"\"", ",", "\n", "a,b,1", "1e308", "-1", "NaN", "sankey\n", "linkColor: ", "prefix: "],
+        3,
+        1000,
+        Some(4000),
+        true,
+    );
 }
 
 #[test]

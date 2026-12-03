@@ -1,36 +1,21 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline,
-    scan_single_line_comment, scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_hidden, scan_keyword,
+    scan_newline, scan_string, scan_title, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PieToken {
-    ShowData,
-    Pie,
-    Colon,
-    Number,
-    AccDescr,
-    AccTitle,
-    Title,
-    String,
-    Newline,
-}
-
-fn token_name(k: PieToken) -> &'static str {
-    match k {
-        PieToken::ShowData => "showData",
-        PieToken::Pie => "pie",
-        PieToken::Colon => ":",
-        PieToken::Number => "NUMBER_PIE",
-        PieToken::AccDescr => "ACC_DESCR",
-        PieToken::AccTitle => "ACC_TITLE",
-        PieToken::Title => "TITLE",
-        PieToken::String => "STRING",
-        PieToken::Newline => "NEWLINE",
-    }
-}
+define_tok_enum!(enum PieToken, token_name {
+    ShowData => "showData",
+    Pie => "pie",
+    Colon => ":",
+    Number => "NUMBER_PIE",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    String => "STRING",
+    Newline => "NEWLINE",
+});
 
 struct NumberScanner {
     from: usize,
@@ -88,9 +73,7 @@ impl NumberScanner {
 }
 
 fn tokenize_pie<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<TokenStream<'a, PieToken>, PeleError> {
-    let mut kinds: Vec<Option<PieToken>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, PieToken> = TokenBuilder::new(src);
     let mut num_scanner = NumberScanner::new();
     let mut unclosed_descr = false;
     let mut yaml_dead = false;
@@ -102,111 +85,44 @@ fn tokenize_pie<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
     while p < n {
         let b = bytes[p];
         // Match rules in exact upstream PIE_TOKENS priority order.
-        if b == b's'
-            && let Some(end) = scan_keyword(src, p, "showData")
-        {
-            kinds.push(Some(PieToken::ShowData));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b's' && tb.try_push(PieToken::ShowData, scan_keyword(src, p, "showData"), &mut p) {
             continue;
         }
-        if b == b'p'
-            && let Some(end) = scan_keyword(src, p, "pie")
-        {
-            kinds.push(Some(PieToken::Pie));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b'p' && tb.try_push(PieToken::Pie, scan_keyword(src, p, "pie"), &mut p) {
             continue;
         }
         if b == b':' {
-            kinds.push(Some(PieToken::Colon));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(PieToken::Colon, p, p + 1);
             p += 1;
             continue;
         }
-        if (b == b'-' || b.is_ascii_digit())
-            && let Some(end) = num_scanner.scan(src, p)
-        {
-            kinds.push(Some(PieToken::Number));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if (b == b'-' || b.is_ascii_digit()) && tb.try_push(PieToken::Number, num_scanner.scan(src, p), &mut p) {
             continue;
         }
         if matches!(b, b' ' | b'\t' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(PieToken::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(PieToken::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(PieToken::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(PieToken::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b' ' | b'\t' | b't')
-            && let Some(end) = scan_title(src, p)
-        {
-            kinds.push(Some(PieToken::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b' ' | b'\t' | b't') && tb.try_push(PieToken::Title, scan_title(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_string(src, p)
-        {
-            kinds.push(Some(PieToken::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(PieToken::String, scan_string(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'\r' | b'\n')
-            && let Some(end) = scan_newline(src, p)
-        {
-            kinds.push(Some(PieToken::Newline));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\r' | b'\n') && tb.try_push(PieToken::Newline, scan_newline(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b' ' | b'\t')
-            && let Some(end) = scan_whitespace(src, p)
-        {
+        if let Some(end) = scan_hidden(src, p, &mut yaml_dead, &mut dir_dead) {
             p = end;
             continue;
-        }
-        if b == b'-'
-            && let Some(end) = scan_yaml_block(src, p, &mut yaml_dead)
-        {
-            p = end;
-            continue;
-        }
-        if matches!(b, b' ' | b'\t' | b'%') {
-            if let Some(end) = scan_directive(src, p, &mut dir_dead) {
-                p = end;
-                continue;
-            }
-            if let Some(end) = scan_single_line_comment(src, p) {
-                p = end;
-                continue;
-            }
         }
         return Err(syntax_error(DiagramType::Pie, src, p, "", true, origin));
     }
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 #[derive(Debug, Clone)]

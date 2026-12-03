@@ -4,8 +4,7 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{fit_width, title_room};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box, translate_attr, xy_attrs};
 use crate::text::label::{Label, layout_label};
 
 use super::model::PieModel;
@@ -218,9 +217,8 @@ fn draw(model: &PieModel, ctx: &RenderContext<'_>, radius: f64, tight: bool) -> 
             let r = radius * text_position;
             let ink = ctx.palette.series_ink_fill(index, ctx.theme);
             labels.push_str(&format!(
-                r#"<text x="{}" y="{}"{ink}>{text}</text>"#,
-                num(mid.sin() * r),
-                num(-mid.cos() * r + small * 0.35),
+                r#"<text {}{ink}>{text}</text>"#,
+                xy_attrs(mid.sin() * r, -mid.cos() * r + small * 0.35)
             ));
         }
         angle = end;
@@ -250,14 +248,11 @@ fn draw(model: &PieModel, ctx: &RenderContext<'_>, radius: f64, tight: bool) -> 
     for (index, label) in legend.iter().enumerate() {
         let y = ly + (index as f64) * ROW + ROW / 2.0;
         legend_out.push_str(&format!(
-            r#"<g class="pele-legend-item" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" rx="2" fill="{}"/>{}</g>"#,
+            r#"<g class="pele-legend-item" data-id="{}"><rect {} rx="2" fill="{}"/>{}</g>"#,
             esc_text(entries[index].0),
-            num(lx),
-            num(y - SWATCH / 2.0),
-            num(SWATCH),
-            num(SWATCH),
+            rect_box(lx, y - SWATCH / 2.0, SWATCH, SWATCH),
             ctx.theme.series_color(index, ctx.palette),
-            label_svg(label, lx + SWATCH + 8.0 + label.width / 2.0, y, "", ctx.theme, ctx.icons,),
+            label_svg(label, lx + SWATCH + 8.0 + label.width / 2.0, y, "", ctx.theme, ctx.icons,)
         ));
     }
 
@@ -274,51 +269,34 @@ fn draw(model: &PieModel, ctx: &RenderContext<'_>, radius: f64, tight: bool) -> 
         ctx.icons,
     ));
     content.push_str(&format!(
-        r#"<g class="pele-slices" transform="translate({},{})" stroke="{}" stroke-width="1" stroke-linejoin="round">{slices}</g>"#,
-        num(cx),
-        num(cy),
-        ctx.theme.bg(),
+        r#"<g class="pele-slices" {} stroke="{}" stroke-width="1" stroke-linejoin="round">{slices}</g>"#,
+        translate_attr(cx, cy),
+        ctx.theme.bg()
     ));
     if !labels.is_empty() {
         content.push_str(&format!(
-            r#"<g class="pele-slice-labels" transform="translate({},{})" font-size="{}" text-anchor="middle" fill="{}">{labels}</g>"#,
-            num(cx),
-            num(cy),
+            r#"<g class="pele-slice-labels" {} font-size="{}" text-anchor="middle" fill="{}">{labels}</g>"#,
+            translate_attr(cx, cy),
             num(small),
-            ctx.theme.bg(),
+            ctx.theme.bg()
         ));
     }
     if !outside.is_empty() {
         content.push_str(&format!(
-            r#"<g class="pele-slice-labels" transform="translate({},{})" font-size="{}" text-anchor="middle">{outside}</g>"#,
-            num(cx),
-            num(cy),
-            num(small),
+            r#"<g class="pele-slice-labels" {} font-size="{}" text-anchor="middle">{outside}</g>"#,
+            translate_attr(cx, cy),
+            num(small)
         ));
     }
     if !legend_out.is_empty() {
         content.push_str(&format!(r#"<g class="pele-legend" font-size="{}">{legend_out}</g>"#, num(small),));
     }
 
-    let svg = svg_document(
+    ctx.finish(
         "pie",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

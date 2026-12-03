@@ -5,20 +5,15 @@ pub mod parser;
 pub mod render;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::ArchitectureDb;
 pub use render::render_architecture;
 
-pub struct ArchitectureDiagram;
-
-impl DiagramSpec for ArchitectureDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Architecture
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    ArchitectureDiagram,
+    DiagramType::Architecture,
+    parse = |src, ctx| {
         let mut db = ArchitectureDb::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -29,4 +24,4 @@ impl DiagramSpec for ArchitectureDiagram {
         db::populate(ast, &mut db)?;
         Ok(ParsedModel::Architecture(db))
     }
-}
+);

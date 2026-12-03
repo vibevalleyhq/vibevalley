@@ -4,7 +4,7 @@ use vibevalley_pele::layout::components::wrap_components;
 use vibevalley_pele::layout::compound::{CEdge, CNode, Dir, RouteStyle, cedge, cnode, compound_layout, route_crossings};
 use vibevalley_pele::layout::layered::{Groups, Kind, LayeredOptions, layered, ledge, lnode};
 
-use crate::support::Lcg;
+use crate::support::{Lcg, assert_close_msg as assert_close};
 
 const DIRS: [Dir; 4] = [Dir::TB, Dir::BT, Dir::LR, Dir::RL];
 
@@ -108,10 +108,6 @@ fn on_border(node: &CNode, x: f64, y: f64) -> bool {
     let edge_x = (dx - node.w / 2.0).abs() <= 0.5;
     let edge_y = (dy - node.h / 2.0).abs() <= 0.5;
     inside && (edge_x || edge_y)
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, msg: &str) {
-    assert!((a - b).abs() <= tol, "{msg}: expected {a} to be within {tol} of {b} (diff={})", (a - b).abs());
 }
 
 fn fan(children: usize, span: f64) -> (Vec<CNode>, Vec<CEdge>, f64) {

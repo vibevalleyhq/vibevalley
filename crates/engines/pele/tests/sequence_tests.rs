@@ -8,21 +8,10 @@ use vibevalley_pele::diagram::sequence::types::{LineType, Placement, SeqMessageB
 use vibevalley_pele::util::yaml::YamlValue;
 use vibevalley_pele::{ErrorCode, MonospacePart, ParseOptions, ParsedModel, RenderOptions, detect_type, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, load_fixture, resolved_options};
-
-fn try_render_css(src: &str) -> Option<String> {
-    match render(src, &css_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn try_render_resolved(src: &str) -> Option<String> {
-    match render(src, &resolved_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
+use crate::support::{
+    assert_close_msg as assert_close, assert_inert, assert_inert_resolved, assert_resvg_parses, check_hostile_payloads, css_options, fuzz_mutated,
+    load_fixture, resolved_options, try_render_css, try_render_resolved,
+};
 
 fn seq_model(src: &str) -> SeqDb {
     let parsed = parse(src, &ParseOptions::default()).unwrap();
@@ -39,10 +28,6 @@ fn lifelines(svg: &str) -> Vec<(String, f64)> {
 
 fn lifeline_map(svg: &str) -> BTreeMap<String, f64> {
     lifelines(svg).into_iter().collect()
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, msg: &str) {
-    assert!((a - b).abs() <= tol, "{msg}: {a} vs {b} (tol={tol})");
 }
 
 #[test]
@@ -586,20 +571,7 @@ fn sequence_security_hostile_payloads_extreme_configs_and_mutated_fuzz() {
         Box::new(move |p| format!("---\ntitle: {}\n---\nsequenceDiagram\n  A->>B: x", j(p))),
     ];
 
-    let mut rendered = 0usize;
-    for tmpl in &templates {
-        for &payload in PAYLOADS {
-            let src = tmpl(payload);
-            if let Some(svg) = try_render_css(&src) {
-                assert_inert(&svg, &src);
-                rendered += 1;
-            }
-            if let Some(svg) = try_render_resolved(&src) {
-                assert_inert_resolved(&svg, &src);
-                assert_resvg_parses(&svg, &src);
-            }
-        }
-    }
+    let rendered = check_hostile_payloads(|p| templates.iter().map(|t| t(p)).collect());
     assert!(rendered > 400, "rendered={rendered}");
 
     // Extreme config numbers survive safely.
@@ -653,32 +625,29 @@ fn sequence_security_hostile_payloads_extreme_configs_and_mutated_fuzz() {
 
     // Mutated fuzzing over sequence corpus.
     let corpus = load_fixture("sequence-corpus.json");
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&[
-        "\"",
-        ":",
-        "\n",
-        "@{ \"type\": \"",
-        "\" }",
-        " as ",
-        "rect ",
-        "box ",
-        "links A: {\"a\": \"",
-        "properties A: {\"class\": \"",
-        "Note over A: ",
-        "title ",
-        "end\n",
-        "loop ",
-        "<br/>",
-        "wrap: ",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000
-            && let Some(svg) = try_render_css(&src)
-        {
-            assert_inert(&svg, &src[..src.len().min(120)]);
-        }
-    }
+    fuzz_mutated(
+        &corpus,
+        &[
+            "\"",
+            ":",
+            "\n",
+            "@{ \"type\": \"",
+            "\" }",
+            " as ",
+            "rect ",
+            "box ",
+            "links A: {\"a\": \"",
+            "properties A: {\"class\": \"",
+            "Note over A: ",
+            "title ",
+            "end\n",
+            "loop ",
+            "<br/>",
+            "wrap: ",
+        ],
+        3,
+        1000,
+        Some(4000),
+        false,
+    );
 }

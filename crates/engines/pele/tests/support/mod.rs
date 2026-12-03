@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use regex::Regex;
-use vibevalley_pele::{METRICS_MEASURER, RenderOptions, ThemeMode};
+use vibevalley_pele::{METRICS_MEASURER, RenderOptions, ThemeMode, render};
 
 pub fn css_options<'a>() -> RenderOptions<'a> {
     RenderOptions {
@@ -393,4 +394,193 @@ impl<'a> Mutator<'a> {
         }
         chars.into_iter().collect()
     }
+}
+
+pub fn assert_close(actual: f64, expected: f64, tol: f64) {
+    assert!((actual - expected).abs() <= tol, "expected {actual} to be within {tol} of {expected}");
+}
+
+pub fn assert_close_msg(actual: f64, expected: f64, tol: f64, msg: &str) {
+    assert!((actual - expected).abs() <= tol, "{msg}: {actual} vs {expected} (tol={tol})");
+}
+
+pub fn try_render_css(src: &str) -> Option<String> {
+    render(src, &css_options()).ok().map(|r| r.svg)
+}
+
+pub fn try_render_resolved(src: &str) -> Option<String> {
+    render(src, &resolved_options()).ok().map(|r| r.svg)
+}
+
+pub fn svg_of(src: &str) -> String {
+    render(src, &css_options()).unwrap().svg
+}
+
+pub fn check_both_modes(src: &str, css_opts: &RenderOptions<'_>, res_opts: &RenderOptions<'_>) -> bool {
+    let Ok(css) = render(src, css_opts) else {
+        return false;
+    };
+    let ctx: String = src.chars().take(160).collect();
+    assert_inert(&css.svg, &ctx);
+    assert!(!css.svg.contains("NaN") && !css.svg.contains("Infinity"), "non-finite coord in {ctx}");
+    let resolved = render(src, res_opts).expect("resolved mode failed when css succeeded");
+    assert_inert_resolved(&resolved.svg, &ctx);
+    assert_resvg_parses(&resolved.svg, &ctx);
+    true
+}
+
+pub fn check_both(src: &str) -> bool {
+    check_both_modes(src, &css_options(), &resolved_options())
+}
+
+pub fn check_both_with_opts(src: &str, id_prefix: Option<&str>, font_family: Option<&str>) -> bool {
+    let css = RenderOptions {
+        id_prefix: id_prefix.map(str::to_string),
+        font_family: font_family.map(str::to_string),
+        ..css_options()
+    };
+    let res = RenderOptions {
+        id_prefix: id_prefix.map(str::to_string),
+        font_family: font_family.map(str::to_string),
+        ..resolved_options()
+    };
+    check_both_modes(src, &css, &res)
+}
+
+pub fn check_corpus(corpus: &[String], include_dark: bool) -> usize {
+    let mut rendered = 0usize;
+    for src in corpus {
+        if let Ok(r) = render(src, &css_options()) {
+            assert_inert(&r.svg, src);
+            rendered += 1;
+        }
+        if let Ok(r) = render(src, &resolved_options()) {
+            assert_inert_resolved(&r.svg, src);
+            assert_resvg_parses(&r.svg, src);
+        }
+        if include_dark && let Ok(r) = render(src, &dark_options()) {
+            assert_inert_resolved(&r.svg, src);
+            assert_resvg_parses(&r.svg, src);
+        }
+    }
+    rendered
+}
+
+pub fn check_hostile_payloads(make_templates: impl Fn(&str) -> Vec<String>) -> usize {
+    let mut rendered = 0usize;
+    for &p in PAYLOADS {
+        for src in make_templates(p) {
+            if let Ok(r) = render(&src, &css_options()) {
+                assert_inert(&r.svg, &src);
+                rendered += 1;
+            }
+            if let Ok(r) = render(&src, &resolved_options()) {
+                assert_inert_resolved(&r.svg, &src);
+                assert_resvg_parses(&r.svg, &src);
+            }
+        }
+    }
+    rendered
+}
+
+pub fn check_hostile_options(sample: &str) {
+    for &payload in PAYLOADS {
+        let svg = render(
+            sample,
+            &RenderOptions {
+                id_prefix: Some(payload.to_string()),
+                font_family: Some(payload.to_string()),
+                ..resolved_options()
+            },
+        )
+        .unwrap()
+        .svg;
+        assert_inert_resolved(&svg, payload);
+        assert_resvg_parses(&svg, payload);
+    }
+}
+
+pub fn fuzz_mutated(corpus: &[String], extra_frags: &[&str], seed: u32, iters: usize, max_len: Option<usize>, check_resolved: bool) -> usize {
+    let mut frags: Vec<&str> = PAYLOADS.to_vec();
+    frags.extend_from_slice(extra_frags);
+    let mut mutator = Mutator::new(corpus, frags, seed);
+    let mut rendered = 0usize;
+    for _ in 0..iters {
+        let src = mutator.next_sample();
+        if max_len.is_some_and(|m| src.len() > m) {
+            continue;
+        }
+        let ctx: String = src.chars().take(160).collect();
+        if let Ok(r) = render(&src, &css_options()) {
+            assert_inert(&r.svg, &ctx);
+            rendered += 1;
+        }
+        if check_resolved && let Ok(r) = render(&src, &resolved_options()) {
+            assert_inert_resolved(&r.svg, &ctx);
+        }
+    }
+    rendered
+}
+
+pub fn assert_stress_linear(cases: &[String], limit_ms: u128, unlimited_output: bool) {
+    let big = RenderOptions {
+        limit: Some(usize::MAX),
+        output_limit: unlimited_output.then_some(usize::MAX),
+        ..css_options()
+    };
+    assert_render_fast(cases, &big, limit_ms);
+}
+
+pub fn assert_render_fast<I, S>(cases: I, opts: &RenderOptions<'_>, limit_ms: u128)
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for (i, src) in cases.into_iter().enumerate() {
+        let started = Instant::now();
+        let _ = render(src.as_ref(), opts);
+        assert!(started.elapsed().as_millis() < limit_ms, "slow stress case #{i}: {:?}", started.elapsed());
+    }
+}
+
+pub fn assert_all_modes(src: &str, where_ctx: &str) {
+    let css = render(src, &css_options()).unwrap_or_else(|e| panic!("{where_ctx} css failed: {e}"));
+    assert_inert(&css.svg, &format!("{where_ctx} css"));
+    let resolved = render(src, &resolved_options()).unwrap_or_else(|e| panic!("{where_ctx} resolved failed: {e}"));
+    assert_inert_resolved(&resolved.svg, &format!("{where_ctx} resolved"));
+    assert_resvg_parses(&resolved.svg, &format!("{where_ctx} resvg"));
+    let dark = render(src, &dark_options()).unwrap_or_else(|e| panic!("{where_ctx} dark failed: {e}"));
+    assert_inert_resolved(&dark.svg, &format!("{where_ctx} dark"));
+    assert_resvg_parses(&dark.svg, &format!("{where_ctx} dark resvg"));
+}
+
+pub type TimedCase<'a> = (&'a str, Box<dyn Fn() + 'a>);
+
+pub fn assert_timed_cases(cases: &[TimedCase<'_>], limit_ms: u128) {
+    for (name, run) in cases {
+        let start = Instant::now();
+        run();
+        let elapsed = start.elapsed().as_millis();
+        assert!(elapsed < limit_ms, "{name} took {elapsed}ms");
+    }
+}
+
+pub fn fuzz_with<F>(corpus: &[String], extra_frags: &[&str], seed: u32, iters: usize, max_len: Option<usize>, mut check: F) -> usize
+where
+    F: FnMut(&str) -> bool,
+{
+    let mut frags: Vec<&str> = PAYLOADS.to_vec();
+    frags.extend_from_slice(extra_frags);
+    let mut mutator = Mutator::new(corpus, frags, seed);
+    let mut count = 0usize;
+    for _ in 0..iters {
+        let src = mutator.next_sample();
+        if max_len.is_some_and(|m| src.len() > m) {
+            continue;
+        }
+        if check(&src) {
+            count += 1;
+        }
+    }
+    count
 }

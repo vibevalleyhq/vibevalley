@@ -7,10 +7,9 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{tighten, title_room};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{esc_text, label_svg, num, push_group, rect_box, translate_attr};
 use crate::svg::edges::{ARROW, EdgePath, Fill, OverFill, casings_svg, edge_casing, edge_label_svg, marker, marker_trim, over_fills};
 use crate::svg::ink::{ink_fill, paints};
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::shapes::{ShapeKind, draw_shape, shape_filled, shape_inset, shape_size};
 use crate::svg::theme::{ResolvedStyle, class_names, resolve_style, sets_fill};
 use crate::svg::title::title_label;
@@ -597,13 +596,7 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
         let block = &model.nodes[block_idx];
         let btype = block.block_type.as_deref().unwrap_or("");
         let style = if btype == "space" { ResolvedStyle::default() } else { style_of(model, block) };
-        let mut text_style = TextStyle::NONE;
-        if style.bold {
-            text_style |= TextStyle::BOLD;
-        }
-        if style.italic {
-            text_style |= TextStyle::ITALIC;
-        }
+        let text_style = style.text_style();
         let font_size = style.font_size.unwrap_or(size);
         let mut kind = Kind::Leaf;
         let mut shape = ShapeKind::Rect;
@@ -998,11 +991,8 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
             let fill_opacity = if sets_fill(&v.style.shape) { "" } else { r#" fill-opacity="0.5""# };
             let title_fill = ink_fill(&v.style.shape, &v.style.text, ctx.theme, Some(ctx.theme.muted()));
             clusters.push_str(&format!(
-                r#"<g class="pele-cluster{classes}" data-id="{id}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"{fill_opacity} stroke="{}"{}/>{}</g>"#,
-                num(c.x - c.w / 2.0),
-                num(top),
-                num(c.w),
-                num(c.h),
+                r#"<g class="pele-cluster{classes}" data-id="{id}"><rect {} fill="{}"{fill_opacity} stroke="{}"{}/>{}</g>"#,
+                rect_box(c.x - c.w / 2.0, top, c.w, c.h),
                 ctx.theme.surface_alt(),
                 ctx.theme.border(),
                 ctx.theme.rounded(&v.style.shape),
@@ -1013,7 +1003,7 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
                     &format!(r#" class="pele-cluster-label"{title_fill}{}"#, v.style.text),
                     ctx.theme,
                     ctx.icons,
-                ),
+                )
             ));
             continue;
         }
@@ -1056,9 +1046,8 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
         };
         let shape_name = if arrow { "block-arrow" } else { v.shape.as_str() };
         nodes_out.push_str(&format!(
-            r#"<g class="pele-node pele-shape-{shape_name}{classes}" data-id="{id}" transform="translate({},{})">{shape_svg}{}</g>"#,
-            num(c.x),
-            num(c.y),
+            r#"<g class="pele-node pele-shape-{shape_name}{classes}" data-id="{id}" {}>{shape_svg}{}</g>"#,
+            translate_attr(c.x, c.y),
             label_svg(
                 drawn_label,
                 v.dx,
@@ -1066,7 +1055,7 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
                 &format!(r#" class="pele-label"{ink}{}"#, v.style.text),
                 ctx.theme,
                 ctx.icons,
-            ),
+            )
         ));
     }
 
@@ -1134,9 +1123,7 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut svg_body = String::new();
     svg_body.push_str(&label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons));
-    if !clusters.is_empty() {
-        svg_body.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
+    push_group(&mut svg_body, "pele-clusters", &clusters);
     svg_body.push_str(&casings_svg(&casings, ctx.theme));
     if !edges_out.is_empty() {
         svg_body.push_str(&format!(
@@ -1149,26 +1136,11 @@ fn draw(model: &BlockDb, ctx: &RenderContext<'_>, tight: bool) -> Rendered {
         svg_body.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(edge_size)));
     }
 
-    let svg = svg_document(
+    ctx.finish(
         "block",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &svg_body,
-    );
-
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }
