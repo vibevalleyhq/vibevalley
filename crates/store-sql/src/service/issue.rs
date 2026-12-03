@@ -3,12 +3,10 @@
 //! Derived issue status and stage are rebuilt from issues and sessions, never persisted.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 
-use sea_orm::sea_query::{Alias, Condition, Expr, Func, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update,
-};
+use vibevalley_kit::db::{FromSqlRow, IntoExec, RawQuery, RowSetter, SqlRow, SqlTx, SqlVal, UpsertSpec, table};
 use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
@@ -16,12 +14,15 @@ use vibevalley_protocol::{
     PublishPlatform, PullRequest, PullRequestState, RelationKind,
 };
 
-use super::{batch_chunk_rows, with_write_tx};
+use super::sql::ReborrowExec;
+use super::{MAX_SQL_BIND_PARAMS, with_write_tx};
 use crate::db::column::DbJson;
 use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
 pub use crate::db::entity::pull::KnownPullEvent;
 use crate::db::entity::{issue, issue_comment, note, pull};
-use crate::db::enums::{DbNoteType, DbPullRequestState};
+use crate::db::enums::{
+    DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbNoteType, DbPriority, DbPublishPlatform, DbPullRequestState,
+};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +66,7 @@ pub struct NewIssueComment {
     pub created_at: i64,
 }
 
-fn read_issue_comment(r: issue_comment::Model) -> IssueComment {
+fn read_issue_comment(r: issue_comment::Row) -> IssueComment {
     IssueComment {
         id: r.id,
         issue_id: r.issue_id,
@@ -87,7 +88,7 @@ fn merge_auto_review_refining(existing: Option<StoredAutoReview>, refining: Opti
     Some(DbJson(stored))
 }
 
-fn read_issue(r: issue::Model, note_preview: Option<&NotePreview>) -> Issue {
+fn read_issue(r: issue::Row, note_preview: Option<&NotePreview>) -> Issue {
     let mut item = Issue::new(r.id, r.number, r.title, r.created_at);
     item.description = note_preview.map(summary_from_note_preview).unwrap_or_default();
     item.repo = r.repo;
@@ -133,7 +134,7 @@ fn read_issue(r: issue::Model, note_preview: Option<&NotePreview>) -> Issue {
     item
 }
 
-fn read_pull(r: pull::Model) -> PullRecord {
+fn read_pull(r: pull::Row) -> PullRecord {
     PullRecord {
         id: r.id,
         platform: r.platform.into(),
@@ -151,36 +152,68 @@ fn read_pull(r: pull::Model) -> PullRecord {
     }
 }
 
-async fn all_issues_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Issue>> {
-    let mut items: Vec<Issue> = issue::Entity::find()
-        .find_also_related(note::Entity)
-        .order_by_asc(issue::Column::Number)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())))
-        .collect();
+fn issue_with_note_select_from() -> String {
+    let mut sql = String::from("SELECT ");
+    for col in issue::TABLE.columns {
+        let _ = write!(sql, "i.\"{col}\", ");
+    }
+    sql.push_str("n.\"preview_json\" AS \"__note_preview\" FROM \"issue\" AS i LEFT JOIN \"note\" AS n ON n.\"id\" = i.\"body_note_id\"");
+    sql
+}
+
+fn decode_issue_with_note(row: &SqlRow) -> DbResult<(Issue, i64)> {
+    let r = issue::Row::from_sql_row(row)?;
+    let rev = r.revision;
+    let preview: Option<DbJson<NotePreview>> = row.get("__note_preview")?;
+    Ok((read_issue(r, preview.as_deref()), rev))
+}
+
+async fn all_issues_impl(mut db: impl ReborrowExec) -> DbResult<Vec<Issue>> {
+    let exec = db.as_exec();
+    let mut q = RawQuery::new(exec.backend());
+    q.sql(&issue_with_note_select_from()).sql(" ORDER BY i.\"number\" ASC");
+    let rows = q.query_all(exec).await?;
+    let mut items: Vec<Issue> = rows
+        .iter()
+        .map(|row| decode_issue_with_note(row).map(|(item, _)| item))
+        .collect::<DbResult<_>>()?;
     super::link::hydrate_issue_links(db, &mut items).await?;
     Ok(items)
 }
 
-async fn get_issue_with_revision_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<(Issue, i64)>> {
-    let found = issue::Entity::find_by_id(id).find_also_related(note::Entity).one(db).await?.map(|(r, n)| {
-        let rev = r.revision;
-        (read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())), rev)
-    });
-    let Some((mut item, rev)) = found else {
+async fn get_issue_with_revision_impl(mut db: impl ReborrowExec, id: &str) -> DbResult<Option<(Issue, i64)>> {
+    let exec = db.as_exec();
+    let mut q = RawQuery::new(exec.backend());
+    q.sql(&issue_with_note_select_from())
+        .sql(" WHERE i.\"id\" = ")
+        .bind(SqlVal::Text(id.to_owned()))
+        .sql(" LIMIT 1");
+    let Some(row) = q.query_optional(exec).await? else {
         return Ok(None);
     };
+    let (mut item, rev) = decode_issue_with_note(&row)?;
     super::link::hydrate_issue_links(db, std::slice::from_mut(&mut item)).await?;
     Ok(Some((item, rev)))
 }
 
-async fn get_issue_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<Issue>> {
+async fn get_issue_impl(db: impl ReborrowExec, id: &str) -> DbResult<Option<Issue>> {
     Ok(get_issue_with_revision_impl(db, id).await?.map(|(item, _)| item))
 }
 
-const ISSUE_BATCH_ROWS: usize = batch_chunk_rows(36);
+async fn find_issue_by_number_impl(mut db: impl ReborrowExec, number: i64) -> DbResult<Option<Issue>> {
+    let exec = db.as_exec();
+    let mut q = RawQuery::new(exec.backend());
+    q.sql(&issue_with_note_select_from())
+        .sql(" WHERE i.\"number\" = ")
+        .bind(SqlVal::Int(number))
+        .sql(" LIMIT 1");
+    let Some(row) = q.query_optional(exec).await? else {
+        return Ok(None);
+    };
+    let (mut item, _) = decode_issue_with_note(&row)?;
+    super::link::hydrate_issue_links(db, std::slice::from_mut(&mut item)).await?;
+    Ok(Some(item))
+}
 
 fn preview_for_markdown(description: &str) -> NotePreview {
     let doc_json = serialize_doc_document(&DocDocument {
@@ -193,7 +226,8 @@ fn preview_for_markdown(description: &str) -> NotePreview {
     extract_note_preview(NoteType::Doc, &files)
 }
 
-async fn ensure_issue_body_notes_impl<C: ConnectionTrait>(db: &C, issues: &[&Issue]) -> DbResult<()> {
+async fn ensure_issue_body_notes_impl(mut db: impl ReborrowExec, issues: &[&Issue]) -> DbResult<()> {
+    use note::cols as c;
     if issues.is_empty() {
         return Ok(());
     }
@@ -202,49 +236,52 @@ async fn ensure_issue_body_notes_impl<C: ConnectionTrait>(db: &C, issues: &[&Iss
         unique_refs.entry(item.body_note_id.as_str()).or_insert(item);
     }
     let note_ids: Vec<String> = unique_refs.keys().map(|s| (*s).to_owned()).collect();
-    let existing_rows: Vec<(String, i64)> = super::query_chunked(&note_ids, |chunk| async move {
-        Ok(note::Entity::find()
-            .select_only()
-            .columns([note::Column::Id, note::Column::Seq])
-            .filter(note::Column::Id.is_in(chunk))
-            .into_tuple()
-            .all(db)
-            .await?)
-    })
-    .await?;
-    let existing_seq: HashMap<String, i64> = existing_rows.into_iter().collect();
+    let mut existing_seq: HashMap<String, i64> = HashMap::with_capacity(note_ids.len());
+    for chunk in note_ids.chunks(MAX_SQL_BIND_PARAMS) {
+        let exec = db.as_exec();
+        let vals: Vec<SqlVal> = chunk.iter().cloned().map(SqlVal::Text).collect();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql("SELECT \"id\", \"seq\" FROM \"note\" WHERE \"id\" IN (")
+            .bind_in(&vals)
+            .sql(")");
+        for row in q.query_all(exec).await? {
+            let id: String = row.get_index(0)?;
+            let seq: i64 = row.get_index(1)?;
+            existing_seq.insert(id, seq);
+        }
+    }
 
     for (note_id, iss) in unique_refs {
         match existing_seq.get(note_id).copied() {
             None => {
                 let preview = preview_for_markdown(&iss.description);
-                note::ActiveModel {
-                    id: Set(note_id.to_owned()),
-                    title: Set(iss.title.clone()),
-                    note_type: Set(DbNoteType::Doc),
-                    parent_id: Set(None),
-                    sort_order: Set(0),
-                    in_tree: Set(false),
-                    preview_json: Set(Some(DbJson(preview))),
-                    by_id: Set("user:self".to_owned()),
-                    by_name: Set("User".to_owned()),
-                    version: Set(0),
-                    seq: Set(0),
-                    human_touched_paths: Set(DbJson(Vec::new())),
-                    created_at: Set(iss.created_at),
-                    updated_at: Set(iss.created_at),
-                }
-                .insert(db)
-                .await?;
+                table(note::TABLE)
+                    .insert(|s| {
+                        s.set(c::id, note_id)
+                            .set(c::title, iss.title.as_str())
+                            .set(c::note_type, DbNoteType::Doc)
+                            .set(c::parent_id, None::<String>)
+                            .set(c::sort_order, 0i64)
+                            .set(c::in_tree, false)
+                            .set(c::preview_json, Some(DbJson(preview)))
+                            .set(c::by_id, "user:self")
+                            .set(c::by_name, "User")
+                            .set(c::version, 0i64)
+                            .set(c::seq, 0i64)
+                            .set(c::human_touched_paths, DbJson(Vec::<String>::new()))
+                            .set(c::created_at, iss.created_at)
+                            .set(c::updated_at, iss.created_at)
+                    })
+                    .exec(db.as_exec())
+                    .await?;
             }
             Some(0) => {
                 let preview = preview_for_markdown(&iss.description);
-                Update::many(note::Entity)
-                    .col_expr(note::Column::Title, Expr::value(iss.title.clone()))
-                    .col_expr(note::Column::PreviewJson, Expr::value(Some(DbJson(preview))))
-                    .filter(note::Column::Id.eq(note_id))
-                    .filter(note::Column::Seq.eq(0))
-                    .exec(db)
+                table(note::TABLE)
+                    .where_eq(c::id, note_id)
+                    .where_eq(c::seq, 0i64)
+                    .update(|s| s.set(c::title, iss.title.as_str()).set(c::preview_json, Some(DbJson(preview))))
+                    .exec(db.as_exec())
                     .await?;
             }
             Some(_) => {}
@@ -266,100 +303,101 @@ fn stored_delivery_evidence(t: &Issue) -> Option<StoredDeliveryEvidence> {
     })
 }
 
-fn issue_active_model(t: &Issue, existing_auto_review: Option<StoredAutoReview>) -> issue::ActiveModel {
+fn set_issue_update_fields(s: RowSetter, t: &Issue, existing_auto_review: Option<StoredAutoReview>) -> RowSetter {
+    use issue::cols as c;
     let delivery_evidence = stored_delivery_evidence(t).map(DbJson);
     let auto_review = merge_auto_review_refining(existing_auto_review, t.refining.as_ref());
-    issue::ActiveModel {
-        id: Set(t.id.clone()),
-        number: Set(t.number),
-        title: Set(t.title.clone()),
-        repo: Set(t.repo.clone()),
-        machine_id: Set(t.machine_id.clone()),
-        priority: Set(t.priority.into()),
-        status: Set(t.status.into()),
-        rank: Set(t.rank),
-        deliver: Set(t.deliver.into()),
-        parent: Set(t.parent.clone()),
-        created_at: Set(t.created_at),
-        queued_at: Set(t.queued_at),
-        closed_at: Set(t.closed_at),
-        reviewed_at: Set(t.reviewed_at),
-        canceled: Set(t.canceled.map(Into::into)),
-        delivered: Set(t.delivered.map(Into::into)),
-        mandate: Set(DbJson(t.mandate.clone())),
-        constraints: Set(t.constraints.clone().map(DbJson)),
-        conflict: Set(t.conflict.clone().map(DbJson)),
-        last_run: Set(t.last_run.clone().map(DbJson)),
-        answer: Set(t.answer.clone().map(DbJson)),
-        delivery_evidence: Set(delivery_evidence),
-        blocked_by: Set(DbJson(t.blocked_by.clone())),
-        findings: Set(DbJson(t.findings.clone())),
-        questions: Set(DbJson(t.questions.clone())),
-        assignments: Set(DbJson(t.assignments.clone())),
-        attachments: Set(DbJson(t.attachments.clone())),
-        tags_json: Set(DbJson(t.tags.clone())),
-        start_at: Set(t.start_at.map(|v| v.get().round() as i64)),
-        due_at: Set(t.due_at.map(|v| v.get().round() as i64)),
-        owner: Set(t.owner.clone().map(DbJson)),
-        body_note_id: Set(t.body_note_id.clone()),
-        auto_review: Set(auto_review),
-        acceptance_note_id: Set(t.acceptance_note_id.clone()),
-        acceptance: Set(t.acceptance.map(DbJson)),
-        revision: Set(1),
-    }
+    s.set(c::number, t.number)
+        .set(c::title, t.title.as_str())
+        .set(c::repo, t.repo.as_deref())
+        .set(c::machine_id, t.machine_id.as_deref())
+        .set(c::priority, DbPriority::from(t.priority))
+        .set(c::status, DbIssueStatus::from(t.status))
+        .set(c::rank, t.rank)
+        .set(c::deliver, DbDeliverable::from(t.deliver))
+        .set(c::parent, t.parent.as_deref())
+        .set(c::created_at, t.created_at)
+        .set(c::queued_at, t.queued_at)
+        .set(c::closed_at, t.closed_at)
+        .set(c::reviewed_at, t.reviewed_at)
+        .set(c::canceled, t.canceled.map(DbIssueCanceled::from))
+        .set(c::delivered, t.delivered.map(DbLanding::from))
+        .set(c::mandate, DbJson(t.mandate.clone()))
+        .set(c::constraints, t.constraints.clone().map(DbJson))
+        .set(c::conflict, t.conflict.clone().map(DbJson))
+        .set(c::last_run, t.last_run.clone().map(DbJson))
+        .set(c::answer, t.answer.clone().map(DbJson))
+        .set(c::delivery_evidence, delivery_evidence)
+        .set(c::blocked_by, DbJson(t.blocked_by.clone()))
+        .set(c::findings, DbJson(t.findings.clone()))
+        .set(c::questions, DbJson(t.questions.clone()))
+        .set(c::assignments, DbJson(t.assignments.clone()))
+        .set(c::attachments, DbJson(t.attachments.clone()))
+        .set(c::tags_json, DbJson(t.tags.clone()))
+        .set(c::start_at, t.start_at.map(|v| v.get().round() as i64))
+        .set(c::due_at, t.due_at.map(|v| v.get().round() as i64))
+        .set(c::owner, t.owner.clone().map(DbJson))
+        .set(c::body_note_id, t.body_note_id.as_str())
+        .set(c::auto_review, auto_review)
+        .set(c::acceptance_note_id, t.acceptance_note_id.as_deref())
+        .set(c::acceptance, t.acceptance.map(DbJson))
 }
 
-fn issue_on_conflict() -> OnConflict {
-    OnConflict::column(issue::Column::Id)
-        .update_columns([
-            issue::Column::Number,
-            issue::Column::Title,
-            issue::Column::Repo,
-            issue::Column::MachineId,
-            issue::Column::Priority,
-            issue::Column::Status,
-            issue::Column::Rank,
-            issue::Column::Deliver,
-            issue::Column::Parent,
-            issue::Column::CreatedAt,
-            issue::Column::QueuedAt,
-            issue::Column::ClosedAt,
-            issue::Column::ReviewedAt,
-            issue::Column::Canceled,
-            issue::Column::Delivered,
-            issue::Column::Mandate,
-            issue::Column::Constraints,
-            issue::Column::Conflict,
-            issue::Column::LastRun,
-            issue::Column::Answer,
-            issue::Column::DeliveryEvidence,
-            issue::Column::BlockedBy,
-            issue::Column::Findings,
-            issue::Column::Questions,
-            issue::Column::Assignments,
-            issue::Column::Attachments,
-            issue::Column::TagsJson,
-            issue::Column::StartAt,
-            issue::Column::DueAt,
-            issue::Column::Owner,
-            issue::Column::BodyNoteId,
-            issue::Column::AutoReview,
-            issue::Column::AcceptanceNoteId,
-            issue::Column::Acceptance,
-        ])
-        .value(issue::Column::Revision, Expr::col((issue::Entity, issue::Column::Revision)).add(1))
-        .to_owned()
+fn set_issue_insert_fields(s: RowSetter, t: &Issue, existing_auto_review: Option<StoredAutoReview>) -> RowSetter {
+    use issue::cols as c;
+    set_issue_update_fields(s.set(c::id, t.id.as_str()), t, existing_auto_review).set(c::revision, 1i64)
 }
 
-async fn put_issue_checked_impl<C: ConnectionTrait>(db: &C, t: &Issue, expected_revision: i64) -> DbResult<i64> {
-    ensure_issue_body_notes_impl(db, &[t]).await?;
-    let existing: Option<(Option<DbJson<StoredAutoReview>>, i64)> = issue::Entity::find_by_id(t.id.clone())
-        .select_only()
-        .columns([issue::Column::AutoReview, issue::Column::Revision])
-        .into_tuple()
-        .one(db)
-        .await?;
-    let Some((existing_auto_review, actual_rev)) = existing else {
+const ISSUE_UPSERT_COLS: [&str; 34] = [
+    issue::cols::number.name(),
+    issue::cols::title.name(),
+    issue::cols::repo.name(),
+    issue::cols::machine_id.name(),
+    issue::cols::priority.name(),
+    issue::cols::status.name(),
+    issue::cols::rank.name(),
+    issue::cols::deliver.name(),
+    issue::cols::parent.name(),
+    issue::cols::created_at.name(),
+    issue::cols::queued_at.name(),
+    issue::cols::closed_at.name(),
+    issue::cols::reviewed_at.name(),
+    issue::cols::canceled.name(),
+    issue::cols::delivered.name(),
+    issue::cols::mandate.name(),
+    issue::cols::constraints.name(),
+    issue::cols::conflict.name(),
+    issue::cols::last_run.name(),
+    issue::cols::answer.name(),
+    issue::cols::delivery_evidence.name(),
+    issue::cols::blocked_by.name(),
+    issue::cols::findings.name(),
+    issue::cols::questions.name(),
+    issue::cols::assignments.name(),
+    issue::cols::attachments.name(),
+    issue::cols::tags_json.name(),
+    issue::cols::start_at.name(),
+    issue::cols::due_at.name(),
+    issue::cols::owner.name(),
+    issue::cols::body_note_id.name(),
+    issue::cols::auto_review.name(),
+    issue::cols::acceptance_note_id.name(),
+    issue::cols::acceptance.name(),
+];
+
+fn issue_upsert_spec(u: UpsertSpec) -> UpsertSpec {
+    u.update_cols(&ISSUE_UPSERT_COLS).increment(issue::cols::revision, 1)
+}
+
+async fn put_issue_checked_impl(mut db: impl ReborrowExec, t: &Issue, expected_revision: i64) -> DbResult<i64> {
+    use issue::cols as c;
+    ensure_issue_body_notes_impl(db.as_exec(), &[t]).await?;
+    let exec = db.as_exec();
+    let mut q = RawQuery::new(exec.backend());
+    q.sql("SELECT \"auto_review\", \"revision\" FROM \"issue\" WHERE \"id\" = ")
+        .bind(SqlVal::Text(t.id.clone()))
+        .sql(" LIMIT 1");
+    let Some(row) = q.query_optional(exec).await? else {
         return Err(DbError::RevisionConflict {
             entity: "issue",
             id: t.id.clone(),
@@ -367,6 +405,8 @@ async fn put_issue_checked_impl<C: ConnectionTrait>(db: &C, t: &Issue, expected_
             actual: None,
         });
     };
+    let existing_auto_review: Option<DbJson<StoredAutoReview>> = row.get_index(0)?;
+    let actual_rev: i64 = row.get_index(1)?;
     if actual_rev != expected_revision {
         return Err(DbError::RevisionConflict {
             entity: "issue",
@@ -375,28 +415,35 @@ async fn put_issue_checked_impl<C: ConnectionTrait>(db: &C, t: &Issue, expected_
             actual: Some(actual_rev),
         });
     }
-    let next_rev = expected_revision.saturating_add(1);
-    let mut model = issue_active_model(t, existing_auto_review.map(DbJson::into_inner));
-    model.revision = Set(next_rev);
-    super::exec_cas_update::<issue::Entity, _>(db, "issue", issue::Column::Id, issue::Column::Revision, &t.id, expected_revision, model).await
+    let existing_ar = existing_auto_review.map(DbJson::into_inner);
+    super::exec_cas_update(db.as_exec(), "issue", issue::TABLE, c::id, c::revision, &t.id, expected_revision, |s| {
+        set_issue_update_fields(s, t, existing_ar)
+    })
+    .await
 }
 
-async fn put_issue_impl<C: ConnectionTrait>(db: &C, t: &Issue) -> DbResult<()> {
-    ensure_issue_body_notes_impl(db, &[t]).await?;
-    let existing_auto_review: Option<StoredAutoReview> = issue::Entity::find_by_id(t.id.clone())
-        .select_only()
-        .column(issue::Column::AutoReview)
-        .into_tuple::<Option<DbJson<StoredAutoReview>>>()
-        .one(db)
+async fn put_issue_impl(mut db: impl ReborrowExec, t: &Issue) -> DbResult<()> {
+    use issue::cols as c;
+    ensure_issue_body_notes_impl(db.as_exec(), &[t]).await?;
+    let existing_auto_review: Option<StoredAutoReview> = table(issue::TABLE)
+        .where_eq(c::id, t.id.as_str())
+        .value(c::auto_review, db.as_exec())
         .await?
         .flatten()
         .map(DbJson::into_inner);
-    let model = issue_active_model(t, existing_auto_review);
-    issue::Entity::insert(model).on_conflict(issue_on_conflict()).exec(db).await?;
+    table(issue::TABLE)
+        .upsert(
+            &[c::id.name()],
+            |s| set_issue_insert_fields(s, t, existing_auto_review),
+            issue_upsert_spec,
+        )
+        .exec(db.as_exec())
+        .await?;
     Ok(())
 }
 
-async fn put_issues_batch_impl<C: ConnectionTrait>(db: &C, issues: &[Issue]) -> DbResult<()> {
+async fn put_issues_batch_impl(mut db: impl ReborrowExec, issues: &[Issue]) -> DbResult<()> {
+    use issue::cols as c;
     if issues.is_empty() {
         return Ok(());
     }
@@ -411,28 +458,40 @@ async fn put_issues_batch_impl<C: ConnectionTrait>(db: &C, issues: &[Issue]) -> 
             deduped.push(item);
         }
     }
-    ensure_issue_body_notes_impl(db, &deduped).await?;
+    ensure_issue_body_notes_impl(db.as_exec(), &deduped).await?;
 
-    let on_conflict = issue_on_conflict();
-    for chunk in deduped.chunks(ISSUE_BATCH_ROWS) {
-        let ids: Vec<String> = chunk.iter().map(|item| item.id.clone()).collect();
-        let existing_rows: Vec<(String, Option<DbJson<StoredAutoReview>>)> = issue::Entity::find()
-            .select_only()
-            .columns([issue::Column::Id, issue::Column::AutoReview])
-            .filter(issue::Column::Id.is_in(ids))
-            .into_tuple()
-            .all(db)
-            .await?;
-        let mut existing_map: HashMap<String, Option<StoredAutoReview>> = existing_rows.into_iter().map(|(id, ar)| (id, ar.map(DbJson::into_inner))).collect();
-        let models: Vec<issue::ActiveModel> = chunk
-            .iter()
-            .map(|item| issue_active_model(item, existing_map.remove(&item.id).flatten()))
-            .collect();
-        issue::Entity::insert_many(models)
-            .on_conflict(on_conflict.clone())
-            .exec_without_returning(db)
-            .await?;
+    let mut existing_map: HashMap<String, Option<StoredAutoReview>> = HashMap::with_capacity(deduped.len());
+    for chunk in deduped.chunks(MAX_SQL_BIND_PARAMS) {
+        let exec = db.as_exec();
+        let vals: Vec<SqlVal> = chunk.iter().map(|item| SqlVal::Text(item.id.clone())).collect();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql("SELECT \"id\", \"auto_review\" FROM \"issue\" WHERE \"id\" IN (")
+            .bind_in(&vals)
+            .sql(")");
+        for row in q.query_all(exec).await? {
+            let id: String = row.get_index(0)?;
+            let ar: Option<DbJson<StoredAutoReview>> = row.get_index(1)?;
+            existing_map.insert(id, ar.map(DbJson::into_inner));
+        }
     }
+
+    let pairs: Vec<(&Issue, Option<StoredAutoReview>)> = deduped
+        .into_iter()
+        .map(|item| {
+            let existing_ar = existing_map.remove(&item.id).flatten();
+            (item, existing_ar)
+        })
+        .collect();
+
+    table(issue::TABLE)
+        .insert_all_on_conflict(
+            &pairs,
+            &[c::id.name()],
+            |s, (item, ar)| set_issue_insert_fields(s, item, ar.clone()),
+            issue_upsert_spec,
+            db.as_exec(),
+        )
+        .await?;
     Ok(())
 }
 
@@ -457,70 +516,76 @@ pub fn pull_record_to_summary(row: &PullRecord) -> PullRequest {
     }
 }
 
-async fn upsert_pull_impl<C: ConnectionTrait>(db: &C, input: UpsertPullInput) -> DbResult<PullRecord> {
+async fn upsert_pull_impl<'a>(db: impl IntoExec<'a>, input: UpsertPullInput) -> DbResult<PullRecord> {
+    use pull::cols as c;
     let clear_events = input.state != PullRequestState::Open;
-    let model = pull::ActiveModel {
-        id: Set(uuid::Uuid::now_v7().to_string()),
-        platform: Set(input.platform.into()),
-        repo: Set(input.repo),
-        number: Set(input.number),
-        url: Set(input.url),
-        branch: Set(input.branch),
-        base: Set(input.base),
-        state: Set(input.state.into()),
-        issue_id: Set(input.issue_id),
-        check_fingerprint: Set(String::new()),
-        check_revision: Set(0),
-        known_events: Set(DbJson(Vec::new())),
-        created_at: Set(input.at),
-        updated_at: Set(input.at),
-    };
-    let mut on_conflict = OnConflict::columns([pull::Column::Repo, pull::Column::Number]);
-    on_conflict
-        .update_columns([
-            pull::Column::Platform,
-            pull::Column::Url,
-            pull::Column::Branch,
-            pull::Column::Base,
-            pull::Column::State,
-            pull::Column::UpdatedAt,
-        ])
-        .value(
-            pull::Column::IssueId,
-            Expr::expr(Func::coalesce([
-                Expr::col((Alias::new("excluded"), pull::Column::IssueId)),
-                Expr::col((pull::Entity, pull::Column::IssueId)),
-            ])),
-        );
-    if clear_events {
-        on_conflict.value(pull::Column::KnownEvents, Expr::value(DbJson(Vec::<KnownPullEvent>::new())));
-    }
-    let saved = pull::Entity::insert(model).on_conflict(on_conflict).exec_with_returning(db).await?;
-    Ok(read_pull(saved))
-}
-
-async fn set_pull_state_impl<C: ConnectionTrait>(db: &C, id: &str, state: PullRequestState, at: i64) -> DbResult<PullRecord> {
-    let mut update = Update::many(pull::Entity)
-        .col_expr(pull::Column::State, Expr::value(DbPullRequestState::from(state)))
-        .col_expr(pull::Column::UpdatedAt, Expr::value(at))
-        .filter(pull::Column::Id.eq(id));
-    if state != PullRequestState::Open {
-        update = update.col_expr(pull::Column::KnownEvents, Expr::value(DbJson(Vec::<KnownPullEvent>::new())));
-    }
-    let rows = update.exec_with_returning(db).await?;
-    let saved = rows.into_iter().next().ok_or_else(|| DbError::not_found(format!("pull {id} not found")))?;
-    Ok(read_pull(saved))
-}
-
-async fn observe_pull_checks_impl<C: ConnectionTrait>(db: &C, id: &str, fingerprint: &str, revision: i64, at: i64) -> DbResult<PullRecord> {
-    let rows = Update::many(pull::Entity)
-        .col_expr(pull::Column::CheckFingerprint, Expr::value(fingerprint))
-        .col_expr(pull::Column::CheckRevision, Expr::value(revision))
-        .col_expr(pull::Column::UpdatedAt, Expr::value(at))
-        .filter(pull::Column::Id.eq(id))
-        .exec_with_returning(db)
+    let saved = table(pull::TABLE)
+        .upsert(
+            &[c::repo.name(), c::number.name()],
+            |s| {
+                s.set(c::id, uuid::Uuid::now_v7().to_string())
+                    .set(c::platform, DbPublishPlatform::from(input.platform))
+                    .set(c::repo, input.repo)
+                    .set(c::number, input.number)
+                    .set(c::url, input.url)
+                    .set(c::branch, input.branch)
+                    .set(c::base, input.base)
+                    .set(c::state, DbPullRequestState::from(input.state))
+                    .set(c::issue_id, input.issue_id)
+                    .set(c::check_fingerprint, "")
+                    .set(c::check_revision, 0i64)
+                    .set(c::known_events, DbJson(Vec::<KnownPullEvent>::new()))
+                    .set(c::created_at, input.at)
+                    .set(c::updated_at, input.at)
+            },
+            |u| {
+                let u = u
+                    .update_cols(&[
+                        c::platform.name(),
+                        c::url.name(),
+                        c::branch.name(),
+                        c::base.name(),
+                        c::state.name(),
+                        c::updated_at.name(),
+                    ])
+                    .set_raw(c::issue_id, "COALESCE(EXCLUDED.\"issue_id\", \"pull\".\"issue_id\")");
+                if clear_events {
+                    u.set_val(c::known_events, DbJson(Vec::<KnownPullEvent>::new()))
+                } else {
+                    u
+                }
+            },
+        )
+        .returning_one(db)
         .await?;
-    let saved = rows.into_iter().next().ok_or_else(|| DbError::not_found(format!("pull {id} not found")))?;
+    Ok(read_pull(saved))
+}
+
+async fn set_pull_state_impl<'a>(db: impl IntoExec<'a>, id: &str, state: PullRequestState, at: i64) -> DbResult<PullRecord> {
+    use pull::cols as c;
+    let saved = table(pull::TABLE)
+        .where_eq(c::id, id)
+        .update(|s| {
+            s.set(c::state, DbPullRequestState::from(state))
+                .set(c::updated_at, at)
+                .when(state != PullRequestState::Open, |s| {
+                    s.set(c::known_events, DbJson(Vec::<KnownPullEvent>::new()))
+                })
+        })
+        .returning_one(db)
+        .await?
+        .ok_or_else(|| DbError::not_found(format!("pull {id} not found")))?;
+    Ok(read_pull(saved))
+}
+
+async fn observe_pull_checks_impl<'a>(db: impl IntoExec<'a>, id: &str, fingerprint: &str, revision: i64, at: i64) -> DbResult<PullRecord> {
+    use pull::cols as c;
+    let saved = table(pull::TABLE)
+        .where_eq(c::id, id)
+        .update(|s| s.set(c::check_fingerprint, fingerprint).set(c::check_revision, revision).set(c::updated_at, at))
+        .returning_one(db)
+        .await?
+        .ok_or_else(|| DbError::not_found(format!("pull {id} not found")))?;
     Ok(read_pull(saved))
 }
 
@@ -535,11 +600,11 @@ impl IssueService {
     }
 
     pub async fn all(&self) -> DbResult<Vec<Issue>> {
-        all_issues_impl(self.db.read_conn()).await
+        all_issues_impl(self.db.read_pool()).await
     }
 
     pub async fn get(&self, id: &str) -> DbResult<Option<Issue>> {
-        get_issue_impl(self.db.read_conn(), id).await
+        get_issue_impl(self.db.read_pool(), id).await
     }
 
     /// Resolves a single issue by `id`, `number`, or `#number` using primary/unique index lookups.
@@ -551,61 +616,48 @@ impl IssueService {
         }
         let looks_numeric = trimmed.starts_with('#') || stripped.bytes().all(|b| b.is_ascii_digit());
         if looks_numeric && let Ok(number) = stripped.parse::<i64>() {
-            if let Some((row, note_opt)) = issue::Entity::find()
-                .filter(issue::Column::Number.eq(number))
-                .find_also_related(note::Entity)
-                .one(self.db.read_conn())
-                .await?
-            {
-                let mut item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-                super::link::hydrate_issue_links(self.db.read_conn(), std::slice::from_mut(&mut item)).await?;
+            if let Some(item) = find_issue_by_number_impl(self.db.read_pool(), number).await? {
                 return Ok(Some(item));
             }
-            return get_issue_impl(self.db.read_conn(), stripped).await;
+            return get_issue_impl(self.db.read_pool(), stripped).await;
         }
-        if let Some(found) = get_issue_impl(self.db.read_conn(), stripped).await? {
+        if let Some(found) = get_issue_impl(self.db.read_pool(), stripped).await? {
             return Ok(Some(found));
         }
-        if let Ok(number) = stripped.parse::<i64>()
-            && let Some((r, n)) = issue::Entity::find()
-                .filter(issue::Column::Number.eq(number))
-                .find_also_related(note::Entity)
-                .one(self.db.read_conn())
-                .await?
-        {
-            let mut item = read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()));
-            super::link::hydrate_issue_links(self.db.read_conn(), std::slice::from_mut(&mut item)).await?;
-            return Ok(Some(item));
+        if let Ok(number) = stripped.parse::<i64>() {
+            return find_issue_by_number_impl(self.db.read_pool(), number).await;
         }
         Ok(None)
     }
 
     /// Loads all descendant sub-issues of `root_id` via indexed `issue_parent` traversal.
     pub async fn list_descendants(&self, root_id: &str) -> DbResult<Vec<Issue>> {
+        let pool = self.db.read_pool();
+        let backend = pool.backend();
+        let select_from = issue_with_note_select_from();
         let mut out = Vec::new();
         let mut visited: HashSet<String> = HashSet::from([root_id.to_owned()]);
         let mut frontier: Vec<String> = vec![root_id.to_owned()];
         while !frontier.is_empty() {
             let mut next = Vec::new();
-            let rows = super::query_chunked(&frontier, |chunk| async move {
-                Ok(issue::Entity::find()
-                    .filter(issue::Column::Parent.is_in(chunk))
-                    .find_also_related(note::Entity)
-                    .order_by_asc(issue::Column::Number)
-                    .all(self.db.read_conn())
-                    .await?)
-            })
-            .await?;
-            for (row, note_opt) in rows {
-                let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-                if visited.insert(item.id.clone()) {
-                    next.push(item.id.clone());
-                    out.push(item);
+            for chunk in frontier.chunks(MAX_SQL_BIND_PARAMS) {
+                let vals: Vec<SqlVal> = chunk.iter().cloned().map(SqlVal::Text).collect();
+                let mut q = RawQuery::new(backend);
+                q.sql(&select_from)
+                    .sql(" WHERE i.\"parent\" IN (")
+                    .bind_in(&vals)
+                    .sql(") ORDER BY i.\"number\" ASC");
+                for row in q.query_all(pool).await? {
+                    let (item, _) = decode_issue_with_note(&row)?;
+                    if visited.insert(item.id.clone()) {
+                        next.push(item.id.clone());
+                        out.push(item);
+                    }
                 }
             }
             frontier = next;
         }
-        super::link::hydrate_issue_links(self.db.read_conn(), &mut out).await?;
+        super::link::hydrate_issue_links(pool, &mut out).await?;
         Ok(out)
     }
 
@@ -616,7 +668,7 @@ impl IssueService {
         self.db
             .query_metrics()
             .observe("issue.list_board_window", "SELECT issue (board window)", async {
-                list_board_window_impl(self.db.read_conn(), keep_closed, include_ids).await
+                list_board_window_impl(self.db.read_pool(), keep_closed, include_ids).await
             })
             .await
     }
@@ -628,14 +680,15 @@ impl IssueService {
         sessions: &super::SessionService,
         keep_closed: usize,
     ) -> DbResult<(Vec<vibevalley_protocol::Session>, Vec<Issue>)> {
-        let tx = crate::db::begin_read_tx(self.db.read_conn()).await?;
+        let tx = crate::db::begin_read_tx(self.db.read_pool()).await?;
         let result = async {
             let raw_sessions = sessions.all_in_tx(&tx).await?;
             let raw_issues = self
                 .db
                 .query_metrics()
                 .observe("issue.list_board_window", "SELECT issue (board window)", async {
-                    list_board_window_impl(&tx, keep_closed, &[]).await
+                    let mut guard = tx.lock().await;
+                    list_board_window_impl(&mut *guard, keep_closed, &[]).await
                 })
                 .await?;
             Ok::<_, DbError>((raw_sessions, raw_issues))
@@ -646,112 +699,145 @@ impl IssueService {
     }
 
     pub async fn get_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<Issue>> {
+        let mut guard = tx.lock().await;
+        get_issue_impl(&mut *guard, id).await
+    }
+
+    pub(in crate::service) async fn get_in_sql_tx(&self, tx: &mut SqlTx, id: &str) -> DbResult<Option<Issue>> {
         get_issue_impl(tx, id).await
     }
 
     pub async fn resolve_id_or_number(&self, raw_ref: &str) -> DbResult<Option<String>> {
+        use issue::cols as c;
         let trimmed = raw_ref.trim();
         if trimmed.is_empty() {
             return Ok(None);
         }
         let num_str = trimmed.trim_start_matches('#');
-        let mut query = issue::Entity::find().select_only().column(issue::Column::Id);
-        if let Ok(num) = num_str.parse::<i64>() {
-            query = query.filter(Condition::any().add(issue::Column::Id.eq(trimmed)).add(issue::Column::Number.eq(num)));
+        let query = if let Ok(num) = num_str.parse::<i64>() {
+            table(issue::TABLE).where_any(|q| q.where_eq(c::id, trimmed).where_eq(c::number, num))
         } else {
-            query = query.filter(issue::Column::Id.eq(trimmed));
-        }
-        Ok(query.into_tuple::<String>().one(self.db.read_conn()).await?)
+            table(issue::TABLE).where_eq(c::id, trimmed)
+        };
+        Ok(query.value(c::id, self.db.read_pool()).await?)
     }
 
-    async fn find_by_body_note_id_impl<C: ConnectionTrait>(conn: &C, note_id: &str) -> DbResult<Option<Issue>> {
-        Ok(issue::Entity::find()
-            .filter(issue::Column::BodyNoteId.eq(note_id))
-            .find_also_related(note::Entity)
-            .one(conn)
+    async fn find_by_body_note_id_impl<'a>(db: impl IntoExec<'a>, note_id: &str) -> DbResult<Option<Issue>> {
+        let exec = db.into_exec();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql(&issue_with_note_select_from())
+            .sql(" WHERE i.\"body_note_id\" = ")
+            .bind(SqlVal::Text(note_id.to_owned()))
+            .sql(" LIMIT 1");
+        q.query_optional(exec)
             .await?
-            .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()))))
+            .as_ref()
+            .map(|row| decode_issue_with_note(row).map(|(item, _)| item))
+            .transpose()
     }
 
     pub async fn find_by_body_note_id_in_tx(&self, tx: &Tx, note_id: &str) -> DbResult<Option<Issue>> {
-        Self::find_by_body_note_id_impl(tx, note_id).await
+        let mut guard = tx.lock().await;
+        Self::find_by_body_note_id_impl(&mut *guard, note_id).await
     }
 
     /// The issue whose acceptance table is `note_id`.
     pub async fn find_by_acceptance_note_id(&self, note_id: &str) -> DbResult<Option<Issue>> {
-        Ok(issue::Entity::find()
-            .filter(issue::Column::AcceptanceNoteId.eq(note_id))
-            .find_also_related(note::Entity)
-            .one(self.db.read_conn())
+        let pool = self.db.read_pool();
+        let mut q = RawQuery::new(pool.backend());
+        q.sql(&issue_with_note_select_from())
+            .sql(" WHERE i.\"acceptance_note_id\" = ")
+            .bind(SqlVal::Text(note_id.to_owned()))
+            .sql(" LIMIT 1");
+        q.query_optional(pool)
             .await?
-            .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()))))
+            .as_ref()
+            .map(|row| decode_issue_with_note(row).map(|(item, _)| item))
+            .transpose()
     }
 
     /// Records the tally of the acceptance table `note_id` on the issue that owns it; false when no issue does.
     pub async fn set_acceptance_progress_in_tx(&self, tx: &Tx, note_id: &str, progress: &AcceptanceProgress) -> DbResult<bool> {
-        let res = issue::Entity::update_many()
-            .col_expr(issue::Column::Acceptance, Expr::value(DbJson(*progress)))
-            .filter(issue::Column::AcceptanceNoteId.eq(note_id))
-            .exec(tx)
+        use issue::cols as c;
+        let mut guard = tx.lock().await;
+        let affected = table(issue::TABLE)
+            .where_eq(c::acceptance_note_id, Some(note_id))
+            .update(|s| s.set(c::acceptance, Some(DbJson(*progress))))
+            .exec(&mut *guard)
             .await?;
-        Ok(res.rows_affected > 0)
+        Ok(affected > 0)
     }
 
     pub async fn count_referencing_body_note(&self, note_id: &str) -> DbResult<u64> {
-        Ok(issue::Entity::find()
-            .filter(issue::Column::BodyNoteId.eq(note_id))
-            .count(self.db.read_conn())
-            .await?)
+        let count = table(issue::TABLE)
+            .where_eq(issue::cols::body_note_id, note_id)
+            .count(self.db.read_pool())
+            .await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     #[cfg(any(test, feature = "fake"))]
     pub async fn put(&self, issue: &Issue) -> DbResult<()> {
-        put_issue_impl(self.db.write_conn(), issue).await
+        put_issue_impl(self.db.write_pool(), issue).await
     }
 
     pub async fn put_in_tx(&self, tx: &Tx, issue: &Issue) -> DbResult<()> {
+        let mut guard = tx.lock().await;
+        put_issue_impl(&mut *guard, issue).await
+    }
+
+    pub(in crate::service) async fn put_in_sql_tx(&self, tx: &mut SqlTx, issue: &Issue) -> DbResult<()> {
         put_issue_impl(tx, issue).await
     }
 
     /// Reads an issue alongside its optimistic-locking `revision`.
     pub async fn get_with_revision(&self, id: &str) -> DbResult<Option<(Issue, i64)>> {
-        get_issue_with_revision_impl(self.db.read_conn(), id).await
+        get_issue_with_revision_impl(self.db.read_pool(), id).await
     }
 
     /// Reads an issue alongside its optimistic-locking `revision` inside `tx`.
     pub async fn get_with_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<(Issue, i64)>> {
-        get_issue_with_revision_impl(tx, id).await
+        let mut guard = tx.lock().await;
+        get_issue_with_revision_impl(&mut *guard, id).await
     }
 
     /// Updates an existing issue inside `tx` only if its stored `revision == expected_revision`,
     /// bumping `revision` by 1 and returning the new revision (or [`DbError::RevisionConflict`]).
     pub async fn put_checked_in_tx(&self, tx: &Tx, issue: &Issue, expected_revision: i64) -> DbResult<i64> {
-        put_issue_checked_impl(tx, issue, expected_revision).await
+        let mut guard = tx.lock().await;
+        put_issue_checked_impl(&mut *guard, issue, expected_revision).await
     }
 
     /// Updates an existing issue only if its stored `revision == expected_revision`,
     /// bumping `revision` by 1 and returning the new revision (or [`DbError::RevisionConflict`]).
     pub async fn put_checked(&self, issue: &Issue, expected_revision: i64) -> DbResult<i64> {
-        with_write_tx(&self.db, async |tx| put_issue_checked_impl(tx, issue, expected_revision).await).await
+        with_write_tx(&self.db, async |tx| {
+            let mut guard = tx.lock().await;
+            put_issue_checked_impl(&mut *guard, issue, expected_revision).await
+        })
+        .await
     }
 
     pub async fn put_batch(&self, issues: &[Issue]) -> DbResult<()> {
         if issues.is_empty() {
             return Ok(());
         }
-        with_write_tx(&self.db, async |tx| put_issues_batch_impl(tx, issues).await).await
+        with_write_tx(&self.db, async |tx| {
+            let mut guard = tx.lock().await;
+            put_issues_batch_impl(&mut *guard, issues).await
+        })
+        .await
     }
 
     pub async fn remove(&self, id: &str) -> DbResult<()> {
-        super::delete_by_id::<issue::Entity, _>(self.db.write_conn(), id).await
+        super::delete_by_id(self.db.write_pool(), issue::TABLE, issue::cols::id, id).await
     }
 
     pub async fn get_auto_review(&self, issue_id: &str) -> DbResult<Option<String>> {
-        let found: Option<Option<DbJson<StoredAutoReview>>> = issue::Entity::find_by_id(issue_id.to_owned())
-            .select_only()
-            .column(issue::Column::AutoReview)
-            .into_tuple()
-            .one(self.db.read_conn())
+        use issue::cols as c;
+        let found: Option<Option<DbJson<StoredAutoReview>>> = table(issue::TABLE)
+            .where_eq(c::id, issue_id)
+            .value(c::auto_review, self.db.read_pool())
             .await?;
         found
             .flatten()
@@ -769,35 +855,37 @@ impl IssueService {
             })
             .transpose()?;
         with_write_tx(&self.db, async |tx| {
-            let existing: Option<DbJson<StoredAutoReview>> = issue::Entity::find_by_id(issue_id.to_owned())
-                .select_only()
-                .column(issue::Column::AutoReview)
-                .into_tuple::<Option<DbJson<StoredAutoReview>>>()
-                .one(tx)
+            use issue::cols as c;
+            let mut guard = tx.lock().await;
+            let existing: Option<DbJson<StoredAutoReview>> = table(issue::TABLE)
+                .where_eq(c::id, issue_id)
+                .value(c::auto_review, &mut *guard)
                 .await?
                 .flatten();
             let refining = existing.and_then(|s| s.into_inner().refining);
             let next = merge_auto_review_refining(incoming, refining.as_ref());
-            super::update_col_by_id::<issue::Entity, _, _>(tx, issue::Column::Id, issue_id, issue::Column::AutoReview, next).await
+            super::update_col_by_id(&mut *guard, issue::TABLE, c::id, issue_id, c::auto_review, next).await
         })
         .await
     }
 
     pub async fn find_pull(&self, repo: &str, number: i64) -> DbResult<Option<PullRecord>> {
-        Ok(pull::Entity::find()
-            .filter(pull::Column::Repo.eq(repo))
-            .filter(pull::Column::Number.eq(number))
-            .one(self.db.read_conn())
+        use pull::cols as c;
+        Ok(table(pull::TABLE)
+            .where_eq(c::repo, repo)
+            .where_eq(c::number, number)
+            .first(self.db.read_pool())
             .await?
             .map(read_pull))
     }
 
     pub async fn open_pulls(&self) -> DbResult<Vec<PullRecord>> {
-        Ok(pull::Entity::find()
-            .filter(pull::Column::State.eq(DbPullRequestState::Open))
-            .order_by_asc(pull::Column::CreatedAt)
-            .order_by_asc(pull::Column::Id)
-            .all(self.db.read_conn())
+        use pull::cols as c;
+        Ok(table(pull::TABLE)
+            .where_eq(c::state, DbPullRequestState::Open)
+            .order_asc(c::created_at)
+            .order_asc(c::id)
+            .get(self.db.read_pool())
             .await?
             .into_iter()
             .map(read_pull)
@@ -805,9 +893,9 @@ impl IssueService {
     }
 
     pub async fn pull_of_issue(&self, issue_id: &str) -> DbResult<Option<PullRequest>> {
-        let rows: Vec<PullRecord> = pull::Entity::find()
-            .filter(pull::Column::IssueId.eq(issue_id))
-            .all(self.db.read_conn())
+        let rows: Vec<PullRecord> = table(pull::TABLE)
+            .where_eq(pull::cols::issue_id, Some(issue_id))
+            .get(self.db.read_pool())
             .await?
             .into_iter()
             .map(read_pull)
@@ -824,7 +912,10 @@ impl IssueService {
     pub async fn pulls_by_issue_map(&self, issue_ids: &[String]) -> DbResult<HashMap<String, PullRequest>> {
         let mut best: HashMap<String, PullRecord> = HashMap::new();
         let rows = super::query_chunked(issue_ids, |chunk| async move {
-            Ok(pull::Entity::find().filter(pull::Column::IssueId.is_in(chunk)).all(self.db.read_conn()).await?)
+            Ok(table(pull::TABLE)
+                .where_in(pull::cols::issue_id, chunk.into_iter().map(Some))
+                .get(self.db.read_pool())
+                .await?)
         })
         .await?;
         for model in rows {
@@ -843,10 +934,11 @@ impl IssueService {
     }
 
     pub async fn list_pulls(&self) -> DbResult<Vec<PullRecord>> {
-        Ok(pull::Entity::find()
-            .order_by_asc(pull::Column::CreatedAt)
-            .order_by_asc(pull::Column::Id)
-            .all(self.db.read_conn())
+        use pull::cols as c;
+        Ok(table(pull::TABLE)
+            .order_asc(c::created_at)
+            .order_asc(c::id)
+            .get(self.db.read_pool())
             .await?
             .into_iter()
             .map(read_pull)
@@ -854,25 +946,20 @@ impl IssueService {
     }
 
     pub async fn upsert_pull(&self, input: UpsertPullInput) -> DbResult<PullRecord> {
-        upsert_pull_impl(self.db.write_conn(), input).await
+        upsert_pull_impl(self.db.write_pool(), input).await
     }
 
     pub async fn set_pull_state(&self, id: &str, state: PullRequestState, at: i64) -> DbResult<PullRecord> {
-        set_pull_state_impl(self.db.write_conn(), id, state, at).await
+        set_pull_state_impl(self.db.write_pool(), id, state, at).await
     }
 
     pub async fn observe_pull_checks(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> DbResult<PullRecord> {
-        observe_pull_checks_impl(self.db.write_conn(), id, fingerprint, revision, at).await
+        observe_pull_checks_impl(self.db.write_pool(), id, fingerprint, revision, at).await
     }
 
     pub async fn known_pull_events(&self, pull_id: &str) -> DbResult<Vec<KnownPullEvent>> {
-        let Some(events) = pull::Entity::find_by_id(pull_id.to_owned())
-            .select_only()
-            .column(pull::Column::KnownEvents)
-            .into_tuple::<DbJson<Vec<KnownPullEvent>>>()
-            .one(self.db.read_conn())
-            .await?
-        else {
+        use pull::cols as c;
+        let Some(events) = table(pull::TABLE).where_eq(c::id, pull_id).value(c::known_events, self.db.read_pool()).await? else {
             return Ok(Vec::new());
         };
         Ok(events.into_inner())
@@ -880,13 +967,9 @@ impl IssueService {
 
     pub async fn keep_pull_event(&self, pull_id: &str, key: &str, bot_round_key: Option<&str>, bot_round: Option<i64>) -> DbResult<()> {
         with_write_tx(&self.db, async |tx| {
-            let Some(events_col) = pull::Entity::find_by_id(pull_id.to_owned())
-                .select_only()
-                .column(pull::Column::KnownEvents)
-                .into_tuple::<DbJson<Vec<KnownPullEvent>>>()
-                .one(tx)
-                .await?
-            else {
+            use pull::cols as c;
+            let mut guard = tx.lock().await;
+            let Some(events_col) = table(pull::TABLE).where_eq(c::id, pull_id).value(c::known_events, &mut *guard).await? else {
                 return Ok(());
             };
             let mut events = events_col.into_inner();
@@ -898,10 +981,10 @@ impl IssueService {
                 bot_round_key: bot_round_key.map(str::to_owned),
                 bot_round,
             });
-            Update::many(pull::Entity)
-                .col_expr(pull::Column::KnownEvents, Expr::value(DbJson(events)))
-                .filter(pull::Column::Id.eq(pull_id))
-                .exec(tx)
+            table(pull::TABLE)
+                .where_eq(c::id, pull_id)
+                .update(|s| s.set(c::known_events, DbJson(events)))
+                .exec(&mut *guard)
                 .await?;
             Ok(())
         })
@@ -909,34 +992,30 @@ impl IssueService {
     }
 }
 
-async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize, include_ids: &[String]) -> DbResult<Vec<Issue>> {
+async fn list_board_window_impl(mut db: impl ReborrowExec, keep_closed: usize, include_ids: &[String]) -> DbResult<Vec<Issue>> {
+    let select_from = issue_with_note_select_from();
     let mut by_id: HashMap<String, Issue> = HashMap::new();
 
     // 1. All non-closed issues.
-    let open_rows = issue::Entity::find()
-        .filter(issue::Column::ClosedAt.is_null())
-        .find_also_related(note::Entity)
-        .order_by_asc(issue::Column::Number)
-        .all(conn)
-        .await?;
-    for (row, note_opt) in open_rows {
-        let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-        by_id.insert(item.id.clone(), item);
+    {
+        let exec = db.as_exec();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql(&select_from).sql(" WHERE i.\"closed_at\" IS NULL ORDER BY i.\"number\" ASC");
+        for row in q.query_all(exec).await? {
+            let (item, _) = decode_issue_with_note(&row)?;
+            by_id.insert(item.id.clone(), item);
+        }
     }
 
     // 2. Latest `keep_closed` closed top-level issues.
     if keep_closed > 0 {
-        let recent_closed = issue::Entity::find()
-            .filter(issue::Column::Parent.is_null())
-            .filter(issue::Column::ClosedAt.is_not_null())
-            .find_also_related(note::Entity)
-            .order_by_desc(issue::Column::ClosedAt)
-            .order_by_desc(issue::Column::Number)
-            .limit(keep_closed as u64)
-            .all(conn)
-            .await?;
-        for (row, note_opt) in recent_closed {
-            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
+        let exec = db.as_exec();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql(&select_from).sql(&format!(
+            " WHERE i.\"parent\" IS NULL AND i.\"closed_at\" IS NOT NULL ORDER BY i.\"closed_at\" DESC, i.\"number\" DESC LIMIT {keep_closed}"
+        ));
+        for row in q.query_all(exec).await? {
+            let (item, _) = decode_issue_with_note(&row)?;
             by_id.insert(item.id.clone(), item);
         }
     }
@@ -946,43 +1025,41 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
     let mut expanded: HashSet<String> = frontier.iter().cloned().collect();
     while !frontier.is_empty() {
         let mut next = Vec::new();
-        let rows = super::query_chunked(&frontier, |chunk| async move {
-            Ok(issue::Entity::find()
-                .filter(issue::Column::Parent.is_in(chunk))
-                .filter(issue::Column::ClosedAt.is_not_null())
-                .find_also_related(note::Entity)
-                .all(conn)
-                .await?)
-        })
-        .await?;
-        for (row, note_opt) in rows {
-            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-            if expanded.insert(item.id.clone()) {
-                next.push(item.id.clone());
+        for chunk in frontier.chunks(MAX_SQL_BIND_PARAMS) {
+            let exec = db.as_exec();
+            let vals: Vec<SqlVal> = chunk.iter().cloned().map(SqlVal::Text).collect();
+            let mut q = RawQuery::new(exec.backend());
+            q.sql(&select_from)
+                .sql(" WHERE i.\"parent\" IN (")
+                .bind_in(&vals)
+                .sql(") AND i.\"closed_at\" IS NOT NULL");
+            for row in q.query_all(exec).await? {
+                let (item, _) = decode_issue_with_note(&row)?;
+                if expanded.insert(item.id.clone()) {
+                    next.push(item.id.clone());
+                }
+                by_id.entry(item.id.clone()).or_insert(item);
             }
-            by_id.entry(item.id.clone()).or_insert(item);
         }
         frontier = next;
     }
 
     // 4. Any explicitly requested IDs (e.g. issues bound to active sessions).
     let missing_ids: Vec<String> = include_ids.iter().filter(|id| !by_id.contains_key(id.as_str())).cloned().collect();
-    let missing_rows = super::query_chunked(&missing_ids, |chunk| async move {
-        Ok(issue::Entity::find()
-            .filter(issue::Column::Id.is_in(chunk))
-            .find_also_related(note::Entity)
-            .all(conn)
-            .await?)
-    })
-    .await?;
-    for (row, note_opt) in missing_rows {
-        let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-        by_id.insert(item.id.clone(), item);
+    for chunk in missing_ids.chunks(MAX_SQL_BIND_PARAMS) {
+        let exec = db.as_exec();
+        let vals: Vec<SqlVal> = chunk.iter().cloned().map(SqlVal::Text).collect();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql(&select_from).sql(" WHERE i.\"id\" IN (").bind_in(&vals).sql(")");
+        for row in q.query_all(exec).await? {
+            let (item, _) = decode_issue_with_note(&row)?;
+            by_id.insert(item.id.clone(), item);
+        }
     }
 
     let mut out: Vec<Issue> = by_id.into_values().collect();
     out.sort_by_key(|i| i.number);
-    super::link::hydrate_issue_links(conn, &mut out).await?;
+    super::link::hydrate_issue_links(db, &mut out).await?;
     Ok(out)
 }
 
@@ -991,34 +1068,32 @@ impl IssueService {
     /// When `before` is provided, returns comments strictly older than `before`; when `limit`
     /// is provided, returns the most recent `limit` matching comments in ascending order.
     pub async fn list_comments(&self, issue_id: &str, limit: Option<u64>, before: Option<i64>) -> DbResult<Vec<IssueComment>> {
-        let mut query = issue_comment::Entity::find().filter(issue_comment::Column::IssueId.eq(issue_id));
-        if let Some(before_ts) = before {
-            query = query.filter(issue_comment::Column::CreatedAt.lt(before_ts));
-        }
+        use issue_comment::cols as c;
+        let query = table(issue_comment::TABLE)
+            .where_eq(c::issue_id, issue_id)
+            .when_some(before, |q, ts| q.where_lt(c::created_at, ts));
         let rows = if let Some(limit) = limit {
             let mut desc = query
-                .order_by_desc(issue_comment::Column::CreatedAt)
-                .order_by_desc(issue_comment::Column::Id)
-                .limit(limit)
-                .all(self.db.read_conn())
+                .order_desc(c::created_at)
+                .order_desc(c::id)
+                .limit(usize::try_from(limit).unwrap_or(usize::MAX))
+                .get(self.db.read_pool())
                 .await?;
             desc.reverse();
             desc
         } else {
-            query
-                .order_by_asc(issue_comment::Column::CreatedAt)
-                .order_by_asc(issue_comment::Column::Id)
-                .all(self.db.read_conn())
-                .await?
+            query.order_asc(c::created_at).order_asc(c::id).get(self.db.read_pool()).await?
         };
         Ok(rows.into_iter().map(read_issue_comment).collect())
     }
 
     /// Loads one standalone comment belonging to `issue_id`.
     pub async fn get_comment(&self, issue_id: &str, comment_id: &str) -> DbResult<Option<IssueComment>> {
-        Ok(issue_comment::Entity::find_by_id(comment_id.to_owned())
-            .filter(issue_comment::Column::IssueId.eq(issue_id))
-            .one(self.db.read_conn())
+        use issue_comment::cols as c;
+        Ok(table(issue_comment::TABLE)
+            .where_eq(c::id, comment_id)
+            .where_eq(c::issue_id, issue_id)
+            .first(self.db.read_pool())
             .await?
             .map(read_issue_comment))
     }
@@ -1028,16 +1103,18 @@ impl IssueService {
     pub async fn create_comment(&self, input: NewIssueComment) -> DbResult<(IssueComment, bool)> {
         let send_key = input.send_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_owned);
         with_write_tx(&self.db, async |tx| {
+            use issue_comment::cols as c;
+            let mut guard = tx.lock().await;
             if let Some(ref key) = send_key
-                && let Some(existing) = issue_comment::Entity::find()
-                    .filter(issue_comment::Column::IssueId.eq(&input.issue_id))
-                    .filter(issue_comment::Column::SendKey.eq(key.as_str()))
-                    .one(tx)
+                && let Some(existing) = table(issue_comment::TABLE)
+                    .where_eq(c::issue_id, input.issue_id.as_str())
+                    .where_eq(c::send_key, Some(key.as_str()))
+                    .first(&mut *guard)
                     .await?
             {
                 return Ok((read_issue_comment(existing), false));
             }
-            let model = issue_comment::Model {
+            let model = issue_comment::Row {
                 id: input.id,
                 issue_id: input.issue_id,
                 author: DbJson(input.author),
@@ -1047,17 +1124,19 @@ impl IssueService {
                 created_at: input.created_at,
                 updated_at: None,
             };
-            let active = issue_comment::ActiveModel {
-                id: Set(model.id.clone()),
-                issue_id: Set(model.issue_id.clone()),
-                author: Set(model.author.clone()),
-                body: Set(model.body.clone()),
-                attachments: Set(model.attachments.clone()),
-                send_key: Set(model.send_key.clone()),
-                created_at: Set(model.created_at),
-                updated_at: Set(model.updated_at),
-            };
-            active.insert(tx).await?;
+            table(issue_comment::TABLE)
+                .insert(|s| {
+                    s.set(c::id, model.id.as_str())
+                        .set(c::issue_id, model.issue_id.as_str())
+                        .set(c::author, model.author.clone())
+                        .set(c::body, model.body.as_str())
+                        .set(c::attachments, model.attachments.clone())
+                        .set(c::send_key, model.send_key.as_deref())
+                        .set(c::created_at, model.created_at)
+                        .set(c::updated_at, model.updated_at)
+                })
+                .exec(&mut *guard)
+                .await?;
             Ok((read_issue_comment(model), true))
         })
         .await
@@ -1065,29 +1144,30 @@ impl IssueService {
 
     /// Deletes one standalone comment owned by `issue_id`. Returns `true` if a row was removed.
     pub async fn delete_comment(&self, issue_id: &str, comment_id: &str) -> DbResult<bool> {
-        let res = issue_comment::Entity::delete_many()
-            .filter(issue_comment::Column::Id.eq(comment_id))
-            .filter(issue_comment::Column::IssueId.eq(issue_id))
-            .exec(self.db.write_conn())
+        use issue_comment::cols as c;
+        let affected = table(issue_comment::TABLE)
+            .where_eq(c::id, comment_id)
+            .where_eq(c::issue_id, issue_id)
+            .delete(self.db.write_pool())
             .await?;
-        Ok(res.rows_affected > 0)
+        Ok(affected > 0)
     }
 
     /// Deletes every standalone comment attached to `issue_id` (parent cascade cleanup).
     pub async fn delete_comments_for_issue(&self, issue_id: &str) -> DbResult<u64> {
-        let res = issue_comment::Entity::delete_many()
-            .filter(issue_comment::Column::IssueId.eq(issue_id))
-            .exec(self.db.write_conn())
-            .await?;
-        Ok(res.rows_affected)
+        Ok(table(issue_comment::TABLE)
+            .where_eq(issue_comment::cols::issue_id, issue_id)
+            .delete(self.db.write_pool())
+            .await?)
     }
 
     /// Counts standalone comments attached to `issue_id`.
     pub async fn count_comments(&self, issue_id: &str) -> DbResult<u64> {
-        Ok(issue_comment::Entity::find()
-            .filter(issue_comment::Column::IssueId.eq(issue_id))
-            .count(self.db.read_conn())
-            .await?)
+        let count = table(issue_comment::TABLE)
+            .where_eq(issue_comment::cols::issue_id, issue_id)
+            .count(self.db.read_pool())
+            .await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 }
 
@@ -1113,16 +1193,14 @@ impl super::Service {
     /// Loads only the sessions needed to derive a single issue (and its descendants):
     /// targeted PK lookups for `session_ids` plus any refining or readonly helper sessions attached to `issue_ids`.
     pub async fn sessions_for_issues(&self, session_ids: &[String], issue_ids: &[String]) -> DbResult<Vec<vibevalley_protocol::Session>> {
+        use issue::cols as c;
         let mut needed: HashSet<String> = session_ids.iter().cloned().collect();
         if !issue_ids.is_empty() {
             let rows: Vec<Option<DbJson<StoredAutoReview>>> = super::query_chunked(issue_ids, |chunk| async move {
-                Ok(issue::Entity::find()
-                    .select_only()
-                    .column(issue::Column::AutoReview)
-                    .filter(issue::Column::Id.is_in(chunk))
-                    .filter(issue::Column::AutoReview.is_not_null())
-                    .into_tuple()
-                    .all(self.database.read_conn())
+                Ok(table(issue::TABLE)
+                    .where_in(c::id, chunk)
+                    .where_not_null(c::auto_review)
+                    .pluck(c::auto_review, self.database.read_pool())
                     .await?)
             })
             .await?;
