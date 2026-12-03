@@ -12951,7 +12951,6 @@ dependencies = [
 name = "vibevalley-workspace"
 version = "0.1.0"
 dependencies = [
- "sea-orm",
  "serde",
  "serde_json",
  "tempfile",
