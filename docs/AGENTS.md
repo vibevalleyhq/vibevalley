@@ -23,7 +23,7 @@
 | **L1 强常驻** | 根 `AGENTS.md`<br>Skill `description` | `AGENTS.md` ≤ **10 KB**<br>单条 ≤ **300 B**，全仓合计 ≤ **3 KB** | 硬门禁（`doc-links.ts`、`skills.ts`） |
 | **L1.5 目录常驻** | `crates/`、`apps/`、`docs/` 的 `AGENTS.md` | 单文件 ≤ **5 KB** | 硬门禁（`doc-links.ts`） |
 | **L2 按需 Skill** | `.agents/skills/*/SKILL.md`<br>`references/*.md`<br>`.agents/skills/` 总量 | `SKILL.md` ≤ **5 KB**<br>`references` ≤ **6 KB**<br>全目录 ≤ **65 KB** | 硬门禁（`skills.ts`） |
-| **L3 深度参考** | `docs/{subsystems,style,design}/` 与顶层文档（除 `README.md`） | 单篇 **15 KB** | 软预警（只报不拦） |
+| **L3 深度参考** | `docs/subsystems/`<br>其余 `docs/{style,design}/` 与顶层文档（除 `README.md`） | 子系统 **8 KB**<br>其余单篇 **15 KB** | 软预警（只报不拦） |
 | **L4 机器生成** | `docs/reference/`、`docs/upstream/` | 豁免 | 不设限 |
 
 撞预算、核心前提翻转或出现前后矛盾时，**禁止局部凑字数打补丁**，照 [vv-docs](.agents/skills/vv-docs/SKILL.md) 通读全文做减法重写。

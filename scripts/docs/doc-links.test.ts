@@ -112,12 +112,24 @@ test("subdirectory AGENTS.md exceeding the 5 KB L1.5 ceiling fails the check", (
   expect(result.stderr).toContain("Fix:");
 });
 
-test("L3 reference doc exceeding 15 KB emits a soft warning without failing", () => {
-  const padding = "文".repeat(5200);
+test("subsystem doc exceeding 8 KB emits a soft warning without failing", () => {
+  const padding = "文".repeat(2800);
   const result = checkDocs({
-    "docs/README.md": "[大文档](docs/subsystems/big.md)\n",
-    "docs/subsystems/big.md": `# 大文档\n\n${padding}\n`,
+    "docs/README.md": "[大子系统](docs/subsystems/big.md)\n",
+    "docs/subsystems/big.md": `# 大子系统\n\n${padding}\n`,
   });
   expect(result.status).toBe(0);
   expect(result.stderr).toContain("doc budget warn: docs/subsystems/big.md");
+  expect(result.stderr).toContain("8000-byte subsystem soft threshold");
+});
+
+test("other L3 reference doc exceeding 15 KB emits a soft warning without failing", () => {
+  const padding = "文".repeat(5200);
+  const result = checkDocs({
+    "docs/README.md": "[大规范](docs/style/big.md)\n",
+    "docs/style/big.md": `# 大规范\n\n${padding}\n`,
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toContain("doc budget warn: docs/style/big.md");
+  expect(result.stderr).toContain("15000-byte L3 soft threshold");
 });

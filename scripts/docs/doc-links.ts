@@ -8,7 +8,9 @@ const root = resolve(import.meta.dirname, "../..");
 const AGENTS_MD_MAX_BYTES = 10_000;
 /** Hard UTF-8 byte ceiling on subdirectory `AGENTS.md` files (L1.5 directory rules). */
 const SUBDIR_AGENTS_MD_MAX_BYTES = 5_000;
-/** Soft UTF-8 byte warning threshold on L3 deep reference docs (advisory only). */
+/** Soft UTF-8 byte warning threshold on `docs/subsystems/*.md` (advisory only). */
+const SUBSYSTEM_DOC_WARN_BYTES = 8_000;
+/** Soft UTF-8 byte warning threshold on other L3 deep reference docs (advisory only). */
 const L3_DOC_WARN_BYTES = 15_000;
 
 const LINK = /\]\(([^)\s]+)\)/gu;
@@ -165,9 +167,14 @@ function docBudgetCheck(trackedFiles: readonly string[]): { errors: string[]; wa
           `${file}: ${bytes} bytes exceeds ${SUBDIR_AGENTS_MD_MAX_BYTES}-byte L1.5 directory ceiling. Fix: do not trim words around the limit — read the whole file and rewrite via vv-docs, removing machine-checked rules. See docs/AGENTS.md`,
         );
       }
+    } else if (file.startsWith("docs/subsystems/") && bytes > SUBSYSTEM_DOC_WARN_BYTES) {
+      warnings.push(
+        `doc budget warn: ${file} is ${bytes} bytes (> ${SUBSYSTEM_DOC_WARN_BYTES}-byte subsystem soft threshold; consider whole-doc rewrite via vv-docs)`,
+      );
     } else if (
       file.startsWith("docs/") &&
       file !== "docs/README.md" &&
+      !file.startsWith("docs/subsystems/") &&
       !file.startsWith("docs/reference/") &&
       !file.startsWith("docs/upstream/") &&
       bytes > L3_DOC_WARN_BYTES

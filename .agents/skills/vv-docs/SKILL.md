@@ -13,7 +13,7 @@ description: 审查与重写 VibeValley 文档与 Skill（AGENTS.md、docs/、.a
 vpx scripts/docs/doc-links.ts && vpx scripts/docs/skills.ts
 ```
 
-查看 L1 / L1.5 / L2 硬上限与 L3 软预警（四档预算表见 [docs/AGENTS.md](docs/AGENTS.md)）。
+查看 L1 / L1.5 / L2 硬上限与 L3 软预警（`docs/subsystems/` 8 KB、其余 L3 15 KB，详见 [docs/AGENTS.md](docs/AGENTS.md)）。
 
 ## 2. 全文 + Diff 减法审查
 
