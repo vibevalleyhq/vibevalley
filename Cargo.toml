@@ -20,7 +20,9 @@ members = [
   "crates/realtime",
   "crates/server",
   "crates/cli",
+  "crates/motion",
   "crates/rich",
+  "crates/whiteboard",
   "crates/engines/onig",
   "crates/engines/pele",
   "crates/engines/shiki",
@@ -107,6 +109,7 @@ vibevalley-kit = { path = "crates/kit" }
 vibevalley-machine = { path = "crates/machine" }
 vibevalley-mcp = { path = "crates/mcp" }
 vibevalley-media = { path = "crates/media" }
+vibevalley-motion = { path = "crates/motion" }
 vibevalley-note = { path = "crates/note" }
 vibevalley-oar = { path = "crates/oar" }
 vibevalley-onig = { path = "crates/engines/onig" }
@@ -118,6 +121,7 @@ vibevalley-server = { path = "crates/server" }
 vibevalley-shiki = { path = "crates/engines/shiki" }
 vibevalley-store-sql = { path = "crates/store-sql" }
 vibevalley-terminal = { path = "apps/mac/crates/terminal" }
+vibevalley-whiteboard = { path = "crates/whiteboard" }
 vibevalley-work = { path = "crates/work" }
 vibevalley-workspace = { path = "apps/mac/crates/workspace" }
 wgpu = "29.0.4"
@@ -181,6 +185,14 @@ debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-rich]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-whiteboard]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-motion]
 debug = false
 strip = "none"
 

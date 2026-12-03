@@ -26,7 +26,6 @@ imagesize = { workspace = true, optional = true }
 loro = { workspace = true }
 percent-encoding = { workspace = true, optional = true }
 regex = { workspace = true }
-roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

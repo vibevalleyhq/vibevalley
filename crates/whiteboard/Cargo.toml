@@ -1,0 +1,33 @@
+[package]
+name = "vibevalley-whiteboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+autotests = false
+description = "Interactive whiteboard engine and native GPUI/nsh component for VibeValley"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+[dependencies]
+base64 = { workspace = true }
+nsh-core = { workspace = true, features = ["svg"] }
+quick-xml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+vibevalley-i18n = { workspace = true }
+vibevalley-kit = { workspace = true }
+vibevalley-motion = { workspace = true }
+vibevalley-note = { workspace = true }
+vibevalley-protocol = { workspace = true }
+vibevalley-rich = { workspace = true }
+
+[dev-dependencies]
+nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
+nsh-core = { workspace = true, features = ["declarations", "svg"] }
+resvg = { workspace = true, features = ["text"] }
+roxmltree = { workspace = true }
+tokio = { workspace = true }
+usvg = { workspace = true, features = ["default"] }

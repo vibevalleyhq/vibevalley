@@ -16,6 +16,7 @@ vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-w
 vibevalley-protocol = { workspace = true, features = ["host"] }
 vibevalley-realtime = { workspace = true }
 vibevalley-rich = { workspace = true }
+vibevalley-whiteboard = { workspace = true }
 vibevalley-server = { workspace = true }
 vibevalley-diorama = { workspace = true }
 vibevalley-terminal = { workspace = true }

@@ -373,118 +373,6 @@ export interface VvTrajectoryStepEvent {
   groupId?: string | null;
 }
 
-/** Payload emitted when local whiteboard edits need persistence via `artifact.file.write` or `artifact.collab.import`. */
-export interface VvWhiteboardBatchEvent {
-  /** Typed list of whiteboard write operations for directory persistence. */
-  writes: VvWhiteboardWrite[];
-  /** Base64-encoded incremental Loro CRDT update exported from the in-process replica. */
-  collabUpdateB64: string;
-  /** Base64-encoded Loro `VersionVector` after the local replica commit. */
-  versionVectorB64: string;
-}
-
-/** Payload emitted when the user asks the orchestrator about the current selection. */
-export interface VvWhiteboardChatEvent {
-  /** Selected element IDs passed as view context. */
-  selectedIds: string[];
-}
-
-/** Payload emitted (throttled) when the local pointer moves in whiteboard world coordinates. */
-export interface VvWhiteboardCursorEvent {
-  /** Local pointer X coordinate in world space. */
-  x: number;
-  /** Local pointer Y coordinate in world space. */
-  y: number;
-  /** Visible world viewport left X coordinate. */
-  viewportX: number;
-  /** Visible world viewport top Y coordinate. */
-  viewportY: number;
-  /** Visible world viewport width. */
-  viewportW: number;
-  /** Visible world viewport height. */
-  viewportH: number;
-  /** Current camera zoom factor (`1.0` = 100%). */
-  zoom: number;
-}
-
-/** Payload emitted when the user exports the whiteboard (`svg`, `png`, `json`, or `json-canvas`). */
-export interface VvWhiteboardExportEvent {
-  /** Export format identifier (`"svg"`, `"png"`, `"json"`, or `"json-canvas"`). */
-  format: string;
-  /** Suggested file name including extension. */
-  filename: string;
-  /** MIME type of `content` (`"image/svg+xml"`, `"image/png"`, `"application/json"`). */
-  mime: string;
-  /** Exported payload text (UTF-8 for SVG/JSON, base64-encoded binary for PNG). */
-  content: string;
-}
-
-/** One live collaborator presence passed directly into `VvWhiteboard` without JSON encoding. */
-export interface VvWhiteboardPresence {
-  id: string;
-  name: string;
-  color?: string | null;
-  kind?: string | null;
-  x?: number | null;
-  y?: number | null;
-  w?: number | null;
-  h?: number | null;
-  status?: string | null;
-  selectedIds?: string[] | null;
-  viewport?: VvWhiteboardPresenceViewport | null;
-  updatedAt?: number | null;
-  hideLabel?: boolean | null;
-}
-
-/** Camera viewport rectangle of a live whiteboard collaborator. */
-export interface VvWhiteboardPresenceViewport {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  zoom?: number | null;
-}
-
-/** Payload emitted when the whiteboard selection changes. */
-export interface VvWhiteboardSelectionEvent {
-  /** Selected element ID strings. */
-  ids: string[];
-  /** Number of currently selected elements. */
-  count: number;
-}
-
-/** Payload emitted (throttled) when the local whiteboard camera viewport changes. */
-export interface VvWhiteboardViewportEvent {
-  /** Visible world viewport left X coordinate. */
-  x: number;
-  /** Visible world viewport top Y coordinate. */
-  y: number;
-  /** Visible world viewport width. */
-  w: number;
-  /** Visible world viewport height. */
-  h: number;
-  /** Current camera zoom factor (`1.0` = 100%). */
-  zoom: number;
-}
-
-/** One typed whiteboard directory write operation emitted in `VvWhiteboardBatchEvent`. */
-export interface VvWhiteboardWrite {
-  /** Directory write operation (`"set"`, `"patch"`, `"delete"`, or `"copy"`). */
-  op: string;
-  /** Relative note file path (e.g. `"structure/board.json"`). */
-  path: string;
-  /** Optional file kind (`"text"`, `"json"`, or `"asset"`). */
-  kind?: string | null;
-  /** Optional serialized file contents. */
-  value?: string | null;
-  /** Optional source path for `"copy"` operations. */
-  from?: string | null;
-  /** Optional MIME type for asset writes. */
-  mime?: string | null;
-  /** Optional optimistic concurrency revision. */
-  ifRev?: number | null;
-}
-
 /** Payload emitted when a `VvWidget` control or fault card invokes `vv.action.*`. */
 export interface VvWidgetActionEvent {
   /** Action identifier (`"copy"`, `"navigate"`, `"suggest"`, `"askAgentFix"`, `"resetState"`, or custom). */
@@ -763,36 +651,6 @@ export interface VvTrajectoryProps extends ComponentHostProps {
   onToggleGroup?: (event: VvTrajectoryGroupEvent) => void;
 }
 
-/** Interactive native whiteboard canvas with single-pass rendering, dock tools, minimap, and inspector. */
-export interface VvWhiteboardProps extends ComponentHostProps {
-  /** Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board. */
-  boardJson: string;
-  /** Optional live collaborator presences (e.g. remote peers and working agents). */
-  presences?: VvWhiteboardPresence[];
-  /** Optional base64-encoded Loro CRDT update or snapshot bytes for incremental replica sync. */
-  collabUpdateB64?: string;
-  /** Monotonic artifact store sequence number reported by the server. */
-  seq?: number;
-  /** Board title used in default export filenames and accessibility labels. */
-  title?: string;
-  /** Disables local element mutations when `true` while preserving navigation, inspect, and export. */
-  readOnly?: boolean;
-  /** UI locale code (`"zh"` or `"en"`) driving labels and template starter copy. */
-  locale?: string;
-  /** Local edits produced store writes and an incremental Loro replica delta for persistence. */
-  onBatch?: (event: VvWhiteboardBatchEvent) => void;
-  /** Active selection changed on the board. */
-  onSelectionChange?: (event: VvWhiteboardSelectionEvent) => void;
-  /** User clicked the native chat CTA to discuss or co-edit the board with the orchestrator. */
-  onOpenChat?: (event: VvWhiteboardChatEvent) => void;
-  /** User triggered SVG, 2x retina PNG, structured JSON, or JSON Canvas export. */
-  onExport?: (event: VvWhiteboardExportEvent) => void;
-  /** Local pointer moved over the canvas (throttled for live presence reporting). */
-  onCursorMove?: (event: VvWhiteboardCursorEvent) => void;
-  /** Local whiteboard camera viewport changed (throttled during pan/zoom, immediate on settle). */
-  onViewportChange?: (event: VvWhiteboardViewportEvent) => void;
-}
-
 /** Sandboxed QuickJS interactive widget component rendering `vv.ui` natively without `WKWebView`. Executes each evaluation in a fresh QuickJS `Runtime` + `Context` bounded to 16 MiB memory, 256 KiB stack, and a 25 ms interrupt watchdog (500 ms in `taskMode`), rendering a warm Papertrails fault boundary card on timeout, OOM, syntax, or runtime errors. */
 export interface VvWidgetProps extends ComponentHostProps {
   /** Stable widget identifier used for test IDs and host-side state correlation. */
@@ -833,7 +691,6 @@ export interface VvRichComponents {
   VvSvgStage: (props: VvSvgStageProps) => JSX.Element;
   VvTimeline: (props: VvTimelineProps) => JSX.Element;
   VvTrajectory: (props: VvTrajectoryProps) => JSX.Element;
-  VvWhiteboard: (props: VvWhiteboardProps) => JSX.Element;
   VvWidget: (props: VvWidgetProps) => JSX.Element;
 }
 
