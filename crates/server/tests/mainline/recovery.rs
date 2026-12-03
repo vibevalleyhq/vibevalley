@@ -7,7 +7,7 @@ use crate::support::{execute_sql, inspect_db};
 use serde_json::json;
 use vibevalley_oar::Registry;
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_protocol::{MessageKind, Outcome};
+use vibevalley_protocol::Outcome;
 use vibevalley_server::runtime::MailboxStatus;
 use vibevalley_server::{App, Config, create_app};
 
@@ -79,25 +79,28 @@ fn launch(home: &Path, window: &str) -> (App, vibevalley_server::gateway::http::
     (server, listener)
 }
 
-fn issue_thread(server: &App) -> (String, String) {
+fn issue_id(server: &App) -> String {
     let issue = crate::support::board_issue(server.test_internals().board, "1").unwrap();
-    let thread = until(server, "issue thread", || server.test_internals().channel.issue_thread_id(&issue.id));
-    (issue.id, thread)
+    assert!(
+        server.test_internals().channel.issue_thread_id(&issue.id).is_none(),
+        "standalone comments must not open hidden issue threads"
+    );
+    issue.id
 }
 
-fn count_notes(server: &App, thread: &str, summary: &str) -> usize {
-    vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(thread, None, None))
+fn count_reports(server: &App, issue: &str, summary: &str) -> usize {
+    vibevalley_kit::rt::block_on(server.test_internals().board.list_comments(issue, None, None))
         .unwrap()
         .iter()
-        .filter(|m| m.kind == MessageKind::Report && m.text == summary)
+        .filter(|c| c.send_key.as_deref().is_some_and(|k| k.starts_with("report:")) && c.body == summary)
         .count()
 }
 
-fn reply_id(server: &App, thread: &str, key: &str) -> String {
-    let messages = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(thread, None, None)).unwrap();
-    let mut matches = messages.iter().filter(|m| m.send_key.as_deref() == Some(key));
+fn reply_id(server: &App, issue: &str, key: &str) -> String {
+    let comments = vibevalley_kit::rt::block_on(server.test_internals().board.list_comments(issue, None, None)).unwrap();
+    let mut matches = comments.iter().filter(|c| c.send_key.as_deref() == Some(key));
     let id = matches.next().expect("reply persisted").id.clone();
-    assert!(matches.next().is_none(), "duplicate chat reply: {key}");
+    assert!(matches.next().is_none(), "duplicate issue comment: {key}");
     id
 }
 
@@ -138,21 +141,21 @@ fn regression_replies_and_reports_across_process_exit() {
             vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(profile)).unwrap();
             let issue = call(&listener, "issue.create", json!({"title":"Write a file","repo":"demo","agent":"Worker"}));
             call(&listener, "issue.status.update", json!({"id": issue["id"],"status":"todo"}));
-            let (issue, thread) = issue_thread(&server);
-            until(&server, "first report", || (count_notes(&server, &thread, "initial") == 1).then_some(()));
-            // Hold the issue dispatcher before accepting the next chat write, leaving its delivery pending in SQLite.
+            let issue = issue_id(&server);
+            until(&server, "first report", || (count_reports(&server, &issue, "initial") == 1).then_some(()));
+            // Close the comment dispatcher before posting so the comment + mailbox stay pending in SQLite across exit.
             vibevalley_kit::rt::block_on(server.test_internals().issue_chat.close_async());
             comment(&listener, &issue, FOLLOW_UP);
             assert!(
-                vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
+                vibevalley_kit::rt::block_on(server.test_internals().board.list_comments(&issue, None, None))
                     .unwrap()
                     .iter()
-                    .any(|m| m.send_key.as_deref() == Some(FOLLOW_UP))
+                    .any(|c| c.send_key.as_deref() == Some(FOLLOW_UP))
             );
             assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 1);
             std::process::exit(81);
         }
-        let (issue, thread) = issue_thread(&server);
+        let issue = issue_id(&server);
         if matches!(window.as_str(), "report" | "posted") {
             let run = until(&server, "settled reply", || {
                 vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue))
@@ -161,7 +164,7 @@ fn regression_replies_and_reports_across_process_exit() {
                     .find(|r| r.summary == FOLLOW_UP)
             });
             assert_eq!(run.outcome, Some(Outcome::Completed));
-            let request = reply_id(&server, &thread, FOLLOW_UP);
+            let request = reply_id(&server, &issue, FOLLOW_UP);
             assert!(run.heard.contains(&request));
             let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&run.session)).unwrap();
             let sub = entries
@@ -178,15 +181,15 @@ fn regression_replies_and_reports_across_process_exit() {
             assert!(unsettled_reports > 0);
             if window == "posted" {
                 until(&server, "report posted before outbox acknowledgement", || {
-                    (count_notes(&server, &thread, FOLLOW_UP) == 1).then_some(())
+                    (count_reports(&server, &issue, FOLLOW_UP) == 1).then_some(())
                 });
                 std::process::exit(84);
             }
-            assert_eq!(count_notes(&server, &thread, FOLLOW_UP), 0);
+            assert_eq!(count_reports(&server, &issue, FOLLOW_UP), 0);
             std::process::exit(82);
         }
         assert_eq!(window, "git");
-        until(&server, "replayed report", || (count_notes(&server, &thread, FOLLOW_UP) == 1).then_some(()));
+        until(&server, "replayed report", || (count_reports(&server, &issue, FOLLOW_UP) == 1).then_some(()));
         comment(&listener, &issue, FOLLOW_UP);
         assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 2);
         comment(&listener, &issue, UNKNOWN);
@@ -198,7 +201,7 @@ fn regression_replies_and_reports_across_process_exit() {
     let mut db = inspect_db(&home.path().join("server.db"));
     execute_sql(
         &mut db,
-        "CREATE TRIGGER hold_report BEFORE INSERT ON channel_message WHEN NEW.kind='report' BEGIN SELECT RAISE(ABORT,'report delivery held'); END;",
+        "CREATE TRIGGER hold_report BEFORE INSERT ON issue_comment WHEN NEW.send_key LIKE 'report:%' BEGIN SELECT RAISE(ABORT,'report delivery held'); END;",
     );
     crash_scenario(home.path(), "report", 82);
     execute_sql(
@@ -223,10 +226,10 @@ fn regression_replies_and_reports_across_process_exit() {
     assert!(failed.err().expect("interrupted recovery should fail").to_string().contains("recovery held"));
     execute_sql(&mut db, "DROP TRIGGER hold_recovery_ins; DROP TRIGGER hold_recovery_upd;");
     let (server, listener) = launch(home.path(), "verify");
-    let (issue, thread) = issue_thread(&server);
+    let issue = issue_id(&server);
     for text in [FOLLOW_UP, UNKNOWN] {
         comment(&listener, &issue, text);
-        reply_id(&server, &thread, text);
+        reply_id(&server, &issue, text);
     }
     let runs = vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap();
     assert_eq!(runs.len(), 3);
@@ -251,7 +254,7 @@ fn regression_replies_and_reports_across_process_exit() {
             .needs_reconciliation
     );
 
-    let request = reply_id(&server, &thread, UNKNOWN);
+    let request = reply_id(&server, &issue, UNKNOWN);
     assert!(runs[2].heard.contains(&request));
     let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&runs[2].session)).unwrap();
     let unknown = entries
@@ -260,11 +263,9 @@ fn regression_replies_and_reports_across_process_exit() {
         .expect("interrupted mailbox entry persisted");
     assert_eq!(unknown.status, MailboxStatus::Done);
     assert_eq!(unknown.result.as_deref(), Some(runs[2].id.as_str()));
-    assert_eq!(count_notes(&server, &thread, FOLLOW_UP), 1);
-    assert_eq!(count_notes(&server, &thread, UNKNOWN), 0);
-    let history = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None)).unwrap();
-    let confirmed = history.iter().find(|m| m.kind == MessageKind::Report && m.text == FOLLOW_UP).unwrap();
-    assert_eq!(confirmed.spent.as_ref().map(|s| s.tokens), Some(16));
+    assert_eq!(count_reports(&server, &issue, FOLLOW_UP), 1);
+    assert_eq!(count_reports(&server, &issue, UNKNOWN), 0);
+    assert_eq!(runs[1].spent.as_ref().map(|s| s.tokens), Some(16));
     assert!(runs[2].spent.is_none(), "interrupted before its receipt");
     let session = crate::support::board_session(server.test_internals().board, &runs[2].session).unwrap();
     let worktree = Path::new(session.cwd.as_deref().unwrap());

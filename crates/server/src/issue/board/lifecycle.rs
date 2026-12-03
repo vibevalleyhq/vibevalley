@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
@@ -11,7 +11,7 @@ use vibevalley_protocol::SliceBundle;
 use super::super::execution_port::{IssueAfterRoundHook, IssueExecutionPort, NoopIssueExecutionPort};
 use super::super::store::{BoardConfig, BoardError, IssueState, Result};
 use super::super::types::board_io;
-use super::{Board, IssueThreadPort, TriageStore};
+use super::{Board, TriageStore};
 use crate::context::{AsyncRequestKeys, Context};
 use crate::repo::Repo;
 use crate::storage::Storage;
@@ -88,7 +88,6 @@ impl Board {
             runtime,
             repos,
             storage,
-            thread_port: RwLock::new(None),
             after_round_hooks: RwLock::new(Vec::new()),
             create_keys: AsyncRequestKeys::new(clock.clone()),
             status_keys: AsyncRequestKeys::new(clock),
@@ -136,11 +135,6 @@ impl Board {
 
     pub fn seq(&self) -> i64 {
         self.state.seq()
-    }
-
-    /// Wires the live channel bridge for pre-hire issue thread operations.
-    pub fn set_thread_port(&self, port: Weak<dyn IssueThreadPort>) {
-        *self.thread_port.write() = Some(port);
     }
 
     /// Registers an L4 orchestration hook invoked after each settled worker round

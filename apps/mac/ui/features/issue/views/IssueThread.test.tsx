@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Attachment, BaseViewSnapshot, Channel, ChatMessage, Issue, IssueId, MessageId, NoteId, SliceBundle } from "@vibevalley/protocol";
+import type { Attachment, BaseViewSnapshot, Issue, IssueComment, IssueId, NoteId, SliceBundle } from "@vibevalley/protocol";
 
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -15,8 +15,8 @@ function makeIssue(id: string, number: number): Issue {
     id: id as IssueId,
     number,
     bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
-    title: "Render comment attachments on issue thread",
-    description: "Issue thread should render media and file attachments.",
+    title: "Render comment attachments on standalone issue comments",
+    description: "Standalone issue comments should render media and file attachments.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
     moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
@@ -31,64 +31,26 @@ function makeIssue(id: string, number: number): Issue {
   };
 }
 
-function makeThreadChannel(issueId: string, channelId: string): Channel {
+function makeComment(overrides: Partial<Omit<IssueComment, "id">> & { id: string; body: string; attachments?: Attachment[] }): IssueComment {
   return {
-    id: channelId,
-    name: "#86",
-    title: "Render comment attachments on issue thread",
-    description: "",
-    category: "issues",
-    type: "thread",
-    default: false,
-    notify: "all",
-    replies: 0,
-    at: SCENARIO_NOW - 300_000,
-    subjectKind: "issue",
-    subjectId: issueId,
-    members: [],
-  };
-}
-
-function makeComment(
-  overrides: Partial<Omit<ChatMessage, "id">> & { id: string; channel: string; number: number; text: string; attachments?: Attachment[] },
-): ChatMessage {
-  return {
-    from: "user",
-    name: "User",
-    actor: { kind: "user", id: "user" },
-    kind: "chat",
-    outcome: null,
-    spoken: false,
-    revision: 1,
+    issueId: "i-thread-att" as IssueId,
+    author: { kind: "user", id: "user" },
     attachments: [],
-    embeds: [],
-    reactions: [],
-    mentions: [],
-    at: SCENARIO_NOW - 60_000,
+    createdAt: SCENARIO_NOW - 60_000,
     ...overrides,
-    id: overrides.id as MessageId,
   };
 }
 
-async function mountIssueThread(messages: ChatMessage[], acceptanceNoteId?: NoteId) {
+async function mountIssueComments(comments: IssueComment[], acceptanceNoteId?: NoteId) {
   setLocale("en");
   const issue = { ...makeIssue("i-thread-att", 86), ...(acceptanceNoteId !== undefined ? { acceptanceNoteId } : {}) };
-  const channel = makeThreadChannel(issue.id, "ch-issue-86");
   const state: SliceBundle = {
     ...scenarios.empty.state,
     board: sampleBoardSlice([issue], 1),
-    collab: {
-      ...scenarios.empty.state.collab,
-      chat: {
-        channels: [channel],
-        userMentions: [],
-      },
-    },
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${issue.id}`, locale: "en" });
   fake.respond("issue.history.list", [{ issue, sessions: [], missingSessions: [] }]);
-  fake.respond("issue.conversation.get", channel.id);
-  fake.respond("channel.message.list", messages);
+  fake.respond("issue.comment.list", comments);
   if (acceptanceNoteId !== undefined) fake.respond("note.base.view", acceptanceSnapshot(acceptanceNoteId));
   fake.respond("issue.evidence.attach", []);
   fake.respond("attachment.file", (payload: unknown) => {
@@ -107,17 +69,15 @@ async function mountIssueThread(messages: ChatMessage[], acceptanceNoteId?: Note
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-message") === messages.length);
+  await fake.pumpUntil(app, () => comments.every((c) => app.count(`id:issue-comment-${c.id}`) === 1));
   return { app, fake };
 }
 
-test("IssueThread renders image thumbnails, video/audio/file attachments, and opens Lightbox on image click", async () => {
-  const comments: ChatMessage[] = [
+test("IssueActivity renders image thumbnails, video/audio/file attachments on standalone comments and opens Lightbox on click", async () => {
+  const comments: IssueComment[] = [
     makeComment({
-      id: "m-media",
-      channel: "ch-issue-86",
-      number: 1,
-      text: "Check the screenshot and media files.",
+      id: "c-media",
+      body: "Check the screenshot and media files.",
       attachments: [
         { id: "att-img", name: "screenshot.png", type: "image/png", size: 4096 },
         { id: "att-video", name: "demo.mp4", type: "video/mp4", size: 8192 },
@@ -127,16 +87,17 @@ test("IssueThread renders image thumbnails, video/audio/file attachments, and op
     }),
   ];
 
-  const { app, fake } = await mountIssueThread(comments);
+  const { app, fake } = await mountIssueComments(comments);
   await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "attachment.file").length >= 4);
   await fake.pump(app);
 
-  expect(app.count("id:issue-message >> id:issue-message-body")).toBe(1);
-  expect(app.count("id:issue-message >> id:attachment-screenshot.png")).toBe(1);
-  expect(app.count("id:issue-message >> id:attachment-demo.mp4")).toBe(1);
-  expect(app.count("id:issue-message >> id:attachment-note.mp3")).toBe(1);
-  expect(app.count("id:issue-message >> id:attachment-note.mp3 >> id:attachment-play")).toBe(1);
-  expect(app.count("id:issue-message >> id:attachment-spec.pdf")).toBe(1);
+  expect(fake.calls.some((c) => c.op === "issue.conversation.get")).toBe(false);
+  expect(app.count("id:issue-comment-c-media >> id:issue-message-body")).toBe(1);
+  expect(app.count("id:issue-comment-c-media >> id:attachment-screenshot.png")).toBe(1);
+  expect(app.count("id:issue-comment-c-media >> id:attachment-demo.mp4")).toBe(1);
+  expect(app.count("id:issue-comment-c-media >> id:attachment-note.mp3")).toBe(1);
+  expect(app.count("id:issue-comment-c-media >> id:attachment-note.mp3 >> id:attachment-play")).toBe(1);
+  expect(app.count("id:issue-comment-c-media >> id:attachment-spec.pdf")).toBe(1);
 
   expect(app.count("id:lightbox")).toBe(0);
   await app.press("id:attachment-screenshot.png");
@@ -174,17 +135,15 @@ function acceptanceSnapshot(noteId: NoteId): BaseViewSnapshot {
   };
 }
 
-test("IssueThread lets a pasted screenshot become an acceptance row's before shot", async () => {
-  const comments: ChatMessage[] = [
+test("IssueActivity lets a comment screenshot become an acceptance row's before shot", async () => {
+  const comments: IssueComment[] = [
     makeComment({
-      id: "m-shot",
-      channel: "ch-issue-86",
-      number: 1,
-      text: "Here is how it looks now.",
+      id: "c-shot",
+      body: "Here is how it looks now.",
       attachments: [{ id: "att-now", name: "now.png", type: "image/png", size: 4096 }],
     }),
   ];
-  const { app, fake } = await mountIssueThread(comments, "note_acc_86" as NoteId);
+  const { app, fake } = await mountIssueComments(comments, "note_acc_86" as NoteId);
   await fake.pumpUntil(app, () => app.count("id:issue-evidence-before-att-now") === 1);
   await app.press("id:issue-evidence-before-att-now");
   await fake.pumpUntil(app, () => app.count("id:base-row-pick-r1") === 1);
@@ -193,32 +152,28 @@ test("IssueThread lets a pasted screenshot become an acceptance row's before sho
   expect(fake.calls.find((c) => c.op === "issue.evidence.attach")?.payload).toEqual({ id: "i-thread-att", row: "r1", side: "before", attachmentId: "att-now" });
 });
 
-test("IssueThread omits Markdown box on attachment-only comments", async () => {
-  const comments: ChatMessage[] = [
+test("IssueActivity omits Markdown box on attachment-only comments", async () => {
+  const comments: IssueComment[] = [
     makeComment({
-      id: "m-only-att",
-      channel: "ch-issue-86",
-      number: 1,
-      text: "   \n ",
+      id: "c-only-att",
+      body: "   \n ",
       attachments: [{ id: "att-only", name: "only-image.png", type: "image/png", size: 1024 }],
     }),
   ];
 
-  const { app, fake } = await mountIssueThread(comments);
-  await fake.pumpUntil(app, () => app.count("id:issue-message >> id:attachment-only-image.png") === 1);
+  const { app, fake } = await mountIssueComments(comments);
+  await fake.pumpUntil(app, () => app.count("id:issue-comment-c-only-att >> id:attachment-only-image.png") === 1);
 
-  expect(app.count("id:issue-message")).toBe(1);
-  expect(app.count("id:issue-message >> id:issue-message-body")).toBe(0);
-  expect(app.count("id:issue-message >> id:attachment-only-image.png")).toBe(1);
+  expect(app.count("id:issue-comment-c-only-att")).toBe(1);
+  expect(app.count("id:issue-comment-c-only-att >> id:issue-message-body")).toBe(0);
+  expect(app.count("id:issue-comment-c-only-att >> id:attachment-only-image.png")).toBe(1);
 });
 
-test("IssueThread renders inline Markdown attachment image URLs as clickable thumbnails opening Lightbox and ignores code blocks", async () => {
-  const comments: ChatMessage[] = [
+test("IssueActivity renders inline Markdown attachment image URLs as clickable thumbnails opening Lightbox and ignores code blocks", async () => {
+  const comments: IssueComment[] = [
     makeComment({
-      id: "m-inline-md-img",
-      channel: "ch-issue-86",
-      number: 1,
-      text: [
+      id: "c-inline-md-img",
+      body: [
         "Verified fix:",
         "",
         "![Relative screenshot](/api/v1/attachment/att-rel-1)",
@@ -234,7 +189,7 @@ test("IssueThread renders inline Markdown attachment image URLs as clickable thu
     }),
   ];
 
-  const { app, fake } = await mountIssueThread(comments);
+  const { app, fake } = await mountIssueComments(comments);
   await fake.pumpUntil(app, () => app.count("id:markdown-image-att-rel-1") === 1 && app.count("id:markdown-image-att-http-2") === 1);
   await fake.pump(app);
 

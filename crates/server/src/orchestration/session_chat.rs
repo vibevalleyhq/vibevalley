@@ -62,7 +62,7 @@ impl SessionChat {
                     };
                     if svc.issue_for_session(&session.id).await.ok().flatten().is_some() {
                         if let Some(ic) = ic.as_ref().and_then(std::sync::Weak::upgrade) {
-                            ic.ensure_session_thread_async(&session).await;
+                            ic.ensure_session_seat(&session).await;
                         }
                     } else {
                         seat_direct_session(&c, &session).await;

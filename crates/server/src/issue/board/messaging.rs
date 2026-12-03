@@ -1,10 +1,10 @@
-use std::sync::Weak;
-
-use vibevalley_protocol::{ApiError, BizCode, HumanPause, HumanPauseSource, Issue, IssueStatus, ResumeCondition, RunTriggerKind};
+use vibevalley_core::SliceMask;
+use vibevalley_protocol::{ActorRef, ApiError, BizCode, HumanPause, HumanPauseSource, Issue, IssueStatus, ResumeCondition, RunTriggerKind};
 
 use super::super::execution_port::IssueMessageDelivery;
 use super::super::store::{BoardError, IssueChange, Result};
 use super::{Board, Sent};
+use crate::service::issue::NewIssueComment;
 
 impl Board {
     pub(super) async fn record_pre_hire_words_async(&self, issue: &Issue, words: &str, send_key: Option<&str>) -> Result<()> {
@@ -12,18 +12,23 @@ impl Board {
         if trimmed.is_empty() {
             return Ok(());
         }
-        let port = self.thread_port.read().as_ref().and_then(Weak::upgrade);
-        if let Some(port) = port {
-            port.record_pre_hire_words(&issue.id, &issue.title, trimmed, send_key)
-                .await
-                .map_err(BoardError::Other)?;
-            return Ok(());
-        }
-        self.ctx
+        let (_, inserted) = self
+            .ctx
             .service
-            .channel
-            .append_standalone_issue_thread_word(&issue.id, &issue.title, trimmed, send_key, self.ctx.now())
+            .issue
+            .create_comment(NewIssueComment {
+                id: format!("ic_{}", uuid::Uuid::now_v7()),
+                issue_id: issue.id.clone(),
+                author: ActorRef::self_user(),
+                body: trimmed.to_string(),
+                attachments: Vec::new(),
+                send_key: send_key.map(str::to_owned),
+                created_at: self.ctx.now(),
+            })
             .await?;
+        if inserted {
+            self.ctx.mark_dirty(SliceMask::BOARD);
+        }
         Ok(())
     }
 
@@ -91,13 +96,27 @@ impl Board {
         self.tell_message_inner(reference, words, key, from_user, false).await
     }
 
-    /// Delivers a message that already lives in the issue's thread channel (`channel_message`),
-    /// so it must never be re-appended via `record_pre_hire_words_async` when no session exists yet.
-    pub async fn tell_thread_message(&self, reference: &str, words: &str, key: &str, from_user: bool) -> Result<()> {
+    /// Delivers a standalone comment (or channel wake) that is already persisted outside
+    /// pre-hire storage, so it must never be re-appended as a duplicate `issue_comment`
+    /// when no session exists yet.
+    pub async fn tell_comment(&self, reference: &str, words: &str, key: &str, from_user: bool) -> Result<()> {
         self.tell_message_inner(reference, words, key, from_user, true).await
     }
 
-    async fn tell_message_inner(&self, reference: &str, words: &str, key: &str, from_user: bool, already_in_thread: bool) -> Result<()> {
+    /// Enqueues a persisted comment into the issue worker's durable mailbox without
+    /// starting a new run (used when routing is draining during shutdown).
+    pub(crate) async fn queue_comment_mailbox(&self, reference: &str, words: &str, key: &str) -> Result<()> {
+        if key.trim().is_empty() || words.trim().is_empty() {
+            return Ok(());
+        }
+        let issue = self.stored_async(reference).await?;
+        if let Some(worker_id) = issue.latest_session_id() {
+            let _ = self.execution.deliver_issue_message(worker_id, &issue.id, key, words, None).await?;
+        }
+        Ok(())
+    }
+
+    async fn tell_message_inner(&self, reference: &str, words: &str, key: &str, from_user: bool, already_persisted: bool) -> Result<()> {
         if key.trim().is_empty() || words.trim().is_empty() {
             return Err(BoardError::WordsRequired);
         }
@@ -131,7 +150,7 @@ impl Board {
             }
             return self.dispatch_replies_for_issue(&issue).await;
         }
-        if !already_in_thread {
+        if !already_persisted {
             self.record_pre_hire_words_async(&issue, words, Some(key)).await?;
         }
         if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {

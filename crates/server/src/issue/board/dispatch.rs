@@ -1,5 +1,3 @@
-use std::sync::Weak;
-
 use vibevalley_protocol::{ApiError, BizCode, Issue, IssueStatus, RunTriggerKind, Session};
 
 use super::super::execution_port::{DispatchIssueRun, DispatchedRun};
@@ -254,16 +252,22 @@ impl Board {
         let had_session = session.is_some();
         let prompt_description = self.read_body_note_markdown_async(issue).await;
         let acceptance = self.acceptance_rows_async(issue).await;
-        let (local_cwd, thread_meta, pre_hire_words) = if had_session {
-            (None, None, Vec::new())
+        let (local_cwd, pre_hire_words) = if had_session {
+            (None, Vec::new())
         } else {
             let local_cwd = self.resolve_issue_cwd(issue, true).await;
-            let pre_hire = self.ctx.service.channel.pre_hire_thread_words(&issue.id).await?;
-            let (thread_meta, thread_bodies) = match pre_hire {
-                Some((tid, latest, bodies)) => (Some((tid, latest)), bodies),
-                None => (None, Vec::new()),
-            };
-            (local_cwd, thread_meta, thread_bodies)
+            let pre_hire_words = self
+                .ctx
+                .service
+                .issue
+                .list_comments(&issue.id, None, None)
+                .await?
+                .into_iter()
+                .filter(|c| !c.send_key.as_deref().is_some_and(|k| k.starts_with("report:")))
+                .map(|c| c.body.trim().to_string())
+                .filter(|b| !b.is_empty())
+                .collect();
+            (local_cwd, pre_hire_words)
         };
         let dispatched = self
             .execution
@@ -281,21 +285,6 @@ impl Board {
             .await?;
         if had_session {
             let _ = self.change_async(&issue.id, IssueChange::Unqueued).await;
-        } else if let Some((thread_id, latest)) = thread_meta
-            && latest > 0
-        {
-            let port = self.thread_port.read().as_ref().and_then(Weak::upgrade);
-            if let Some(port) = port {
-                port.seat_worker_caught_up(&issue.id, &dispatched.session_id, latest).await;
-            } else if let Err(err) = self
-                .ctx
-                .service
-                .channel
-                .set_read_cursor(&dispatched.session_id, &thread_id, latest, self.ctx.now())
-                .await
-            {
-                tracing::warn!(issue_id = %issue.id, session_id = %dispatched.session_id, error = %err, "issue.hire failed to seat worker cursor");
-            }
         }
         Ok(dispatched)
     }

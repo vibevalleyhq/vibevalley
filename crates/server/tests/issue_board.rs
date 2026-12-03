@@ -367,10 +367,7 @@ fn words_for_a_queued_issue_go_with_it() {
     gate.release_n(2);
     wait_stage(&w.board, "2", StageKind::Reviewing);
     let all = prompts.lock().unwrap().clone();
-    assert!(
-        all.iter().any(|p| p.starts_with("mind the tests") && p.contains("这个工单原来是：Two")),
-        "{all:?}"
-    );
+    assert!(all.iter().any(|p| p.starts_with("mind the tests") && p.contains("Two, please.")), "{all:?}");
 }
 
 #[test]

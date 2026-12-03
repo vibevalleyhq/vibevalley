@@ -628,12 +628,12 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let dm_msgs = ok(&reopened, "channel.message.list", json!({ "id": dm_id }));
     assert!(dm_msgs.to_string().contains("dm across dual db"));
 
-    let pre_thread_id = ok(&reopened, "issue.conversation.get", json!({ "id": pre_id }))
-        .as_str()
-        .expect("primary thread id persisted in entity_link")
-        .to_string();
-    let thread_msgs = ok(&reopened, "channel.message.list", json!({ "id": pre_thread_id }));
-    assert!(thread_msgs.to_string().contains("pre-hire dual-db note"), "{thread_msgs}");
+    assert!(
+        ok(&reopened, "issue.conversation.get", json!({ "id": pre_id })).is_null(),
+        "standalone comments must not materialize a hidden issue thread channel"
+    );
+    let pre_comments = ok(&reopened, "issue.comment.list", json!({ "id": pre_id }));
+    assert!(pre_comments.to_string().contains("pre-hire dual-db note"), "{pre_comments}");
     let pre_runs = ok(&reopened, "issue.run.list", json!({ "id": pre_id }));
     assert!(
         !pre_runs.as_array().unwrap().is_empty(),

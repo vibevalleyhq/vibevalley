@@ -638,14 +638,20 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let (_diff, idx) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran");
     assert_eq!(idx, 0);
 
-    let thread_id = block_on(app.test_internals().channel.issue_thread_async(&issue_id, "Build module", None)).unwrap();
-    let posted = wait_until_transition(app.ctx(), Duration::from_secs(10), "collaborator report posted to thread", || {
-        let list = call("channel.message.list", json!({ "id": thread_id, "limit": 20 })).data?;
-        let msgs = list.as_array()?.clone();
-        msgs.into_iter()
-            .find(|m| m["text"].as_str().is_some_and(|t| t.contains("Collaborator audit round 0")))
+    assert!(
+        app.test_internals().channel.issue_thread_id(&issue_id).is_none(),
+        "collaborator comments must not create hidden issue threads"
+    );
+    let posted = wait_until_transition(app.ctx(), Duration::from_secs(10), "collaborator report posted to issue comments", || {
+        let list = call("issue.comment.list", json!({ "id": issue_id, "limit": 20 })).data?;
+        let comments = list.as_array()?.clone();
+        comments
+            .into_iter()
+            .find(|c| c["body"].as_str().is_some_and(|t| t.contains("Collaborator audit round 0")))
     });
-    assert!(posted["text"].as_str().unwrap().contains("module.rs is clean"));
+    assert!(posted["body"].as_str().unwrap().contains("module.rs is clean"));
+    assert_eq!(posted["author"]["kind"], "agent");
+    assert_eq!(posted["author"]["id"], "security");
 
     let issue_after = support::board_issue(app.test_internals().board, &issue_id).unwrap();
     assert_eq!(issue_after.latest_session_id().map(String::as_str), Some(primary_sid.as_str()));
@@ -666,6 +672,7 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let collab_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("security")).collect();
     assert_eq!(collab_sessions.len(), 1, "should reuse existing collaborator session: {collab_sessions:?}");
     assert_eq!(coder_rt.prompts.lock().unwrap().len(), 1);
+    assert!(app.test_internals().channel.issue_thread_id(&issue_id).is_none());
 
     drop(listener);
     vibevalley_kit::rt::block_on(app.close());

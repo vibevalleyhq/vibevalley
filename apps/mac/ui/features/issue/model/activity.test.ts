@@ -1,28 +1,18 @@
 import "../../../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { ActivityFoldEntry, ActivityFoldRow, ChatMessage, IssueComment, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, IssueComment, Milestone, Run, SessionId } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { setCoreBridgeForTest } from "../../../infra/rich";
 import { arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "./activity";
 
-function makeMessage(overrides: Partial<Omit<ChatMessage, "id">> & { id: string; at: number; number: number; text: string }): ChatMessage {
+function makeComment(overrides: Partial<Omit<IssueComment, "id">> & { id: string; createdAt: number; body: string }): IssueComment {
   return {
-    channel: "ch-1",
-    from: "user",
-    name: "User",
-    actor: { kind: "user", id: "user" },
-    kind: "chat",
-    outcome: null,
-    spoken: false,
-    revision: 1,
+    issueId: issueId("i1"),
+    author: { kind: "user", id: "user" },
     attachments: [],
-    embeds: [],
-    reactions: [],
-    mentions: [],
     ...overrides,
-    id: overrides.id as MessageId,
   };
 }
 
@@ -39,30 +29,30 @@ function makeRun(id: string, startedAt: number, endedAt?: number): Run {
   };
 }
 
-test("mergeIssueActivity orders milestones and messages oldest-first and attaches run steps once per run", () => {
+test("mergeIssueActivity orders milestones and standalone comments oldest-first and attaches run steps once per run", () => {
   const milestones: Milestone[] = [
     { at: 100, kind: "opened", text: "Opened" },
     { at: 200, kind: "started", who: "helper", text: "Started", run: "r1" },
     { at: 400, kind: "reported", who: "helper", text: "Handed back", said: "Implemented fix", run: "r1" },
     { at: 500, kind: "started", who: "helper", text: "You told it something; another round", run: "r2" },
   ];
-  const messages: ChatMessage[] = [
-    makeMessage({ id: "m1", at: 150, number: 1, text: "Initial context" }),
-    makeMessage({ id: "m-deleted", at: 250, number: 2, text: "Should hide", deleted: 260 }),
-    makeMessage({ id: "m2", at: 300, number: 3, text: "Please add tests too" }),
-    makeMessage({ id: "m3", at: 500, number: 4, text: "Follow-up instruction" }),
+  const comments: IssueComment[] = [
+    makeComment({ id: "c1", createdAt: 150, body: "Initial context" }),
+    makeComment({ id: "c2", createdAt: 300, body: "Please add tests too" }),
+    makeComment({ id: "c3", createdAt: 500, body: "Follow-up instruction" }),
   ];
   const runs: Run[] = [makeRun("r1", 200, 400), makeRun("r2", 500)];
 
-  const merged = mergeIssueActivity(milestones, messages, runs);
-  expect(
-    merged.map((x) =>
-      x.kind === "milestone" ? `ms:${x.milestone.kind}:${x.milestone.run ?? ""}` : x.kind === "message" ? `msg:${x.message.id}` : `cmt:${x.comment.id}`,
-    ),
-  ).toEqual(["ms:opened:", "msg:m1", "ms:started:r1", "msg:m2", "ms:reported:r1", "msg:m3", "ms:started:r2"]);
-
-  // Deleted message is excluded.
-  expect(merged.some((x) => x.kind === "message" && x.message.id === "m-deleted")).toBe(false);
+  const merged = mergeIssueActivity(milestones, comments, runs);
+  expect(merged.map((x) => (x.kind === "milestone" ? `ms:${x.milestone.kind}:${x.milestone.run ?? ""}` : `cmt:${x.comment.id}`))).toEqual([
+    "ms:opened:",
+    "cmt:c1",
+    "ms:started:r1",
+    "cmt:c2",
+    "ms:reported:r1",
+    "cmt:c3",
+    "ms:started:r2",
+  ]);
 
   // Run r1 attaches expandable steps only on its terminal reported milestone, not started.
   const r1Start = merged.find((x) => x.kind === "milestone" && x.milestone.kind === "started" && x.milestone.run === "r1");
@@ -85,16 +75,16 @@ test("mergeIssueActivity places opened before same-timestamp comments and assign
     { at: 300, kind: "rejected", text: "Sent back: fix A" },
     { at: 300, kind: "rejected", text: "Sent back: fix B" },
   ];
-  const messages: ChatMessage[] = [
-    makeMessage({ id: "m1", at: 100, number: 1, text: "Same timestamp as opened" }),
-    makeMessage({ id: "m2", at: 200, number: 2, text: "Same timestamp as r1" }),
+  const comments: IssueComment[] = [
+    makeComment({ id: "c1", createdAt: 100, body: "Same timestamp as opened" }),
+    makeComment({ id: "c2", createdAt: 200, body: "Same timestamp as r1" }),
   ];
 
-  const merged = mergeIssueActivity(milestones, messages, []);
-  expect(merged.map((x) => (x.kind === "milestone" ? x.milestone.kind : x.kind === "message" ? x.message.id : x.comment.id))).toEqual([
+  const merged = mergeIssueActivity(milestones, comments, []);
+  expect(merged.map((x) => (x.kind === "milestone" ? x.milestone.kind : x.comment.id))).toEqual([
     "opened",
-    "m1",
-    "m2",
+    "c1",
+    "c2",
     "started",
     "reported",
     "rejected",
@@ -117,7 +107,7 @@ test("arrangeActivity delegates milestone folding to Rust VvCore bridge and fall
   const ms = (at: number, kind: Milestone["kind"], text: string = kind): Milestone => ({ at, kind, text });
   const items = mergeIssueActivity(
     [ms(day1, "opened"), ms(day1 + 60_000, "started"), ms(day1 + 120_000, "accepted"), ms(day1 + 180_000, "asked", "Which repo?"), ms(day2, "closed")],
-    [makeMessage({ id: "m1", at: day2 + 60_000, number: 1, text: "ship it" })],
+    [makeComment({ id: "c1", createdAt: day2 + 60_000, body: "ship it" })],
   );
 
   // Without VvCore (headless nsh test), entries still group by day and filter to comments.
@@ -181,36 +171,16 @@ test("arrangeActivity delegates milestone folding to Rust VvCore bridge and fall
   }
 });
 
-test("mergeIssueActivity merges standalone issue comments, deduplicates Phase 1 dual-written messages, and filters comments", () => {
+test("mergeIssueActivity merges user and agent standalone comments and filters comments-only", () => {
   const standalone: IssueComment[] = [
-    {
-      id: "c1",
-      issueId: issueId("i1"),
-      author: { kind: "user", id: "user" },
-      body: "Ship it",
-      attachments: [],
-      sendKey: "sk-1",
-      createdAt: 2_000,
-    },
-    {
-      id: "c2",
-      issueId: issueId("i1"),
-      author: { kind: "agent", id: "coder" },
-      body: "On it",
-      attachments: [],
-      createdAt: 3_000,
-    },
-  ];
-  const legacy: ChatMessage[] = [
-    makeMessage({ id: "m-dup-key", at: 2_005, number: 1, text: "Ship it", sendKey: "sk-1" }),
-    makeMessage({ id: "m-dup-body", at: 3_200, number: 2, text: "On it", actor: { kind: "agent", id: "coder", role: "worker" } }),
-    makeMessage({ id: "m-historical", at: 1_500, number: 3, text: "Older thread comment" }),
+    makeComment({ id: "c1", createdAt: 2_000, body: "Ship it", sendKey: "sk-1" }),
+    makeComment({ id: "c2", createdAt: 3_000, body: "On it", author: { kind: "agent", id: "coder" } }),
   ];
 
-  const items = mergeIssueActivity([{ kind: "opened", at: 1_000, text: "Opened" }], legacy, [], standalone);
-  expect(items.map((item) => item.key)).toEqual(["ms:1000:opened::0", "msg:m-historical", "cmt:c1", "cmt:c2"]);
+  const items = mergeIssueActivity([{ kind: "opened", at: 1_000, text: "Opened" }], standalone, []);
+  expect(items.map((item) => item.key)).toEqual(["ms:1000:opened::0", "cmt:c1", "cmt:c2"]);
 
   const commentsOnly = arrangeActivity(items, { filter: "comments", expanded: new Set() });
   const renderedKeys = commentsOnly.flatMap((row) => (row.kind === "item" ? [row.key] : []));
-  expect(renderedKeys).toEqual(["msg:m-historical", "cmt:c1", "cmt:c2"]);
+  expect(renderedKeys).toEqual(["cmt:c1", "cmt:c2"]);
 });

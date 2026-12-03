@@ -1,8 +1,8 @@
-//! Channel routing over a scripted session: the issue's thread opens with the
-//! dispatch, a comment goes through the thread to the session (👀), a mention
-//! in #general wakes it, words around wait in durable `channel_delivery` and
-//! show in previews, the report lands in the thread, and a slow session wakeup
-//! never blocks `Chat::say` in other channels.
+//! Standalone issue comments & public-channel session routing over a scripted
+//! session: worker sessions seat in `#general` without creating hidden issue
+//! threads, reports and comments live in `issue_comment`, comments wake the
+//! worker directly, and public-channel `@session` mentions drain ambient
+//! `channel_delivery` rows together.
 
 use crate::support::RouterTestExt as _;
 use std::path::PathBuf;
@@ -62,36 +62,25 @@ fn the_watch_routes_the_chat_to_a_session() {
         (runs(&session.id) >= 1).then_some(())
     });
 
-    // The thread hangs under the dispatch in #general; the session is seated there.
-    let thread = crate::support::wait_until_channel_event(&chat, Duration::from_secs(30), "the issue's thread", || chat.issue_thread_id(&id));
-    assert_eq!(chat.home_of(&session.id).as_deref(), Some(thread.as_str()));
+    // No hidden issue thread is created; the worker session is seated directly in #general.
     let general = chat.default_channel();
-    let said = call("channel.message.list", json!({ "id": general }));
-    let dispatch = said
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["kind"] == "dispatch")
-        .unwrap_or_else(|| panic!("{said}"));
-    assert!(dispatch["text"].as_str().unwrap().contains(&format!("@{}", session.id)), "{dispatch}");
-    let thread_id = Some(thread.clone());
-    assert_eq!(call("issue.conversation.get", json!({ "id": id })).as_str(), thread_id.as_deref());
+    crate::support::wait_until_channel_event(&chat, Duration::from_secs(30), "the session seated in #general", || {
+        (chat.home_of(&session.id).as_deref() == Some(general.as_str())).then_some(())
+    });
+    assert!(chat.issue_thread_id(&id).is_none(), "must not create hidden issue thread");
+    assert!(call("issue.conversation.get", json!({ "id": id })).is_null());
 
-    // The report lands in the thread from the session.
-    crate::support::wait_until_channel_event(&chat, Duration::from_secs(30), "the report", || {
-        let rows = vibevalley_kit::rt::block_on(chat.issue_messages_async(&id)).ok()?;
-        rows.iter().any(|m| m.from == session.id).then_some(())
+    // The report lands in standalone `issue_comment` from the agent.
+    crate::support::wait_until_settled(Some(started.ctx()), Duration::from_secs(30), "the report comment", || {
+        let rows = call("issue.comment.list", json!({ "id": id }));
+        rows.as_array()?.iter().any(|c| c["author"]["kind"] == "agent").then_some(())
     });
 
-    // A comment is said in the thread and delivered asynchronously to the session: a new round, 👀 on it.
+    // A standalone comment wakes the session for a second round without opening a hidden thread.
     call("issue.comment.create", json!({ "id": id, "text": "再说一遍" }));
-    let rows = vibevalley_kit::rt::block_on(chat.issue_messages_async(&id)).unwrap();
-    let mine = rows.iter().rev().find(|m| m.text == "再说一遍").unwrap_or_else(|| panic!("{rows:?}"));
-    crate::support::wait_until_channel_event(&chat, Duration::from_secs(30), "👀 on the comment", || {
-        let seen = call("channel.message.list", json!({ "id": thread }));
-        let mine_now = seen.as_array()?.iter().find(|m| m["id"] == mine.id.as_str())?;
-        mine_now["reactions"].to_string().contains(&session.id).then_some(())
-    });
+    assert!(chat.issue_thread_id(&id).is_none(), "issue.comment.create must not open hidden thread");
+    let comments = call("issue.comment.list", json!({ "id": id }));
+    assert!(comments.as_array().unwrap().iter().any(|c| c["body"] == "再说一遍"), "{comments}");
     crate::support::wait_until_live(started.ctx(), Duration::from_secs(30), "the second run to end", || {
         (runs(&session.id) >= 2).then_some(())
     });
@@ -523,7 +512,7 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
     let dir = tempfile::tempdir().unwrap();
     let script = Script::new()
         .turn(vec![ScriptStep::text("Ask the user: Which port? (options: 8797 | 8080)\n")])
-        .turn(vec![ScriptStep::text("Configured port 8797.")]);
+        .turn(vec![ScriptStep::Sleep(Duration::from_millis(80)), ScriptStep::text("Configured port 8797.")]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
     let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
@@ -589,6 +578,7 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
     });
 
     call("issue.comment.create", json!({ "id": id, "text": "用 8797" }));
+    assert!(started.test_internals().channel.issue_thread_id(&id).is_none());
 
     // Immediately on return (no polling): BoardSlice must no longer be `Asking`
     // and InboxSlice must have dropped the `Ask` item.

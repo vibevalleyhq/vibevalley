@@ -14,12 +14,12 @@ use vibevalley_kit::app::service;
 use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::queue::{KeyedLane, LaneConfig};
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_protocol::{ParticipantId, SubjectKind};
+use vibevalley_protocol::ParticipantId;
 
 use super::issue_chat::IssueChat;
 use super::session_chat::SessionChat;
 use crate::agent::Orchestrator;
-use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery, Reason};
+use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery};
 use crate::context::{Context, DomainEvent};
 
 const DELIVERY_LANE_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero capacity");
@@ -52,7 +52,7 @@ impl HumanAdapter {
 /// - Daemon built-in orchestrator profiles -> `Orchestrator::deliver_channel_async`
 ///   (`wakes: true` triggers turn; `wakes: false` appends durable `PassiveContext` mailbox).
 /// - Helper profile DMs -> `SessionChat::deliver_direct`.
-/// - Issue threads & worker sessions -> `IssueChat::deliver_issue` / `deliver_session`.
+/// - Worker sessions mentioned in public channels -> `IssueChat::deliver_session`.
 struct AgentAdapter {
     channel: Arc<Chat>,
     issue_chat: Arc<IssueChat>,
@@ -85,17 +85,6 @@ impl AgentAdapter {
                 }
             }
             ParticipantId::Session(sid) => {
-                if let Some(issue_id) = sid.strip_prefix("issue:") {
-                    self.issue_chat.deliver_issue(issue_id, delivery, Some(committed)).await;
-                    return;
-                }
-                if delivery.reason == Reason::OwnThread
-                    && let Some((SubjectKind::Issue, issue_id)) = &committed.topic
-                {
-                    let issue_id = issue_id.clone();
-                    self.issue_chat.deliver_issue(&issue_id, delivery, Some(committed)).await;
-                    return;
-                }
                 if !delivery.wakes {
                     // Passive ambient deliveries for worker sessions remain pending in `channel_delivery`
                     // so `IssueChat::deliver_session` drains them together on the session's next wake.
@@ -256,7 +245,7 @@ impl DeliveryRouter {
                 self.core.agent.session_chat.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
                 true
             }
-            ParticipantId::Session(sid) if !sid.starts_with("issue:") && delivery.reason != Reason::OwnThread && !delivery.wakes => false,
+            ParticipantId::Session(_) if !delivery.wakes => false,
             _ => true,
         }
     }

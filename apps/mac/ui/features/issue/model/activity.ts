@@ -1,4 +1,4 @@
-import type { ActivityFoldEntry, Attachment, ChatMessage, IssueComment, Milestone, Run } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, Attachment, IssueComment, Milestone, Run } from "@vibevalley/protocol";
 
 import { extractInlineAttachmentIds } from "../../../design/Markdown";
 import { dayKeyOf } from "../../../infra/base/format";
@@ -14,12 +14,6 @@ export type ActivityItem =
       readonly run?: Run;
       /** True on the single milestone responsible for rendering expandable per-run steps. */
       readonly attachRunSteps: boolean;
-    }
-  | {
-      readonly kind: "message";
-      readonly key: string;
-      readonly at: number;
-      readonly message: ChatMessage;
     }
   | {
       readonly kind: "comment";
@@ -50,31 +44,16 @@ function compareKeys(keys: readonly (readonly [number, number])[]): number {
   return 0;
 }
 
-function isDuplicateOfStandaloneComment(message: ChatMessage, comments: readonly IssueComment[]): boolean {
-  const msgText = message.text.trim();
-  const msgKind = message.actor?.kind === "agent" ? "agent" : "user";
-  for (const comment of comments) {
-    if (comment.sendKey !== undefined && message.sendKey !== undefined && comment.sendKey === message.sendKey) {
-      return true;
-    }
-    if (comment.body.trim() === msgText && comment.author.kind === msgKind && Math.abs(comment.createdAt - message.at) <= 5_000) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
- * Merges issue milestones, standalone issue comments (`issue.comment.list`), legacy discussion
- * messages (deduplicated against standalone comments), and run metadata into a single chronological
- * oldest-first activity stream. For each run, expandable per-run steps attach once to its latest
- * milestone (the outcome milestone when finished, or the started milestone while in progress).
+ * Merges issue milestones, standalone issue comments (`issue.comment.list`), and run metadata
+ * into a single chronological oldest-first activity stream. For each run, expandable per-run
+ * steps attach once to its latest milestone (the outcome milestone when finished, or the
+ * started milestone while in progress).
  */
 export function mergeIssueActivity(
   milestones: readonly Milestone[],
-  messages: readonly ChatMessage[],
-  runs: readonly Run[] = [],
   comments: readonly IssueComment[] = [],
+  runs: readonly Run[] = [],
 ): readonly ActivityItem[] {
   const runById = new Map(runs.map((r) => [r.id, r]));
 
@@ -147,30 +126,6 @@ export function mergeIssueActivity(
     });
   });
 
-  const visibleMessages = messages
-    .filter((m) => m.deleted === undefined && !isDuplicateOfStandaloneComment(m, comments))
-    .map((message, index) => ({ message, index }))
-    .toSorted((a, b) =>
-      compareKeys([
-        [a.message.at, b.message.at],
-        [a.message.number, b.message.number],
-        [a.index, b.index],
-      ]),
-    );
-
-  visibleMessages.forEach(({ message }, idx) => {
-    ranked.push({
-      item: {
-        kind: "message",
-        key: `msg:${message.id}`,
-        at: message.at,
-        message,
-      },
-      rank: 1,
-      index: sortedComments.length + idx,
-    });
-  });
-
   return ranked
     .toSorted((a, b) =>
       compareKeys([
@@ -188,7 +143,7 @@ export type ActivityRow =
   | { readonly kind: "fold"; readonly key: string; readonly items: readonly ActivityItem[] };
 
 function toFoldEntry(item: ActivityItem): ActivityFoldEntry {
-  if (item.kind === "message" || item.kind === "comment") {
+  if (item.kind === "comment") {
     return {
       key: item.key,
       at: item.at,
@@ -245,7 +200,7 @@ export function arrangeActivity(
     return rows;
   }
 
-  const shown = commentsOnly ? items.filter((i) => i.kind === "message" || i.kind === "comment") : items;
+  const shown = commentsOnly ? items.filter((i) => i.kind === "comment") : items;
   const rows: ActivityRow[] = [];
   let day = "";
   for (const it of shown) {

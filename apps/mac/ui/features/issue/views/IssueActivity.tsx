@@ -5,7 +5,6 @@ import { t } from "@vibevalley/i18n";
 import {
   isClosedIssueStatus,
   type BaseRow,
-  type ChatMessage,
   type Issue,
   type IssueComment,
   type IssueTimeline,
@@ -29,12 +28,10 @@ import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
-import { channelOf } from "../../../infra/channelMeta";
-import { useCollabSlice } from "../../../infra/frame";
 import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useEndpointMutation, useQuery, useQueryClient } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
-import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
+import { Attachments } from "../../channel";
 import { BaseRowPicker, NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
 import { DictateButton, useDictateInto } from "../../voice";
@@ -43,8 +40,6 @@ import { useIssueRuns, useIssueTimeline, useNameOf } from "../model/history";
 import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
-const conversationEndpoint = defineEndpointQuery("issue.conversation.get", retryRead);
-const conversationQuery = (id: string) => conversationEndpoint({ id });
 const commentsEndpoint = defineEndpointQuery("issue.comment.list", retryRead);
 const commentsQuery = (id: string) => commentsEndpoint({ id });
 
@@ -121,7 +116,7 @@ function MilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }
   );
 }
 
-/** An image posted in the issue thread can become the before shot of an acceptance row. */
+/** An image posted in an issue comment can become the before shot of an acceptance row. */
 function BeforeShotPicker(props: { issue: Issue; attachmentId: string }) {
   const attach = (row: BaseRow) =>
     void api.issue.evidence
@@ -149,48 +144,6 @@ function BeforeShotPicker(props: { issue: Issue; attachmentId: string }) {
         />
       )}
     </If>
-  );
-}
-
-function MessageRow(props: { message: ChatMessage; issue: Issue; notes: readonly Note[]; hasNext: boolean; now: number }) {
-  const images = computed(() => props.message.attachments.filter((a) => a.type.startsWith("image/")));
-  const resolved = computed(() => resolveDescriptionNoteLinks(props.message.text, props.notes));
-  const agentId = () => (props.message.actor?.kind === "agent" ? props.message.actor.id : undefined);
-  return (
-    <View testID="issue-message" class="min-w-0 flex-row items-stretch gap-2.5">
-      <View class="w-4 shrink-0 items-center">
-        <View class="mt-0.5">
-          <If when={agentId()} else={<UserAvatar size={16} rounded="full" />}>
-            {(id) => <AgentFaceOf agent={id()} size={16} />}
-          </If>
-        </View>
-        <If when={props.hasNext}>
-          <View class="mt-1 w-px flex-1 bg-line" />
-        </If>
-      </View>
-      <View class={`min-w-0 flex-1 gap-0.5 ${props.hasNext ? "pb-2.5" : "pb-0.5"}`}>
-        <View class="flex-row items-baseline gap-2">
-          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.message.name}</Text>
-          <View tooltip={<Bubble text={momentText(props.message.at)} />} class="ml-auto shrink-0">
-            <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.message.at, props.now)}</Text>
-          </View>
-        </View>
-        <If when={props.message.text.trim() !== "" || props.message.attachments.length === 0}>
-          <View testID="issue-message-body" class="min-w-0">
-            <Markdown size="sm" text={resolved().markdown} />
-            <NoteLinkPills links={resolved().links} />
-          </View>
-        </If>
-        <If when={remainingMessageAttachments(props.message)}>{(files) => <Attachments files={files()} />}</If>
-        <If when={images().length > 0}>
-          <View class="flex-row flex-wrap gap-1">
-            <Each of={images()} key={(a) => a.id}>
-              {(a) => <BeforeShotPicker issue={props.issue} attachmentId={a().id} />}
-            </Each>
-          </View>
-        </If>
-      </View>
-    </View>
   );
 }
 
@@ -298,13 +251,12 @@ function dayLabel(at: number, now: number): string {
 }
 
 const asMilestone = (entry: ActivityItem) => (entry.kind === "milestone" ? entry : undefined);
-const asMessage = (entry: ActivityItem) => (entry.kind === "message" ? entry : undefined);
 const asComment = (entry: ActivityItem) => (entry.kind === "comment" ? entry : undefined);
 const asItemRow = (row: ActivityRow) => (row.kind === "item" ? row : undefined);
 const asFoldRow = (row: ActivityRow) => (row.kind === "fold" ? row : undefined);
 const asDayRow = (row: ActivityRow) => (row.kind === "day" ? row : undefined);
 
-/** Unified chronological activity stream merging milestones, discussion comments, and expandable per-run steps. */
+/** Unified chronological activity stream merging milestones, standalone comments, and expandable per-run steps. */
 export function IssueActivity(props: {
   issue: Issue;
   headSessionId?: string | undefined;
@@ -313,7 +265,6 @@ export function IssueActivity(props: {
   rounds?: number | undefined;
   runsVersion?: string | undefined;
 }) {
-  const collab = useCollabSlice();
   const now = useNow();
   const queries = useQueryClient();
   const nameOf = useNameOf();
@@ -339,12 +290,12 @@ export function IssueActivity(props: {
   const runs = computed(() => ready(runsQuery, []));
 
   const commentsRes = useQuery(() => commentsQuery(props.issue.id));
-  const location = useQuery(() => conversationQuery(props.issue.id));
-  const threadChannel = computed(() => issueThreadOf(collab()?.chat, props.issue.id) ?? channelOf(collab()?.chat, ready(location, undefined) ?? undefined));
-  const thread = computed(() => threadChannel()?.id ?? ready(location, undefined) ?? undefined);
-  const feed = useFollowed(thread);
+  const commentsError = computed(() => {
+    const err = commentsRes.error();
+    return err !== undefined ? reasonOf(err) : undefined;
+  });
 
-  const items = computed(() => mergeIssueActivity(timeline()?.milestones ?? [], feed().messages, runs(), ready(commentsRes, [])));
+  const items = computed(() => mergeIssueActivity(timeline()?.milestones ?? [], ready(commentsRes, []), runs()));
   const filter = signal<"all" | "comments">("all");
   const expandedFolds = signal<ReadonlySet<string>>(new Set());
   const rows = computed(() => {
@@ -354,7 +305,7 @@ export function IssueActivity(props: {
       hasNext: idx + 1 < raw.length && raw[idx + 1].kind !== "day",
     }));
   });
-  const commentCount = computed(() => items().filter((i) => i.kind === "message" || i.kind === "comment").length);
+  const commentCount = computed(() => items().filter((i) => i.kind === "comment").length);
   const timelineLoading = computed(() => (props.timeline === undefined ? ownTimelineQuery.status() === "pending" : props.timelinePending === true));
   const chrome = IssueChromeContext();
 
@@ -409,21 +360,7 @@ export function IssueActivity(props: {
           </Each>
         </View>
       </View>
-      <If when={feed().error}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
-      <If when={thread() && feed().ready && !feed().complete}>
-        <Button
-          tone="quiet"
-          icon="clock"
-          class="mb-3 self-start"
-          disabled={act.busy()}
-          onPress={() => {
-            const id = thread();
-            if (id) void act.run(() => followed.loadOlder(id));
-          }}
-        >
-          {t("web.issue.conversation.older")}
-        </Button>
-      </If>
+      <If when={commentsError()}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
       <If
         when={items().length > 0}
         else={
@@ -472,14 +409,7 @@ export function IssueActivity(props: {
                   <If
                     when={asMilestone(r().item)}
                     else={
-                      <If
-                        when={asComment(r().item)}
-                        else={
-                          <If when={asMessage(r().item)}>
-                            {(msg) => <MessageRow message={msg().message} issue={props.issue} notes={allNotes()} hasNext={entry().hasNext} now={now()} />}
-                          </If>
-                        }
-                      >
+                      <If when={asComment(r().item)}>
                         {(cmt) => (
                           <CommentRow
                             comment={cmt().comment}

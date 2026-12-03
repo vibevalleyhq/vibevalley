@@ -125,14 +125,11 @@ pub(crate) async fn issue_comment_create(
     caller: Caller,
     req: &vibevalley_protocol::IssueCommentCreateInput,
 ) -> Result<vibevalley_protocol::Applied, ApiError> {
-    let _ = c.board.create_comment(caller, req).await?;
-    if req.text.trim().is_empty() {
-        return Ok(vibevalley_protocol::Applied { seq: c.board.seq() });
+    let (comment, inserted) = c.board.create_comment_with_status(caller, req).await?;
+    if !comment.body.is_empty() {
+        c.orchestration.issue_chat.deliver_comment(&comment, caller, inserted).await?;
     }
-    c.orchestration
-        .issue_chat
-        .comment_endpoint_async(&req.id, &req.text, req.send_key.as_deref())
-        .await
+    Ok(vibevalley_protocol::Applied { seq: c.board.seq() })
 }
 
 pub(crate) async fn channel_send(c: &AppCore, body: SayRequest) -> Result<(), ApiError> {
@@ -367,6 +364,10 @@ mod tests {
             .await
             .unwrap();
         assert!(applied.seq > 0);
+        assert!(
+            app.test_internals().channel.issue_thread_id(&created.id).is_none(),
+            "issue.comment.create must not create a hidden issue thread channel"
+        );
 
         let listed_after_rpc = router
             .invoke_as_async::<ops::IssueCommentList>(

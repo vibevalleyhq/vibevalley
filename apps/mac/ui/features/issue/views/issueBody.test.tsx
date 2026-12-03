@@ -168,7 +168,7 @@ test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActiv
     board: withBoardIssues(scenarios.typical.state.board, [parentIssue, childIssue]),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${parentIssue.id}`, locale: "en" });
-  fake.respond("issue.conversation.get", () => null);
+  fake.respond("issue.comment.list", () => []);
   fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
   fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
 

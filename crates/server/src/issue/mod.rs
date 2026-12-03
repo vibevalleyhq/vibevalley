@@ -22,7 +22,7 @@ mod tests;
 pub mod types;
 
 pub use actions::next_steps;
-pub use board::{Board, IssueThreadPort, NewIssue, Sent};
+pub use board::{Board, NewIssue, Sent};
 pub use execution_port::{
     ClaimedIssueWords, DispatchIssueRun, DispatchedRun, IssueAfterRoundHook, IssueAgentInfo, IssueExecutionPort, IssueMessageDelivery, NoopIssueExecutionPort,
     StartRefineRun, StartedRefinement,

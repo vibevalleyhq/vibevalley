@@ -111,6 +111,7 @@ fn an_issue_goes_through_the_endpoints_from_create_to_done() {
     assert_eq!(history["data"][0]["sessions"][0]["id"], "w1", "{history}");
     let closed = call(router, "issue.comment.create", json!({ "id": id, "text": "more" }));
     assert_eq!(closed["bizCode"], 300002);
+    assert!(app.test_internals().channel.issue_thread_id(&id).is_none());
     vibevalley_kit::rt::block_on(app.close());
 }
 

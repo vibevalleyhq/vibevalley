@@ -17,7 +17,7 @@ mod types;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::IssueEvent;
@@ -37,7 +37,7 @@ pub(super) use helpers::{
     resolve_blocked_by, resolve_relations,
 };
 pub(super) use types::TriageStore;
-pub use types::{IssueThreadPort, NewIssue, Sent};
+pub use types::{NewIssue, Sent};
 
 /// Issue board domain service.
 pub struct Board {
@@ -48,7 +48,6 @@ pub struct Board {
     pub(super) runtime: Option<Arc<crate::runtime::Runtime>>,
     pub(super) repos: Option<Arc<Repo>>,
     storage: Option<Arc<Storage>>,
-    thread_port: RwLock<Option<Weak<dyn IssueThreadPort>>>,
     pub(super) after_round_hooks: RwLock<Vec<Arc<dyn IssueAfterRoundHook>>>,
     pub(super) create_keys: AsyncRequestKeys<AppliedIssue>,
     pub(super) status_keys: AsyncRequestKeys<AppliedIssue>,

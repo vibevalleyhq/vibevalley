@@ -11,8 +11,9 @@ use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_kit::core::time::Clock;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
-    ApiError, AppliedIssue, BacklogTriageConfirmInput, Caller, HumanPauseSource, Issue, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
-    IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueWatch, LiveEvent, Session, SessionId, SliceKind, Subscription, subscriptions,
+    ApiError, AppliedIssue, BacklogTriageConfirmInput, Caller, HumanPauseSource, Issue, IssueCommentCreateInput, IssueFilter, IssueHistory, IssueRefineInput,
+    IssueRequest, IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueWatch, LiveEvent, Session, SessionId, SliceKind, Subscription,
+    subscriptions,
 };
 
 use crate::agent::Orchestrator;
@@ -121,28 +122,39 @@ impl IssueWorkflow {
         Ok(self.enrich_applied(self.board.issue_triage_confirm_endpoint(input, clock).await?).await)
     }
 
-    /// `issue.conversation.get`: returns the issue's discussion thread id, if opened.
+    /// `issue.conversation.get`: returns `None` now that issue comments live in
+    /// standalone `issue_comment` storage rather than hidden thread channels.
     pub async fn conversation(&self, id: &str) -> Result<Option<String>, ApiError> {
-        let item = self.board.get_async(id).await?;
-        Ok(self.channel.issue_thread_id(&item.id))
+        let _item = self.board.get_async(id).await?;
+        Ok(None)
     }
 
-    /// `issue.refine`: pulls recent issue thread discussion and starts a drafting session.
+    /// `issue.refine`: pulls recent standalone issue comments and starts a drafting session.
     pub async fn refine(&self, input: &IssueRefineInput) -> Result<Issue, ApiError> {
         let item = self.board.get_async(&input.id).await?;
         let said = input.text.as_deref().unwrap_or("").trim().to_string();
         let discussion = if item.status == IssueStatus::Backlog && item.refining.is_none() {
-            let thread = self.channel.issue_thread_async(&item.id, &item.title, None).await?;
             let discussion = self
-                .channel
-                .history_async(&thread, None, Some(40))
+                .board
+                .list_comments(&item.id, Some(40), None)
                 .await?
                 .into_iter()
-                .map(|m| m.text)
+                .map(|c| c.body)
+                .filter(|b| !b.is_empty())
                 .collect::<Vec<_>>()
                 .join("\n\n");
             if !said.is_empty() {
-                self.channel.say_in_async(&thread, &said, String::new()).await?;
+                self.board
+                    .create_comment(
+                        Caller::User,
+                        &IssueCommentCreateInput {
+                            id: item.id.clone(),
+                            text: said,
+                            send_key: None,
+                            attachments: None,
+                        },
+                    )
+                    .await?;
             }
             discussion
         } else {

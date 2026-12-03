@@ -34,6 +34,13 @@ impl Board {
     /// Creates a standalone comment directly on `input.id` without touching `channel`.
     /// Idempotent on `(issue_id, send_key)` and emits [`IssueEvent::Commented`] on insert.
     pub async fn create_comment(&self, caller: Caller, input: &IssueCommentCreateInput) -> Result<IssueComment, ApiError> {
+        let (comment, _) = self.create_comment_with_status(caller, input).await?;
+        Ok(comment)
+    }
+
+    /// Creates a standalone comment directly on `input.id`, returning `(comment, inserted)` so
+    /// callers can distinguish a fresh insert from an idempotent `send_key` replay.
+    pub(crate) async fn create_comment_with_status(&self, caller: Caller, input: &IssueCommentCreateInput) -> Result<(IssueComment, bool), ApiError> {
         let item = self.get_async(&input.id).await?;
         if item.status.is_closed() {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.closedReopen", &[]));
@@ -72,10 +79,45 @@ impl Board {
                 at,
             });
         }
-        Ok(comment)
+        Ok((comment, inserted))
     }
 
-    /// Deletes a standalone comment owned by `reference`.
+    /// Persists a session or helper report directly as a standalone `issue_comment`.
+    /// Idempotent on `(issue_id, send_key)` and allowed even if the issue closed while draining.
+    pub(crate) async fn record_session_comment(
+        &self,
+        issue_id: &str,
+        author: ActorRef,
+        body: &str,
+        send_key: Option<String>,
+    ) -> Result<Option<IssueComment>, ApiError> {
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let at = self.ctx.now();
+        let (comment, inserted) = self
+            .ctx
+            .service
+            .issue
+            .create_comment(NewIssueComment {
+                id: format!("ic_{}", uuid::Uuid::now_v7()),
+                issue_id: issue_id.to_string(),
+                author,
+                body: trimmed.to_string(),
+                attachments: Vec::new(),
+                send_key,
+                created_at: at,
+            })
+            .await
+            .map_internal()?;
+        if inserted {
+            self.ctx.mark_dirty(SliceMask::BOARD);
+        }
+        Ok(Some(comment))
+    }
+
+    /// Deletes a standalone comment owned by `reference` and withdraws any pending mailbox entry.
     pub async fn delete_comment(&self, reference: &str, comment_id: &str) -> Result<(), ApiError> {
         let item = self.get_async(reference).await?;
         let deleted = self.ctx.service.issue.delete_comment(&item.id, comment_id).await.map_internal()?;
@@ -84,6 +126,9 @@ impl Board {
                 BizCode::NotFound,
                 t("server.issue.issueRef", &[("ref", comment_id.to_string().into())]),
             ));
+        }
+        if let Err(err) = self.ctx.service.session.withdraw_mailbox_by_message(comment_id, self.ctx.now()).await {
+            tracing::warn!(issue_id = %item.id, comment_id, error = %err, "issue.comment failed to withdraw deleted comment mailbox");
         }
         self.ctx.mark_dirty(SliceMask::BOARD);
         Ok(())

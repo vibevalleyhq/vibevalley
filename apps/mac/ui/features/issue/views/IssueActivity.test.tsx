@@ -3,21 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type {
-  Channel,
-  ChatMessage,
-  Issue,
-  IssueId,
-  MessageId,
-  Milestone,
-  Note,
-  NoteId,
-  Run,
-  Session,
-  SessionEvent,
-  SessionId,
-  SliceBundle,
-} from "@vibevalley/protocol";
+import type { Issue, IssueComment, IssueId, Milestone, Note, NoteId, Run, Session, SessionEvent, SessionId, SliceBundle } from "@vibevalley/protocol";
 
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -65,43 +51,15 @@ function makeSession(id: string): Session {
   };
 }
 
-function makeChannel(issueId: string, channelId: string): Channel {
+function makeComment(overrides: Partial<Omit<IssueComment, "id">> & { id: string; issueId: IssueId; createdAt: number; body: string }): IssueComment {
   return {
-    id: channelId,
-    name: "#91",
-    title: "Unified stream",
-    description: "",
-    category: "issues",
-    type: "thread",
-    default: false,
-    notify: "all",
-    replies: 0,
-    at: SCENARIO_NOW - 550_000,
-    subjectKind: "issue",
-    subjectId: issueId,
-    members: [],
-  };
-}
-
-function makeMessage(overrides: Partial<Omit<ChatMessage, "id">> & { id: string; channel: string; number: number; at: number; text: string }): ChatMessage {
-  return {
-    from: "user",
-    name: "User",
-    actor: { kind: "user", id: "user" },
-    kind: "chat",
-    outcome: null,
-    spoken: false,
-    revision: 1,
+    author: { kind: "user", id: "user" },
     attachments: [],
-    embeds: [],
-    reactions: [],
-    mentions: [],
     ...overrides,
-    id: overrides.id as MessageId,
   };
 }
 
-test("IssueDetail merges milestones, discussion messages, and expandable per-run steps in chronological order without duplicate Runs fold", async () => {
+test("IssueDetail merges milestones, standalone comments, and expandable per-run steps without calling issue.conversation.get", async () => {
   setLocale("en");
   const session = makeSession("s-act-1");
   const issue = makeIssue({
@@ -120,15 +78,14 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
     assignedAgent: "helper",
     sessions: [session.id],
   });
-  const channel = makeChannel(issue.id, "ch-act-1");
   const milestones: Milestone[] = [
     { at: SCENARIO_NOW - 600_000, kind: "opened", text: "Opened" },
     { at: SCENARIO_NOW - 500_000, kind: "started", who: "Helper", text: "Started", run: "r1" },
     { at: SCENARIO_NOW - 200_000, kind: "reported", who: "Helper", text: "Handed back", said: "Implemented unified stream", run: "r1" },
   ];
-  const messages: ChatMessage[] = [
-    makeMessage({ id: "m-early", channel: channel.id, number: 1, at: SCENARIO_NOW - 400_000, text: "Check edge cases while working" }),
-    makeMessage({ id: "m-late", channel: channel.id, number: 2, at: SCENARIO_NOW - 100_000, text: "Looks great after handback" }),
+  const comments: IssueComment[] = [
+    makeComment({ id: "c-early", issueId: issue.id, createdAt: SCENARIO_NOW - 400_000, body: "Check edge cases while working" }),
+    makeComment({ id: "c-late", issueId: issue.id, createdAt: SCENARIO_NOW - 100_000, body: "Looks great after handback" }),
   ];
   const runs: Run[] = [
     {
@@ -167,17 +124,12 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
   const state: SliceBundle = {
     ...scenarios.empty.state,
     board: sampleBoardSlice([issue], 1),
-    collab: {
-      ...scenarios.empty.state.collab,
-      chat: { channels: [channel], userMentions: [] },
-    },
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${issue.id}`, locale: "en" });
   fake.respond("issue.history.list", [{ issue, sessions: [session], missingSessions: [] }]);
   fake.respond("issue.timeline.get", { milestones, spent: { tokens: 1200, cny: 0.12 } });
   fake.respond("issue.run.list", runs);
-  fake.respond("issue.conversation.get", channel.id);
-  fake.respond("channel.message.list", messages);
+  fake.respond("issue.comment.list", comments);
   const shownEvents1: SessionEvent[] = [{ ...readToolCall, output: "ok", ok: true }, events[3]];
   fake.respond("session.event.list", {
     events,
@@ -211,8 +163,17 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
   });
   await fake.pumpUntil(
     app,
-    () => app.count("id:issue-activity") === 1 && app.count("id:milestone") === 3 && app.count("id:issue-message") === 2 && app.count("id:run-steps") === 1,
+    () =>
+      app.count("id:issue-activity") === 1 &&
+      app.count("id:milestone") === 3 &&
+      app.count("id:issue-comment-c-early") === 1 &&
+      app.count("id:issue-comment-c-late") === 1 &&
+      app.count("id:run-steps") === 1,
   );
+
+  // Never calls legacy hidden-thread RPCs.
+  expect(fake.calls.some((c) => c.op === "issue.conversation.get")).toBe(false);
+  expect(fake.calls.some((c) => c.op === "channel.message.list")).toBe(false);
 
   // Old duplicate sections are retired.
   expect(app.count("id:issue-story")).toBe(0);
@@ -220,12 +181,12 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
   expect(app.count("id:issue-steps-fold")).toBe(0);
   expect(app.count("id:issue-conversation")).toBe(0);
 
-  // Chronological vertical layout: Opened -> Started -> m-early -> Reported -> m-late.
+  // Chronological vertical layout: Opened -> Started -> c-early -> Reported -> c-late.
   const openedBox = app.layout("id:milestone >> nth=0")!;
   const startedBox = app.layout("id:milestone >> nth=1")!;
-  const earlyMsgBox = app.layout("id:issue-message >> nth=0")!;
+  const earlyMsgBox = app.layout("id:issue-comment-c-early")!;
   const reportedBox = app.layout("id:milestone >> nth=2")!;
-  const lateMsgBox = app.layout("id:issue-message >> nth=1")!;
+  const lateMsgBox = app.layout("id:issue-comment-c-late")!;
   expect(openedBox.y).toBeLessThan(startedBox.y);
   expect(startedBox.y).toBeLessThan(earlyMsgBox.y);
   expect(earlyMsgBox.y).toBeLessThan(reportedBox.y);
@@ -240,7 +201,7 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
   expect(app.texts().join("\n")).toContain("Read IssueDetail.tsx");
 });
 
-test("TodoDetail renders unified issue-activity stream with milestones, comments, and active run steps", async () => {
+test("TodoDetail renders unified issue-activity stream with milestones, standalone comments, and active run steps", async () => {
   setLocale("en");
   const todo = makeIssue({
     id: "i-todo-act",
@@ -249,12 +210,11 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
     status: "backlog",
     stage: { state: "draft", acts: [] },
   });
-  const channel = makeChannel(todo.id, "ch-todo-92");
   const milestones: Milestone[] = [
     { at: SCENARIO_NOW - 300_000, kind: "opened", text: "Opened" },
     { at: SCENARIO_NOW - 120_000, kind: "started", who: "Helper", text: "Started drafting", run: "r-draft" },
   ];
-  const messages: ChatMessage[] = [makeMessage({ id: "m-todo", channel: channel.id, number: 1, at: SCENARIO_NOW - 200_000, text: "Draft note from user" })];
+  const comments: IssueComment[] = [makeComment({ id: "c-todo", issueId: todo.id, createdAt: SCENARIO_NOW - 200_000, body: "Draft note from user" })];
   const runs: Run[] = [
     {
       needsReconciliation: false,
@@ -285,16 +245,11 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
   const state: SliceBundle = {
     ...scenarios.empty.state,
     board: sampleBoardSlice([todo], 1),
-    collab: {
-      ...scenarios.empty.state.collab,
-      chat: { channels: [channel], userMentions: [] },
-    },
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${todo.id}`, locale: "en" });
   fake.respond("issue.timeline.get", { milestones });
   fake.respond("issue.run.list", runs);
-  fake.respond("issue.conversation.get", channel.id);
-  fake.respond("channel.message.list", messages);
+  fake.respond("issue.comment.list", comments);
   fake.respond("session.event.list", {
     events,
     hasMore: false,
@@ -324,7 +279,7 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
     () =>
       app.count("id:issue-activity") === 1 &&
       app.count("id:milestone") === 2 &&
-      app.count("id:issue-message") === 1 &&
+      app.count("id:issue-comment-c-todo") === 1 &&
       app.count("id:run-steps") === 1 &&
       app.count("id:issue-comment-composer") === 1,
   );
@@ -336,12 +291,12 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
   expect(app.texts().join("\n")).toContain("Search TodoDetail");
 });
 
-test("IssueActivity renders fallback comment composer before a thread channel exists and resolves [[note:...]] links in comments", async () => {
+test("IssueActivity creates, renders [[note:...]] links in, and deletes standalone comments without hidden threads", async () => {
   setLocale("en");
   const todo = makeIssue({
     id: "i-fallback-comment",
     number: 93,
-    title: "Pre-dispatch comment and note links",
+    title: "Standalone comment CRUD and note links",
     status: "backlog",
     stage: { state: "draft", acts: [] },
   });
@@ -358,14 +313,33 @@ test("IssueActivity renders fallback comment composer before a thread channel ex
     updated: SCENARIO_NOW - 1_000,
     sortOrder: 0,
   };
+  let storedComments: IssueComment[] = [];
   const state: SliceBundle = {
     ...scenarios.empty.state,
     board: sampleBoardSlice([todo], 1),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${todo.id}`, locale: "en" });
   fake.respond("note.list", () => [linkedNote]);
-  fake.respond("issue.conversation.get", () => null);
-  fake.respond("issue.comment.create", () => ({ seq: 1 }));
+  fake.respond("issue.comment.list", () => storedComments);
+  fake.respond("issue.comment.create", (payload: unknown) => {
+    const req = payload as { text: string; sendKey?: string };
+    storedComments = [
+      ...storedComments,
+      makeComment({
+        id: "c-note-ref",
+        issueId: todo.id,
+        createdAt: SCENARIO_NOW - 5_000,
+        body: req.text,
+        ...(req.sendKey !== undefined ? { sendKey: req.sendKey } : {}),
+      }),
+    ];
+    return { seq: 1 };
+  });
+  fake.respond("issue.comment.delete", (payload: unknown) => {
+    const req = payload as { commentId: string };
+    storedComments = storedComments.filter((c) => c.id !== req.commentId);
+    return null;
+  });
   fake.respond("issue.timeline.get", { milestones: [] });
   fake.respond("issue.run.list", []);
 
@@ -381,24 +355,12 @@ test("IssueActivity renders fallback comment composer before a thread channel ex
 
   await app.type("id:issue-comment-input", "See [[note:note-arch-93]] before implementing");
   await app.press("id:issue-comment-send");
-  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.comment.create"));
+  await fake.pumpUntil(app, () => app.count("id:issue-comment-c-note-ref") === 1 && app.count("id:issue-note-link-note-arch-93") === 1);
   const sent = fake.calls.find((c) => c.op === "issue.comment.create");
   expect(sent?.payload).toMatchObject({ id: todo.id, text: "See [[note:note-arch-93]] before implementing" });
 
-  // Switch to active thread channel with a comment containing [[note:...]] and verify NoteLinkPills render.
-  const channel = makeChannel(todo.id, "ch-93");
-  const msgWithNote = makeMessage({
-    id: "m-note-ref",
-    channel: channel.id,
-    number: 1,
-    at: SCENARIO_NOW - 5_000,
-    text: "Updated [[note:note-arch-93]] notes.",
-  });
-  fake.respond("issue.conversation.get", () => channel.id);
-  fake.respond("channel.message.list", () => [msgWithNote]);
-  await fake.setSlice(app, "collab", {
-    ...scenarios.empty.state.collab,
-    chat: { channels: [channel], userMentions: [] },
-  });
-  await fake.pumpUntil(app, () => app.count("id:issue-note-link-note-arch-93") === 1);
+  await app.press("id:issue-comment-delete-c-note-ref");
+  await fake.pumpUntil(app, () => app.count("id:issue-comment-c-note-ref") === 0);
+  expect(fake.calls.some((c) => c.op === "issue.comment.delete")).toBe(true);
+  expect(fake.calls.some((c) => c.op === "issue.conversation.get")).toBe(false);
 });
