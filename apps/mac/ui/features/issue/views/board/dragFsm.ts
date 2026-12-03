@@ -283,7 +283,8 @@ const EDGE_AUTOSCROLL_STEP = 14;
 
 /** Size lanes so all 6 fit cleanly on wide windows (e.g. 1680px) and an integer count of lanes fit cleanly per screen (e.g. 5 at 1280px) without awkward partial clipping. */
 export function boardLaneWidth(availableWidth: number, laneCount = 6): number {
-  if (availableWidth <= 0 || laneCount <= 1) return 255;
+  if (availableWidth <= 0) return BOARD_LANE_MIN;
+  if (laneCount <= 1) return Math.min(BOARD_LANE_MAX, Math.max(BOARD_LANE_MIN, Math.floor(availableWidth)));
   if (availableWidth >= laneCount * BOARD_LANE_FIT_ALL_MIN + (laneCount - 1) * BOARD_LANE_GAP) {
     return Math.min(BOARD_LANE_MAX, Math.floor((availableWidth - (laneCount - 1) * BOARD_LANE_GAP) / laneCount));
   }

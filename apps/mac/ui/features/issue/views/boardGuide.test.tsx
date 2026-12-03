@@ -109,6 +109,10 @@ test("empty board always renders the unified toolbar, kanban columns, and calm e
   expect(app.count("id:lane-in_review")).toBe(1);
   expect(app.count("id:lane-done")).toBe(1);
   expect(app.count("id:lane-canceled")).toBe(1);
+  for (const lane of ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] as const) {
+    expect(app.count(`id:lane-collapsed-${lane}`)).toBe(0);
+    expect(app.layout(`id:lane-${lane}`)!.width).toBeGreaterThanOrEqual(288);
+  }
 
   // Switch to list view: shows a calm 1-line empty hint.
   await app.press("id:issue-view-list");
@@ -122,9 +126,9 @@ test("empty board always renders the unified toolbar, kanban columns, and calm e
 
 test("regression: a collapsed lane keeps its name on one line instead of breaking it per character", async () => {
   setLocale("en");
-  const { app } = await mountBoard("minimal", undefined, { locale: "en" });
-  const lineHeight = app.layout("id:lane-collapsed-label-todo")!.height;
-  for (const lane of ["backlog", "todo", "in_review", "done", "canceled"] as const) {
+  const { app } = await mountBoard("typical", undefined, { locale: "en", width: 1920, height: 820 });
+  const lineHeight = app.layout("id:lane-collapsed-label-done")!.height;
+  for (const lane of ["done", "canceled"] as const) {
     const label = app.layout(`id:lane-collapsed-label-${lane}`);
     expect(label).toBeDefined();
     expect(label!.height).toBe(lineHeight);
@@ -133,24 +137,20 @@ test("regression: a collapsed lane keeps its name on one line instead of breakin
   setLocale("zh");
 });
 
-test("empty lanes render actionable contextual guidance and unassigned Todo cards show assign hint", async () => {
+test("empty lanes keep full width with contextual guidance and unassigned Todo cards show assign hint", async () => {
   setLocale("zh");
 
-  // minimal has 1 in_progress issue: empty lanes (backlog, todo, in_review, done, canceled) collapse to narrow strips.
+  // minimal has 1 in_progress issue: empty lanes stay expanded at full width (>= 288px) instead of collapsing.
   const min = await mountBoard("minimal");
-  expect(min.app.count("id:lane-collapsed-backlog")).toBe(1);
-  expect(min.app.count("id:lane-collapsed-todo")).toBe(1);
+  for (const lane of ["backlog", "todo", "in_review", "done", "canceled"] as const) {
+    expect(min.app.count(`id:lane-collapsed-${lane}`)).toBe(0);
+    expect(min.app.layout(`id:lane-${lane}`)!.width).toBeGreaterThanOrEqual(288);
+  }
   expect(min.app.count("id:lane-empty-in_progress")).toBe(0);
-  expect(min.app.count("id:lane-collapsed-in_review")).toBe(1);
-  expect(min.app.count("id:lane-collapsed-done")).toBe(1);
-  expect(min.app.count("id:lane-collapsed-canceled")).toBe(1);
-
-  // Clicking a collapsed empty lane expands it to show its contextual guidance and "+ New issue" CTA.
-  await min.app.press("id:lane-collapsed-todo");
-  await min.fake.pumpUntil(min.app, () => min.app.count("id:lane-empty-guide-todo") === 1);
+  expect(min.app.count("id:lane-empty-guide-todo")).toBe(1);
   expect(min.app.texts()).toContain(t("web.issue.board.emptyGuide.todoTitle"));
 
-  // Quick "+ New issue" inside expanded empty todo lane opens NewIssue.
+  // Quick "+ New issue" inside empty todo lane opens NewIssue.
   await min.app.press("id:lane-empty-todo >> id:issue-new");
   expect(min.app.count("id:issue-new-dialog")).toBe(1);
   await min.app.press("id:issue-new-dialog-never");
@@ -165,7 +165,7 @@ test("empty lanes render actionable contextual guidance and unassigned Todo card
   await min.fake.pumpUntil(min.app, () => min.app.count("id:issue-card") === 1);
   expect(min.app.value("id:issue-search")).toBe("");
 
-  // Custom board with 1 unassigned todo + 1 assigned todo: non-empty todo stays expanded, empty lanes collapse.
+  // Custom board with 1 unassigned todo + 1 assigned todo: empty lanes stay expanded at full width.
   const unassigned = makeTodoIssue("i-unassigned", "需要认领的待办");
   const assigned = makeTodoIssue("i-assigned", "已指派角色的待办", "laozhou");
   const customState: SliceBundle = {
@@ -183,8 +183,10 @@ test("empty lanes render actionable contextual guidance and unassigned Todo card
     { state: customState },
   );
   await todoBoard.fake.pumpUntil(todoBoard.app, () => todoBoard.app.count("id:issue-card") === 2);
-  expect(todoBoard.app.count("id:lane-collapsed-backlog")).toBe(1);
-  expect(todoBoard.app.count("id:lane-collapsed-in_progress")).toBe(1);
+  expect(todoBoard.app.count("id:lane-collapsed-backlog")).toBe(0);
+  expect(todoBoard.app.count("id:lane-collapsed-in_progress")).toBe(0);
+  expect(todoBoard.app.layout("id:lane-backlog")!.width).toBeGreaterThanOrEqual(288);
+  expect(todoBoard.app.layout("id:lane-in_progress")!.width).toBeGreaterThanOrEqual(288);
   expect(todoBoard.app.count("id:card-unassigned")).toBe(1);
   expect(todoBoard.app.texts()).toContain(t("web.issue.card.assignHelper"));
 });

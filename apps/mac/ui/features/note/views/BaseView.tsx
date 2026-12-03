@@ -883,13 +883,13 @@ export function BaseView(props: BaseViewProps) {
                 <Pressable
                   role="region"
                   testID="base-board-view"
-                  class="relative min-h-0 flex-1"
+                  class="relative min-h-0 min-w-0 w-full flex-1"
                   onLayout={(e) => {
                     const w = Math.floor(e.bounds.size.width);
                     if (w !== untracked(boardViewportWidth)) boardViewportWidth.set(w);
                   }}
                 >
-                  <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
+                  <Scroll horizontal testID="base-board-scroll" class="min-h-0 min-w-0 w-full flex-1" contentClass="min-h-full flex-row items-start gap-3 p-3">
                     <Each of={boardGroups()} key={(g) => g.key}>
                       {(group) => {
                         const opt = () => {
@@ -908,7 +908,8 @@ export function BaseView(props: BaseViewProps) {
                                 height: e.bounds.size.height,
                               });
                             }}
-                            class={`w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
+                            class={`w-64 min-w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
+                            style={{ width: BOARD_LANE_WIDTH, minWidth: BOARD_LANE_WIDTH }}
                           >
                             <View class="h-6 flex-row items-center gap-1.5 px-1.5">
                               <If when={groupColumn() !== undefined}>

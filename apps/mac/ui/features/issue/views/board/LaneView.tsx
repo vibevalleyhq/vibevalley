@@ -224,7 +224,7 @@ export function SwimlaneCell(props: {
   const cellStyle = () => {
     const bg = over() ? { backgroundColor: mix("leaf", 0.14) } : undefined;
     if (props.narrow) return bg;
-    return { width: props.laneWidth, ...bg };
+    return { width: props.laneWidth, minWidth: props.laneWidth, ...bg };
   };
   const compact = computed(() => props.board.density === "compact");
   return (
@@ -280,7 +280,8 @@ export function LaneView(props: {
   const laneStyle = () => {
     const bg = over() ? { backgroundColor: mix("leaf", 0.14) } : undefined;
     if (props.narrow) return bg;
-    return { width: isCollapsed() ? BOARD_COLLAPSED_LANE_WIDTH : props.laneWidth, ...bg };
+    const width = isCollapsed() ? BOARD_COLLAPSED_LANE_WIDTH : props.laneWidth;
+    return { width, minWidth: width, ...bg };
   };
   const compact = computed(() => p().density === "compact");
   return (
@@ -303,7 +304,7 @@ export function LaneView(props: {
             accessibilityLabel={`${laneLabel[props.lane]} (${props.count})`}
             tooltip={<Bubble text={`${laneLabel[props.lane]} · ${props.count}`} />}
             onPress={() => props.onToggleCollapse?.()}
-            class="flex-1 items-center gap-2 rounded-lg px-0.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            class="w-full flex-1 items-center gap-2 rounded-lg px-0.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
           >
             <StatusMark status={laneStatus[props.lane]} size={14} />
             <Text testID={`lane-count-${props.lane}`} class="text-2xs font-medium text-muted tabular-nums">
@@ -321,7 +322,7 @@ export function LaneView(props: {
         <If
           when={!p().loading && props.cards.length > 0}
           else={
-            <Scroll class="min-h-0 flex-1" contentClass="pb-0.5">
+            <Scroll class="min-h-0 w-full flex-1" contentClass="w-full pb-0.5">
               <If
                 when={p().loading}
                 else={
