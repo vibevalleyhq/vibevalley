@@ -155,7 +155,7 @@ impl Orchestrator {
                 s
             }
         };
-        if let Err(e) = self.runtime.upsert_orchestrator_async(&session).await {
+        if let Err(e) = self.runtime.upsert_orchestrator(&session).await {
             self.ctx.live.publish_notice(at, NoticeLevel::Warn, e.to_string());
             return;
         }

@@ -144,7 +144,7 @@ impl Orchestrator {
                 }
             ));
         }
-        let repos = self.repo.list_async().await;
+        let repos = self.repo.list().await;
         let healths = self.issue.repo_health_list_async(self.ctx.now()).await.unwrap_or_default();
         let folders = if repos.is_empty() {
             words::NO_REPOS.to_string()

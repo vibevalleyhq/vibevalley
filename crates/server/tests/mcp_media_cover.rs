@@ -509,11 +509,11 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     assert_eq!(cover_json["source"], "preset");
 
     // 2. Helper session in Execution mode with Media + Note toolsets can generate images and set cover
-    let mut exec_helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut exec_helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     exec_helper.runtime = "scripted".into();
     exec_helper.name = "MediaHelper".into();
     exec_helper.toolsets = vec![Toolset::Issue, Toolset::Note, Toolset::Media];
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(exec_helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(exec_helper)).unwrap();
 
     let exec_issue = call(
         "issue.create",

@@ -37,7 +37,7 @@ async fn is_approved_cron(f: &ToolRegistry, route: &Route) -> bool {
     let Some(cron_id) = route.cron_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
         return false;
     };
-    f.cron.find_async(cron_id).await.is_ok_and(|c| {
+    f.cron.find(cron_id).await.is_ok_and(|c| {
         !c.pending
             && (c.enabled || (matches!(c.when, vibevalley_protocol::CronWhen::Once(_)) && c.last_run.is_some()))
             && (c.by == ActorKind::User || !matches!(c.when, vibevalley_protocol::CronWhen::Once(_)) || c.agent.is_some())
@@ -262,7 +262,7 @@ pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<
     let res = if route.user {
         f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await.str_err()
     } else {
-        f.runtime.stop_async(&w.id).await.map(|_| ()).tool_msg()
+        f.runtime.stop(&w.id).await.map(|_| ()).tool_msg()
     };
     Ok(match res {
         Ok(()) => render(&rep.stopped, &[("number", &number)]),
@@ -728,7 +728,7 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
         remember: a.remember,
         delivery_receipt,
     };
-    f.runtime.report_async(&me.id, &report).await.str_err()?;
+    f.runtime.report(&me.id, &report).await.str_err()?;
     Ok(rep.report_recorded.clone())
 }
 

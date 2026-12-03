@@ -59,7 +59,7 @@ impl IssueWorkflow {
     }
 
     pub async fn enrich_issue(&self, mut issue: Issue) -> Issue {
-        let (cron, pull_request) = tokio::join!(self.cron.cron_of_async(&issue.id), self.pull.of_issue_async(&issue.id));
+        let (cron, pull_request) = tokio::join!(self.cron.cron_of(&issue.id), self.pull.of_issue_async(&issue.id));
         issue.cron = cron;
         issue.pull_request = pull_request.ok().flatten();
         issue
@@ -78,7 +78,7 @@ impl IssueWorkflow {
     }
 
     async fn enrich_applied(&self, mut applied: AppliedIssue) -> AppliedIssue {
-        let (cron, pull_request) = tokio::join!(self.cron.cron_of_async(&applied.id), self.pull.of_issue_async(&applied.id));
+        let (cron, pull_request) = tokio::join!(self.cron.cron_of(&applied.id), self.pull.of_issue_async(&applied.id));
         applied.cron = cron;
         applied.pull_request = pull_request.ok().flatten();
         applied
@@ -93,7 +93,7 @@ impl IssueWorkflow {
     }
 
     pub async fn history_list(&self, clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
-        let channels = self.channel.projection_chat_bundle_async(true, false).await?.channels.unwrap_or_default();
+        let channels = self.channel.projection_chat_bundle(true, false).await?.channels.unwrap_or_default();
         let mut history = self.board.issue_history(&channels, clock).await?;
         let issue_ids: Vec<String> = history.iter().map(|e| e.issue.id.clone()).collect();
         let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.issue.pulls_by_issue_map(&issue_ids),);
@@ -170,14 +170,14 @@ impl IssueWorkflow {
         let is_daemon = self.orchestrator.is_daemon_profile(session_id)
             || self
                 .runtime
-                .session_async(session_id)
+                .session(session_id)
                 .await
                 .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::Daemon);
         if is_daemon {
             self.orchestrator.stop_async(Some(session_id)).await;
             return Ok(());
         }
-        let stopped = self.runtime.stop_async(session_id).await?;
+        let stopped = self.runtime.stop(session_id).await?;
         if let Ok(Some(issue)) = self.ctx.service.issue_for_session(&stopped.id).await {
             self.board
                 .mark_human_pause_async(&issue.id, HumanPauseSource::UserStop, Some(stopped.id.clone()))
@@ -320,7 +320,7 @@ async fn collect_issue_history_rows(
         if state.loaded && state.ids.contains(id) && !(settled && !state.was_settled) {
             continue;
         }
-        let history = tr.events_tail_async(id, None, HISTORY).await.unwrap_or_default();
+        let history = tr.events_tail(id, None, HISTORY).await.unwrap_or_default();
         if let Some(gap) = session_history_gap(id, history.first().map(|e| e.seq), all_sessions) {
             rows.push(gap);
         }
@@ -345,7 +345,7 @@ async fn emit_issue_watch_state(
     let found = board.issue_async(&initial.id).await.ok().flatten();
     let issue = match found {
         Some(mut i) => {
-            let (cron_id, pull_request) = tokio::join!(cron.cron_of_async(&i.id), pull.of_issue_async(&i.id));
+            let (cron_id, pull_request) = tokio::join!(cron.cron_of(&i.id), pull.of_issue_async(&i.id));
             i.cron = cron_id;
             i.pull_request = pull_request.ok().flatten();
             Some(i)
@@ -361,7 +361,7 @@ async fn emit_issue_watch_state(
     let selected = last_shown_sessions(&all);
     let mut selected_sessions = Vec::with_capacity(selected.len());
     for sid in &selected {
-        if let Some(s) = runtime.session_async(sid).await {
+        if let Some(s) = runtime.session(sid).await {
             selected_sessions.push(s);
         }
     }

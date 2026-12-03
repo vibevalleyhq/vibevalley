@@ -366,17 +366,10 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "rev-repo" })).biz_code, 0);
-    block_on(
-        app.test_internals()
-            .agent
-            .profile
-            .store
-            .save_async(worker_profile("coder", "Coder", "coder-rt")),
-    )
-    .unwrap();
-    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
+    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     reviewer.runtime = "reviewer-rt".into();
-    block_on(app.test_internals().agent.profile.store.save_async(reviewer)).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(reviewer)).unwrap();
 
     let created = call(
         "issue.create",
@@ -478,17 +471,10 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "bound-repo" })).biz_code, 0);
-    block_on(
-        app.test_internals()
-            .agent
-            .profile
-            .store
-            .save_async(worker_profile("coder", "Coder", "coder-rt")),
-    )
-    .unwrap();
-    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
+    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     reviewer.runtime = "reviewer-rt".into();
-    block_on(app.test_internals().agent.profile.store.save_async(reviewer.clone())).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(reviewer.clone())).unwrap();
 
     let created = call(
         "issue.create",
@@ -520,7 +506,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
 
     // Disabled reviewer profile must not dispatch auto-reviewer on a new issue.
     reviewer.enabled = false;
-    block_on(app.test_internals().agent.profile.store.save_async(reviewer)).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(reviewer)).unwrap();
     let second = call(
         "issue.create",
         json!({
@@ -602,20 +588,13 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "collab-repo" })).biz_code, 0);
+    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
     block_on(
         app.test_internals()
             .agent
             .profile
             .store
-            .save_async(worker_profile("coder", "Coder", "coder-rt")),
-    )
-    .unwrap();
-    block_on(
-        app.test_internals()
-            .agent
-            .profile
-            .store
-            .save_async(worker_profile("security", "Security Auditor", "collab-rt")),
+            .save(worker_profile("security", "Security Auditor", "collab-rt")),
     )
     .unwrap();
 

@@ -13,8 +13,7 @@ use vibevalley_kit::task::{TaskGroup, map_bounded};
 use vibevalley_protocol::{ApiError, BizCode, GitHubAuthMode, GitHubStatus, MAX_RUNNING, MountRepo, NewRepo, PullRequestCapability, RepoSummary, Validation};
 
 use super::github::{
-    GhProbe, GitHubCache, GitHubRest, TokenSource, github_origin, probe_capabilities_for_folders_async, probe_github_with_runner_async,
-    probe_single_capability_async,
+    GhProbe, GitHubCache, GitHubRest, TokenSource, github_origin, probe_capabilities_for_folders, probe_github_with_runner, probe_single_capability,
 };
 
 pub(super) const REPO_CONCURRENCY: usize = 4;
@@ -191,7 +190,7 @@ impl Drop for PendingGuard<'_> {
 
 impl Repo {
     /// Opens `<work_root>/repos` (creating it when missing) and loads mounted external repos.
-    pub async fn open_async(work_root: &Path, per_repo: usize) -> std::io::Result<Arc<Repo>> {
+    pub async fn open(work_root: &Path, per_repo: usize) -> std::io::Result<Arc<Repo>> {
         Self::open_with_token_source(work_root, per_repo, None).await
     }
 
@@ -235,7 +234,7 @@ impl Repo {
         })
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.cancel.cancel();
         if let Some(handle) = self.github.take_probe() {
             let _ = handle.await;
@@ -268,18 +267,18 @@ impl Repo {
     }
 
     /// Resolves the registered repo name (managed, symlinked, or mounted) matching `top`.
-    pub async fn name_for_path_async(&self, top: &Path) -> Option<String> {
+    pub async fn name_for_path(&self, top: &Path) -> Option<String> {
         let canon_top = tokio::fs::canonicalize(top).await.unwrap_or_else(|_| top.to_path_buf());
-        self.list_async().await.into_iter().find(|p| p.path == canon_top).map(|p| p.name)
+        self.list().await.into_iter().find(|p| p.path == canon_top).map(|p| p.name)
     }
 
     /// Lists managed folders (including symlinks to real directories) and mounted external repos.
-    pub async fn list_async(&self) -> Vec<RepoFolder> {
+    pub async fn list(&self) -> Vec<RepoFolder> {
         let (pending, mounts) = {
             let state = self.state.lock();
             (state.pending.clone(), state.mounts.clone())
         };
-        let mut out = list_folders_async(&self.root, &pending).await;
+        let mut out = list_folders(&self.root, &pending).await;
         for m in mounts {
             if pending.contains(&m.name) {
                 continue;
@@ -300,13 +299,13 @@ impl Repo {
         out
     }
 
-    pub async fn find_async(&self, name: &str) -> Option<RepoFolder> {
-        self.list_async().await.into_iter().find(|p| p.name == name)
+    pub async fn find(&self, name: &str) -> Option<RepoFolder> {
+        self.list().await.into_iter().find(|p| p.name == name)
     }
 
     /// Resolves a repo hint (registered name, mounted repo, or existing local directory path)
     /// to an existing directory on disk without mutating git state.
-    pub async fn resolve_dir_async(&self, repo_ref: &str) -> Option<PathBuf> {
+    pub async fn resolve_dir(&self, repo_ref: &str) -> Option<PathBuf> {
         let trimmed = repo_ref.trim();
         if trimmed.is_empty() {
             return None;
@@ -328,15 +327,15 @@ impl Repo {
     }
 
     /// Reads the `origin` remote URL of a local repo hint when available.
-    pub async fn origin_url_async(&self, repo_ref: &str) -> Option<String> {
-        let dir = self.resolve_dir_async(repo_ref).await?;
+    pub async fn origin_url(&self, repo_ref: &str) -> Option<String> {
+        let dir = self.resolve_dir(repo_ref).await?;
         let url = git_quiet(&dir, &["remote", "get-url", "origin"]).await;
         let trimmed = url.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }
 
     /// Reads the workspace-level `AGENTS.md` (sibling of `<work_root>/repos`), if present.
-    pub async fn house_rules_async(&self) -> String {
+    pub async fn house_rules(&self) -> String {
         let Some(work_root) = self.root.parent() else {
             return String::new();
         };
@@ -347,7 +346,7 @@ impl Repo {
     }
 
     /// Discovers the git root (or main worktree root) for `dir` and returns the matching managed/mounted repo name, if any.
-    pub async fn infer_name_for_dir_async(&self, dir: &Path) -> Option<String> {
+    pub async fn infer_name_for_dir(&self, dir: &Path) -> Option<String> {
         let dir_real = tokio::fs::canonicalize(dir).await.ok()?;
         let git_root_real = match vibevalley_git::Repo::discover_async(dir).await.ok().flatten() {
             Some(repo) => {
@@ -361,7 +360,7 @@ impl Repo {
             }
             None => None,
         };
-        for p in self.list_async().await {
+        for p in self.list().await {
             let p_real = tokio::fs::canonicalize(&p.path).await.unwrap_or_else(|_| p.path.clone());
             if git_root_real.as_ref() == Some(&p_real) || dir_real == p_real || dir_real.starts_with(&p_real) {
                 return Some(p.name);
@@ -371,7 +370,7 @@ impl Repo {
     }
 
     /// Inspects working-tree and recent committed diffs for a local directory (used by `issue.diff.get`).
-    pub async fn diff_dir_async(&self, repo_label: &str, dir: &Path) -> Result<vibevalley_protocol::Changes, ApiError> {
+    pub async fn diff_dir(&self, repo_label: &str, dir: &Path) -> Result<vibevalley_protocol::Changes, ApiError> {
         let Some(repo) = vibevalley_git::Repo::discover_async(dir).await.ok().flatten() else {
             return Ok(vibevalley_protocol::Changes {
                 repo: repo_label.to_string(),
@@ -558,7 +557,7 @@ impl Repo {
             .collect()
     }
 
-    pub async fn summary_async(&self, p: RepoFolder) -> RepoSummary {
+    pub async fn summary(&self, p: RepoFolder) -> RepoSummary {
         let max_sessions = self.max_sessions();
         let pull_request = self.capability(&p.name);
         let summary = summary_of(p, max_sessions, pull_request).await;
@@ -568,12 +567,12 @@ impl Repo {
         summary
     }
 
-    pub async fn summaries_async(&self) -> Vec<RepoSummary> {
-        let folders = self.list_async().await;
+    pub async fn summaries(&self) -> Vec<RepoSummary> {
+        let folders = self.list().await;
         if folders.len() <= 1 {
             let mut out = Vec::with_capacity(folders.len());
             for p in folders {
-                out.push(self.summary_async(p).await);
+                out.push(self.summary(p).await);
             }
             let next: BTreeMap<String, Option<i64>> = out
                 .iter()
@@ -605,7 +604,7 @@ impl Repo {
     }
 
     /// Creates a new repository by name, either empty or cloned from GitHub.
-    pub async fn create_async(&self, req: &NewRepo) -> Result<RepoFolder, ApiError> {
+    pub async fn create(&self, req: &NewRepo) -> Result<RepoFolder, ApiError> {
         let problem = repo_problem(req);
         if !problem.is_empty() {
             return Err(refused(problem));
@@ -629,7 +628,7 @@ impl Repo {
 
         let made = if let Some((_, url)) = req.github.as_deref().and_then(github_repository) {
             let known = self.github_status();
-            let known = if known.checked_at != 0 { known } else { self.refresh_github_async().await };
+            let known = if known.checked_at != 0 { known } else { self.refresh_github().await };
             if known.logged_in && known.auth_mode == GitHubAuthMode::Gh {
                 let origin = github_origin(&url);
                 let path_text = path.to_string_lossy().into_owned();
@@ -645,7 +644,7 @@ impl Repo {
                     .map_err(|_| refused(t("server.repo.cloneFailed", &[])))
             }
         } else {
-            ensure_under_async(&self.root, &req.name).await.map(|_| ())
+            ensure_under(&self.root, &req.name).await.map(|_| ())
         };
         drop(_pending_guard);
         match made {
@@ -665,21 +664,21 @@ impl Repo {
         }
     }
 
-    pub async fn list_summaries_async(&self) -> Vec<RepoSummary> {
-        self.summaries_async().await
+    pub async fn list_summaries(&self) -> Vec<RepoSummary> {
+        self.summaries().await
     }
 
     pub fn validate_repo(&self, req: &NewRepo) -> Validation {
         Validation { problem: repo_problem(req) }
     }
 
-    pub async fn create_repo_async(&self, req: &NewRepo) -> Result<RepoSummary, ApiError> {
-        let p = self.create_async(req).await?;
-        Ok(self.summary_async(p).await)
+    pub async fn create_repo(&self, req: &NewRepo) -> Result<RepoSummary, ApiError> {
+        let p = self.create(req).await?;
+        Ok(self.summary(p).await)
     }
 
     /// Validates and mounts an existing local directory (optionally initializing Git), persisting it across restarts.
-    pub async fn mount_repo_async(&self, req: &MountRepo) -> Result<RepoSummary, ApiError> {
+    pub async fn mount_repo(&self, req: &MountRepo) -> Result<RepoSummary, ApiError> {
         let raw_path = req.path.trim();
         if raw_path.is_empty() {
             return Err(refused(t("server.repo.mount.emptyPath", &[])));
@@ -698,30 +697,30 @@ impl Repo {
         let canon = tokio::fs::canonicalize(&path).await.map_err(|e| refused(e.to_string()))?;
 
         let _guard = self.mount_lock.lock().await;
-        let existing = self.list_async().await;
+        let existing = self.list().await;
         if let Some(found) = existing.iter().find(|p| p.path == canon).cloned() {
             if found.git || req.init_git != Some(true) {
                 if !found.git {
                     return Err(refused(t("server.repo.mount.notGit", &[("path", canon.display().to_string().into())])));
                 }
-                return Ok(self.summary_async(found).await);
+                return Ok(self.summary(found).await);
             }
-            init_external_git_async(&canon).await?;
+            init_external_git(&canon).await?;
             let updated = RepoFolder { git: true, ..found };
             let status = self.github_status();
             let rest = (status.auth_mode == GitHubAuthMode::Token).then_some(self.github_rest.as_ref()).flatten();
             if status.logged_in
-                && let Some(cap) = probe_single_capability_async(&updated.path, true, &self.cancel, rest, &self.gh_probe).await
+                && let Some(cap) = probe_single_capability(&updated.path, true, &self.cancel, rest, &self.gh_probe).await
             {
                 self.github.insert_capability(updated.name.clone(), cap);
             }
-            return Ok(self.summary_async(updated).await);
+            return Ok(self.summary(updated).await);
         }
 
         let has_git = tokio::fs::try_exists(canon.join(".git")).await.unwrap_or(false);
         if !has_git {
             if req.init_git == Some(true) {
-                init_external_git_async(&canon).await?;
+                init_external_git(&canon).await?;
             } else {
                 return Err(refused(t("server.repo.mount.notGit", &[("path", canon.display().to_string().into())])));
             }
@@ -755,13 +754,13 @@ impl Repo {
         let status = self.github_status();
         let rest = (status.auth_mode == GitHubAuthMode::Token).then_some(self.github_rest.as_ref()).flatten();
         if status.logged_in
-            && let Some(cap) = probe_single_capability_async(&canon, true, &self.cancel, rest, &self.gh_probe).await
+            && let Some(cap) = probe_single_capability(&canon, true, &self.cancel, rest, &self.gh_probe).await
         {
             self.github.insert_capability(name.clone(), cap);
         }
 
         Ok(self
-            .summary_async(RepoFolder {
+            .summary(RepoFolder {
                 name,
                 path: canon,
                 git: true,
@@ -771,7 +770,7 @@ impl Repo {
     }
 
     /// Removes a mounted external repository from the registry without deleting its folder on disk.
-    pub async fn unmount_repo_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn unmount_repo(&self, id: &str) -> Result<(), ApiError> {
         let _guard = self.mount_lock.lock().await;
         let current = self.state.lock().mounts.clone();
         if current.iter().any(|m| m.name == id) {
@@ -785,7 +784,7 @@ impl Repo {
             self.github.remove_capability(id);
             return Ok(());
         }
-        if self.find_async(id).await.is_some() {
+        if self.find(id).await.is_some() {
             return Err(refused(t("server.repo.mount.unmountManaged", &[("name", id.into())])));
         }
         Err(repo_ref(id))
@@ -807,7 +806,7 @@ impl Repo {
         let handle = task.spawn_named("repo.probe", async move {
             let Some(repos) = weak.upgrade() else { return };
             if !cancel.is_cancelled() && !repos.cancel.is_cancelled() {
-                let _ = repos.refresh_github_async().await;
+                let _ = repos.refresh_github().await;
             }
         });
         self.github.set_probe(handle);
@@ -839,22 +838,22 @@ impl Repo {
     }
 
     /// Re-probes GitHub Token / `gh` readiness and refreshes each repo's pull request capability with bounded fan-out.
-    pub async fn refresh_github_async(&self) -> GitHubStatus {
+    pub async fn refresh_github(&self) -> GitHubStatus {
         let rest = self.github_rest.clone();
         let gh = self.gh_probe.clone();
         let probed = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => return self.github_status(),
-            status = probe_github_with_runner_async(&gh, rest.as_ref()) => status,
+            status = probe_github_with_runner(&gh, rest.as_ref()) => status,
         };
-        let folders: Vec<(String, PathBuf, bool)> = self.list_async().await.into_iter().map(|p| (p.name, p.path, p.git)).collect();
-        let next = probe_capabilities_for_folders_async(folders, &probed, &self.cancel, rest, &gh, REPO_CONCURRENCY).await;
+        let folders: Vec<(String, PathBuf, bool)> = self.list().await.into_iter().map(|p| (p.name, p.path, p.git)).collect();
+        let next = probe_capabilities_for_folders(folders, &probed, &self.cancel, rest, &gh, REPO_CONCURRENCY).await;
         self.github.set_status_and_capabilities(probed.clone(), next);
         probed
     }
 }
 
-async fn init_external_git_async(canon: &Path) -> Result<(), ApiError> {
+async fn init_external_git(canon: &Path) -> Result<(), ApiError> {
     let initial_short = t("server.repo.commit.initialShort", &[]);
     let repo = vibevalley_git::init_async(canon, Some("main"))
         .await
@@ -866,7 +865,7 @@ async fn init_external_git_async(canon: &Path) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub(super) async fn is_dir_or_dir_symlink_async(entry: &tokio::fs::DirEntry) -> bool {
+pub(super) async fn is_dir_or_dir_symlink(entry: &tokio::fs::DirEntry) -> bool {
     let Ok(ft) = entry.file_type().await else { return false };
     if ft.is_dir() {
         return true;
@@ -874,11 +873,11 @@ pub(super) async fn is_dir_or_dir_symlink_async(entry: &tokio::fs::DirEntry) -> 
     ft.is_symlink() && tokio::fs::metadata(entry.path()).await.is_ok_and(|m| m.is_dir())
 }
 
-async fn list_folders_async(root: &Path, pending: &HashSet<String>) -> Vec<RepoFolder> {
+async fn list_folders(root: &Path, pending: &HashSet<String>) -> Vec<RepoFolder> {
     let Ok(mut entries) = tokio::fs::read_dir(root).await else { return vec![] };
     let mut out = Vec::new();
     while let Ok(Some(e)) = entries.next_entry().await {
-        if !is_dir_or_dir_symlink_async(&e).await {
+        if !is_dir_or_dir_symlink(&e).await {
             continue;
         }
         let Ok(name) = e.file_name().into_string() else { continue };
@@ -916,7 +915,7 @@ async fn summary_of(p: RepoFolder, max_sessions: i64, pull_request: PullRequestC
     }
 }
 
-async fn ensure_under_async(repos_root: &Path, name: &str) -> Result<PathBuf, ApiError> {
+async fn ensure_under(repos_root: &Path, name: &str) -> Result<PathBuf, ApiError> {
     if !good_name(name) {
         return Err(refused(t("server.repo.notRepoName", &[("name", name.into())])));
     }
@@ -1039,11 +1038,11 @@ mod tests {
             std::os::unix::fs::symlink(&linked_target, work.path().join("repos/linked-repo")).unwrap();
         }
 
-        let repo = Repo::open_async(work.path(), 3).await.unwrap();
+        let repo = Repo::open(work.path(), 3).await.unwrap();
 
         // Mount external git repo -> succeeds, external = true, canonical path.
         let mounted = repo
-            .mount_repo_async(&MountRepo {
+            .mount_repo(&MountRepo {
                 path: ext_one.display().to_string(),
                 name: None,
                 init_git: None,
@@ -1058,7 +1057,7 @@ mod tests {
 
         // Idempotent re-mount returns the existing entry without duplicating.
         let mounted_again = repo
-            .mount_repo_async(&MountRepo {
+            .mount_repo(&MountRepo {
                 path: ext_one.display().to_string(),
                 name: None,
                 init_git: None,
@@ -1066,11 +1065,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(mounted_again.name, "demo-app");
-        assert_eq!(repo.name_for_path_async(&ext_one).await.as_deref(), Some("demo-app"));
+        assert_eq!(repo.name_for_path(&ext_one).await.as_deref(), Some("demo-app"));
 
         // Non-git folder is refused unless init_git = Some(true).
         let refused_non_git = repo
-            .mount_repo_async(&MountRepo {
+            .mount_repo(&MountRepo {
                 path: ext_two.display().to_string(),
                 name: None,
                 init_git: None,
@@ -1081,7 +1080,7 @@ mod tests {
 
         // Mounting with init_git = Some(true) initializes git and avoids name collision -> demo-app-2.
         let mounted_two = repo
-            .mount_repo_async(&MountRepo {
+            .mount_repo(&MountRepo {
                 path: ext_two.display().to_string(),
                 name: None,
                 init_git: Some(true),
@@ -1094,42 +1093,42 @@ mod tests {
         assert!(ext_two.join(".git").exists());
 
         // Activity, stack, summaries, and contributions work on mounted repos and symlinks.
-        let summaries = repo.list_summaries_async().await;
+        let summaries = repo.list_summaries().await;
         assert!(summaries.iter().any(|s| s.name == "demo-app" && s.external));
         assert!(summaries.iter().any(|s| s.name == "demo-app-2" && s.external));
         #[cfg(unix)]
         assert!(summaries.iter().any(|s| s.name == "linked-repo" && !s.external && s.git));
 
-        let activity = repo.activity_endpoint_async("demo-app").await.unwrap();
+        let activity = repo.activity_endpoint("demo-app").await.unwrap();
         assert_eq!(activity.total, 1);
         let stack = repo.stack("demo-app").await.unwrap();
         assert_eq!(stack.name, "rust");
         let contribs = repo.contributions(vec!["tester@example.com".into()]).await;
         assert!(contribs.iter().any(|c| c.path == canon_one.to_string_lossy() && c.commits == 1));
-        repo.close_async().await;
+        repo.close().await;
 
         // Re-opening persists mounts from .mounts.json.
-        let reopened = Repo::open_async(work.path(), 3).await.unwrap();
+        let reopened = Repo::open(work.path(), 3).await.unwrap();
         assert_eq!(reopened.mounted_path("demo-app").as_deref(), Some(canon_one.as_path()));
-        assert!(reopened.find_async("demo-app-2").await.is_some());
+        assert!(reopened.find("demo-app-2").await.is_some());
 
         // Unmounting removes from registry without deleting user's folder.
-        reopened.unmount_repo_async("demo-app").await.unwrap();
+        reopened.unmount_repo("demo-app").await.unwrap();
         assert!(canon_one.exists());
-        assert!(reopened.find_async("demo-app").await.is_none());
+        assert!(reopened.find("demo-app").await.is_none());
 
         // Refuses unmounting a managed repo.
         let managed = reopened
-            .create_repo_async(&NewRepo {
+            .create_repo(&NewRepo {
                 name: "managed".into(),
                 github: None,
             })
             .await
             .unwrap();
         assert!(!managed.external);
-        let err = reopened.unmount_repo_async("managed").await.unwrap_err();
+        let err = reopened.unmount_repo("managed").await.unwrap_err();
         assert_eq!(err.biz_code, BizCode::RepoRefused);
-        reopened.close_async().await;
+        reopened.close().await;
     }
 
     #[test]
@@ -1137,7 +1136,7 @@ mod tests {
         assert!(good_name("vibevalley") && good_name("a.b-c_d") && !good_name(".x") && !good_name("a b"));
     }
 
-    async fn spawn_github_mock_async(router: vibevalley_kit::web::Router) -> (String, vibevalley_kit::sync::DropGuard) {
+    async fn spawn_github_mock(router: vibevalley_kit::web::Router) -> (String, vibevalley_kit::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
@@ -1213,50 +1212,50 @@ mod tests {
                 "/repos/acme/readonly",
                 get(|| async { Json(serde_json::json!({ "permissions": { "push": false } })) }),
             );
-        let (base_url, _guard) = spawn_github_mock_async(router).await;
+        let (base_url, _guard) = spawn_github_mock(router).await;
 
         let work_token = tempfile::tempdir().unwrap();
         init_git_with_github_origin(&work_token.path().join("repos/writable"), "acme/writable");
         init_git_with_github_origin(&work_token.path().join("repos/readonly"), "acme/readonly");
         let rest = GitHubRest::with_base(base_url.clone(), Arc::new(|| Some(Secret::new("ghp_valid"))));
         let repo_token = Repo::open_with_github_for_test(work_token.path(), Some(rest), missing_gh.clone()).await;
-        let status_token = repo_token.refresh_github_async().await;
+        let status_token = repo_token.refresh_github().await;
         assert_eq!(status_token.auth_mode, GitHubAuthMode::Token);
         assert!(status_token.logged_in);
         assert!(!status_token.installed);
         assert_eq!(status_token.account.as_deref(), Some("octocat"));
-        let summaries = repo_token.list_summaries_async().await;
+        let summaries = repo_token.list_summaries().await;
         let writable = summaries.iter().find(|s| s.name == "writable").unwrap();
         let readonly = summaries.iter().find(|s| s.name == "readonly").unwrap();
         assert!(writable.pull_request.available);
         assert!(!readonly.pull_request.available);
-        repo_token.close_async().await;
+        repo_token.close().await;
 
         let work_bad = tempfile::tempdir().unwrap();
         let bad_rest = GitHubRest::with_base(base_url, Arc::new(|| Some(Secret::new("ghp_invalid"))));
         let repo_bad = Repo::open_with_github_for_test(work_bad.path(), Some(bad_rest), missing_gh.clone()).await;
-        let status_bad = repo_bad.refresh_github_async().await;
+        let status_bad = repo_bad.refresh_github().await;
         assert_eq!(status_bad.auth_mode, GitHubAuthMode::None);
         assert!(!status_bad.logged_in);
         assert_eq!(status_bad.reason, t("server.repo.github.tokenInvalid", &[]));
-        repo_bad.close_async().await;
+        repo_bad.close().await;
 
         let work_gh = tempfile::tempdir().unwrap();
         let repo_gh = Repo::open_with_github_for_test(work_gh.path(), None, logged_gh).await;
-        let status_gh = repo_gh.refresh_github_async().await;
+        let status_gh = repo_gh.refresh_github().await;
         assert_eq!(status_gh.auth_mode, GitHubAuthMode::Gh);
         assert!(status_gh.installed);
         assert!(status_gh.logged_in);
         assert_eq!(status_gh.account.as_deref(), Some("cli-user"));
-        repo_gh.close_async().await;
+        repo_gh.close().await;
 
         let work_none = tempfile::tempdir().unwrap();
         let repo_none = Repo::open_with_github_for_test(work_none.path(), None, missing_gh).await;
-        let status_none = repo_none.refresh_github_async().await;
+        let status_none = repo_none.refresh_github().await;
         assert_eq!(status_none.auth_mode, GitHubAuthMode::None);
         assert!(!status_none.installed);
         assert!(!status_none.logged_in);
         assert_eq!(status_none.reason, t("server.repo.github.noneConfigured", &[]));
-        repo_none.close_async().await;
+        repo_none.close().await;
     }
 }

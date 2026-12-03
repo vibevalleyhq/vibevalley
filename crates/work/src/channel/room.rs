@@ -23,8 +23,8 @@ use super::words;
 use crate::store_types::{ChannelRow, DeliveryRow, MsgRow, ParticipantRow};
 
 impl Chat {
-    /// `place_of_async`: a place's id, or an address as `from` would say it.
-    pub async fn place_of_async(&self, from: &str, channel: &str) -> Result<String, ApiError> {
+    /// `place_of`: a place's id, or an address as `from` would say it.
+    pub async fn place_of(&self, from: &str, channel: &str) -> Result<String, ApiError> {
         if self.model().channel(channel).is_some() {
             return Ok(channel.into());
         }
@@ -43,9 +43,9 @@ impl Chat {
         self.place(id).is_some()
     }
 
-    /// `read_async`: an agent reads a place; a read of the newest moves its
+    /// `read`: an agent reads a place; a read of the newest moves its
     /// cursor.
-    pub async fn read_async(&self, who: &str, opt: ReadOptions) -> Result<ReadResult, ApiError> {
+    pub async fn read(&self, who: &str, opt: ReadOptions) -> Result<ReadResult, ApiError> {
         self.prepare_seat(who);
         let mut inner = self.locked().await;
         let (channel, opened) = self.resolve_target(&mut inner, who, opt.target.as_deref().unwrap_or("")).await?;
@@ -94,8 +94,8 @@ impl Chat {
         Ok(ReadResult { target, messages, older })
     }
 
-    /// `unread_async`: a hint for the one asking; a failure is none, logged.
-    pub async fn unread_async(&self, who: &str, channel: Option<&str>) -> Vec<ChannelUnread> {
+    /// `unread`: a hint for the one asking; a failure is none, logged.
+    pub async fn unread(&self, who: &str, channel: Option<&str>) -> Vec<ChannelUnread> {
         self.prepare_seat(who);
         let model = self.snapshot.get();
         model.unread_of(self.host.as_ref(), who, channel).await.unwrap_or_else(|e| {
@@ -105,7 +105,7 @@ impl Chat {
     }
 
     /// Every channel and direct channel, the default first.
-    pub async fn list_async(&self) -> Result<Vec<Channel>, ApiError> {
+    pub async fn list(&self) -> Result<Vec<Channel>, ApiError> {
         let model = self.snapshot.get();
         let host = self.host.as_ref();
         let mut out = vec![];
@@ -115,8 +115,8 @@ impl Chat {
         Ok(out)
     }
 
-    /// `history_async`: a place's messages before a number, oldest first.
-    pub async fn history_async(&self, channel: &str, before: Option<i64>, limit: Option<i64>) -> Result<Vec<ChatMessage>, ApiError> {
+    /// `history`: a place's messages before a number, oldest first.
+    pub async fn history(&self, channel: &str, before: Option<i64>, limit: Option<i64>) -> Result<Vec<ChatMessage>, ApiError> {
         let at = if self.model().channel(channel).is_some() {
             channel.to_string()
         } else {
@@ -140,11 +140,7 @@ impl Chat {
         Ok(rows.iter().map(to_message).collect())
     }
 
-    pub async fn mark_read(&self, channel: &str, number: i64) -> Result<(), ApiError> {
-        self.mark_read_as_async(&ParticipantId::local_user(), channel, number).await
-    }
-
-    pub async fn mark_read_as_async(&self, who: &ParticipantId, channel: &str, number: i64) -> Result<(), ApiError> {
+    pub async fn mark_read_as(&self, who: &ParticipantId, channel: &str, number: i64) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         if inner.model.channel(channel).is_none() {
             return Err(no_channel(channel));
@@ -165,7 +161,7 @@ impl Chat {
     }
 
     /// `messageLocation`: a message's place and the channel it is in.
-    pub async fn message_location_async(&self, id: &str) -> Result<Option<(Channel, String)>, ApiError> {
+    pub async fn message_location(&self, id: &str) -> Result<Option<(Channel, String)>, ApiError> {
         let Some(m) = self.host.message_by_id_async(id).await? else {
             return Ok(None);
         };
@@ -186,7 +182,7 @@ impl Chat {
 
     /// `userReceipt`: when the user read a message, and whether a later one
     /// took its place; none once it is deleted.
-    pub async fn user_receipt_async(&self, id: &str) -> Result<Option<(ChatMessage, Option<i64>, bool)>, ApiError> {
+    pub async fn user_receipt(&self, id: &str) -> Result<Option<(ChatMessage, Option<i64>, bool)>, ApiError> {
         let Some(row) = self.host.message_by_id_async(id).await?.filter(|r| r.deleted_at.is_none()) else {
             return Ok(None);
         };
@@ -196,17 +192,12 @@ impl Chat {
         Ok(Some((to_message(&row), read_at, superseded)))
     }
 
-    /// Each speaker's newest report the user has read: (from, at, readAt).
-    pub async fn user_read_reports(&self) -> Result<Vec<(String, i64, i64)>, ApiError> {
-        self.host.user_read_reports(&local_user_id()).await
-    }
-
     pub fn home_of(&self, participant: &str) -> Option<String> {
         self.model().home_of(participant)
     }
 
     /// A posted message as it is now, told as when it was committed.
-    pub async fn committed_of_async(&self, message: &str) -> Result<Option<Committed>, ApiError> {
+    pub async fn committed_of(&self, message: &str) -> Result<Option<Committed>, ApiError> {
         let row = self.host.message_by_id_async(message).await?;
         let model = self.model();
         Ok(row.filter(|r| r.deleted_at.is_none()).and_then(|r| model.committed_from(&r)))
@@ -217,7 +208,7 @@ impl Chat {
         self.dispatches.subscribe()
     }
 
-    pub async fn pending_deliveries_all_async(&self) -> Result<Vec<QueuedDelivery>, ApiError> {
+    pub async fn pending_deliveries_all(&self) -> Result<Vec<QueuedDelivery>, ApiError> {
         Ok(self
             .host
             .pending_deliveries_all_async()
@@ -227,7 +218,7 @@ impl Chat {
             .collect())
     }
 
-    pub async fn pending_deliveries_for_async(&self, recipient: &ParticipantId, max_id: i64) -> Result<Vec<QueuedDelivery>, ApiError> {
+    pub async fn pending_deliveries_for(&self, recipient: &ParticipantId, max_id: i64) -> Result<Vec<QueuedDelivery>, ApiError> {
         Ok(self
             .host
             .pending_deliveries_for_recipient_async(recipient.kind_str(), recipient.raw_id(), max_id)
@@ -237,21 +228,21 @@ impl Chat {
             .collect())
     }
 
-    pub async fn delivery_is_pending_async(&self, id: i64) -> Result<bool, ApiError> {
+    pub async fn delivery_is_pending(&self, id: i64) -> Result<bool, ApiError> {
         self.host.delivery_is_pending_async(id).await
     }
 
-    pub async fn settle_delivery_async(&self, id: i64, delivered: bool) -> Result<(), ApiError> {
+    pub async fn settle_delivery(&self, id: i64, delivered: bool) -> Result<(), ApiError> {
         let status = if delivered { "delivered" } else { "failed" };
         self.host.settle_delivery_async(id, status, self.host.now()).await
     }
 
-    pub async fn withdraw_delivery_async(&self, id: i64) -> Result<(), ApiError> {
+    pub async fn withdraw_delivery(&self, id: i64) -> Result<(), ApiError> {
         self.host.settle_delivery_async(id, "withdrawn", self.host.now()).await
     }
 
     /// Registers or updates a human participant (`user:<id>`).
-    pub async fn ensure_human_async(&self, id: &ParticipantId, name: &str) -> Result<(), ApiError> {
+    pub async fn ensure_human(&self, id: &ParticipantId, name: &str) -> Result<(), ApiError> {
         if !id.is_human() {
             return Err(refused(t("server.channel.notYours", &[])));
         }
@@ -277,7 +268,7 @@ impl Chat {
     }
 
     /// Seats an agent under the name it goes by now.
-    pub async fn seat_async(&self, seat: &Seat) -> Result<(), ApiError> {
+    pub async fn seat(&self, seat: &Seat) -> Result<(), ApiError> {
         if self.model().seat_matches(seat) {
             return Ok(());
         }
@@ -288,7 +279,7 @@ impl Chat {
     }
 
     /// A participant gone: in nothing, never back; pending session deliveries withdrawn.
-    pub async fn leave_async(&self, participant: &str) -> Result<(), ApiError> {
+    pub async fn leave(&self, participant: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let at = self.host.now();
         let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
@@ -306,7 +297,7 @@ impl Chat {
     }
 
     /// Makes a participant a member of a place from its newest message on.
-    pub async fn add_follower_async(&self, channel: &str, participant: &str) -> Result<(), ApiError> {
+    pub async fn add_follower(&self, channel: &str, participant: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let Some(last) = inner.model.channel(channel).map(|r| r.last_number.unwrap_or(0)) else {
             return Ok(());
@@ -329,30 +320,11 @@ impl Chat {
         model.channel(id).map(|r| model.place_of(r))
     }
 
-    pub async fn read_up_to_async(&self, participant: &str, channel: &str, number: i64) -> Result<(), ApiError> {
-        let mut inner = self.locked().await;
-        let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-        wtx.set_read(participant, channel, number, self.host.now()).await?;
-        wtx.commit().await
-    }
-
-    pub async fn latest_async(&self, channel: &str) -> Result<i64, ApiError> {
-        self.host.latest_number_async(channel).await
-    }
-
-    pub async fn dispatch_count_async(&self, thread: &str) -> Result<i64, ApiError> {
-        self.host.dispatches_in_async(thread).await
-    }
-
     /// The newest n messages of a place, oldest first.
-    pub async fn recent_rows_async(&self, channel: &str, n: i64) -> Result<Vec<MsgRow>, ApiError> {
+    pub async fn recent_rows(&self, channel: &str, n: i64) -> Result<Vec<MsgRow>, ApiError> {
         let mut rows = self.host.messages_before_async(channel, NO_NUMBER, n).await?;
         rows.reverse();
         Ok(rows)
-    }
-
-    pub async fn rows_after(&self, channel: &str, after: i64) -> Result<Vec<MsgRow>, ApiError> {
-        self.host.messages_after_async(channel, after, 1000).await
     }
 
     pub fn addressed_of(&self, row: &MsgRow) -> AddressedMessage {
@@ -409,7 +381,7 @@ impl Chat {
         )
     }
 
-    pub async fn open_channel_async(&self, name: &str, description: &str, repo: &str) -> Result<Info, ApiError> {
+    pub async fn open_channel(&self, name: &str, description: &str, repo: &str) -> Result<Info, ApiError> {
         let mut inner = self.locked().await;
         let trimmed = name.trim();
         let clean = trimmed.strip_prefix('#').unwrap_or(trimmed).to_string();
@@ -449,7 +421,7 @@ impl Chat {
     }
 
     /// `updateChannel`: a thread changes only its title.
-    pub async fn update_channel_async(&self, id: &str, upd: ChannelUpdate) -> Result<(), ApiError> {
+    pub async fn update_channel(&self, id: &str, upd: ChannelUpdate) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let row = inner
             .model
@@ -662,7 +634,7 @@ impl Chat {
         Ok(())
     }
 
-    pub async fn bind_issue_primary_thread_async(&self, issue_id: &str, channel_id: &str) -> Result<(), ApiError> {
+    pub async fn bind_issue_primary_thread(&self, issue_id: &str, channel_id: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         if inner.model.channel(channel_id).is_none() {
             return Err(no_channel(channel_id));
@@ -781,10 +753,6 @@ impl Chat {
         Ok(id)
     }
 
-    pub async fn mark_unread(&self, channel: &str, number: i64) -> Result<(), ApiError> {
-        self.mark_unread_as(&ParticipantId::local_user(), channel, number).await
-    }
-
     pub async fn mark_unread_as(&self, who: &ParticipantId, channel: &str, number: i64) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         if inner.model.channel(channel).is_none() {
@@ -805,7 +773,7 @@ impl Chat {
         self.publish_user_mentions(&inner.model).await
     }
 
-    pub async fn make_default_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn make_default(&self, id: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let row = inner.model.channel(id).cloned().ok_or_else(|| no_channel(id))?;
         if row.r#type != "channel" {

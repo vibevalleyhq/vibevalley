@@ -51,7 +51,7 @@ impl ChannelEnv for ServerChannelEnv {
 /// Opens the [`Chat`] domain service backed by `ctx` and `storage`.
 pub async fn open_chat_async(ctx: Arc<Context>, storage: Arc<Storage>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
     let service = ctx.service.clone();
-    Chat::open_async(Arc::new(SqlChannelHost::new(service, ServerChannelEnv { ctx, storage })), embeds).await
+    Chat::open(Arc::new(SqlChannelHost::new(service, ServerChannelEnv { ctx, storage })), embeds).await
 }
 
 #[cfg(test)]

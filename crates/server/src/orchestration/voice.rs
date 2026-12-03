@@ -108,7 +108,7 @@ impl VoiceWorkflow {
     pub async fn heard_async(&self, agent: &str, text: &str, picked: Option<&str>, send_key: Option<&str>) -> Result<(), ApiError> {
         self.voice.active_call_greeting(agent)?;
         self.chat
-            .say_async(Saying {
+            .say(Saying {
                 text: text.into(),
                 send_key: send_key.unwrap_or("").into(),
                 source: Some("voice".into()),
@@ -130,7 +130,7 @@ impl VoiceWorkflow {
         self.ctx.spawn("voice.heard", async move {
             if let Err(e) = wf
                 .chat
-                .say_async(Saying {
+                .say(Saying {
                     text,
                     send_key,
                     source: Some("voice".into()),
@@ -149,7 +149,7 @@ impl VoiceWorkflow {
         if text.trim() != greeting
             && let Err(e) = self
                 .chat
-                .post_async(Posting {
+                .post(Posting {
                     from: DEFAULT_ORCHESTRATOR.into(),
                     channel: self.chat.default_channel(),
                     text: text.into(),

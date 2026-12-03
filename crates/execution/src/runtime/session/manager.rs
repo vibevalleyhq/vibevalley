@@ -57,16 +57,16 @@ impl SessionEngine {
         let Some(tr) = &self.0.trajectory else {
             return SessionEventPage::default();
         };
-        tr.events_page_async(input).await.unwrap_or_default()
+        tr.events_page(input).await.unwrap_or_default()
     }
 
     /// Aborts any active turn on a live session and returns its current snapshot.
-    pub async fn stop_async(&self, id: &str) -> Result<Session, ApiError> {
-        let Some(session) = self.session_async(id).await.filter(|s| self.is_live(&s.id)) else {
+    pub async fn stop(&self, id: &str) -> Result<Session, ApiError> {
+        let Some(session) = self.session(id).await.filter(|s| self.is_live(&s.id)) else {
             return Err(helper_ref(id));
         };
         if session.phase.is_working() {
-            let _ = self.abort_turn_async(&session.id).await;
+            let _ = self.abort_turn(&session.id).await;
         }
         Ok(session)
     }
@@ -95,7 +95,7 @@ impl SessionEngine {
     }
 
     pub(crate) async fn watch_session(&self, input: SessionWatchPayload, sink: Sink) -> Result<(), ApiError> {
-        let initial = self.session_async(&input.id).await.ok_or_else(|| helper_ref(&input.id))?;
+        let initial = self.session(&input.id).await.ok_or_else(|| helper_ref(&input.id))?;
         let live = self.0.host.live_subscribe();
         let sessions_sub = self.0.host.subscribe_sessions_slice();
         let workspace_updates = self.watch_workspace(&initial.id);
@@ -128,7 +128,7 @@ async fn workspace_state_event(session: Session, sessions: &SessionEngine) -> Se
 }
 
 async fn emit_watch_state(id: &str, sessions: &SessionEngine, sink: &Sink, cancel: &CancellationToken, previous: &mut Option<SessionWatchEvent>) -> bool {
-    let current = sessions.session_async(id).await;
+    let current = sessions.session(id).await;
     let Some(session) = current else {
         let missing = SessionWatchEvent::Missing { session: id.to_owned() };
         if previous.as_ref() != Some(&missing) {
@@ -168,7 +168,7 @@ async fn watch_session(
     let history: Vec<_> = match &sessions.0.trajectory {
         Some(tr) => match after_seq {
             Some(after) => tr.events_after(&id, None, after, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
-            None => tr.events_tail_async(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
+            None => tr.events_tail(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
         },
         None => Vec::new(),
     };

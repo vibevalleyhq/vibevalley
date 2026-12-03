@@ -62,10 +62,7 @@ impl NoteWorkflow {
             let ch = ch.clone();
             async move {
                 let Some(chat) = ch.upgrade() else { return false };
-                if let Err(err) = chat
-                    .post_attachments_async(&ann.from, &ann.channel, &ann.text, ann.attachments, ann.send_key)
-                    .await
-                {
+                if let Err(err) = chat.post_attachments(&ann.from, &ann.channel, &ann.text, ann.attachments, ann.send_key).await {
                     tracing::warn!(channel = %ann.channel, error = %err, "media announcement post failed");
                 }
                 true
@@ -89,7 +86,7 @@ impl NoteWorkflow {
     pub async fn list_notes_async(&self, req: &NoteListRequest) -> Result<Vec<Note>, ApiError> {
         let mut resolved = req.clone();
         if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            resolved.channel = Some(self.channel.place_of_async(&crate::channel::local_user_id(), ch).await?);
+            resolved.channel = Some(self.channel.place_of(&crate::channel::local_user_id(), ch).await?);
         }
         self.note.list(&resolved).await
     }
@@ -99,7 +96,7 @@ impl NoteWorkflow {
         let sender = channel_sender(&maker.from);
         let mut resolved = req.clone();
         if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            resolved.channel = Some(self.channel.place_of_async(&sender, ch).await?);
+            resolved.channel = Some(self.channel.place_of(&sender, ch).await?);
         }
         let created = self.note.create_for_caller(ctx, &resolved).await?;
         if req.announce != Some(false)
@@ -115,7 +112,7 @@ impl NoteWorkflow {
             };
             let _ = self
                 .channel
-                .post_card_async(&sender, ch, &say, card, maker.run.clone(), format!("note:{}:v1", created.id))
+                .post_card(&sender, ch, &say, card, maker.run.clone(), format!("note:{}:v1", created.id))
                 .await;
         }
         Ok(created)
@@ -303,7 +300,7 @@ impl NoteWorkflow {
             .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
 
         let link = if canon.kind == RelationKind::PrimaryThread {
-            self.channel.bind_issue_primary_thread_async(canon.source.id(), canon.target.id()).await?;
+            self.channel.bind_issue_primary_thread(canon.source.id(), canon.target.id()).await?;
             self.ctx
                 .service
                 .link

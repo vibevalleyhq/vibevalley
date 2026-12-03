@@ -309,7 +309,7 @@ impl std::fmt::Debug for GhProbe {
 impl GhProbe {
     pub(super) async fn run(&self, args: &[&str]) -> Run {
         match self {
-            Self::Cli => gh_async(args).await,
+            Self::Cli => gh(args).await,
             #[cfg(test)]
             Self::Custom(f) => {
                 let f = f.clone();
@@ -324,7 +324,7 @@ impl GhProbe {
     }
 }
 
-async fn gh_async(args: &[&str]) -> Run {
+async fn gh(args: &[&str]) -> Run {
     let mut r = run("gh", args, None, &[("GH_HOST", "github.com"), ("GH_PROMPT_DISABLED", "1")]).await;
     r.out = format!("{}{}", r.out, r.err);
     r
@@ -379,12 +379,7 @@ fn parse_github_probe(version: Run, auth: Option<Run>) -> GitHubStatus {
     s
 }
 
-/// Probes local `gh` installation and authentication status asynchronously.
-pub async fn probe_github_async() -> GitHubStatus {
-    probe_github_with_runner_async(&GhProbe::Cli, None).await
-}
-
-pub(super) async fn probe_github_with_runner_async(gh: &GhProbe, rest: Option<&GitHubRest>) -> GitHubStatus {
+pub(super) async fn probe_github_with_runner(gh: &GhProbe, rest: Option<&GitHubRest>) -> GitHubStatus {
     let version = gh.run(&["--version"]).await;
     if let Some(rest) = rest.filter(|r| r.has_token()) {
         let (installed, ver) = gh_version_from_output(&version);
@@ -494,7 +489,7 @@ impl GitHubCache {
     }
 }
 
-pub(super) async fn probe_capabilities_for_folders_async(
+pub(super) async fn probe_capabilities_for_folders(
     folders: Vec<(String, std::path::PathBuf, bool)>,
     probed: &GitHubStatus,
     cancel: &CancellationToken,
@@ -529,7 +524,7 @@ pub(super) async fn probe_capabilities_for_folders_async(
             if cancel.is_cancelled() {
                 return None;
             }
-            let c = probe_single_capability_async(&path, git, &cancel, rest.as_ref(), &gh).await?;
+            let c = probe_single_capability(&path, git, &cancel, rest.as_ref(), &gh).await?;
             Some((name, c))
         }
     })
@@ -539,7 +534,7 @@ pub(super) async fn probe_capabilities_for_folders_async(
     .collect()
 }
 
-pub(super) async fn probe_single_capability_async(
+pub(super) async fn probe_single_capability(
     path: &Path,
     git: bool,
     cancel: &CancellationToken,

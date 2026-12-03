@@ -7,7 +7,7 @@ use super::engine::SessionEngine;
 use crate::runtime::{Result, RuntimeError};
 
 impl SessionEngine {
-    pub async fn enqueue_mailbox_async(
+    pub async fn enqueue_mailbox(
         &self,
         session_id: &str,
         idempotency_key: &str,
@@ -23,12 +23,12 @@ impl SessionEngine {
             .map_err(RuntimeError::Store)
     }
 
-    pub async fn withdraw_mailbox_async(&self, idempotency_key: &str) -> Result<bool> {
+    pub async fn withdraw_mailbox(&self, idempotency_key: &str) -> Result<bool> {
         let now = self.0.host.now();
         self.0.host.session_withdraw_mailbox(idempotency_key, now).await.map_err(RuntimeError::Store)
     }
 
-    pub async fn withdraw_mailbox_by_message_async(&self, message_id: &str) -> Result<u64> {
+    pub async fn withdraw_mailbox_by_message(&self, message_id: &str) -> Result<u64> {
         let now = self.0.host.now();
         self.0
             .host
@@ -42,7 +42,7 @@ impl SessionEngine {
         self.0.host.session_claim_next_mailbox(session_id, now).await.map_err(RuntimeError::Store)
     }
 
-    pub async fn claim_mailbox_by_key_async(&self, idempotency_key: &str) -> Result<bool> {
+    pub async fn claim_mailbox_by_key(&self, idempotency_key: &str) -> Result<bool> {
         let now = self.0.host.now();
         self.0
             .host
@@ -51,12 +51,12 @@ impl SessionEngine {
             .map_err(RuntimeError::Store)
     }
 
-    pub async fn settle_mailbox_async(&self, id: i64, ok: bool, result: Option<&str>) -> Result<()> {
+    pub async fn settle_mailbox(&self, id: i64, ok: bool, result: Option<&str>) -> Result<()> {
         let now = self.0.host.now();
         self.0.host.session_settle_mailbox(id, ok, result, now).await.map_err(RuntimeError::Store)
     }
 
-    pub async fn mailbox_entries_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+    pub async fn mailbox_entries(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
         self.0.host.session_list_mailbox(session_id).await.map_err(RuntimeError::Store)
     }
 
@@ -65,11 +65,11 @@ impl SessionEngine {
         self.0.host.session_drain_passive_context(session_id, now).await.map_err(RuntimeError::Store)
     }
 
-    pub async fn has_pending_issue_comments_async(&self, session_id: &str) -> Result<bool> {
+    pub async fn has_pending_issue_comments(&self, session_id: &str) -> Result<bool> {
         self.0.host.session_has_pending_issue_comments(session_id).await.map_err(RuntimeError::Store)
     }
 
-    pub async fn claim_pending_issue_comments_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+    pub async fn claim_pending_issue_comments(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
         let now = self.0.host.now();
         self.0
             .host
@@ -78,7 +78,7 @@ impl SessionEngine {
             .map_err(RuntimeError::Store)
     }
 
-    pub async fn requeue_claimed_mailboxes_async(&self, ids: &[i64]) -> Result<()> {
+    pub async fn requeue_claimed_mailboxes(&self, ids: &[i64]) -> Result<()> {
         let now = self.0.host.now();
         self.0.host.session_requeue_claimed_mailboxes(ids, now).await.map_err(RuntimeError::Store)
     }

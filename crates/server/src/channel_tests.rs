@@ -34,7 +34,7 @@ async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
     let gid = chat.default_channel();
 
     let (msg, _) = chat
-        .say_async(Saying {
+        .say(Saying {
             channel: Some(gid.clone()),
             text: "decontended wal read check".into(),
             send_key: "decontend-1".into(),
@@ -42,7 +42,7 @@ async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
         })
         .await
         .unwrap();
-    chat.pin_async(&msg.id, true).await.unwrap();
+    chat.pin(&msg.id, true).await.unwrap();
 
     // Hold BOTH the channel write mutex (`chat.inner`) AND a write transaction simultaneously.
     let _write_mutex_guard = chat.locked().await;
@@ -53,18 +53,18 @@ async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
     let reader_chat = chat.clone();
     let reader_gid = gid.clone();
     let reader = vibevalley_kit::task::spawn(async move {
-        let channels = reader_chat.list_async().await.unwrap();
+        let channels = reader_chat.list().await.unwrap();
         assert!(!channels.is_empty());
-        let history = reader_chat.history_async(&reader_gid, None, Some(20)).await.unwrap();
+        let history = reader_chat.history(&reader_gid, None, Some(20)).await.unwrap();
         assert_eq!(history.len(), 1);
-        let hits = reader_chat.search_async("decontended", None).await.unwrap();
+        let hits = reader_chat.search("decontended", None).await.unwrap();
         assert_eq!(hits.len(), 1);
-        let pins = reader_chat.pins_async(&reader_gid).await.unwrap();
+        let pins = reader_chat.pins(&reader_gid).await.unwrap();
         assert_eq!(pins.len(), 1);
-        let recent = reader_chat.recent_rows_async(&reader_gid, 10).await.unwrap();
+        let recent = reader_chat.recent_rows(&reader_gid, 10).await.unwrap();
         assert_eq!(recent.len(), 1);
-        let _unread = reader_chat.unread_async(&local_user_id(), None).await;
-        let _pending = reader_chat.pending_deliveries_all_async().await.unwrap();
+        let _unread = reader_chat.unread(&local_user_id(), None).await;
+        let _pending = reader_chat.pending_deliveries_all().await.unwrap();
         assert_eq!(reader_chat.default_channel(), reader_gid);
     });
 
@@ -86,7 +86,7 @@ async fn async_channel_operations_and_thread_idempotency() {
     let (ctx, storage) = test_context(dir.path()).await;
     let chat = open_chat_async(ctx.clone(), storage, false).await.unwrap();
 
-    let cid = chat.open_channel_async("async-room", "native async room", "").await.unwrap().id;
+    let cid = chat.open_channel("async-room", "native async room", "").await.unwrap().id;
 
     chat.handle_message_send(
         SayRequest {
@@ -101,15 +101,15 @@ async fn async_channel_operations_and_thread_idempotency() {
     .await
     .unwrap();
 
-    let history = chat.history_async(&cid, None, Some(10)).await.unwrap();
+    let history = chat.history(&cid, None, Some(10)).await.unwrap();
     assert_eq!(history.len(), 1);
     let msg_id = history[0].id.clone();
 
-    let t1 = chat.create_thread_async(&msg_id, Some("thread-key-1")).await.unwrap();
-    let t2 = chat.create_thread_async(&msg_id, Some("thread-key-1")).await.unwrap();
+    let t1 = chat.create_thread(&msg_id, Some("thread-key-1")).await.unwrap();
+    let t2 = chat.create_thread(&msg_id, Some("thread-key-1")).await.unwrap();
     assert_eq!(t1, t2);
 
-    let listed = chat.list_async().await.unwrap();
+    let listed = chat.list().await.unwrap();
     assert!(listed.iter().any(|c| c.id == cid));
 
     ctx.shutdown(Duration::from_secs(2)).await;
@@ -121,7 +121,7 @@ async fn channel_follow_and_reports_emit_reset_when_history_catch_up_fails() {
     let dir = tempfile::tempdir().unwrap();
     let (ctx, storage) = test_context(dir.path()).await;
     let chat = open_chat_async(ctx.clone(), storage, false).await.unwrap();
-    let cid = chat.open_channel_async("reset-room", "reset room", "").await.unwrap().id;
+    let cid = chat.open_channel("reset-room", "reset room", "").await.unwrap().id;
 
     // Close DB so history catch-up fails inside the spawned follow/reports tasks.
     ctx.service.close().await;

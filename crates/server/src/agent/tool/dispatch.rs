@@ -62,7 +62,7 @@ impl ToolRegistry {
 
     pub(super) async fn session_mode(&self, session: &Session) -> HelperRunMode {
         let item = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
-        to_helper_run_mode(self.runtime.session_engine().helper_mode_async(session, item.as_ref()).await)
+        to_helper_run_mode(self.runtime.session_engine().helper_mode(session, item.as_ref()).await)
     }
 
     pub(super) async fn call_helper(&self, session: Session, name: &str, args_json: &str) -> Result<String, String> {

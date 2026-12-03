@@ -821,7 +821,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     }
 
     // Verify `afterSeq` filtering on a second `session.watch` subscription.
-    vibevalley_kit::rt::block_on(server.test_internals().runtime.trajectory().flush_async(true));
+    vibevalley_kit::rt::block_on(server.test_internals().runtime.trajectory().flush(true));
     let all_page = call("session.event.list", json!({ "id": sid })).data.unwrap();
     let all_arr = all_page["events"].as_array().unwrap();
     assert!(all_arr.len() >= 3, "{all_page}");
@@ -1238,9 +1238,9 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
         crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.phase.is_working())
     });
 
-    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(helper)).unwrap();
     assert_eq!(call("repo.create", json!({ "name": "farm" })).biz_code, 0);
     let issue = call("issue.create", json!({ "title": "parallel work", "repo": "farm", "agent": helper.id }))
         .data
@@ -1262,7 +1262,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     assert_eq!(wrong.biz_code, BizCode::SessionRefused.code());
 
     // Dismissing the workspace session emits `missing` to `session.watch`.
-    vibevalley_kit::rt::block_on(server.test_internals().runtime.session_engine().dismiss_async(&sid)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().runtime.session_engine().dismiss(&sid)).unwrap();
     let miss = recv_until(&mut rx, "missing event after dismiss", |v| {
         v["kind"] == "missing" && v["session"] == sid.as_str()
     });
@@ -1689,7 +1689,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     assert!(bundle.farm.view.plots.is_empty());
     assert!(bundle.farm.progress.as_ref().is_none_or(|p| p.agents.is_empty()));
     assert!(
-        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_async("antigravity"))
+        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_memories("antigravity"))
             .unwrap()
             .is_empty()
     );
@@ -1699,7 +1699,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
 
     // Attach a ContextRef::Note binding dynamically to the User session and persist across restart.
     let binding = vibevalley_protocol::ContextRef::Note { id: "n-1".into() };
-    let attached_data = vibevalley_kit::rt::block_on(server.test_internals().runtime.session_engine().attach_binding_async(
+    let attached_data = vibevalley_kit::rt::block_on(server.test_internals().runtime.session_engine().attach_binding(
         vibevalley_protocol::SessionBindingInput {
             id: sid.clone(),
             binding: binding.clone(),
@@ -1722,7 +1722,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
             .test_internals()
             .runtime
             .session_engine()
-            .detach_binding_async(vibevalley_protocol::SessionBindingInput { id: sid.clone(), binding }),
+            .detach_binding(vibevalley_protocol::SessionBindingInput { id: sid.clone(), binding }),
     )
     .unwrap();
     assert!(detached_data.bindings.is_empty());

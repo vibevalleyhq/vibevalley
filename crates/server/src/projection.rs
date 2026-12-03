@@ -106,7 +106,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         if !needs_channels && !needs_mentions {
             return Ok(Default::default());
         }
-        match sources.channel.projection_chat_bundle_async(needs_channels, needs_mentions).await {
+        match sources.channel.projection_chat_bundle(needs_channels, needs_mentions).await {
             Ok(bundle) => Ok(bundle),
             Err(e) => Err(e.message),
         }
@@ -174,7 +174,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             },
             SliceKind::Inbox => match (&shared_bundle, &chat_bundle) {
                 (Ok(Some((_, _, shared))), Ok(chat)) => {
-                    let crons = sources.cron.list_async().await.unwrap_or_default();
+                    let crons = sources.cron.list().await.unwrap_or_default();
                     let (call, call_reason) = sources.ctx.live.call_snapshot();
                     let slice = Arc::new(project_inbox_shared(
                         shared,
@@ -193,7 +193,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             SliceKind::Ops => match sources.note.media.list().await {
                 Ok(media) => {
                     let input = OpsInput {
-                        crons: sources.cron.list_async().await.unwrap_or_default(),
+                        crons: sources.cron.list().await.unwrap_or_default(),
                         media: Some(media),
                     };
                     let slice = Arc::new(project_ops(&input, seq));
@@ -277,7 +277,7 @@ pub(crate) fn finish_boot_and_start_feeds(
         if warmup_cancel.is_cancelled() {
             return;
         }
-        let summaries = warmup_repo.list_summaries_async().await;
+        let summaries = warmup_repo.list_summaries().await;
         if !summaries.is_empty() && !warmup_cancel.is_cancelled() {
             warmup_ctx.mark_dirty(SliceMask::BOARD);
         }

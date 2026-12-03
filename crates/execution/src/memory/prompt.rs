@@ -24,7 +24,7 @@ impl Memory {
     }
 
     async fn render_prompt(&self, agent: &str) -> String {
-        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles(), self.list_async(agent));
+        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles(), self.list_memories(agent));
         let profiles = profiles_res.unwrap_or_default();
         let notes = notes_res.unwrap_or_default();
         let note_lines: Vec<String> = notes
@@ -68,7 +68,7 @@ impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
                 repo: String::new(),
                 by: self.by.clone(),
             };
-            self.store.write_async(&note).await.map(|_| ()).map_err(|e| e.message)?;
+            self.store.write(&note).await.map(|_| ()).map_err(|e| e.message)?;
             self.cached_prompt.set(self.store.render_prompt(&self.agent).await);
             Ok(())
         })
@@ -78,7 +78,7 @@ impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
         Box::pin(async move {
             let users: HashSet<String> = self
                 .store
-                .list_async(&self.agent)
+                .list_memories(&self.agent)
                 .await
                 .map_err(|e| e.message)?
                 .into_iter()
@@ -91,7 +91,7 @@ impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
                 .filter(|l| !l.is_empty())
                 .filter(|l| !users.contains(l) && !l.strip_prefix(m::FROM_USER).is_some_and(|rest| users.contains(rest.trim())))
                 .collect();
-            let lines = self.store.rewrite_async(&self.agent, &notes, self.by.clone()).await.map_err(|e| e.message)?;
+            let lines = self.store.rewrite(&self.agent, &notes, self.by.clone()).await.map_err(|e| e.message)?;
             self.cached_prompt.set(self.store.render_prompt(&self.agent).await);
             Ok(lines)
         })

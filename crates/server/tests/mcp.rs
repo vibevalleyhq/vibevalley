@@ -127,10 +127,10 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
 
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let att_bytes = b"design spec notes for coding agent";
     let att_id = upload_text_attachment(&app, "spec.txt", att_bytes);
     let expected_cas_path = dir.path().join("attachments").join(&att_id);
@@ -640,11 +640,11 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
     assert_eq!(created_skill.biz_code, 0, "{}", created_skill.message);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "窄权限帮工".into();
     helper.toolsets = vec![vibevalley_protocol::Toolset::Issue];
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     let made = call("issue.create", json!({ "title": "narrow check", "repo": "farm", "agent": "窄权限帮工" }));
     let id = made.data.unwrap()["id"].as_str().unwrap().to_string();

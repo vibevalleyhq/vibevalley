@@ -42,7 +42,7 @@ impl Orchestrator {
         let level = level.to_owned();
         let summary = summary.to_owned();
         self.ctx.spawn("memory.compaction_episode", async move {
-            let session = orch.runtime.session_async(&session_id).await;
+            let session = orch.runtime.session(&session_id).await;
             let agent = session
                 .as_ref()
                 .and_then(|s| s.profile.clone())
@@ -129,7 +129,7 @@ impl Orchestrator {
             let key = format!("passive:{profile}:{}", d.message_id);
             let _ = self
                 .runtime
-                .enqueue_mailbox_async(profile, &key, MailboxSource::PassiveContext, Some(&d.message_id), &line)
+                .enqueue_mailbox(profile, &key, MailboxSource::PassiveContext, Some(&d.message_id), &line)
                 .await;
             return Ok(true);
         }
@@ -213,7 +213,7 @@ impl Orchestrator {
             {
                 tracing::warn!(mailbox_id = id, recipient = profile, error = %err, "daemon session settle_mailbox failed");
             }
-            if let Err(e) = self.chat.react_async(&c.row.id, profile, HANDED_EMOJI, true).await {
+            if let Err(e) = self.chat.react(&c.row.id, profile, HANDED_EMOJI, true).await {
                 tracing::warn!(message_id = %c.row.id, recipient = profile, error = %e.message, "daemon session react 👀 failed");
             }
             Ok(true)
@@ -277,7 +277,7 @@ impl Orchestrator {
     pub async fn answer(self: &Arc<Self>, text: &str) -> Result<Reply, ApiError> {
         let reply = self.open_port();
         self.chat
-            .say_async(Saying {
+            .say(Saying {
                 text: text.into(),
                 send_key: uuid::Uuid::new_v4().to_string(),
                 source: Some("voice".into()),
@@ -435,7 +435,7 @@ impl Orchestrator {
             if should_post {
                 let _ = self
                     .chat
-                    .post_async(Posting {
+                    .post(Posting {
                         from: me.id.clone(),
                         channel: route.channel.clone(),
                         text: why,
@@ -484,7 +484,7 @@ impl Orchestrator {
         if id.is_empty() {
             return Err(ApiError::new(BizCode::InvalidInput, "session id must be nonempty"));
         }
-        let session = self.runtime.session_async(id).await;
+        let session = self.runtime.session(id).await;
         let is_daemon = session.as_ref().is_some_and(|s| s.controller == SessionController::Daemon) || self.profile.is_orchestrator(id);
         if is_daemon {
             let model = self.model_of(id).unwrap_or_default();
@@ -515,7 +515,7 @@ impl Orchestrator {
             };
         }
         let Some(session) = session else {
-            if self.runtime.past_session_async(id).await.is_some() {
+            if self.runtime.past_session(id).await.is_some() {
                 return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
             }
             return Err(missing(t("server.helperRef", &[("id", id.into())]), LookIn::Session));
@@ -600,13 +600,13 @@ impl Orchestrator {
         if input.script.trim().is_empty() {
             return Err(ApiError::new(BizCode::InvalidInput, t("server.session.codemode.emptyScript", &[])));
         }
-        let session = self.runtime.session_async(id).await;
+        let session = self.runtime.session(id).await;
         let is_daemon = session.as_ref().is_some_and(|s| s.controller == SessionController::Daemon) || self.profile.is_orchestrator(id);
         let conv = if is_daemon {
             id.to_owned()
         } else {
             let Some(session) = session else {
-                if self.runtime.past_session_async(id).await.is_some() {
+                if self.runtime.past_session(id).await.is_some() {
                     return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
                 }
                 return Err(missing(t("server.helperRef", &[("id", id.into())]), LookIn::Session));

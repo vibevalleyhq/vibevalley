@@ -124,7 +124,7 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
             };
             if let OutboxEvent::SessionRemember { agent, text, repo } = delivery.decode_event().map_err(|e| format!("invalid remember outbox event: {e}"))?
                 && let Err(e) = store
-                    .write_async(&Note {
+                    .write(&Note {
                         agent,
                         text,
                         repo: repo.unwrap_or_default(),

@@ -36,7 +36,7 @@ pub fn profile_host(ctx: Arc<Context>) -> Arc<dyn ProfileHost> {
 }
 
 pub async fn open_profile_async(ctx: Arc<Context>, home: &Path, starters: &[String], registry: Arc<Registry>, probe: bool) -> std::io::Result<Arc<Profile>> {
-    Profile::open_async(profile_host(ctx), home, starters, registry, probe).await
+    Profile::open(profile_host(ctx), home, starters, registry, probe).await
 }
 
 pub(crate) mod prompts {

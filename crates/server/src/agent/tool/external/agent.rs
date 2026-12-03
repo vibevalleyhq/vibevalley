@@ -83,5 +83,5 @@ async fn tool_agent_register(tools: &ToolRegistry, _home: Option<&Path>, tool_na
     req.duty = req.duty.map(|d| d.trim().to_string());
     req.avatar = non_empty_trimmed(req.avatar);
     req.code = non_empty_trimmed(req.code);
-    api_json(tools.profile.agent_register_async(req).await.map(AgentRosterItem::from))
+    api_json(tools.profile.agent_register(req).await.map(AgentRosterItem::from))
 }

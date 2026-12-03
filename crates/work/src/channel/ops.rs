@@ -10,13 +10,13 @@ use super::types::{Picked, Saying, Seat, agent_seat_id, local_user_id};
 
 impl Chat {
     /// Seats an orchestrator under its profile name and ensures its direct channel exists.
-    pub async fn seat_orchestrator_async(&self, agent: &Agent) -> Result<(), ApiError> {
+    pub async fn seat_orchestrator(&self, agent: &Agent) -> Result<(), ApiError> {
         let name = if agent.name.trim().is_empty() {
             t("server.channel.name.orchestrator", &[])
         } else {
             agent.name.trim().to_string()
         };
-        self.seat_async(&Seat {
+        self.seat(&Seat {
             id: agent.id.clone(),
             name,
             agent: None,
@@ -29,11 +29,11 @@ impl Chat {
     /// Creates or retrieves the direct channel with a resolved agent profile.
     pub async fn direct_with_agent(&self, agent: &Agent, is_orchestrator: bool) -> Result<String, ApiError> {
         if is_orchestrator {
-            self.seat_orchestrator_async(agent).await?;
+            self.seat_orchestrator(agent).await?;
             return self.create_direct(&agent.id).await;
         }
         let seat = agent_seat_id(&agent.id);
-        self.seat_async(&Seat {
+        self.seat(&Seat {
             id: seat.clone(),
             name: agent.name.clone(),
             agent: Some(agent.id.clone()),
@@ -55,7 +55,7 @@ impl Chat {
             on_station(station);
         }
         let was_idle = !self.host.call_is_live();
-        self.say_async(Saying {
+        self.say(Saying {
             text: body.text,
             from: body.from,
             from_name: body.from_name,
@@ -78,13 +78,13 @@ impl Chat {
 
     pub async fn handle_create(&self, req: <ops::ChannelCreate as Op>::Input) -> Result<String, ApiError> {
         let created = self
-            .open_channel_async(&req.name, req.description.as_deref().unwrap_or(""), req.repo.as_deref().unwrap_or(""))
+            .open_channel(&req.name, req.description.as_deref().unwrap_or(""), req.repo.as_deref().unwrap_or(""))
             .await?;
         Ok(created.id)
     }
 
     pub async fn handle_update(&self, req: <ops::ChannelUpdate as Op>::Input) -> Result<(), ApiError> {
-        self.update_channel_async(
+        self.update_channel(
             &req.id,
             ChannelUpdate {
                 description: req.description,
@@ -99,12 +99,12 @@ impl Chat {
     }
 
     pub async fn handle_message_list(&self, req: <ops::ChannelMessageList as Op>::Input) -> Result<Vec<ChatMessage>, ApiError> {
-        self.history_async(&req.id, req.before, req.limit).await
+        self.history(&req.id, req.before, req.limit).await
     }
 
     pub async fn handle_mark_read(&self, req: <ops::ChannelMarkRead as Op>::Input) -> Result<(), ApiError> {
         let who = req.from.unwrap_or_else(ParticipantId::local_user);
-        self.mark_read_as_async(&who, &req.id, req.number)
+        self.mark_read_as(&who, &req.id, req.number)
             .await
             .map_err(|e| ApiError::new(BizCode::ChannelNotFound, e.message).with_next(vec![LookIn::Channel.next()]))
     }
@@ -115,32 +115,32 @@ impl Chat {
     }
 
     pub async fn handle_message_delete(&self, req: <ops::ChannelMessageDelete as Op>::Input) -> Result<(), ApiError> {
-        self.remove_async(&req.id).await
+        self.remove(&req.id).await
     }
 
     pub async fn handle_message_preview_delete(&self, req: <ops::ChannelMessagePreviewDelete as Op>::Input) -> Result<Preview, ApiError> {
-        self.preview_remove_async(&req.id).await
+        self.preview_remove(&req.id).await
     }
 
     pub async fn handle_message_search(&self, req: <ops::ChannelMessageSearch as Op>::Input) -> Result<Vec<MessageHit>, ApiError> {
-        self.search_async(&req.text, req.channel.as_deref()).await
+        self.search(&req.text, req.channel.as_deref()).await
     }
 
     pub async fn handle_reaction_set(&self, req: <ops::ChannelReactionSet as Op>::Input) -> Result<ChatMessage, ApiError> {
         let who = req.from.unwrap_or_else(ParticipantId::local_user).to_string();
-        self.react_async(&req.id, &who, &req.emoji, req.on).await
+        self.react(&req.id, &who, &req.emoji, req.on).await
     }
 
     pub async fn handle_pin_set(&self, req: <ops::ChannelPinSet as Op>::Input) -> Result<ChatMessage, ApiError> {
-        self.pin_async(&req.id, req.on).await
+        self.pin(&req.id, req.on).await
     }
 
     pub async fn handle_pin_list(&self, req: <ops::ChannelPinList as Op>::Input) -> Result<Vec<ChatMessage>, ApiError> {
-        self.pins_async(&req.id).await
+        self.pins(&req.id).await
     }
 
     pub async fn handle_thread_create(&self, req: <ops::ChannelThreadCreate as Op>::Input) -> Result<String, ApiError> {
-        self.create_thread_async(&req.id, req.request_key.as_deref()).await
+        self.create_thread(&req.id, req.request_key.as_deref()).await
     }
 
     pub async fn handle_archive_set(&self, req: <ops::ChannelArchiveSet as Op>::Input) -> Result<(), ApiError> {
@@ -176,10 +176,10 @@ impl Chat {
     }
 
     pub async fn handle_list(&self) -> Result<Vec<Channel>, ApiError> {
-        self.list_async().await
+        self.list().await
     }
 
     pub async fn handle_unread_list(&self) -> Vec<ChannelUnread> {
-        self.unread_async(&local_user_id(), None).await
+        self.unread(&local_user_id(), None).await
     }
 }

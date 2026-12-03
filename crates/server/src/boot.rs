@@ -118,7 +118,7 @@ pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, exe
 
 pub(crate) async fn seat_orchestrators_and_watch(ctx: &Context, profile: &Arc<Profile>, channel: &Arc<Chat>) {
     for orch in profile.orchestrators() {
-        if let Err(e) = channel.seat_orchestrator_async(&orch).await {
+        if let Err(e) = channel.seat_orchestrator(&orch).await {
             tracing::warn!(orchestrator_id = %orch.id, error = %e.message, "failed to seat orchestrator in chat");
         }
     }
@@ -129,7 +129,7 @@ pub(crate) async fn seat_orchestrators_and_watch(ctx: &Context, profile: &Arc<Pr
         {
             let agent = agent.clone();
             ctx_seat.spawn("channel.seat_orchestrator", async move {
-                if let Err(e) = c.seat_orchestrator_async(&agent).await {
+                if let Err(e) = c.seat_orchestrator(&agent).await {
                     tracing::warn!(agent_id = %agent.id, error = %e.message, "failed to seat orchestrator in chat");
                 }
             });
@@ -167,10 +167,10 @@ pub(crate) fn register_session_reported_outbox(
                 sc.handle_report_async(&report).await;
             }
             if let Some(rt) = rt.upgrade()
-                && let Some(reported) = rt.session_async(&report.id).await
+                && let Some(reported) = rt.session(&report.id).await
             {
                 if let Some(ag) = ag.upgrade() {
-                    ag.memory.keep_session_reported_async(&reported).await;
+                    ag.memory.keep_session_reported(&reported).await;
                     ag.profile
                         .fleet
                         .on_session_reported(&reported.runtime, report.spent.as_ref().and_then(|s| s.cny).map(|n| n.0));

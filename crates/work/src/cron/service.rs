@@ -69,7 +69,7 @@ pub struct Scheduler {
 
 impl Scheduler {
     /// Opens the scheduler and marks initial projection slices dirty if stored crons exist.
-    pub async fn open_async(host: Arc<dyn CronHost>) -> Result<Arc<Scheduler>, ApiError> {
+    pub async fn open(host: Arc<dyn CronHost>) -> Result<Arc<Scheduler>, ApiError> {
         let stored = host.list_crons_async().await?;
         if !stored.is_empty() {
             let mut dirty = SliceMask::OPS;
@@ -90,31 +90,27 @@ impl Scheduler {
     }
 
     /// Marks the scheduler closed.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
     }
 
     /// Reads all scheduled crons directly from persistent storage.
-    pub async fn list_async(&self) -> Result<Vec<Cron>, ApiError> {
+    pub async fn list(&self) -> Result<Vec<Cron>, ApiError> {
         self.host.list_crons_async().await
     }
 
-    pub async fn issue_of_async(&self, cron_id: &str) -> Option<String> {
+    pub async fn issue_of(&self, cron_id: &str) -> Option<String> {
         self.host.issue_of_cron_async(cron_id).await
     }
 
-    pub async fn cron_of_async(&self, issue_id: &str) -> Option<String> {
+    pub async fn cron_of(&self, issue_id: &str) -> Option<String> {
         self.host.cron_of_issue_async(issue_id).await
     }
 
     /// Persists `cron` with optimistic-locking verification (keeping its linked issue, if any)
     /// and marks dirty slices.
     async fn put_checked(&self, cron: &Cron, prev_pending: bool, expected_revision: Option<i64>) -> Result<(), ApiError> {
-        let issue_id = if expected_revision.is_some() {
-            self.issue_of_async(&cron.id).await
-        } else {
-            None
-        };
+        let issue_id = if expected_revision.is_some() { self.issue_of(&cron.id).await } else { None };
         self.host.upsert_cron_checked_async(cron, issue_id.as_deref(), expected_revision).await?;
         let mut dirty = SliceMask::OPS;
         if prev_pending || cron.pending {
@@ -125,7 +121,7 @@ impl Scheduler {
     }
 
     async fn advance_due(&self, due: &DueCron, prev_pending: bool) -> Result<(), ApiError> {
-        let issue_id = self.issue_of_async(&due.cron.id).await;
+        let issue_id = self.issue_of(&due.cron.id).await;
         self.host.advance_and_enqueue_due_async(&due.cron, issue_id.as_deref(), due).await?;
         let mut dirty = SliceMask::OPS;
         if prev_pending || due.cron.pending {
@@ -136,8 +132,8 @@ impl Scheduler {
     }
 
     /// Links (or unlinks) `cron_id` with `issue_id` and marks issue slices dirty.
-    pub async fn link_issue_async(&self, cron_id: &str, issue_id: Option<&str>) -> Result<(), ApiError> {
-        let prev = self.issue_of_async(cron_id).await;
+    pub async fn link_issue(&self, cron_id: &str, issue_id: Option<&str>) -> Result<(), ApiError> {
+        let prev = self.issue_of(cron_id).await;
         self.host.set_cron_issue_async(cron_id, issue_id).await?;
         if prev.as_deref() != issue_id {
             self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX | SliceMask::FARM);
@@ -145,7 +141,7 @@ impl Scheduler {
         Ok(())
     }
 
-    pub async fn find_async(&self, id: &str) -> Result<Cron, ApiError> {
+    pub async fn find(&self, id: &str) -> Result<Cron, ApiError> {
         self.host
             .get_cron_with_revision_async(id)
             .await?
@@ -161,7 +157,7 @@ impl Scheduler {
     }
 
     /// Creates a cron job using pre-resolved channel metadata and agent id.
-    pub async fn add_resolved_async(
+    pub async fn add_resolved(
         &self,
         req: CronRequest,
         by: ActorKind,
@@ -217,10 +213,10 @@ impl Scheduler {
         Ok(cron)
     }
 
-    pub async fn remove_async(&self, id: &str) -> Result<Cron, ApiError> {
+    pub async fn remove(&self, id: &str) -> Result<Cron, ApiError> {
         let _l = self.lock.lock().await;
-        let was = self.find_async(id).await?;
-        let prev_issue = self.issue_of_async(id).await;
+        let was = self.find(id).await?;
+        let prev_issue = self.issue_of(id).await;
         self.host.remove_cron_async(id).await?;
         let mut dirty = SliceMask::OPS;
         if was.pending {
@@ -233,8 +229,8 @@ impl Scheduler {
         Ok(was)
     }
 
-    pub async fn preview_remove_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let was = self.find_async(id).await?;
+    pub async fn preview_remove(&self, id: &str) -> Result<Preview, ApiError> {
+        let was = self.find(id).await?;
         let rules = vibevalley_core::cron_to_rules(&was);
         Ok(Preview {
             does: vec![t(
@@ -249,10 +245,10 @@ impl Scheduler {
 
     /// Advances `last_run` for every cron due now and returns the claimed runs for
     /// orchestration dispatch.
-    pub async fn take_due_async(&self) -> Vec<DueCron> {
+    pub async fn take_due(&self) -> Vec<DueCron> {
         let _l = self.lock.lock().await;
         let at = self.host.now();
-        let all = match self.list_async().await {
+        let all = match self.list().await {
             Ok(all) => all,
             Err(e) => {
                 self.host
@@ -294,13 +290,13 @@ impl Scheduler {
         claimed
     }
 
-    pub async fn update_endpoint_async(&self, id: &str, enabled: Option<bool>) -> Result<(), ApiError> {
+    pub async fn update_endpoint(&self, id: &str, enabled: Option<bool>) -> Result<(), ApiError> {
         match enabled {
             Some(enabled) => {
                 self.set_enabled(id, enabled).await?;
             }
             None => {
-                self.find_async(id).await?;
+                self.find(id).await?;
             }
         }
         Ok(())

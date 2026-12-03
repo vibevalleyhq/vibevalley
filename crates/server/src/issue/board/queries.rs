@@ -14,10 +14,10 @@ impl Board {
             return String::new();
         }
         if let Some(repos) = &self.repos {
-            if let Some(name) = repos.infer_name_for_dir_async(Path::new(trimmed)).await {
+            if let Some(name) = repos.infer_name_for_dir(Path::new(trimmed)).await {
                 return name;
             }
-            if repos.resolve_dir_async(trimmed).await.is_some() {
+            if repos.resolve_dir(trimmed).await.is_some() {
                 return trimmed.to_string();
             }
         }
@@ -32,7 +32,7 @@ impl Board {
         }
         let hint = issue.repo.as_deref().map(str::trim).filter(|r| !r.is_empty())?;
         if let Some(repos) = &self.repos
-            && let Some(dir) = repos.resolve_dir_async(hint).await
+            && let Some(dir) = repos.resolve_dir(hint).await
         {
             return Some(dir);
         }
@@ -143,7 +143,7 @@ impl Board {
     pub async fn open_issue_for_branch_async(&self, cwd: &str, branch: &str) -> Option<Issue> {
         let cwd_canon = tokio::fs::canonicalize(cwd).await.ok();
         let inferred_repo = match &self.repos {
-            Some(repos) => repos.infer_name_for_dir_async(Path::new(cwd)).await,
+            Some(repos) => repos.infer_name_for_dir(Path::new(cwd)).await,
             None => None,
         };
         let issues = self.issues_async().await.ok()?;
@@ -175,7 +175,7 @@ impl Board {
             }
             if let Some(repo) = &issue.repo
                 && let Some(repos) = &self.repos
-                && let Some(dir) = repos.resolve_dir_async(repo).await
+                && let Some(dir) = repos.resolve_dir(repo).await
                 && tokio::fs::canonicalize(&dir).await.ok() == cwd_canon
             {
                 return Some(issue);

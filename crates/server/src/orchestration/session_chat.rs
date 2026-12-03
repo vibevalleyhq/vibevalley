@@ -127,12 +127,12 @@ impl SessionChat {
                     let Some(sc) = w.upgrade() else { return false };
                     match ev {
                         SessionLifecycleEvent::Changed(session) => {
-                            if session.is_direct_talker() && sc.runtime.session_engine().session_issue_id_async(&session.id).await.is_none() {
+                            if session.is_direct_talker() && sc.runtime.session_engine().session_issue_id(&session.id).await.is_none() {
                                 seat_direct_session(&sc.channel, &session).await;
                             }
                         }
                         SessionLifecycleEvent::Left { id, .. } => {
-                            if let Err(e) = sc.channel.leave_async(&id).await {
+                            if let Err(e) = sc.channel.leave(&id).await {
                                 tracing::warn!(session_id = %id, error = %e.message, "session-chat leave failed");
                             }
                             sessions_left(&sc.board, &sc.channel).await;
@@ -157,7 +157,7 @@ impl SessionChat {
     async fn sync_seats(&self) {
         let sessions = self.board.sessions_async().await.unwrap_or_default();
         for h in sessions.iter().filter(|x| x.is_direct_talker()) {
-            if self.runtime.session_engine().session_issue_id_async(&h.id).await.is_none() {
+            if self.runtime.session_engine().session_issue_id(&h.id).await.is_none() {
                 seat_direct_session(&self.channel, h).await;
             }
         }
@@ -165,7 +165,7 @@ impl SessionChat {
     }
 
     async fn withdraw_message_mailbox(&self, message_id: &str) {
-        if let Err(err) = self.runtime.session_engine().withdraw_mailbox_by_message_async(message_id).await {
+        if let Err(err) = self.runtime.session_engine().withdraw_mailbox_by_message(message_id).await {
             tracing::warn!(message_id, error = %err, "session_chat failed to withdraw removed message mailbox");
         }
     }
@@ -178,7 +178,7 @@ impl SessionChat {
                 None => return,
             },
         };
-        if s.is_direct_talker() && self.runtime.session_engine().session_issue_id_async(&s.id).await.is_none() {
+        if s.is_direct_talker() && self.runtime.session_engine().session_issue_id(&s.id).await.is_none() {
             post_talk_report(&self.channel, &s, report).await;
         }
     }
@@ -194,12 +194,12 @@ impl SessionChat {
         let mail_key = direct_mail_key(profile, &d.message_id);
         let sessions = self.runtime.session_engine();
         let mailbox_owner = sessions
-            .talker_async(profile, &d.channel_id)
+            .talker(profile, &d.channel_id)
             .await
             .map(|s| s.id)
             .unwrap_or_else(|| agent_seat_id(profile));
         if let Err(err) = sessions
-            .enqueue_mailbox_async(&mailbox_owner, &mail_key, MailboxSource::ChannelDirect, Some(&d.message_id), &c.row.body)
+            .enqueue_mailbox(&mailbox_owner, &mail_key, MailboxSource::ChannelDirect, Some(&d.message_id), &c.row.body)
             .await
         {
             tracing::warn!(delivery_id = d.id, mail_key = %mail_key, error = %err, "session_chat failed to pre-enqueue direct mailbox entry");
@@ -212,7 +212,7 @@ impl SessionChat {
         let sessions = self.runtime.session_engine();
         let c = match committed {
             Some(c) => Some(c),
-            None => match self.channel.committed_of_async(&d.message_id).await {
+            None => match self.channel.committed_of(&d.message_id).await {
                 Ok(found) => found.map(Arc::new),
                 Err(err) => {
                     tracing::warn!(delivery_id = d.id, message_id = %d.message_id, error = %err, "session_chat failed to load committed direct message");
@@ -221,22 +221,22 @@ impl SessionChat {
             },
         };
         let Some(c) = c else {
-            let _ = sessions.withdraw_mailbox_async(&mail_key).await;
-            let _ = self.channel.withdraw_delivery_async(d.id).await;
+            let _ = sessions.withdraw_mailbox(&mail_key).await;
+            let _ = self.channel.withdraw_delivery(d.id).await;
             return;
         };
         if c.row.deleted_at.is_some() {
-            let _ = sessions.withdraw_mailbox_async(&mail_key).await;
-            let _ = self.channel.withdraw_delivery_async(d.id).await;
+            let _ = sessions.withdraw_mailbox(&mail_key).await;
+            let _ = self.channel.withdraw_delivery(d.id).await;
             return;
         }
         let mailbox_owner = sessions
-            .talker_async(profile, &d.channel_id)
+            .talker(profile, &d.channel_id)
             .await
             .map(|s| s.id)
             .unwrap_or_else(|| agent_seat_id(profile));
         let mail_entry = match sessions
-            .enqueue_mailbox_async(&mailbox_owner, &mail_key, MailboxSource::ChannelDirect, Some(&d.message_id), &c.row.body)
+            .enqueue_mailbox(&mailbox_owner, &mail_key, MailboxSource::ChannelDirect, Some(&d.message_id), &c.row.body)
             .await
         {
             Ok(entry) => Some(entry),
@@ -245,7 +245,7 @@ impl SessionChat {
                 None
             }
         };
-        let claimed = sessions.claim_mailbox_by_key_async(&mail_key).await.unwrap_or(false);
+        let claimed = sessions.claim_mailbox_by_key(&mail_key).await.unwrap_or(false);
         if !claimed
             && mail_entry
                 .as_ref()
@@ -264,7 +264,7 @@ impl SessionChat {
         }
         let outcome = match self.runtime.driver().profile_info(profile) {
             Some(a) if !a.enabled => TalkOutcome::Err(t("server.channel.profileDisabled", &[("name", a.name.into())])),
-            _ => match sessions.talk_async(profile, &d.channel_id, &words).await {
+            _ => match sessions.talk(profile, &d.channel_id, &words).await {
                 Ok(sid) => TalkOutcome::Ok(sid),
                 Err(e) => TalkOutcome::Err(e.to_string()),
             },
@@ -272,19 +272,19 @@ impl SessionChat {
         let why = match outcome {
             TalkOutcome::Ok(sid) => {
                 if let Some(id) = settle_id {
-                    let _ = sessions.settle_mailbox_async(id, true, Some(&sid)).await;
+                    let _ = sessions.settle_mailbox(id, true, Some(&sid)).await;
                 }
-                let _ = self.channel.settle_delivery_async(d.id, true).await;
+                let _ = self.channel.settle_delivery(d.id, true).await;
                 return;
             }
             TalkOutcome::Err(why) => why,
         };
         if let Some(id) = settle_id {
-            let _ = sessions.settle_mailbox_async(id, false, Some(&why)).await;
+            let _ = sessions.settle_mailbox(id, false, Some(&why)).await;
         }
-        let _ = self.channel.settle_delivery_async(d.id, false).await;
+        let _ = self.channel.settle_delivery(d.id, false).await;
         self.channel
-            .notice_async(Noticing {
+            .notice(Noticing {
                 channel: d.channel_id,
                 text: t("server.channel.talkFailed", &[("why", why.into())]),
                 code: "talk_refused".into(),
@@ -307,7 +307,7 @@ fn direct_of_session(channel: &Chat, h: &Session) -> Option<String> {
 async fn seat_direct_session(channel: &Chat, h: &Session) {
     let Some(direct) = direct_of_session(channel, h) else { return };
     if let Err(e) = channel
-        .seat_async(&Seat {
+        .seat(&Seat {
             id: h.id.clone(),
             name: h.name.clone(),
             agent: h.profile.clone(),
@@ -319,7 +319,7 @@ async fn seat_direct_session(channel: &Chat, h: &Session) {
         return;
     }
     if !channel.members_of(&direct).contains(&h.id)
-        && let Err(e) = channel.add_follower_async(&direct, &h.id).await
+        && let Err(e) = channel.add_follower(&direct, &h.id).await
     {
         tracing::warn!(session_id = %h.id, error = %e.message, "session-chat add follower failed");
     }
@@ -339,7 +339,7 @@ async fn sessions_left(board: &Board, channel: &Chat) {
         if p.id == agent_seat_id(agent) || p.left_at.is_some() || on.contains(&p.id) {
             continue;
         }
-        if let Err(e) = channel.leave_async(&p.id).await {
+        if let Err(e) = channel.leave(&p.id).await {
             tracing::warn!(participant_id = %p.id, error = %e.message, "session-chat leave failed");
         }
     }
@@ -367,7 +367,7 @@ async fn post_talk_report(channel: &Chat, h: &Session, f: &OutboxSessionReported
         member: None,
         seat: None,
     };
-    if let Err(e) = channel.note_once_async(note, f.run.as_ref().map(|id| format!("report:{id}"))).await {
+    if let Err(e) = channel.note_once(note, f.run.as_ref().map(|id| format!("report:{id}"))).await {
         tracing::warn!(session_id = %h.id, error = %e.message, "session-chat talk report failed");
     }
 }

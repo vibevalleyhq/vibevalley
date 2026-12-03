@@ -135,10 +135,10 @@ fn regression_replies_and_reports_across_process_exit() {
         let (server, listener) = launch(Path::new(&home), &window);
         if window == "message" {
             call(&listener, "repo.create", json!({"name":"demo"}));
-            let mut profile = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+            let mut profile = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
             profile.runtime = "scripted".into();
             profile.name = "Worker".into();
-            vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(profile)).unwrap();
+            vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(profile)).unwrap();
             let issue = call(&listener, "issue.create", json!({"title":"Write a file","repo":"demo","agent":"Worker"}));
             call(&listener, "issue.status.update", json!({"id": issue["id"],"status":"todo"}));
             let issue = issue_id(&server);
@@ -166,7 +166,7 @@ fn regression_replies_and_reports_across_process_exit() {
             assert_eq!(run.outcome, Some(Outcome::Completed));
             let request = reply_id(&server, &issue, FOLLOW_UP);
             assert!(run.heard.contains(&request));
-            let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&run.session)).unwrap();
+            let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries(&run.session)).unwrap();
             let sub = entries
                 .iter()
                 .find(|m| m.source_message_id.as_deref() == Some(request.as_str()))
@@ -256,7 +256,7 @@ fn regression_replies_and_reports_across_process_exit() {
 
     let request = reply_id(&server, &issue, UNKNOWN);
     assert!(runs[2].heard.contains(&request));
-    let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&runs[2].session)).unwrap();
+    let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries(&runs[2].session)).unwrap();
     let unknown = entries
         .iter()
         .find(|m| m.source_message_id.as_deref() == Some(request.as_str()))

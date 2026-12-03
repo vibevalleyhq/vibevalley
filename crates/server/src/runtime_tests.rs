@@ -165,12 +165,12 @@ mod journal_tests {
         let idle = Trajectory::open(runtime_host(ctx.clone(), None));
         assert!(idle.next_deadline().is_none());
         let start = std::time::Instant::now();
-        idle.close_async().await;
+        idle.close().await;
         assert!(start.elapsed() < Duration::from_secs(1));
 
         let tr = Trajectory::open(runtime_host(ctx.clone(), None));
         let mut live_rx = ctx.live.subscribe_live();
-        tr.step_async(
+        tr.step(
             "w1",
             "",
             Step::Asked {
@@ -200,13 +200,13 @@ mod journal_tests {
             }
         }
         assert!(saw_push, "event-driven journal worker should flush pending push at PUSH_AFTER");
-        tr.close_async().await;
+        tr.close().await;
         assert!(home.path().join("server.db").is_file());
         assert!(!home.path().join("events").exists());
 
         let tr2 = Trajectory::open(runtime_host(ctx.clone(), None));
         for i in 1..=260 {
-            tr2.step_async(
+            tr2.step(
                 "w-long",
                 "",
                 Step::Asked {
@@ -218,7 +218,7 @@ mod journal_tests {
             .await;
         }
         let page1 = tr2
-            .events_page_async(&SessionEventListInput {
+            .events_page(&SessionEventListInput {
                 id: "w-long".into(),
                 run: None,
                 before_seq: None,
@@ -233,7 +233,7 @@ mod journal_tests {
         assert_eq!(page1.newest_seq, Some(259));
 
         let page2 = tr2
-            .events_page_async(&SessionEventListInput {
+            .events_page(&SessionEventListInput {
                 id: "w-long".into(),
                 run: None,
                 before_seq: page1.oldest_seq,
@@ -246,11 +246,11 @@ mod journal_tests {
         assert!(!page2.has_more);
         assert_eq!(page2.oldest_seq, Some(0));
         assert_eq!(page2.newest_seq, Some(159));
-        tr2.close_async().await;
+        tr2.close().await;
 
         let tr3 = Trajectory::open(runtime_host(ctx.clone(), None));
         for i in 0..265 {
-            tr3.step_async(
+            tr3.step(
                 "w-burst",
                 "",
                 Step::Asked {
@@ -261,10 +261,10 @@ mod journal_tests {
             )
             .await;
         }
-        tr3.close_async().await;
+        tr3.close().await;
         let tr4 = Trajectory::open(runtime_host(ctx.clone(), None));
         let burst = tr4
-            .events_page_async(&SessionEventListInput {
+            .events_page(&SessionEventListInput {
                 id: "w-burst".into(),
                 run: None,
                 before_seq: None,
@@ -276,7 +276,7 @@ mod journal_tests {
         assert_eq!(burst.events.len(), 265);
         assert_eq!(burst.oldest_seq, Some(0));
         assert_eq!(burst.newest_seq, Some(264));
-        tr4.close_async().await;
+        tr4.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         ctx.service.close().await;
     }
@@ -290,7 +290,7 @@ mod journal_tests {
         let mut live_rx = ctx.live.subscribe_live();
         let tr = Trajectory::open(runtime_host(ctx.clone(), None));
 
-        tr.step_async(
+        tr.step(
             "w-vclock",
             "",
             Step::Asked {
@@ -316,7 +316,7 @@ mod journal_tests {
             other => panic!("unexpected live event: {other:?}"),
         }
 
-        tr.close_async().await;
+        tr.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         ctx.service.close().await;
         assert!(
@@ -353,7 +353,7 @@ mod workspace_tests {
 
     use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::runtime::session::{RuntimeDriver, SessionLifecycleEvent};
-    use crate::runtime::{RuntimeConfig, reopen_sessions_async};
+    use crate::runtime::{RuntimeConfig, reopen_sessions};
     use crate::service::Service;
 
     struct StubSession {
@@ -512,7 +512,7 @@ mod workspace_tests {
     async fn sqlite_session_config_persists_without_workspace_json_files() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = test_context(dir.path()).await;
-        let _opened = reopen_sessions_async(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
+        let _opened = reopen_sessions(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
             .await
             .unwrap();
         let config = Arc::new(RuntimeConfig::under(dir.path()));
@@ -525,7 +525,7 @@ mod workspace_tests {
             registry: Arc::new(registry),
             model: None,
         });
-        let sessions = SessionEngine::new_async(
+        let sessions = SessionEngine::new(
             runtime_host(ctx.clone(), None),
             Arc::new(tokio::sync::Mutex::new(())),
             drivers,
@@ -546,8 +546,8 @@ mod workspace_tests {
             },
             now(),
         );
-        sessions.persist_session_update_async(&session).await.unwrap();
-        assert_eq!(sessions.load_workspace_meta_async("u1").await.permission_mode, SessionPermissionMode::Bypass);
+        sessions.persist_session_update(&session).await.unwrap();
+        assert_eq!(sessions.load_workspace_meta("u1").await.permission_mode, SessionPermissionMode::Bypass);
 
         let meta = WorkspaceMeta {
             title: Some("Refactor".into()),
@@ -555,8 +555,8 @@ mod workspace_tests {
             effort: Some("high".into()),
             permission_mode: SessionPermissionMode::ReadOnly,
         };
-        sessions.save_workspace_meta_async("u1", &meta).await;
-        let loaded = sessions.load_workspace_meta_async("u1").await;
+        sessions.save_workspace_meta("u1", &meta).await;
+        let loaded = sessions.load_workspace_meta("u1").await;
         assert_eq!(loaded.title.as_deref(), Some("Refactor"));
         assert_eq!(loaded.model.as_deref(), Some("claude-sonnet"));
         assert_eq!(loaded.effort.as_deref(), Some("high"));
@@ -575,7 +575,7 @@ mod workspace_tests {
         std::fs::write(&sentinel, "precious").unwrap();
 
         let ctx = test_context(dir.path()).await;
-        let _opened = reopen_sessions_async(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
+        let _opened = reopen_sessions(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
             .await
             .unwrap();
         let config = Arc::new(RuntimeConfig::under(dir.path()));
@@ -591,7 +591,7 @@ mod workspace_tests {
             registry: Arc::new(registry),
             model: None,
         });
-        let sessions = SessionEngine::new_async(
+        let sessions = SessionEngine::new(
             runtime_host(ctx.clone(), None),
             Arc::new(tokio::sync::Mutex::new(())),
             drivers,
@@ -603,7 +603,7 @@ mod workspace_tests {
         let mut events_rx = sessions.subscribe_events();
 
         let opened = sessions
-            .open_workspace_async(SessionOpenWorkspaceInput {
+            .open_workspace(SessionOpenWorkspaceInput {
                 runtime: "stub".into(),
                 cwd: Some(project_dir.to_string_lossy().into_owned()),
                 repo: None,
@@ -618,11 +618,11 @@ mod workspace_tests {
         let sid = opened.id.clone();
         assert!(sessions.is_live(&sid));
         assert!(!config.data_dir.join("workspace").exists());
-        assert_eq!(sessions.session_async(&sid).await.unwrap().controller, SessionController::User);
-        assert!(sessions.session_async(&sid).await.unwrap().is_free_user());
+        assert_eq!(sessions.session(&sid).await.unwrap().controller, SessionController::User);
+        assert!(sessions.session(&sid).await.unwrap().is_free_user());
 
         sessions
-            .send_workspace_async(SessionSendInput {
+            .send_workspace(SessionSendInput {
                 id: sid.clone(),
                 text: "investigate".into(),
                 attachments: None,
@@ -631,24 +631,24 @@ mod workspace_tests {
             })
             .await
             .unwrap();
-        assert!(sessions.session_async(&sid).await.unwrap().phase.is_working());
-        assert_eq!(sessions.mailbox_entries_async(&sid).await.unwrap().len(), 1);
+        assert!(sessions.session(&sid).await.unwrap().phase.is_working());
+        assert_eq!(sessions.mailbox_entries(&sid).await.unwrap().len(), 1);
 
         let issue_session = Session::new("w-issue", SessionController::IssueBoard, "worker", "stub", ExecutionPolicy::SandboxDir, now());
-        sessions.persist_session_update_async(&issue_session).await.unwrap();
+        sessions.persist_session_update(&issue_session).await.unwrap();
 
-        sessions.close_workspace_async("w-issue").await;
-        assert!(sessions.session_async("w-issue").await.is_some(), "non-user session must not be closed");
+        sessions.close_workspace("w-issue").await;
+        assert!(sessions.session("w-issue").await.is_some(), "non-user session must not be closed");
 
-        sessions.close_workspace_async(&sid).await;
+        sessions.close_workspace(&sid).await;
         assert_eq!(aborts.load(Ordering::SeqCst), 1);
         assert_eq!(disposes.load(Ordering::SeqCst), 1);
         assert!(!sessions.is_live(&sid));
-        assert!(sessions.session_async(&sid).await.is_none());
+        assert!(sessions.session(&sid).await.is_none());
         assert!(!sessions.has_workspace_state(&sid));
         assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "precious");
 
-        let past = sessions.past_session_async(&sid).await.expect("closed session archived in DB");
+        let past = sessions.past_session(&sid).await.expect("closed session archived in DB");
         assert_eq!(past.last_run.as_ref().map(|r| r.outcome), Some(Outcome::Interrupted));
         assert!(ctx.feed.seq() > 0);
         let mut saw_left = false;
@@ -712,9 +712,9 @@ mod workspace_tests {
         std::fs::create_dir_all(&managed).unwrap();
         std::fs::create_dir_all(&external).unwrap();
 
-        let repos = crate::repo::Repo::open_async(dir.path(), 3).await.unwrap();
+        let repos = crate::repo::Repo::open(dir.path(), 3).await.unwrap();
         repos
-            .mount_repo_async(&vibevalley_protocol::MountRepo {
+            .mount_repo(&vibevalley_protocol::MountRepo {
                 path: external.to_string_lossy().into_owned(),
                 name: Some("vibevalley-2".into()),
                 init_git: Some(true),
@@ -723,7 +723,7 @@ mod workspace_tests {
             .unwrap();
 
         let ctx = test_context(dir.path()).await;
-        let _opened = reopen_sessions_async(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
+        let _opened = reopen_sessions(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
             .await
             .unwrap();
         let mut config = RuntimeConfig::under(dir.path());
@@ -739,12 +739,12 @@ mod workspace_tests {
             registry: Arc::new(registry),
             model: None,
         });
-        let sessions = SessionEngine::new_async(runtime_host(ctx.clone(), None), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
+        let sessions = SessionEngine::new(runtime_host(ctx.clone(), None), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
             .await
             .unwrap();
 
         let opened = sessions
-            .open_workspace_async(SessionOpenWorkspaceInput {
+            .open_workspace(SessionOpenWorkspaceInput {
                 runtime: "stub".into(),
                 cwd: Some(external.to_string_lossy().into_owned()),
                 repo: Some("vibevalley".into()),
@@ -756,10 +756,10 @@ mod workspace_tests {
             })
             .await
             .unwrap();
-        let saved = sessions.session_async(&opened.id).await.unwrap();
+        let saved = sessions.session(&opened.id).await.unwrap();
         assert_eq!(saved.repo_name(), Some("vibevalley-2"));
 
-        sessions.close_workspace_async(&opened.id).await;
+        sessions.close_workspace(&opened.id).await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         ctx.service.close().await;
     }
@@ -781,7 +781,7 @@ mod engine_tests {
     use super::now;
     use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::runtime::session::RuntimeDriver;
-    use crate::runtime::{RuntimeConfig, SessionEngine, reopen_sessions_async, runtime_host};
+    use crate::runtime::{RuntimeConfig, SessionEngine, reopen_sessions, runtime_host};
     use crate::service::Service;
 
     struct StubSession {
@@ -946,7 +946,7 @@ mod engine_tests {
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let _opened = reopen_sessions_async(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
+        let _opened = reopen_sessions(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
             .await
             .unwrap();
         let config = Arc::new(RuntimeConfig::under(dir.path()));
@@ -956,7 +956,7 @@ mod engine_tests {
             registry: Arc::new(registry),
             model: None,
         });
-        let sessions = SessionEngine::new_async(runtime_host(ctx.clone(), None), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
+        let sessions = SessionEngine::new(runtime_host(ctx.clone(), None), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
             .await
             .unwrap();
 
@@ -969,9 +969,9 @@ mod engine_tests {
         let mut session = Session::new("w1", SessionController::IssueBoard, "Worker #1", "stub", ExecutionPolicy::SandboxDir, now());
         session.phase = Phase::working(now(), SessionAction::Thinking, "");
 
-        sessions.go_live_async(agent, session, None).await.unwrap();
+        sessions.go_live(agent, session, None).await.unwrap();
         let _run_id = sessions
-            .begin_run_async(
+            .begin_run(
                 "w1",
                 vibevalley_protocol::RunTrigger {
                     kind: vibevalley_protocol::RunTriggerKind::Issue,
@@ -993,7 +993,7 @@ mod engine_tests {
         .unwrap();
         // Worker calls `issue_report`, then disconnects with an error & abrupt SessionEnded (no TurnFinished).
         sessions
-            .report_async(
+            .report(
                 "w1",
                 &super::Report {
                     summary: "已提交关键修复 commit deadbeef".into(),
@@ -1021,14 +1021,14 @@ mod engine_tests {
         .unwrap();
 
         for _ in 0..50 {
-            if let Some(s) = sessions.session_async("w1").await
+            if let Some(s) = sessions.session("w1").await
                 && !s.phase.is_working()
             {
                 break;
             }
             vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
         }
-        let settled = sessions.session_async("w1").await.unwrap();
+        let settled = sessions.session("w1").await.unwrap();
         assert!(!settled.phase.is_working(), "{:?}", settled.phase);
         let lr = settled.last_run.expect("last_run recorded on abrupt disconnect");
         assert_eq!(lr.outcome, vibevalley_protocol::Outcome::Failed);

@@ -86,11 +86,11 @@ fn the_users_commits_are_counted_once_per_repository() {
     git(&["-c", "user.email=other@farm.test", "commit", "-q", "--allow-empty", "-m", "theirs"]);
     git(&["worktree", "add", "-q", "../farm.1", "-b", "issue-1"]);
     std::fs::create_dir_all(dir.path().join("a/node_modules/x/.git")).unwrap();
-    let counted = vibevalley_kit::rt::block_on(vibevalley_server::repo::contributions_of_async(dir.path().to_path_buf(), vec![]));
+    let counted = vibevalley_kit::rt::block_on(vibevalley_server::repo::contributions_of(dir.path().to_path_buf(), vec![]));
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert_eq!(counted[0].commits, 2);
     assert!(counted[0].path.ends_with("farm"), "{}", counted[0].path);
-    let with_other = vibevalley_kit::rt::block_on(vibevalley_server::repo::contributions_of_async(
+    let with_other = vibevalley_kit::rt::block_on(vibevalley_server::repo::contributions_of(
         dir.path().to_path_buf(),
         vec!["Other@farm.test".into()],
     ));
@@ -108,7 +108,7 @@ fn the_users_commits_are_counted_once_per_repository() {
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let repo = Repo::open_async(dir.path(), 2).await.unwrap();
+        let repo = Repo::open(dir.path(), 2).await.unwrap();
         let game = vibevalley_server::game::open_game_async(dir.path(), ctx.clone(), repo).await;
         game.set_commits(&counted);
         assert_eq!(ctx.live.commits_snapshot().map(|c| c.total), Some(2));

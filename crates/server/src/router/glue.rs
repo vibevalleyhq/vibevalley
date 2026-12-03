@@ -71,14 +71,14 @@ impl AppCore {
         let (game, storage, repo) = (self.game.clone(), self.storage.clone(), self.repo.clone());
         lc.on_shutdown_async(Modules, "game", move || async move { game.close_async().await });
         lc.on_shutdown_async(Modules, "storage", move || async move { storage.close().await });
-        lc.on_shutdown_async(Modules, "repo", move || async move { repo.close_async().await });
+        lc.on_shutdown_async(Modules, "repo", move || async move { repo.close().await });
         let (board, pull, orch, agent) = (self.board.clone(), self.pull.clone(), self.orchestration.clone(), self.agent.clone());
         lc.on_shutdown_async(Modules, "board", move || async move { board.close_async().await });
         lc.on_shutdown_async(Modules, "pull", move || async move { pull.close_async().await });
         lc.on_shutdown_async(Modules, "orchestration", move || async move { orch.close_async().await });
         lc.on_shutdown_async(Modules, "agent", move || async move { agent.close_async().await });
         let (rt, svc) = (self.runtime.clone(), self.ctx.service.clone());
-        lc.on_shutdown_async(Runtime, "runtime", move || async move { rt.close_async().await });
+        lc.on_shutdown_async(Runtime, "runtime", move || async move { rt.close().await });
         lc.on_shutdown_async(Persistence, "service", move || async move { svc.close().await });
     }
 
@@ -96,7 +96,7 @@ impl AppCore {
 
 pub(crate) async fn repo_templates(c: &AppCore, id: &str) -> Result<RepoTemplates, ApiError> {
     let issues = c.board.issues_async().await.map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-    let mut out = c.repo.templates_async(id, &issues, |a| c.agent.profile.is_orchestrator(a)).await?;
+    let mut out = c.repo.templates(id, &issues, |a| c.agent.profile.is_orchestrator(a)).await?;
     c.game.append_purchased_templates(&mut out);
     Ok(out)
 }
@@ -175,26 +175,26 @@ pub(crate) async fn setting_update(c: &AppCore, r: <ops::SettingUpdate as Op>::I
 }
 
 pub(crate) async fn mcp_save(c: &AppCore, r: <ops::RuntimeMcpServerSave as Op>::Input) -> Result<<ops::RuntimeMcpServerSave as Op>::Result, ApiError> {
-    let res = c.runtime.save_host_mcp_server_endpoint_async(r).await?;
+    let res = c.runtime.save_host_mcp_server_endpoint(r).await?;
     c.agent.profile.fleet.sync_host_mcp_servers(res.host, &res.servers);
     Ok(res)
 }
 
 pub(crate) async fn mcp_toggle(c: &AppCore, r: <ops::RuntimeMcpServerToggle as Op>::Input) -> Result<<ops::RuntimeMcpServerToggle as Op>::Result, ApiError> {
-    let res = c.runtime.toggle_host_mcp_server_endpoint_async(r).await?;
+    let res = c.runtime.toggle_host_mcp_server_endpoint(r).await?;
     c.agent.profile.fleet.sync_host_mcp_servers(res.host, &res.servers);
     Ok(res)
 }
 
 pub(crate) async fn mcp_remove(c: &AppCore, r: <ops::RuntimeMcpServerRemove as Op>::Input) -> Result<<ops::RuntimeMcpServerRemove as Op>::Result, ApiError> {
-    let res = c.runtime.remove_host_mcp_server_endpoint_async(r).await?;
+    let res = c.runtime.remove_host_mcp_server_endpoint(r).await?;
     c.agent.profile.fleet.sync_host_mcp_servers(res.host, &res.servers);
     Ok(res)
 }
 
 pub(crate) async fn session_send(c: &AppCore, ctx: &CallerContext, r: SessionSendInput) -> Result<vibevalley_protocol::Session, ApiError> {
     c.runtime
-        .send_workspace_endpoint_async(r, vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())))
+        .send_workspace_endpoint(r, vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())))
         .await
 }
 
@@ -220,7 +220,7 @@ pub(crate) async fn open_sub_domain(core: &AppCore, input: DomainSubscription, s
         DomainSubscription::NoteFollow(q) => core.note.follow_files(&q.id, q.after, sink).await,
         DomainSubscription::NoteSuggestionFollow(q) => core.note.follow_suggestions(&q.id, sink).await,
         DomainSubscription::NotePresenceFollow(q) => core.note.follow_presence(&q.id, sink).await,
-        DomainSubscription::SessionWatch(q) => core.runtime.watch_session_async(q, sink).await,
+        DomainSubscription::SessionWatch(q) => core.runtime.watch_session(q, sink).await,
         DomainSubscription::IssueWatch(q) => core.orchestration.issue.watch_issue_async(q, sink).await,
     }
 }

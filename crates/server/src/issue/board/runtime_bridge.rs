@@ -56,8 +56,8 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
     fn dismiss_session<'a>(&'a self, session_id: &'a str, close: Option<SessionClose>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             match close {
-                Some(_) => self.runtime.session_engine().dismiss_with_close_async(session_id, close).await?,
-                None => self.runtime.session_engine().dismiss_async(session_id).await?,
+                Some(_) => self.runtime.session_engine().dismiss_with_close(session_id, close).await?,
+                None => self.runtime.session_engine().dismiss(session_id).await?,
             }
             Ok(())
         })
@@ -65,7 +65,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
 
     fn abort_turn<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.runtime.session_engine().abort_turn_async(session_id).await?;
+            self.runtime.session_engine().abort_turn(session_id).await?;
             Ok(())
         })
     }
@@ -73,8 +73,8 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
     fn abort_if_working<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let sessions = self.runtime.session_engine();
-            if sessions.is_live(session_id) && sessions.session_async(session_id).await.is_some_and(|s| s.phase.is_working()) {
-                sessions.abort_turn_async(session_id).await?;
+            if sessions.is_live(session_id) && sessions.session(session_id).await.is_some_and(|s| s.phase.is_working()) {
+                sessions.abort_turn(session_id).await?;
             }
             Ok(())
         })
@@ -84,7 +84,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
         Box::pin(async move {
             self.runtime
                 .session_engine()
-                .steer_async(session, words)
+                .steer(session, words)
                 .await
                 .map(|res| res.map_err(BoardError::from))
         })
@@ -94,7 +94,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
         Box::pin(async move {
             self.runtime
                 .session_engine()
-                .enqueue_mailbox_async(session_id, key, MailboxSource::IssueComment, None, words)
+                .enqueue_mailbox(session_id, key, MailboxSource::IssueComment, None, words)
                 .await?;
             Ok(())
         })
@@ -102,7 +102,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
 
     fn claim_issue_comments<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, Result<ClaimedIssueWords>> {
         Box::pin(async move {
-            let claimed = self.runtime.session_engine().claim_pending_issue_comments_async(session_id).await?;
+            let claimed = self.runtime.session_engine().claim_pending_issue_comments(session_id).await?;
             let claimed_ids: Vec<i64> = claimed.iter().map(|m| m.id).collect();
             let heard_ids: Vec<String> = claimed.iter().filter_map(|m| m.source_message_id.clone()).collect();
             let parts: Vec<String> = claimed.into_iter().map(|m| m.payload).collect();
@@ -115,11 +115,11 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
             let sessions = self.runtime.session_engine();
             if ok {
                 for &mid in claimed_ids {
-                    if let Err(e) = sessions.settle_mailbox_async(mid, true, run_id).await {
+                    if let Err(e) = sessions.settle_mailbox(mid, true, run_id).await {
                         tracing::warn!(mailbox_id = mid, error = %e, "issue.board failed to settle claimed mailbox");
                     }
                 }
-            } else if let Err(e) = sessions.requeue_claimed_mailboxes_async(claimed_ids).await {
+            } else if let Err(e) = sessions.requeue_claimed_mailboxes(claimed_ids).await {
                 tracing::warn!(error = %e, "issue.board failed to requeue claimed mailbox");
             }
         })
@@ -137,7 +137,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
             let sessions = self.runtime.session_engine();
             let mail_key = format!("issue:{issue_id}:{key}");
             let mail_entry = sessions
-                .enqueue_mailbox_async(worker_id, &mail_key, MailboxSource::IssueComment, Some(key), words)
+                .enqueue_mailbox(worker_id, &mail_key, MailboxSource::IssueComment, Some(key), words)
                 .await?;
             match mail_entry.status {
                 MailboxStatus::Done | MailboxStatus::Claimed | MailboxStatus::Withdrawn => return Ok(IssueMessageDelivery::Handled),
@@ -149,20 +149,20 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
             if let Some(session) = board_session
                 && session.phase.is_working()
                 && sessions.is_live(&session.id)
-                && let Some(steered) = sessions.steer_async(session, words).await
+                && let Some(steered) = sessions.steer(session, words).await
             {
                 if steered.is_ok()
-                    && let Err(err) = sessions.append_run_heard_async(&session.id, &[key.to_string()]).await
+                    && let Err(err) = sessions.append_run_heard(&session.id, &[key.to_string()]).await
                 {
                     tracing::warn!(issue_id, session_id = %session.id, error = %err, "issue.tell failed to record heard id on active run");
                 }
-                if let Err(err) = sessions.claim_mailbox_by_key_async(&mail_key).await {
+                if let Err(err) = sessions.claim_mailbox_by_key(&mail_key).await {
                     tracing::warn!(issue_id, mail_key = %mail_key, error = %err, "issue.tell failed to claim active-run mailbox");
                 }
                 let active_run = sessions.active_run_id(&session.id);
                 let steer_err = steered.as_ref().err().map(|e| e.to_string());
                 let result_text = if steered.is_ok() { active_run.as_deref() } else { steer_err.as_deref() };
-                if let Err(err) = sessions.settle_mailbox_async(mail_entry.id, steered.is_ok(), result_text).await {
+                if let Err(err) = sessions.settle_mailbox(mail_entry.id, steered.is_ok(), result_text).await {
                     tracing::warn!(issue_id, mailbox_id = mail_entry.id, error = %err, "issue.tell failed to settle steered mailbox");
                 }
                 return steered.map(|()| IssueMessageDelivery::Handled).map_err(BoardError::from);
@@ -172,7 +172,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
     }
 
     fn has_pending_issue_comments<'a>(&'a self, worker_id: &'a str) -> BoxFuture<'a, bool> {
-        Box::pin(async move { self.runtime.session_engine().has_pending_issue_comments_async(worker_id).await.unwrap_or(false) })
+        Box::pin(async move { self.runtime.session_engine().has_pending_issue_comments(worker_id).await.unwrap_or(false) })
     }
 
     fn dispatch_issue_run<'a>(&'a self, req: DispatchIssueRun) -> BoxFuture<'a, Result<DispatchedRun>> {
@@ -207,7 +207,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
                     let (sid, run_id) = self
                         .runtime
                         .session_engine()
-                        .next_round_async(&req.issue, &s, words, again, trigger, req.heard_ids, Some(live_hook), reopen_hook)
+                        .next_round(&req.issue, &s, words, again, trigger, req.heard_ids, Some(live_hook), reopen_hook)
                         .await?;
                     Ok(DispatchedRun {
                         session_id: sid,
@@ -224,7 +224,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
                     let sid = self
                         .runtime
                         .session_engine()
-                        .hire_async(Hire {
+                        .hire(Hire {
                             issue: &req.issue,
                             prompt: brief(&issue_for_prompt, &req.acceptance, combined_words.as_deref(), self.storage.as_deref()),
                             trigger: trigger_of(req.kind, combined_words),
@@ -270,7 +270,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
             let session_id = self
                 .runtime
                 .session_engine()
-                .hire_async(Hire {
+                .hire(Hire {
                     issue: &issue,
                     name,
                     brief: format!("Draft: {}", issue.title),
@@ -296,7 +296,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
 
     fn close<'a>(&'a self) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            self.runtime.close_async().await;
+            self.runtime.close().await;
         })
     }
 }
@@ -355,7 +355,7 @@ impl Board {
         runtime.session_engine().on_rounds(Box::new(Heard(Arc::downgrade(&board))));
         // A draft cut short leaves its issue as it was.
         for draft in opened.drafts {
-            runtime.session_engine().dismiss_async(&draft).await?;
+            runtime.session_engine().dismiss(&draft).await?;
         }
         Ok(board)
     }
@@ -390,10 +390,10 @@ impl Board {
         let Some(runtime) = &self.runtime else {
             return Ok(None);
         };
-        let Some(snap) = runtime.active_run_snapshot_async(vendor, run_id).await? else {
+        let Some(snap) = runtime.active_run_snapshot(vendor, run_id).await? else {
             return Ok(None);
         };
-        let Some(issue_id) = runtime.session_engine().session_issue_id_async(&snap.session.id).await else {
+        let Some(issue_id) = runtime.session_engine().session_issue_id(&snap.session.id).await else {
             return Ok(None);
         };
         let Some(issue) = self.issue_async(&issue_id).await? else {
@@ -464,7 +464,7 @@ impl Board {
         }
         let outcome = round.outcome;
         let sessions = runtime.session_engine();
-        let mode = sessions.helper_mode_async(&end.session, Some(&issue)).await;
+        let mode = sessions.helper_mode(&end.session, Some(&issue)).await;
         let tx_hook = if matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
             None
         } else {
@@ -477,9 +477,9 @@ impl Board {
                 },
             ))
         };
-        sessions.finish_run_record_async(&end.session.id, end.run_id.as_deref(), outcome).await;
+        sessions.finish_run_record(&end.session.id, end.run_id.as_deref(), outcome).await;
         if let Err(error) = sessions
-            .settle_report_async(
+            .settle_report(
                 &end.session,
                 outcome,
                 round.summary,
@@ -495,7 +495,7 @@ impl Board {
             return;
         }
         if let Some(r) = end.report.as_ref() {
-            sessions.enqueue_remember_notes_async(&end.session, r).await;
+            sessions.enqueue_remember_notes(&end.session, r).await;
         }
     }
 
@@ -525,7 +525,7 @@ impl Board {
             ),
         };
         let sessions = runtime.session_engine();
-        if let Err(err) = sessions.end_run_async(&session.id, outcome, &said_back, spent.clone()).await {
+        if let Err(err) = sessions.end_run(&session.id, outcome, &said_back, spent.clone()).await {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to record run end");
         }
         let name = |key: &str, extra: (&str, String)| vibevalley_i18n::t(key, &[("name", session.name.clone().into()), (extra.0, extra.1.into())]);
@@ -559,10 +559,10 @@ impl Board {
                 IssueChange::DraftCleared,
             ),
         };
-        if let Err(err) = sessions.settle_report_async(&session, outcome, told, spent, None, None, None, None).await {
+        if let Err(err) = sessions.settle_report(&session, outcome, told, spent, None, None, None, None).await {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to settle report");
         }
-        if let Err(e) = sessions.dismiss_async(&session.id).await {
+        if let Err(e) = sessions.dismiss(&session.id).await {
             eprintln!("vibevalley: draft session {}: {e}", session.id);
         }
         self.apply_draft_outcome(&issue, drafted_standards.as_deref(), final_change).await;

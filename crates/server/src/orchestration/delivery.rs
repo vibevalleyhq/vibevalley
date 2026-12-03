@@ -41,7 +41,7 @@ impl HumanAdapter {
     async fn deliver_async(&self, _user_id: &str, delivery: QueuedDelivery, _committed: Arc<Committed>) {
         self.ctx
             .dispatch_domain_events(vec![DomainEvent::HumanDeliverySettled { delivery_id: delivery.id }]);
-        if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
+        if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
             tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err.message, "human adapter failed to settle delivery");
         }
     }
@@ -71,13 +71,13 @@ impl AgentAdapter {
                     }
                     match self.orchestrator.deliver_channel_async(&profile, &delivery, &committed).await {
                         Ok(delivered) => {
-                            if let Err(err) = self.channel.settle_delivery_async(delivery.id, delivered).await {
+                            if let Err(err) = self.channel.settle_delivery(delivery.id, delivered).await {
                                 tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %err.message, "agent adapter failed to settle daemon delivery");
                             }
                         }
                         Err(err) => {
                             tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %err.message, "agent adapter daemon delivery error");
-                            let _ = self.channel.settle_delivery_async(delivery.id, false).await;
+                            let _ = self.channel.settle_delivery(delivery.id, false).await;
                         }
                     }
                 } else {
@@ -94,7 +94,7 @@ impl AgentAdapter {
                     self.issue_chat.deliver_session(&sid, &issue_id, delivery, Some(committed)).await;
                     return;
                 }
-                if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
+                if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
                     tracing::warn!(delivery_id = delivery.id, session_id = %sid, error = %err.message, "agent adapter failed to settle orphaned session delivery");
                 }
             }
@@ -113,13 +113,13 @@ struct RouterCore {
 impl RouterCore {
     async fn handle_work(&self, _key: ParticipantId, work: DeliveryWork) {
         let delivery = work.delivery;
-        if !self.channel.delivery_is_pending_async(delivery.id).await.unwrap_or(false) {
+        if !self.channel.delivery_is_pending(delivery.id).await.unwrap_or(false) {
             let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
             return;
         }
         let committed = match work.committed {
             Some(c) => Some(c),
-            None => match self.channel.committed_of_async(&delivery.message_id).await {
+            None => match self.channel.committed_of(&delivery.message_id).await {
                 Ok(found) => found.map(Arc::new),
                 Err(err) => {
                     tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err.message, "delivery router failed to load committed message");
@@ -129,12 +129,12 @@ impl RouterCore {
         };
         let Some(committed) = committed else {
             let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
-            let _ = self.channel.withdraw_delivery_async(delivery.id).await;
+            let _ = self.channel.withdraw_delivery(delivery.id).await;
             return;
         };
         if committed.row.deleted_at.is_some() {
             let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
-            let _ = self.channel.withdraw_delivery_async(delivery.id).await;
+            let _ = self.channel.withdraw_delivery(delivery.id).await;
             return;
         }
         match &delivery.recipient {
@@ -251,7 +251,7 @@ impl DeliveryRouter {
     }
 
     async fn replay_pending(&self) {
-        match self.channel.pending_deliveries_all_async().await {
+        match self.channel.pending_deliveries_all().await {
             Ok(pending) => {
                 for delivery in pending {
                     if self.cancel.is_cancelled() {

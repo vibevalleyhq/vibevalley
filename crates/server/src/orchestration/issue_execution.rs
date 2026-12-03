@@ -133,7 +133,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
             if s.is_readonly_issue_helper()
                 && s.profile_id() == Some(reviewer.id.as_str())
                 && s.phase.is_working()
-                && runtime.session_engine().session_issue_id_async(&s.id).await.as_deref() == Some(fresh.id.as_str())
+                && runtime.session_engine().session_issue_id(&s.id).await.as_deref() == Some(fresh.id.as_str())
             {
                 review_running = true;
                 break;
@@ -194,7 +194,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
             drafting: false,
             on_start: None,
         };
-        if let Err(e) = runtime.session_engine().hire_readonly_async(hire, RunMode::ReadOnlyReview).await {
+        if let Err(e) = runtime.session_engine().hire_readonly(hire, RunMode::ReadOnlyReview).await {
             save_auto_review(board, &fresh.id, &previous_doc).await;
             eprintln!("vibevalley: auto-reviewer dispatch for #{}: {e}", fresh.number);
         }
@@ -235,14 +235,14 @@ pub(crate) async fn dispatch_collaborator(
         if s.is_readonly_issue_helper()
             && s.profile_id() == Some(agent_id)
             && !matches!(s.phase, Phase::Closed(_))
-            && engine.session_issue_id_async(&s.id).await.as_deref() == Some(fresh.id.as_str())
-            && engine.helper_mode_async(&s, Some(&fresh)).await == RunMode::ReadOnlyCollaborator
+            && engine.session_issue_id(&s.id).await.as_deref() == Some(fresh.id.as_str())
+            && engine.helper_mode(&s, Some(&fresh)).await == RunMode::ReadOnlyCollaborator
         {
-            if let Some(steered) = engine.steer_async(&s, &prompt).await {
+            if let Some(steered) = engine.steer(&s, &prompt).await {
                 return steered.map(|()| s.id).map_err(Into::into);
             }
             return engine
-                .next_readonly_round_async(
+                .next_readonly_round(
                     &fresh,
                     &s,
                     prompt.clone(),
@@ -256,7 +256,7 @@ pub(crate) async fn dispatch_collaborator(
     let cwd = readonly_issue_place(board, &fresh, drive.is_local).await;
     let name = format!("{} #{}", drive.name, fresh.number);
     engine
-        .hire_readonly_async(
+        .hire_readonly(
             Hire {
                 issue: &fresh,
                 prompt,

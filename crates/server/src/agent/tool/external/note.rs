@@ -125,7 +125,7 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>,
     }
     let maker = ToolCaller::external(None).maker();
     let channel = match non_empty_trimmed(args.channel) {
-        Some(ch) => Some(tools.chat.place_of_async(&maker.from, &ch).await.tool_api()?),
+        Some(ch) => Some(tools.chat.place_of(&maker.from, &ch).await.tool_api()?),
         None => None,
     };
     let issue = match non_empty_trimmed(args.issue) {

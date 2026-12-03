@@ -599,7 +599,7 @@ pub(super) async fn post_note_card(tools: &ToolRegistry, maker: &Maker, channel:
         version: note.version.max(1),
         note: body_note.to_owned(),
     };
-    let _ = tools.chat.post_card_async(&maker.from, channel, &say, card, maker.run.clone(), send_key).await;
+    let _ = tools.chat.post_card(&maker.from, channel, &say, card, maker.run.clone(), send_key).await;
 }
 
 pub(super) async fn create_note_with_card(tools: &ToolRegistry, maker: &Maker, req: &NoteRequest) -> Result<Note, ApiError> {
@@ -655,7 +655,7 @@ pub(super) async fn list_notes(
     parent_id: Option<String>,
 ) -> Result<Vec<Note>, ApiError> {
     let channel = match non_empty_trimmed(channel) {
-        Some(ch) => Some(tools.chat.place_of_async(&crate::channel::local_user_id(), &ch).await?),
+        Some(ch) => Some(tools.chat.place_of(&crate::channel::local_user_id(), &ch).await?),
         None => None,
     };
     tools
@@ -676,7 +676,7 @@ pub(super) async fn create_base_with_links(
     resolved_issue: Option<String>,
 ) -> Result<BaseCreateResult, ApiError> {
     req.channel = match non_empty_trimmed(req.channel.take()) {
-        Some(ch) => Some(tools.chat.place_of_async(&maker.from, &ch).await?),
+        Some(ch) => Some(tools.chat.place_of(&maker.from, &ch).await?),
         None => None,
     };
     req.issue = resolved_issue;

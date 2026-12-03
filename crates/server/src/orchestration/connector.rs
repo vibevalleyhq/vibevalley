@@ -53,7 +53,7 @@ pub enum Handoff {
 }
 
 pub async fn handoff_async(chat: &Chat, message: &str) -> Result<Handoff, ApiError> {
-    let Some((m, read_at, superseded)) = chat.user_receipt_async(message).await? else {
+    let Some((m, read_at, superseded)) = chat.user_receipt(message).await? else {
         return Ok(Handoff::Settled);
     };
     if superseded || read_at.is_some() || !for_user(&m, chat.notify_of(&m.channel)) {
@@ -195,7 +195,7 @@ impl HostAdapter {
     async fn handle_perm_quote_reply(&self, req: &InboundDispatch, push_msg_id: &str, session_id: &str, request_id: &str) -> InboundHandled {
         let session_label = self
             .runtime
-            .session_async(session_id)
+            .session(session_id)
             .await
             .map(|s| clip_plain(&s.name, 40))
             .filter(|s| !s.is_empty())
@@ -223,7 +223,7 @@ impl HostAdapter {
         };
         match self
             .runtime
-            .respond_permission_endpoint_async(SessionRespondPermissionInput {
+            .respond_permission_endpoint(SessionRespondPermissionInput {
                 id: session_id.to_owned(),
                 request_id: request_id.to_owned(),
                 decision,
@@ -303,13 +303,13 @@ impl ConnectorHost for HostAdapter {
                 return Ok(InboundHandled::default());
             }
             let channel = match req.quoted_message_id.as_deref() {
-                Some(msg) => self.chat.message_location_async(msg).await?.map(|(place, _)| place.id),
+                Some(msg) => self.chat.message_location(msg).await?.map(|(place, _)| place.id),
                 None => None,
             }
             .or(req.bound_channel_id);
             let (message, _) = self
                 .chat
-                .say_async(Saying {
+                .say(Saying {
                     text: req.text,
                     channel,
                     send_key: req.send_key,
@@ -377,7 +377,7 @@ impl ConnectorWorkflow {
                         None => push_targets.clone(),
                     };
                     for id in targets {
-                        conn.offer_notification_async(id, &payload.message_id, &payload.body, at).await;
+                        conn.offer_notification(id, &payload.message_id, &payload.body, at).await;
                     }
                     Ok::<(), String>(())
                 }
@@ -393,7 +393,7 @@ impl ConnectorWorkflow {
                     if cancel.is_cancelled() || stop.is_cancelled() || connector.is_closing() {
                         break;
                     }
-                    connector.prune_history_async().await;
+                    connector.prune_history().await;
                     tokio::select! {
                         biased;
                         () = cancel.cancelled() => break,
@@ -440,7 +440,7 @@ impl ConnectorWorkflow {
     }
 
     pub async fn close_async(&self) {
-        self.connector.close_async().await;
+        self.connector.close().await;
         self.cancel.cancel();
         let handles = std::mem::take(&mut *self.scheduled.lock());
         for handle in handles {
@@ -455,7 +455,7 @@ impl ConnectorWorkflow {
             .channel_by_name(name)
             .ok_or_else(|| refused(t("server.connector.noChannel", &[("name", name.into())])))?;
         let bound = (!channel.default).then_some(channel.id.as_str());
-        self.connector.set_channel_id_async(id, bound).await
+        self.connector.set_channel_id(id, bound).await
     }
 
     pub(crate) async fn handle_channel_set(&self, req: <ops::ConnectorChannelSet as Op>::Input) -> Result<ConnectorStatus, ApiError> {
@@ -570,7 +570,7 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
             if start_conn.is_closing() {
                 return false;
             }
-            start_conn.notify_changed_all_async().await;
+            start_conn.notify_changed_all().await;
             true
         })
         .on_lag(move |_| {
@@ -579,7 +579,7 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
                 if connector.is_closing() {
                     return false;
                 }
-                connector.notify_changed_all_async().await;
+                connector.notify_changed_all().await;
                 true
             }
         })
@@ -600,7 +600,7 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
                             let top = chat.top_of(&m.channel).id;
                             let default_ch = chat.default_channel();
                             let formatted = user_line_for_type(&m, place.r#type);
-                            connector.offer_channel_text_async(&m.id, &top, &default_ch, &formatted).await;
+                            connector.offer_channel_text(&m.id, &top, &default_ch, &formatted).await;
                         }
                         true
                     }
@@ -608,7 +608,7 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
                     ChannelEvent::Edited(_) | ChannelEvent::Reacted(_) | ChannelEvent::Pinned(_) => false,
                 };
                 if wake {
-                    connector.notify_changed_all_async().await;
+                    connector.notify_changed_all().await;
                 }
                 true
             }
@@ -639,7 +639,7 @@ async fn process_board_slice_json(ctx: &Context, connector: &Connector, chat: &C
     let now_ms = ctx.now();
     let (events, settled) = notify.diff_board_issues(&board.issues, &sessions, now_ms, |issue| issue_top_channel(chat, issue, &sessions));
     for settled_msg_id in settled {
-        connector.withdraw_push_message_all_async(&settled_msg_id).await;
+        connector.withdraw_push_message_all(&settled_msg_id).await;
     }
     for event in events {
         let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
@@ -769,10 +769,10 @@ fn spawn_permission_watcher(
                     let _ = notify.submit_event_async(&ctx, None, &event, channel_notify).await;
                 }
                 PermissionEvent::Resolved { session_id, request_id } => {
-                    connector.withdraw_push_message_all_async(&format!("push:perm:{session_id}:{request_id}")).await;
+                    connector.withdraw_push_message_all(&format!("push:perm:{session_id}:{request_id}")).await;
                 }
                 PermissionEvent::ClearedSession { session_id } => {
-                    connector.withdraw_prefix_all_async(&format!("push:perm:{session_id}:")).await;
+                    connector.withdraw_prefix_all(&format!("push:perm:{session_id}:")).await;
                 }
             }
             true

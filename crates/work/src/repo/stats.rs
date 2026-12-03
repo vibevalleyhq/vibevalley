@@ -12,7 +12,7 @@ use vibevalley_protocol::{
     TemplateKind,
 };
 
-use super::local::{REPO_CONCURRENCY, Repo, git_quiet, is_dir_or_dir_symlink_async, refused, repo_ref, seconds_of};
+use super::local::{REPO_CONCURRENCY, Repo, git_quiet, is_dir_or_dir_symlink, refused, repo_ref, seconds_of};
 use crate::now_ms as now;
 use vibevalley_core::error::{LookIn, missing};
 
@@ -73,7 +73,7 @@ pub fn activity_of(log: &str, day_of: impl Fn(i64) -> String) -> (Vec<DayCount>,
 
 impl Repo {
     pub async fn languages(&self, name: &str) -> Result<Option<RepoLanguages>, ApiError> {
-        let Some(p) = self.find_async(name).await else { return Ok(None) };
+        let Some(p) = self.find(name).await else { return Ok(None) };
         let path = p.path;
         let stats = try_blocking(
             move || vibevalley_files::count_loc(&path).map_err(|e| refused(e.to_string())),
@@ -98,7 +98,7 @@ impl Repo {
     }
 
     pub async fn activity(&self, name: &str) -> Option<RepoActivity> {
-        let p = self.find_async(name).await?;
+        let p = self.find(name).await?;
         let at = now();
         let mut out = RepoActivity {
             repo: name.to_string(),
@@ -127,7 +127,7 @@ impl Repo {
     /// The user's commits per repository under the root and mounted external repositories.
     pub async fn contributions(&self, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
         let mut dirs = repo_dirs(self.root(), 3).await;
-        for folder in self.list_async().await {
+        for folder in self.list().await {
             if folder.git {
                 dirs.push(folder.path);
             }
@@ -135,16 +135,16 @@ impl Repo {
         contributions_for_dirs(dirs, extra).await
     }
 
-    pub async fn languages_endpoint_async(&self, id: &str) -> Result<RepoLanguages, ApiError> {
+    pub async fn languages_endpoint(&self, id: &str) -> Result<RepoLanguages, ApiError> {
         self.languages(id).await?.ok_or_else(|| repo_ref(id))
     }
 
-    pub async fn activity_endpoint_async(&self, id: &str) -> Result<RepoActivity, ApiError> {
+    pub async fn activity_endpoint(&self, id: &str) -> Result<RepoActivity, ApiError> {
         self.activity(id).await.ok_or_else(|| repo_ref(id))
     }
 
     /// `repo.template.list`: detected stack, recent issue titles, and filled template catalog.
-    pub async fn templates_async(&self, id: &str, issues: &[Issue], is_orchestrator: impl Fn(&str) -> bool) -> Result<RepoTemplates, ApiError> {
+    pub async fn templates(&self, id: &str, issues: &[Issue], is_orchestrator: impl Fn(&str) -> bool) -> Result<RepoTemplates, ApiError> {
         let name = id.to_string();
         let stack = self
             .stack(&name)
@@ -193,7 +193,7 @@ impl Repo {
 
     /// Detects the project stack for `name`, returning `None` when no such repo exists.
     pub async fn stack(&self, name: &str) -> Option<RepoStack> {
-        let p = self.find_async(name).await?;
+        let p = self.find(name).await?;
         let mut owned: Vec<(&'static str, String)> = Vec::new();
         for f in STACK_FILES {
             if let Ok(body) = tokio::fs::read_to_string(p.path.join(f)).await {
@@ -229,7 +229,7 @@ async fn repo_dirs(root: &Path, max_depth: usize) -> Vec<PathBuf> {
         }
         for e in entries {
             let name = e.file_name();
-            if is_dir_or_dir_symlink_async(&e).await && !SKIP_DIRS.iter().any(|s| name == *s) {
+            if is_dir_or_dir_symlink(&e).await && !SKIP_DIRS.iter().any(|s| name == *s) {
                 stack.push((e.path(), depth - 1));
             }
         }
@@ -248,7 +248,7 @@ fn global_email() -> String {
 
 /// Counts the user's commits in each repository under `root`
 /// (matching global `user.email`, repo `user.email`, and `extra`).
-pub async fn contributions_of_async(root: PathBuf, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
+pub async fn contributions_of(root: PathBuf, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
     let dirs = repo_dirs(&root, 3).await;
     contributions_for_dirs(dirs, extra).await
 }
@@ -585,20 +585,20 @@ mod tests {
         let init = std::process::Command::new("git").args(["init", "-q"]).current_dir(&repo_dir).status().unwrap();
         assert!(init.success());
         std::fs::write(repo_dir.join("pyproject.toml"), "[tool.ruff]\n").unwrap();
-        let repo = Repo::open_async(work.path(), 3).await.unwrap();
+        let repo = Repo::open(work.path(), 3).await.unwrap();
         let detected = repo.stack("pyapp").await.unwrap();
         assert_eq!(detected.name, "python");
         assert_eq!(detected.lint.as_deref(), Some("ruff check ."));
-        repo.close_async().await;
+        repo.close().await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn async_repo_handlers_and_contributions_run_on_repo() {
         let work = tempfile::tempdir().unwrap();
-        let repo = Repo::open_async(work.path(), 3).await.unwrap();
+        let repo = Repo::open(work.path(), 3).await.unwrap();
 
         let created = repo
-            .create_repo_async(&NewRepo {
+            .create_repo(&NewRepo {
                 name: "alpha".into(),
                 github: None,
             })
@@ -608,21 +608,21 @@ mod tests {
         assert!(created.git);
 
         let _beta = repo
-            .create_repo_async(&NewRepo {
+            .create_repo(&NewRepo {
                 name: "beta".into(),
                 github: None,
             })
             .await
             .unwrap();
 
-        let listed = repo.list_summaries_async().await;
+        let listed = repo.list_summaries().await;
         assert_eq!(listed.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), vec!["alpha", "beta"]);
 
-        let activity = repo.activity_endpoint_async("alpha").await.unwrap();
+        let activity = repo.activity_endpoint("alpha").await.unwrap();
         assert_eq!(activity.repo, "alpha");
         assert!(activity.total >= 1);
 
-        let langs = repo.languages_endpoint_async("alpha").await.unwrap();
+        let langs = repo.languages_endpoint("alpha").await.unwrap();
         assert_eq!(langs.repo, "alpha");
         assert_eq!(langs.languages.len(), 1);
         assert_eq!(langs.languages[0].name, "Markdown");
@@ -630,6 +630,6 @@ mod tests {
         let contribs = repo.contributions(vec!["vibevalley@localhost".into()]).await;
         assert_eq!(contribs.len(), 2);
 
-        repo.close_async().await;
+        repo.close().await;
     }
 }

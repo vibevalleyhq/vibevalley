@@ -35,7 +35,7 @@ impl SessionEngine {
         let cwd = if needs_cwd { self.session_cwd(session).await } else { String::new() };
         if has_listeners {
             if let Some(tr) = &self.0.trajectory {
-                tr.step_async(session, &cwd, step.clone()).await;
+                tr.step(session, &cwd, step.clone()).await;
             }
             self.announce(News::Step {
                 session: session.into(),
@@ -43,7 +43,7 @@ impl SessionEngine {
                 step,
             });
         } else if let Some(tr) = &self.0.trajectory {
-            tr.step_async(session, &cwd, step).await;
+            tr.step(session, &cwd, step).await;
         }
     }
 }

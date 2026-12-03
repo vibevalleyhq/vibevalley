@@ -24,7 +24,7 @@ fn index_sessions(sessions: Vec<vibevalley_protocol::Session>, known: &mut HashM
 
 pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, runtime: &Arc<Runtime>, channel: &Arc<Chat>) {
     let (mut session_rx, mut doing_rx, mut message_rx) = (runtime.subscribe_events(), runtime.subscribe_doing(), channel.subscribe_message_events());
-    let initial_sessions = runtime.list_async().await;
+    let initial_sessions = runtime.list().await;
     game.seed_sessions(&initial_sessions);
     let (game, runtime_ref, service, cancel) = (Arc::downgrade(game), Arc::downgrade(runtime), ctx.service.clone(), ctx.task.child_token());
 
@@ -57,7 +57,7 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
                     }
                     RecvOutcome::Lagged(_) => {
                         if let Some(rt) = runtime_ref.upgrade() {
-                            let current = rt.list_async().await;
+                            let current = rt.list().await;
                             if let Some(g) = game.upgrade() { g.seed_sessions(&current); }
                             index_sessions(current, &mut known_sessions, &mut was_working);
                         }
@@ -132,7 +132,7 @@ mod tests {
         ));
         let storage = Storage::open(&home, ctx.clone()).await.unwrap();
         let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
-        let repo = Repo::open_async(&work_root, 2).await.unwrap();
+        let repo = Repo::open(&work_root, 2).await.unwrap();
         let cfg = RuntimeConfig {
             data_dir: home.join("issues"),
             repos_dir: Some(repos_dir.clone()),
@@ -176,11 +176,7 @@ mod tests {
         let mut events = runtime.subscribe_events();
         assert!(game.plays_snapshot().contains_key("w1"));
 
-        runtime
-            .session_engine()
-            .dismiss_with_close_async("w1", Some(SessionClose::Completed))
-            .await
-            .unwrap();
+        runtime.session_engine().dismiss_with_close("w1", Some(SessionClose::Completed)).await.unwrap();
 
         let left = vibevalley_kit::task::timeout(Duration::from_secs(2), events.recv())
             .await
@@ -205,7 +201,7 @@ mod tests {
         assert!(!game.plays_snapshot().contains_key("w1"));
 
         game.close_async().await;
-        runtime.close_async().await;
+        runtime.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
         ctx.service.close().await;
     }

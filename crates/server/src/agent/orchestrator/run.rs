@@ -63,7 +63,7 @@ impl<'a> Run<'a> {
         let started = o
             .runtime
             .trajectory()
-            .events_async(&me.id, Some(&run))
+            .events(&me.id, Some(&run))
             .await
             .is_some_and(|steps| steps.iter().any(|step| step.event_type() == SessionEventType::RunStart));
         let recorder = Self::open_recorder(o, &me.id, model).await;
@@ -122,7 +122,7 @@ impl<'a> Run<'a> {
             .o
             .runtime
             .trajectory()
-            .events_async(&self.me.id, Some(&self.run))
+            .events(&self.me.id, Some(&self.run))
             .await
             .is_none_or(|events| !events.iter().any(|e| e.event_type() == SessionEventType::UserMessage))
         {
@@ -178,7 +178,7 @@ impl<'a> Run<'a> {
         if let Err(e) = self
             .o
             .chat
-            .post_async(Posting {
+            .post(Posting {
                 from: self.me.id.clone(),
                 channel: self.route.channel.clone(),
                 text,

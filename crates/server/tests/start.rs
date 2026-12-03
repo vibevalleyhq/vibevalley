@@ -54,10 +54,10 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     // regression: with no agent, todo is a plain lane move, not a refused start.
     let tracked = call("issue.status.previewUpdate", json!({ "id": unassigned, "status": "todo" }));
     assert_eq!(tracked.biz_code, 0, "{}", tracked.message);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let assigned = call("issue.create", json!({ "title": "say hi", "repo": "farm", "agent": "小帮手" }));
     let assigned = assigned.data.unwrap_or_else(|| panic!("{}", assigned.message));
     assert_eq!(assigned["assignments"][0]["agent"], helper.id.as_str());
@@ -201,15 +201,15 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let repo = call("repo.create", json!({ "name": "handover-repo" }));
     assert_eq!(repo.biz_code, 0, "{}", repo.message);
 
-    let mut alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     alpha.runtime = "scripted".into();
     alpha.name = "Alpha".into();
-    let alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(alpha)).unwrap();
+    let alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(alpha)).unwrap();
 
-    let mut beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     beta.runtime = "scripted".into();
     beta.name = "Beta".into();
-    let beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(beta)).unwrap();
+    let beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(beta)).unwrap();
 
     let created = call("issue.create", json!({ "title": "first title", "repo": "handover-repo", "agent": "Alpha" }))
         .data
@@ -325,10 +325,10 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
     let activity = call("repo.activity.get", json!({ "id": "external-service" })).data.unwrap();
     assert_eq!(activity["total"], 1);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Helper".into();
-    let _helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let _helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     let created = call(
         "issue.create",

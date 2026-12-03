@@ -360,7 +360,7 @@ impl Resource {
                     sids.push(r.session.clone());
                 }
                 let runs = self.ctx.service.session.runs_for_sessions(&sids).await.unwrap_or_default();
-                let messages = self.chat.issue_messages_async(&issue.id).await.unwrap_or_default();
+                let messages = self.chat.issue_messages(&issue.id).await.unwrap_or_default();
                 let issue_json = self.issue_with_attachment_paths(&issue, storage)?;
                 let attachments = self.attachments_with_paths(&issue, storage);
                 pretty(json!({
@@ -409,7 +409,7 @@ impl Resource {
                 id,
                 child: Some(ChannelChild::Messages),
             } => {
-                let messages = self.chat.history_async(&id, None, Some(200)).await.map_err(|e| e.message)?;
+                let messages = self.chat.history(&id, None, Some(200)).await.map_err(|e| e.message)?;
                 let latest_page = messages.len() == 200;
                 pretty(json!({ "messages": messages, "latestPage": latest_page }))
             }
@@ -417,7 +417,7 @@ impl Resource {
                 id,
                 child: Some(SessionChild::Trajectory),
             } => {
-                let events = self.runtime.trajectory().events_async(&id, None).await.ok_or_else(|| missing(uri))?;
+                let events = self.runtime.trajectory().events(&id, None).await.ok_or_else(|| missing(uri))?;
                 pretty(json!({ "events": events }))
             }
             ResourceUri::GithubPull { repo, number, section } => {

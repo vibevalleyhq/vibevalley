@@ -337,10 +337,10 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     assert!(git_status.success());
 
     // Create an agent profile that targets remote runtime `"claude"` (not installed locally).
-    let mut profile = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut profile = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     profile.runtime = "claude".into();
     profile.name = "Remote Builder".into();
-    let profile = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save_async(profile)).unwrap();
+    let profile = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(profile)).unwrap();
 
     // Connect remote machine `gpu-dev` advertising `"claude"`.
     let mut ws = vibevalley_kit::rt::block_on(async {

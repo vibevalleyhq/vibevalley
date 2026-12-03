@@ -273,7 +273,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
 
     // Unapproved agent-created Once lookback cron MUST be denied for start/update/done.
     let lookback_cron = crons
-        .add_resolved_async(
+        .add_resolved(
             CronRequest {
                 name: "lookback".into(),
                 text: "check".into(),
@@ -316,7 +316,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
 
     // User-approved recurring cron permits Tier 1 (create+start) & Tier 3 (update), but still denies Tier 4 (done)!
     let pending_cron = crons
-        .add_resolved_async(
+        .add_resolved(
             CronRequest {
                 name: "recurring".into(),
                 text: "nightly check".into(),
@@ -350,7 +350,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
             .is_err()
     );
     // Approve via user `cron.update`.
-    crons.update_endpoint_async(&pending_cron.id, Some(true)).await.unwrap();
+    crons.update_endpoint(&pending_cron.id, Some(true)).await.unwrap();
 
     // Now approved cron permits Tier 3 update and Tier 1 create(start=true).
     let updated = run_orch("issue_update", pending_route.clone(), json!({ "id": inferred_issue.id, "priority": "high" }))

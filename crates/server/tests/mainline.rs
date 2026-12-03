@@ -131,10 +131,10 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     let url = listener.url();
     server.set_mcp_url(format!("{url}/mcp"));
     call(&listener, "repo.create", json!({ "name": "demo" }));
-    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Worker".into();
-    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(helper)).unwrap();
     let issue = call(&listener, "issue.create", json!({ "title": "Write a file", "repo": "demo", "agent": "Worker" }));
     let id = issue["id"].as_str().unwrap().to_string();
     call(&listener, "issue.status.update", json!({ "id": id, "status": "todo" }));
@@ -157,7 +157,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
             .then_some(())
     });
     until(&server, "report memory stored", || {
-        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()))
+        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_memories(worker.profile.as_deref().unwrap()))
             .unwrap()
             .iter()
             .any(|m| m.text == "The mainline uses real git")
@@ -295,12 +295,12 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     );
     assert_eq!(vibevalley_kit::rt::block_on(reopened.test_internals().board.runs_async(&id)).unwrap().len(), 2);
     assert!(
-        vibevalley_kit::rt::block_on(reopened.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()),)
+        vibevalley_kit::rt::block_on(reopened.test_internals().agent.memory.list_memories(worker.profile.as_deref().unwrap()),)
             .unwrap()
             .iter()
             .any(|m| m.text == "The mainline uses real git")
     );
-    assert!(vibevalley_kit::rt::block_on(reopened.test_internals().runtime.past_session_async(&session)).is_some());
+    assert!(vibevalley_kit::rt::block_on(reopened.test_internals().runtime.past_session(&session)).is_some());
     assert!(reopened.test_internals().channel.issue_thread_id(&id).is_none());
     assert!(
         vibevalley_kit::rt::block_on(reopened.test_internals().board.list_comments(&id, None, None))

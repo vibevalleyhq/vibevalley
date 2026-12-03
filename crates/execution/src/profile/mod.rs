@@ -37,7 +37,7 @@ impl Profile {
         self.store.named(key).map(|a| a.id).unwrap_or_else(|| key.to_string())
     }
     /// Opens agent profiles under `home` and probes runtimes in `registry` when `background` is set.
-    pub async fn open_async(
+    pub async fn open(
         host: Arc<dyn ProfileHost>,
         home: &Path,
         starters: &[String],
@@ -48,7 +48,7 @@ impl Profile {
         Self::open_with_machines(host, home, starters, registry, machines, background).await
     }
 
-    /// Same as [`Self::open_async`], routing execution targets through a shared [`MachineRegistry`].
+    /// Same as [`Self::open`], routing execution targets through a shared [`MachineRegistry`].
     pub async fn open_with_machines(
         host: Arc<dyn ProfileHost>,
         home: &Path,
@@ -57,7 +57,7 @@ impl Profile {
         machines: Arc<MachineRegistry>,
         background: bool,
     ) -> std::io::Result<Arc<Profile>> {
-        let store = ProfileStore::open_async(home, starters).await?;
+        let store = ProfileStore::open(home, starters).await?;
         let fleet = RuntimeFleet::new_with_machines(registry, machines, store.clone(), host, background);
         Ok(Arc::new(Profile { store, fleet }))
     }
@@ -98,25 +98,25 @@ impl Profile {
         self.store.skills()
     }
 
-    pub async fn templates_async(&self) -> Vec<AgentTemplate> {
-        self.store.templates_async().await
+    pub async fn templates(&self) -> Vec<AgentTemplate> {
+        self.store.templates().await
     }
 
     pub fn runtimes(&self) -> Vec<RuntimeInfo> {
         self.fleet.runtimes()
     }
 
-    pub async fn runtime_refresh_async(&self, id: &str) -> Result<RuntimeInfo, ApiError> {
-        self.fleet.refresh_async(id).await.ok_or_else(|| no_runtime(id))
+    pub async fn runtime_refresh(&self, id: &str) -> Result<RuntimeInfo, ApiError> {
+        self.fleet.refresh(id).await.ok_or_else(|| no_runtime(id))
     }
 
     pub async fn runtime_setting_update(&self, id: &str, settings: RuntimeSettings) -> Result<RuntimeInfo, ApiError> {
         let fleet = self.fleet.clone();
         let id_owned = id.to_string();
-        fleet.update_async(&id_owned, settings).await?.ok_or_else(|| no_runtime(id))
+        fleet.update(&id_owned, settings).await?.ok_or_else(|| no_runtime(id))
     }
 
-    pub async fn runtime_setting_update_input_async(&self, r: vibevalley_protocol::RuntimeSettingUpdateInput) -> Result<RuntimeInfo, ApiError> {
+    pub async fn runtime_setting_update_input(&self, r: vibevalley_protocol::RuntimeSettingUpdateInput) -> Result<RuntimeInfo, ApiError> {
         self.runtime_setting_update(
             &r.id,
             RuntimeSettings {
@@ -132,27 +132,27 @@ impl Profile {
         .await
     }
 
-    pub async fn agent_create_async(&self, a: Agent) -> Result<Agent, ApiError> {
-        self.store.create_async(a).await
+    pub async fn agent_create(&self, a: Agent) -> Result<Agent, ApiError> {
+        self.store.create(a).await
     }
 
-    pub async fn agent_update_async(&self, a: Agent) -> Result<Agent, ApiError> {
-        self.store.save_async(a).await
+    pub async fn agent_update(&self, a: Agent) -> Result<Agent, ApiError> {
+        self.store.save(a).await
     }
 
-    pub async fn agent_register_async(&self, input: AgentRegisterInput) -> Result<Agent, ApiError> {
+    pub async fn agent_register(&self, input: AgentRegisterInput) -> Result<Agent, ApiError> {
         self.store.register_external(input).await
     }
 
-    pub async fn agent_delete_async(&self, id: &str) -> Result<(), ApiError> {
-        self.store.remove_async(id).await
+    pub async fn agent_delete(&self, id: &str) -> Result<(), ApiError> {
+        self.store.remove(id).await
     }
 
     pub fn agent_preview_delete(&self, id: &str) -> Result<Preview, ApiError> {
         self.store.preview_remove(id)
     }
 
-    pub async fn agent_template_install_async(&self, id: &str, runtime: Option<&str>) -> Result<Agent, ApiError> {
+    pub async fn agent_template_install(&self, id: &str, runtime: Option<&str>) -> Result<Agent, ApiError> {
         let override_cfg = self
             .store
             .template_of(id)
@@ -161,39 +161,39 @@ impl Profile {
         self.store.install_template_with_runtime(id, override_cfg).await
     }
 
-    pub async fn agent_template_update_async(&self, agent: &str) -> Result<Agent, ApiError> {
-        self.store.update_from_template_async(agent).await
+    pub async fn agent_template_update(&self, agent: &str) -> Result<Agent, ApiError> {
+        self.store.update_from_template(agent).await
     }
 
-    pub async fn agent_template_add_async(&self, path: &str) -> Result<AgentTemplate, ApiError> {
-        self.store.add_template_async(path).await
+    pub async fn agent_template_add(&self, path: &str) -> Result<AgentTemplate, ApiError> {
+        self.store.add_template(path).await
     }
 
-    pub async fn agent_template_delete_async(&self, id: &str) -> Result<(), ApiError> {
-        self.store.remove_template_async(id).await
+    pub async fn agent_template_delete(&self, id: &str) -> Result<(), ApiError> {
+        self.store.remove_template(id).await
     }
 
     pub async fn agent_template_preview_delete(&self, id: &str) -> Result<Preview, ApiError> {
-        self.store.preview_remove_template_async(id).await
+        self.store.preview_remove_template(id).await
     }
 
-    pub async fn skill_create_async(&self, skill: Skill) -> Result<Skill, ApiError> {
-        self.store.create_skill_async(skill).await
+    pub async fn skill_create(&self, skill: Skill) -> Result<Skill, ApiError> {
+        self.store.create_skill(skill).await
     }
 
-    pub async fn skill_update_async(&self, skill: Skill) -> Result<Skill, ApiError> {
-        self.store.save_skill_async(skill).await
+    pub async fn skill_update(&self, skill: Skill) -> Result<Skill, ApiError> {
+        self.store.save_skill(skill).await
     }
 
-    pub async fn skill_delete_async(&self, id: &str) -> Result<(), ApiError> {
-        self.store.remove_skill_async(id).await
+    pub async fn skill_delete(&self, id: &str) -> Result<(), ApiError> {
+        self.store.remove_skill(id).await
     }
 
     pub fn skill_preview_delete(&self, id: &str) -> Result<Preview, ApiError> {
         self.store.preview_remove_skill(id)
     }
 
-    pub async fn validate_async(&self, agents: &[Agent]) -> Vec<AgentValidation> {
+    pub async fn validate(&self, agents: &[Agent]) -> Vec<AgentValidation> {
         let mut out = Vec::with_capacity(agents.len());
         for a in agents {
             out.push(AgentValidation {

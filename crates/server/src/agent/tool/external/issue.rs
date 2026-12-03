@@ -305,14 +305,10 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
         Some(sid) => tools.issue.session_async(sid).await.and_then(|s| s.channel_id().map(str::to_string)),
         None => None,
     };
-    let thread = tools
-        .chat
-        .issue_thread_async(&item.id, &item.title, session_channel.as_deref())
-        .await
-        .tool_api()?;
+    let thread = tools.chat.issue_thread(&item.id, &item.title, session_channel.as_deref()).await.tool_api()?;
     tools
         .chat
-        .say_async(Saying {
+        .say(Saying {
             text,
             channel: Some(thread.clone()),
             attachments: attachments.clone(),

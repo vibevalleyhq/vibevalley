@@ -226,7 +226,7 @@ impl Bridge {
         status
     }
 
-    pub async fn status_async(&self) -> ConnectorStatus {
+    pub async fn status(&self) -> ConnectorStatus {
         let pending = self.env.store.count_pending_async(self.id()).await.unwrap_or(0);
         self.status_core(pending)
     }
@@ -250,7 +250,7 @@ impl Bridge {
         if self.closing() {
             return;
         }
-        let status = self.status_async().await;
+        let status = self.status().await;
         self.publish_status(status);
     }
 
@@ -361,7 +361,7 @@ impl Bridge {
     }
 
     /// A personal notification or scheduled digest pushed directly to the linked peer.
-    pub async fn offer_notification_async(self: &Arc<Self>, message_id: &str, body: &str, at: i64) {
+    pub async fn offer_notification(self: &Arc<Self>, message_id: &str, body: &str, at: i64) {
         if self.snapshot().filter(|a| !a.user.is_empty()).is_none() {
             return;
         }
@@ -964,11 +964,11 @@ impl Bridge {
                 break;
             }
         }
-        self.status_async().await
+        self.status().await
     }
 
     /// The code the user typed for the login going on; with none going on it is for none.
-    pub async fn verify_async(&self, code: &str) -> ConnectorStatus {
+    pub async fn verify(&self, code: &str) -> ConnectorStatus {
         if let Some(signing) = self.shown.lock().signing_in.as_mut() {
             if signing.progress.state == ConnectorState::Verify {
                 signing.progress.state = ConnectorState::Scanned;
@@ -976,7 +976,7 @@ impl Bridge {
             signing.code = code.trim().to_string();
         }
         self.tell().await;
-        self.status_async().await
+        self.status().await
     }
 
     pub async fn logout(self: &Arc<Self>) -> ConnectorStatus {
@@ -1002,13 +1002,13 @@ impl Bridge {
             }
         }
         self.tell().await;
-        self.status_async().await
+        self.status().await
     }
 
-    pub async fn set_channel_async(&self, channel: Option<&str>) -> Result<ConnectorStatus, ApiError> {
+    pub async fn set_channel(&self, channel: Option<&str>) -> Result<ConnectorStatus, ApiError> {
         self.env.store.set_channel_async(self.id(), channel).await?;
         self.reload().await?;
-        Ok(self.status_async().await)
+        Ok(self.status().await)
     }
 
     pub fn has_account(&self) -> bool {
@@ -1019,7 +1019,7 @@ impl Bridge {
         self.snapshot().is_some_and(|a| !a.user.is_empty())
     }
 
-    pub async fn stop_async(&self) {
+    pub async fn stop(&self) {
         let mut current = self.commands.lock().await;
         Self::stop_generation(&mut current).await;
     }

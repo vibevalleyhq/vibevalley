@@ -387,7 +387,7 @@ mod tests {
 
         let (cfg, ov) = test_app_inputs(dir.path());
         let first = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
-        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run_async(
+        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run(
             "orphan-session",
             vibevalley_protocol::RunTrigger {
                 kind: vibevalley_protocol::RunTriggerKind::Runtime,

@@ -39,7 +39,7 @@ pub enum HostRunner {
 }
 
 impl HostRunner {
-    pub async fn run_async(&self, args: Vec<String>) -> Answer {
+    pub async fn run(&self, args: Vec<String>) -> Answer {
         match self {
             Self::Cli(tool) => {
                 let mut cmd = vibevalley_kit::process::command(tool).args(&args).timeout(15.seconds());
@@ -321,7 +321,7 @@ impl<'a> Hosting<'a> {
 
     async fn request(&self, args: &[&str]) -> Result<String, ApiError> {
         let owned: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
-        let r = self.run.run_async(owned).await;
+        let r = self.run.run(owned).await;
         if !r.ok {
             if self.github() && (r.missing || args.first().copied() == Some("auth")) {
                 return Err(missing_credentials());
@@ -741,12 +741,12 @@ impl Publisher {
     }
 
     /// Merges a pull/merge request via GitHub REST API (when Token is configured) or `gh`/`glab`.
-    pub async fn merge_pull_async(&self, repo: &HostedRepo, number: i64, method: Option<&str>) -> Result<(), ApiError> {
+    pub async fn merge_pull(&self, repo: &HostedRepo, number: i64, method: Option<&str>) -> Result<(), ApiError> {
         self.hosting(repo).merge(number, method).await
     }
 
     /// `submitBranch` (async).
-    pub async fn submit_async(&self, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
+    pub async fn submit(&self, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
         if !Path::new(&req.cwd).is_absolute() || !sha_like(&req.sha) || req.title.trim().is_empty() {
             return Err(refused("cwd / sha / title"));
         }

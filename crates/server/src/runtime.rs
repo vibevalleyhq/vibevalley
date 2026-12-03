@@ -25,19 +25,19 @@ impl WorkspaceRepoResolver for ServerRepoResolver {
     }
 
     fn origin_url_async<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, Option<String>> {
-        Box::pin(self.0.origin_url_async(name))
+        Box::pin(self.0.origin_url(name))
     }
 
     fn house_rules_async<'a>(&'a self) -> RuntimeBoxFuture<'a, String> {
-        Box::pin(self.0.house_rules_async())
+        Box::pin(self.0.house_rules())
     }
 
     fn infer_name_for_dir_async<'a>(&'a self, dir: &'a Path) -> RuntimeBoxFuture<'a, Option<String>> {
-        Box::pin(self.0.infer_name_for_dir_async(dir))
+        Box::pin(self.0.infer_name_for_dir(dir))
     }
 
     fn exists_async<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, bool> {
-        Box::pin(async move { self.0.find_async(name).await.is_some() })
+        Box::pin(async move { self.0.find(name).await.is_some() })
     }
 }
 
@@ -150,7 +150,7 @@ pub async fn open_runtime_async(
     drivers: Arc<dyn SessionDriver>,
     config: RuntimeConfig,
 ) -> Result<(Arc<Runtime>, Opened)> {
-    Runtime::open_async(runtime_host(ctx, storage), drivers, config).await
+    Runtime::open(runtime_host(ctx, storage), drivers, config).await
 }
 
 pub async fn open_runtime_with_paused_async(
@@ -160,7 +160,7 @@ pub async fn open_runtime_with_paused_async(
     config: RuntimeConfig,
     paused_issues: &HashSet<String>,
 ) -> Result<(Arc<Runtime>, Opened)> {
-    Runtime::open_with_paused_async(runtime_host(ctx, storage), drivers, config, paused_issues).await
+    Runtime::open_with_paused(runtime_host(ctx, storage), drivers, config, paused_issues).await
 }
 
 pub async fn open_runtime_with_registry_async(
@@ -169,7 +169,7 @@ pub async fn open_runtime_with_registry_async(
     registry: Arc<Registry>,
     config: RuntimeConfig,
 ) -> Result<(Arc<Runtime>, Opened)> {
-    Runtime::open_with_registry_async(runtime_host(ctx, storage), registry, config).await
+    Runtime::open_with_registry(runtime_host(ctx, storage), registry, config).await
 }
 
 #[cfg(test)]

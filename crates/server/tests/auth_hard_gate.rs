@@ -173,10 +173,10 @@ fn mcp_token_from(servers: &[McpServer]) -> String {
 }
 
 fn install_worker(app: &vibevalley_server::App) -> vibevalley_protocol::Agent {
-    let mut worker = block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut worker = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     worker.runtime = "scripted".into();
     worker.name = "Worker".into();
-    block_on(app.test_internals().agent.profile.store.save_async(worker)).unwrap()
+    block_on(app.test_internals().agent.profile.store.save(worker)).unwrap()
 }
 
 #[test]

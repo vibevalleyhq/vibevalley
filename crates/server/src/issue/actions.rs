@@ -580,7 +580,7 @@ impl Board {
         let Some(repos) = self.repos() else {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.notStarted", &[]));
         };
-        repos.diff_dir_async(&repo_label, &dir).await
+        repos.diff_dir(&repo_label, &dir).await
     }
 
     // --- Router dispatch helpers for all 17 `Issue*` endpoints ---
@@ -605,7 +605,7 @@ impl Board {
             return Vec::new();
         };
         repos
-            .list_summaries_async()
+            .list_summaries()
             .await
             .into_iter()
             .map(|r| vibevalley_core::RepoHealthInput {
@@ -623,7 +623,7 @@ impl Board {
     }
 
     pub(crate) async fn repo_summaries_with_health_async(&self, repo: &crate::repo::Repo, evaluated_at: i64) -> Vec<vibevalley_protocol::RepoSummary> {
-        let mut summaries = repo.list_summaries_async().await;
+        let mut summaries = repo.list_summaries().await;
         if summaries.is_empty() {
             return summaries;
         }

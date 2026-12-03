@@ -118,7 +118,7 @@ pub fn actions_job_of(check_url: &str) -> Option<String> {
 
 async fn gh_call(gh: &HostRunner, args: &[&str]) -> Result<String, ApiError> {
     let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-    let ans = gh.run_async(owned).await;
+    let ans = gh.run(owned).await;
     if !ans.ok {
         if ans.missing {
             return Err(missing_credentials());

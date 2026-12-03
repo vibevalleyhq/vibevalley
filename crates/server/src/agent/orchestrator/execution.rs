@@ -562,7 +562,7 @@ impl Execution {
             .await?;
         for (seq, text) in replies {
             run.chat()
-                .post_async(Posting {
+                .post(Posting {
                     from: run.me_id().to_owned(),
                     channel: run.route().channel.clone(),
                     text,

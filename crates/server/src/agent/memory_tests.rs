@@ -58,7 +58,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
         answer: None,
         fix: None,
     });
-    memories.keep_session_reported_async(&ws).await;
+    memories.keep_session_reported(&ws).await;
 
     // Issue worker reports: persisted into memory.
     let mut worker = Session::new(
@@ -97,13 +97,13 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
         answer: None,
         fix: None,
     });
-    memories.keep_session_reported_async(&worker).await;
+    memories.keep_session_reported(&worker).await;
 
     assert!(
-        memories.list_async("antigravity").await.unwrap().is_empty(),
+        memories.list_memories("antigravity").await.unwrap().is_empty(),
         "workspace session leaked into memory"
     );
-    assert_eq!(memories.list_async("backend").await.unwrap().len(), 1);
+    assert_eq!(memories.list_memories("backend").await.unwrap().len(), 1);
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
     service.close().await;
 }
@@ -119,7 +119,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
 
     // Blank note is refused.
     let blank_err = memories
-        .write_async(&Note {
+        .write(&Note {
             agent: "backend".into(),
             text: "   ".into(),
             repo: "farm".into(),
@@ -130,7 +130,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     assert_eq!(blank_err.biz_code, BizCode::MemoryRefused);
 
     let user_note = memories
-        .write_async(&Note {
+        .write(&Note {
             agent: "backend".into(),
             text: "Run cargo test in farm repo".into(),
             repo: "farm".into(),
@@ -139,7 +139,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
         .await
         .unwrap();
     let _orch_note = memories
-        .write_async(&Note {
+        .write(&Note {
             agent: "backend".into(),
             text: "Prefer Service queries over raw SQL".into(),
             repo: String::new(),
@@ -152,21 +152,21 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     assert_eq!(listed.len(), 2);
 
     // Rewrite rollback preserves existing agent notes when a replacement fails validation.
-    let before = memories.list_async("backend").await.unwrap();
+    let before = memories.list_memories("backend").await.unwrap();
     let rewrite_err = memories
-        .rewrite_async("backend", &["Valid replacement".into(), "  ".into()], By::Orchestrator)
+        .rewrite("backend", &["Valid replacement".into(), "  ".into()], By::Orchestrator)
         .await
         .unwrap_err();
     assert_eq!(rewrite_err.biz_code, BizCode::MemoryRefused);
-    assert_eq!(memories.list_async("backend").await.unwrap(), before);
+    assert_eq!(memories.list_memories("backend").await.unwrap(), before);
 
     // Successful rewrite replaces agent notes while keeping user notes.
     let replaced = memories
-        .rewrite_async("backend", &["Use read_conn for queries".into()], By::Orchestrator)
+        .rewrite("backend", &["Use read_conn for queries".into()], By::Orchestrator)
         .await
         .unwrap();
     assert_eq!(replaced, 1);
-    let after = memories.list_async("backend").await.unwrap();
+    let after = memories.list_memories("backend").await.unwrap();
     assert_eq!(after.len(), 2);
     assert!(after.iter().any(|m| m.id == user_note.id && m.author == m::ActorKind::User));
     assert!(after.iter().any(|m| m.text == "Use read_conn for queries" && m.author == m::ActorKind::Agent));
@@ -174,19 +174,19 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     // Peek recall does not increment recalled counter; active recall increments recalled and sets recalled_at.
     let peeked = memories.recall("backend", None, "farm", "cargo test", true).await;
     assert!(!peeked.is_empty());
-    let after_peek = memories.list_async("backend").await.unwrap();
+    let after_peek = memories.list_memories("backend").await.unwrap();
     assert!(after_peek.iter().all(|m| m.recalled == 0 && m.recalled_at.is_none()));
 
     let recalled = memories.recall("backend", Some("sess-1"), "farm", "cargo test", false).await;
     assert!(!recalled.is_empty());
-    let after_recall = memories.list_async("backend").await.unwrap();
+    let after_recall = memories.list_memories("backend").await.unwrap();
     let recalled_row = after_recall.iter().find(|m| m.id == user_note.id).unwrap();
     assert_eq!(recalled_row.recalled, 1);
     assert!(recalled_row.recalled_at.is_some());
 
     // keep_async skips Interrupted and upserts on partial unique index (agent, session) WHERE kind = 'issue'.
     memories
-        .keep_async(&FinishedRun {
+        .keep(&FinishedRun {
             agent: "backend".into(),
             session: "sess-int".into(),
             issue: Some("iss-int".into()),
@@ -196,10 +196,10 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
             summary: "aborted".into(),
         })
         .await;
-    assert!(memories.list_async("backend").await.unwrap().iter().all(|m| m.kind != m::MemoryKind::Issue));
+    assert!(memories.list_memories("backend").await.unwrap().iter().all(|m| m.kind != m::MemoryKind::Issue));
 
     memories
-        .keep_async(&FinishedRun {
+        .keep(&FinishedRun {
             agent: "backend".into(),
             session: "sess-1".into(),
             issue: Some("iss-1".into()),
@@ -210,7 +210,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
         })
         .await;
     memories
-        .keep_async(&FinishedRun {
+        .keep(&FinishedRun {
             agent: "backend".into(),
             session: "sess-1".into(),
             issue: Some("iss-1".into()),
@@ -221,7 +221,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
         })
         .await;
     let issue_rows: Vec<_> = memories
-        .list_async("backend")
+        .list_memories("backend")
         .await
         .unwrap()
         .into_iter()
@@ -231,7 +231,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     assert!(issue_rows[0].text.contains("second attempt succeeded"), "{}", issue_rows[0].text);
 
     // Search and forget.
-    let search = memories.search_async("backend", "farm", "cargo test", 10).await;
+    let search = memories.search_memories("backend", "farm", "cargo test", 10).await;
     assert!(search.found.iter().any(|f| f.id == user_note.id));
 
     // Farm-wide profile memories: ordered by descending importance in prompts & recall.
@@ -280,7 +280,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     assert!(!port_after_ep.prompt().contains("扩展 memory 表"));
     let recall_after_ep = memories.recall("backend", Some("sess-3"), "farm", "双库测试 迁移验证", false).await;
     assert!(recall_after_ep.iter().all(|(id, _)| id != &episode.id));
-    let ep_search = memories.search_async("backend", "farm", "迁移验证 双库测试", 10).await;
+    let ep_search = memories.search_memories("backend", "farm", "迁移验证 双库测试", 10).await;
     assert!(
         ep_search
             .found
@@ -291,7 +291,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
 
     // Transactional superseding: >= 0.8 similarity marks old active entry replaced_by = Some(new_id).
     let old_pref = memories
-        .write_async(&Note {
+        .write(&Note {
             agent: "backend".into(),
             text: "用户喜欢简短回答，不要长篇大论".into(),
             repo: "farm".into(),
@@ -300,7 +300,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
         .await
         .unwrap();
     let new_pref = memories
-        .write_async(&Note {
+        .write(&Note {
             agent: "backend".into(),
             text: "用户喜欢简短的回答，不要长篇大论".into(),
             repo: "farm".into(),
@@ -310,7 +310,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
         .unwrap();
     let old_stored = ctx.service.memory.get(&old_pref.id).await.unwrap().expect("old row retained in DB");
     assert_eq!(old_stored.replaced_by.as_deref(), Some(new_pref.id.as_str()));
-    let active_backend = memories.list_async("backend").await.unwrap();
+    let active_backend = memories.list_memories("backend").await.unwrap();
     assert!(!active_backend.iter().any(|m| m.id == old_pref.id));
     assert!(active_backend.iter().any(|m| m.id == new_pref.id));
     let all_backend = memories.list_all("backend").await.unwrap();
@@ -320,10 +320,10 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
             .any(|m| m.id == old_pref.id && m.replaced_by.as_deref() == Some(new_pref.id.as_str()))
     );
 
-    let preview = memories.preview_forget_async("backend", &user_note.id).await.unwrap();
+    let preview = memories.preview_forget("backend", &user_note.id).await.unwrap();
     assert!(!preview.does.is_empty());
-    memories.forget_async("backend", &user_note.id).await.unwrap();
-    let gone = memories.forget_async("backend", &user_note.id).await.unwrap_err();
+    memories.forget("backend", &user_note.id).await.unwrap();
+    let gone = memories.forget("backend", &user_note.id).await.unwrap_err();
     assert_eq!(gone.biz_code, BizCode::MemoryNotFound);
 
     let _ = ctx.shutdown(Duration::from_secs(1)).await;

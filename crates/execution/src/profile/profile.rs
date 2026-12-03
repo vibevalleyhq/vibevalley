@@ -685,7 +685,7 @@ impl ProfileStore {
     /// Reads `<home>/config.json`; a file that cannot be read is kept aside
     /// (`config.json.unreadable-<ms>`) and the profiles start from the
     /// default orchestrator and the `starters` (built-in template ids).
-    pub async fn open_async(home: &Path, starters: &[String]) -> std::io::Result<Arc<ProfileStore>> {
+    pub async fn open(home: &Path, starters: &[String]) -> std::io::Result<Arc<ProfileStore>> {
         let file = home.join("config.json");
         let read = match tokio::fs::read_to_string(&file).await {
             Ok(text) => match read_stored(&text) {
@@ -856,7 +856,7 @@ impl ProfileStore {
         None
     }
 
-    pub async fn save_async(&self, a: Agent) -> Result<Agent, ApiError> {
+    pub async fn save(&self, a: Agent) -> Result<Agent, ApiError> {
         if let Some(why) = Self::role_problem(&a) {
             return Err(refused(why));
         }
@@ -875,7 +875,7 @@ impl ProfileStore {
         self.saved(saved)
     }
 
-    pub async fn create_async(&self, draft: Agent) -> Result<Agent, ApiError> {
+    pub async fn create(&self, draft: Agent) -> Result<Agent, ApiError> {
         if !draft.id.is_empty() {
             return Err(refused(t("server.agent.newAgentId", &[])));
         }
@@ -1001,7 +1001,7 @@ impl ProfileStore {
             .ok_or_else(|| missing(t("server.agent.noAgent", &[("id", id.into())]), LookIn::Agent))
     }
 
-    pub async fn remove_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
         self.deletable_agent(id)?;
         self.change(|s| {
             s.agents.retain(|a| a.id != id);
@@ -1038,7 +1038,7 @@ impl ProfileStore {
             .ok_or_else(|| missing(t("server.agent.noSkill", &[("id", id.into())]), LookIn::Skill))
     }
 
-    pub async fn save_skill_async(&self, skill: Skill) -> Result<Skill, ApiError> {
+    pub async fn save_skill(&self, skill: Skill) -> Result<Skill, ApiError> {
         Self::not_built_in(&skill.id)?;
         if !valid_skill_id(&skill.id) {
             return Err(refused(t("server.agent.noSkill", &[("id", skill.id.clone().into())])));
@@ -1064,7 +1064,7 @@ impl ProfileStore {
         Ok(kept)
     }
 
-    pub async fn create_skill_async(&self, draft: Skill) -> Result<Skill, ApiError> {
+    pub async fn create_skill(&self, draft: Skill) -> Result<Skill, ApiError> {
         if !draft.id.is_empty() {
             return Err(refused(t("server.agent.newSkillId", &[])));
         }
@@ -1107,7 +1107,7 @@ impl ProfileStore {
         Ok(created)
     }
 
-    pub async fn remove_skill_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove_skill(&self, id: &str) -> Result<(), ApiError> {
         self.deletable_skill(id)?;
         let dir = skills_dir(&self.home).join(id);
         self.change(|s| {
@@ -1146,7 +1146,7 @@ impl ProfileStore {
 
     /// Built in, then added; re-read on each call so a folder added or
     /// removed by hand shows at once.
-    pub async fn templates_async(&self) -> Vec<AgentTemplate> {
+    pub async fn templates(&self) -> Vec<AgentTemplate> {
         let agents = self.all();
         let mut all = built_in_templates();
         all.extend(added_templates(&self.home).await);
@@ -1161,7 +1161,7 @@ impl ProfileStore {
     }
 
     pub async fn template_of(&self, id: &str) -> Option<AgentTemplate> {
-        self.templates_async().await.into_iter().find(|x| x.id == id)
+        self.templates().await.into_iter().find(|x| x.id == id)
     }
 
     fn no_template(id: &str) -> ApiError {
@@ -1176,7 +1176,7 @@ impl ProfileStore {
         Ok(item)
     }
 
-    pub async fn install_template_async(&self, id: &str) -> Result<Agent, ApiError> {
+    pub async fn install_template(&self, id: &str) -> Result<Agent, ApiError> {
         self.install_template_with_runtime(id, None).await
     }
 
@@ -1198,7 +1198,7 @@ impl ProfileStore {
         self.saved(made)
     }
 
-    pub async fn update_from_template_async(&self, agent: &str) -> Result<Agent, ApiError> {
+    pub async fn update_from_template(&self, agent: &str) -> Result<Agent, ApiError> {
         let a = self
             .agent(agent)
             .ok_or_else(|| missing(t("server.agent.noAgent", &[("id", agent.into())]), LookIn::Agent))?;
@@ -1220,7 +1220,7 @@ impl ProfileStore {
         self.saved(next)
     }
 
-    pub async fn add_template_async(&self, path: &str) -> Result<AgentTemplate, ApiError> {
+    pub async fn add_template(&self, path: &str) -> Result<AgentTemplate, ApiError> {
         let item = read_template(Path::new(path), AgentTemplateSource::Added).await.map_err(refused)?;
         if self.template_of(&item.id).await.is_some() {
             return Err(refused(t("server.agent.template.taken", &[("id", item.id.into())])));
@@ -1231,7 +1231,7 @@ impl ProfileStore {
         Ok(AgentTemplate { installed: vec![], ..item })
     }
 
-    pub async fn remove_template_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove_template(&self, id: &str) -> Result<(), ApiError> {
         let item = self.deletable_template(id).await?;
         match tokio::fs::remove_dir_all(added_dir(&self.home).join(&item.id)).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -1241,7 +1241,7 @@ impl ProfileStore {
         }
     }
 
-    pub async fn preview_remove_template_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_remove_template(&self, id: &str) -> Result<Preview, ApiError> {
         let item = self.deletable_template(id).await?;
         let does = if item.installed.is_empty() {
             t("server.agent.template.delete", &[("name", item.name.into())])

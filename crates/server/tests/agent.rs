@@ -26,7 +26,7 @@ fn starters() -> Vec<String> {
 
 fn open(home: &Path) -> Arc<ProfileStore> {
     vibevalley_i18n::set_locale("zh");
-    vibevalley_kit::rt::block_on(ProfileStore::open_async(home, &starters())).unwrap()
+    vibevalley_kit::rt::block_on(ProfileStore::open(home, &starters())).unwrap()
 }
 
 fn draft() -> Agent {
@@ -91,10 +91,10 @@ fn deleting_a_skill_removes_profile_references() {
     let home = tempfile::tempdir().unwrap();
     let profile = vibevalley_kit::rt::block_on(async {
         let s = open(home.path());
-        let k = s.create_skill_async(skill("Transient Skill", "old")).await.unwrap();
+        let k = s.create_skill(skill("Transient Skill", "old")).await.unwrap();
         assert_eq!(k.id, "transient-skill");
         let profile = s
-            .create_async(Agent {
+            .create(Agent {
                 skills: vec![k.id.clone(), "other".into()],
                 ..draft()
             })
@@ -102,16 +102,16 @@ fn deleting_a_skill_removes_profile_references() {
             .unwrap()
             .id;
         let orch = s.agent(DEFAULT_ORCHESTRATOR).unwrap();
-        s.save_async(Agent {
+        s.save(Agent {
             skills: vec![k.id.clone()],
             ..orch
         })
         .await
         .unwrap();
-        s.remove_skill_async(&k.id).await.unwrap();
+        s.remove_skill(&k.id).await.unwrap();
         assert_eq!(s.agent(&profile).unwrap().skills, vec!["other"]);
         assert!(s.agent(DEFAULT_ORCHESTRATOR).unwrap().skills.is_empty());
-        let again = s.create_skill_async(skill("Transient Skill", "new")).await.unwrap();
+        let again = s.create_skill(skill("Transient Skill", "new")).await.unwrap();
         assert_eq!(again.id, k.id);
         assert!(!s.agent(&profile).unwrap().skills.contains(&again.id));
         profile
@@ -178,9 +178,9 @@ fn the_orchestrator_is_built_in() {
     assert_eq!((orch.runtime.as_str(), orch.enabled), (ORCHESTRATOR_RUNTIME, true));
     assert!(!s.agents().iter().any(|a| a.id == DEFAULT_ORCHESTRATOR));
     vibevalley_kit::rt::block_on(async {
-        assert_eq!(s.remove_async(DEFAULT_ORCHESTRATOR).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        assert_eq!(s.remove(DEFAULT_ORCHESTRATOR).await.unwrap_err().biz_code, BizCode::AgentRefused);
         assert_eq!(
-            s.save_async(Agent {
+            s.save(Agent {
                 runtime: "claude".into(),
                 ..orch.clone()
             })
@@ -189,7 +189,7 @@ fn the_orchestrator_is_built_in() {
             .biz_code,
             BizCode::AgentRefused
         );
-        s.save_async(Agent {
+        s.save(Agent {
             model: "deepseek-pro".into(),
             ..orch
         })
@@ -210,9 +210,9 @@ fn roles() {
         ..draft()
     };
     vibevalley_kit::rt::block_on(async {
-        assert_eq!(s.create_async(outside).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        assert_eq!(s.create(outside).await.unwrap_err().biz_code, BizCode::AgentRefused);
         let lead = s
-            .create_async(Agent {
+            .create(Agent {
                 name: "前端组长".into(),
                 role: AgentRole::Orchestrator,
                 runtime: ORCHESTRATOR_RUNTIME.into(),
@@ -225,7 +225,7 @@ fn roles() {
         assert!(s.is_orchestrator(&lead.id) && !s.is_orchestrator("backend"));
         let orch = s.agent(DEFAULT_ORCHESTRATOR).unwrap();
         assert_eq!(
-            s.save_async(Agent {
+            s.save(Agent {
                 role: AgentRole::Worker,
                 ..orch
             })
@@ -234,7 +234,7 @@ fn roles() {
             .biz_code,
             BizCode::AgentRefused
         );
-        s.save_async(Agent {
+        s.save(Agent {
             role: AgentRole::Worker,
             ..lead.clone()
         })
@@ -247,11 +247,11 @@ fn roles() {
 #[test]
 fn a_new_farm_has_the_orchestrator_and_the_starters() {
     let home = tempfile::tempdir().unwrap();
-    let s = vibevalley_kit::rt::block_on(ProfileStore::open_async(home.path(), &[])).unwrap();
+    let s = vibevalley_kit::rt::block_on(ProfileStore::open(home.path(), &[])).unwrap();
     let all: Vec<(String, Option<String>)> = s.all().into_iter().map(|a| (a.id, a.from.map(|f| f.template))).collect();
     assert_eq!(all, vec![(DEFAULT_ORCHESTRATOR.into(), Some(DEFAULT_ORCHESTRATOR.into()))]);
     let home = tempfile::tempdir().unwrap();
-    let named = vibevalley_kit::rt::block_on(ProfileStore::open_async(home.path(), &["docs".into(), "nobody".into(), "architect".into()])).unwrap();
+    let named = vibevalley_kit::rt::block_on(ProfileStore::open(home.path(), &["docs".into(), "nobody".into(), "architect".into()])).unwrap();
     let ids: Vec<String> = named.all().into_iter().map(|a| a.id).collect();
     assert_eq!(ids, vec![DEFAULT_ORCHESTRATOR, "docs", "architect"]);
 }
@@ -261,19 +261,19 @@ fn templates_install_and_update_when_asked() {
     let home = tempfile::tempdir().unwrap();
     let s = open(home.path());
     vibevalley_kit::rt::block_on(async {
-        let second = s.install_template_async("backend").await.unwrap();
+        let second = s.install_template("backend").await.unwrap();
         assert_eq!((second.id.as_str(), second.name.as_str()), ("backend-2", "后端工程师 2"));
         let from = second.from.clone().unwrap();
         assert_eq!((from.template.as_str(), from.version), ("backend", 2));
-        let backend = s.templates_async().await.into_iter().find(|t| t.id == "backend").unwrap();
+        let backend = s.templates().await.into_iter().find(|t| t.id == "backend").unwrap();
         assert_eq!(backend.installed, vec!["backend", "backend-2"]);
         assert_eq!(backend.look.avatar.as_deref(), Some("avatar-backend"));
         assert!(backend.style.as_deref().is_some_and(|st| !st.is_empty()));
         assert_eq!(backend.category, Some(vibevalley_protocol::TemplateCategory::Engineering));
-        assert_eq!(s.install_template_async("nobody").await.unwrap_err().biz_code, BizCode::AgentNotFound);
+        assert_eq!(s.install_template("nobody").await.unwrap_err().biz_code, BizCode::AgentNotFound);
         let mut env = std::collections::BTreeMap::new();
         env.insert("CI".to_string(), "1".to_string());
-        s.save_async(Agent {
+        s.save(Agent {
             name: "后端二号".into(),
             persona: "我自己写的".into(),
             env: env.clone(),
@@ -285,19 +285,19 @@ fn templates_install_and_update_when_asked() {
         })
         .await
         .unwrap();
-        let again = s.update_from_template_async("backend-2").await.unwrap();
+        let again = s.update_from_template("backend-2").await.unwrap();
         assert_eq!(again.name, "后端二号");
         assert_eq!(again.persona, backend.persona);
         assert_eq!(again.env, env);
         assert_eq!(again.from.unwrap().version, 2);
         let hand = s
-            .create_async(Agent {
+            .create(Agent {
                 name: "手捏的".into(),
                 ..draft()
             })
             .await
             .unwrap();
-        assert_eq!(s.update_from_template_async(&hand.id).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        assert_eq!(s.update_from_template(&hand.id).await.unwrap_err().biz_code, BizCode::AgentRefused);
     });
 }
 
@@ -322,15 +322,12 @@ fn an_added_template_is_installed_and_deleted() {
     .unwrap();
     let s = open(home.path());
     vibevalley_kit::rt::block_on(async {
-        let e = s.add_template_async(&broken.to_string_lossy()).await.unwrap_err();
+        let e = s.add_template(&broken.to_string_lossy()).await.unwrap_err();
         assert_eq!(e.biz_code, BizCode::AgentRefused);
         assert!(e.message.contains("Bad Id"), "{}", e.message);
         let nowhere = home.path().join("nowhere");
-        assert_eq!(
-            s.add_template_async(&nowhere.to_string_lossy()).await.unwrap_err().biz_code,
-            BizCode::AgentRefused
-        );
-        let added = s.add_template_async(&folder.to_string_lossy()).await.unwrap();
+        assert_eq!(s.add_template(&nowhere.to_string_lossy()).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        let added = s.add_template(&folder.to_string_lossy()).await.unwrap();
         assert_eq!(added.runtime, ORCHESTRATOR_RUNTIME);
         assert_eq!(added.persona, "你专管前端的工单。");
         let mut files: Vec<String> = std::fs::read_dir(home.path().join("agent-templates/lead"))
@@ -339,16 +336,13 @@ fn an_added_template_is_installed_and_deleted() {
             .collect();
         files.sort();
         assert_eq!(files, vec!["agent.json", "persona.md"]);
-        assert_eq!(
-            s.add_template_async(&folder.to_string_lossy()).await.unwrap_err().biz_code,
-            BizCode::AgentRefused
-        );
-        let lead = s.install_template_async("lead").await.unwrap();
+        assert_eq!(s.add_template(&folder.to_string_lossy()).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        let lead = s.install_template("lead").await.unwrap();
         assert!(lead.role == AgentRole::Orchestrator && s.is_orchestrator(&lead.id));
-        assert!(s.preview_remove_template_async("lead").await.unwrap().does[0].contains("1 份角色留着"));
-        assert_eq!(s.remove_template_async("backend").await.unwrap_err().biz_code, BizCode::AgentRefused);
-        s.remove_template_async("lead").await.unwrap();
-        assert!(!s.templates_async().await.iter().any(|t| t.id == "lead"));
+        assert!(s.preview_remove_template("lead").await.unwrap().does[0].contains("1 份角色留着"));
+        assert_eq!(s.remove_template("backend").await.unwrap_err().biz_code, BizCode::AgentRefused);
+        s.remove_template("lead").await.unwrap();
+        assert!(!s.templates().await.iter().any(|t| t.id == "lead"));
         assert_eq!(s.agent(&lead.id).unwrap().from.unwrap().version, 2);
     });
 }
@@ -361,17 +355,17 @@ fn creation_gives_distinct_ids() {
     let mut skills = vec![];
     vibevalley_kit::rt::block_on(async {
         for _ in 0..12 {
-            ids.insert(s.create_async(draft()).await.unwrap().id);
-            skills.push(s.create_skill_async(skill("Same Skill", "")).await.unwrap().id);
+            ids.insert(s.create(draft()).await.unwrap().id);
+            skills.push(s.create_skill(skill("Same Skill", "")).await.unwrap().id);
         }
         assert_eq!(ids.len(), 12);
         assert_eq!(skills[..3], ["same-skill", "same-skill-2", "same-skill-3"]);
         assert_eq!(
-            s.create_async(Agent { id: "mine".into(), ..draft() }).await.unwrap_err().biz_code,
+            s.create(Agent { id: "mine".into(), ..draft() }).await.unwrap_err().biz_code,
             BizCode::AgentRefused
         );
         let saved = s
-            .save_async(Agent {
+            .save(Agent {
                 id: "agent-7".into(),
                 ..draft()
             })
@@ -394,11 +388,11 @@ fn built_in_skills_are_read_only_and_listed_first() {
         ..reviewer.clone()
     };
     vibevalley_kit::rt::block_on(async {
-        assert_eq!(s.save_skill_async(changed).await.unwrap_err().biz_code, BizCode::AgentRefused);
-        assert_eq!(s.remove_skill_async("reviewer").await.unwrap_err().biz_code, BizCode::AgentRefused);
+        assert_eq!(s.save_skill(changed).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        assert_eq!(s.remove_skill("reviewer").await.unwrap_err().biz_code, BizCode::AgentRefused);
         assert_eq!(s.preview_remove_skill("reviewer").unwrap_err().biz_code, BizCode::AgentRefused);
         let mine = s
-            .create_skill_async(Skill {
+            .create_skill(Skill {
                 built_in: Some(true),
                 ..skill("reviewer", "我的")
             })
@@ -411,12 +405,12 @@ fn built_in_skills_are_read_only_and_listed_first() {
             ("pages", vec!["pages", "notes"]),
             ("reviewer", vec!["reviewer"]),
         ] {
-            let t = s.templates_async().await.into_iter().find(|t| t.id == id).unwrap();
+            let t = s.templates().await.into_iter().find(|t| t.id == id).unwrap();
             assert_eq!(
                 (t.role, t.skills.clone()),
                 (AgentRole::Worker, expected_skills.iter().map(|s| s.to_string()).collect::<Vec<_>>())
             );
-            assert_eq!(s.install_template_async(id).await.unwrap().skills, expected_skills);
+            assert_eq!(s.install_template(id).await.unwrap().skills, expected_skills);
         }
     });
 }
@@ -578,24 +572,24 @@ fn usage_is_read_again_and_told() {
             .await
             .unwrap();
         let fleet = profile.fleet.clone();
-        let probed = fleet.refresh_async("scripted").await.unwrap();
+        let probed = fleet.refresh("scripted").await.unwrap();
         assert_eq!(serde_json::to_value(&probed.usage).unwrap()["windows"][0]["usedPercent"], 25);
 
         let mut live = ctx.live.subscribe_live();
         *metered.used.lock().unwrap() = 0.5;
-        fleet.refresh_usage_async("scripted").await;
+        fleet.refresh_usage("scripted").await;
         let told = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), live.recv())
             .await
             .unwrap()
             .unwrap();
         assert!(serde_json::to_string(&told).unwrap().contains("\"usedPercent\":50"));
         assert_eq!(
-            serde_json::to_value(&fleet.info_async("scripted").await.unwrap().usage).unwrap()["windows"][0]["usedPercent"],
+            serde_json::to_value(&fleet.info("scripted").await.unwrap().usage).unwrap()["windows"][0]["usedPercent"],
             50
         );
 
         // Nothing changed: nothing is told.
-        fleet.refresh_usage_async("scripted").await;
+        fleet.refresh_usage("scripted").await;
         assert!(vibevalley_kit::task::timeout(std::time::Duration::from_millis(200), live.recv()).await.is_err());
         let _ = ctx.shutdown(std::time::Duration::from_secs(1)).await;
         service.close().await;
@@ -647,7 +641,7 @@ fn user_skills_migrate_to_skills_directory_and_roundtrip_on_disk() {
 
     vibevalley_kit::rt::block_on(async {
         let created = s
-            .create_skill_async(Skill {
+            .create_skill(Skill {
                 id: String::new(),
                 name: "Lint Check".into(),
                 description: "Run checks".into(),
@@ -659,7 +653,7 @@ fn user_skills_migrate_to_skills_directory_and_roundtrip_on_disk() {
         assert_eq!(created.id, "lint-check");
         assert!(home.path().join("skills/lint-check/SKILL.md").is_file());
 
-        s.remove_skill_async("migrated-skill").await.unwrap();
+        s.remove_skill("migrated-skill").await.unwrap();
         assert!(!skill_md.exists());
     });
 }
@@ -670,7 +664,7 @@ fn agent_optional_voice_persists_through_config_without_migration() {
     vibevalley_kit::rt::block_on(async {
         let s = open(home.path());
         let created = s
-            .create_async(Agent {
+            .create(Agent {
                 name: "VoiceWorker".into(),
                 voice: Some("voice-one".into()),
                 ..draft()
@@ -741,7 +735,7 @@ fn teammate_codes_external_registration_and_non_dispatch() {
 
     // External workers are excluded from OAR dispatch candidates and refused if targeted for execution.
     vibevalley_kit::rt::block_on(async {
-        let candidates = rt_app.agent.profile.fleet.candidates_from_cache_async().await;
+        let candidates = rt_app.agent.profile.fleet.candidates_from_cache().await;
         assert!(!candidates.iter().any(|c| c.agent.id == "antigravity-ide"));
     });
     let dispatch_err = router.call_as(

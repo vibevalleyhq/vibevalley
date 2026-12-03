@@ -300,12 +300,12 @@ impl Memory {
         })
     }
 
-    pub async fn get_async(&self, id: &str) -> Result<Option<m::Memory>, ApiError> {
+    pub async fn get(&self, id: &str) -> Result<Option<m::Memory>, ApiError> {
         let row = self.host.memory_get(id).await.map_err(db_failed)?;
         Ok(row.map(to_rules))
     }
 
-    pub async fn list_async(&self, agent: &str) -> Result<Vec<m::Memory>, ApiError> {
+    pub async fn list_memories(&self, agent: &str) -> Result<Vec<m::Memory>, ApiError> {
         let rows = self.host.memory_list(agent).await.map_err(db_failed)?;
         Ok(rows.into_iter().map(to_rules).collect())
     }
@@ -325,7 +325,7 @@ impl Memory {
     /// The memories with the ones that would go next marked fading.
     #[doc(hidden)]
     pub async fn listed(&self, agent: &str) -> Vec<m::Memory> {
-        let all = self.list_async(agent).await.unwrap_or_default();
+        let all = self.list_memories(agent).await.unwrap_or_default();
         let fading: HashSet<String> = m::next_forgotten(&all, FADING_SOON).into_iter().collect();
         all.into_iter()
             .map(|x| m::Memory {
@@ -364,7 +364,7 @@ impl Memory {
         Ok(wire)
     }
 
-    pub async fn write_async(&self, n: &Note) -> Result<MemoryItem, ApiError> {
+    pub async fn write(&self, n: &Note) -> Result<MemoryItem, ApiError> {
         self.write_entry(&WriteMemory {
             agent: n.agent.clone(),
             kind: MemoryKind::Note,
@@ -467,8 +467,8 @@ impl Memory {
         }
     }
 
-    /// `rewrite_async`: the agent's own notes replaced atomically; the user's stay.
-    pub async fn rewrite_async(&self, agent: &str, texts: &[String], by: By) -> Result<usize, ApiError> {
+    /// `rewrite`: the agent's own notes replaced atomically; the user's stay.
+    pub async fn rewrite(&self, agent: &str, texts: &[String], by: By) -> Result<usize, ApiError> {
         let mut entries = Vec::with_capacity(texts.len());
         for text in texts {
             let (entry, _) = build_memory_entry(
@@ -490,7 +490,7 @@ impl Memory {
     }
 
     async fn forgettable(&self, agent: &str, id: &str) -> Result<m::Memory, ApiError> {
-        self.list_async(agent).await?.into_iter().find(|x| x.id == id).ok_or_else(|| {
+        self.list_memories(agent).await?.into_iter().find(|x| x.id == id).ok_or_else(|| {
             ApiError::new(
                 BizCode::MemoryNotFound,
                 t("server.memory.noMemory", &[("agent", agent.into()), ("id", id.into())]),
@@ -502,13 +502,13 @@ impl Memory {
         })
     }
 
-    pub async fn forget_async(&self, agent: &str, id: &str) -> Result<(), ApiError> {
+    pub async fn forget(&self, agent: &str, id: &str) -> Result<(), ApiError> {
         self.forgettable(agent, id).await?;
         self.host.memory_delete(agent, id).await.map_err(db_failed)?;
         Ok(())
     }
 
-    pub async fn preview_forget_async(&self, agent: &str, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_forget(&self, agent: &str, id: &str) -> Result<Preview, ApiError> {
         let x = self.forgettable(agent, id).await?;
         Ok(Preview {
             does: vec![t("server.memory.forget", &[("agent", agent.into()), ("text", x.text.into())])],
@@ -522,7 +522,7 @@ impl Memory {
             return vec![];
         }
         let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles(), async {
-            if agent.is_empty() { Ok(Vec::new()) } else { self.list_async(agent).await }
+            if agent.is_empty() { Ok(Vec::new()) } else { self.list_memories(agent).await }
         });
         let profiles = profiles_res.unwrap_or_default();
         let all = notes_res.unwrap_or_default();
@@ -567,8 +567,8 @@ impl Memory {
             .join("\n")
     }
 
-    /// `keep_async`: a finished round's issue memory, then the oldest past the limit go.
-    pub async fn keep_async(&self, run: &FinishedRun) {
+    /// `keep`: a finished round's issue memory, then the oldest past the limit go.
+    pub async fn keep(&self, run: &FinishedRun) {
         if run.outcome == Outcome::Interrupted {
             return;
         }
@@ -604,12 +604,12 @@ impl Memory {
         }
     }
 
-    /// `search_async`: one agent's (plus farm-wide profiles), or every active memory when none is named.
-    pub async fn search_async(&self, agent: &str, repo: &str, text: &str, limit: usize) -> MemorySearch {
+    /// `search_memories`: one agent's (plus farm-wide profiles), or every active memory when none is named.
+    pub async fn search_memories(&self, agent: &str, repo: &str, text: &str, limit: usize) -> MemorySearch {
         let all: Vec<m::Memory> = if agent.is_empty() {
             self.host.memory_list_all_active().await.unwrap_or_default().into_iter().map(to_rules).collect()
         } else {
-            let mut combined = self.list_async(agent).await.unwrap_or_default();
+            let mut combined = self.list_memories(agent).await.unwrap_or_default();
             let mut seen: HashSet<String> = combined.iter().map(|m| m.id.clone()).collect();
             for p in self.list_farm_profiles().await.unwrap_or_default() {
                 if seen.insert(p.id.clone()) {
@@ -667,7 +667,7 @@ impl Memory {
         }]
     }
 
-    pub async fn keep_session_reported_async(&self, session: &Session) {
+    pub async fn keep_session_reported(&self, session: &Session) {
         if !(session.is_board_worker() || session.is_direct_talker()) {
             return;
         }
@@ -675,7 +675,7 @@ impl Memory {
         let summary = session.last_run.as_ref().map(|l| l.summary.clone()).unwrap_or_default();
         let outcome = session.last_run.as_ref().map(|l| l.outcome).unwrap_or(Outcome::Completed);
         let issue = self.host.issue_id_for_session(&session.id).await.ok().flatten();
-        self.keep_async(&FinishedRun {
+        self.keep(&FinishedRun {
             agent,
             session: session.id.clone(),
             issue,
@@ -715,7 +715,7 @@ impl Memory {
         }
     }
 
-    pub async fn create_endpoint_async(&self, caller: Caller, client_id: Option<&str>, input: MemoryCreateInput) -> Result<MemoryItem, ApiError> {
+    pub async fn create_endpoint(&self, caller: Caller, client_id: Option<&str>, input: MemoryCreateInput) -> Result<MemoryItem, ApiError> {
         let by = static_memory_caller(caller).unwrap_or_else(|| By::Session(client_id.unwrap_or_default().to_string()));
         let entry = WriteMemory {
             agent: input.agent.clone(),
@@ -735,7 +735,7 @@ impl Memory {
             .agent
             .as_deref()
             .map(|a| self.profile.named(a).map(|p| p.id).unwrap_or_else(|| a.to_string()));
-        self.search_async(
+        self.search_memories(
             agent.as_deref().unwrap_or(""),
             input.repo.as_deref().unwrap_or(""),
             input.text.as_deref().unwrap_or(""),

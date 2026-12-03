@@ -109,10 +109,10 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
     app.set_mcp_url(door.clone());
     let call = |op: &str, p: Value| serde_json::to_value(app.router().call_as(Caller::User, op, p)).unwrap();
     assert_eq!(call("repo.create", json!({ "name": "farm" }))["bizCode"], 0);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     // Created with the issue, embedded in its body, one pending row per standard.
     let made = call(

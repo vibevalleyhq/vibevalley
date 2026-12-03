@@ -83,7 +83,7 @@ async fn fill(gh: &HostRunner, card: &GitHubRef) -> Option<GitHubRef> {
             .map(String::from)
             .to_vec(),
     };
-    let answer = gh.run_async(args).await;
+    let answer = gh.run(args).await;
     if !answer.ok {
         return None;
     }

@@ -11,7 +11,7 @@ use crate::agent::profile::text;
 
 pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
     let p = &replies().plan;
-    let all = f.repo.list_async().await;
+    let all = f.repo.list().await;
     if all.is_empty() {
         return Ok(render(&p.no_repos, &[("root", &f.repos_root.display().to_string())]));
     }
@@ -37,7 +37,7 @@ pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<
 }
 
 pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
-    let all = f.cron.list_async().await.map_err(|e| e.message)?;
+    let all = f.cron.list().await.map_err(|e| e.message)?;
     if all.is_empty() {
         return Ok(replies().plan.no_crons.clone());
     }
@@ -51,8 +51,8 @@ pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Res
 
 pub(super) async fn cron_delete(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result<String, String> {
     let id = a.id.trim().to_string();
-    let name = f.cron.find_async(&id).await.ok().map(|c| c.name);
-    Ok(match f.cron.remove_async(&id).await {
+    let name = f.cron.find(&id).await.ok().map(|c| c.name);
+    Ok(match f.cron.remove(&id).await {
         Ok(_) => render(&replies().plan.cron_deleted, &[("name", &name.unwrap_or(id))]),
         Err(e) => text::failed(&e.message),
     })
@@ -145,7 +145,7 @@ async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, Stri
     let resolved_agent = req.agent.as_deref().and_then(|name| f.profile.named(name).map(|p| p.id));
     let made = f
         .cron
-        .add_resolved_async(req, actor, channel.id.clone(), channel.name.clone(), channel.repo.clone(), resolved_agent)
+        .add_resolved(req, actor, channel.id.clone(), channel.name.clone(), channel.repo.clone(), resolved_agent)
         .await
         .map_err(|e| e.message)?;
     let line = text::cron_line(&made, &channel.name);

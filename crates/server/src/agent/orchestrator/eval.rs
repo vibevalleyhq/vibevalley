@@ -57,7 +57,7 @@ impl Orchestrator {
         }
         let id = self.target(agent);
         let label = self.profile.agent(&id).map(|a| a.name).unwrap_or_else(|| id.clone());
-        let log = self.runtime.trajectory().events_async(&id, None).await.unwrap_or_default();
+        let log = self.runtime.trajectory().events(&id, None).await.unwrap_or_default();
         let Some(asked) = log.iter().find(|e| e.seq == on) else {
             return Err(missing(
                 t("server.session.host.noStep", &[("label", label.into()), ("on", on.into())]),

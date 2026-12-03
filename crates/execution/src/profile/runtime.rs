@@ -345,12 +345,12 @@ impl RuntimeFleet {
             let Some(fleet) = fleet.upgrade() else { return };
             fleet.state.lock().probing.remove(&key);
             if completed {
-                fleet.refresh_usage_async(&id).await;
+                fleet.refresh_usage(&id).await;
             }
         });
     }
 
-    pub async fn refresh_usage_async(&self, id: &str) {
+    pub async fn refresh_usage(&self, id: &str) {
         let Some(before) = self.held(id) else { return };
         if !matches!(before.info.installation, Installation::Available(_)) || self.cancel.is_cancelled() {
             return;
@@ -397,7 +397,7 @@ impl RuntimeFleet {
             let fleet = fleet.clone();
             async move {
                 if !fleet.cancel.is_cancelled() {
-                    fleet.refresh_usage_async(&id).await;
+                    fleet.refresh_usage(&id).await;
                 }
             }
         })
@@ -686,7 +686,7 @@ impl RuntimeFleet {
         out
     }
 
-    pub async fn refresh_async(&self, id: &str) -> Option<RuntimeInfo> {
+    pub async fn refresh(&self, id: &str) -> Option<RuntimeInfo> {
         if !self.known(id) || self.cancel.is_cancelled() {
             return None;
         }
@@ -694,10 +694,10 @@ impl RuntimeFleet {
     }
 
     /// What is kept in the farm's language, else a new probe.
-    pub async fn info_async(&self, id: &str) -> Option<RuntimeInfo> {
+    pub async fn info(&self, id: &str) -> Option<RuntimeInfo> {
         match self.held(id) {
             Some(hit) if hit.locale == vibevalley_i18n::locale() => Some(self.shown(hit.info)),
-            _ => self.refresh_async(id).await,
+            _ => self.refresh(id).await,
         }
     }
 
@@ -706,7 +706,7 @@ impl RuntimeFleet {
         self.held(id).map(|hit| self.shown(hit.info))
     }
 
-    pub async fn update_async(&self, id: &str, settings: RuntimeSettings) -> Result<Option<RuntimeInfo>, ApiError> {
+    pub async fn update(&self, id: &str, settings: RuntimeSettings) -> Result<Option<RuntimeInfo>, ApiError> {
         if !self.known(id) {
             return Ok(None);
         }
@@ -715,12 +715,12 @@ impl RuntimeFleet {
             .save_settings(id, settings)
             .await
             .map_err(|e| refused(t("server.runtime.notSaved", &[("id", id.into()), ("why", e.message.into())])))?;
-        Ok(self.refresh_async(id).await)
+        Ok(self.refresh(id).await)
     }
 
     /// The probe with the settings saved now laid over it.
     async fn configuration(&self, id: &str) -> (RuntimeSettings, Option<RuntimeInfo>) {
-        let observed = self.info_async(id).await;
+        let observed = self.info(id).await;
         let settings = self.profiles.settings(id);
         (settings.clone(), observed.map(|i| self.shown(RuntimeInfo { settings, ..i })))
     }
@@ -808,7 +808,7 @@ impl RuntimeFleet {
         out
     }
 
-    pub async fn candidates_from_cache_async(&self) -> Vec<Candidate> {
+    pub async fn candidates_from_cache(&self) -> Vec<Candidate> {
         let agents = self.profiles.managed_workers();
         let mut out = Vec::with_capacity(agents.len());
         for agent in agents {
@@ -824,7 +824,7 @@ impl RuntimeFleet {
     }
 
     pub async fn choose_from_cache(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
-        let candidates = self.candidates_from_cache_async().await;
+        let candidates = self.candidates_from_cache().await;
         choose_agent(&candidates, brief, named, picked)
     }
 
@@ -1151,10 +1151,10 @@ mod usage_tests {
         let home = tempfile::tempdir().unwrap();
         let mut registry = Registry::new();
         registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-        let profiles = ProfileStore::open_async(home.path(), &[]).await.unwrap();
+        let profiles = ProfileStore::open(home.path(), &[]).await.unwrap();
         let fleet = RuntimeFleet::new(Arc::new(registry), profiles, FakeProfileHost::new(), false);
         fleet
-            .update_async(
+            .update(
                 "scripted",
                 RuntimeSettings {
                     daily_budget: Some(5.0.into()),
@@ -1163,14 +1163,14 @@ mod usage_tests {
             )
             .await
             .unwrap();
-        let before = fleet.refresh_async("scripted").await.unwrap();
+        let before = fleet.refresh("scripted").await.unwrap();
         assert_eq!(before.spent_today, None);
         assert!(before.stop.is_empty());
 
         fleet.on_session_reported("scripted", Some(3.5));
         fleet.on_session_reported("scripted", Some(2.0));
 
-        let after = fleet.refresh_async("scripted").await.unwrap();
+        let after = fleet.refresh("scripted").await.unwrap();
         assert!((after.spent_today.map(JsNumber::get).unwrap_or(0.0) - 5.5).abs() < 1e-6);
         assert!(!after.stop.is_empty(), "daily budget stop should trigger at 5.5 >= 5.0");
         fleet.close();
@@ -1230,7 +1230,7 @@ mod usage_tests {
         let started = Arc::new(AtomicUsize::new(0));
         let mut registry = Registry::new();
         registry.register(Arc::new(SignInAgent { started: started.clone() }));
-        let profiles = ProfileStore::open_async(home.path(), &[]).await.unwrap();
+        let profiles = ProfileStore::open(home.path(), &[]).await.unwrap();
         let fleet = RuntimeFleet::new(Arc::new(registry), profiles, FakeProfileHost::new(), false);
 
         let listed = fleet.lookup("antigravity", ProbeIntent::Background).await;
@@ -1239,7 +1239,7 @@ mod usage_tests {
         fleet.refresh_all_usage().await;
         assert_eq!(started.load(AtomicOrdering::SeqCst), 0, "the usage poll must not start the agent");
 
-        let refreshed = fleet.refresh_async("antigravity").await.unwrap();
+        let refreshed = fleet.refresh("antigravity").await.unwrap();
         assert_eq!(started.load(AtomicOrdering::SeqCst), 2, "an explicit refresh reads models and usage");
         assert_eq!(refreshed.models.as_ref().map(Vec::len), Some(1));
 
@@ -1313,10 +1313,10 @@ mod usage_tests {
         let home = tempfile::tempdir().unwrap();
         let mut registry = Registry::new();
         registry.register(Arc::new(AntigravityMcpStub));
-        let profiles = ProfileStore::open_async(home.path(), &[]).await.unwrap();
+        let profiles = ProfileStore::open(home.path(), &[]).await.unwrap();
         let fleet = RuntimeFleet::new(Arc::new(registry), profiles, FakeProfileHost::new(), false);
 
-        let probed = fleet.refresh_async("antigravity").await.unwrap();
+        let probed = fleet.refresh("antigravity").await.unwrap();
         let entries = probed.mcp_servers.expect("mcp_servers populated instead of None/unreported");
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].name, "github");

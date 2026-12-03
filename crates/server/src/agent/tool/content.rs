@@ -191,7 +191,7 @@ pub(super) async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateAr
     }
     let maker = ToolCaller::from_who(who).maker();
     if let Some(ch) = given(&a.req.channel) {
-        a.req.channel = Some(f.chat.place_of_async(&maker.from, ch).await.tool_msg()?);
+        a.req.channel = Some(f.chat.place_of(&maker.from, ch).await.tool_msg()?);
     }
     json_string(&create_note_with_card(f, &maker, &a.req).await.tool_msg()?)
 }

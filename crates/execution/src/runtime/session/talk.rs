@@ -14,8 +14,8 @@ use crate::runtime::{Result, RuntimeError, Step, io};
 
 impl SessionEngine {
     /// The session talking for `agent` in `channel`, still on the board.
-    pub async fn talker_async(&self, agent: &str, channel: &str) -> Option<Session> {
-        let sessions = self.sessions_async().await.ok()?;
+    pub async fn talker(&self, agent: &str, channel: &str) -> Option<Session> {
+        let sessions = self.sessions().await.ok()?;
         sessions
             .into_iter()
             .filter(|h| h.is_direct_talker() && h.profile_id() == Some(agent) && h.channel_id() == Some(channel))
@@ -24,9 +24,9 @@ impl SessionEngine {
 
     /// The user's words to `agent` in `channel`: its talking session's next
     /// round, hiring one the first time.
-    pub async fn talk_async(&self, agent: &str, channel: &str, words: &str) -> Result<String> {
+    pub async fn talk(&self, agent: &str, channel: &str, words: &str) -> Result<String> {
         let _talking = self.0.talking.lock().await;
-        if let Some(session) = self.talker_async(agent, channel).await {
+        if let Some(session) = self.talker(agent, channel).await {
             if let Some(live) = self.live_agent(&session.id) {
                 let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
                 self.persist_phase_change(&session.id, phase, None, None).await?;
@@ -127,7 +127,7 @@ impl SessionEngine {
         };
         let agent = self.open_runtime_for_session(drive.runtime.as_ref(), &session, opts).await?;
         session.phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-        self.go_live_async(agent.clone(), session.clone(), None).await?;
+        self.go_live(agent.clone(), session.clone(), None).await?;
         let prompt = self.with_recall(&session, prompt).await;
         self.record(
             &session.id,
@@ -153,6 +153,6 @@ impl SessionEngine {
         } else {
             "Did not finish.".into()
         };
-        let _ = self.settle_report_async(session, outcome, summary, spent, None, None, None, None).await;
+        let _ = self.settle_report(session, outcome, summary, spent, None, None, None, None).await;
     }
 }

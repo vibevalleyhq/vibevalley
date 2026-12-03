@@ -127,8 +127,8 @@ fn a_log_is_kept_read_back_and_only_grows() {
         j.tool_ended("c1", "a\nb", true, &[]);
         j.run_ended("r7", vibevalley_protocol::Outcome::Completed);
     });
-    vibevalley_kit::rt::block_on(tr.finish_async("w1"));
-    let kept = vibevalley_kit::rt::block_on(tr.events_async("w1", None)).unwrap();
+    vibevalley_kit::rt::block_on(tr.finish("w1"));
+    let kept = vibevalley_kit::rt::block_on(tr.events("w1", None)).unwrap();
     let types: Vec<String> = kept
         .iter()
         .map(|s| {
@@ -145,21 +145,21 @@ fn a_log_is_kept_read_back_and_only_grows() {
         "got {:?}",
         kept[2].action_text()
     );
-    assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r7"))).unwrap().len(), 5);
-    assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r8"))).unwrap().len(), 0);
-    assert!(vibevalley_kit::rt::block_on(tr.events_async("../w1", None)).is_none());
+    assert_eq!(vibevalley_kit::rt::block_on(tr.events("w1", Some("r7"))).unwrap().len(), 5);
+    assert_eq!(vibevalley_kit::rt::block_on(tr.events("w1", Some("r8"))).unwrap().len(), 0);
+    assert!(vibevalley_kit::rt::block_on(tr.events("../w1", None)).is_none());
     tr.with_log("w1", |j| {
         j.said("还没说完", &[]);
         j.note(vibevalley_protocol::SessionEventType::RunError, "停了", &[]);
     });
-    vibevalley_kit::rt::block_on(tr.finish_async("w1"));
-    let after = vibevalley_kit::rt::block_on(tr.events_async("w1", None)).unwrap();
+    vibevalley_kit::rt::block_on(tr.finish("w1"));
+    let after = vibevalley_kit::rt::block_on(tr.events("w1", None)).unwrap();
     assert_eq!(&after[..5], &kept[..]);
     assert_eq!(after.len(), 7);
 
-    vibevalley_kit::rt::block_on(tr.forget_async("w1"));
-    assert!(vibevalley_kit::rt::block_on(tr.events_async("w1", None)).is_none());
-    vibevalley_kit::rt::block_on(tr.close_async());
+    vibevalley_kit::rt::block_on(tr.forget("w1"));
+    assert!(vibevalley_kit::rt::block_on(tr.events("w1", None)).is_none());
+    vibevalley_kit::rt::block_on(tr.close());
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn a_grown_step_is_pushed_once() {
     assert_eq!((e.id.as_str(), e.activity.text()), ("w9", "好的"));
     let second = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_millis(500), live.recv()).await });
     assert!(second.is_err());
-    vibevalley_kit::rt::block_on(tr.close_async());
+    vibevalley_kit::rt::block_on(tr.close());
 }
 
 fn until<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
@@ -201,9 +201,9 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call("issue.create", json!({ "title": "say hello", "repo": "farm", "agent": helper.id }))
         .data
@@ -276,9 +276,9 @@ fn session_telemetry_rolls_up_without_migrations() {
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call("issue.create", json!({ "title": "collect telemetry", "repo": "farm", "agent": helper.id }))
         .data
@@ -303,7 +303,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     // Append additional LlmUsage + LlmRetry + RunError events, then restart App to verify DB rollup with zero migrations.
     let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(app.ctx().clone(), None));
     vibevalley_kit::rt::block_on(async {
-        tr.prepare_async(&session.id).await;
+        tr.prepare(&session.id).await;
         tr.with_log(&session.id, |j| {
             j.usage(
                 EventTokens {
@@ -321,7 +321,7 @@ fn session_telemetry_rolls_up_without_migrations() {
             j.note(SessionEventType::LlmRetry, "retrying 429", &[]);
             j.note(SessionEventType::RunError, "tool timeout", &[]);
         });
-        tr.close_async().await;
+        tr.close().await;
     });
     vibevalley_kit::rt::block_on(app.close());
 
@@ -371,9 +371,9 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call(
         "issue.create",

@@ -79,7 +79,7 @@ pub(super) async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<Str
         limit: a.limit.filter(|b| *b != 0),
     };
     let rep = &replies().chat;
-    Ok(match f.chat.read_async(&me, opt).await {
+    Ok(match f.chat.read(&me, opt).await {
         Ok(r) => match r.messages.first() {
             None if a.unread => render(&rep.no_unread_in, &[("target", &r.target)]),
             None => render(&rep.no_messages_in, &[("target", &r.target)]),
@@ -119,7 +119,7 @@ pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<Str
     };
     let spoken = f
         .chat
-        .speak_async(Speaking {
+        .speak(Speaking {
             from: me.id.clone(),
             text: a.text,
             run: None,
@@ -139,7 +139,7 @@ pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<
         Who::Helper(h) => h.id.clone(),
     };
     let rep = &replies().chat;
-    let rows = f.chat.unread_async(&me, None).await;
+    let rows = f.chat.unread(&me, None).await;
     let Some(first) = rows.first() else {
         return Ok(rep.no_unread.clone());
     };
@@ -162,7 +162,7 @@ pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<
 }
 
 pub(super) async fn channels(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
-    let list = f.chat.list_async().await.tool_msg()?;
+    let list = f.chat.list().await.tool_msg()?;
     Ok(list
         .iter()
         .map(|c| {
@@ -189,7 +189,7 @@ pub(super) struct OpenArgs {
 
 pub(super) async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<String, String> {
     let rep = &replies().chat;
-    let info = f.chat.open_channel_async(a.name.trim(), a.description.trim(), a.repo.trim()).await.tool_msg()?;
+    let info = f.chat.open_channel(a.name.trim(), a.description.trim(), a.repo.trim()).await.tool_msg()?;
     let repo = if info.repo.is_empty() {
         String::new()
     } else {
@@ -217,7 +217,7 @@ pub(super) async fn update(f: &ToolRegistry, _who: &Who, a: UpdateArgs) -> Resul
         .or_else(|| f.chat.channels().into_iter().find(|c| c.id == id))
         .ok_or_else(|| render(&rep.channel_not_found, &[("id", id)]))?;
     f.chat
-        .update_channel_async(
+        .update_channel(
             &c.id,
             ChannelUpdate {
                 name: None,

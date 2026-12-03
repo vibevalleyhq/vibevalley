@@ -26,9 +26,9 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let a = helper.id.as_str();
 
     let empty = call("memory.create", json!({ "agent": a, "text": "   " }));
@@ -97,7 +97,7 @@ fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
     crate::support::block_on(async {
         for (text, by) in [("Keep my preference", By::User), ("Previous note", By::Orchestrator)] {
             notes
-                .write_async(&Note {
+                .write(&Note {
                     agent: "helper".into(),
                     text: text.into(),
                     repo: String::new(),
@@ -106,15 +106,15 @@ fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
                 .await
                 .unwrap();
         }
-        let before = notes.list_async("helper").await.unwrap();
+        let before = notes.list_memories("helper").await.unwrap();
         let bad = notes
-            .rewrite_async("helper", &["Partial note".into(), "  ".into()], By::Orchestrator)
+            .rewrite("helper", &["Partial note".into(), "  ".into()], By::Orchestrator)
             .await
             .unwrap_err();
         assert_eq!(bad.biz_code, BizCode::MemoryRefused);
-        assert_eq!(notes.list_async("helper").await.unwrap(), before);
-        notes.rewrite_async("helper", &["Replacement".into()], By::Orchestrator).await.unwrap();
-        let after: Vec<_> = notes.list_async("helper").await.unwrap().into_iter().map(|note| note.text).collect();
+        assert_eq!(notes.list_memories("helper").await.unwrap(), before);
+        notes.rewrite("helper", &["Replacement".into()], By::Orchestrator).await.unwrap();
+        let after: Vec<_> = notes.list_memories("helper").await.unwrap().into_iter().map(|note| note.text).collect();
         assert_eq!(after, ["Replacement", "Keep my preference"]);
     });
     vibevalley_kit::rt::block_on(app.close());
@@ -208,9 +208,9 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         e.data.unwrap_or(Value::Null)
     };
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let a = helper.id.as_str();
 
     // 1. Farm-wide profile memories ordered by importance + transactional superseding.
@@ -226,7 +226,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         "memory.create",
         json!({ "agent": "", "kind": "profile", "scope": "farm", "title": "安全准则", "text": "禁止绕过权限检查或静态边界", "importance": 100 }),
     );
-    let old_row = crate::support::block_on(app.test_internals().agent.memory.get_async(high_v1["id"].as_str().unwrap()))
+    let old_row = crate::support::block_on(app.test_internals().agent.memory.get(high_v1["id"].as_str().unwrap()))
         .unwrap()
         .expect("superseded profile stays in DB");
     assert_eq!(old_row.replaced_by.as_deref(), high_v2["id"].as_str());

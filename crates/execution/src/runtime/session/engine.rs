@@ -183,7 +183,7 @@ pub(super) struct Inner {
 }
 
 impl SessionEngine {
-    pub async fn new_async(
+    pub async fn new(
         host: Arc<dyn RuntimeHost>,
         write_lock: Arc<AsyncMutex<()>>,
         drivers: Arc<dyn SessionDriver>,
@@ -338,7 +338,7 @@ impl SessionEngine {
         }
     }
 
-    pub async fn session_async(&self, id: &str) -> Option<Session> {
+    pub async fn session(&self, id: &str) -> Option<Session> {
         let stored = self.0.host.session_get(id).await.ok().flatten()?;
         match self.0.host.live_session_overlay(id) {
             Some(overlay) => {
@@ -367,22 +367,22 @@ impl SessionEngine {
         if let Some(cwd) = self.0.slots.lock().get(id).and_then(|s| s.cwd.clone()) {
             return cwd;
         }
-        let cwd = self.session_async(id).await.and_then(|s| s.cwd).unwrap_or_default();
+        let cwd = self.session(id).await.and_then(|s| s.cwd).unwrap_or_default();
         if self.is_live(id) {
             self.0.slots.lock().entry(id.to_owned()).or_default().cwd = Some(cwd.clone());
         }
         cwd
     }
 
-    pub async fn get_async(&self, id: &str) -> Option<Session> {
-        self.session_async(id).await
+    pub async fn get(&self, id: &str) -> Option<Session> {
+        self.session(id).await
     }
 
-    pub async fn past_session_async(&self, id: &str) -> Option<Session> {
+    pub async fn past_session(&self, id: &str) -> Option<Session> {
         self.0.host.session_past(id).await.ok().flatten()
     }
 
-    pub async fn sessions_async(&self) -> Result<Vec<Session>> {
+    pub async fn sessions(&self) -> Result<Vec<Session>> {
         let stored = self.0.host.session_all().await.map_err(RuntimeError::Store)?;
         let overlays = self.0.host.live_core_session_overlays();
         Ok(overlay_sessions(&stored, &overlays))
@@ -400,8 +400,8 @@ impl SessionEngine {
         Ok(overlay_sessions(&stored, &overlays))
     }
 
-    pub async fn list_async(&self) -> Vec<Session> {
-        self.sessions_async().await.unwrap_or_default()
+    pub async fn list(&self) -> Vec<Session> {
+        self.sessions().await.unwrap_or_default()
     }
 
     /// Whether this process drives the session now.
@@ -424,7 +424,7 @@ impl SessionEngine {
 
     /// What the helper hands back at the end of its round (`issue_report`),
     /// read when the round ends.
-    pub async fn report_async(&self, session: &str, report: &Report) -> Result<()> {
+    pub async fn report(&self, session: &str, report: &Report) -> Result<()> {
         let path = self.report_path(session);
         vibevalley_kit::fs::write_json(&path, report)
             .await
@@ -459,7 +459,7 @@ impl SessionEngine {
         self.0.door.who(token)
     }
 
-    /// Snapshot of a session currently being opened before `go_live_async` commits it to the DB.
+    /// Snapshot of a session currently being opened before `go_live` commits it to the DB.
     pub fn opening_session(&self, session: &str) -> Option<Session> {
         self.0.door.opening_session(session)
     }
@@ -526,7 +526,7 @@ impl SessionEngine {
     }
 
     /// Resolves the issue ID attached to `session_id` (worker, drafting, or readonly helper).
-    pub async fn session_issue_id_async(&self, session_id: &str) -> Option<String> {
+    pub async fn session_issue_id(&self, session_id: &str) -> Option<String> {
         if let Some(id) = self.0.slots.lock().get(session_id).and_then(|s| s.issue_id.clone()) {
             return Some(id);
         }
@@ -538,7 +538,7 @@ impl SessionEngine {
     }
 
     /// Resolves the execution mode of `session`, consulting persisted helper-mode metadata before issue fallback.
-    pub async fn helper_mode_async(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
+    pub async fn helper_mode(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
         if let Some(mode) = self.0.slots.lock().get(&session.id).and_then(|s| s.helper_mode) {
             return mode;
         }
@@ -552,13 +552,13 @@ impl SessionEngine {
     }
 
     /// A new session on an issue, its agent opened and its first prompt sent.
-    pub async fn hire_async(&self, h: Hire<'_>) -> Result<String> {
+    pub async fn hire(&self, h: Hire<'_>) -> Result<String> {
         self.hire_with_mode(h, TurnMode::Standard).await
     }
 
     /// Dispatches an isolated readonly helper session (`ReadOnlyReview` or `ReadOnlyCollaborator`)
     /// bound to an issue without mutating primary assignments.
-    pub async fn hire_readonly_async(&self, h: Hire<'_>, mode: RunMode) -> Result<String> {
+    pub async fn hire_readonly(&self, h: Hire<'_>, mode: RunMode) -> Result<String> {
         self.hire_with_mode(h, TurnMode::ReadOnly(mode)).await
     }
 
@@ -653,7 +653,7 @@ impl SessionEngine {
         let is_remote = !drive.is_local;
         let (agent, prompt) = self.open_for(drive, &session, issue, prompt, resume).await?;
         session.phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-        self.go_live_async(agent.clone(), session.clone(), tx_hook).await?;
+        self.go_live(agent.clone(), session.clone(), tx_hook).await?;
         let run = self.begin_run_with_heard(&session.id, trigger, heard).await?;
         let prompt = self.with_recall(&session, prompt).await;
         self.record(
@@ -666,7 +666,7 @@ impl SessionEngine {
         )
         .await;
         if let Err(e) = Self::prompt_run(&agent, is_remote, &run, &prompt).await {
-            let _ = self.dismiss_async(&session.id).await;
+            let _ = self.dismiss(&session.id).await;
             return Err(e.into());
         }
         if let Some(pgid) = agent.process_group_id() {
@@ -692,12 +692,9 @@ impl SessionEngine {
     }
 
     async fn restore_generation(&self, id: &str) -> Result<()> {
-        let session = self
-            .session_async(id)
-            .await
-            .ok_or_else(|| RuntimeError::Other(format!("missing session {id}")))?;
+        let session = self.session(id).await.ok_or_else(|| RuntimeError::Other(format!("missing session {id}")))?;
         let issue_id = self
-            .session_issue_id_async(id)
+            .session_issue_id(id)
             .await
             .ok_or_else(|| RuntimeError::Other(format!("missing issue for {id}")))?;
         let rounds = self
@@ -732,7 +729,7 @@ impl SessionEngine {
                 turn_attached = true;
             }
         }
-        self.go_live_async(agent.clone(), session, None).await?;
+        self.go_live(agent.clone(), session, None).await?;
         if !turn_attached {
             Self::prompt_run(&agent, is_remote, &run, sub.payload["text"].as_str().unwrap_or_default()).await?;
         }
@@ -752,7 +749,7 @@ impl SessionEngine {
             None if drive.is_local => std::env::temp_dir(),
             None => PathBuf::new(),
         };
-        let mode = self.helper_mode_async(session, Some(issue)).await;
+        let mode = self.helper_mode(session, Some(issue)).await;
         let place = HelperPlace {
             repo: session.repo_name().unwrap_or("").to_string(),
             cwd: session.cwd.clone().unwrap_or_default(),
@@ -843,7 +840,7 @@ impl SessionEngine {
     /// pumped into live state and durable checkpoints. Optional `tx_hook` runs
     /// atomically inside the same database commit.
     #[doc(hidden)]
-    pub async fn go_live_async(&self, agent: Arc<dyn vibevalley_oar::Session>, session: Session, tx_hook: Option<Box<dyn AtomicTxHook>>) -> Result<()> {
+    pub async fn go_live(&self, agent: Arc<dyn vibevalley_oar::Session>, session: Session, tx_hook: Option<Box<dyn AtomicTxHook>>) -> Result<()> {
         let events = agent.events_with_history();
         let extra = {
             let mut slots = self.0.slots.lock();
@@ -971,7 +968,7 @@ impl SessionEngine {
     /// told `again`). `on_live_turn` runs atomically when prompting a live agent;
     /// `on_reopen` runs atomically when reopening a cold session.
     #[allow(clippy::too_many_arguments)]
-    pub async fn next_round_async(
+    pub async fn next_round(
         &self,
         issue: &Issue,
         session: &Session,
@@ -986,7 +983,7 @@ impl SessionEngine {
     }
 
     /// Runs another turn on an existing readonly collaborator/reviewer session without mutating the bound issue.
-    pub async fn next_readonly_round_async(
+    pub async fn next_readonly_round(
         &self,
         issue: &Issue,
         session: &Session,
@@ -1080,7 +1077,7 @@ impl SessionEngine {
     /// Words into the running turn of a working session this process
     /// drives (queued for after it when the runtime cannot steer); none when
     /// it is not working here.
-    pub async fn steer_async(&self, session: &Session, words: &str) -> Option<Result<()>> {
+    pub async fn steer(&self, session: &Session, words: &str) -> Option<Result<()>> {
         if !session.phase.is_working() {
             return None;
         }
@@ -1101,7 +1098,7 @@ impl SessionEngine {
     }
 
     /// Aborts the running turn of `session`.
-    pub async fn abort_turn_async(&self, session: &str) -> Result<()> {
+    pub async fn abort_turn(&self, session: &str) -> Result<()> {
         let agent = self.0.live.get(session);
         let agent = agent.ok_or_else(|| RuntimeError::Other("nothing is running".into()))?;
         agent.abort().await?;
@@ -1109,36 +1106,36 @@ impl SessionEngine {
     }
 
     /// Attaches a context reference to an existing session.
-    pub async fn attach_binding_async(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
+    pub async fn attach_binding(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
         let mut session = self
-            .session_async(&input.id)
+            .session(&input.id)
             .await
             .ok_or_else(|| RuntimeError::Api(missing(t("server.helperRef", &[("id", input.id.clone().into())]), LookIn::Session)))?;
         if session.attach_binding(input.binding) {
-            self.persist_session_update_async(&session).await?;
+            self.persist_session_update(&session).await?;
         }
-        Ok(self.session_async(&session.id).await.unwrap_or(session))
+        Ok(self.session(&session.id).await.unwrap_or(session))
     }
 
     /// Detaches a context reference from an existing session.
-    pub async fn detach_binding_async(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
+    pub async fn detach_binding(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
         let mut session = self
-            .session_async(&input.id)
+            .session(&input.id)
             .await
             .ok_or_else(|| RuntimeError::Api(missing(t("server.helperRef", &[("id", input.id.clone().into())]), LookIn::Session)))?;
         if session.detach_binding(&input.binding) {
-            self.persist_session_update_async(&session).await?;
+            self.persist_session_update(&session).await?;
         }
-        Ok(self.session_async(&session.id).await.unwrap_or(session))
+        Ok(self.session(&session.id).await.unwrap_or(session))
     }
 
     /// Upserts an orchestrator session row and updates live state.
-    pub async fn upsert_orchestrator_async(&self, session: &Session) -> std::result::Result<(), ApiError> {
-        self.persist_session_update_async(session).await.map_err(super::types::session_error)
+    pub async fn upsert_orchestrator(&self, session: &Session) -> std::result::Result<(), ApiError> {
+        self.persist_session_update(session).await.map_err(super::types::session_error)
     }
 
     #[doc(hidden)]
-    pub async fn persist_session_update_async(&self, session: &Session) -> Result<()> {
+    pub async fn persist_session_update(&self, session: &Session) -> Result<()> {
         let _write = self.0.write_lock.lock().await;
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
         let written_dirty = self.0.host.tx_put_session(session.clone(), dirty).await.map_err(RuntimeError::Store)?;
@@ -1171,19 +1168,19 @@ impl SessionEngine {
     }
 
     /// Lets a session go: stops its agent, ends any open round, and marks it departed.
-    pub async fn dismiss_async(&self, session_id: &str) -> Result<()> {
-        self.dismiss_with_close_async(session_id, None).await
+    pub async fn dismiss(&self, session_id: &str) -> Result<()> {
+        self.dismiss_with_close(session_id, None).await
     }
 
     /// Lets a session go with an explicit [`SessionClose`] reason for lifecycle events.
-    pub async fn dismiss_with_close_async(&self, session_id: &str, closed: Option<SessionClose>) -> Result<()> {
+    pub async fn dismiss_with_close(&self, session_id: &str, closed: Option<SessionClose>) -> Result<()> {
         if let Some(agent) = self.0.live.remove_any(session_id) {
             let _ = agent.abort().await;
             agent.dispose().await;
         }
-        let session = self.session_async(session_id).await;
+        let session = self.session(session_id).await;
         if session.as_ref().is_some_and(|s| s.phase.is_working()) {
-            self.end_run_async(session_id, Outcome::Interrupted, "", None).await?;
+            self.end_run(session_id, Outcome::Interrupted, "", None).await?;
         }
         let _ = tokio::fs::remove_file(self.report_path(session_id)).await;
         self.0.door.revoke_session(session_id);
@@ -1207,7 +1204,7 @@ impl SessionEngine {
         }
         self.0.slots.lock().remove(session_id);
         if let Some(tr) = &self.0.trajectory {
-            tr.finish_async(session_id).await;
+            tr.finish(session_id).await;
         }
         Ok(())
     }
@@ -1258,7 +1255,7 @@ impl SessionEngine {
             if self.0.live.remove_if_current(&session_id, generation).is_some() {
                 if !state.turn_settled
                     && self.extra(&session_id).run.is_some()
-                    && let Some(session) = self.session_async(&session_id).await
+                    && let Some(session) = self.session(&session_id).await
                     && session.controller != vibevalley_protocol::SessionController::User
                 {
                     let fallback_disconnect = t("server.session.disconnect.unexpected", &[]);
@@ -1347,7 +1344,7 @@ impl SessionEngine {
                 input,
                 summary,
             } => {
-                if let Some(session) = self.session_async(session_id).await
+                if let Some(session) = self.session(session_id).await
                     && session.controller == vibevalley_protocol::SessionController::User
                 {
                     self.on_workspace_permission_requested(&session, request_id, tool, input, summary);
@@ -1361,7 +1358,7 @@ impl SessionEngine {
                 self.on_workspace_permission_resolved(session_id, &request_id);
             }
             EventKind::PlanProposed { request_id, plan } => {
-                if let Some(session) = self.session_async(session_id).await
+                if let Some(session) = self.session(session_id).await
                     && session.controller == vibevalley_protocol::SessionController::User
                 {
                     self.on_workspace_plan_proposed(&session, request_id, plan);
@@ -1384,7 +1381,7 @@ impl SessionEngine {
                 multi_select,
             } => {
                 if self
-                    .session_async(session_id)
+                    .session(session_id)
                     .await
                     .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User)
                 {
@@ -1445,7 +1442,7 @@ impl SessionEngine {
                     self.0.host.mark_dirty(SliceMask::SESSIONS);
                 }
                 let is_user = self
-                    .session_async(session_id)
+                    .session(session_id)
                     .await
                     .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User);
                 if is_user {
@@ -1477,7 +1474,7 @@ impl SessionEngine {
         }
         let Some(root) = self.extra(session_id).agent_session else { return Ok(()) };
         let _write = self.0.write_lock.lock().await;
-        let Some(current_session) = self.session_async(session_id).await else {
+        let Some(current_session) = self.session(session_id).await else {
             return Ok(());
         };
         let Some(summary) = super::subagent::observe(&current_session, run, &root, event) else {
@@ -1509,7 +1506,7 @@ impl SessionEngine {
         if !stored.is_some_and(|r| r.session == session && r.subagents.as_ref() == Some(before)) {
             return Ok(());
         }
-        let matches_live = self.session_async(session).await.is_some_and(|s| s.subagents.as_ref() == Some(before));
+        let matches_live = self.session(session).await.is_some_and(|s| s.subagents.as_ref() == Some(before));
         self.0
             .host
             .tx_reconcile_subagents(&self.0.durable, after.clone())
@@ -1577,7 +1574,7 @@ impl SessionEngine {
                 _ => None,
             };
         }
-        self.session_async(session_id).await.and_then(|s| match s.phase {
+        self.session(session_id).await.and_then(|s| match s.phase {
             Phase::Working(p) => Some(p),
             _ => None,
         })
@@ -1620,15 +1617,15 @@ impl SessionEngine {
 
     /// Returns the active built-in vendor session/run/report snapshot for grading without
     /// querying issue tables directly.
-    pub async fn active_run_snapshot_async(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
+    pub async fn active_run_snapshot(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
         let Some(run) = self.0.host.session_run(run_id).await.map_err(RuntimeError::Store)? else {
             return Ok(None);
         };
-        let Some(session) = self.session_async(&run.session).await else {
+        let Some(session) = self.session(&run.session).await else {
             return Ok(None);
         };
         let extra = self.extra(&run.session);
-        let drafting = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
+        let drafting = matches!(self.helper_mode(&session, None).await, RunMode::Drafting);
         if drafting
             || run.outcome.is_some()
             || session.runtime != vibevalley_agent::runtime::ID
@@ -1641,7 +1638,7 @@ impl SessionEngine {
         Ok(Some(ActiveRunSnapshot { session, run, report }))
     }
 
-    pub async fn finish_run_record_async(&self, session_id: &str, run_id: Option<&str>, outcome: Outcome) {
+    pub async fn finish_run_record(&self, session_id: &str, run_id: Option<&str>, outcome: Outcome) {
         if let Some(id) = run_id {
             if let Some(slot) = self.0.slots.lock().get_mut(session_id)
                 && slot.extra.run.as_deref() == Some(id)
@@ -1652,7 +1649,7 @@ impl SessionEngine {
         }
     }
 
-    pub async fn enqueue_remember_notes_async(&self, session: &Session, report: &Report) {
+    pub async fn enqueue_remember_notes(&self, session: &Session, report: &Report) {
         if report.remember.is_empty() {
             return;
         }
@@ -1678,7 +1675,7 @@ impl SessionEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn settle_report_async(
+    pub async fn settle_report(
         &self,
         session: &Session,
         outcome: Outcome,
@@ -1772,7 +1769,7 @@ impl SessionEngine {
         failure: Option<&str>,
         failure_fix: Option<vibevalley_protocol::Missing>,
     ) {
-        let Some(session) = self.session_async(session_id).await else { return };
+        let Some(session) = self.session(session_id).await else { return };
         if session.controller == vibevalley_protocol::SessionController::User && !session.is_board_worker() {
             self.finish_workspace(&session, reason, spent, said, failure).await;
             return;
@@ -1781,7 +1778,7 @@ impl SessionEngine {
             self.finish_talk(&session, reason, said, spent).await;
             return;
         }
-        let issue_id = self.session_issue_id_async(session_id).await;
+        let issue_id = self.session_issue_id(session_id).await;
         if issue_id.is_none() && self.0.rounds.get().is_some() {
             if session.controller == vibevalley_protocol::SessionController::User {
                 self.finish_workspace(&session, reason, spent, said, failure).await;
@@ -1789,7 +1786,7 @@ impl SessionEngine {
             return;
         }
         let extra = self.extra(session_id);
-        let refining = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
+        let refining = matches!(self.helper_mode(&session, None).await, RunMode::Drafting);
         let graded_output = if refining {
             None
         } else {
@@ -1864,16 +1861,13 @@ impl SessionEngine {
         {
             summary = combine_report_and_failure(report.as_ref(), error);
         }
-        self.finish_run_record_async(session_id, run_id.as_deref(), outcome).await;
-        if let Err(error) = self
-            .settle_report_async(&session, outcome, summary, spent, None, run_id, failure_fix, None)
-            .await
-        {
+        self.finish_run_record(session_id, run_id.as_deref(), outcome).await;
+        if let Err(error) = self.settle_report(&session, outcome, summary, spent, None, run_id, failure_fix, None).await {
             tracing::warn!(session_id = %session_id, error = %error, "failed to settle session report");
             return;
         }
         if let Some(r) = report.as_ref() {
-            self.enqueue_remember_notes_async(&session, r).await;
+            self.enqueue_remember_notes(&session, r).await;
         }
     }
 }

@@ -124,7 +124,7 @@ impl CronWorkflow {
         let (channel_id, channel_name, channel_repo) = if let Some(chat) = &self.chat {
             let cid = match req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 None => chat.default_channel(),
-                Some(c) => chat.place_of_async(&crate::channel::local_user_id(), c).await?,
+                Some(c) => chat.place_of(&crate::channel::local_user_id(), c).await?,
             };
             let found = chat.channels().into_iter().find(|c| c.id == cid).ok_or_else(|| {
                 ApiError::new(BizCode::CronRefused, t("server.cron.noChannel", &[("name", cid.as_str().into())]))
@@ -149,7 +149,7 @@ impl CronWorkflow {
             }
         };
         self.scheduler
-            .add_resolved_async(req, by, channel_id, channel_name, channel_repo, resolved_agent)
+            .add_resolved(req, by, channel_id, channel_name, channel_repo, resolved_agent)
             .await
     }
 
@@ -206,12 +206,12 @@ impl CronWorkflow {
     }
 
     pub async fn close_async(&self) {
-        self.scheduler.close_async().await;
+        self.scheduler.close().await;
         self.stop.cancel();
     }
 
     pub async fn tick_async(&self) {
-        let due_list = self.scheduler.take_due_async().await;
+        let due_list = self.scheduler.take_due().await;
         if !due_list.is_empty() {
             let _ = self.ctx.outbox.drain_once_now().await;
         }
@@ -226,7 +226,7 @@ impl CronWorkflow {
             }
             return self.to_orchestrator(cron, &words).await;
         };
-        let found = match self.scheduler.issue_of_async(&cron.id).await {
+        let found = match self.scheduler.issue_of(&cron.id).await {
             Some(id) => self.board.issue_async(&id).await?,
             None => None,
         };
@@ -242,7 +242,7 @@ impl CronWorkflow {
                     ..Default::default()
                 })
                 .await?;
-            self.scheduler.link_issue_async(&cron.id, Some(&made.id)).await?;
+            self.scheduler.link_issue(&cron.id, Some(&made.id)).await?;
             self.ctx.dispatch_domain_events(vec![DomainEvent::CronMutated {
                 cron_id: cron.id.clone(),
                 affects_board: true,
@@ -279,7 +279,7 @@ impl CronWorkflow {
             } else {
                 chat.default_channel()
             };
-            chat.notice_async(Noticing {
+            chat.notice(Noticing {
                 channel,
                 text: text.clone(),
                 code: "cron.digest".into(),
@@ -306,7 +306,7 @@ impl CronWorkflow {
             cron.channel.clone()
         };
         if let Some(chat) = self.chat.as_ref() {
-            chat.notice_async(Noticing {
+            chat.notice(Noticing {
                 channel: channel.clone(),
                 text: words.to_string(),
                 code: "cron".into(),
@@ -424,7 +424,7 @@ mod tests {
         clock.advance(Duration::from_millis(1));
         crons.tick_async().await;
         assert_eq!(heard.load(Ordering::SeqCst), 1);
-        let after = scheduler.find_async(&once.id).await.unwrap();
+        let after = scheduler.find(&once.id).await.unwrap();
         assert!(!after.enabled);
         assert_eq!(after.last_run, Some(due_at));
 

@@ -62,7 +62,7 @@ pub(super) async fn search(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
         Ok(s) => s,
         Err(why) => return Ok(text::failed(&why)),
     };
-    let found = f.memory.search_async(&agent, &repo, &a.text, 0).await;
+    let found = f.memory.search_memories(&agent, &repo, &a.text, 0).await;
     Ok(text::memory_found_text(&found, &agent, &repo, &a.text))
 }
 
@@ -77,7 +77,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
     };
     let m = match f
         .memory
-        .write_async(&Note {
+        .write(&Note {
             agent: agent.clone(),
             text: a.text,
             repo,

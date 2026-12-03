@@ -179,7 +179,7 @@ impl IssueChat {
         let channel = self.channel_of_session(h);
         if let Err(e) = self
             .channel
-            .seat_async(&Seat {
+            .seat(&Seat {
                 id: h.id.clone(),
                 name: h.name.clone(),
                 agent: h.profile.clone(),
@@ -334,7 +334,7 @@ impl IssueChat {
         let sessions = self.runtime.session_engine();
         let pending = self
             .channel
-            .pending_deliveries_for_async(&ParticipantId::session(session_id), delivery.id)
+            .pending_deliveries_for(&ParticipantId::session(session_id), delivery.id)
             .await
             .unwrap_or_default();
         let mut settled_ids: Vec<(i64, String)> = Vec::new();
@@ -344,10 +344,10 @@ impl IssueChat {
             let loaded = if d.id == delivery.id {
                 match committed.clone() {
                     Some(c) => Ok(Some(c)),
-                    None => self.channel.committed_of_async(&d.message_id).await.map(|o| o.map(Arc::new)),
+                    None => self.channel.committed_of(&d.message_id).await.map(|o| o.map(Arc::new)),
                 }
             } else {
-                self.channel.committed_of_async(&d.message_id).await.map(|o| o.map(Arc::new))
+                self.channel.committed_of(&d.message_id).await.map(|o| o.map(Arc::new))
             };
             match loaded {
                 Ok(Some(ec)) => {
@@ -358,8 +358,8 @@ impl IssueChat {
                             .await
                         && suppressed
                     {
-                        let _ = sessions.withdraw_mailbox_by_message_async(&d.message_id).await;
-                        let _ = self.channel.settle_delivery_async(d.id, true).await;
+                        let _ = sessions.withdraw_mailbox_by_message(&d.message_id).await;
+                        let _ = self.channel.settle_delivery(d.id, true).await;
                         continue;
                     }
                     if ec.row.sender_kind == "user" {
@@ -369,7 +369,7 @@ impl IssueChat {
                     settled_ids.push((d.id, d.message_id));
                 }
                 Ok(None) => {
-                    let _ = self.channel.withdraw_delivery_async(d.id).await;
+                    let _ = self.channel.withdraw_delivery(d.id).await;
                 }
                 Err(err) => {
                     tracing::warn!(delivery_id = d.id, message_id = %d.message_id, error = %err, "issue.chat failed to load session delivery message");
@@ -384,16 +384,16 @@ impl IssueChat {
         match tell_res {
             Ok(()) => {
                 for (did, _) in &settled_ids {
-                    let _ = self.channel.settle_delivery_async(*did, true).await;
+                    let _ = self.channel.settle_delivery(*did, true).await;
                 }
                 for (_, mid) in settled_ids {
-                    if let Err(e) = self.channel.react_async(&mid, session_id, HANDED_EMOJI, true).await {
+                    if let Err(e) = self.channel.react(&mid, session_id, HANDED_EMOJI, true).await {
                         warn("👀", &e);
                     }
                 }
             }
             Err(e) => {
-                let _ = self.channel.settle_delivery_async(delivery.id, false).await;
+                let _ = self.channel.settle_delivery(delivery.id, false).await;
                 self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
         }

@@ -24,7 +24,7 @@ use crate::store_types::{MsgRow, NewDelivery, NewMessage, ParticipantRow};
 
 type Seater = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Shared channel + `@user` mention projection bundle returned by [`Chat::projection_chat_bundle_async`].
+/// Shared channel + `@user` mention projection bundle returned by [`Chat::projection_chat_bundle`].
 #[derive(Debug, Default)]
 pub struct ChatProjectionBundle {
     pub channels: Option<Vec<vibevalley_protocol::Channel>>,
@@ -55,7 +55,7 @@ pub struct Chat {
 impl Chat {
     /// Opens the chat service on [`ChannelHost`]: ensures `user:self`, `system`,
     /// the default orchestrator, and `#general` exist, then loads [`ChatModel`].
-    pub async fn open_async(host: Arc<dyn ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
+    pub async fn open(host: Arc<dyn ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
         let at = host.now();
         let local_user = local_user_id();
         for (id, kind, name) in [
@@ -100,7 +100,7 @@ impl Chat {
 
     /// Projects the channel list and/or active `@user` mentions once for a slice flush batch
     /// (`Board`, `Collab`, `Inbox`), sharing a single `user_mentions` lookup and batched SQL reads.
-    pub async fn projection_chat_bundle_async(&self, need_channels: bool, need_mentions: bool) -> Result<ChatProjectionBundle, ApiError> {
+    pub async fn projection_chat_bundle(&self, need_channels: bool, need_mentions: bool) -> Result<ChatProjectionBundle, ApiError> {
         if !need_channels && !need_mentions {
             return Ok(ChatProjectionBundle::default());
         }
@@ -147,13 +147,13 @@ impl Chat {
     }
 
     /// Projects committed channels snapshot for `SliceMask::BOARD` and diagnostics.
-    pub async fn channels_snapshot_async(&self) -> Result<Vec<vibevalley_protocol::Channel>, ApiError> {
-        Ok(self.projection_chat_bundle_async(true, false).await?.channels.unwrap_or_default())
+    pub async fn channels_snapshot(&self) -> Result<Vec<vibevalley_protocol::Channel>, ApiError> {
+        Ok(self.projection_chat_bundle(true, false).await?.channels.unwrap_or_default())
     }
 
     /// Projects the channel list + user mentions bundle for `SliceMask::COLLAB` / `state.get`.
     pub async fn slice_chat(&self) -> Result<vibevalley_protocol::Chat, ApiError> {
-        let bundle = self.projection_chat_bundle_async(true, true).await?;
+        let bundle = self.projection_chat_bundle(true, true).await?;
         Ok(vibevalley_protocol::Chat {
             channels: bundle.channels.unwrap_or_default(),
             user_mentions: bundle.user_mentions.unwrap_or_default(),
@@ -161,12 +161,12 @@ impl Chat {
     }
 
     /// Projects active `@user` mentions for `SliceMask::INBOX` and `collab.chat`.
-    pub async fn user_mentions_snapshot_async(&self) -> Result<Vec<UserMention>, ApiError> {
-        self.user_mentions_for_async(&ParticipantId::local_user()).await
+    pub async fn user_mentions_snapshot(&self) -> Result<Vec<UserMention>, ApiError> {
+        self.user_mentions_for(&ParticipantId::local_user()).await
     }
 
     /// Projects active `@mention` inbox items for a specific human participant.
-    pub async fn user_mentions_for_async(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
+    pub async fn user_mentions_for(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
         let model = self.model();
         let rows = self.host.user_mentions_async(&viewer.to_string()).await?;
         Ok(model.user_mentions_from_rows(rows))

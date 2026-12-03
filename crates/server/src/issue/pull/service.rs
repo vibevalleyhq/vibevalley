@@ -110,7 +110,7 @@ impl Pull {
 
     async fn infer_farm_repo(&self, cwd: &str) -> Option<String> {
         let repos = self.repos.clone()?;
-        repos.infer_name_for_dir_async(Path::new(cwd)).await
+        repos.infer_name_for_dir(Path::new(cwd)).await
     }
 
     pub(crate) async fn hosted_repo_of(&self, name: &str, platform: Option<PublishPlatform>) -> Result<HostedRepo, ApiError> {
@@ -127,7 +127,7 @@ impl Pull {
             .clone()
             .ok_or_else(|| refuse(BizCode::RepoRefused, t("server.repo.github.notGithub", &[])))?;
         let origin = repos
-            .origin_url_async(name)
+            .origin_url(name)
             .await
             .ok_or_else(|| refuse(BizCode::RepoRefused, t("server.repo.github.notGithub", &[])))?;
         let hosted = hosted_origin(&origin).ok_or_else(|| refuse(BizCode::RepoRefused, t("server.repo.github.notGithub", &[])))?;
@@ -161,7 +161,7 @@ impl Pull {
         method: Option<&str>,
     ) -> Result<PullRequestState, ApiError> {
         let hosted = self.hosted_repo_of(repo, platform).await?;
-        self.publisher.merge_pull_async(&hosted, number, method).await?;
+        self.publisher.merge_pull(&hosted, number, method).await?;
         let existing = match self.find_async(repo, number).await {
             Some(row) => Some(row),
             None => self.find_async(&hosted.name, number).await,
@@ -182,7 +182,7 @@ impl Pull {
     /// Publishes a branch via `Publisher::submit_async` and durably tracks non-dry-run
     /// pull/merge requests (both issue-linked and standalone `issue_id = None`).
     pub async fn publish_async(&self, req: &SubmitBranch, issue_id: Option<&str>) -> Result<BranchPublication, ApiError> {
-        let out = self.publisher.submit_async(req).await?;
+        let out = self.publisher.submit(req).await?;
         if req.dry_run != Some(true)
             && out.pushed
             && let (Some(number), Some(url)) = (out.number, out.url.as_ref())

@@ -30,7 +30,7 @@ impl Chat {
     }
 
     /// `say`: the user's words in a place; the farm goes live.
-    pub async fn say_async(&self, s: Saying) -> Result<(ChatMessage, bool), ApiError> {
+    pub async fn say(&self, s: Saying) -> Result<(ChatMessage, bool), ApiError> {
         if self.host.activate_live_call() {
             self.host.mark_dirty(SliceMask::INBOX);
         }
@@ -142,22 +142,10 @@ impl Chat {
         Ok((to_message(&written.row), written.again))
     }
 
-    /// Convenience helper matching prior `ChannelAnnouncePort::say_in_async`.
-    pub async fn say_in_async(&self, channel: &str, text: &str, send_key: String) -> Result<ChatMessage, ApiError> {
-        self.say_async(Saying {
-            text: text.to_string(),
-            channel: Some(channel.to_string()),
-            send_key,
-            ..Saying::default()
-        })
-        .await
-        .map(|(m, _)| m)
-    }
-
     /// `speak`: an agent's words. A retry of the same words is the same
     /// message; newer words it has not seen are shown instead (held); a
     /// channel right after reading a thread elsewhere is confirmed once.
-    pub async fn speak_async(&self, s: Speaking) -> Result<Spoken, ApiError> {
+    pub async fn speak(&self, s: Speaking) -> Result<Spoken, ApiError> {
         self.prepare_seat(&s.from);
         let mut inner = self.locked().await;
         let text = s.text.trim();
@@ -238,7 +226,7 @@ impl Chat {
 
     /// `post`: words written as `from` into a place; the speaker has read
     /// the place up to them.
-    pub async fn post_async(&self, p: Posting) -> Result<(ChatMessage, bool), ApiError> {
+    pub async fn post(&self, p: Posting) -> Result<(ChatMessage, bool), ApiError> {
         let written = {
             let mut inner = self.locked().await;
             if p.send_key.encode_utf16().count() > SEND_KEY_MAX {
@@ -284,7 +272,7 @@ impl Chat {
     }
 
     /// Posts a note announcement card into `channel`.
-    pub async fn post_card_async(
+    pub async fn post_card(
         &self,
         from: &str,
         channel: &str,
@@ -294,7 +282,7 @@ impl Chat {
         send_key: String,
     ) -> Result<ChatMessage, ApiError> {
         let (msg, _) = self
-            .post_async(Posting {
+            .post(Posting {
                 from: from.to_string(),
                 channel: channel.to_string(),
                 text: text.to_string(),
@@ -308,16 +296,9 @@ impl Chat {
     }
 
     /// Posts an attachment announcement into `channel`.
-    pub async fn post_attachments_async(
-        &self,
-        from: &str,
-        channel: &str,
-        text: &str,
-        attachments: Vec<String>,
-        send_key: String,
-    ) -> Result<ChatMessage, ApiError> {
+    pub async fn post_attachments(&self, from: &str, channel: &str, text: &str, attachments: Vec<String>, send_key: String) -> Result<ChatMessage, ApiError> {
         let (msg, _) = self
-            .post_async(Posting {
+            .post(Posting {
                 from: from.to_string(),
                 channel: channel.to_string(),
                 text: text.to_string(),
@@ -331,7 +312,7 @@ impl Chat {
     }
 
     /// `notice`: the farm's line; best effort, never fails, wakes no one.
-    pub async fn notice_async(&self, n: Noticing) {
+    pub async fn notice(&self, n: Noticing) {
         let mut inner = self.locked().await;
         self.notice_locked(&mut inner, n).await;
     }
@@ -353,13 +334,9 @@ impl Chat {
         }
     }
 
-    /// `note`: a dispatch or report; `topic` opens the place's thread about
+    /// `note_once`: a dispatch or report; `topic` opens the place's thread about
     /// it under the note.
-    pub async fn note_async(&self, n: Note) -> Result<String, ApiError> {
-        self.note_once_async(n, None).await
-    }
-
-    pub async fn note_once_async(&self, n: Note, key: Option<String>) -> Result<String, ApiError> {
+    pub async fn note_once(&self, n: Note, key: Option<String>) -> Result<String, ApiError> {
         let mut inner = self.locked().await;
         if let Some(seat) = &n.seat {
             let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
@@ -392,7 +369,7 @@ impl Chat {
     }
 
     /// `edit`: a participant's own words, changed; nobody is woken.
-    pub async fn edit_async(&self, id: &str, text: &str, keep: Option<&[String]>) -> Result<ChatMessage, ApiError> {
+    pub async fn edit(&self, id: &str, text: &str, keep: Option<&[String]>) -> Result<ChatMessage, ApiError> {
         self.edit_as(&ParticipantId::local_user(), id, text, keep).await
     }
 
@@ -446,7 +423,7 @@ impl Chat {
     }
 
     /// `remove`: its words go, its number stays, pending deliveries are withdrawn immediately.
-    pub async fn remove_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let row = message_of(self.host.as_ref(), id).await?;
         if row.deleted_at.is_some() {
@@ -468,7 +445,7 @@ impl Chat {
         Ok(())
     }
 
-    pub async fn preview_remove_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_remove(&self, id: &str) -> Result<Preview, ApiError> {
         let row = message_of(self.host.as_ref(), id).await?;
         if row.deleted_at.is_some() {
             return Err(refused(t("server.channel.messageGone", &[])));
@@ -494,7 +471,7 @@ impl Chat {
     }
 
     /// `reacting`: setting a reaction as it already is writes nothing.
-    pub async fn react_async(&self, id: &str, who: &str, emoji: &str, on: bool) -> Result<ChatMessage, ApiError> {
+    pub async fn react(&self, id: &str, who: &str, emoji: &str, on: bool) -> Result<ChatMessage, ApiError> {
         let mut inner = self.locked().await;
         let e = emoji.trim();
         let fits = !e.is_empty() && e.chars().count() <= 16 && !e.chars().any(char::is_whitespace);
@@ -532,7 +509,7 @@ impl Chat {
         Ok(message)
     }
 
-    pub async fn pin_async(&self, id: &str, on: bool) -> Result<ChatMessage, ApiError> {
+    pub async fn pin(&self, id: &str, on: bool) -> Result<ChatMessage, ApiError> {
         let mut inner = self.locked().await;
         let row = message_of(self.host.as_ref(), id).await?;
         if row.deleted_at.is_some() {
@@ -553,22 +530,22 @@ impl Chat {
         Ok(message)
     }
 
-    pub async fn pins_async(&self, channel: &str) -> Result<Vec<ChatMessage>, ApiError> {
+    pub async fn pins(&self, channel: &str) -> Result<Vec<ChatMessage>, ApiError> {
         if self.model().channel(channel).is_none() {
             return Err(no_channel(channel));
         }
         Ok(self.host.pinned_in_async(channel).await?.iter().map(to_message).collect())
     }
 
-    /// `create_thread_async`: idempotent wrapper over [`Self::thread_under_async`] using
+    /// `create_thread`: idempotent wrapper over [`Self::thread_under`] using
     /// the domain's internal `thread_keys` gate.
-    pub async fn create_thread_async(&self, id: &str, request_key: Option<&str>) -> Result<String, ApiError> {
-        self.thread_keys.once(request_key, self.thread_under_async(id)).await
+    pub async fn create_thread(&self, id: &str, request_key: Option<&str>) -> Result<String, ApiError> {
+        self.thread_keys.once(request_key, self.thread_under(id)).await
     }
 
-    /// `thread_under_async`: the thread under a message in a channel, made if
+    /// `thread_under`: the thread under a message in a channel, made if
     /// there is none.
-    pub async fn thread_under_async(&self, id: &str) -> Result<String, ApiError> {
+    pub async fn thread_under(&self, id: &str) -> Result<String, ApiError> {
         let mut inner = self.locked().await;
         let row = message_of(self.host.as_ref(), id).await?;
         if inner.model.channel(&row.channel_id).is_none_or(|c| c.r#type != "channel") {
@@ -589,9 +566,9 @@ impl Chat {
         Ok(thread)
     }
 
-    /// `issue_thread_async`: the issue's thread, opened under a notice in
+    /// `issue_thread`: the issue's thread, opened under a notice in
     /// `channel` (else the default) when there is none.
-    pub async fn issue_thread_async(&self, issue: &str, title: &str, channel: Option<&str>) -> Result<String, ApiError> {
+    pub async fn issue_thread(&self, issue: &str, title: &str, channel: Option<&str>) -> Result<String, ApiError> {
         if let Some(existing) = self.model().thread_of_subject("issue", issue) {
             return Ok(existing.to_string());
         }
@@ -620,12 +597,12 @@ impl Chat {
     }
 
     /// Records pre-hire words in the issue's primary thread without triggering `DeliveryRouter`.
-    pub async fn record_pre_hire_words_async(&self, issue: &str, title: &str, words: &str, send_key: Option<String>) -> Result<(), ApiError> {
+    pub async fn record_pre_hire_words(&self, issue: &str, title: &str, words: &str, send_key: Option<String>) -> Result<(), ApiError> {
         let trimmed = words.trim();
         if trimmed.is_empty() {
             return Ok(());
         }
-        let thread = self.issue_thread_async(issue, title, None).await?;
+        let thread = self.issue_thread(issue, title, None).await?;
         let viewer = local_user_id();
         let mut inner = self.locked().await;
         if inner.model.participant(&viewer).is_none() {
@@ -651,7 +628,7 @@ impl Chat {
     }
 
     /// The newest 50 messages of an issue's thread.
-    pub async fn issue_messages_async(&self, issue: &str) -> Result<Vec<AddressedMessage>, ApiError> {
+    pub async fn issue_messages(&self, issue: &str) -> Result<Vec<AddressedMessage>, ApiError> {
         let Some(thread) = self.issue_thread_id(issue) else { return Ok(vec![]) };
         self.recent(&thread, 50).await
     }
@@ -666,7 +643,7 @@ impl Chat {
         Ok(rows.iter().map(|r| model.addressed_of(r, self.host.as_ref())).collect())
     }
 
-    pub async fn search_async(&self, text: &str, channel: Option<&str>) -> Result<Vec<MessageHit>, ApiError> {
+    pub async fn search(&self, text: &str, channel: Option<&str>) -> Result<Vec<MessageHit>, ApiError> {
         let q = words::parse_search(text);
         if q.words.is_empty() && q.from.is_none() && q.r#in.is_none() && q.has.is_empty() && q.before.is_none() && q.after.is_none() {
             return Err(refused(t("server.channel.empty", &[])));
