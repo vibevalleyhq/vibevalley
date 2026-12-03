@@ -202,12 +202,7 @@ fn paint_shape_sketch_overlay(
             a: border.a * hachure_alpha,
             ..border
         };
-        painter = painter
-            .save()
-            .stroke_color(hachure_color)
-            .line_width(1.0)
-            .line_cap(LineCap::Round)
-            .begin_path();
+        painter = painter.save().stroke_color(hachure_color).line_width(1.0).line_cap(LineCap::Round).begin_path();
         painter = trace_rough_segments(painter, &hachure_lines).stroke().restore();
     }
 
@@ -259,7 +254,12 @@ fn paint_shape_sketch_overlay(
             let top_chains = rough_ellipse(cx, top_cy, rx, ry, &opts, &mut rng);
             let bot_chains = rough_ellipse(cx, bot_cy, rx, ry, &opts, &mut rng);
             let mut side_segs = double_line(Point2::new(rect.x, top_cy), Point2::new(rect.x, bot_cy), &opts, &mut rng);
-            side_segs.extend(double_line(Point2::new(rect.right(), top_cy), Point2::new(rect.right(), bot_cy), &opts, &mut rng));
+            side_segs.extend(double_line(
+                Point2::new(rect.right(), top_cy),
+                Point2::new(rect.right(), bot_cy),
+                &opts,
+                &mut rng,
+            ));
             painter = painter.begin_path();
             painter = trace_rough_chains(painter, &top_chains);
             painter = trace_rough_chains(painter, &bot_chains);

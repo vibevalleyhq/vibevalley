@@ -153,13 +153,7 @@ impl Pull {
     }
 
     /// Merges a pull/merge request remotely (`PUT /pulls/{n}/merge` or CLI) and settles any tracked record.
-    pub async fn merge_pull(
-        &self,
-        repo: &str,
-        number: i64,
-        platform: Option<PublishPlatform>,
-        method: Option<&str>,
-    ) -> Result<PullRequestState, ApiError> {
+    pub async fn merge_pull(&self, repo: &str, number: i64, platform: Option<PublishPlatform>, method: Option<&str>) -> Result<PullRequestState, ApiError> {
         let hosted = self.hosted_repo_of(repo, platform).await?;
         self.publisher.merge_pull(&hosted, number, method).await?;
         let existing = match self.find(repo, number).await {

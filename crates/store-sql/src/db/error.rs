@@ -46,10 +46,7 @@ pub(crate) fn is_fk_violation_err(err: &QbError) -> bool {
         return false;
     };
     let dbg = format!("{sqlx_err:?}");
-    dbg.contains("code: \"787\"")
-        || dbg.contains("code: \"23503\"")
-        || dbg.contains("code: 787")
-        || dbg.contains("FOREIGN KEY constraint failed")
+    dbg.contains("code: \"787\"") || dbg.contains("code: \"23503\"") || dbg.contains("code: 787") || dbg.contains("FOREIGN KEY constraint failed")
 }
 
 impl DbError {

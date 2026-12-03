@@ -557,7 +557,10 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
                 file: file.path.clone(),
                 line: 1,
                 message: format!("entity file `{}` declares no `sql_table!` table `{stem}`", file.path),
-                fix: format!("Declare exactly one `sql_table! {{ pub cols (\"{stem}\") -> Row {{ ... }} }}` in `{}`.", file.path),
+                fix: format!(
+                    "Declare exactly one `sql_table! {{ pub cols (\"{stem}\") -> Row {{ ... }} }}` in `{}`.",
+                    file.path
+                ),
                 see: MODULE_DESIGN_DOC,
                 details: Vec::new(),
             });
@@ -580,10 +583,7 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
         }
         many => {
             let names: Vec<String> = many.iter().map(|(_, n)| format!("\"{n}\"")).collect();
-            let details: Vec<String> = many
-                .iter()
-                .map(|(ln, n)| format!("{}:{ln}: sql_table!(\"{n}\")", file.path))
-                .collect();
+            let details: Vec<String> = many.iter().map(|(ln, n)| format!("{}:{ln}: sql_table!(\"{n}\")", file.path)).collect();
             out.push(ArchViolation {
                 rule: ArchAuditRule::OneTableOneEntityFile,
                 file: file.path.clone(),
@@ -594,7 +594,8 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
                     many.len(),
                     names.join(", ")
                 ),
-                fix: "Split each `sql_table!` entity into its own `crates/store-sql/src/db/entity/<table_name>.rs` file matching its table name 1:1.".to_owned(),
+                fix: "Split each `sql_table!` entity into its own `crates/store-sql/src/db/entity/<table_name>.rs` file matching its table name 1:1."
+                    .to_owned(),
                 see: MODULE_DESIGN_DOC,
                 details,
             });

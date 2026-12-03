@@ -337,10 +337,7 @@ fn find_frame_rect(doc: &CanvasDocument, w: f64, h: f64, placement: CanvasFrameP
         return Rect::new(ORIGIN_X, ORIGIN_Y, w, h);
     }
 
-    let anchor = near_element_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|id| doc.element_rect(id));
+    let anchor = near_element_id.map(str::trim).filter(|s| !s.is_empty()).and_then(|id| doc.element_rect(id));
 
     let candidate = match placement {
         CanvasFramePlacement::Below => {
@@ -433,10 +430,7 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
     // Compute relative positions inside the frame's content area (origin at 0, 0).
     let (rel_positions, content_w, content_h) = match direction {
         CanvasFlowDirection::Lr => {
-            let col_widths: Vec<f64> = by_layer
-                .iter()
-                .map(|col| col.iter().map(|&i| node_sizes[i].0).fold(0.0, f64::max))
-                .collect();
+            let col_widths: Vec<f64> = by_layer.iter().map(|col| col.iter().map(|&i| node_sizes[i].0).fold(0.0, f64::max)).collect();
             let col_heights: Vec<f64> = by_layer
                 .iter()
                 .map(|col| {
@@ -461,10 +455,7 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
             (pos, total_w, total_h)
         }
         CanvasFlowDirection::Tb => {
-            let row_heights: Vec<f64> = by_layer
-                .iter()
-                .map(|row| row.iter().map(|&i| node_sizes[i].1).fold(0.0, f64::max))
-                .collect();
+            let row_heights: Vec<f64> = by_layer.iter().map(|row| row.iter().map(|&i| node_sizes[i].1).fold(0.0, f64::max)).collect();
             let row_widths: Vec<f64> = by_layer
                 .iter()
                 .map(|row| {
@@ -592,18 +583,8 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
         resolved_node_ids.insert(raw_id.to_owned(), el_id.clone());
         let (rx, ry) = rel_positions[idx];
         let (nw, nh) = node_sizes[idx];
-        let shape = n
-            .shape
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("card");
-        let fill = n
-            .fill
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("default");
+        let shape = n.shape.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("card");
+        let fill = n.fill.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("default");
 
         let mut obj = Map::new();
         obj.insert("id".to_owned(), json!(el_id));
@@ -671,26 +652,15 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
             }
         };
 
-        let edge_id = e
-            .id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| format!("edge_{from_id}_{to_id}_{eidx}"));
+        let edge_id =
+            e.id.as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| format!("edge_{from_id}_{to_id}_{eidx}"));
 
-        let curve = e
-            .curve
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("smooth");
-        let style = e
-            .style
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("solid");
+        let curve = e.curve.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("smooth");
+        let style = e.style.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("solid");
 
         let mut obj = Map::new();
         obj.insert("id".to_owned(), json!(edge_id));
@@ -720,11 +690,7 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
     })
 }
 
-fn assign_layers(
-    nodes: &[CanvasFlowNodeInput],
-    edges: &[vibevalley_protocol::CanvasFlowEdgeInput],
-    node_index: &HashMap<String, usize>,
-) -> Vec<usize> {
+fn assign_layers(nodes: &[CanvasFlowNodeInput], edges: &[vibevalley_protocol::CanvasFlowEdgeInput], node_index: &HashMap<String, usize>) -> Vec<usize> {
     let n = nodes.len();
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut indeg: Vec<usize> = vec![0; n];
@@ -1446,12 +1412,8 @@ pub fn format_canvas_snapshot_for_voice(board_title: &str, note_id: &str, doc: &
         .iter()
         .map(|f| json!({ "id": f.id, "title": f.title, "children": f.child_count }))
         .collect();
-    let stickies = |items: &[CanvasStickySummary]| -> Vec<Value> {
-        items
-            .iter()
-            .map(|s| json!({ "id": s.id, "title": s.title, "frameId": s.frame_id }))
-            .collect()
-    };
+    let stickies =
+        |items: &[CanvasStickySummary]| -> Vec<Value> { items.iter().map(|s| json!({ "id": s.id, "title": s.title, "frameId": s.frame_id })).collect() };
 
     json!({
         "noteId": note_id,
@@ -1786,11 +1748,7 @@ fn route_image_zone(template: WhiteboardMeetingTemplateId) -> usize {
 
 enum OrganizeBlock {
     /// Connected flowchart component preserving relative node positions.
-    Cluster {
-        members: Vec<(String, Rect)>,
-        bbox_w: f64,
-        bbox_h: f64,
-    },
+    Cluster { members: Vec<(String, Rect)>, bbox_w: f64, bbox_h: f64 },
     /// Individual sticky, image, or standalone card.
     Single { id: String, w: f64, h: f64 },
 }
@@ -2475,13 +2433,54 @@ mod tests {
                 frame_fill: None,
                 direction: Some(CanvasFlowDirection::Lr),
                 nodes: vec![
-                    CanvasFlowNodeInput { id: "a".into(), title: "A".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
-                    CanvasFlowNodeInput { id: "b".into(), title: "B".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
-                    CanvasFlowNodeInput { id: "c".into(), title: "C".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                    CanvasFlowNodeInput {
+                        id: "a".into(),
+                        title: "A".into(),
+                        body: None,
+                        badge: None,
+                        shape: None,
+                        fill: None,
+                        w: None,
+                        h: None,
+                    },
+                    CanvasFlowNodeInput {
+                        id: "b".into(),
+                        title: "B".into(),
+                        body: None,
+                        badge: None,
+                        shape: None,
+                        fill: None,
+                        w: None,
+                        h: None,
+                    },
+                    CanvasFlowNodeInput {
+                        id: "c".into(),
+                        title: "C".into(),
+                        body: None,
+                        badge: None,
+                        shape: None,
+                        fill: None,
+                        w: None,
+                        h: None,
+                    },
                 ],
                 edges: vec![
-                    CanvasFlowEdgeInput { id: None, from: "a".into(), to: "b".into(), label: None, style: None, curve: None },
-                    CanvasFlowEdgeInput { id: None, from: "b".into(), to: "c".into(), label: None, style: None, curve: None },
+                    CanvasFlowEdgeInput {
+                        id: None,
+                        from: "a".into(),
+                        to: "b".into(),
+                        label: None,
+                        style: None,
+                        curve: None,
+                    },
+                    CanvasFlowEdgeInput {
+                        id: None,
+                        from: "b".into(),
+                        to: "c".into(),
+                        label: None,
+                        style: None,
+                        curve: None,
+                    },
                 ],
                 agent: None,
                 origin: None,
@@ -2528,8 +2527,26 @@ mod tests {
                 frame_fill: None,
                 direction: Some(CanvasFlowDirection::Lr),
                 nodes: vec![
-                    CanvasFlowNodeInput { id: "n1".into(), title: "Voice Hub".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
-                    CanvasFlowNodeInput { id: "n2".into(), title: "CRDT Board".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                    CanvasFlowNodeInput {
+                        id: "n1".into(),
+                        title: "Voice Hub".into(),
+                        body: None,
+                        badge: None,
+                        shape: None,
+                        fill: None,
+                        w: None,
+                        h: None,
+                    },
+                    CanvasFlowNodeInput {
+                        id: "n2".into(),
+                        title: "CRDT Board".into(),
+                        body: None,
+                        badge: None,
+                        shape: None,
+                        fill: None,
+                        w: None,
+                        h: None,
+                    },
                 ],
                 edges: vec![CanvasFlowEdgeInput {
                     id: None,
@@ -2706,13 +2723,54 @@ mod tests {
                     frame_fill: None,
                     direction: Some(CanvasFlowDirection::Lr),
                     nodes: vec![
-                        CanvasFlowNodeInput { id: "fn_a".into(), title: "Client".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
-                        CanvasFlowNodeInput { id: "fn_b".into(), title: "Auth".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
-                        CanvasFlowNodeInput { id: "fn_c".into(), title: "Queue".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                        CanvasFlowNodeInput {
+                            id: "fn_a".into(),
+                            title: "Client".into(),
+                            body: None,
+                            badge: None,
+                            shape: None,
+                            fill: None,
+                            w: None,
+                            h: None,
+                        },
+                        CanvasFlowNodeInput {
+                            id: "fn_b".into(),
+                            title: "Auth".into(),
+                            body: None,
+                            badge: None,
+                            shape: None,
+                            fill: None,
+                            w: None,
+                            h: None,
+                        },
+                        CanvasFlowNodeInput {
+                            id: "fn_c".into(),
+                            title: "Queue".into(),
+                            body: None,
+                            badge: None,
+                            shape: None,
+                            fill: None,
+                            w: None,
+                            h: None,
+                        },
                     ],
                     edges: vec![
-                        CanvasFlowEdgeInput { id: Some("e_ab".into()), from: "fn_a".into(), to: "fn_b".into(), label: Some("JWT".into()), style: None, curve: None },
-                        CanvasFlowEdgeInput { id: Some("e_bc".into()), from: "fn_b".into(), to: "fn_c".into(), label: Some("Enqueue".into()), style: None, curve: None },
+                        CanvasFlowEdgeInput {
+                            id: Some("e_ab".into()),
+                            from: "fn_a".into(),
+                            to: "fn_b".into(),
+                            label: Some("JWT".into()),
+                            style: None,
+                            curve: None,
+                        },
+                        CanvasFlowEdgeInput {
+                            id: Some("e_bc".into()),
+                            from: "fn_b".into(),
+                            to: "fn_c".into(),
+                            label: Some("Enqueue".into()),
+                            style: None,
+                            curve: None,
+                        },
                     ],
                     agent: None,
                     origin: None,
@@ -2822,10 +2880,22 @@ mod tests {
             assert!((new_bc_dx - orig_bc_dx).abs() < 0.2);
 
             // 4. Stickies and image landed in their exact semantic zones.
-            assert_eq!(doc.elements["stk_topic"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Topic)]);
-            assert_eq!(doc.elements["stk_dec"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Decision)]);
-            assert_eq!(doc.elements["stk_risk"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Risk)]);
-            assert_eq!(doc.elements["stk_todo"]["parentId"], res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Todo)]);
+            assert_eq!(
+                doc.elements["stk_topic"]["parentId"],
+                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Topic)]
+            );
+            assert_eq!(
+                doc.elements["stk_dec"]["parentId"],
+                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Decision)]
+            );
+            assert_eq!(
+                doc.elements["stk_risk"]["parentId"],
+                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Risk)]
+            );
+            assert_eq!(
+                doc.elements["stk_todo"]["parentId"],
+                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Todo)]
+            );
             assert_eq!(doc.elements["img_wire"]["parentId"], res.frame_ids[route_image_zone(template)]);
         }
     }

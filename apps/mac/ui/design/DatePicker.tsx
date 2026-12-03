@@ -308,7 +308,7 @@ export function DatePicker(props: DatePickerProps) {
         offset={4}
         previousAccessibilityLabel={t("web.issue.calendar.prevMonth")}
         nextAccessibilityLabel={t("web.issue.calendar.nextMonth")}
-        popupClass={`rounded-lg border border-line bg-elevated p-2.5 shadow-float ${motionClass("transition duration-120 ease-out")} ${props.popupClass ?? ""}`}
+        popupClass={`rounded-lg border border-line bg-elevated p-2.5 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
         popupStartingClass={popupTransition("opacity-0 scale-95")}
         popupEndingClass={popupTransition("opacity-0 scale-95")}
         contentClass="flex-row items-start gap-2.5"

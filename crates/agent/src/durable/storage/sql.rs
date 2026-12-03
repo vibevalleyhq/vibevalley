@@ -158,21 +158,11 @@ impl SqlStorage {
     }
 
     /// Wraps externally managed [`SqlPool`] handles (e.g., server's shared pools) and runs durable migrations.
-    pub async fn from_sql_pools(
-        write: SqlPool,
-        read: Option<SqlPool>,
-        clock: impl Fn() -> i64 + Send + Sync + 'static,
-    ) -> Result<Self> {
+    pub async fn from_sql_pools(write: SqlPool, read: Option<SqlPool>, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
         Self::init(write, read, false, false, clock).await
     }
 
-    async fn init(
-        write: SqlPool,
-        read: Option<SqlPool>,
-        owns_pools: bool,
-        read_only: bool,
-        clock: impl Fn() -> i64 + Send + Sync + 'static,
-    ) -> Result<Self> {
+    async fn init(write: SqlPool, read: Option<SqlPool>, owns_pools: bool, read_only: bool, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
         if !read_only {
             migration::up(&write).await?;
         }

@@ -338,7 +338,10 @@ fn durable_approval_survives_restart_and_one_competing_decision_wins() {
         Duration::from_secs(30),
         "assistant reported after recovery",
         || {
-            let messages = reopened.router().call_as_sync(Caller::User, "channel.message.list", json!({"id":channel})).data?;
+            let messages = reopened
+                .router()
+                .call_as_sync(Caller::User, "channel.message.list", json!({"id":channel}))
+                .data?;
             messages.as_array()?.iter().any(|m| m["text"] == "done").then_some(())
         },
     );
@@ -666,7 +669,10 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
         Duration::from_secs(30),
         "assistant's approved round settled",
         || {
-            let messages = started.router().call_as_sync(Caller::User, "channel.message.list", json!({"id":channel})).data?;
+            let messages = started
+                .router()
+                .call_as_sync(Caller::User, "channel.message.list", json!({"id":channel}))
+                .data?;
             messages.as_array()?.iter().any(|m| m["text"] == "done").then_some(())
         },
     );

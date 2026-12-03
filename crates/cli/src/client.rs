@@ -215,9 +215,7 @@ pub fn resolve_target(
 }
 
 fn detect_terminal_runtime() -> Option<&'static str> {
-    if vibevalley_protocol::env::var_trimmed("ANTIGRAVITY_CLI").is_some()
-        || vibevalley_protocol::env::var_trimmed("AGY_SESSION_ID").is_some()
-    {
+    if vibevalley_protocol::env::var_trimmed("ANTIGRAVITY_CLI").is_some() || vibevalley_protocol::env::var_trimmed("AGY_SESSION_ID").is_some() {
         return Some("antigravity");
     }
     if vibevalley_protocol::env::var_trimmed("CLAUDECODE").is_some() {

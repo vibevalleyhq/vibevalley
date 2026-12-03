@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn message_of_turn_stops_at_next_turn_started() {
-        let entries = vec![
+        let entries = [
             EvalEntry::Message(Message::assistant("step 1")),
             EvalEntry::Compacted { summary: "ignored".into() },
             EvalEntry::Message(Message::assistant("step 2")),

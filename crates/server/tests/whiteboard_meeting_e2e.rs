@@ -24,11 +24,9 @@ use vibevalley_kit::sync::CancellationToken;
 use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{Caller, Envelope, NoteType};
 use vibevalley_realtime::moss::{Incoming, LiveFrame, LiveModel};
-use vibevalley_server::agent::orchestrator::voice_host::{
-    TOOL_WHITEBOARD_ADD_STICKY, TOOL_WHITEBOARD_DISPATCH_AGENT, TOOL_WHITEBOARD_SNAPSHOT,
-};
-use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 use vibevalley_server::Config;
+use vibevalley_server::agent::orchestrator::voice_host::{TOOL_WHITEBOARD_ADD_STICKY, TOOL_WHITEBOARD_DISPATCH_AGENT, TOOL_WHITEBOARD_SNAPSHOT};
+use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 
 fn ok(e: Envelope) -> Value {
     assert_eq!(e.biz_code, 0, "{}", e.message);
@@ -57,12 +55,7 @@ impl VoiceTransport for ScriptedTransport {
     }
 
     fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Incoming, VoiceError>> {
-        Box::pin(async move {
-            self.inbound
-                .recv()
-                .await
-                .ok_or_else(|| VoiceError::Closed("scripted inbound closed".into()))
-        })
+        Box::pin(async move { self.inbound.recv().await.ok_or_else(|| VoiceError::Closed("scripted inbound closed".into())) })
     }
 
     fn close<'a>(&'a mut self) -> BoxFuture<'a, ()> {
@@ -111,12 +104,7 @@ impl ModelClient for WhiteboardFlowchartModel {
             });
         }
 
-        let prompt_text = request
-            .messages
-            .iter()
-            .rev()
-            .find_map(|m| m.content.as_deref())
-            .unwrap_or("");
+        let prompt_text = request.messages.iter().rev().find_map(|m| m.content.as_deref()).unwrap_or("");
         let note_id = extract_backtick_field(prompt_text, "Target whiteboard noteId:").unwrap_or_default();
         let frame_id = extract_backtick_field(prompt_text, "frameId=").unwrap_or_default();
 
@@ -158,7 +146,10 @@ impl ModelClient for WhiteboardFlowchartModel {
 }
 
 async fn moss_handshake(inbound_tx: &mpsc::Sender<Incoming>, outbound_rx: &mut mpsc::Receiver<Value>) {
-    let attach = tokio::time::timeout(Duration::from_secs(5), outbound_rx.recv()).await.unwrap().unwrap();
+    let attach = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(attach["action"], "attach_session");
     inbound_tx
         .send(Incoming::Text(
@@ -167,14 +158,20 @@ async fn moss_handshake(inbound_tx: &mpsc::Sender<Incoming>, outbound_rx: &mut m
         .await
         .unwrap();
 
-    let update = tokio::time::timeout(Duration::from_secs(5), outbound_rx.recv()).await.unwrap().unwrap();
+    let update = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(update["action"], "session.update");
     inbound_tx
         .send(Incoming::Text(r#"{"action":"session.updated","data":{"error":""}}"#.into()))
         .await
         .unwrap();
 
-    let media = tokio::time::timeout(Duration::from_secs(5), outbound_rx.recv()).await.unwrap().unwrap();
+    let media = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(media["action"], "media.configure");
     inbound_tx
         .send(Incoming::Text(
@@ -184,9 +181,15 @@ async fn moss_handshake(inbound_tx: &mpsc::Sender<Incoming>, outbound_rx: &mut m
         .await
         .unwrap();
 
-    let mode = tokio::time::timeout(Duration::from_secs(5), outbound_rx.recv()).await.unwrap().unwrap();
+    let mode = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(mode["action"], "media.mode");
-    let mic = tokio::time::timeout(Duration::from_secs(5), outbound_rx.recv()).await.unwrap().unwrap();
+    let mic = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(mic["action"], "mic_state");
 }
 
@@ -196,7 +199,7 @@ async fn next_outbound_matching(label: &str, outbound_rx: &mut mpsc::Receiver<Va
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         assert!(!remaining.is_zero(), "timed out waiting for `{label}`; seen={seen:?}");
-        let frame = tokio::time::timeout(remaining, outbound_rx.recv())
+        let frame = vibevalley_kit::task::timeout(remaining, outbound_rx.recv())
             .await
             .unwrap_or_else(|_| panic!("timeout waiting for `{label}`; seen={seen:?}"))
             .unwrap_or_else(|| panic!("outbound channel closed waiting for `{label}`; seen={seen:?}"));
@@ -247,7 +250,11 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
         let specs = host.tools();
         assert!(specs.iter().any(|s| s.name == TOOL_WHITEBOARD_SNAPSHOT && s.tier == VoiceToolTier::Fast));
         assert!(specs.iter().any(|s| s.name == TOOL_WHITEBOARD_ADD_STICKY && s.tier == VoiceToolTier::Fast));
-        assert!(specs.iter().any(|s| s.name == TOOL_WHITEBOARD_DISPATCH_AGENT && s.tier == VoiceToolTier::AsyncDispatch));
+        assert!(
+            specs
+                .iter()
+                .any(|s| s.name == TOOL_WHITEBOARD_DISPATCH_AGENT && s.tier == VoiceToolTier::AsyncDispatch)
+        );
 
         let viewport = VoiceViewportContext {
             note_id: board_id.clone(),
@@ -282,7 +289,7 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
         let (event_tx, mut event_rx) = mpsc::channel(64);
         let cancel = CancellationToken::new();
 
-        let loop_task = tokio::spawn({
+        let loop_task = vibevalley_kit::task::spawn({
             let cancel = cancel.clone();
             async move { agent.run_with_transport(transport, control_rx, bg_tx, bg_rx, Some(event_tx), cancel).await }
         });
@@ -382,7 +389,7 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
 
         // Cleanly shut down the voice loop.
         control_tx.send(VoiceControl::Shutdown).await.unwrap();
-        let _ = tokio::time::timeout(Duration::from_secs(5), loop_task).await.unwrap().unwrap();
+        let _ = vibevalley_kit::task::timeout(Duration::from_secs(5), loop_task).await.unwrap().unwrap();
         assert!(closed.load(Ordering::SeqCst));
 
         // Verify VoiceLoopEvent emitted both FastToolCompleted and AsyncJobDispatched.
@@ -428,7 +435,10 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
         assert!(doc_str.contains("System Flowchart"), "minutes should list allocated Frame");
         assert!(doc_str.contains("Use Loro CRDT per element"), "minutes should include Decision sticky");
         assert!(doc_str.contains("Frame overlap under burst"), "minutes should include Risk sticky");
-        assert!(doc_str.contains("MOSS Live --(dispatch)--> Whiteboard CRDT"), "minutes should include flowchart edge");
+        assert!(
+            doc_str.contains("MOSS Live --(dispatch)--> Whiteboard CRDT"),
+            "minutes should include flowchart edge"
+        );
 
         // Verify created VibeValley Issues exist on the Board.
         for item in created_issues {

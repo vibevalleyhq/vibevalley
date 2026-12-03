@@ -88,9 +88,7 @@ impl SqlVal {
             QueryValue::Int(n) => Ok(Self::Int(n)),
             QueryValue::Bool(b) => Ok(Self::Bool(b)),
             QueryValue::Null => Ok(Self::Null(SqlNullKind::Text)),
-            QueryValue::TextList(_) | QueryValue::IntList(_) => {
-                Err(QbError::Codec("list QueryValue cannot be bound as a single SqlVal".into()))
-            }
+            QueryValue::TextList(_) | QueryValue::IntList(_) => Err(QbError::Codec("list QueryValue cannot be bound as a single SqlVal".into())),
         }
     }
 }

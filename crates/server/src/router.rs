@@ -128,9 +128,7 @@ impl Router {
             E::SessionChildTranscript => h::<o::SessionChildTranscript, _, _, _>(p, |r| se.read_child_transcript(r)),
             E::SessionCompact => h::<o::SessionCompact, _, _, _>(p, |r| async move { orch.compact_session(&r.id).await }),
             E::SessionRunCode => h::<o::SessionRunCode, _, _, _>(p, |r| orch.run_code(r)),
-            E::SessionEvalCreate => {
-                h::<o::SessionEvalCreate, _, _, _>(p, |r| async move { orch.mark_wrong(r.id.as_deref(), r.on.0 as i64, &r.want).await })
-            }
+            E::SessionEvalCreate => h::<o::SessionEvalCreate, _, _, _>(p, |r| async move { orch.mark_wrong(r.id.as_deref(), r.on.0 as i64, &r.want).await }),
             E::SessionApprovalList => h::<o::SessionApprovalList, _, _, _>(p, |r| async move { orch.approvals(r.id.as_deref()).await }),
             E::SessionApprovalResolve => hv::<o::SessionApprovalResolve, _, _, _, _>(p, |r| orch.resolve_approval(r)),
             E::IssueConversationGet => h::<o::IssueConversationGet, _, _, _>(p, |r| async move { w.issue.conversation(&r.id).await }),

@@ -20,9 +20,7 @@ use crate::db::column::DbJson;
 use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
 pub use crate::db::entity::pull::KnownPullEvent;
 use crate::db::entity::{issue, issue_activity, issue_comment, note, pull};
-use crate::db::enums::{
-    DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbNoteType, DbPriority, DbPublishPlatform, DbPullRequestState,
-};
+use crate::db::enums::{DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbNoteType, DbPriority, DbPublishPlatform, DbPullRequestState};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,9 +239,7 @@ async fn ensure_issue_body_notes_impl(mut db: impl ReborrowExec, issues: &[&Issu
         let exec = db.as_exec();
         let vals: Vec<SqlVal> = chunk.iter().cloned().map(SqlVal::Text).collect();
         let mut q = RawQuery::new(exec.backend());
-        q.sql("SELECT \"id\", \"seq\" FROM \"note\" WHERE \"id\" IN (")
-            .bind_in(&vals)
-            .sql(")");
+        q.sql("SELECT \"id\", \"seq\" FROM \"note\" WHERE \"id\" IN (").bind_in(&vals).sql(")");
         for row in q.query_all(exec).await? {
             let id: String = row.get_index(0)?;
             let seq: i64 = row.get_index(1)?;
@@ -432,11 +428,7 @@ async fn put_issue_impl(mut db: impl ReborrowExec, t: &Issue) -> DbResult<()> {
         .flatten()
         .map(DbJson::into_inner);
     table(issue::TABLE)
-        .upsert(
-            &[c::id.name()],
-            |s| set_issue_insert_fields(s, t, existing_auto_review),
-            issue_upsert_spec,
-        )
+        .upsert(&[c::id.name()], |s| set_issue_insert_fields(s, t, existing_auto_review), issue_upsert_spec)
         .exec(db.as_exec())
         .await?;
     Ok(())
@@ -465,9 +457,7 @@ async fn put_issues_batch_impl(mut db: impl ReborrowExec, issues: &[Issue]) -> D
         let exec = db.as_exec();
         let vals: Vec<SqlVal> = chunk.iter().map(|item| SqlVal::Text(item.id.clone())).collect();
         let mut q = RawQuery::new(exec.backend());
-        q.sql("SELECT \"id\", \"auto_review\" FROM \"issue\" WHERE \"id\" IN (")
-            .bind_in(&vals)
-            .sql(")");
+        q.sql("SELECT \"id\", \"auto_review\" FROM \"issue\" WHERE \"id\" IN (").bind_in(&vals).sql(")");
         for row in q.query_all(exec).await? {
             let id: String = row.get_index(0)?;
             let ar: Option<DbJson<StoredAutoReview>> = row.get_index(1)?;
@@ -835,10 +825,7 @@ impl IssueService {
 
     pub async fn get_auto_review(&self, issue_id: &str) -> DbResult<Option<String>> {
         use issue::cols as c;
-        let found: Option<Option<DbJson<StoredAutoReview>>> = table(issue::TABLE)
-            .where_eq(c::id, issue_id)
-            .value(c::auto_review, self.db.read_pool())
-            .await?;
+        let found: Option<Option<DbJson<StoredAutoReview>>> = table(issue::TABLE).where_eq(c::id, issue_id).value(c::auto_review, self.db.read_pool()).await?;
         found
             .flatten()
             .map(|ar| serde_json::to_string(&ar.0).map_err(|e| DbError::custom(e.to_string())))
@@ -1487,10 +1474,7 @@ mod tests {
                 id: "act_other".into(),
                 issue_id: "i2".into(),
                 actor: ActorRef::self_user(),
-                payload: IssueActivityPayload::DueAtChanged {
-                    from: None,
-                    to: Some(5000),
-                },
+                payload: IssueActivityPayload::DueAtChanged { from: None, to: Some(5000) },
                 created_at: 150,
             },
         ];

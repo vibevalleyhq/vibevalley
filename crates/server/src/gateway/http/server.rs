@@ -283,19 +283,17 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
             ));
         }
     };
-    Ok(
-        match crate::gateway::api::dispatch_mcp_message(door, token, message_json.to_string()).await {
-            Ok(Some(answer_json)) => {
-                let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
-                mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
-            }
-            Ok(None) => {
-                let resp_headers = vibevalley_mcp::build_response_headers(&validated, None);
-                mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
-            }
-            Err(_) => mcp_parse_error_response(validated.negotiated_protocol),
-        },
-    )
+    Ok(match crate::gateway::api::dispatch_mcp_message(door, token, message_json.to_string()).await {
+        Ok(Some(answer_json)) => {
+            let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
+            mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
+        }
+        Ok(None) => {
+            let resp_headers = vibevalley_mcp::build_response_headers(&validated, None);
+            mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
+        }
+        Err(_) => mcp_parse_error_response(validated.negotiated_protocol),
+    })
 }
 
 /// The op is read from the URL, not a route parameter: the GET routes

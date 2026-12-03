@@ -36,10 +36,10 @@ import {
   rowKeys,
 } from "../model/display";
 import { useIssues, useNameOf } from "../model/history";
-import { useLiveIssueWorkers } from "../model/liveWorkers";
 import { buildIssueIndex, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../model/meta";
 import { EmptyNote, OlderLink } from "./Board";
 import { BlockedByChips, CardChildRows, IssueGroupHeader, OwnerMark, ParentBadge, TagPills, useGroupLabel } from "./IssueMetaControls";
+import { useLiveIssueWorkers } from "./liveWorkers";
 import { AcceptanceMark, AgentFaceOf, CardFace, FlagChip, LiveWorkingFaces, NoFaceMark, PriorityMark, ProgressMark, StatusMark } from "./Marks";
 import type { NewIssueAt } from "./NewIssue";
 import { useWidth } from "./Sheet";

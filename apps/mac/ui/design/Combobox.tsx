@@ -174,7 +174,7 @@ export function Combobox<V extends string = string>(props: ComboboxProps<V>) {
           props.class ?? "",
         ].join(" ")}
         style={rootStyle()}
-        popupClass={`min-w-44 max-h-72 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition duration-120 ease-out")} ${props.popupClass ?? ""}`}
+        popupClass={`min-w-44 max-h-72 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
         popupStartingClass={popupTransition("opacity-0 scale-95")}
         popupEndingClass={popupTransition("opacity-0 scale-95")}
         listClass="max-h-64 gap-0.5"

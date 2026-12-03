@@ -84,12 +84,9 @@ async fn has_pre_squash_server_migrations(pool: &SqlPool) -> DbResult<bool> {
 }
 
 async fn sqlite_has_user_tables(pool: &SqlPool) -> DbResult<bool> {
-    let count: i64 = query_scalar(
-        pool,
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
-    )
-    .await?
-    .unwrap_or(0);
+    let count: i64 = query_scalar(pool, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';")
+        .await?
+        .unwrap_or(0);
     Ok(count > 0)
 }
 
@@ -288,12 +285,7 @@ impl Database {
         };
 
         let seq = SeqAllocator::new(write_pool.clone());
-        let sql_outbox = SqlOutbox::with_options(
-            write_pool.clone(),
-            read_pool.clone(),
-            DEFAULT_OUTBOX_TABLE,
-            OutboxLeaseMode::LockedUntilColumn,
-        )?;
+        let sql_outbox = SqlOutbox::with_options(write_pool.clone(), read_pool.clone(), DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::LockedUntilColumn)?;
 
         let optimize_cancel = CancellationToken::new();
         let optimize_task = if matches!(backend_state, DbBackendState::Sqlite { .. }) {
@@ -381,12 +373,8 @@ impl Database {
         }
         let store = match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
-                vibevalley_agent::durable::Store::from_sql_pools(
-                    self.write_pool.clone(),
-                    Some(self.read_pool.clone()),
-                    vibevalley_agent::durable::now_ms,
-                )
-                .await?
+                vibevalley_agent::durable::Store::from_sql_pools(self.write_pool.clone(), Some(self.read_pool.clone()), vibevalley_agent::durable::now_ms)
+                    .await?
             }
             #[cfg(feature = "postgres")]
             DbBackendState::Postgres => {
@@ -489,13 +477,9 @@ impl Database {
         let sql = next_seq_sql(tx.backend(), DEFAULT_SEQ_TABLE)?;
         let initial = at_least.saturating_add(1);
         let mut guard = tx.lock().await;
-        let next: i64 = query_scalar_params(
-            &mut *guard,
-            &sql,
-            &[SqlVal::Text(name.to_owned()), SqlVal::Int(initial), SqlVal::Int(at_least)],
-        )
-        .await?
-        .ok_or_else(|| DbError::custom("seq_counter upsert returned no row"))?;
+        let next: i64 = query_scalar_params(&mut *guard, &sql, &[SqlVal::Text(name.to_owned()), SqlVal::Int(initial), SqlVal::Int(at_least)])
+            .await?
+            .ok_or_else(|| DbError::custom("seq_counter upsert returned no row"))?;
         Ok(next)
     }
 }
@@ -810,9 +794,7 @@ mod tests {
         {
             let write_cfg = SqlitePoolConfig::writer(&db_path).with_server_pragmas();
             let pool = SqlPool::Sqlite(connect_sqlite_pool(&write_cfg).await.unwrap());
-            exec_raw_sql(&pool, "CREATE TABLE pre_migration_probe (id INTEGER PRIMARY KEY);")
-                .await
-                .unwrap();
+            exec_raw_sql(&pool, "CREATE TABLE pre_migration_probe (id INTEGER PRIMARY KEY);").await.unwrap();
             exec_raw_sql(&pool, "INSERT INTO pre_migration_probe (id) VALUES (42);").await.unwrap();
             pool.close().await;
         }

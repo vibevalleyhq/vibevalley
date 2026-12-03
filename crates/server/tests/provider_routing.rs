@@ -326,10 +326,7 @@ fn web_search_settings_update_redaction_and_scene_policy_retention() {
         assert_eq!(search.base_url.as_deref(), Some("https://api.tavily.com"));
 
         // Clearing DeepSeek key via setting.update must preserve scene_policies entry that has `webSearch: Some(true)`.
-        setting
-            .save(serde_json::from_value(json!({ "deepseekApiKey": "" })).unwrap())
-            .await
-            .unwrap();
+        setting.save(serde_json::from_value(json!({ "deepseekApiKey": "" })).unwrap()).await.unwrap();
         let after_clear = setting.providers();
         assert_eq!(after_clear.scene_policies.len(), 1);
         assert_eq!(after_clear.scene_policies[0].web_search, Some(true));

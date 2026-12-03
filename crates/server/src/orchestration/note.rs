@@ -241,15 +241,8 @@ impl NoteWorkflow {
 
     /// Archives a collaborative whiteboard into a structured Block Doc meeting minutes note
     /// linked back to the whiteboard, and optionally batch-creates Issues from `todo` stickies.
-    pub async fn canvas_meeting_wrap_up(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteCanvasMeetingWrapUpRequest,
-    ) -> Result<NoteCanvasMeetingWrapUpResult, ApiError> {
-        let prepared = self
-            .note
-            .canvas_prepare_meeting_wrap_up(&req.id, req.doc_title.as_deref())
-            .await?;
+    pub async fn canvas_meeting_wrap_up(&self, ctx: &CallerContext, req: &NoteCanvasMeetingWrapUpRequest) -> Result<NoteCanvasMeetingWrapUpResult, ApiError> {
+        let prepared = self.note.canvas_prepare_meeting_wrap_up(&req.id, req.doc_title.as_deref()).await?;
 
         let created_doc = self
             .create_for_caller(
@@ -288,12 +281,7 @@ impl NoteWorkflow {
 
         let mut created_issues = Vec::new();
         if req.create_issues == Some(true) {
-            let repo_path = req
-                .repo
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from);
+            let repo_path = req.repo.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from);
             for (title, description) in prepared.todo_items {
                 if let Ok(issue) = self
                     .board

@@ -12,7 +12,7 @@ import { useAgent } from "../../../infra/agents";
 import { ready, useAgents } from "../../../infra/query";
 import type { BoardCard, Tone } from "../model/cards";
 import { cardAgent } from "../model/cards";
-import type { LiveIssueWorker } from "../model/liveWorkers";
+import type { LiveIssueWorker } from "./liveWorkers";
 
 /** A ring that fills as the work goes on, as Linear draws it. */
 export function StatusMark(props: { status: IssueStatus; size?: number; tone?: Tone | undefined; label?: string }) {

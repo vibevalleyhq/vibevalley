@@ -148,7 +148,6 @@
   },
   "chat": {
     "title": "Project Chat",
-    "runtime": "Environment",
     "model": "Model",
     "thoughtLevel": "Thinking",
     "agent": "Agent",
@@ -157,7 +156,6 @@
     "noModels": "No models reported yet",
     "refreshModels": "Load models",
     "notInstalled": "Not installed",
-    "defaultProfile": "Default",
     "thoughtMinimal": "Min",
     "thoughtLow": "Low",
     "thoughtMedium": "Med",

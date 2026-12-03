@@ -11,9 +11,7 @@ use vibevalley_realtime::moss::{Effect, Incoming, LiveModel, Session, Setup, Too
 
 use super::host::VoiceToolHost;
 use super::transport::{MossLiveTransport, VoiceTransport};
-use super::types::{
-    VoiceBackgroundEvent, VoiceControl, VoiceError, VoiceLoopEvent, VoiceLoopOutcome, VoiceToolInvocation, VoiceToolTier,
-};
+use super::types::{VoiceBackgroundEvent, VoiceControl, VoiceError, VoiceLoopEvent, VoiceLoopOutcome, VoiceToolInvocation, VoiceToolTier};
 
 const MAX_PENDING_COMMENTARY: usize = 16;
 
@@ -27,12 +25,7 @@ pub struct VoiceAgentConfig {
 }
 
 impl VoiceAgentConfig {
-    pub fn new(
-        model: LiveModel,
-        persona_name: impl Into<String>,
-        persona_prompt: impl Into<String>,
-        instructions: impl Into<String>,
-    ) -> Self {
+    pub fn new(model: LiveModel, persona_name: impl Into<String>, persona_prompt: impl Into<String>, instructions: impl Into<String>) -> Self {
         Self {
             model,
             persona_name: persona_name.into(),
@@ -278,14 +271,8 @@ impl VoiceLoop {
                 Effect::Send(frame) => {
                     self.transport.send_frame(&frame).await?;
                 }
-                Effect::Ready {
-                    session_id,
-                    output_pcm_rate,
-                } => {
-                    self.emit(VoiceLoopEvent::Ready {
-                        session_id,
-                        output_pcm_rate,
-                    });
+                Effect::Ready { session_id, output_pcm_rate } => {
+                    self.emit(VoiceLoopEvent::Ready { session_id, output_pcm_rate });
                     self.flush_pending_commentary().await?;
                 }
                 Effect::Play { audio, length } => {
@@ -307,10 +294,7 @@ impl VoiceLoop {
                     {
                         job.cancel.cancel();
                         let _ = self.host.cancel_job(&job.job_id, reason.as_deref()).await;
-                        self.emit(VoiceLoopEvent::JobCancelled {
-                            job_id: job.job_id,
-                            reason,
-                        });
+                        self.emit(VoiceLoopEvent::JobCancelled { job_id: job.job_id, reason });
                     }
                 }
                 Effect::InputTranscript { text, turn, is_final } => {
@@ -530,26 +514,16 @@ mod tests {
         fn send_frame<'a>(&'a mut self, frame: &'a LiveFrame) -> BoxFuture<'a, Result<(), VoiceError>> {
             Box::pin(async move {
                 let parsed: Value = serde_json::from_str(&frame.to_json()).expect("valid MOSS JSON");
-                self.outbound_tx
-                    .send(parsed)
-                    .await
-                    .map_err(|e| VoiceError::Transport(e.to_string()))
+                self.outbound_tx.send(parsed).await.map_err(|e| VoiceError::Transport(e.to_string()))
             })
         }
 
         fn send_binary<'a>(&'a mut self, bytes: Vec<u8>) -> BoxFuture<'a, Result<(), VoiceError>> {
-            Box::pin(async move {
-                self.binary_tx
-                    .send(bytes)
-                    .await
-                    .map_err(|e| VoiceError::Transport(e.to_string()))
-            })
+            Box::pin(async move { self.binary_tx.send(bytes).await.map_err(|e| VoiceError::Transport(e.to_string())) })
         }
 
         fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Incoming, VoiceError>> {
-            Box::pin(async move {
-                Ok(self.inbound_rx.recv().await.unwrap_or(Incoming::Closed(Closed::Dropped)))
-            })
+            Box::pin(async move { Ok(self.inbound_rx.recv().await.unwrap_or(Incoming::Closed(Closed::Dropped))) })
         }
 
         fn close<'a>(&'a mut self) -> BoxFuture<'a, ()> {
@@ -559,9 +533,11 @@ mod tests {
         }
     }
 
+    type CancelledJobs = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
     struct MockHost {
         steered: Arc<Mutex<Vec<(String, String)>>>,
-        cancelled: Arc<Mutex<Vec<(String, Option<String>)>>>,
+        cancelled: CancelledJobs,
         job_release: Arc<Notify>,
     }
 
@@ -578,11 +554,7 @@ mod tests {
     impl VoiceToolHost for MockHost {
         fn tools(&self) -> Vec<VoiceToolSpec> {
             vec![
-                VoiceToolSpec::fast(
-                    "get_status",
-                    "Read workspace status quickly",
-                    json!({ "type": "object", "properties": {} }),
-                ),
+                VoiceToolSpec::fast("get_status", "Read workspace status quickly", json!({ "type": "object", "properties": {} })),
                 VoiceToolSpec::async_dispatch(
                     "dispatch_coder",
                     "Dispatch a coding task asynchronously",
@@ -602,11 +574,7 @@ mod tests {
             })
         }
 
-        fn dispatch_async<'a>(
-            &'a self,
-            call: VoiceToolInvocation,
-            events: mpsc::Sender<VoiceBackgroundEvent>,
-        ) -> BoxFuture<'a, Result<DispatchedJob, String>> {
+        fn dispatch_async<'a>(&'a self, call: VoiceToolInvocation, events: mpsc::Sender<VoiceBackgroundEvent>) -> BoxFuture<'a, Result<DispatchedJob, String>> {
             let release = self.job_release.clone();
             Box::pin(async move {
                 let job_id = format!("job-{}", call.call_id);
@@ -614,7 +582,7 @@ mod tests {
                 let worker_cancel = cancel.clone();
                 let worker_job_id = job_id.clone();
                 let tool_name = call.name.clone();
-                tokio::spawn(async move {
+                vibevalley_kit::task::spawn(async move {
                     let _ = events
                         .send(VoiceBackgroundEvent::WorkerStarted {
                             job_id: worker_job_id.clone(),
@@ -726,13 +694,9 @@ mod tests {
             closed: closed.clone(),
         });
 
-        let handle = tokio::spawn({
+        let handle = vibevalley_kit::task::spawn({
             let cancel = cancel.clone();
-            async move {
-                agent
-                    .run_with_transport(transport, control_rx, bg_tx, bg_rx, Some(event_tx), cancel)
-                    .await
-            }
+            async move { agent.run_with_transport(transport, control_rx, bg_tx, bg_rx, Some(event_tx), cancel).await }
         });
 
         handshake(&inbound_tx, &mut outbound_rx).await;
@@ -804,7 +768,7 @@ mod tests {
             })
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
         assert_eq!(
             host.steered.lock().as_slice(),
             &[("job-async-1".to_string(), "Focus on unit tests first".to_string())]
@@ -865,7 +829,7 @@ mod tests {
             })
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
         assert_eq!(
             host.cancelled.lock().as_slice(),
             &[("job-async-2".to_string(), Some("user_interrupted".to_string()))]
@@ -887,10 +851,7 @@ mod tests {
         let closed = Arc::new(AtomicBool::new(false));
 
         let host = Arc::new(MockHost::new());
-        let agent = VoiceAgent::new(
-            VoiceAgentConfig::new(LiveModel::Live, "Vibe", "Facilitator", "Concise"),
-            host.clone(),
-        );
+        let agent = VoiceAgent::new(VoiceAgentConfig::new(LiveModel::Live, "Vibe", "Facilitator", "Concise"), host.clone());
 
         let (control_tx, control_rx) = mpsc::channel(32);
         let (bg_tx, bg_rx) = mpsc::channel(32);
@@ -904,14 +865,10 @@ mod tests {
             closed: closed.clone(),
         });
 
-        let handle = tokio::spawn({
+        let handle = vibevalley_kit::task::spawn({
             let cancel = cancel.clone();
             let bg_tx_loop = bg_tx.clone();
-            async move {
-                agent
-                    .run_with_transport(transport, control_rx, bg_tx_loop, bg_rx, Some(event_tx), cancel)
-                    .await
-            }
+            async move { agent.run_with_transport(transport, control_rx, bg_tx_loop, bg_rx, Some(event_tx), cancel).await }
         });
 
         handshake(&inbound_tx, &mut outbound_rx).await;
@@ -956,7 +913,7 @@ mod tests {
             })
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
         assert_eq!(
             host.cancelled.lock().as_slice(),
             &[("job-c-cancel".to_string(), Some("changed_mind".to_string()))]

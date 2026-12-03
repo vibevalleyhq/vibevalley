@@ -95,10 +95,7 @@ impl Store {
     }
 
     pub async fn project(&self, id: ProjectId) -> Result<Project> {
-        let row = table(projects::TABLE)
-            .where_eq(projects::id, id)
-            .first_or_not_found(&self.pool)
-            .await?;
+        let row = table(projects::TABLE).where_eq(projects::id, id).first_or_not_found(&self.pool).await?;
         Ok(project_from_row(row))
     }
 

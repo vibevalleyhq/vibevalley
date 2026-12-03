@@ -550,7 +550,6 @@
         "subtitle": "Lay out structured zones before a call, or organize a freeform board after",
         "apply": "Apply",
         "organize": "Organize",
-        "applying": "Applying…",
         "appliedToast": "Applied “{name}” template ({n} zones)",
         "organizedToast": "Organized {n} elements into “{name}”",
         "emptyStarterTitle": "Start with a meeting template",

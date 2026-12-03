@@ -26,16 +26,11 @@ pub struct MossLiveTransport {
 
 impl MossLiveTransport {
     pub fn new(writer: LiveWriter, reader: LiveReader) -> Self {
-        Self {
-            writer: Some(writer),
-            reader,
-        }
+        Self { writer: Some(writer), reader }
     }
 
     pub async fn connect(url: &str, api_key: &Secret, cancel: &CancellationToken) -> Result<Self, VoiceError> {
-        let (writer, reader) = connect(url, api_key, cancel)
-            .await
-            .map_err(|e| VoiceError::Transport(e.to_string()))?;
+        let (writer, reader) = connect(url, api_key, cancel).await.map_err(|e| VoiceError::Transport(e.to_string()))?;
         Ok(Self::new(writer, reader))
     }
 }

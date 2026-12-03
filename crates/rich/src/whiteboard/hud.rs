@@ -4,7 +4,9 @@ use vibevalley_i18n::t_in;
 use crate::engine::whiteboard::{AlignOp, ArrowCurve, BoardAction, DistributeAxis, GridStyle, StrokeStyle, WbFill, paint::parse_hex_hsla};
 use crate::theme::AdaptiveUi;
 
-use super::chrome::{ICON_REDO, ICON_SKETCH, ICON_UNDO, floating_pill, pill_divider, pill_icon_btn, pill_icon_text_btn, pill_text_btn, presence_adaptive_color_for};
+use super::chrome::{
+    ICON_REDO, ICON_SKETCH, ICON_UNDO, floating_pill, pill_divider, pill_icon_btn, pill_icon_text_btn, pill_text_btn, presence_adaptive_color_for,
+};
 use super::state::WbState;
 
 pub(super) fn build_top_right_hud(st: &WbState) -> impl IntoElement {

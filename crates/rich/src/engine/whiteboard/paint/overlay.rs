@@ -641,10 +641,7 @@ pub fn paint_minimap_painter(
                     point(px(mr.x as f32), px(mr.y as f32)),
                     size(px(mr.w.max(4.0) as f32), px(mr.h.max(3.0) as f32)),
                 );
-                let bg = Hsla {
-                    a: 0.16,
-                    ..pal.presence_coral
-                };
+                let bg = Hsla { a: 0.16, ..pal.presence_coral };
                 painter = fill_and_stroke_round_rect(painter, mb, 2.0, bg, pal.presence_coral, 0.8);
             }
             _ => {}
@@ -861,8 +858,16 @@ mod tests {
             opacity: 1.0,
             kind: ElementKind::Path {
                 points: vec![
-                    StrokePoint { x: 40.0, y: 180.0, pressure: 0.5 },
-                    StrokePoint { x: 180.0, y: 220.0, pressure: 0.6 },
+                    StrokePoint {
+                        x: 40.0,
+                        y: 180.0,
+                        pressure: 0.5,
+                    },
+                    StrokePoint {
+                        x: 180.0,
+                        y: 220.0,
+                        pressure: 0.6,
+                    },
                 ],
                 stroke: "#dd6f57".to_owned(),
                 stroke_width: 3.0,

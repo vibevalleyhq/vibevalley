@@ -42,11 +42,7 @@ fn display_name_for_actor(raw: &str) -> String {
         .or_else(|| trimmed.strip_prefix("orchestrator:"))
         .or_else(|| trimmed.strip_prefix("session:"))
         .unwrap_or(trimmed);
-    if stripped.is_empty() {
-        "Agent".to_owned()
-    } else {
-        stripped.to_owned()
-    }
+    if stripped.is_empty() { "Agent".to_owned() } else { stripped.to_owned() }
 }
 
 struct CanvasPresenceBroadcast<'a> {
@@ -180,11 +176,7 @@ impl NoteManager {
                 sync_canvas_patches_into_doc(&ctx.doc, &board, &changed_elements).internal_ctx("collab sync canvas elements")?;
                 upsert_file_for_write(&ctx.doc, BOARD_FILE_PATH, "application/json", encoded.as_bytes())?;
 
-                let effective_summary = summary
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(default_summary)
-                    .to_owned();
+                let effective_summary = summary.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(default_summary).to_owned();
                 let mut meta = commit_meta_for_maker(maker, Some(effective_summary), ctx.at);
                 apply_origin_override(&mut meta, origin);
                 let record_human_touched = is_user_actor(&meta.author);
@@ -366,18 +358,11 @@ impl NoteManager {
             WhiteboardTemplateMode::Organize => format!("Organize whiteboard into `{}` template", req.template.as_str()),
         };
         let (seq, applied) = self
-            .commit_canvas_mutation(
-                &req.id,
-                maker,
-                req.origin.as_deref(),
-                req.summary.as_deref(),
-                &default_summary,
-                |board| {
-                    let applied = apply_meeting_template(board, req)?;
-                    let changed = applied.changed.clone();
-                    Ok((applied, changed))
-                },
-            )
+            .commit_canvas_mutation(&req.id, maker, req.origin.as_deref(), req.summary.as_deref(), &default_summary, |board| {
+                let applied = apply_meeting_template(board, req)?;
+                let changed = applied.changed.clone();
+                Ok((applied, changed))
+            })
             .await?;
 
         if let Some(target_id) = applied.frame_ids.first() {
@@ -413,11 +398,7 @@ impl NoteManager {
     pub async fn canvas_read_document(&self, note_id: &str) -> Result<(Note, CanvasDocument), ApiError> {
         let note = self.get(note_id).await?;
         if note.note_type != NoteType::Canvas {
-            return Err(refused(format!(
-                "note `{}` is `{}`, expected `canvas`",
-                note.id,
-                note.note_type.as_str()
-            )));
+            return Err(refused(format!("note `{}` is `{}`, expected `canvas`", note.id, note.note_type.as_str())));
         }
         let doc = match self.storage.read_file(&note.id, &note.title, BOARD_FILE_PATH, None).await {
             Ok(file) => CanvasDocument::parse(&file.content).map_err(refused)?,
@@ -428,11 +409,7 @@ impl NoteManager {
 
     /// Reads a whiteboard and prepares structured meeting minutes (`structure/doc.json`)
     /// plus deduplicated `todo` sticky items ready for Issue creation.
-    pub async fn canvas_prepare_meeting_wrap_up(
-        &self,
-        note_id: &str,
-        custom_doc_title: Option<&str>,
-    ) -> Result<PreparedMeetingWrapUp, ApiError> {
+    pub async fn canvas_prepare_meeting_wrap_up(&self, note_id: &str, custom_doc_title: Option<&str>) -> Result<PreparedMeetingWrapUp, ApiError> {
         let (board_note, board_doc) = self.canvas_read_document(note_id).await?;
         let summary = summarize_canvas(&board_doc);
         let doc_title = custom_doc_title

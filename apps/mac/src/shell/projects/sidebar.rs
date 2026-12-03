@@ -153,9 +153,7 @@ impl Shell {
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
         if let Some(r) = rail {
-            if sidebar_ready
-                && let Some(view) = self.shown_sidebar()
-            {
+            if sidebar_ready && let Some(view) = self.shown_sidebar() {
                 view.update(cx, |v, cx| {
                     v.push::<host_frames::Rail>(&r, cx);
                 });

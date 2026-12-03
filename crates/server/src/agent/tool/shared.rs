@@ -13,11 +13,9 @@ use vibevalley_protocol::{
     BaseRunAgentColumnResult, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest, BaseViewSnapshot, DocView, EntityKind, EntityLink,
     EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
     NoteAssetImportRequest, NoteAssetImportResult, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
-    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest,
-    NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCard, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest,
-    NoteFileWriteRequest,
-    NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session,
-    SuggestionChange,
+    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCard,
+    NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest,
+    NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session, SuggestionChange,
 };
 
 use super::registry::{Route, ToolRegistry, Who};

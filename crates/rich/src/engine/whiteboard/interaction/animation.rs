@@ -639,7 +639,10 @@ mod tests {
         big.apply_remote_delta(&many, &[], 1);
         let max_delay = big.element_appear.values().map(|s| s.delay_secs).fold(0.0_f32, f32::max);
         let max_finish = big.element_appear.values().map(|s| s.delay_secs + s.duration_secs).fold(0.0_f32, f32::max);
-        assert!(max_delay <= MAX_STAGGER_SPAN_SECS + 1e-4, "large batch stagger must cap at {MAX_STAGGER_SPAN_SECS}s, got {max_delay}s");
+        assert!(
+            max_delay <= MAX_STAGGER_SPAN_SECS + 1e-4,
+            "large batch stagger must cap at {MAX_STAGGER_SPAN_SECS}s, got {max_delay}s"
+        );
         assert!(max_finish <= 1.50, "large batch must finish within 1500ms, got {max_finish}s");
 
         // Step 1500ms total and verify complete idle settle.

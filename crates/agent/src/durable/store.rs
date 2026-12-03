@@ -61,11 +61,7 @@ impl Store {
         Ok(Self::from_backend(Arc::new(SqlStorage::connect_with_clock(url, clock).await?)))
     }
 
-    pub async fn from_sql_pools(
-        write: SqlPool,
-        read: Option<SqlPool>,
-        clock: impl Fn() -> i64 + Send + Sync + 'static,
-    ) -> Result<Self> {
+    pub async fn from_sql_pools(write: SqlPool, read: Option<SqlPool>, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
         Ok(Self::from_backend(Arc::new(SqlStorage::from_sql_pools(write, read, clock).await?)))
     }
 

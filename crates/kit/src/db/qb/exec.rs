@@ -6,9 +6,9 @@ use crate::db::query::{BuiltSql, QueryBuildError};
 
 use super::row::{FromSqlCell, FromSqlRow, SqlRow};
 use super::select::push_placeholder;
-use super::value::{SqlVal, bind_sqlite};
 #[cfg(feature = "postgres")]
 use super::value::bind_postgres;
+use super::value::{SqlVal, bind_sqlite};
 
 /// Errors returned by the Laravel-style query builder and transaction helpers.
 #[derive(Debug, thiserror::Error)]
@@ -26,11 +26,7 @@ pub enum QbError {
     RowNotFound,
 
     #[error("optimistic lock conflict on `{table}`: expected revision {expected}, actual {actual:?}")]
-    RevisionConflict {
-        table: &'static str,
-        expected: i64,
-        actual: Option<i64>,
-    },
+    RevisionConflict { table: &'static str, expected: i64, actual: Option<i64> },
 }
 
 impl Reportable for QbError {
@@ -62,9 +58,7 @@ impl SqlTx {
         match pool {
             SqlPool::Sqlite(p) => {
                 let tx = p.begin_with("BEGIN IMMEDIATE").await?;
-                Ok(Self {
-                    inner: SqlTxInner::Sqlite(tx),
-                })
+                Ok(Self { inner: SqlTxInner::Sqlite(tx) })
             }
             #[cfg(feature = "postgres")]
             SqlPool::Postgres(p) => {
@@ -81,9 +75,7 @@ impl SqlTx {
         match pool {
             SqlPool::Sqlite(p) => {
                 let tx = p.begin().await?;
-                Ok(Self {
-                    inner: SqlTxInner::Sqlite(tx),
-                })
+                Ok(Self { inner: SqlTxInner::Sqlite(tx) })
             }
             #[cfg(feature = "postgres")]
             SqlPool::Postgres(p) => {

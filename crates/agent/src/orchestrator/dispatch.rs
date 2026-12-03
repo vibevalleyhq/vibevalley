@@ -100,11 +100,7 @@ impl LoopDispatcher {
 
     /// Returns [`LoopMode::Voice`] when an active voice loop is attached, otherwise [`LoopMode::Text`].
     pub fn active_mode(&self) -> LoopMode {
-        if self.active_voice().is_some() {
-            LoopMode::Voice
-        } else {
-            LoopMode::Text
-        }
+        if self.active_voice().is_some() { LoopMode::Voice } else { LoopMode::Text }
     }
 
     /// Dispatches a turn envelope to the durable text loop.

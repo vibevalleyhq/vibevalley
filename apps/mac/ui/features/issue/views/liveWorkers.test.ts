@@ -3,7 +3,7 @@ import { expect, test } from "nsh/test";
 
 import type { HostRailFrame, IssueId, SessionId, SessionView } from "@vibevalley/protocol";
 
-import { extractIssueNumberFromBranch, extractIssueNumberFromText, liveIssueWorkersFor } from "./liveWorkers";
+import { liveIssueWorkersFor, parseBranchIssueTag, parseHashIssueTag } from "./liveWorkers";
 
 function workingChatSession(overrides: Partial<SessionView> = {}): SessionView {
   return {
@@ -30,14 +30,14 @@ function workingChatSession(overrides: Partial<SessionView> = {}): SessionView {
 }
 
 test("extracts issue numbers from text and branches", () => {
-  expect(extractIssueNumberFromText("帮我修一下 #362")).toBe(362);
-  expect(extractIssueNumberFromText("(#42) refactor")).toBe(42);
-  expect(extractIssueNumberFromText("#ff00aa foo#12 #0")).toBeUndefined();
+  expect(parseHashIssueTag("帮我修一下 #362")).toBe(362);
+  expect(parseHashIssueTag("(#42) refactor")).toBe(42);
+  expect(parseHashIssueTag("#ff00aa foo#12 #0")).toBeUndefined();
 
-  expect(extractIssueNumberFromBranch("issue-362")).toBe(362);
-  expect(extractIssueNumberFromBranch("feat/362-live-avatar")).toBe(362);
-  expect(extractIssueNumberFromBranch("fix/i19-crash")).toBe(19);
-  expect(extractIssueNumberFromBranch("main")).toBeUndefined();
+  expect(parseBranchIssueTag("issue-362")).toBe(362);
+  expect(parseBranchIssueTag("feat/362-live-avatar")).toBe(362);
+  expect(parseBranchIssueTag("fix/i19-crash")).toBe(19);
+  expect(parseBranchIssueTag("main")).toBeUndefined();
 });
 
 test("matches working Workspace Chat sessions and coding-agent terminals", () => {

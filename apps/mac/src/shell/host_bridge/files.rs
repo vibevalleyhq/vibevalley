@@ -203,16 +203,8 @@ impl Shell {
                 hits.into_iter()
                     .map(|m| {
                         let id = m.path.to_string_lossy().into_owned();
-                        let label = m
-                            .path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| id.clone());
-                        let detail = m
-                            .path
-                            .parent()
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_default();
+                        let label = m.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.clone());
+                        let detail = m.path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                         HostPaletteFileMatch {
                             id,
                             label,

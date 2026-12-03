@@ -18,9 +18,7 @@ async fn sqlite_explain_lines(svc: &Service, sql: &str) -> Vec<String> {
     let rows = query_all(svc.database().read_pool(), &format!("EXPLAIN QUERY PLAN {sql}"), &[])
         .await
         .expect("EXPLAIN QUERY PLAN failed");
-    rows.into_iter()
-        .map(|row| row.get::<String>("detail").expect("detail column"))
-        .collect()
+    rows.into_iter().map(|row| row.get::<String>("detail").expect("detail column")).collect()
 }
 
 fn assert_no_table_scan(plan: &[String], table: &str, label: &str) {

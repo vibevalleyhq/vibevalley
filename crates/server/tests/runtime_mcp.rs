@@ -134,9 +134,19 @@ fn runtime_mcp_project_scoped_install_git_exclude_and_legacy_global_cleanup() {
     // Remote caller can list, but cannot install or uninstall.
     let remote_list = serde_json::to_value(started.router().call_as_sync(Caller::Remote, "runtime.mcp.list", json!({}))).unwrap();
     assert_eq!(remote_list["bizCode"], 0);
-    let remote_install = serde_json::to_value(started.router().call_as_sync(Caller::Remote, "runtime.mcp.install", json!({ "host": "claude" }))).unwrap();
+    let remote_install = serde_json::to_value(
+        started
+            .router()
+            .call_as_sync(Caller::Remote, "runtime.mcp.install", json!({ "host": "claude" })),
+    )
+    .unwrap();
     assert_eq!(remote_install["bizCode"], 200002);
-    let remote_uninstall = serde_json::to_value(started.router().call_as_sync(Caller::Remote, "runtime.mcp.uninstall", json!({ "host": "claude" }))).unwrap();
+    let remote_uninstall = serde_json::to_value(
+        started
+            .router()
+            .call_as_sync(Caller::Remote, "runtime.mcp.uninstall", json!({ "host": "claude" })),
+    )
+    .unwrap();
     assert_eq!(remote_uninstall["bizCode"], 200002);
 
     // Invalid host id is rejected at the boundary.
@@ -210,7 +220,12 @@ fn runtime_mcp_server_crud_and_probe_populate_inventory_for_hosts() {
     assert_eq!(toggled["data"]["servers"][0]["enabled"], false);
 
     // 4. Remote caller can list, but cannot save, toggle, or remove.
-    let remote_list = serde_json::to_value(started.router().call_as_sync(Caller::Remote, "runtime.mcpServer.list", json!({ "host": "codex" }))).unwrap();
+    let remote_list = serde_json::to_value(
+        started
+            .router()
+            .call_as_sync(Caller::Remote, "runtime.mcpServer.list", json!({ "host": "codex" })),
+    )
+    .unwrap();
     assert_eq!(remote_list["bizCode"], 0);
     let remote_save = serde_json::to_value(started.router().call_as_sync(
         Caller::Remote,

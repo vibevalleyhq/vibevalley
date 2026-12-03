@@ -109,9 +109,7 @@ impl EphemeralPostgres {
             };
             let pg_pool = connect_postgres_pool(&cfg).await.expect("connect postgres admin db");
             let pool = SqlPool::Postgres(pg_pool);
-            exec_raw_sql(&pool, &format!("CREATE DATABASE \"{name}\""))
-                .await
-                .expect("create test database");
+            exec_raw_sql(&pool, &format!("CREATE DATABASE \"{name}\"")).await.expect("create test database");
             pool.close().await;
         });
     }
@@ -300,13 +298,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         at: now_ms(),
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(
-        started
-            .test_internals()
-            .pull
-            .keep_event(&pull_rec.id, "ev-dual-1", Some("round-1"), Some(1)),
-    )
-    .unwrap();
+    vibevalley_kit::rt::block_on(started.test_internals().pull.keep_event(&pull_rec.id, "ev-dual-1", Some("round-1"), Some(1))).unwrap();
 
     // 5. collab/channel + system_code suppression
     let eng_channel = ok(&started, "channel.create", json!({ "name": "dual-eng", "description": "Dual DB channel" }));

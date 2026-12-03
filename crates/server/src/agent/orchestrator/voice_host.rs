@@ -11,8 +11,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use vibevalley_agent::orchestrator::{LoopDispatcher, TextLoop, TextLoopDispatchResult, TurnEnvelope};
 use vibevalley_agent::voice::{
-    DispatchedJob, VoiceAgent, VoiceAgentConfig, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec,
-    VoiceViewportContext,
+    DispatchedJob, VoiceAgent, VoiceAgentConfig, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec, VoiceViewportContext,
 };
 use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_note::canvas::format_canvas_snapshot_for_voice;
@@ -352,12 +351,7 @@ impl VoiceToolHost for VoiceAgentHost {
                             })
                         })
                         .collect();
-                    let healths = self
-                        .orchestrator
-                        .issue
-                        .repo_health_list(self.orchestrator.ctx.now())
-                        .await
-                        .unwrap_or_default();
+                    let healths = self.orchestrator.issue.repo_health_list(self.orchestrator.ctx.now()).await.unwrap_or_default();
                     let repos: Vec<_> = healths
                         .into_iter()
                         .map(|h| {
@@ -502,11 +496,7 @@ impl VoiceToolHost for VoiceAgentHost {
         })
     }
 
-    fn dispatch_async<'a>(
-        &'a self,
-        call: VoiceToolInvocation,
-        events: mpsc::Sender<VoiceBackgroundEvent>,
-    ) -> BoxFuture<'a, Result<DispatchedJob, String>> {
+    fn dispatch_async<'a>(&'a self, call: VoiceToolInvocation, events: mpsc::Sender<VoiceBackgroundEvent>) -> BoxFuture<'a, Result<DispatchedJob, String>> {
         Box::pin(async move {
             match call.name.as_str() {
                 TOOL_ASK_ORCHESTRATOR => {
@@ -520,12 +510,7 @@ impl VoiceToolHost for VoiceAgentHost {
 
                     let job_id = format!("voice-job-{}", uuid::Uuid::now_v7());
                     let cancel = CancellationToken::new();
-                    self.jobs.lock().insert(
-                        job_id.clone(),
-                        ActiveVoiceJob {
-                            cancel: cancel.clone(),
-                        },
-                    );
+                    self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
 
                     let orchestrator = self.orchestrator.clone();
                     let jobs_bg = self.jobs.clone();
@@ -588,11 +573,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         }
                     });
 
-                    Ok(DispatchedJob {
-                        job_id,
-                        summary,
-                        cancel,
-                    })
+                    Ok(DispatchedJob { job_id, summary, cancel })
                 }
                 TOOL_WHITEBOARD_DISPATCH_AGENT => {
                     let args: WhiteboardDispatchAgentArgs = call
@@ -614,12 +595,7 @@ impl VoiceToolHost for VoiceAgentHost {
 
                     let job_id = format!("voice-wb-{}", uuid::Uuid::now_v7());
                     let cancel = CancellationToken::new();
-                    self.jobs.lock().insert(
-                        job_id.clone(),
-                        ActiveVoiceJob {
-                            cancel: cancel.clone(),
-                        },
-                    );
+                    self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
 
                     let orchestrator = self.orchestrator.clone();
                     let jobs_bg = self.jobs.clone();
@@ -732,11 +708,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         }
                     });
 
-                    Ok(DispatchedJob {
-                        job_id,
-                        summary,
-                        cancel,
-                    })
+                    Ok(DispatchedJob { job_id, summary, cancel })
                 }
                 other => Err(format!("unsupported async voice tool: {other}")),
             }

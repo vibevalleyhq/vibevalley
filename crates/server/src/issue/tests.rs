@@ -907,10 +907,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
 
     // Non-blocking: B can leave Backlog and start work even while duplicate/related to open A.
     board.move_to_async(&b.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
-    assert_ne!(
-        board.issue(&b.id).await.unwrap().unwrap().status,
-        vibevalley_protocol::IssueStatus::Backlog
-    );
+    assert_ne!(board.issue(&b.id).await.unwrap().unwrap().status, vibevalley_protocol::IssueStatus::Backlog);
 
     // Updating A's relations to Related updates B bidirectionally.
     board
@@ -1450,9 +1447,24 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
         2,
         "backlog -> todo and todo -> in_progress must both persist as StatusChanged"
     );
-    assert!(timeline.milestones.iter().any(|m| m.kind == MilestoneKind::ParentChanged && m.text.contains("#1")));
-    assert!(timeline.milestones.iter().any(|m| m.kind == MilestoneKind::DependenciesChanged && m.text.contains("#2")));
-    assert!(timeline.milestones.iter().any(|m| m.kind == MilestoneKind::RelationsChanged && m.text.contains("#3")));
+    assert!(
+        timeline
+            .milestones
+            .iter()
+            .any(|m| m.kind == MilestoneKind::ParentChanged && m.text.contains("#1"))
+    );
+    assert!(
+        timeline
+            .milestones
+            .iter()
+            .any(|m| m.kind == MilestoneKind::DependenciesChanged && m.text.contains("#2"))
+    );
+    assert!(
+        timeline
+            .milestones
+            .iter()
+            .any(|m| m.kind == MilestoneKind::RelationsChanged && m.text.contains("#3"))
+    );
 
     board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;

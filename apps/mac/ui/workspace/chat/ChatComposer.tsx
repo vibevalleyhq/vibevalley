@@ -250,7 +250,7 @@ export function ChatComposer(props: {
     if (props.canSend) return props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send");
     return props.sending === true ? t("web.shell.chat.sendDisabledSending") : t("web.shell.chat.sendDisabledEmpty");
   });
-  const composerMenuClass = `${menuPopupClass} ${motionClass("transition duration-120 ease-out")}`;
+  const composerMenuClass = `${menuPopupClass} ${motionClass("transition-opacity duration-120 ease-out")}`;
 
   return (
     <View class="shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
@@ -364,7 +364,7 @@ export function ChatComposer(props: {
               placement="top"
               align="start"
               offset={6}
-              popupClass={`rounded-lg border border-line bg-elevated p-0 shadow-float ${motionClass("transition duration-120 ease-out")}`}
+              popupClass={`rounded-lg border border-line bg-elevated p-0 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
               popupStartingClass={popupTransition("opacity-0 scale-95")}
               popupEndingClass={popupTransition("opacity-0 scale-95")}
               trigger={

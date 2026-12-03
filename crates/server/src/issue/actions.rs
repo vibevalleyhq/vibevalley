@@ -373,9 +373,7 @@ impl Board {
 
     /// Looks up an issue by id, number, or `#number`, returning `IssueNotFound` on miss.
     pub async fn get(&self, reference: &str) -> Result<Issue, ApiError> {
-        self.issue(reference)
-            .await?
-            .ok_or_else(|| api(BoardError::NoIssue(reference.to_string())))
+        self.issue(reference).await?.ok_or_else(|| api(BoardError::NoIssue(reference.to_string())))
     }
 
     /// Returns the diff for `reference`, optionally computing changes since `since_tree`.
@@ -390,11 +388,7 @@ impl Board {
     }
 
     /// Creates an issue from an [`IssueRequest`] with an explicit/inferred caller mandate.
-    pub async fn create_from_request_with_mandate(
-        &self,
-        req: &IssueRequest,
-        mandate: Option<vibevalley_protocol::IssueMandate>,
-    ) -> Result<Issue, ApiError> {
+    pub async fn create_from_request_with_mandate(&self, req: &IssueRequest, mandate: Option<vibevalley_protocol::IssueMandate>) -> Result<Issue, ApiError> {
         let raw_agent = req.agent.as_deref().unwrap_or("");
         let agent = resolve_agent(self, raw_agent);
         let on_duty = self.execution().profile_info(&agent).is_some_and(|p| p.is_orchestrator);

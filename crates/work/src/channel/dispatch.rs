@@ -668,10 +668,7 @@ mod tests {
             mentions: vec!["agent:runtime-claude".into()],
             ..base.clone()
         };
-        let got_agent: Vec<(ParticipantId, Reason, bool)> = heard(&mention_local_agent, &[])
-            .into_iter()
-            .map(|d| (d.recipient, d.reason, d.wakes))
-            .collect();
+        let got_agent: Vec<(ParticipantId, Reason, bool)> = heard(&mention_local_agent, &[]).into_iter().map(|d| (d.recipient, d.reason, d.wakes)).collect();
         assert_eq!(
             got_agent,
             vec![

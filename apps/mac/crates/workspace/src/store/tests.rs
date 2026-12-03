@@ -65,10 +65,7 @@ async fn rename_relocate_touch() {
     assert!(matches!(s.relocate_project(a.id, &b.path).await, Err(StoreError::Db(_))));
 
     s.run(async |pool| {
-        table(projects::TABLE)
-            .update(|u| u.set(projects::last_opened_ms, 1i64))
-            .exec(pool)
-            .await?;
+        table(projects::TABLE).update(|u| u.set(projects::last_opened_ms, 1i64)).exec(pool).await?;
         Ok(())
     })
     .await

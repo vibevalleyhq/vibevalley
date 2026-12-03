@@ -6,17 +6,15 @@ use serde_json::Value;
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     EntityKind, EntityLinkListRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
-    NoteCanvasDrawFlowchartRequest,
-    NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileEncoding, NoteFileWriteItem, NoteGetInput,
-    NotePresenceUpdateRequest, NoteType, RelationKind,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileEncoding,
+    NoteFileWriteItem, NoteGetInput, NotePresenceUpdateRequest, NoteType, RelationKind,
 };
 
 use super::note::{
     tool_base_create, tool_base_row_mutate, tool_base_run_agent_column, tool_base_schema_mutate, tool_base_upsert_row, tool_base_view, tool_base_view_mutate,
     tool_canvas_add_sticky, tool_canvas_allocate_frame, tool_canvas_apply_template, tool_canvas_draw_flowchart, tool_canvas_pin_image, tool_canvas_presence,
-    tool_doc_append_block,
-    tool_doc_view, tool_entity_link_create, tool_entity_link_delete, tool_entity_link_list, tool_note_asset_import, tool_note_cover_set, tool_note_create,
-    tool_note_get, tool_note_list, tool_note_patch, tool_note_read, tool_note_suggest, tool_note_tree_move, tool_note_write,
+    tool_doc_append_block, tool_doc_view, tool_entity_link_create, tool_entity_link_delete, tool_entity_link_list, tool_note_asset_import, tool_note_cover_set,
+    tool_note_create, tool_note_get, tool_note_list, tool_note_patch, tool_note_read, tool_note_suggest, tool_note_tree_move, tool_note_write,
 };
 use super::util::{ExternalTool, ReadMode};
 use crate::agent::tool::shared::{EntityLinkCreateArgs, NoteListArgs, PageArgs, lenient_id, opt_lenient_id};

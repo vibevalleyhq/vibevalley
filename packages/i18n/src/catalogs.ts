@@ -939,9 +939,6 @@ export const catalogs = {
         worktree: "当前工作树",
         branch: "当前分支",
         sync: "远端同步",
-        selectRepo: "选择仓库",
-        selectWorktree: "选择工作树",
-        selectBranch: "选择分支",
         mainWorktree: "主仓",
         detachedHead: "游离指针",
         noRepo: "未选择仓库",
@@ -949,7 +946,6 @@ export const catalogs = {
         noBranches: "没有匹配的分支",
         filterRepos: "过滤仓库…",
         filterBranches: "过滤分支…",
-        aheadBehind: "领先 {ahead} · 落后 {behind}",
         fetch: "拉取远端",
         fetching: "正在拉取…",
         pull: "合并更新",
@@ -977,32 +973,26 @@ export const catalogs = {
         noFilterMatches: "没有匹配的文件",
         noCommits: "暂无提交记录",
         noCommitMatches: "没有匹配的提交",
-        commitFiles: "改动 {n} 个文件",
         loadingCommitFiles: "正在加载提交文件…",
         noFiles: "当前目录没有文件",
         searchResults: "找到 {n} 个文件",
         searchingFiles: "正在搜索文件…",
-        stagedSection: "已暂存",
-        unstagedSection: "未暂存变更",
-        conflictsSection: "冲突",
       },
       viewer: {
         unified: "统一视图",
         split: "并排对比",
-        ignoreWhitespace: "忽略空白差异",
+        ignoreWhitespace: "忽略空白改动",
         wordWrap: "自动换行",
         viewSource: "查看完整源码",
-        viewDiff: "查看差异",
-        copyPath: "复制相对路径",
+        viewDiff: "查看改动",
         copiedPath: "已复制路径",
-        viewOptions: "差异视图选项",
-        openInWorkspace: "在工作区打开",
+        viewOptions: "改动视图选项",
         emptyTitle: "选择一个文件开始审阅",
         emptyHint: "从左侧面板选择改动文件、历史提交或源码文件。",
         noRepoTitle: "尚未加载仓库",
         noRepoHint: "请先在项目页挂载仓库，或从顶部选择仓库。",
-        nativeDiffHint: "正在使用原生差异视图展示 {path}",
-        nativeCommitHint: "正在展示提交 {sha} 的差异",
+        nativeDiffHint: "正在使用原生改动视图展示 {path}",
+        nativeCommitHint: "正在展示提交 {sha} 的改动",
         nativeFileHint: "正在使用原生源码阅读器展示 {path}",
       },
     },
@@ -3173,7 +3163,6 @@ export const catalogs = {
             subtitle: "开会前一键铺设分区，或散会后按模板自动归类整理",
             apply: "铺模板",
             organize: "按模板整理",
-            applying: "处理中…",
             appliedToast: "已铺设「{name}」模板（{n} 个分区）",
             organizedToast: "已按「{name}」整理 {n} 个元素",
             emptyStarterTitle: "从会议模板开始",
@@ -4508,16 +4497,14 @@ export const catalogs = {
       },
       chat: {
         title: "项目对话",
-        runtime: "编码环境",
         model: "模型",
         thoughtLevel: "思考深度",
-        agent: "Agent",
+        agent: "队友",
         orchestrator: "编排模型",
         loadingModels: "正在加载模型…",
         noModels: "暂未读到模型列表",
         refreshModels: "重新读取模型",
         notInstalled: "未安装",
-        defaultProfile: "默认",
         thoughtMinimal: "最少",
         thoughtLow: "低",
         thoughtMedium: "中",
@@ -5756,9 +5743,6 @@ export const catalogs = {
         worktree: "Current worktree",
         branch: "Current branch",
         sync: "Remote sync",
-        selectRepo: "Select repository",
-        selectWorktree: "Select worktree",
-        selectBranch: "Select branch",
         mainWorktree: "Main",
         detachedHead: "Detached HEAD",
         noRepo: "No repository selected",
@@ -5766,7 +5750,6 @@ export const catalogs = {
         noBranches: "No matching branches",
         filterRepos: "Filter repositories…",
         filterBranches: "Filter branches…",
-        aheadBehind: "↑{ahead} ↓{behind}",
         fetch: "Fetch",
         fetching: "Fetching…",
         pull: "Pull",
@@ -5794,14 +5777,10 @@ export const catalogs = {
         noFilterMatches: "No matching files",
         noCommits: "No commits yet",
         noCommitMatches: "No matching commits",
-        commitFiles: "{n} files changed",
         loadingCommitFiles: "Loading commit files…",
         noFiles: "No files in this directory",
         searchResults: "{n} matches",
         searchingFiles: "Searching files…",
-        stagedSection: "Staged",
-        unstagedSection: "Changes",
-        conflictsSection: "Conflicts",
       },
       viewer: {
         unified: "Unified",
@@ -5810,10 +5789,8 @@ export const catalogs = {
         wordWrap: "Word wrap",
         viewSource: "View full source",
         viewDiff: "View diff",
-        copyPath: "Copy path",
         copiedPath: "Path copied",
         viewOptions: "Diff view options",
-        openInWorkspace: "Open in Workspace",
         emptyTitle: "Select a file to inspect",
         emptyHint: "Choose a changed file, commit, or source file from the left panel.",
         noRepoTitle: "No repository loaded",
@@ -8096,7 +8073,6 @@ export const catalogs = {
             subtitle: "Lay out structured zones before a call, or organize a freeform board after",
             apply: "Apply",
             organize: "Organize",
-            applying: "Applying…",
             appliedToast: "Applied “{name}” template ({n} zones)",
             organizedToast: "Organized {n} elements into “{name}”",
             emptyStarterTitle: "Start with a meeting template",
@@ -9460,7 +9436,6 @@ export const catalogs = {
       },
       chat: {
         title: "Project Chat",
-        runtime: "Environment",
         model: "Model",
         thoughtLevel: "Thinking",
         agent: "Agent",
@@ -9469,7 +9444,6 @@ export const catalogs = {
         noModels: "No models reported yet",
         refreshModels: "Load models",
         notInstalled: "Not installed",
-        defaultProfile: "Default",
         thoughtMinimal: "Min",
         thoughtLow: "Low",
         thoughtMedium: "Med",
@@ -10743,8 +10717,6 @@ export interface Messages {
   "web.code.filter.staged": undefined;
   "web.code.list.changedFileSingle": undefined;
   "web.code.list.changedFiles": { readonly n: string | number };
-  "web.code.list.commitFiles": { readonly n: string | number };
-  "web.code.list.conflictsSection": undefined;
   "web.code.list.loadingCommitFiles": undefined;
   "web.code.list.noChanges": undefined;
   "web.code.list.noChangesHint": undefined;
@@ -10754,9 +10726,6 @@ export interface Messages {
   "web.code.list.noFilterMatches": undefined;
   "web.code.list.searchResults": { readonly n: string | number };
   "web.code.list.searchingFiles": undefined;
-  "web.code.list.stagedSection": undefined;
-  "web.code.list.unstagedSection": undefined;
-  "web.code.slot.aheadBehind": { readonly ahead: string | number; readonly behind: string | number };
   "web.code.slot.branch": undefined;
   "web.code.slot.detachedHead": undefined;
   "web.code.slot.fetch": undefined;
@@ -10773,9 +10742,6 @@ export interface Messages {
   "web.code.slot.pull": undefined;
   "web.code.slot.pulling": undefined;
   "web.code.slot.repo": undefined;
-  "web.code.slot.selectBranch": undefined;
-  "web.code.slot.selectRepo": undefined;
-  "web.code.slot.selectWorktree": undefined;
   "web.code.slot.sync": undefined;
   "web.code.slot.worktree": undefined;
   "web.code.tab.changes": undefined;
@@ -10783,7 +10749,6 @@ export interface Messages {
   "web.code.tab.history": undefined;
   "web.code.title": undefined;
   "web.code.viewer.copiedPath": undefined;
-  "web.code.viewer.copyPath": undefined;
   "web.code.viewer.emptyHint": undefined;
   "web.code.viewer.emptyTitle": undefined;
   "web.code.viewer.ignoreWhitespace": undefined;
@@ -10792,7 +10757,6 @@ export interface Messages {
   "web.code.viewer.nativeFileHint": { readonly path: string | number };
   "web.code.viewer.noRepoHint": undefined;
   "web.code.viewer.noRepoTitle": undefined;
-  "web.code.viewer.openInWorkspace": undefined;
   "web.code.viewer.split": undefined;
   "web.code.viewer.unified": undefined;
   "web.code.viewer.viewDiff": undefined;
@@ -13166,7 +13130,6 @@ export interface Messages {
   "web.note.whiteboard.meeting.statusSpeaking": undefined;
   "web.note.whiteboard.meeting.templates.appliedToast": { readonly n: string | number; readonly name: string | number };
   "web.note.whiteboard.meeting.templates.apply": undefined;
-  "web.note.whiteboard.meeting.templates.applying": undefined;
   "web.note.whiteboard.meeting.templates.architecture.desc": undefined;
   "web.note.whiteboard.meeting.templates.architecture.name": undefined;
   "web.note.whiteboard.meeting.templates.brainstorm.desc": undefined;
@@ -14254,7 +14217,6 @@ export interface Messages {
   "web.shell.chat.copied": undefined;
   "web.shell.chat.copy": undefined;
   "web.shell.chat.copyMarkdown": undefined;
-  "web.shell.chat.defaultProfile": undefined;
   "web.shell.chat.editMessage": undefined;
   "web.shell.chat.emptyExample1": undefined;
   "web.shell.chat.emptyExample2": undefined;
@@ -14316,7 +14278,6 @@ export interface Messages {
   "web.shell.chat.respondFailed": { readonly why: string | number };
   "web.shell.chat.retryCountdown": { readonly s: string | number };
   "web.shell.chat.retryMessage": undefined;
-  "web.shell.chat.runtime": undefined;
   "web.shell.chat.runtimeReady": undefined;
   "web.shell.chat.runtimeUnavailable": undefined;
   "web.shell.chat.runtimesFailed": { readonly why: string | number };

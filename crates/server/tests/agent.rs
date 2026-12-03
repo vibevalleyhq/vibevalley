@@ -459,7 +459,10 @@ fn runtimes_over_the_hub() {
     assert!(vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), live.recv()).await }).is_ok());
 
     // Once available and enabled, scripted sorts ahead of unprobed/unavailable runtimes.
-    let sorted = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.list", json!(null)).data.unwrap();
+    let sorted = router
+        .call_as_sync(vibevalley_protocol::Caller::User, "runtime.list", json!(null))
+        .data
+        .unwrap();
     assert_eq!(sorted.as_array().unwrap()[0]["id"], "scripted");
 
     let missing = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.refresh", json!({ "id": "nobody" }));

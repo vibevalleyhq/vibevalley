@@ -107,7 +107,7 @@ export function useIssueDanger(action: () => IssueDangerAction | undefined) {
   });
 }
 
-const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition duration-120 ease-out")}`;
+const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 import { menuRowClass } from "../../../design/MenuRow";
 
 /** Overflow actions menu placed in the Issue top bar so secondary links stay out of the main content flow. */

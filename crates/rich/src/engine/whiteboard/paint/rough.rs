@@ -121,7 +121,7 @@ pub struct RoughArrowPaths {
 }
 
 /// Generates one hand-drawn cubic Bezier line segment between `a` and `b`.
-pub fn single_line(a: Point2, b: Point2, opts: &RoughOptions, rng: &mut RoughRng, overlay: bool) -> CubicSegment {
+pub fn rough_single_line(a: Point2, b: Point2, opts: &RoughOptions, rng: &mut RoughRng, overlay: bool) -> CubicSegment {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
     let len = (dx * dx + dy * dy).sqrt();
@@ -151,14 +151,8 @@ pub fn single_line(a: Point2, b: Point2, opts: &RoughOptions, rng: &mut RoughRng
     let mid_x = rng.offset_opt(mid_disp_x, eff_roughness);
     let mid_y = rng.offset_opt(mid_disp_y, eff_roughness);
 
-    let p0 = Point2::new(
-        a.x + rng.offset_opt(end_jitter, eff_roughness),
-        a.y + rng.offset_opt(end_jitter, eff_roughness),
-    );
-    let p3 = Point2::new(
-        b.x + rng.offset_opt(end_jitter, eff_roughness),
-        b.y + rng.offset_opt(end_jitter, eff_roughness),
-    );
+    let p0 = Point2::new(a.x + rng.offset_opt(end_jitter, eff_roughness), a.y + rng.offset_opt(end_jitter, eff_roughness));
+    let p3 = Point2::new(b.x + rng.offset_opt(end_jitter, eff_roughness), b.y + rng.offset_opt(end_jitter, eff_roughness));
     let c1 = Point2::new(
         mid_x + a.x + dx * diverge_point + rng.offset_opt(half_offset, eff_roughness),
         mid_y + a.y + dy * diverge_point + rng.offset_opt(half_offset, eff_roughness),
@@ -172,11 +166,11 @@ pub fn single_line(a: Point2, b: Point2, opts: &RoughOptions, rng: &mut RoughRng
 
 /// Generates 2 slightly offset cubic Bezier passes with midpoint bowing and length-clamped jitter.
 pub fn double_line(a: Point2, b: Point2, opts: &RoughOptions, rng: &mut RoughRng) -> Vec<CubicSegment> {
-    let first = single_line(a, b, opts, rng, false);
+    let first = rough_single_line(a, b, opts, rng, false);
     if opts.disable_multi_stroke {
         vec![first]
     } else {
-        let second = single_line(a, b, opts, rng, true);
+        let second = rough_single_line(a, b, opts, rng, true);
         vec![first, second]
     }
 }
@@ -316,9 +310,11 @@ pub fn rough_ellipse(cx: f64, cy: f64, rx: f64, ry: f64, opts: &RoughOptions, rn
         let mut pts = Vec::with_capacity(steps + 3);
         let mut angle = start_angle;
         for _ in 0..=steps {
-            let x = cx + (rx + rng.offset_opt(rx_jitter * scale, opts.roughness)) * angle.cos()
+            let x = cx
+                + (rx + rng.offset_opt(rx_jitter * scale, opts.roughness)) * angle.cos()
                 + rng.offset_opt(opts.max_randomness_offset * 0.35 * scale, opts.roughness);
-            let y = cy + (ry + rng.offset_opt(ry_jitter * scale, opts.roughness)) * angle.sin()
+            let y = cy
+                + (ry + rng.offset_opt(ry_jitter * scale, opts.roughness)) * angle.sin()
                 + rng.offset_opt(opts.max_randomness_offset * 0.35 * scale, opts.roughness);
             pts.push(Point2::new(x, y));
             angle += increment;
@@ -348,7 +344,7 @@ pub fn rough_polyline(points: &[Point2], opts: &RoughOptions, rng: &mut RoughRng
         let overlay = pass > 0;
         let mut chain = Vec::with_capacity(points.len() - 1);
         for pair in points.windows(2) {
-            chain.push(single_line(pair[0], pair[1], opts, rng, overlay));
+            chain.push(rough_single_line(pair[0], pair[1], opts, rng, overlay));
         }
         out.push(chain);
     }
@@ -532,7 +528,7 @@ pub fn rough_hachure_fill(polygon: &[Point2], opts: &RoughOptions, rng: &mut Rou
             // Rotate scanline span back by +angle.
             let p0 = Point2::new(x0 * cos - y * sin, x0 * sin + y * cos);
             let p1 = Point2::new(x1 * cos - y * sin, x1 * sin + y * cos);
-            out.push(single_line(p0, p1, &hachure_opts, rng, false));
+            out.push(rough_single_line(p0, p1, &hachure_opts, rng, false));
         }
 
         y += gap;
@@ -610,12 +606,7 @@ pub fn trace_rough_chains(mut painter: Painter, chains: &[Vec<CubicSegment>]) ->
 }
 
 fn perturb_cubic(seg: CubicSegment, jitter: f64, roughness: f64, rng: &mut RoughRng) -> CubicSegment {
-    let mut pt = |p: Point2, scale: f64| {
-        Point2::new(
-            p.x + rng.offset_opt(jitter * scale, roughness),
-            p.y + rng.offset_opt(jitter * scale, roughness),
-        )
-    };
+    let mut pt = |p: Point2, scale: f64| Point2::new(p.x + rng.offset_opt(jitter * scale, roughness), p.y + rng.offset_opt(jitter * scale, roughness));
     CubicSegment {
         p0: pt(seg.p0, 0.7),
         c1: pt(seg.c1, 1.0),
@@ -681,12 +672,7 @@ mod tests {
     #[test]
     fn rough_hachure_fill_generates_clipped_parallel_lines() {
         let opts = RoughOptions::default();
-        let poly = [
-            Point2::new(0.0, 0.0),
-            Point2::new(120.0, 0.0),
-            Point2::new(120.0, 80.0),
-            Point2::new(0.0, 80.0),
-        ];
+        let poly = [Point2::new(0.0, 0.0), Point2::new(120.0, 0.0), Point2::new(120.0, 80.0), Point2::new(0.0, 80.0)];
         let lines = rough_hachure_fill(&poly, &opts, &mut RoughRng::from_id("fill-1"));
         assert!(lines.len() >= 8, "expected multiple hachure lines, got {}", lines.len());
         for seg in &lines {

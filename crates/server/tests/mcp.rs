@@ -857,7 +857,10 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
         json!({ "name": "vv_note_create", "arguments": { "title": "War Room Whiteboard", "noteType": "canvas" } }),
     );
     assert_eq!(board_made["result"]["isError"], false, "{board_made}");
-    let board_id = serde_json::from_str::<Value>(&text_of(&board_made)).unwrap()["id"].as_str().unwrap().to_string();
+    let board_id = serde_json::from_str::<Value>(&text_of(&board_made)).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let f1 = rpc_no_auth(
         &door,
@@ -986,7 +989,12 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     let board_read = rpc_no_auth(&door, 20, "tools/call", json!({ "name": "vv_note_read", "arguments": { "id": board_id } }));
     assert_eq!(board_read["result"]["isError"], false, "{board_read}");
     let board_text = text_of(&board_read);
-    assert!(board_text.contains("MOSS Live") && board_text.contains("Loro CRDT Hub") && board_text.contains("并发帧防重叠") && board_text.contains("asset/architecture.png"));
+    assert!(
+        board_text.contains("MOSS Live")
+            && board_text.contains("Loro CRDT Hub")
+            && board_text.contains("并发帧防重叠")
+            && board_text.contains("asset/architecture.png")
+    );
 
     drop(listener);
     vibevalley_kit::rt::block_on(app.close());

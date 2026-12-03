@@ -67,11 +67,7 @@ fn alert_to_item(alert: InboxAlert) -> InboxItem {
         InboxAlertKind::BudgetReached => InboxKind::BudgetReached,
         InboxAlertKind::Mention => InboxKind::Mention,
     };
-    let body_text = if !alert.message.is_empty() {
-        alert.message
-    } else {
-        alert.title.clone()
-    };
+    let body_text = if !alert.message.is_empty() { alert.message } else { alert.title.clone() };
     let who = "runtime".to_string();
     let words = match kind {
         InboxKind::BudgetReached => {

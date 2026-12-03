@@ -97,11 +97,7 @@ fn actor_display(actor: &ActorRef, agent_name: &impl Fn(&str) -> Option<String>)
     }
 }
 
-fn format_activity_payload(
-    payload: &IssueActivityPayload,
-    agent_name: &impl Fn(&str) -> Option<String>,
-    issue_label: &impl Fn(&str) -> String,
-) -> String {
+fn format_activity_payload(payload: &IssueActivityPayload, agent_name: &impl Fn(&str) -> Option<String>, issue_label: &impl Fn(&str) -> String) -> String {
     let sep = t("shared.join.separator", &[]);
     match payload {
         IssueActivityPayload::StatusChanged { from, to } => t(
@@ -128,7 +124,10 @@ fn format_activity_payload(
             (_, None) => t("server.issue.timeline.dueAtCleared", &[]),
         },
         IssueActivityPayload::AssigneeChanged { to, .. } => match to {
-            Some(a) => t("server.issue.timeline.assigneeSet", &[("to", agent_name(a).unwrap_or_else(|| a.clone()).into())]),
+            Some(a) => t(
+                "server.issue.timeline.assigneeSet",
+                &[("to", agent_name(a).unwrap_or_else(|| a.clone()).into())],
+            ),
             None => t("server.issue.timeline.assigneeCleared", &[]),
         },
         IssueActivityPayload::OwnerChanged { to, .. } => match to {
@@ -188,13 +187,7 @@ fn format_activity_payload(
 }
 
 /// Computes structured property/status change records between two snapshots of the same issue.
-pub fn diff_issue_activities(
-    was: &Issue,
-    now: &Issue,
-    actor: ActorRef,
-    at: i64,
-    mut next_id: impl FnMut() -> String,
-) -> Vec<IssueActivityRecord> {
+pub fn diff_issue_activities(was: &Issue, now: &Issue, actor: ActorRef, at: i64, mut next_id: impl FnMut() -> String) -> Vec<IssueActivityRecord> {
     let mut payloads = Vec::new();
     if was.status != now.status {
         payloads.push(IssueActivityPayload::StatusChanged {
@@ -887,9 +880,17 @@ mod tests {
             ]
         );
         assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::ParentChanged && m.text.contains("#2")));
-        assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::DependenciesChanged && m.text.contains("#3")));
+        assert!(
+            tl.milestones
+                .iter()
+                .any(|m| m.kind == MilestoneKind::DependenciesChanged && m.text.contains("#3"))
+        );
         assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::RelationsChanged && m.text.contains("#4")));
-        assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::AssigneeChanged && m.text.contains("Coder")));
+        assert!(
+            tl.milestones
+                .iter()
+                .any(|m| m.kind == MilestoneKind::AssigneeChanged && m.text.contains("Coder"))
+        );
         assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::OwnerChanged && m.text.contains("Lead")));
     }
 }

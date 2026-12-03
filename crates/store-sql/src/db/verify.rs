@@ -125,11 +125,7 @@ async fn list_applied_migrations(pool: &SqlPool, existing_tables: &BTreeSet<Stri
     Ok(versions)
 }
 
-async fn load_actual_columns(
-    pool: &SqlPool,
-    backend: DbBackend,
-    existing_tables: &BTreeSet<String>,
-) -> DbResult<BTreeMap<String, Vec<ActualColumn>>> {
+async fn load_actual_columns(pool: &SqlPool, backend: DbBackend, existing_tables: &BTreeSet<String>) -> DbResult<BTreeMap<String, Vec<ActualColumn>>> {
     let mut out: BTreeMap<String, Vec<ActualColumn>> = BTreeMap::new();
     match backend {
         DbBackend::Postgres => {

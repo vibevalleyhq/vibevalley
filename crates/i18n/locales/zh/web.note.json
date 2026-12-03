@@ -550,7 +550,6 @@
         "subtitle": "开会前一键铺设分区，或散会后按模板自动归类整理",
         "apply": "铺模板",
         "organize": "按模板整理",
-        "applying": "处理中…",
         "appliedToast": "已铺设「{name}」模板（{n} 个分区）",
         "organizedToast": "已按「{name}」整理 {n} 个元素",
         "emptyStarterTitle": "从会议模板开始",

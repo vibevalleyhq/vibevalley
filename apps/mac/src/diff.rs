@@ -119,14 +119,7 @@ fn context_side(no: u32, text: String, syntax: Vec<(Range<usize>, HighlightKind)
     }
 }
 
-fn push_context_range(
-    out: &mut Vec<Row>,
-    mode: Mode,
-    prep: &PreparedFile,
-    start_new: u32,
-    end_new: u32,
-    old_offset: i64,
-) {
+fn push_context_range(out: &mut Vec<Row>, mode: Mode, prep: &PreparedFile, start_new: u32, end_new: u32, old_offset: i64) {
     if start_new == 0 || start_new > end_new {
         return;
     }
@@ -164,9 +157,7 @@ fn push_context_range(
 fn prepare_file_highlighting(repo: &Repo, target: &DiffTarget, f: &FileDiff) -> PreparedFile {
     let rel_path = f.new_path.as_deref().or(f.old_path.as_deref());
     let lang = rel_path.and_then(Language::from_path);
-    let source_bytes = (!f.binary)
-        .then(|| rel_path.and_then(|p| read_source_bytes(repo, target, p)))
-        .flatten();
+    let source_bytes = (!f.binary).then(|| rel_path.and_then(|p| read_source_bytes(repo, target, p))).flatten();
     let (source_lines, source_syntax) = match source_bytes {
         Some(bytes) if bytes.len() <= MAX_CONTEXT_FILE_BYTES => match String::from_utf8(bytes) {
             Ok(text) => {
@@ -239,13 +230,7 @@ pub fn rows(files: &[FileDiff], mode: Mode) -> Vec<Row> {
     rows_with_state(files, &[], mode, &HashSet::new(), &ExpansionState::default())
 }
 
-fn rows_with_state(
-    files: &[FileDiff],
-    prepared: &[PreparedFile],
-    mode: Mode,
-    collapsed: &HashSet<usize>,
-    expansion: &ExpansionState,
-) -> Vec<Row> {
+fn rows_with_state(files: &[FileDiff], prepared: &[PreparedFile], mode: Mode, collapsed: &HashSet<usize>, expansion: &ExpansionState) -> Vec<Row> {
     let mut out = Vec::new();
     let empty_prep = PreparedFile::default();
     for (fi, f) in files.iter().enumerate() {
@@ -275,11 +260,7 @@ fn rows_with_state(
             } else {
                 0
             };
-            let old_offset = if hi == 0 {
-                0i64
-            } else {
-                prev_old_end as i64 - prev_new_end as i64
-            };
+            let old_offset = if hi == 0 { 0i64 } else { prev_old_end as i64 - prev_new_end as i64 };
             let mut down = if hi > 0 && gap_len > 0 {
                 if expansion.expand_all {
                     gap_len
@@ -480,16 +461,8 @@ impl DiffView {
     }
 
     /// Updates the diff target in place (reused by `/code` when switching files/commits).
-    pub fn set_target(
-        &mut self,
-        repo_root: PathBuf,
-        spec: DiffSpec,
-        path: Option<PathBuf>,
-        options: DiffViewOptions,
-        cx: &mut Context<Self>,
-    ) {
-        let target_changed =
-            self.repo_root != repo_root || self.spec != spec || self.path != path || self.ignore_whitespace != options.ignore_whitespace;
+    pub fn set_target(&mut self, repo_root: PathBuf, spec: DiffSpec, path: Option<PathBuf>, options: DiffViewOptions, cx: &mut Context<Self>) {
+        let target_changed = self.repo_root != repo_root || self.spec != spec || self.path != path || self.ignore_whitespace != options.ignore_whitespace;
         let view_changed = options.mode.is_some_and(|m| m != self.mode) || self.word_wrap != options.word_wrap;
         if let Some(m) = options.mode {
             self.mode = m;
@@ -545,7 +518,9 @@ impl DiffView {
         let (root, target, path, ignore_ws) = (self.repo_root.clone(), self.spec.to_target(), self.path.clone(), self.ignore_whitespace);
         let task = cx.background_spawn(async move {
             let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
-            let files = repo.diff_blocking_with_options(&target, path.as_deref(), ignore_ws).map_err(|e| e.to_string())?;
+            let files = repo
+                .diff_blocking_with_options(&target, path.as_deref(), ignore_ws)
+                .map_err(|e| e.to_string())?;
             let prepared: Vec<PreparedFile> = files.iter().map(|f| prepare_file_highlighting(&repo, &target, f)).collect();
             Ok::<_, String>((files, prepared))
         });
@@ -1135,7 +1110,11 @@ impl Render for DiffView {
                         icon_button(
                             "expand-context",
                             if self.expansion.expand_all { "collapseAll" } else { "expandAll" },
-                            if self.expansion.expand_all { "Collapse context" } else { "Expand all context" },
+                            if self.expansion.expand_all {
+                                "Collapse context"
+                            } else {
+                                "Expand all context"
+                            },
                             self.expansion.expand_all,
                             &colors,
                         )
@@ -1397,10 +1376,11 @@ impl Render for DiffView {
                                         .border_b_1()
                                         .border_color(c.border)
                                         .child(
-                                            compact_icon_button(("expand-tail", i), "moveDown", "Expand down 20 lines", CompactIconTone::Default, &c)
-                                                .on_click(move |_, _, cx| {
+                                            compact_icon_button(("expand-tail", i), "moveDown", "Expand down 20 lines", CompactIconTone::Default, &c).on_click(
+                                                move |_, _, cx| {
                                                     entity.update(cx, |v, cx| v.expand_hunk_down(file, after_hunk, cx));
-                                                }),
+                                                },
+                                            ),
                                         )
                                         .child(
                                             div()
@@ -1585,14 +1565,34 @@ mod tests {
             source_syntax: vec![Vec::new(); 12],
             hunk_syntax: vec![vec![Vec::new(); 6]],
         };
-        let initial = rows_with_state(std::slice::from_ref(&f), std::slice::from_ref(&prep), Mode::Unified, &HashSet::new(), &ExpansionState::default());
-        assert!(matches!(initial[1], Row::Hunk { can_expand_up: true, hidden_lines: 4, .. }));
+        let initial = rows_with_state(
+            std::slice::from_ref(&f),
+            std::slice::from_ref(&prep),
+            Mode::Unified,
+            &HashSet::new(),
+            &ExpansionState::default(),
+        );
+        assert!(matches!(
+            initial[1],
+            Row::Hunk {
+                can_expand_up: true,
+                hidden_lines: 4,
+                ..
+            }
+        ));
         assert!(matches!(initial.last(), Some(Row::ExpandTail { hidden_lines: 3, .. })));
 
         let mut exp = ExpansionState::default();
         exp.up.insert((0, 0), 2);
         let expanded = rows_with_state(&[f], &[prep], Mode::Unified, &HashSet::new(), &exp);
-        assert!(matches!(expanded[1], Row::Hunk { can_expand_up: true, hidden_lines: 2, .. }));
+        assert!(matches!(
+            expanded[1],
+            Row::Hunk {
+                can_expand_up: true,
+                hidden_lines: 2,
+                ..
+            }
+        ));
         assert!(matches!(&expanded[2], Row::Line { new_no: Some(3), .. }));
         assert!(matches!(&expanded[3], Row::Line { new_no: Some(4), .. }));
     }

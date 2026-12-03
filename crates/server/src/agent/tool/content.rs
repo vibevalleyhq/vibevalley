@@ -11,9 +11,9 @@ use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     Caller, EntityLinkDeleteRequest, EntityLinkListRequest, LibraryAddRequest, LibraryListRequest, MediaImageRequest, MediaSource, MediaSpeakersRequest,
     MediaSpeechRequest, MediaVoiceDesignRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
-    NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileDeleteRequest,
-    NoteFileGetRequest, NoteFileListRequest, NoteFileWriteRequest, NoteRequest, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteTypeReadRequest,
-    NoteVersionRequest, Session,
+    NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest,
+    NoteFileDeleteRequest, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteRequest, NoteRequest, NoteSuggestionCreateInput, NoteTreeMoveRequest,
+    NoteTypeReadRequest, NoteVersionRequest, Session,
 };
 
 use super::registry::{ToolRegistry, Who};
@@ -21,9 +21,8 @@ use super::replies::{render, replies};
 use super::shared::{
     EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
     base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
-    canvas_draw_flowchart, canvas_pin_image,
-    create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
-    doc_view, given, import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
+    canvas_draw_flowchart, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, given,
+    import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
 };
 use crate::agent::mcp::ResourceReadArgs as McpResourceReadArgs;
 use crate::note::AddedBy;

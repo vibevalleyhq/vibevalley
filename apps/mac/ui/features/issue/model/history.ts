@@ -62,38 +62,15 @@ export function useIssueHistory(older: () => boolean) {
 
 // An issue's reads, keyed under "issues".
 
-function issueActivityFingerprint(issue: Issue): string {
-  return [
-    issue.status,
-    issue.priority,
-    issue.startAt ?? "",
-    issue.dueAt ?? "",
-    issue.assignedAgent ?? "",
-    issue.owner ? `${issue.owner.kind}:${issue.owner.id}` : "",
-    issue.tags?.join(",") ?? "",
-    issue.parent ?? "",
-    issue.blockedBy.join(","),
-    issue.relations?.map((r) => `${r.kind}:${r.issue}`).join(",") ?? "",
-    issue.title,
-    issue.repo ?? "",
-  ].join("|");
-}
+const issueActivityKey = (i: Issue) =>
+  `${i.status}|${i.priority}|${i.startAt ?? ""}|${i.dueAt ?? ""}|${i.assignedAgent ?? ""}|${i.owner ? `${i.owner.kind}:${i.owner.id}` : ""}|${i.tags?.join(",") ?? ""}|${i.parent ?? ""}|${i.blockedBy.join(",")}|${i.relations?.map((r) => `${r.kind}:${r.issue}`).join(",") ?? ""}|${i.title}|${i.repo ?? ""}`;
 
 /** The issue's timeline, read again as it moves on or its tracked properties change. */
 export const useIssueTimeline = (issue: () => Issue, rounds: () => number, enabled: () => boolean = () => true) =>
   useQuery(
     () =>
-      timelineQuery({
-        id: issue().id,
-        state: issue().stage.state,
-        rounds: rounds(),
-        findings: issue().findings.length,
-        propsKey: issueActivityFingerprint(issue()),
-      }),
-    {
-      keepPrevious: true,
-      enabled,
-    },
+      timelineQuery({ id: issue().id, state: issue().stage.state, rounds: rounds(), findings: issue().findings.length, propsKey: issueActivityKey(issue()) }),
+    { keepPrevious: true, enabled },
   );
 
 /** The issue's runs, read again whenever version changes. */

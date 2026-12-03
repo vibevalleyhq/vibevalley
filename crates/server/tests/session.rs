@@ -337,7 +337,10 @@ fn session_telemetry_rolls_up_without_migrations() {
     ))
     .unwrap();
     let router2 = app2.router().clone();
-    let listed = router2.call_as_sync(Caller::User, "session.list", json!({ "profile": helper.id })).data.unwrap();
+    let listed = router2
+        .call_as_sync(Caller::User, "session.list", json!({ "profile": helper.id }))
+        .data
+        .unwrap();
     assert_eq!(listed[0]["telemetry"]["inputTokens"], 2400);
     assert_eq!(listed[0]["telemetry"]["cacheReadTokens"], 800);
     assert_eq!(listed[0]["telemetry"]["cacheWriteTokens"], 200);

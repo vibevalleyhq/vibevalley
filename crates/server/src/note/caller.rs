@@ -9,11 +9,10 @@ use vibevalley_protocol::{
     ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseUpsertRowRequest, BaseViewMutateRequest,
     BaseViewSnapshot, Caller, ComparePair, DocView, IssueEvidenceInput, Note as Wire, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult,
     NoteAnnotationUpsertRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult,
-    NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult,
-    NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCollabImportRequest, NoteCollabImportResult, NoteDocAppendBlockRequest,
-    NoteDocApplyOpsRequest, NoteFileDeleteRequest,
-    NoteFileDeleteResult, NoteFileWriteRequest, NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest,
-    NoteRequest, NoteReviewSyncRequest, NoteReviewSyncResult, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteVersionRequest, Suggestion,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCollabImportRequest,
+    NoteCollabImportResult, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileWriteRequest,
+    NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteRequest, NoteReviewSyncRequest,
+    NoteReviewSyncResult, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteVersionRequest, Suggestion,
 };
 
 use super::{AddedBy, Manager};
@@ -99,11 +98,7 @@ impl Manager {
         self.canvas_add_sticky(&self.caller_meta(ctx).0, req).await
     }
 
-    pub(crate) async fn canvas_pin_image_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteCanvasPinImageRequest,
-    ) -> Result<NoteCanvasMutationResult, ApiError> {
+    pub(crate) async fn canvas_pin_image_for_caller(&self, ctx: &CallerContext, req: &NoteCanvasPinImageRequest) -> Result<NoteCanvasMutationResult, ApiError> {
         self.canvas_pin_image(&self.caller_meta(ctx).0, req).await
     }
 

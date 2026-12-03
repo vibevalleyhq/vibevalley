@@ -14,9 +14,9 @@ import { useVdpNode } from "../../../../infra/vdpProbe";
 import { type BoardCard, cardAgent, type CardLook, cardLook, cardRepo, cardUrgencyTone, type Lane, laneLabel, laneStatus, ownStatus } from "../../model/cards";
 import { type BoardDensity, defaultFields, formatCompactDateLabel, type HierarchyMode, type IssueFieldVisibility } from "../../model/display";
 import { useIssues, useNameOf } from "../../model/history";
-import { useLiveIssueWorkers } from "../../model/liveWorkers";
 import { blockerIssuesOf, childIssuesOf, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../../model/meta";
 import { BlockedByChips, CardChildRows, OwnerMark, ParentBadge, TagPills } from "../IssueMetaControls";
+import { useLiveIssueWorkers } from "../liveWorkers";
 import { AcceptanceMark, CardFace, FlagChip, LiveWorkingFaces, PriorityMark, ProgressMark, StatusMark } from "../Marks";
 import type { Drag } from "./dragFsm";
 

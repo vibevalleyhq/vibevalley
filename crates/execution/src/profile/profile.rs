@@ -941,11 +941,7 @@ impl ProfileStore {
                     _ => a.code.as_str(),
                 };
                 let code = resolve_agent_code(raw_code, a.role, &s.agents, Some(&a.id))?;
-                let cast = with_cast(Agent {
-                    code,
-                    default_runtime,
-                    ..a
-                });
+                let cast = with_cast(Agent { code, default_runtime, ..a });
                 s.agents = upsert(&s.agents, cast.clone(), |x| &x.id);
                 Ok(cast)
             })

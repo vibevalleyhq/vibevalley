@@ -322,7 +322,10 @@ pub fn extract_issue_number_from_text(text: &str) -> Option<i64> {
                         let next = text[end..].chars().next().unwrap_or(' ');
                         !next.is_ascii_alphanumeric() && next != '_'
                     };
-                    if valid_next && let Ok(num) = text[start..end].parse::<i64>() && num > 0 {
+                    if valid_next
+                        && let Ok(num) = text[start..end].parse::<i64>()
+                        && num > 0
+                    {
                         return Some(num);
                     }
                 }

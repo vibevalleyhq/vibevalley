@@ -444,7 +444,14 @@ impl DioramaView {
                     }),
                 )
                 .child(div().w(px(6.0)).h(px(6.0)).flex_shrink_0().rounded_full().bg(dot))
-                .child(div().flex_shrink_0().whitespace_nowrap().text_size(px(11.0)).text_color(palette.ink).child(anchor.badge))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_size(px(11.0))
+                        .text_color(palette.ink)
+                        .child(anchor.badge),
+                )
                 .child(
                     div()
                         .text_size(px(11.0))

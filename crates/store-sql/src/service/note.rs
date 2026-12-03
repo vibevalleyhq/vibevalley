@@ -238,11 +238,7 @@ async fn add_version_impl<'a>(db: impl IntoExec<'a>, params: NewVersion) -> DbRe
 
 async fn versions_impl<'a>(db: impl IntoExec<'a>, note_id: &str) -> DbResult<Vec<VersionRow>> {
     use note_version::cols as c;
-    let rows = table(note_version::TABLE)
-        .where_eq(c::note_id, note_id)
-        .order_asc(c::version)
-        .get(db)
-        .await?;
+    let rows = table(note_version::TABLE).where_eq(c::note_id, note_id).order_asc(c::version).get(db).await?;
     Ok(rows.into_iter().map(version_row_from_model).collect())
 }
 
@@ -654,9 +650,15 @@ impl NoteService {
 
     /// Prunes excess `note_change` rows per note, keeping only the newest `keep_per_note` sequences.
     pub async fn prune_excess_note_changes_batch(&self, keep_per_note: u64, limit: u64) -> DbResult<u64> {
-        let (deleted, _) =
-            super::prune_excess_per_parent_batch(&self.db, note_change::TABLE, note_change::cols::note_id, note_change::cols::seq, keep_per_note, limit)
-                .await?;
+        let (deleted, _) = super::prune_excess_per_parent_batch(
+            &self.db,
+            note_change::TABLE,
+            note_change::cols::note_id,
+            note_change::cols::seq,
+            keep_per_note,
+            limit,
+        )
+        .await?;
         Ok(deleted)
     }
 
@@ -981,7 +983,17 @@ impl super::Service {
             }
             {
                 let mut guard = tx.lock().await;
-                add_file_change_impl(&mut *guard, &note_id, 1, &commit.actor, commit.frontiers.as_deref(), &commit.paths, &[], commit.at).await?;
+                add_file_change_impl(
+                    &mut *guard,
+                    &note_id,
+                    1,
+                    &commit.actor,
+                    commit.frontiers.as_deref(),
+                    &commit.paths,
+                    &[],
+                    commit.at,
+                )
+                .await?;
             }
             self.sync_note_links_in_tx(
                 tx,

@@ -1,9 +1,7 @@
 use nsh_core::prelude::*;
 use vibevalley_i18n::t_in;
 
-use crate::engine::whiteboard::{
-    BoardAction, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, Point2, ShapeKind, Tool, paint_minimap_painter,
-};
+use crate::engine::whiteboard::{BoardAction, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, Point2, ShapeKind, Tool, paint_minimap_painter};
 use crate::theme::AdaptiveUi;
 
 use super::chrome::{

@@ -504,12 +504,7 @@ fn paint_container(
             let hachure = rough_hachure_fill(&poly, &opts, &mut rng);
             if !hachure.is_empty() {
                 let hachure_color = Hsla { a: 0.12, ..box_border };
-                painter = painter
-                    .save()
-                    .stroke_color(hachure_color)
-                    .line_width(1.0)
-                    .line_cap(LineCap::Round)
-                    .begin_path();
+                painter = painter.save().stroke_color(hachure_color).line_width(1.0).line_cap(LineCap::Round).begin_path();
                 painter = trace_rough_segments(painter, &hachure).stroke().restore();
             }
         }

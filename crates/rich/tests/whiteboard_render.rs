@@ -1292,9 +1292,7 @@ fn whiteboard_badge_semantic_colors_and_orphan_wrap() {
 
 #[test]
 fn whiteboard_sketch_mode_toggles_cleanly_is_deterministic_and_supports_reveal_t() {
-    use vibevalley_rich::engine::whiteboard::{
-        ArrowCurve, ArrowEndpoint, ArrowHead, ControllerEffect, ElementAppearState, Point2, StrokeStyle,
-    };
+    use vibevalley_rich::engine::whiteboard::{ArrowCurve, ArrowEndpoint, ArrowHead, ControllerEffect, ElementAppearState, Point2, StrokeStyle};
 
     let mut doc = BoardDoc::default();
     doc.elements.push(ElementRecord::new(

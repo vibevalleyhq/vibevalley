@@ -212,9 +212,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
 
     let draft_id = draft["id"].as_str().unwrap();
     assert!(
-        vibevalley_kit::rt::block_on(server.test_internals().board.runs(draft_id))
-            .unwrap()
-            .is_empty(),
+        vibevalley_kit::rt::block_on(server.test_internals().board.runs(draft_id)).unwrap().is_empty(),
         "completed draft session leaves no worker run trace"
     );
     assert!(server.test_internals().channel.issue_thread_id(draft_id).is_none());

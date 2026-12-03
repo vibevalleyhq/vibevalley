@@ -85,11 +85,7 @@ impl Board {
             }
             let touch_dag = upd.parent.is_some() || upd.blocked_by.is_some();
             let touch_relations = upd.relations.is_some();
-            let all_issues = if touch_dag || touch_relations {
-                Some(self.issues().await?)
-            } else {
-                None
-            };
+            let all_issues = if touch_dag || touch_relations { Some(self.issues().await?) } else { None };
             if let Some(raw_parent) = upd.parent.as_deref().map(str::trim) {
                 if raw_parent.is_empty() {
                     issue.parent = None;

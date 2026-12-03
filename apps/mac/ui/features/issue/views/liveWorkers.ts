@@ -25,8 +25,8 @@ function isAsciiDigit(ch: string | undefined): boolean {
   return code >= 48 && code <= 57;
 }
 
-/** Extracts the first positive `#<number>` issue reference from free text (chat brief, terminal title). */
-export function extractIssueNumberFromText(text: string | undefined): number | undefined {
+/** Extracts the first positive `#<number>` issue tag from free text (chat brief, terminal title). */
+export function parseHashIssueTag(text: string | undefined): number | undefined {
   if (!text) return undefined;
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] !== "#") continue;
@@ -55,10 +55,10 @@ function leadingPositiveNumber(segment: string): number | undefined {
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
-/** Extracts a positive issue number from a git branch or worktree path (e.g. `issue-362`, `feat/362-fix`, `i362`, `#362`). */
-export function extractIssueNumberFromBranch(raw: string | undefined): number | undefined {
+/** Extracts a positive issue tag from a git branch or worktree path (e.g. `issue-362`, `feat/362-fix`, `i362`, `#362`). */
+export function parseBranchIssueTag(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
-  const fromHash = extractIssueNumberFromText(raw);
+  const fromHash = parseHashIssueTag(raw);
   if (fromHash !== undefined) return fromHash;
   const lower = raw.toLowerCase();
   for (const segment of lower.split("/")) {
@@ -102,10 +102,10 @@ export function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, session
     const branch = cwdNorm ? branchByPath.get(cwdNorm) : undefined;
     const matched =
       s.issue === issue.id ||
-      extractIssueNumberFromText(s.brief) === issue.number ||
-      extractIssueNumberFromText(s.name) === issue.number ||
-      extractIssueNumberFromBranch(branch) === issue.number ||
-      extractIssueNumberFromBranch(s.cwd) === issue.number;
+      parseHashIssueTag(s.brief) === issue.number ||
+      parseHashIssueTag(s.name) === issue.number ||
+      parseBranchIssueTag(branch) === issue.number ||
+      parseBranchIssueTag(s.cwd) === issue.number;
     if (!matched) continue;
     const dedupe = `chat:${s.profile ?? s.runtime}`;
     if (seen.has(dedupe)) continue;
@@ -120,12 +120,12 @@ export function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, session
   }
 
   for (const p of rail?.projects ?? []) {
-    const projectIssue = extractIssueNumberFromBranch(p.branch) ?? extractIssueNumberFromBranch(p.path);
+    const projectIssue = parseBranchIssueTag(p.branch) ?? parseBranchIssueTag(p.path);
     for (const tab of p.tabs ?? []) {
       if (tab.kind !== "terminal") continue;
       const working = tab.runningState === "working" || tab.running === true;
       if (!working || !tab.runningAgent) continue;
-      const tabIssue = extractIssueNumberFromText(tab.title) ?? extractIssueNumberFromBranch(tab.title) ?? projectIssue;
+      const tabIssue = parseHashIssueTag(tab.title) ?? parseBranchIssueTag(tab.title) ?? projectIssue;
       if (tabIssue !== issue.number) continue;
       const dedupe = `terminal:${tab.runningAgent}`;
       if (seen.has(dedupe)) continue;

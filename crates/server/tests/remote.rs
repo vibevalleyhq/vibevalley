@@ -292,7 +292,9 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
     ] {
         let ip = forbidden_ip.parse::<IpAddr>().unwrap();
         assert!(!is_allowed_remote_ip(ip), "{forbidden_ip}");
-        let err = started.router().call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": forbidden_ip }));
+        let err = started
+            .router()
+            .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": forbidden_ip }));
         assert_eq!(err.biz_code, BizCode::Refused.code(), "{forbidden_ip}: {err:?}");
         assert!(serve_remote(started.server(), SocketAddr::new(ip, 0)).is_err());
     }
@@ -355,7 +357,9 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
         assert_eq!(body["message"], t("server.remote.unauthorized", &[]));
     }
 
-    let unknown = started.router().call_as_sync(Caller::User, "remote.device.revoke", json!({ "id": "dev_missing" }));
+    let unknown = started
+        .router()
+        .call_as_sync(Caller::User, "remote.device.revoke", json!({ "id": "dev_missing" }));
     assert_eq!(unknown.biz_code, BizCode::NotFound.code());
     assert_eq!(unknown.message, t("server.remote.deviceNotFound", &[]));
 

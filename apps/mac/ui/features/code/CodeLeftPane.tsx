@@ -195,7 +195,7 @@ export function CodeLeftPane(props: {
                   >
                     <View class="min-w-0 flex-1">
                       <View class="flex-row items-center gap-1.5">
-                        <Text class={`min-w-0 truncate text-xs ${selected() ? "font-semibold text-ink" : "font-medium text-ink"}`}>{item().name}</Text>
+                        <Text class="min-w-0 truncate text-xs font-medium text-ink">{item().name}</Text>
                         <If when={item().staged}>
                           <View class="h-1.5 w-1.5 shrink-0 rounded-full bg-ok-ink" />
                         </If>
@@ -279,7 +279,7 @@ export function CodeLeftPane(props: {
                                     class={`cursor-pointer flex-row items-center gap-2 py-1 pr-2.5 pl-5 ${fileSelected() ? "bg-hover" : "hover:bg-hover"}`}
                                   >
                                     <View class="min-w-0 flex-1">
-                                      <Text class={`truncate text-2xs ${fileSelected() ? "font-semibold text-ink" : "text-ink"}`}>{parts().name}</Text>
+                                      <Text class="truncate text-2xs text-ink">{parts().name}</Text>
                                       <If when={parts().dir}>
                                         <Text class="truncate text-2xs text-faint">{parts().dir}</Text>
                                       </If>
@@ -342,9 +342,7 @@ export function CodeLeftPane(props: {
                           size={13}
                           tone={entry.folder ? "muted" : props.selectedFilePath === entry.id ? "accent" : "muted"}
                         />
-                        <Text class={`min-w-0 flex-1 truncate text-xs ${props.selectedFilePath === entry.id ? "font-semibold text-ink" : "text-ink"}`}>
-                          {entry.label}
-                        </Text>
+                        <Text class={`min-w-0 flex-1 truncate text-xs ${props.selectedFilePath === entry.id ? "text-accent" : "text-ink"}`}>{entry.label}</Text>
                       </View>
                     )}
                   />

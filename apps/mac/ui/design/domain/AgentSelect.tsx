@@ -113,7 +113,7 @@ export function AgentSelect(props: {
         placement="bottom"
         offset={4}
         align="start"
-        popupClass={`max-h-80 min-w-64 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition duration-120 ease-out")}`}
+        popupClass={`max-h-80 min-w-64 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
         popupStartingClass={popupTransition("opacity-0 scale-95")}
         popupEndingClass={popupTransition("opacity-0 scale-95")}
         listClass="max-h-64 gap-0.5"

@@ -203,17 +203,9 @@ impl VoiceViewportContext {
         let mut parts = vec![format!("Whiteboard: {} (noteId={})", self.title.trim(), self.note_id.trim())];
         if !self.selected_ids.is_empty() {
             if !self.selected_labels.is_empty() {
-                parts.push(format!(
-                    "Selected ({}): {}",
-                    self.selected_ids.len(),
-                    self.selected_labels.join(", ")
-                ));
+                parts.push(format!("Selected ({}): {}", self.selected_ids.len(), self.selected_labels.join(", ")));
             } else {
-                parts.push(format!(
-                    "Selected ({}): {}",
-                    self.selected_ids.len(),
-                    self.selected_ids.join(", ")
-                ));
+                parts.push(format!("Selected ({}): {}", self.selected_ids.len(), self.selected_ids.join(", ")));
             }
         }
         if let (Some(x), Some(y), Some(z)) = (self.viewport_x, self.viewport_y, self.zoom) {

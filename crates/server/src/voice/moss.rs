@@ -105,12 +105,8 @@ impl Realtime for HttpProbe {
                 }
                 Ok(Ok(())) => Verdict::Ok,
                 Ok(Err(err)) if err.reason == Reason::Timeout => Verdict::Silent,
-                Ok(Err(err)) if err.reason == Reason::Credentials || matches!(err.status, Some(401 | 403)) => {
-                    Verdict::Refused(redact(key, &err.to_string()))
-                }
-                Ok(Err(err)) if err.reason == Reason::Network => {
-                    Verdict::Unreachable(redact(key, err.message.as_deref().unwrap_or("network error")))
-                }
+                Ok(Err(err)) if err.reason == Reason::Credentials || matches!(err.status, Some(401 | 403)) => Verdict::Refused(redact(key, &err.to_string())),
+                Ok(Err(err)) if err.reason == Reason::Network => Verdict::Unreachable(redact(key, err.message.as_deref().unwrap_or("network error"))),
                 Ok(Err(other)) => Verdict::Failed(redact(key, &other.to_string())),
             }
         })

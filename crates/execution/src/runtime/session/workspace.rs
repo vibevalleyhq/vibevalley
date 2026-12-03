@@ -560,10 +560,7 @@ impl SessionEngine {
     async fn create_workspace(&self, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
         let profile_id = input.profile.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(String::from);
         let drive = if let Some(pid) = profile_id.as_deref() {
-            self.0
-                .drivers
-                .drive_profile(pid, input.model.as_deref(), input.effort.as_deref())
-                .await?
+            self.0.drivers.drive_profile(pid, input.model.as_deref(), input.effort.as_deref()).await?
         } else {
             let runtime_id = input.runtime.trim();
             if runtime_id.is_empty() {

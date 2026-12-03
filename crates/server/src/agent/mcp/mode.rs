@@ -107,7 +107,13 @@ pub trait ToolDispatchPort: Send + Sync {
     fn is_external_tool(&self, _name: &str) -> bool {
         false
     }
-    fn call_external_async<'a>(&'a self, _server_home: Option<&'a Path>, name: &'a str, _args_json: &'a str, _caller_hint: Option<&'a str>) -> BoxFuture<'a, ToolCallResult> {
+    fn call_external_async<'a>(
+        &'a self,
+        _server_home: Option<&'a Path>,
+        name: &'a str,
+        _args_json: &'a str,
+        _caller_hint: Option<&'a str>,
+    ) -> BoxFuture<'a, ToolCallResult> {
         let msg = format!("unknown tool: {name}");
         Box::pin(async move { ToolCallResult::error(msg) })
     }

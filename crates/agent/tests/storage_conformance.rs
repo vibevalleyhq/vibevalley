@@ -11,8 +11,6 @@ use std::time::Duration;
 use futures_util::FutureExt as _;
 use serde_json::{Value, json};
 use tempfile::tempdir;
-use vibevalley_kit::db::engine::DbBackendKind;
-use vibevalley_kit::db::qb::exec_raw_sql;
 use vibevalley_agent::core::engine::{BrainProvider, KIND as GENERATION_KIND, Request};
 use vibevalley_agent::core::tool::{Tool, ToolOutput};
 use vibevalley_agent::durable::conformance::{run_reopen_conformance, run_storage_conformance};
@@ -25,6 +23,8 @@ use vibevalley_agent::extensions::OarPolicy;
 use vibevalley_agent::harness::Harness;
 use vibevalley_agent::tools::{Workspace, coding_tools};
 use vibevalley_agent::{Brain, ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Result as AiResult, Role, ToolCall, ToolSpec, Usage};
+use vibevalley_kit::db::engine::DbBackendKind;
+use vibevalley_kit::db::qb::exec_raw_sql;
 use vibevalley_oar::Registry;
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 

@@ -21,11 +21,7 @@ pub trait VoiceToolHost: Send + Sync {
     /// immediately with a [`DispatchedJob`] handle so voice audio never stalls.
     ///
     /// The background worker pushes progress/completion/failure/question updates to `events`.
-    fn dispatch_async<'a>(
-        &'a self,
-        call: VoiceToolInvocation,
-        events: mpsc::Sender<VoiceBackgroundEvent>,
-    ) -> BoxFuture<'a, Result<DispatchedJob, String>>;
+    fn dispatch_async<'a>(&'a self, call: VoiceToolInvocation, events: mpsc::Sender<VoiceBackgroundEvent>) -> BoxFuture<'a, Result<DispatchedJob, String>>;
 
     /// Steers an in-flight background job with a new instruction.
     fn steer_job<'a>(&'a self, job_id: &'a str, instruction: &'a str) -> BoxFuture<'a, Result<(), String>>;
