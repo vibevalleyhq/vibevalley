@@ -12,7 +12,7 @@ ratex-layout = "0.1.16"
 ratex-parser = "0.1.16"
 ratex-types = "0.1.16"
 ttf-parser = { workspace = true }
-vibevalley-note = { workspace = true }
+vibevalley-motion = { workspace = true }
 vibevalley-pele = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-shiki = { workspace = true }

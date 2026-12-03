@@ -22,7 +22,9 @@ crates/machine/            本机、远端与容器沙箱机器节点抽象
 crates/mcp/                无状态 MCP 客户端与本地服务注册
 crates/realtime/           MOSS Live 语音客户端
 crates/engines/            底层引擎（正则、语法高亮、图谱、导出）
+crates/motion/             纯 Rust 2D 动效场景与手绘笔触引擎
 crates/rich/               原生富内容组件与引擎
+crates/whiteboard/         交互式白板引擎与原生组件
 crates/server/             服务端（二进制 vibevalley-server）
 crates/cli/                命令行客户端（二进制 vibevalley）
 apps/mac/                  macOS 原生桌面应用（GPUI + nsh TSX + wgpu）

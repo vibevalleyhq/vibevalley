@@ -22,13 +22,13 @@ import { Keyed } from "../../infra/base/dom";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
 import {
-  richNative,
+  whiteboardNative,
   type VvWhiteboardBatchEvent,
   type VvWhiteboardCursorEvent,
   type VvWhiteboardExportEvent,
   type VvWhiteboardSelectionEvent,
   type VvWhiteboardViewportEvent,
-} from "../../infra/rich";
+} from "../../infra/whiteboard";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { useNotePresence } from "./store";
@@ -339,7 +339,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     );
   };
 
-  const native = richNative();
+  const native = whiteboardNative();
   if (native) {
     const VvWhiteboard = native.VvWhiteboard;
 

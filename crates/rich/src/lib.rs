@@ -12,7 +12,7 @@
 //!   working with `nsh-base/highlight` (`syntect`/`two-face`/`onig_sys`) disabled.
 //! - Native `#[component]`s: [`VvMarkdown`], [`VvCodeBlock`], [`VvDiagram`], [`VvCanvas`],
 //!   [`VvChart`] (backed by `vibevalley-chart`), [`VvGenUi`] (backed by `vibevalley-genui`),
-//!   [`VvIcon`] (static reicon vector registry), and [`VvWhiteboard`].
+//!   and [`VvIcon`] (static reicon vector registry).
 
 pub mod base_grid;
 pub mod canvas;
@@ -45,7 +45,6 @@ pub mod theme;
 mod theme_palette;
 pub mod timeline;
 pub mod trajectory;
-pub mod whiteboard;
 pub mod widget;
 pub mod wire;
 
@@ -123,11 +122,6 @@ pub use trajectory::{
 };
 pub use vibevalley_kit::cache::CacheStats;
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
-pub use whiteboard::{
-    VvWhiteboard, VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardElement, VvWhiteboardEvent, VvWhiteboardExportEvent,
-    VvWhiteboardPresence, VvWhiteboardPresenceViewport, VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, VvWhiteboardWrite,
-    vv_whiteboard,
-};
 pub use widget::{
     VvWidget, VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo,
     WidgetFault, WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,
@@ -156,7 +150,6 @@ pub fn registry() -> Registry {
         .register::<VvGenUi>()
         .register::<VvIcon>()
         .register::<VvSvgStage>()
-        .register::<VvWhiteboard>()
         .register::<VvWidget>()
         .module::<VvI18n>()
         .module::<VvPinyin>()
@@ -166,7 +159,7 @@ pub fn registry() -> Registry {
 }
 
 /// Evicts every bounded rich-content LRU cache (canvas, chart, diagram, code highlight,
-/// SVG stage, whiteboard stickers, math formulas, and image-diff masks) to release memory
+/// SVG stage, math formulas, and image-diff masks) to release memory
 /// when leaving heavy views or under memory pressure.
 pub fn clear_all_rich_caches() {
     clear_canvas_cache();
@@ -174,7 +167,6 @@ pub fn clear_all_rich_caches() {
     clear_diagram_cache();
     clear_code_highlight_cache();
     clear_svg_stage_cache();
-    engine::whiteboard::stickers::clear_sticker_cache();
     math::clear_math_cache();
     image_diff::clear_image_diff_cache();
 }
@@ -193,6 +185,5 @@ mod rich_cache_tests {
         assert_eq!(canvas_cache_stats().entries, 0);
         assert_eq!(chart_cache_stats().entries, 0);
         assert_eq!(svg_stage_cache_stats().entries, 0);
-        assert_eq!(engine::whiteboard::stickers::sticker_cache_stats().entries, 0);
     }
 }
