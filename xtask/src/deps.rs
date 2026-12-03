@@ -1,15 +1,14 @@
 //! Module dependency graph, Tarjan SCC cycle detector, and UI import layering inspector (`cargo xtask deps`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::path::Path;
 
 use serde::Serialize;
 
-use crate::rust_scan::{
-    LineIndex, RustPathRef as PathRef, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test, is_ident_char, is_snake_case_module_name,
-    normalize_posix_path, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_ts_comments_keep_strings as strip_ts_comments,
-    tokenize_rust, walk_matching_files,
+use crate::codegraph::{
+    CodeGraph, LineIndex, SourceFile, compute_instability, crate_src_rel, extract_cycles_from_scc as extract_scc_cycles, extract_rust_path_refs,
+    file_module_path, is_ident_char, is_snake_case_module_name, normalize_posix_path, resolve_crate_relative_segments,
+    strip_ts_comments_keep_strings as strip_ts_comments, tarjan_scc, tokenize_rust, walk_matching_files, write_stdout_line,
 };
 
 const USAGE: &str = "\
@@ -119,38 +118,6 @@ pub struct DepsReport {
     pub ui_violations: Vec<UiLayerViolation>,
 }
 
-fn round2(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
-}
-
-fn compute_instability(fan_in: usize, fan_out: usize) -> f64 {
-    let total = fan_in + fan_out;
-    if total == 0 { 0.0 } else { round2(fan_out as f64 / total as f64) }
-}
-
-fn resolve_crate_relative_segments(path_ref: &PathRef, file_mod_path: &[String]) -> Option<Vec<String>> {
-    let segs = &path_ref.segments;
-    if segs.first().is_some_and(|s| s == "crate") {
-        return Some(segs[1..].to_vec());
-    }
-    if segs.first().is_some_and(|s| s == "super") {
-        let mut base = file_mod_path.to_vec();
-        base.extend(path_ref.inline_mods.iter().cloned());
-        let mut idx = 0usize;
-        while segs.get(idx).is_some_and(|s| s == "super") {
-            base.pop()?;
-            idx += 1;
-        }
-        base.extend(segs[idx..].iter().cloned());
-        return Some(base);
-    }
-    None
-}
-
-fn crate_src_rel(file_path: &str, src_prefix: &str) -> Option<String> {
-    file_path.strip_prefix(src_prefix).map(|s| s.trim_start_matches('/').to_owned())
-}
-
 fn top_level_module_of_file(rel: &str) -> Option<String> {
     let stem_rel = rel.strip_suffix(".rs")?;
     if stem_rel == "lib" || stem_rel == "main" {
@@ -160,170 +127,32 @@ fn top_level_module_of_file(rel: &str) -> Option<String> {
     (!first.is_empty()).then(|| first.to_owned())
 }
 
-fn file_module_path(rel: &str) -> Option<Vec<String>> {
-    let stem_rel = rel.strip_suffix(".rs")?;
-    if stem_rel == "lib" || stem_rel == "main" {
-        return Some(Vec::new());
-    }
-    let mut parts: Vec<String> = stem_rel.split('/').map(str::to_owned).collect();
-    if parts.last().is_some_and(|p| p == "mod") {
-        parts.pop();
-    }
-    Some(parts)
-}
-
-/// Runs Tarjan's strongly connected components algorithm on a directed graph,
-/// returning all SCCs with size > 1 sorted deterministically.
-pub fn tarjan_scc(adj: &BTreeMap<String, BTreeSet<String>>) -> Vec<Vec<String>> {
-    struct State<'a> {
-        adj: &'a BTreeMap<String, BTreeSet<String>>,
-        index: usize,
-        indices: BTreeMap<String, usize>,
-        lowlink: BTreeMap<String, usize>,
-        stack: Vec<String>,
-        on_stack: BTreeSet<String>,
-        sccs: Vec<Vec<String>>,
-    }
-
-    impl State<'_> {
-        fn strong_connect(&mut self, v: &str) {
-            self.indices.insert(v.to_owned(), self.index);
-            self.lowlink.insert(v.to_owned(), self.index);
-            self.index += 1;
-            self.stack.push(v.to_owned());
-            self.on_stack.insert(v.to_owned());
-
-            if let Some(neighbors) = self.adj.get(v) {
-                for w in neighbors {
-                    if !self.indices.contains_key(w.as_str()) {
-                        self.strong_connect(w);
-                        let low_w = self.lowlink[w.as_str()];
-                        let low_v = self.lowlink[v];
-                        if low_w < low_v {
-                            self.lowlink.insert(v.to_owned(), low_w);
-                        }
-                    } else if self.on_stack.contains(w.as_str()) {
-                        let idx_w = self.indices[w.as_str()];
-                        let low_v = self.lowlink[v];
-                        if idx_w < low_v {
-                            self.lowlink.insert(v.to_owned(), idx_w);
-                        }
-                    }
-                }
-            }
-
-            if self.lowlink[v] == self.indices[v] {
-                let mut component = Vec::new();
-                while let Some(w) = self.stack.pop() {
-                    self.on_stack.remove(&w);
-                    let is_root = w == v;
-                    component.push(w);
-                    if is_root {
-                        break;
-                    }
-                }
-                if component.len() > 1 {
-                    component.sort();
-                    self.sccs.push(component);
-                }
-            }
-        }
-    }
-
-    let mut state = State {
-        adj,
-        index: 0,
-        indices: BTreeMap::new(),
-        lowlink: BTreeMap::new(),
-        stack: Vec::new(),
-        on_stack: BTreeSet::new(),
-        sccs: Vec::new(),
-    };
-
-    for node in adj.keys() {
-        if !state.indices.contains_key(node.as_str()) {
-            state.strong_connect(node);
-        }
-    }
-
-    state.sccs.sort();
-    state.sccs
-}
-
-fn canonicalize_cycle(cycle: &[String]) -> Vec<String> {
-    let Some((min_idx, _)) = cycle.iter().enumerate().min_by(|(_, a), (_, b)| a.cmp(b)) else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(cycle.len());
-    out.extend_from_slice(&cycle[min_idx..]);
-    out.extend_from_slice(&cycle[..min_idx]);
-    out
-}
-
 fn extract_cycles_from_scc(
     scc: &[String],
     adj: &BTreeMap<String, BTreeSet<String>>,
     edge_sites: &BTreeMap<(String, String), Vec<EdgeSite>>,
 ) -> Vec<CycleReport> {
-    let in_scc: BTreeSet<&str> = scc.iter().map(String::as_str).collect();
-    let mut seen_paths: BTreeSet<Vec<String>> = BTreeSet::new();
-    let mut reports = Vec::new();
-
-    for start in scc {
-        // BFS for shortest cycle starting and ending at `start` within this SCC.
-        let mut queue: std::collections::VecDeque<Vec<String>> = std::collections::VecDeque::new();
-        let mut visited: BTreeSet<String> = BTreeSet::new();
-        if let Some(neighbors) = adj.get(start.as_str()) {
-            for next in neighbors {
-                if !in_scc.contains(next.as_str()) {
-                    continue;
-                }
-                if next == start {
-                    continue;
-                }
-                visited.insert(next.clone());
-                queue.push_back(vec![start.clone(), next.clone()]);
-            }
-        }
-
-        while let Some(path) = queue.pop_front() {
-            let tail = path.last().expect("non-empty path");
-            if let Some(neighbors) = adj.get(tail.as_str()) {
-                for next in neighbors {
-                    if !in_scc.contains(next.as_str()) {
-                        continue;
-                    }
-                    if next == start {
-                        let canonical = canonicalize_cycle(&path);
-                        if seen_paths.insert(canonical.clone()) {
-                            let mut edges = Vec::with_capacity(canonical.len());
-                            for idx in 0..canonical.len() {
-                                let from = &canonical[idx];
-                                let to = &canonical[(idx + 1) % canonical.len()];
-                                if let Some(sites) = edge_sites.get(&(from.clone(), to.clone()))
-                                    && let Some(first) = sites.first()
-                                {
-                                    edges.push(first.clone());
-                                }
-                            }
-                            let label = format!("{} -> {}", canonical.join(" -> "), canonical[0]);
-                            reports.push(CycleReport {
-                                nodes: canonical,
-                                path: label,
-                                edges,
-                            });
-                        }
-                        break;
-                    } else if visited.insert(next.clone()) {
-                        let mut next_path = path.clone();
-                        next_path.push(next.clone());
-                        queue.push_back(next_path);
-                    }
+    let mut reports: Vec<CycleReport> = extract_scc_cycles(scc, adj)
+        .into_iter()
+        .map(|canonical| {
+            let mut edges = Vec::with_capacity(canonical.len());
+            for idx in 0..canonical.len() {
+                let from = &canonical[idx];
+                let to = &canonical[(idx + 1) % canonical.len()];
+                if let Some(sites) = edge_sites.get(&(from.clone(), to.clone()))
+                    && let Some(first) = sites.first()
+                {
+                    edges.push(first.clone());
                 }
             }
-        }
-    }
-
+            let label = format!("{} -> {}", canonical.join(" -> "), canonical[0]);
+            CycleReport {
+                nodes: canonical,
+                path: label,
+                edges,
+            }
+        })
+        .collect();
     reports.sort_by(|a, b| a.path.cmp(&b.path));
     reports
 }
@@ -398,32 +227,17 @@ pub fn analyze_rust_crate_deps(
     src_prefix: &str,
     check_server_layers: bool,
 ) -> (Vec<ModuleNodeMetrics>, Vec<CycleReport>, Vec<ReverseLayerViolation>, usize) {
-    let mut sorted: Vec<SourceFile> = files
-        .iter()
-        .map(|f| SourceFile {
-            path: normalize_posix_path(&f.path),
-            text: f.text.clone(),
-        })
-        .collect();
-    sorted.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let mut excluded_targets = BTreeSet::new();
-    let mut non_test_codes: BTreeMap<String, String> = BTreeMap::new();
+    let graph = CodeGraph::from_sources(files, |_| true);
     let mut known_modules = BTreeSet::new();
     let mut file_counts: BTreeMap<String, usize> = BTreeMap::new();
 
-    for file in &sorted {
-        if let Some(rel) = crate_src_rel(&file.path, src_prefix)
-            && let Some(top) = top_level_module_of_file(&rel)
+    for file in files {
+        let path = normalize_posix_path(&file.path);
+        if let Some(rel) = crate_src_rel(&path, src_prefix)
+            && let Some(top) = top_level_module_of_file(rel)
         {
             known_modules.insert(top);
         }
-        let no_comments = strip_rust_comments_and_literals(&file.text);
-        let stripped = strip_cfg_test_and_collect_excluded(&file.text, &no_comments, &file.path);
-        for target in stripped.excluded_submodules {
-            excluded_targets.insert(target);
-        }
-        non_test_codes.insert(file.path.clone(), stripped.code);
     }
 
     let mut outgoing: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -437,24 +251,21 @@ pub fn analyze_rust_crate_deps(
     let mut reverse_violations = Vec::new();
     let mut seen_reverse_sites: BTreeSet<(String, usize, String)> = BTreeSet::new();
 
-    for file in &sorted {
-        if is_excluded_by_cfg_test(&file.path, &excluded_targets) {
-            continue;
-        }
+    for indexed in &graph.files {
+        let file = &indexed.file;
         let Some(rel) = crate_src_rel(&file.path, src_prefix) else {
             continue;
         };
-        let Some(source_mod) = top_level_module_of_file(&rel) else {
+        let Some(source_mod) = top_level_module_of_file(rel) else {
             continue;
         };
         *file_counts.entry(source_mod.clone()).or_default() += 1;
 
-        let Some(mod_path) = file_module_path(&rel) else {
+        let Some(mod_path) = file_module_path(rel) else {
             continue;
         };
-        let non_test_code = non_test_codes.get(&file.path).map_or("", String::as_str);
-        let tokens = tokenize_rust(non_test_code);
-        let index = LineIndex::new(&file.text);
+        let tokens = tokenize_rust(&indexed.non_test_code);
+        let index = &indexed.index;
 
         for path_ref in extract_rust_path_refs(&tokens, None, true) {
             let Some(resolved) = resolve_crate_relative_segments(&path_ref, &mod_path) else {
@@ -484,7 +295,7 @@ pub fn analyze_rust_crate_deps(
             });
 
             if check_server_layers && seen_reverse_sites.insert((file.path.clone(), line, target_mod.clone())) {
-                check_server_reverse_layer_edge(&rel, &source_mod, target_mod, &file.path, line, &snippet, &mut reverse_violations);
+                check_server_reverse_layer_edge(rel, &source_mod, target_mod, &file.path, line, &snippet, &mut reverse_violations);
             }
         }
     }
@@ -1056,15 +867,6 @@ pub fn format_deps_report(report: &DepsReport, cycles_only: bool) -> String {
     }
 
     out.join("\n")
-}
-
-fn write_stdout_line(text: &str) -> Result<(), String> {
-    let mut stdout = io::stdout().lock();
-    match writeln!(stdout, "{text}") {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(err) => Err(format!("failed to write deps output: {err}")),
-    }
 }
 
 pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {

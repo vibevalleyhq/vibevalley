@@ -6,10 +6,10 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::rust_scan::{
-    LineIndex, SourceFile, SpanToken, is_excluded_by_cfg_test, is_ident_char, is_ident_start, next_char_len as utf8_char_len,
+use crate::codegraph::{
+    CodeGraph, LineIndex, SourceFile, SpanToken, is_ident_char, is_ident_start, next_char_len as utf8_char_len, parse_positive_usize,
     strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_ts_comments_keep_strings as strip_ts_comments_preserving_offsets,
-    tokenize_rust_spans as tokenize_rust_ident_and_punct, walk_matching_files,
+    tokenize_rust_spans as tokenize_rust_ident_and_punct, walk_matching_files, walk_rust_files,
 };
 
 const DEFAULT_MIN_LINES: usize = 25;
@@ -324,10 +324,6 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
     if cfg.strict && report.summary.total_findings > 0 { Ok(1) } else { Ok(0) }
 }
 
-fn parse_positive_usize(raw: &str) -> Option<usize> {
-    raw.parse::<usize>().ok().filter(|&n| n >= 1)
-}
-
 pub fn check_workspace(root: &Path, cfg: SsotConfig) -> Result<SsotReport, String> {
     let mut diagnostics = Vec::new();
     let mut clones = Vec::new();
@@ -480,21 +476,9 @@ fn unquote_string_literal(raw: &str) -> Option<String> {
 }
 
 fn collect_non_test_rust_files(root: &Path, subdirs: &[&str]) -> Result<Vec<(SourceFile, String)>, String> {
-    let raw_files = walk_matching_files(root, subdirs, |rel| rel.ends_with(".rs"))?;
-    let mut parsed = Vec::with_capacity(raw_files.len());
-    let mut excluded_targets = BTreeSet::new();
-    for file in raw_files {
-        let no_comments = strip_rust_comments_and_literals(&file.text);
-        let stripped = strip_cfg_test_and_collect_excluded(&file.text, &no_comments, &file.path);
-        for target in stripped.excluded_submodules {
-            excluded_targets.insert(target);
-        }
-        parsed.push((file, stripped.code));
-    }
-    Ok(parsed
-        .into_iter()
-        .filter(|(file, _)| !is_excluded_by_cfg_test(&file.path, &excluded_targets))
-        .collect())
+    let raw_files = walk_rust_files(root, subdirs)?;
+    let graph = CodeGraph::from_sources(&raw_files, |_| true);
+    Ok(graph.files.into_iter().map(|f| (f.file, f.non_test_code)).collect())
 }
 
 // ============================================================================

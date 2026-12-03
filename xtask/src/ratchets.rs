@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::rust_scan::{
-    LineIndex, SourceFile, collect_cfg_test_submodules, is_excluded_by_cfg_test, is_ident_char, is_ident_start, strip_rust_comments_and_literals,
-    strip_rust_non_code, walk_matching_files,
+use crate::codegraph::{
+    CodeGraph, CodeSite, LineIndex, SourceFile, collect_cfg_test_submodules, extract_sql_table_names, is_excluded_by_cfg_test, is_ident_char, is_ident_start,
+    is_test_path, skip_ws_bytes as skip_ws, strip_rust_comments_and_literals, strip_rust_non_code, walk_matching_files,
 };
 
 const CONCURRENCY_DOC: &str = "docs/style/rust-async-concurrency.md";
@@ -405,13 +405,6 @@ const TOKIO_BOUND_NEEDLES: &[&str] = &[
     "Handle::current",
 ];
 
-fn skip_ws(bytes: &[u8], mut p: usize) -> usize {
-    while p < bytes.len() && bytes[p].is_ascii_whitespace() {
-        p += 1;
-    }
-    p
-}
-
 /// The byte offset of the `)` closing the `(` at `open`, on code with comments and literals stripped.
 fn matching_paren(bytes: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0usize;
@@ -556,7 +549,7 @@ fn extract_path_prefix_before(code: &str, target_start: usize) -> &str {
         while seg_start > 0 && is_ident_char(bytes[seg_start - 1]) {
             seg_start -= 1;
         }
-        if seg_start == pos - 2 || !crate::rust_scan::is_ident_start(bytes[seg_start]) {
+        if seg_start == pos - 2 || !is_ident_start(bytes[seg_start]) {
             break;
         }
         pos = seg_start;
@@ -619,12 +612,6 @@ fn check_raw_tcp_http_mock(file: &SourceFile, stripped_rust: &str) -> Vec<Ratche
             details: Vec::new(),
         })
         .collect()
-}
-
-struct BlockOnSite {
-    file: String,
-    line: usize,
-    snippet: String,
 }
 
 const LEGACY_ATTACH_SLOTS: &[&str] = &[
@@ -867,7 +854,7 @@ fn collect_excluded_cfg_test_targets(files: &[SourceFile]) -> BTreeSet<String> {
     excluded_targets
 }
 
-fn collect_server_block_on_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
+fn collect_server_block_on_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<CodeSite> {
     let mut sites = Vec::new();
     for file in files {
         if !(file.path.starts_with("crates/server/src/") && file.path.ends_with(".rs")) {
@@ -883,7 +870,7 @@ fn collect_server_block_on_sites(files: &[SourceFile], excluded_targets: &BTreeS
         for offset in find_prefixed_call_matches(&non_test_code, "vibevalley_kit::", "rt::block_on", true) {
             let line = index.line_at(offset);
             if seen_line.insert(line) {
-                file_sites.push(BlockOnSite {
+                file_sites.push(CodeSite {
                     file: file.path.clone(),
                     line,
                     snippet: index.snippet_at(line).to_owned(),
@@ -918,27 +905,11 @@ fn is_bespoke_key_lock_line(compact_line: &str) -> bool {
     .any(|pat| after_map.contains(pat))
 }
 
-fn collect_bespoke_key_lock_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_bespoke_key_lock_crate_src(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_targets) {
-            continue;
-        }
-        let non_test_code = strip_rust_non_code(&file.text, &file.path);
-        let index = LineIndex::new(&file.text);
-        for (line_idx, line) in non_test_code.lines().enumerate() {
-            let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-            if is_bespoke_key_lock_line(&compact) {
-                let line_no = line_idx + 1;
-                sites.push(BlockOnSite {
-                    file: file.path.clone(),
-                    line: line_no,
-                    snippet: index.snippet_at(line_no).to_owned(),
-                });
-            }
-        }
-    }
-    sites
+fn collect_bespoke_key_lock_sites(graph: &CodeGraph) -> Vec<CodeSite> {
+    graph.collect_line_sites(is_bespoke_key_lock_crate_src, |line| {
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        is_bespoke_key_lock_line(&compact)
+    })
 }
 
 fn is_unbounded_cache_field_line(line: &str) -> bool {
@@ -973,29 +944,8 @@ fn is_domain_or_server_src_rs(path: &str) -> bool {
         .any(|prefix| path.starts_with(prefix))
 }
 
-fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_domain_or_server_src_rs(&file.path) {
-            continue;
-        }
-        if is_excluded_by_cfg_test(&file.path, excluded_targets) {
-            continue;
-        }
-        let non_test_code = strip_rust_non_code(&file.text, &file.path);
-        let index = LineIndex::new(&file.text);
-        for (line_idx, line) in non_test_code.lines().enumerate() {
-            if is_unbounded_cache_field_line(line) {
-                let line_no = line_idx + 1;
-                sites.push(BlockOnSite {
-                    file: file.path.clone(),
-                    line: line_no,
-                    snippet: index.snippet_at(line_no).to_owned(),
-                });
-            }
-        }
-    }
-    sites
+fn collect_unbounded_cache_sites(graph: &CodeGraph) -> Vec<CodeSite> {
+    graph.collect_line_sites(is_domain_or_server_src_rs, is_unbounded_cache_field_line)
 }
 
 fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<RatchetViolation>) {
@@ -1067,7 +1017,8 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
         });
     }
 
-    let key_lock_sites = collect_bespoke_key_lock_sites(&sorted, &excluded_server_tests);
+    let graph = CodeGraph::from_sources(&sorted, |p| is_bespoke_key_lock_crate_src(p) || is_domain_or_server_src_rs(p));
+    let key_lock_sites = collect_bespoke_key_lock_sites(&graph);
     if key_lock_sites.len() > SERVER_BESPOKE_KEY_LOCK_CEILING {
         for site in &key_lock_sites {
             violations.push(RatchetViolation {
@@ -1082,7 +1033,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
         }
     }
 
-    let cache_sites = collect_unbounded_cache_sites(&sorted, &excluded_server_tests);
+    let cache_sites = collect_unbounded_cache_sites(&graph);
     if cache_sites.len() > SERVER_UNBOUNDED_CACHE_CEILING {
         for site in &cache_sites {
             violations.push(RatchetViolation {
@@ -1223,12 +1174,45 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
     )
 }
 
+fn collect_raw_non_test_line_sites(
+    files: &[SourceFile],
+    excluded_tests: &BTreeSet<String>,
+    path_pred: impl Fn(&str) -> bool,
+    line_pred: impl Fn(&str) -> bool,
+    max_snippet_chars: Option<usize>,
+) -> Vec<CodeSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !path_pred(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_pred(line) {
+                let trimmed = line.trim();
+                let snippet = match max_snippet_chars {
+                    Some(limit) => trimmed.chars().take(limit).collect(),
+                    None => trimmed.to_owned(),
+                };
+                sites.push(CodeSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet,
+                });
+            }
+        }
+    }
+    sites
+}
+
 fn is_raw_path_join_audited_path(rel_path: &str) -> bool {
     (rel_path == "crates/note/src/storage.rs" || rel_path.starts_with("crates/server/src/storage/") || rel_path.starts_with("crates/server/src/agent/tool/"))
         && rel_path.ends_with(".rs")
-        && !rel_path.ends_with("_tests.rs")
-        && !rel_path.ends_with("/tests.rs")
-        && !rel_path.contains("/tests/")
+        && !is_test_path(rel_path)
 }
 
 fn line_has_raw_path_join(line: &str) -> bool {
@@ -1246,36 +1230,12 @@ fn line_has_raw_path_join(line: &str) -> bool {
     true
 }
 
-fn collect_raw_path_join_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<RedundantAsyncSuffixSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_raw_path_join_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
-            continue;
-        }
-        let cfg_test_start = first_cfg_test_line(&file.text);
-        for (idx, line) in file.text.lines().enumerate() {
-            let line_no = idx + 1;
-            if cfg_test_start.is_some_and(|start| line_no >= start) {
-                break;
-            }
-            if line_has_raw_path_join(line) {
-                sites.push(RedundantAsyncSuffixSite {
-                    file: file.path.clone(),
-                    line: line_no,
-                    snippet: line.trim().to_owned(),
-                });
-            }
-        }
-    }
-    sites
+fn collect_raw_path_join_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CodeSite> {
+    collect_raw_non_test_line_sites(files, excluded_tests, is_raw_path_join_audited_path, line_has_raw_path_join, None)
 }
 
 fn is_redundant_async_suffix_audited_path(rel_path: &str) -> bool {
-    (rel_path.starts_with("crates/") || rel_path.starts_with("apps/mac/src/"))
-        && rel_path.ends_with(".rs")
-        && !rel_path.ends_with("_tests.rs")
-        && !rel_path.ends_with("/tests.rs")
-        && !rel_path.contains("/tests/")
+    (rel_path.starts_with("crates/") || rel_path.starts_with("apps/mac/src/")) && rel_path.ends_with(".rs") && !is_test_path(rel_path)
 }
 
 fn line_has_async_fn_async_suffix(line: &str) -> bool {
@@ -1288,43 +1248,18 @@ fn line_has_async_fn_async_suffix(line: &str) -> bool {
     ident.len() > "_async".len() && ident.ends_with("_async")
 }
 
-struct RedundantAsyncSuffixSite {
-    file: String,
-    line: usize,
-    snippet: String,
-}
-
-fn collect_redundant_async_suffix_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<RedundantAsyncSuffixSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_redundant_async_suffix_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
-            continue;
-        }
-        let cfg_test_start = first_cfg_test_line(&file.text);
-        for (idx, line) in file.text.lines().enumerate() {
-            let line_no = idx + 1;
-            if cfg_test_start.is_some_and(|start| line_no >= start) {
-                break;
-            }
-            if line_has_async_fn_async_suffix(line) {
-                sites.push(RedundantAsyncSuffixSite {
-                    file: file.path.clone(),
-                    line: line_no,
-                    snippet: line.trim().chars().take(100).collect(),
-                });
-            }
-        }
-    }
-    sites
+fn collect_redundant_async_suffix_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CodeSite> {
+    collect_raw_non_test_line_sites(
+        files,
+        excluded_tests,
+        is_redundant_async_suffix_audited_path,
+        line_has_async_fn_async_suffix,
+        Some(100),
+    )
 }
 
 fn is_mirror_enum_audited_path(rel_path: &str) -> bool {
-    rel_path.starts_with("crates/")
-        && rel_path.ends_with(".rs")
-        && !rel_path.ends_with("_tests.rs")
-        && !rel_path.ends_with("/tests.rs")
-        && !rel_path.contains("/tests/")
-        && !rel_path.ends_with("crates/kit/src/core/mirror.rs")
+    rel_path.starts_with("crates/") && rel_path.ends_with(".rs") && !is_test_path(rel_path) && !rel_path.ends_with("crates/kit/src/core/mirror.rs")
 }
 
 fn extract_unit_variant(segment: &str) -> Option<(&str, &str)> {
@@ -1353,38 +1288,12 @@ fn line_has_mirror_enum_branch(line: &str) -> bool {
     lhs_var == rhs_var && lhs_ty != rhs_ty
 }
 
-struct MirrorEnumBranchSite {
-    file: String,
-    line: usize,
-    snippet: String,
-}
-
-fn collect_mirror_enum_branch_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<MirrorEnumBranchSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_mirror_enum_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
-            continue;
-        }
-        let cfg_test_start = first_cfg_test_line(&file.text);
-        for (idx, line) in file.text.lines().enumerate() {
-            let line_no = idx + 1;
-            if cfg_test_start.is_some_and(|start| line_no >= start) {
-                break;
-            }
-            if line_has_mirror_enum_branch(line) {
-                sites.push(MirrorEnumBranchSite {
-                    file: file.path.clone(),
-                    line: line_no,
-                    snippet: line.trim().chars().take(100).collect(),
-                });
-            }
-        }
-    }
-    sites
+fn collect_mirror_enum_branch_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CodeSite> {
+    collect_raw_non_test_line_sites(files, excluded_tests, is_mirror_enum_audited_path, line_has_mirror_enum_branch, Some(100))
 }
 
 fn is_cjk_literal_audited_path(rel_path: &str) -> bool {
-    if !rel_path.ends_with(".rs") || rel_path.ends_with("_tests.rs") || rel_path.ends_with("/tests.rs") || rel_path.contains("/tests/") {
+    if !rel_path.ends_with(".rs") || is_test_path(rel_path) {
         return false;
     }
     const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "crates/agent/src/"];
@@ -1416,38 +1325,12 @@ fn line_has_cjk_in_string_literal(line: &str) -> bool {
     false
 }
 
-struct CjkLiteralSite {
-    file: String,
-    line: usize,
-    snippet: String,
-}
-
-fn collect_cjk_literal_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CjkLiteralSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_cjk_literal_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
-            continue;
-        }
-        let cfg_test_start = first_cfg_test_line(&file.text);
-        for (idx, line) in file.text.lines().enumerate() {
-            let line_no = idx + 1;
-            if cfg_test_start.is_some_and(|start| line_no >= start) {
-                break;
-            }
-            if line_has_cjk_in_string_literal(line) {
-                sites.push(CjkLiteralSite {
-                    file: file.path.clone(),
-                    line: line_no,
-                    snippet: line.trim().chars().take(100).collect(),
-                });
-            }
-        }
-    }
-    sites
+fn collect_cjk_literal_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CodeSite> {
+    collect_raw_non_test_line_sites(files, excluded_tests, is_cjk_literal_audited_path, line_has_cjk_in_string_literal, Some(100))
 }
 
 fn is_secret_field_audited_path(rel_path: &str) -> bool {
-    if !rel_path.ends_with(".rs") || rel_path.ends_with("_tests.rs") || rel_path.ends_with("/tests.rs") || rel_path.contains("/tests/") {
+    if !rel_path.ends_with(".rs") || is_test_path(rel_path) {
         return false;
     }
     const PREFIXES: &[&str] = &[
@@ -1537,15 +1420,8 @@ fn extract_in_flight_db_enums(enums_src: &str) -> BTreeSet<String> {
 }
 
 fn extract_sql_table_name(entity_src: &str) -> Option<String> {
-    let start = entity_src.find("sql_table!")? + "sql_table!".len();
-    let after_macro = entity_src[start..].trim_start();
-    let body = after_macro.strip_prefix('{').or_else(|| after_macro.strip_prefix('('))?;
-    let paren_open = body.find('(')?;
-    let paren_close = body[paren_open + 1..].find(')')?;
-    let inner = body[paren_open + 1..paren_open + 1 + paren_close].trim();
-    let after_quote = inner.strip_prefix('"')?;
-    let end_quote = after_quote.find('"')?;
-    Some(after_quote[..end_quote].to_owned())
+    let index = LineIndex::new(entity_src);
+    extract_sql_table_names(entity_src, entity_src, &index).into_iter().next().map(|(_, name)| name)
 }
 
 fn extract_registered_reconcile_tables(reconcile_src: &str) -> BTreeSet<String> {

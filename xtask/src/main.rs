@@ -6,13 +6,13 @@ pub mod arch_metrics;
 mod boundaries;
 mod changed;
 mod clean_cache;
+mod codegraph;
 mod deps;
 mod deps_budget;
 mod flow;
 mod map;
 mod qa;
 mod ratchets;
-mod rust_scan;
 mod ssot;
 mod trace;
 
