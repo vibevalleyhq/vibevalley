@@ -4,7 +4,7 @@ use crate::engine::whiteboard::{
     FramePaintInput, InteractionMode, Point2, PointerButton as WbPointerButton, PointerInput, Tool, measure_text_span, paint_board_frame, split_text_runs,
 };
 
-use super::state::{WbState, animations_disabled, map_mods, map_mouse_btn};
+use super::state::{MINIMAP_AUTO_OPEN_MIN_WIDTH, WbState, animations_disabled, map_mods, map_mouse_btn};
 use super::text_layer::build_text_layer;
 
 pub(super) fn build_stage(st: &WbState) -> View {
@@ -58,6 +58,12 @@ pub(super) fn build_stage(st: &WbState) -> View {
             let prev = st_layout.viewport_size.get_untracked();
             if (prev.0 - w).abs() > 0.5 || (prev.1 - h).abs() > 0.5 {
                 st_layout.viewport_size.set((w, h));
+                if !st_layout.minimap_user_toggled.get() {
+                    let should_open = w >= MINIMAP_AUTO_OPEN_MIN_WIDTH;
+                    if st_layout.minimap_open.get_untracked() != should_open {
+                        st_layout.minimap_open.set(should_open);
+                    }
+                }
                 let zoom = {
                     let mut ctrl = st_layout.controller.borrow_mut();
                     ctrl.set_viewport_size(f64::from(w), f64::from(h));
@@ -72,6 +78,7 @@ pub(super) fn build_stage(st: &WbState) -> View {
         })
         .child(board_canvas)
         .on_press_down(move |e: &PressEvent| {
+            st_down.minimap_dragging.set(false);
             st_down.context_menu.set(None);
             st_down.sticker_picker_open.set(false);
             st_down.template_picker_open.set(false);
@@ -147,6 +154,7 @@ pub(super) fn build_stage(st: &WbState) -> View {
             st_move.maybe_emit_cursor(screen_pos);
         })
         .on_mouse_up(move |e: &MouseEvent| {
+            st_up.minimap_dragging.set(false);
             let was_active = !matches!(st_up.controller.borrow().mode, InteractionMode::Idle);
             if !was_active {
                 return;

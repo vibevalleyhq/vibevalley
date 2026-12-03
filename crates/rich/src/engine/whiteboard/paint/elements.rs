@@ -561,7 +561,7 @@ fn paint_arrow_geom(
         };
         painter = paint_head_shape(painter, head, head_color);
     }
-    let end_alpha = if reveal_t < 0.999 { ((reveal_t - 0.85) / 0.15).clamp(0.0, 1.0) } else { 1.0 };
+    let end_alpha = if reveal_t < 0.999 { ((reveal_t - 0.82) / 0.18).clamp(0.0, 1.0) } else { 1.0 };
     if end_alpha > 0.01
         && let Some(head) = arrowhead_geometry(geom.end, geom.end_dir, end_head, head_scale)
     {

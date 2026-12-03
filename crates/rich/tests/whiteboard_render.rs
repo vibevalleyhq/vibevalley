@@ -858,11 +858,11 @@ fn vv_whiteboard_borderless_inline_editor_commits_on_outside_click_and_cancels_o
     let root_id = harness.find_test_id("whiteboard-native-root").expect("root should mount");
     let canvas_id = harness.find_test_id("wb-canvas").expect("wb-canvas should mount");
 
-    // Verify single atomic full-stage board canvas (the 17 toolbar `svg()` icons also mount as 14px Canvas views).
+    // Verify single atomic full-stage board canvas (toolbar `svg()` icons are 14px and minimap is 164px).
     let stage_canvases = harness
         .frames
         .iter()
-        .filter(|(id, frame)| harness.kinds.get(id) == Some(&nsh_core::ViewKind::Canvas) && frame.size.width.0 > 100.0)
+        .filter(|(id, frame)| harness.kinds.get(id) == Some(&nsh_core::ViewKind::Canvas) && frame.size.width.0 > 300.0)
         .count();
     assert_eq!(stage_canvases, 1, "VvWhiteboard should mount exactly one full-stage atomic board canvas");
     assert_eq!(harness.find_all_test_ids("wb-canvas").len(), 1);
@@ -989,14 +989,15 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
     WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
     WB_PRESENCES.with(|s| s.borrow_mut().clear());
 
-    // 1. Wide desktop viewport: at most 2 floating HUD groups (wb-top-right-hud + wb-bottom-dock),
-    //    no separate wb-top-left-hud or wb-zoom-bar, and minimap expands upward above bottom dock.
+    // 1. Wide desktop viewport: top-right HUD + centered bottom dock + bottom-right Zoom/Minimap cluster
+    //    (minimap shown by default on wide canvases, toggleable, never overlapping dock or top HUD).
     let mut wide = TestHarness::mount_with_size(Root::of::<WhiteboardTestRoot>(), Size::new(px(1280.0), px(760.0)));
     let stage = frame_rect(&wide, "wb-stage");
     assert!(wide.find_test_id("wb-top-left-hud").is_none(), "top-left HUD consolidated");
-    assert!(wide.find_test_id("wb-zoom-bar").is_none(), "zoom controls consolidated into bottom dock");
     let top_right = frame_rect(&wide, "wb-top-right-hud");
     let dock = frame_rect(&wide, "wb-bottom-dock");
+    let zoom_bar = frame_rect(&wide, "wb-zoom-bar");
+    let minimap_default = frame_rect(&wide, "wb-minimap-card");
 
     assert!((top_right.1 - 12.0).abs() <= 1.5, "top-right HUD should sit at top 12px: {top_right:?}");
     assert!(
@@ -1006,6 +1007,18 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
     assert!(
         (stage.3 - dock.3 - 12.0).abs() <= 1.5,
         "bottom dock should sit at bottom 12px: stage={stage:?} dock={dock:?}"
+    );
+    assert!(
+        (stage.3 - zoom_bar.3 - 12.0).abs() <= 1.5 && (stage.2 - zoom_bar.2 - 12.0).abs() <= 1.5,
+        "zoom bar should sit at bottom-right 12px: stage={stage:?} zoom_bar={zoom_bar:?}"
+    );
+    assert!(
+        !rects_overlap(dock, zoom_bar),
+        "bottom dock and zoom bar must not overlap: dock={dock:?} zoom_bar={zoom_bar:?}"
+    );
+    assert!(
+        minimap_default.3 <= zoom_bar.1 + 0.5 && minimap_default.1 >= top_right.3 + 8.0,
+        "default wide minimap must sit above zoom bar and below top HUD: minimap={minimap_default:?} zoom_bar={zoom_bar:?} top_right={top_right:?}"
     );
     let dock_center_x = (dock.0 + dock.2) * 0.5;
     let stage_center_x = (stage.0 + stage.2) * 0.5;
@@ -1035,14 +1048,17 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
         top_right.3
     );
 
-    // Expand minimap -> opens upward above bottom dock (never overflowing bottom or overlapping dock/top HUD).
+    // Toggle minimap off and back on -> opens upward above zoom bar (never overflowing or overlapping).
+    let minimap_btn = wide.find_test_id("wb-minimap-toggle").expect("wb-minimap-toggle present");
+    assert!(wide.press(minimap_btn));
+    assert!(wide.find_test_id("wb-minimap-card").is_none(), "pressing minimap toggle should hide minimap");
     let minimap_btn = wide.find_test_id("wb-minimap-toggle").expect("wb-minimap-toggle present");
     assert!(wide.press(minimap_btn));
     let minimap_card = frame_rect(&wide, "wb-minimap-card");
-    let dock_after = frame_rect(&wide, "wb-bottom-dock");
+    let zoom_after = frame_rect(&wide, "wb-zoom-bar");
     assert!(
-        minimap_card.3 <= dock_after.1 + 0.5,
-        "expanded minimap must open above bottom dock: minimap={minimap_card:?} dock={dock_after:?}"
+        minimap_card.3 <= zoom_after.1 + 0.5,
+        "expanded minimap must open above zoom bar: minimap={minimap_card:?} zoom_bar={zoom_after:?}"
     );
     assert!(
         minimap_card.1 >= top_right.3 + 8.0,
@@ -1052,20 +1068,23 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
     // Light & dark theme switch keeps the exact HUD geometry intact.
     wide.set_dark(true);
     let minimap_dark = frame_rect(&wide, "wb-minimap-card");
-    let dock_dark = frame_rect(&wide, "wb-bottom-dock");
-    assert!(minimap_dark.3 <= dock_dark.1 + 0.5);
+    let zoom_dark = frame_rect(&wide, "wb-zoom-bar");
+    assert!(minimap_dark.3 <= zoom_dark.1 + 0.5);
 
     // 2. Narrower viewport (900x700) + right inspector drawer open + minimap expanded:
-    //    bottom dock, minimap card, and inspector sidebar must never overlap each other.
+    //    bottom dock, zoom bar, minimap card, and inspector sidebar must never overlap each other.
     let mut narrow = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
     let inspector_btn = narrow.find_test_id("wb-inspector-toggle").expect("wb-inspector-toggle present");
     assert!(narrow.press(inspector_btn));
-    let minimap_btn = narrow.find_test_id("wb-minimap-toggle").expect("wb-minimap-toggle present");
-    assert!(narrow.press(minimap_btn));
+    if narrow.find_test_id("wb-minimap-card").is_none() {
+        let minimap_btn = narrow.find_test_id("wb-minimap-toggle").expect("wb-minimap-toggle present");
+        assert!(narrow.press(minimap_btn));
+    }
 
     let narrow_stage = frame_rect(&narrow, "wb-stage");
     let inspector = frame_rect(&narrow, "wb-inspector");
     let narrow_dock = frame_rect(&narrow, "wb-bottom-dock");
+    let narrow_zoom = frame_rect(&narrow, "wb-zoom-bar");
     let narrow_minimap = frame_rect(&narrow, "wb-minimap-card");
 
     assert!(
@@ -1073,20 +1092,20 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
         "bottom dock must stay left of open inspector: dock={narrow_dock:?} inspector={inspector:?}"
     );
     assert!(
-        narrow_minimap.2 <= inspector.0 + 0.5,
-        "minimap card must stay left of open inspector: minimap={narrow_minimap:?} inspector={inspector:?}"
+        narrow_zoom.2 <= inspector.0 + 0.5 && narrow_minimap.2 <= inspector.0 + 0.5,
+        "zoom bar and minimap card must stay left of open inspector: zoom={narrow_zoom:?} minimap={narrow_minimap:?} inspector={inspector:?}"
     );
     assert!(
-        narrow_minimap.3 <= narrow_dock.1 + 0.5,
-        "minimap card must stay above bottom dock when inspector is open: minimap={narrow_minimap:?} dock={narrow_dock:?}"
+        narrow_minimap.3 <= narrow_zoom.1 + 0.5,
+        "minimap card must stay above zoom bar when inspector is open: minimap={narrow_minimap:?} zoom={narrow_zoom:?}"
     );
     assert!(
-        !rects_overlap(narrow_dock, narrow_minimap),
-        "bottom dock and minimap must not overlap when inspector is open: dock={narrow_dock:?} minimap={narrow_minimap:?}"
+        !rects_overlap(narrow_dock, narrow_zoom) && !rects_overlap(narrow_dock, narrow_minimap),
+        "bottom dock must not overlap zoom bar or minimap when inspector is open: dock={narrow_dock:?} zoom={narrow_zoom:?} minimap={narrow_minimap:?}"
     );
     assert!(
-        !rects_overlap(narrow_dock, inspector) && !rects_overlap(narrow_minimap, inspector),
-        "bottom dock and minimap must not overlap inspector drawer"
+        !rects_overlap(narrow_dock, inspector) && !rects_overlap(narrow_zoom, inspector) && !rects_overlap(narrow_minimap, inspector),
+        "bottom dock, zoom bar, and minimap must not overlap inspector drawer"
     );
 }
 
