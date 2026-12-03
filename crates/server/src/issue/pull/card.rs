@@ -105,12 +105,12 @@ async fn fill(gh: &HostRunner, card: &GitHubRef) -> Option<GitHubRef> {
 
 impl Pull {
     /// `issue.github.list`.
-    pub async fn issue_github_async(&self, id: &str) -> Result<Vec<GitHubRef>, ApiError> {
+    pub async fn issue_github(&self, id: &str) -> Result<Vec<GitHubRef>, ApiError> {
         let Some(board) = &self.board else {
             return Ok(vec![]);
         };
-        let issue = board.get_async(id).await?;
-        let body = board.read_body_note_markdown_async(&issue).await;
+        let issue = board.get(id).await?;
+        let body = board.read_body_note_markdown(&issue).await;
         let cards = issue_github_refs(&issue, &body);
         let filled: Vec<_> = cards
             .iter()

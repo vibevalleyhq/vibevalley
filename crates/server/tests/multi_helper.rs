@@ -363,7 +363,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "rev-repo" })).biz_code, 0);
     block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
@@ -407,7 +407,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
         assert!(open.disallowed_tools.iter().any(|t| t == "bash" || t == "Bash"));
     }
 
-    let sessions = block_on(app.test_internals().board.sessions_async()).unwrap();
+    let sessions = block_on(app.test_internals().board.sessions()).unwrap();
     let rev_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("reviewer")).collect();
     assert_eq!(rev_sessions.len(), 2);
     for s in rev_sessions {
@@ -468,7 +468,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "bound-repo" })).biz_code, 0);
     block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
@@ -487,7 +487,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
     let mut mandate = IssueMandate::explicit("test", false);
     mandate.max_bot_review_rounds = 1;
-    block_on(app.test_internals().board.set_mandate_async(&issue_id, mandate)).unwrap();
+    block_on(app.test_internals().board.set_mandate(&issue_id, mandate)).unwrap();
     assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
 
     // Coder runs 2 rounds (initial + 1 rejection); after round 2, max_bot_review_rounds=1 blocks a 2nd auto-review.
@@ -585,7 +585,7 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "collab-repo" })).biz_code, 0);
     block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
@@ -647,7 +647,7 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let (_diff2, idx2) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran round 2");
     assert_eq!(idx2, 1);
 
-    let sessions = block_on(app.test_internals().board.sessions_async()).unwrap();
+    let sessions = block_on(app.test_internals().board.sessions()).unwrap();
     let collab_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("security")).collect();
     assert_eq!(collab_sessions.len(), 1, "should reuse existing collaborator session: {collab_sessions:?}");
     assert_eq!(coder_rt.prompts.lock().unwrap().len(), 1);

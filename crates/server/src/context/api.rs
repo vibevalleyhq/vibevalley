@@ -187,7 +187,7 @@ pub trait Mcp: Send + Sync + 'static {
 pub type SharedMcp = Arc<dyn Mcp>;
 
 /// Executes one JSON-RPC MCP message or batch asynchronously through [`Mcp::message_json_async`].
-pub async fn dispatch_mcp_message_async(door: SharedMcp, token: String, message_json: String) -> Result<Option<String>, String> {
+pub async fn dispatch_mcp_message(door: SharedMcp, token: String, message_json: String) -> Result<Option<String>, String> {
     let parsed: Value = serde_json::from_str(&message_json).map_err(|e| e.to_string())?;
     match parsed {
         Value::Array(batch) => {
@@ -257,7 +257,7 @@ pub trait MachineBus: Send + Sync + 'static {
         mcp: Option<SharedMcp>,
         req: vibevalley_protocol::MachineMcpRequest,
     ) -> BoxFuture<'static, vibevalley_protocol::MachineMcpResponse> {
-        Box::pin(dispatch_mcp_tunnel_async(mcp, req))
+        Box::pin(dispatch_mcp_tunnel(mcp, req))
     }
 }
 
@@ -265,7 +265,7 @@ pub type SharedMachineBus = Arc<dyn MachineBus>;
 
 /// Executes a reverse-tunneled MCP JSON-RPC HTTP request against `mcp`,
 /// preserving the same single/batch semantics and device-token guard as `POST /mcp`.
-pub async fn dispatch_mcp_tunnel_async(mcp: Option<SharedMcp>, req: vibevalley_protocol::MachineMcpRequest) -> vibevalley_protocol::MachineMcpResponse {
+pub async fn dispatch_mcp_tunnel(mcp: Option<SharedMcp>, req: vibevalley_protocol::MachineMcpRequest) -> vibevalley_protocol::MachineMcpResponse {
     let reply = |status: u16, body: String| vibevalley_protocol::MachineMcpResponse {
         request_id: req.request_id.clone(),
         status,
@@ -288,7 +288,7 @@ pub async fn dispatch_mcp_tunnel_async(mcp: Option<SharedMcp>, req: vibevalley_p
     let Some(door) = mcp else {
         return reply(503, r#"{"error":"no MCP here"}"#.to_string());
     };
-    match dispatch_mcp_message_async(door, req.session_token.clone(), req.body.clone()).await {
+    match dispatch_mcp_message(door, req.session_token.clone(), req.body.clone()).await {
         Ok(Some(body)) => reply(200, body),
         Ok(None) => reply(202, String::new()),
         Err(_) => reply(

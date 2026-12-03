@@ -45,6 +45,7 @@ pub struct VendorError {
     pub outcome: Outcome,
     pub status: Option<u16>,
     pub code: Option<String>,
+    pub message: Option<String>,
 }
 
 impl VendorError {
@@ -54,6 +55,7 @@ impl VendorError {
             outcome,
             status: None,
             code: None,
+            message: None,
         }
     }
 
@@ -76,6 +78,9 @@ impl std::fmt::Display for VendorError {
         }
         if let Some(code) = &self.code {
             write!(f, " [{code}]")?;
+        }
+        if let Some(message) = &self.message {
+            write!(f, ": {message}")?;
         }
         Ok(())
     }
@@ -107,11 +112,13 @@ fn invalid_response() -> VendorError {
 const REJECTED: [u16; 6] = [400, 401, 403, 413, 422, 429];
 
 fn classify_http_status(status: u16, raw: &[u8], rejected_not_found_codes: &[&str], include_code: bool) -> VendorError {
-    let parsed_code = if include_code || (status == 404 && !rejected_not_found_codes.is_empty()) {
-        serde_json::from_slice::<WireErrorBody>(raw).ok().and_then(|e| e.error).and_then(|e| e.code)
+    let parsed = if include_code || (status == 404 && !rejected_not_found_codes.is_empty()) {
+        serde_json::from_slice::<WireErrorBody>(raw).ok().and_then(|e| e.error)
     } else {
         None
     };
+    let parsed_code = parsed.as_ref().and_then(|e| e.code.clone());
+    let parsed_message = parsed.and_then(|e| e.message);
     let missing = status == 404 && parsed_code.as_deref().is_some_and(|c| rejected_not_found_codes.contains(&c));
     let outcome = if REJECTED.contains(&status) || missing {
         Outcome::Rejected
@@ -123,6 +130,7 @@ fn classify_http_status(status: u16, raw: &[u8], rejected_not_found_codes: &[&st
         outcome,
         status: Some(status),
         code: if include_code { parsed_code } else { None },
+        message: if include_code { parsed_message } else { None },
     }
 }
 
@@ -199,6 +207,12 @@ struct WireErrorBody {
 #[derive(Deserialize)]
 struct WireErrorDetail {
     code: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WireSyncTranscription {
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -656,7 +670,10 @@ impl Moss {
         let cancel = req.stop.map(Stop::token).unwrap_or_default();
         self.fetch.clone().fetch_async(request, cancel).await.map_err(|e| match e {
             FetchError::Timeout => VendorError::new(Reason::Timeout, Outcome::Unknown),
-            FetchError::Network(_) => VendorError::new(Reason::Network, Outcome::Unknown),
+            FetchError::Network(why) => VendorError {
+                message: Some(why),
+                ..VendorError::new(Reason::Network, Outcome::Unknown)
+            },
         })
     }
 
@@ -830,9 +847,7 @@ impl Moss {
     }
 
     pub fn prepare_speech(model: &str, text: &str, voice: &str, format: &str) -> Result<MossBody, VendorError> {
-        let flash = model
-            .parse::<vibevalley_realtime::moss::SpeechModel>()
-            .is_ok_and(vibevalley_realtime::moss::SpeechModel::is_flash);
+        let flash = is_flash_speech_model(model);
         let pauses_ok = if !flash {
             !text.contains("[pause")
         } else {
@@ -970,10 +985,7 @@ impl Moss {
 
     /// Streams SSE speech events into `tx`; ends with `Done` or fails.
     pub async fn speech_stream(&self, key: &str, body: &MossBody, stop: &Stop, tx: tokio::sync::mpsc::Sender<SpeechEvent>) -> Result<(), StreamError> {
-        let flash = body.0["model"]
-            .as_str()
-            .and_then(|m| m.parse::<vibevalley_realtime::moss::SpeechModel>().ok())
-            .is_some_and(vibevalley_realtime::moss::SpeechModel::is_flash);
+        let flash = body.0["model"].as_str().is_some_and(is_flash_speech_model);
         if !flash || body.0["response_format"] != "pcm" {
             return Err(StreamError::Vendor(invalid_input()));
         }
@@ -1391,6 +1403,65 @@ impl Moss {
             created_at_seconds: JsNumber(r.created_at as f64),
         })
     }
+
+    /// Probes whether `key` is accepted by MOSS (`GET /audio/voices?limit=1`).
+    pub async fn check_key(&self, key: &str, stop: &Stop) -> Result<(), VendorError> {
+        let _: Value = self
+            .call(VendorCall {
+                key,
+                method: "GET",
+                path: "/audio/voices?limit=1",
+                body: None,
+                timeout: Duration::from_secs(8),
+                audio: true,
+                stop: Some(stop),
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Synchronously transcribes an in-memory WAV clip (`POST /audio/transcriptions` multipart).
+    pub async fn transcribe_wav(&self, key: &str, model: &str, wav: Vec<u8>, stop: &Stop) -> Result<String, VendorError> {
+        if !TRANSCRIPTION_MODELS.contains(&model) || wav.is_empty() {
+            return Err(invalid_input());
+        }
+        let parts = vec![
+            Part {
+                name: "model".into(),
+                filename: None,
+                kind: String::new(),
+                bytes: Box::new(std::io::Cursor::new(model.as_bytes().to_vec())),
+            },
+            Part {
+                name: "stream".into(),
+                filename: None,
+                kind: String::new(),
+                bytes: Box::new(std::io::Cursor::new(b"false".to_vec())),
+            },
+            Part {
+                name: "file".into(),
+                filename: Some("clip.wav".into()),
+                kind: "audio/wav".into(),
+                bytes: Box::new(std::io::Cursor::new(wav)),
+            },
+        ];
+        let r: WireSyncTranscription = self
+            .call(VendorCall {
+                key,
+                method: "POST",
+                path: "/audio/transcriptions",
+                body: Some(multipart(parts)),
+                timeout: Duration::from_secs(60),
+                audio: true,
+                stop: Some(stop),
+            })
+            .await?;
+        Ok(r.text)
+    }
+}
+
+fn is_flash_speech_model(model: &str) -> bool {
+    model.starts_with("moss-tts-2.0-flash") || model.starts_with("moss-tts-1.5-flash")
 }
 
 fn file_id_ok(id: &str) -> bool {

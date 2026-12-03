@@ -105,7 +105,7 @@ impl Kit {
         Schedule::new(self.clone())
     }
 
-    pub async fn close_async(&self, grace: Duration) -> bool {
+    pub async fn close(&self, grace: Duration) -> bool {
         self.lifecycle.shutdown_all(&self.task, grace, grace).await
     }
 }

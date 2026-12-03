@@ -58,7 +58,7 @@ pub struct LiveWriter(WsSender);
 pub struct LiveReader(WsReceiver);
 
 /// Opens `url` with the key in the `Authorization` header; MOSS refuses keys in the query.
-pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
+pub async fn connect(url: &str, key: &Secret, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
     let socket = vibevalley_kit::ws::connect(url)
         .bearer(key)
         .timeout(CONNECT_TIMEOUT)
@@ -83,7 +83,7 @@ vibevalley_kit::mirror_enum!(
 );
 
 impl LiveWriter {
-    pub async fn send_async(&mut self, frame: &LiveFrame) -> Result<(), Error> {
+    pub async fn send(&mut self, frame: &LiveFrame) -> Result<(), Error> {
         match vibevalley_kit::task::timeout(SEND_TIMEOUT, self.0.send_text(frame.to_json())).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
@@ -92,7 +92,7 @@ impl LiveWriter {
     }
 
     /// One tagged uplink frame from [`super::Session::push_mic`].
-    pub async fn send_binary_async(&mut self, frame: Vec<u8>) -> Result<(), Error> {
+    pub async fn send_binary(&mut self, frame: Vec<u8>) -> Result<(), Error> {
         match vibevalley_kit::task::timeout(SEND_TIMEOUT, self.0.send_binary(frame)).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
@@ -100,14 +100,14 @@ impl LiveWriter {
         }
     }
 
-    pub async fn close_async(mut self) {
+    pub async fn close(mut self) {
         let _ = vibevalley_kit::task::timeout(500.millis(), self.0.close()).await;
     }
 }
 
 impl LiveReader {
     /// Next text or audio frame; pings are answered by the socket on the next write.
-    pub async fn recv_async(&mut self) -> Result<Incoming, Error> {
+    pub async fn recv(&mut self) -> Result<Incoming, Error> {
         loop {
             match self.0.recv().await {
                 Some(Ok(WsFrame::Text(text))) => return Ok(Incoming::Text(text)),

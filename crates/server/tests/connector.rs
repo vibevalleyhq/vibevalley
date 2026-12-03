@@ -1161,7 +1161,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#ops-bridge" }));
 
     let board = s.test_internals().board.clone();
-    let issue = vibevalley_kit::rt::block_on(board.create_async(NewIssue {
+    let issue = vibevalley_kit::rt::block_on(board.create(NewIssue {
         title: "微信个人推送".into(),
         description: "测试各阶段通知".into(),
         repo: Some(main_repo.clone()),
@@ -1194,7 +1194,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     // 3. Restricted delivery holds a push in connector_outbox, and closing the issue in workbench withdraws it!
     *world.opened.lock().unwrap() = "ctx-open".into();
     world.restricted.store(true, Ordering::SeqCst);
-    let i2 = vibevalley_kit::rt::block_on(board.create_async(NewIssue {
+    let i2 = vibevalley_kit::rt::block_on(board.create(NewIssue {
         title: "待撤回推送".into(),
         description: "在工作台先解决".into(),
         repo: Some(main_repo.clone()),
@@ -1286,7 +1286,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         let board = s.test_internals().board.clone();
 
         // Run a real issue through completion to produce both a Done issue and a Completed Run.
-        let done_issue = vibevalley_kit::rt::block_on(board.create_async(NewIssue {
+        let done_issue = vibevalley_kit::rt::block_on(board.create(NewIssue {
             title: "完成夜间编译修复".into(),
             description: "修好 clippy".into(),
             repo: Some(main_repo.clone()),
@@ -1303,7 +1303,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
             s.test_internals()
                 .orchestration
                 .cron
-                .add_digest_async(
+                .add_digest(
                     DigestCronRequest {
                         name: "研发日报".into(),
                         note: "自动汇报".into(),
@@ -1322,12 +1322,12 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         });
 
         // Before 15 minutes pass, ticking does not push a digest.
-        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick_async());
+        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick());
         assert!(world.by("weixin").is_empty());
 
         // Advance ManualClock past 15m -> digest pushes to WeChat!
         clock.advance(Duration::from_secs(15 * 60));
-        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick_async());
+        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick());
         let first_digest = nth(&world, "weixin", 0);
         assert!(first_digest.text.contains("【进展简报 · 研发日报】"), "{}", first_digest.text);
         assert!(first_digest.text.contains("近期完成 1"), "{}", first_digest.text);
@@ -1356,7 +1356,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         assert_eq!(created["enabled"], true);
 
         clock2.advance(Duration::from_secs(5 * 60));
-        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick_async());
+        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick());
         let second_digest = nth(&world, "weixin", 1);
         assert!(second_digest.text.contains("【进展简报 · 小时简报】"), "{}", second_digest.text);
         vibevalley_kit::rt::block_on(s.close());
@@ -1474,7 +1474,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let board = s.test_internals().board.clone();
 
     // 1. Issue Asking -> quote-reply answers directly -> Reviewing -> quote-reply `reject <reason>` -> Reviewing -> `accept`.
-    let i1 = vibevalley_kit::rt::block_on(board.create_async(NewIssue {
+    let i1 = vibevalley_kit::rt::block_on(board.create(NewIssue {
         title: "微信闭环操作".into(),
         description: "验证问答和验收".into(),
         repo: Some(main_repo.clone()),
@@ -1518,7 +1518,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let acc_receipt = nth(&world, "weixin", 6);
     assert!(acc_receipt.text.contains("【已完成 · #1 微信闭环操作】"), "{}", acc_receipt.text);
     crate::support::wait_until_settled(Some(s.ctx()), Duration::from_secs(15), "issue done", || {
-        vibevalley_kit::rt::block_on(board.issue_async(&i1.id))
+        vibevalley_kit::rt::block_on(board.issue(&i1.id))
             .ok()
             .flatten()
             .filter(|i| i.status == IssueStatus::Done)
@@ -1530,7 +1530,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     assert!(dup_receipt.text.contains("【无需重复处理 · #1 微信闭环操作】"), "{}", dup_receipt.text);
 
     // 2. Failed issue -> quote-reply `retry` -> restarts and completes to Reviewing.
-    let i2 = vibevalley_kit::rt::block_on(board.create_async(NewIssue {
+    let i2 = vibevalley_kit::rt::block_on(board.create(NewIssue {
         title: "失败重试工单".into(),
         description: "测试 retry".into(),
         repo: Some(main_repo.clone()),

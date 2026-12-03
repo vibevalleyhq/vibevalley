@@ -59,7 +59,7 @@ impl IssueWorkflow {
     }
 
     pub async fn enrich_issue(&self, mut issue: Issue) -> Issue {
-        let (cron, pull_request) = tokio::join!(self.cron.cron_of(&issue.id), self.pull.of_issue_async(&issue.id));
+        let (cron, pull_request) = tokio::join!(self.cron.cron_of(&issue.id), self.pull.of_issue(&issue.id));
         issue.cron = cron;
         issue.pull_request = pull_request.ok().flatten();
         issue
@@ -78,14 +78,14 @@ impl IssueWorkflow {
     }
 
     async fn enrich_applied(&self, mut applied: AppliedIssue) -> AppliedIssue {
-        let (cron, pull_request) = tokio::join!(self.cron.cron_of(&applied.id), self.pull.of_issue_async(&applied.id));
+        let (cron, pull_request) = tokio::join!(self.cron.cron_of(&applied.id), self.pull.of_issue(&applied.id));
         applied.cron = cron;
         applied.pull_request = pull_request.ok().flatten();
         applied
     }
 
     pub async fn get(&self, id: &str) -> Result<Issue, ApiError> {
-        Ok(self.enrich_issue(self.board.get_async(id).await?).await)
+        Ok(self.enrich_issue(self.board.get(id).await?).await)
     }
 
     pub async fn list(&self, filter: &IssueFilter, clock: &dyn Clock) -> Result<Vec<Issue>, ApiError> {
@@ -107,15 +107,15 @@ impl IssueWorkflow {
     }
 
     pub async fn create(&self, req: &IssueRequest) -> Result<AppliedIssue, ApiError> {
-        Ok(self.enrich_applied(self.board.issue_create_endpoint_async(req).await?).await)
+        Ok(self.enrich_applied(self.board.issue_create_endpoint(req).await?).await)
     }
 
-    pub async fn review_endpoint_async(&self, input: IssueReviewInput) -> Result<Issue, ApiError> {
-        Ok(self.enrich_issue(self.board.review_from_input_async(input).await?).await)
+    pub async fn review_endpoint(&self, input: IssueReviewInput) -> Result<Issue, ApiError> {
+        Ok(self.enrich_issue(self.board.review_from_input(input).await?).await)
     }
 
-    pub async fn status_update_endpoint_async(&self, input: &IssueStatusUpdateInput) -> Result<AppliedIssue, ApiError> {
-        Ok(self.enrich_applied(self.board.issue_status_update_endpoint_async(input).await?).await)
+    pub async fn status_update_endpoint(&self, input: &IssueStatusUpdateInput) -> Result<AppliedIssue, ApiError> {
+        Ok(self.enrich_applied(self.board.issue_status_update_endpoint(input).await?).await)
     }
 
     pub async fn confirm_triage(&self, input: &BacklogTriageConfirmInput, clock: &dyn Clock) -> Result<AppliedIssue, ApiError> {
@@ -125,13 +125,13 @@ impl IssueWorkflow {
     /// `issue.conversation.get`: returns `None` now that issue comments live in
     /// standalone `issue_comment` storage rather than hidden thread channels.
     pub async fn conversation(&self, id: &str) -> Result<Option<String>, ApiError> {
-        let _item = self.board.get_async(id).await?;
+        let _item = self.board.get(id).await?;
         Ok(None)
     }
 
     /// `issue.refine`: pulls recent standalone issue comments and starts a drafting session.
     pub async fn refine(&self, input: &IssueRefineInput) -> Result<Issue, ApiError> {
-        let item = self.board.get_async(&input.id).await?;
+        let item = self.board.get(&input.id).await?;
         let said = input.text.as_deref().unwrap_or("").trim().to_string();
         let discussion = if item.status == IssueStatus::Backlog && item.refining.is_none() {
             let discussion = self
@@ -160,7 +160,7 @@ impl IssueWorkflow {
         } else {
             String::new()
         };
-        let refined = self.board.refine_with_discussion_async(input, &discussion).await?;
+        let refined = self.board.refine_with_discussion(input, &discussion).await?;
         Ok(self.enrich_issue(refined).await)
     }
 
@@ -174,13 +174,13 @@ impl IssueWorkflow {
                 .await
                 .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::Daemon);
         if is_daemon {
-            self.orchestrator.stop_async(Some(session_id)).await;
+            self.orchestrator.stop(Some(session_id)).await;
             return Ok(());
         }
         let stopped = self.runtime.stop(session_id).await?;
         if let Ok(Some(issue)) = self.ctx.service.issue_for_session(&stopped.id).await {
             self.board
-                .mark_human_pause_async(&issue.id, HumanPauseSource::UserStop, Some(stopped.id.clone()))
+                .mark_human_pause(&issue.id, HumanPauseSource::UserStop, Some(stopped.id.clone()))
                 .await
                 .map_err(ApiError::from)?;
         }
@@ -188,10 +188,10 @@ impl IssueWorkflow {
     }
 
     /// `issue.watch`: streams derived issue state, last 8 sessions, trajectories, and live events.
-    pub async fn watch_issue_async(&self, input: <subscriptions::IssueWatch as Subscription>::Payload, sink: Sink) -> Result<(), ApiError> {
+    pub async fn watch_issue(&self, input: <subscriptions::IssueWatch as Subscription>::Payload, sink: Sink) -> Result<(), ApiError> {
         let found = self
             .board
-            .issue_async(&input.id)
+            .issue(&input.id)
             .await
             .map_err(ApiError::from)?
             .ok_or_else(|| missing(t("server.issue.issueRef", &[("ref", input.id.clone().into())]), LookIn::Issue))?;
@@ -211,7 +211,7 @@ impl IssueWorkflow {
         Ok(())
     }
 
-    pub async fn diff_endpoint_async(
+    pub async fn diff_endpoint(
         &self,
         caller: Caller,
         id: &str,
@@ -342,10 +342,10 @@ async fn emit_issue_watch_state(
     sink: &Sink,
     state: &mut IssueWatchState,
 ) -> bool {
-    let found = board.issue_async(&initial.id).await.ok().flatten();
+    let found = board.issue(&initial.id).await.ok().flatten();
     let issue = match found {
         Some(mut i) => {
-            let (cron_id, pull_request) = tokio::join!(cron.cron_of(&i.id), pull.of_issue_async(&i.id));
+            let (cron_id, pull_request) = tokio::join!(cron.cron_of(&i.id), pull.of_issue(&i.id));
             i.cron = cron_id;
             i.pull_request = pull_request.ok().flatten();
             Some(i)

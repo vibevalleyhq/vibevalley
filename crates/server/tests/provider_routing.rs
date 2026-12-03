@@ -20,7 +20,7 @@ fn mock_fetch(handler: impl Fn(Request) -> Result<Response, FetchError> + Send +
 fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
     let dir = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
             deepseek_api_key: "sk-env-deepseek".into(),
@@ -61,7 +61,7 @@ fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
             ]
         }))
         .unwrap();
-        setting.update_providers_async(|cur| connections_over(cur, &update)).await.unwrap();
+        setting.update_providers(|cur| connections_over(cur, &update)).await.unwrap();
 
         // Priority 3: empty or exact primary bound model -> primary + fallbacks + DeepSeek env fallback + web_search.
         let primary_plan = setting.resolve_routed_plan(ProviderScene::Orchestrator, "");
@@ -143,7 +143,7 @@ fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
 fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing() {
     let dir = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
             ..Default::default()
@@ -205,7 +205,7 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
 
         let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
         let saved = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": 0,
                     "connections": [
@@ -223,21 +223,21 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
             .unwrap();
 
         let s1 = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "ant".into(),
                 revision: saved.revision,
             })
             .await
             .unwrap();
         let s2 = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "gem".into(),
                 revision: s1.revision,
             })
             .await
             .unwrap();
         let s3 = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "or".into(),
                 revision: s2.revision,
             })
@@ -270,7 +270,7 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
 fn web_search_settings_update_redaction_and_scene_policy_retention() {
     let dir = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
             ..Default::default()
@@ -291,10 +291,10 @@ fn web_search_settings_update_redaction_and_scene_policy_retention() {
             "webSearch": { "engine": "tavily", "key": "tvly-test-1234", "baseUrl": "ftp://bad" }
         }))
         .unwrap();
-        assert_eq!(provider.update_async(&bad_url).await.unwrap_err().biz_code, BizCode::ProviderRefused);
+        assert_eq!(provider.update(&bad_url).await.unwrap_err().biz_code, BizCode::ProviderRefused);
 
         let saved = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": 0,
                     "connections": [
@@ -327,7 +327,7 @@ fn web_search_settings_update_redaction_and_scene_policy_retention() {
 
         // Clearing DeepSeek key via setting.update must preserve scene_policies entry that has `webSearch: Some(true)`.
         setting
-            .save_async(serde_json::from_value(json!({ "deepseekApiKey": "" })).unwrap())
+            .save(serde_json::from_value(json!({ "deepseekApiKey": "" })).unwrap())
             .await
             .unwrap();
         let after_clear = setting.providers();

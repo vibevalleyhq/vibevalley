@@ -205,7 +205,7 @@ fn an_unconfigured_connection_is_saved_without_a_default() {
 fn updates_keep_the_key_and_follow_revisions() {
     let home = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
             ..Default::default()
@@ -217,7 +217,7 @@ fn updates_keep_the_key_and_follow_revisions() {
             vibevalley_kit::time::system_clock(),
         );
         let first = p
-            .update_async(&update(|u| u["speech"] = json!({ "connection": "moss", "model": "moss-tts-1.5-flash" })))
+            .update(&update(|u| u["speech"] = json!({ "connection": "moss", "model": "moss-tts-1.5-flash" })))
             .await
             .unwrap();
         assert_eq!(first.revision, 1);
@@ -228,8 +228,8 @@ fn updates_keep_the_key_and_follow_revisions() {
             u["revision"] = 1.into();
             u["connections"][0].as_object_mut().unwrap().remove("key");
         });
-        assert_eq!(p.update_async(&update(|_| {})).await.unwrap_err().biz_code, BizCode::ProviderRefused);
-        let kept = p.update_async(&again).await.unwrap();
+        assert_eq!(p.update(&update(|_| {})).await.unwrap_err().biz_code, BizCode::ProviderRefused);
+        let kept = p.update(&again).await.unwrap();
         assert_eq!(serde_json::to_value(&kept).unwrap()["connections"][0]["key"]["hint"], "[redacted]");
         // Cleared while bound is refused.
         again.revision = 2;
@@ -238,9 +238,9 @@ fn updates_keep_the_key_and_follow_revisions() {
             connection: "moss".into(),
             model: "moss-tts-1.5-flash".into(),
         });
-        assert_eq!(p.update_async(&again).await.unwrap_err().biz_code, BizCode::ProviderRefused);
+        assert_eq!(p.update(&again).await.unwrap_err().biz_code, BizCode::ProviderRefused);
         // The settings' readiness reads the same providers.
-        let reopened = Setting::open_async(SettingConfig {
+        let reopened = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
             ..Default::default()
@@ -250,7 +250,7 @@ fn updates_keep_the_key_and_follow_revisions() {
         let _ = Arc::strong_count(&setting);
         // Verification refuses an old revision before any call.
         assert_eq!(
-            p.verify_async(&vibevalley_protocol::ProviderVerifyRequest {
+            p.verify(&vibevalley_protocol::ProviderVerifyRequest {
                 connection: "moss".into(),
                 revision: 0,
             })
@@ -266,7 +266,7 @@ fn updates_keep_the_key_and_follow_revisions() {
 fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_policies() {
     let home = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
             ..Default::default()
@@ -317,7 +317,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 
         let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
         let saved = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": 0,
                     "connections": [
@@ -335,7 +335,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 
         // Failed auth records verification = failed without dropping revision sync.
         let failed = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "deepseek".into(),
                 revision: saved.revision,
             })
@@ -347,7 +347,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 
         // Replace with good DeepSeek key, verify both DeepSeek and MiniMax.
         let fixed = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": failed.revision,
                     "connections": [
@@ -363,14 +363,14 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
             .await
             .unwrap();
         let v1 = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "deepseek".into(),
                 revision: fixed.revision,
             })
             .await
             .unwrap();
         let v2 = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "minimax".into(),
                 revision: v1.revision,
             })
@@ -388,7 +388,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 
         // Selecting an incompatible capability (e.g. TTS model for orchestrator chat) is refused.
         let bad_scene = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": v2.revision,
                     "connections": [
@@ -407,7 +407,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 
         // Valid scene bindings + fallback policy save and resolve cleanly.
         let bound = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": v2.revision,
                     "connections": [
@@ -444,7 +444,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_bindings() {
     let home = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
             ..Default::default()
@@ -474,7 +474,7 @@ fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_
 
         let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
         let saved = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": 0,
                     "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true, "key": "moss-key" }],
@@ -488,7 +488,7 @@ fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_
             .unwrap();
 
         let verified = provider
-            .verify_async(&ProviderVerifyRequest {
+            .verify(&ProviderVerifyRequest {
                 connection: "moss".into(),
                 revision: saved.revision,
             })
@@ -502,7 +502,7 @@ fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_
 
         // Canonical MOSS bindings (including moss-live-1.0, moss-image-base-1.0, moss-tts-2.0-flash-preview) succeed.
         let bound = provider
-            .update_async(
+            .update(
                 &serde_json::from_value(json!({
                     "revision": verified.revision,
                     "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true }],
@@ -531,7 +531,7 @@ fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_
                 "transcription": null, "vision": null, "scenePolicies": []
             });
             body[scene] = json!({ "connection": "moss", "model": model });
-            let err = provider.update_async(&serde_json::from_value(body).unwrap()).await.unwrap_err();
+            let err = provider.update(&serde_json::from_value(body).unwrap()).await.unwrap_err();
             assert_eq!(err.biz_code, BizCode::ProviderRefused);
         }
     });

@@ -57,7 +57,7 @@ impl SessionChat {
                 let c = c.clone();
                 let ic = ic.clone();
                 task.spawn_named("session_chat.seat", async move {
-                    let Some(session) = b.session_async(&who).await.filter(|x| x.is_board_worker() || x.is_direct_talker()) else {
+                    let Some(session) = b.session(&who).await.filter(|x| x.is_board_worker() || x.is_direct_talker()) else {
                         return;
                     };
                     if svc.issue_for_session(&session.id).await.ok().flatten().is_some() {
@@ -80,10 +80,10 @@ impl SessionChat {
                 async move {
                     let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
                     if let Some(ic) = ic.as_ref().and_then(std::sync::Weak::upgrade) {
-                        ic.handle_report_async(&report).await.map_err(|e| e.to_string())?;
+                        ic.handle_report(&report).await.map_err(|e| e.to_string())?;
                     }
                     if let Some(sc) = sc_weak.upgrade() {
-                        sc.handle_report_async(&report).await;
+                        sc.handle_report(&report).await;
                     }
                     Ok::<(), String>(())
                 }
@@ -146,7 +146,7 @@ impl SessionChat {
         sc
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.cancel.cancel();
         let subs = std::mem::take(&mut *self.subscribers.lock());
         for sub in subs {
@@ -155,7 +155,7 @@ impl SessionChat {
     }
 
     async fn sync_seats(&self) {
-        let sessions = self.board.sessions_async().await.unwrap_or_default();
+        let sessions = self.board.sessions().await.unwrap_or_default();
         for h in sessions.iter().filter(|x| x.is_direct_talker()) {
             if self.runtime.session_engine().session_issue_id(&h.id).await.is_none() {
                 seat_direct_session(&self.channel, h).await;
@@ -170,10 +170,10 @@ impl SessionChat {
         }
     }
 
-    pub(crate) async fn handle_report_async(&self, report: &OutboxSessionReported) {
-        let s = match self.board.session_async(&report.id).await {
+    pub(crate) async fn handle_report(&self, report: &OutboxSessionReported) {
+        let s = match self.board.session(&report.id).await {
             Some(s) => s,
-            None => match self.board.past_session_async(&report.id).await {
+            None => match self.board.past_session(&report.id).await {
                 Some(s) => s,
                 None => return,
             },
@@ -327,7 +327,7 @@ async fn seat_direct_session(channel: &Chat, h: &Session) {
 
 async fn sessions_left(board: &Board, channel: &Chat) {
     let on: Vec<String> = board
-        .sessions_async()
+        .sessions()
         .await
         .unwrap_or_default()
         .into_iter()

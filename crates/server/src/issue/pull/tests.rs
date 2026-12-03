@@ -104,12 +104,12 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     let ctx = test_context(dir.path()).await;
     let mut reg = Registry::new();
     reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
         .await
         .unwrap();
 
     let issue = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Ship PR".into(),
             description: "Deliver via followed PR".into(),
             agent: "scripted".into(),
@@ -179,13 +179,13 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
         }
     });
 
-    let pulls = Pull::open_async(ctx.clone(), Arc::new(Publisher::default()), None, Some(board.clone()), Some(gh.clone()), None)
+    let pulls = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, Some(board.clone()), Some(gh.clone()), None)
         .await
         .unwrap();
 
     // Upsert linked PR and standalone PR (issue_id = None)
     let linked = pulls
-        .upsert_async(UpsertPullInput {
+        .upsert(UpsertPullInput {
             platform: PublishPlatform::Github,
             repo: "acme/demo".into(),
             number: 9,
@@ -199,7 +199,7 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
         .await
         .unwrap();
     let standalone = pulls
-        .upsert_async(UpsertPullInput {
+        .upsert(UpsertPullInput {
             platform: PublishPlatform::Github,
             repo: "acme/demo".into(),
             number: 10,
@@ -213,15 +213,15 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
         .await
         .unwrap();
     assert_eq!(standalone.issue_id, None);
-    board.refresh_issue_async(&issue.id).await;
-    assert_eq!(pulls.of_issue_async(&issue.id).await.unwrap().as_ref().map(|p| p.number), Some(9));
+    board.refresh_issue(&issue.id).await;
+    assert_eq!(pulls.of_issue(&issue.id).await.unwrap().as_ref().map(|p| p.number), Some(9));
 
     // Updating the issue MUST NOT null pull.issue_id (regression test for PutIssue ON CONFLICT DO UPDATE)
     board.move_to_async(&issue.id, IssueStatus::Todo, None).await.unwrap();
-    let reopened = Pull::open_async(ctx.clone(), Arc::new(Publisher::default()), None, None, None, None)
+    let reopened = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, None, None)
         .await
         .unwrap();
-    assert_eq!(reopened.find_async("acme/demo", 9).await.unwrap().issue_id.as_deref(), Some(issue.id.as_str()));
+    assert_eq!(reopened.find("acme/demo", 9).await.unwrap().issue_id.as_deref(), Some(issue.id.as_str()));
 
     // Direct PR snapshot fetch (`snapshot::fetch_snapshot` via `HostRunner`)
     let snap = snapshot::fetch_snapshot(&pulls.gh, None, "acme/demo", 9).await.unwrap();
@@ -230,11 +230,11 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     assert_eq!(failed.len(), 1);
 
     // Poll CI + reviews/comments: viewer skipped, review+inline comment share bot_round 1, standalone bot comment gets bot_round 2
-    pulls.poll_async().await;
-    let after_poll = pulls.find_async("acme/demo", 9).await.unwrap();
+    pulls.poll().await;
+    let after_poll = pulls.find("acme/demo", 9).await.unwrap();
     assert_eq!(after_poll.check_revision, 1);
     assert!(!after_poll.check_fingerprint.is_empty());
-    let events = pulls.known_events_async(&linked.id).await.unwrap();
+    let events = pulls.known_events(&linked.id).await.unwrap();
     assert_eq!(events.len(), 3, "viewer review must be skipped: {events:?}");
     let r_review = events.iter().find(|e| e.key.ends_with(":review:100")).unwrap();
     let r_inline = events.iter().find(|e| e.key.ends_with(":comment:200")).unwrap();
@@ -244,20 +244,20 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     assert_eq!(r_second.bot_round, Some(2));
 
     // Second poll with unchanged snapshot does not increment check_revision
-    pulls.poll_async().await;
-    assert_eq!(pulls.find_async("acme/demo", 9).await.unwrap().check_revision, 1);
+    pulls.poll().await;
+    assert_eq!(pulls.find("acme/demo", 9).await.unwrap().check_revision, 1);
 
     // Refresh transitions PR to MERGED -> settles issue as Landing::PullRequest and clears known_events
     *pr_state.lock() = "MERGED".into();
-    pulls.refresh_async().await;
-    assert_eq!(pulls.find_async("acme/demo", 9).await.unwrap().state, PullRequestState::Merged);
-    assert!(pulls.known_events_async(&linked.id).await.unwrap().is_empty(), "known_events cleared on merge");
-    let settled = board.issue_async(&issue.id).await.unwrap().unwrap();
+    pulls.refresh().await;
+    assert_eq!(pulls.find("acme/demo", 9).await.unwrap().state, PullRequestState::Merged);
+    assert!(pulls.known_events(&linked.id).await.unwrap().is_empty(), "known_events cleared on merge");
+    let settled = board.issue(&issue.id).await.unwrap().unwrap();
     assert_eq!(settled.delivered, Some(Landing::PullRequest));
 
     // Closing an issue's PR settles as Dismissed
     let issue2 = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Close PR".into(),
             description: "Deliver via followed PR".into(),
             agent: "scripted".into(),
@@ -267,7 +267,7 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
         .await
         .unwrap();
     pulls
-        .upsert_async(UpsertPullInput {
+        .upsert(UpsertPullInput {
             platform: PublishPlatform::Github,
             repo: "acme/demo".into(),
             number: 11,
@@ -280,13 +280,13 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
         })
         .await
         .unwrap();
-    board.refresh_issue_async(&issue2.id).await;
+    board.refresh_issue(&issue2.id).await;
     *pr_state.lock() = "CLOSED".into();
-    pulls.refresh_async().await;
-    assert_eq!(board.issue_async(&issue2.id).await.unwrap().unwrap().canceled, Some(IssueCanceled::Dismissed));
+    pulls.refresh().await;
+    assert_eq!(board.issue(&issue2.id).await.unwrap().unwrap().canceled, Some(IssueCanceled::Dismissed));
 
-    pulls.close_async().await;
-    board.close_async().await;
+    pulls.close().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -317,11 +317,11 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
             missing: false,
         }
     });
-    let pulls = Pull::open_async(ctx.clone(), Arc::new(Publisher::default()), None, None, Some(gh), None)
+    let pulls = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, Some(gh), None)
         .await
         .unwrap();
     pulls
-        .upsert_async(UpsertPullInput {
+        .upsert(UpsertPullInput {
             platform: PublishPlatform::Github,
             repo: "acme/demo".into(),
             number: 42,
@@ -347,7 +347,7 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
         "pull.poll span must propagate into HostRunner"
     );
 
-    pulls.close_async().await;
+    pulls.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 

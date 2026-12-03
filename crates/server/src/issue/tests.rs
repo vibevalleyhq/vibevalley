@@ -25,7 +25,7 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
         http.clone(),
         http,
     ));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
     let clock = ManualClock::new(1_000);
@@ -33,14 +33,14 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
     // A parent whose children are all closed is InReview with `stage.since == None`,
     // so `pick_issues(..., clock.now_ms())` falls back to `clock.now_ms()`.
     let first = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "no-since".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     let mut child = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "closed-child".into(),
             parent: Some(first.id.clone()),
             ..Default::default()
@@ -51,7 +51,7 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
     child.closed_at = Some(900);
 
     let mut second = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "explicit-since".into(),
             ..Default::default()
         })
@@ -62,7 +62,7 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
         ended_at: Some(5_000),
         outcome: Some(Outcome::Completed),
     });
-    board.state().put_issues_async(&[child, second]).await.unwrap();
+    board.state().put_issues(&[child, second]).await.unwrap();
 
     let filter = IssueFilter {
         wants_user: Some(true),
@@ -79,7 +79,7 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
     let titles_late: Vec<&str> = list_late.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles_late, vec!["explicit-since", "no-since"]);
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -102,7 +102,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         http,
     ));
     let storage = crate::storage::Storage::open(dir.path(), ctx.clone()).await.unwrap();
-    let (runtime, opened) = crate::runtime::open_runtime_with_registry_async(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let (runtime, opened) = crate::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
     let board = Board::with_storage(ctx.clone(), runtime, opened, None, Some(storage.clone())).await.unwrap();
@@ -118,7 +118,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     // Creating an issue with duplicate attachment IDs resolves & deduplicates them.
     let created = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Attach files".into(),
             description: Some("Check the attached spec.".into()),
             attachments: Some(vec![att1.id.clone(), att1.id.clone()]),
@@ -130,7 +130,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     // Creating with an unknown attachment ID fails with NotFound.
     let missing_err = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Missing file".into(),
             attachments: Some(vec!["nonexistent-sha256".into()]),
             ..Default::default()
@@ -147,7 +147,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     // `brief()` is unchanged when attachments are empty.
     let plain = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Plain issue".into(),
             description: Some("No files.".into()),
             ..Default::default()
@@ -161,7 +161,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     // The dispatch brief lists the acceptance table by row id and leaves the body's embed out.
     let with_table = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Card spacing".into(),
             description: Some("Cards touch.".into()),
             acceptance: Some(vec!["16px between cards".into(), "border visible in dark mode".into()]),
@@ -169,9 +169,9 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         })
         .await
         .unwrap();
-    let rows = board.acceptance_rows_async(&with_table).await;
+    let rows = board.acceptance_rows(&with_table).await;
     let mut for_prompt = with_table.clone();
-    for_prompt.description = board.read_body_note_markdown_async(&with_table).await;
+    for_prompt.description = board.read_body_note_markdown(&with_table).await;
     let told = board::brief(&for_prompt, &rows, None, Some(storage.as_ref()));
     assert!(
         told.contains("- r1 [标准] 16px between cards\n- r2 [标准] border visible in dark mode"),
@@ -180,7 +180,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     assert!(told.contains("issue_report.checks") && !told.contains("![[note:"), "{told}");
 
     // Updating attachments on an open issue that has already started (in_progress/in_review) is allowed.
-    let mut started = board.get_async(&created.id).await.unwrap();
+    let mut started = board.get(&created.id).await.unwrap();
     started.assignments = vec![Assignment {
         id: format!("{}-a1", started.id),
         issue: started.id.clone(),
@@ -192,10 +192,10 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
             started_at: 100,
         }],
     }];
-    board.state().put_issues_async(&[started]).await.unwrap();
+    board.state().put_issues(&[started]).await.unwrap();
 
     let updated = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: created.id.clone(),
             attachments: Some(vec![att1.id.clone(), att2.id.clone()]),
             ..Default::default()
@@ -206,7 +206,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     // Clearing attachments on an open issue works and persists.
     let cleared = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: created.id.clone(),
             attachments: Some(vec![]),
             ..Default::default()
@@ -216,16 +216,16 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     assert!(cleared.attachments.is_empty());
 
     // Rejecting attachment updates on closed issues (Done & Canceled).
-    let mut done_issue = board.get_async(&created.id).await.unwrap();
+    let mut done_issue = board.get(&created.id).await.unwrap();
     done_issue.delivered = Some(Landing::Merged);
     done_issue.closed_at = Some(500);
-    let mut canceled_issue = board.get_async(&plain.id).await.unwrap();
+    let mut canceled_issue = board.get(&plain.id).await.unwrap();
     canceled_issue.canceled = Some(IssueCanceled::Dismissed);
     canceled_issue.closed_at = Some(600);
-    board.state().put_issues_async(&[done_issue, canceled_issue]).await.unwrap();
+    board.state().put_issues(&[done_issue, canceled_issue]).await.unwrap();
 
     let err_done = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: created.id.clone(),
             attachments: Some(vec![att1.id.clone()]),
             ..Default::default()
@@ -235,7 +235,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     assert_eq!(err_done.biz_code, BizCode::IssueRefused);
 
     let err_canceled = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: plain.id.clone(),
             attachments: Some(vec![att1.id.clone()]),
             ..Default::default()
@@ -245,7 +245,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     assert_eq!(err_canceled.biz_code, BizCode::IssueRefused);
 
     storage.close().await;
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -267,13 +267,13 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
         http.clone(),
         http,
     ));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
 
     // Create parent with tags and start/due dates.
     let parent = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Parent epic".into(),
             tags: Some(vec![" UX ".into(), "架构".into(), "UX".into(), "".into()]),
             start_at: Some(JsNumber::from(1_760_000_000_000_i64)),
@@ -290,7 +290,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 
     // Update owner to collaborator and then to agent, and clear via empty id.
     let owned_collab = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: parent.id.clone(),
             owner: Some(vibevalley_protocol::ActorRef::User { id: " alice ".into() }),
             ..Default::default()
@@ -301,7 +301,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     assert!(owned_collab.assignments.is_empty());
 
     let owned_agent = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: parent.id.clone(),
             owner: Some(vibevalley_protocol::ActorRef::Agent { id: "expert-arch".into() }),
             ..Default::default()
@@ -312,7 +312,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     assert!(owned_agent.assignments.is_empty());
 
     let cleared_owner = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: parent.id.clone(),
             owner: Some(vibevalley_protocol::ActorRef::User { id: String::new() }),
             ..Default::default()
@@ -323,14 +323,14 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 
     // Create child & grandchild, then update parent dynamically and verify cycle protection.
     let child = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Child task".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     let grandchild = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Grandchild task".into(),
             ..Default::default()
         })
@@ -338,7 +338,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
         .unwrap();
 
     let child = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: child.id.clone(),
             parent: Some(format!("#{}", parent.number)),
             tags: Some(vec!["MCP".into(), "Bug".into()]),
@@ -350,7 +350,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     assert_eq!(child.tags, vec!["MCP".to_string(), "Bug".to_string()]);
 
     let grandchild = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: grandchild.id.clone(),
             parent: Some(child.id.clone()),
             ..Default::default()
@@ -361,7 +361,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 
     // Self-parenting and ancestor cycle are both refused.
     let self_err = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: parent.id.clone(),
             parent: Some(parent.id.clone()),
             ..Default::default()
@@ -371,7 +371,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     assert_eq!(self_err.biz_code, BizCode::IssueRefused);
 
     let cycle_err = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: parent.id.clone(),
             parent: Some(grandchild.id.clone()),
             ..Default::default()
@@ -382,7 +382,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 
     // Clearing parent via "" and clearing dates via 0 persists cleanly.
     let cleared = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: grandchild.id.clone(),
             parent: Some(String::new()),
             ..Default::default()
@@ -392,7 +392,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     assert_eq!(cleared.parent, None);
 
     let cleared_dates = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: parent.id.clone(),
             start_at: Some(JsNumber::from(0_i64)),
             due_at: Some(JsNumber::from(0_i64)),
@@ -408,7 +408,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
         board.move_to_async(&cleared.id, IssueStatus::Done, None).await.unwrap(),
         vibevalley_core::Move::Complete
     );
-    let done = board.get_async(&cleared.id).await.unwrap();
+    let done = board.get(&cleared.id).await.unwrap();
     assert_eq!(done.status, IssueStatus::Done);
     assert_eq!(done.delivered, Some(Landing::None));
     assert!(done.closed_at.is_some());
@@ -417,7 +417,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
         board.move_to_async(&cleared.id, IssueStatus::Backlog, None).await.unwrap(),
         vibevalley_core::Move::Revive
     );
-    let revived = board.get_async(&cleared.id).await.unwrap();
+    let revived = board.get(&cleared.id).await.unwrap();
     assert_eq!(revived.status, IssueStatus::Backlog);
     assert_eq!(revived.delivered, None);
     assert_eq!(revived.closed_at, None);
@@ -427,13 +427,13 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
         board.move_to_async(&cleared.id, IssueStatus::Canceled, None).await.unwrap(),
         vibevalley_core::Move::Drop
     );
-    assert_eq!(board.get_async(&cleared.id).await.unwrap().status, IssueStatus::Canceled);
+    assert_eq!(board.get(&cleared.id).await.unwrap().status, IssueStatus::Canceled);
 
     // Effective concurrency limits are unbounded by default (no 6-slot blocking).
     let default_cfg = BoardConfig::under(dir.path());
     assert_eq!(board::effective_limits(&default_cfg), (0, 0));
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -456,7 +456,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
             http.clone(),
             http,
         ));
-        let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+        let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
             .await
             .unwrap();
         (ctx, board)
@@ -464,7 +464,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
 
     let (ctx, board) = open_board().await;
     let created = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "External MCP workflow".into(),
             acceptance: Some(vec!["First check".into(), "Second check".into()]),
             ..Default::default()
@@ -508,25 +508,25 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
 
     // Before dispatch the standards may still be replaced; the kept one keeps its row id.
     let edited = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: created.id.clone(),
             acceptance: Some(vec!["Second check".into(), "Third check".into(), "Fourth check".into()]),
             ..Default::default()
         })
         .await
         .unwrap();
-    let rows = board.acceptance_rows_async(&edited).await;
+    let rows = board.acceptance_rows(&edited).await;
     assert_eq!(
         rows.iter().map(|r| (r.id.as_str(), r.standard.as_str())).collect::<Vec<_>>(),
         [("r2", "Second check"), ("r1", "Third check"), ("r3", "Fourth check")]
     );
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 
     // Reopen DB & Board: verify `in_progress` and the acceptance table persisted cleanly.
     let (ctx2, board2) = open_board().await;
-    let reloaded = board2.get_async(&created.id).await.unwrap();
+    let reloaded = board2.get(&created.id).await.unwrap();
     assert_eq!(reloaded.status, IssueStatus::InProgress);
     assert_eq!(reloaded.acceptance_note_id.as_deref(), Some(table.as_str()));
     assert_eq!(reloaded.acceptance.map(|p| p.total), Some(3));
@@ -558,7 +558,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
         })
     ));
     let patrol = board2
-        .list_async(&IssueFilter {
+        .list(&IssueFilter {
             wants_user: Some(true),
             ..Default::default()
         })
@@ -567,12 +567,12 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
     assert_eq!(patrol.len(), 1);
     assert_eq!(patrol[0].id, created.id);
 
-    board2.close_async().await;
+    board2.close().await;
     let _ = ctx2.shutdown(Duration::from_secs(1)).await;
 
     // Reopen again and verify `in_review` persisted, then accept to `done`, then track back to `in_progress` and `backlog`.
     let (ctx3, board3) = open_board().await;
-    let reloaded_review = board3.get_async(&created.id).await.unwrap();
+    let reloaded_review = board3.get(&created.id).await.unwrap();
     assert_eq!(reloaded_review.status, IssueStatus::InReview);
     assert_eq!(reloaded_review.stage.state, IssueStageKind::Reviewing);
 
@@ -625,7 +625,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
     assert_eq!(back.status, IssueStatus::Backlog);
     assert_eq!(back.reviewed_at, None);
 
-    board3.close_async().await;
+    board3.close().await;
     let _ = ctx3.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -649,12 +649,12 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
         http.clone(),
         http,
     ));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
 
     let mut recent_done = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "recent-done".into(),
             tags: vec!["retro".into()],
             due_at: Some(JsNumber::from(now_ms - DAY_MS)),
@@ -676,7 +676,7 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     });
 
     let mut older_done = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "older-done".into(),
             tags: vec!["legacy".into()],
             due_at: Some(JsNumber::from(now_ms - 12 * DAY_MS)),
@@ -689,10 +689,10 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     older_done.delivered = Some(Landing::Merged);
     older_done.status = IssueStatus::Done;
 
-    board.state().put_issues_async(&[recent_done, older_done]).await.unwrap();
+    board.state().put_issues(&[recent_done, older_done]).await.unwrap();
 
     let report_7d = board
-        .issue_retro_endpoint_async(
+        .issue_retro_endpoint(
             &IssueRetroGetInput {
                 window: Some(RetroWindow::Days7),
             },
@@ -708,7 +708,7 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     assert_eq!(report_7d.review_wait.median_ms, Some(DAY_MS));
 
     let report_14d = board
-        .issue_retro_endpoint_async(
+        .issue_retro_endpoint(
             &IssueRetroGetInput {
                 window: Some(RetroWindow::Days14),
             },
@@ -722,7 +722,7 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     assert_eq!(report_14d.overdue_count, 1);
     assert_eq!(report_14d.overdue_items.len(), 1);
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -744,26 +744,26 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
         http.clone(),
         http,
     ));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
 
     let a = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Issue A".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     let b = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Issue B".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     let c = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Issue C".into(),
             ..Default::default()
         })
@@ -772,7 +772,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
     // Update A.blocked_by using #number and id, deduplicating cleanly alongside owner update.
     let a = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: a.id.clone(),
             blocked_by: Some(vec![format!("#{}", b.number), b.id.clone(), String::new()]),
             owner: Some(ActorRef::Agent { id: "laozhou".into() }),
@@ -785,7 +785,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
     // B blocked by C succeeds (chain A -> B -> C).
     let b = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: b.id.clone(),
             blocked_by: Some(vec![c.id.clone()]),
             ..Default::default()
@@ -796,7 +796,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
     // Self-blocking is refused.
     let self_err = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: a.id.clone(),
             blocked_by: Some(vec![a.id.clone()]),
             ..Default::default()
@@ -807,7 +807,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
     // Transitive cycle C -> A (with A -> B -> C) is refused.
     let cycle_err = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: c.id.clone(),
             blocked_by: Some(vec![format!("#{}", a.number)]),
             ..Default::default()
@@ -819,7 +819,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
     // Parent + blocked_by cycle: setting C.parent = A while A -> B -> C would make A wait on child C and C transitively already reached from A -> B -> C? Wait:
     // If C is child of A, A waits on C; if C is also blocked_by A, that's a cycle.
     let parent_cycle_err = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: c.id.clone(),
             parent: Some(a.id.clone()),
             blocked_by: Some(vec![a.id.clone()]),
@@ -831,7 +831,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
     // Clearing blocked_by via [] persists and unblocks, preserving owner.
     let cleared = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: a.id.clone(),
             blocked_by: Some(vec![]),
             ..Default::default()
@@ -841,7 +841,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
     assert!(cleared.blocked_by.is_empty());
     assert_eq!(cleared.owner, Some(ActorRef::Agent { id: "laozhou".into() }));
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -868,12 +868,12 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     ));
     let mut reg = Registry::new();
     reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
         .await
         .unwrap();
 
     let a = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Urgent auth token crash".into(),
             agent: "scripted".into(),
             deliver: vibevalley_protocol::Deliverable::Answer,
@@ -882,7 +882,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         .await
         .unwrap();
     let b = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Auth token refresh crash".into(),
             agent: "scripted".into(),
             deliver: vibevalley_protocol::Deliverable::Answer,
@@ -896,7 +896,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         .unwrap();
 
     // Bidirectional creation syncs back onto A.
-    let a_fresh = board.issue_async(&a.id).await.unwrap().unwrap();
+    let a_fresh = board.issue(&a.id).await.unwrap().unwrap();
     assert_eq!(
         a_fresh.relations,
         vec![IssueRelation {
@@ -908,13 +908,13 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     // Non-blocking: B can leave Backlog and start work even while duplicate/related to open A.
     board.move_to_async(&b.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
     assert_ne!(
-        board.issue_async(&b.id).await.unwrap().unwrap().status,
+        board.issue(&b.id).await.unwrap().unwrap().status,
         vibevalley_protocol::IssueStatus::Backlog
     );
 
     // Updating A's relations to Related updates B bidirectionally.
     board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: a.id.clone(),
             relations: Some(vec![IssueRelation {
                 kind: IssueRelationKind::Related,
@@ -924,7 +924,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         })
         .await
         .unwrap();
-    let b_fresh = board.issue_async(&b.id).await.unwrap().unwrap();
+    let b_fresh = board.issue(&b.id).await.unwrap().unwrap();
     assert_eq!(
         b_fresh.relations,
         vec![IssueRelation {
@@ -935,18 +935,18 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
 
     // Clearing relations on A removes reverse relation from B.
     board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: a.id.clone(),
             relations: Some(vec![]),
             ..Default::default()
         })
         .await
         .unwrap();
-    assert!(board.issue_async(&b.id).await.unwrap().unwrap().relations.is_empty());
+    assert!(board.issue(&b.id).await.unwrap().unwrap().relations.is_empty());
 
     // Triage suggestion never mutates A until explicit confirm.
     let suggestion = board
-        .issue_triage_suggest_endpoint_async(
+        .issue_triage_suggest_endpoint(
             Caller::Orchestrator,
             BacklogTriageSuggestInput {
                 issue_id: a.id.clone(),
@@ -961,10 +961,10 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         )
         .await
         .unwrap();
-    assert_eq!(board.issue_async(&a.id).await.unwrap().unwrap().priority, Priority::Medium);
+    assert_eq!(board.issue(&a.id).await.unwrap().unwrap().priority, Priority::Medium);
 
     let digest = board
-        .issue_digest_get_endpoint_async(&IssueDigestGetInput { window_hours: Some(24) }, clock.as_ref())
+        .issue_digest_get_endpoint(&IssueDigestGetInput { window_hours: Some(24) }, clock.as_ref())
         .await
         .unwrap();
     assert!(digest.triage.iter().any(|s| s.id == suggestion.id));
@@ -975,7 +975,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         .unwrap();
     assert_eq!(applied.priority, Priority::Urgent);
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -997,7 +997,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         http.clone(),
         http,
     ));
-    let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
 
@@ -1009,17 +1009,17 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         item.closed_at = Some(2_000 + n);
         archived.push(item);
     }
-    board.state.put_issues_async(&archived).await.unwrap();
+    board.state.put_issues(&archived).await.unwrap();
 
     let parent = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Parent feature".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     let child = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Child task".into(),
             parent: Some(parent.id.clone()),
             ..Default::default()
@@ -1027,7 +1027,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         .await
         .unwrap();
     let sibling = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Independent task".into(),
             ..Default::default()
         })
@@ -1035,22 +1035,22 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         .unwrap();
 
     // Board window returns only open issues + top 50 closed issues (not all 120 archived rows).
-    let window = board.raw_issues_for_board_async(&[]).await.unwrap();
+    let window = board.raw_issues_for_board(&[]).await.unwrap();
     assert_eq!(window.len(), 50 + 3, "board window must prune archived history beyond top 50 closed");
 
     // Targeted single-issue lookup (by id, number, #number) matches full-table derivation.
-    let full = board.issues_async().await.unwrap();
+    let full = board.issues().await.unwrap();
     let full_parent = full.iter().find(|i| i.id == parent.id).unwrap();
-    assert_eq!(board.issue_async(&parent.id).await.unwrap().unwrap(), *full_parent);
-    assert_eq!(board.issue_async(&format!("#{}", parent.number)).await.unwrap().unwrap(), *full_parent);
-    assert_eq!(board.issue_async(&parent.number.to_string()).await.unwrap().unwrap(), *full_parent);
+    assert_eq!(board.issue(&parent.id).await.unwrap().unwrap(), *full_parent);
+    assert_eq!(board.issue(&format!("#{}", parent.number)).await.unwrap().unwrap(), *full_parent);
+    assert_eq!(board.issue(&parent.number.to_string()).await.unwrap().unwrap(), *full_parent);
 
     // 2. Hold `runtime.write_lock()` exclusively (simulating an active SessionEngine turn commit).
     //    Unrelated IssueState edits MUST proceed immediately without blocking on runtime.write_lock().
     let _held_session_lock = board.runtime().write_lock().lock().await;
     let drafted = vibevalley_kit::task::timeout(
         Duration::from_secs(2),
-        board.state.change_async(
+        board.state.change(
             &sibling.id,
             IssueChange::Drafted {
                 title: "Drafted while session write_lock held".into(),
@@ -1060,7 +1060,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         ),
     )
     .await
-    .expect("IssueState::change_async must never block on SessionEngine write_lock")
+    .expect("IssueState::change must never block on SessionEngine write_lock")
     .unwrap();
     assert_eq!(drafted.title, "Drafted while session write_lock held");
 
@@ -1081,7 +1081,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
 
     // 3. Concurrent changes on two different issues succeed cleanly while runtime.write_lock() is held.
     let (r1, r2) = tokio::join!(
-        board.state.change_async(
+        board.state.change(
             &child.id,
             IssueChange::Drafted {
                 title: "Child updated".into(),
@@ -1089,7 +1089,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
                 questions: vec![],
             },
         ),
-        board.state.change_async(
+        board.state.change(
             &sibling.id,
             IssueChange::Drafted {
                 title: "Sibling updated".into(),
@@ -1102,7 +1102,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
     assert_eq!(r2.unwrap().title, "Sibling updated");
 
     drop(_held_session_lock);
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -1125,7 +1125,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
             http.clone(),
             http,
         ));
-        let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+        let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
             .await
             .unwrap();
         (ctx, board)
@@ -1133,7 +1133,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
 
     let (ctx, board) = open_board().await;
     let pr_issue = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Ship autonomous PR".into(),
             deliver: Some(Deliverable::PullRequest),
             ..Default::default()
@@ -1164,7 +1164,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
     assert_eq!(done_pr.delivery_receipt, Some(pr_receipt.clone()));
 
     let commit_issue = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Ship commit receipt".into(),
             ..Default::default()
         })
@@ -1176,7 +1176,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
         summary: Some("Refactored module".into()),
     };
     let updated_commit = board
-        .update_from_input_async(IssueUpdateInput {
+        .update_from_input(IssueUpdateInput {
             id: commit_issue.id.clone(),
             delivery_receipt: Some(commit_receipt.clone()),
             ..Default::default()
@@ -1201,7 +1201,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
     assert_eq!(done_commit.delivery_receipt, Some(commit_receipt.clone()));
 
     let note_issue = board
-        .create_from_request_async(&IssueRequest {
+        .create_from_request(&IssueRequest {
             title: "Deliver architecture note".into(),
             deliver: Some(Deliverable::Answer),
             ..Default::default()
@@ -1229,14 +1229,14 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
     assert_eq!(done_note.delivered, Some(Landing::None));
     assert_eq!(done_note.delivery_receipt, Some(note_receipt.clone()));
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 
     let (ctx2, board2) = open_board().await;
-    assert_eq!(board2.get_async(&pr_issue.id).await.unwrap().delivery_receipt, Some(pr_receipt));
-    assert_eq!(board2.get_async(&commit_issue.id).await.unwrap().delivery_receipt, Some(commit_receipt));
-    assert_eq!(board2.get_async(&note_issue.id).await.unwrap().delivery_receipt, Some(note_receipt));
-    board2.close_async().await;
+    assert_eq!(board2.get(&pr_issue.id).await.unwrap().delivery_receipt, Some(pr_receipt));
+    assert_eq!(board2.get(&commit_issue.id).await.unwrap().delivery_receipt, Some(commit_receipt));
+    assert_eq!(board2.get(&note_issue.id).await.unwrap().delivery_receipt, Some(note_receipt));
+    board2.close().await;
     let _ = ctx2.shutdown(Duration::from_secs(1)).await;
 }
 
@@ -1268,7 +1268,7 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
 
     // 1. Create with an assigned agent -> Backlog + emits Assigned event.
     let created = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Pure work item".into(),
             description: "Works without SessionEngine".into(),
             agent: "laozhou".into(),
@@ -1291,7 +1291,7 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
 
     // 2. Move Backlog -> Todo without invoking any SessionEngine; emits StatusChanged.
     board.move_to_async(&created.id, IssueStatus::Todo, None).await.unwrap();
-    let in_todo = board.get_async(&created.id).await.unwrap();
+    let in_todo = board.get(&created.id).await.unwrap();
     assert_eq!(in_todo.status, IssueStatus::Todo);
     assert!(in_todo.latest_session_id().is_none(), "work-item board must not spawn sessions");
     match events.try_recv().expect("move to Todo should emit StatusChanged") {
@@ -1331,7 +1331,7 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
 
     // 4. Complete and cancel/revive transitions work cleanly without Runtime.
     board.move_to_async(&created.id, IssueStatus::Done, None).await.unwrap();
-    assert_eq!(board.get_async(&created.id).await.unwrap().status, IssueStatus::Done);
+    assert_eq!(board.get(&created.id).await.unwrap().status, IssueStatus::Done);
     match events.try_recv().expect("move to Done should emit StatusChanged") {
         IssueEvent::StatusChanged { from, to, .. } => {
             assert_eq!(from, IssueStatus::Todo);
@@ -1341,19 +1341,19 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
     }
 
     let disposable = board
-        .create_async(NewIssue {
+        .create(NewIssue {
             title: "Cancel and revive".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     board.move_to_async(&disposable.id, IssueStatus::Canceled, None).await.unwrap();
-    assert_eq!(board.get_async(&disposable.id).await.unwrap().status, IssueStatus::Canceled);
+    assert_eq!(board.get(&disposable.id).await.unwrap().status, IssueStatus::Canceled);
     board.move_to_async(&disposable.id, IssueStatus::Backlog, None).await.unwrap();
-    assert_eq!(board.get_async(&disposable.id).await.unwrap().status, IssueStatus::Backlog);
-    board.remove_async(&disposable.id).await.unwrap();
-    assert!(board.issue_async(&disposable.id).await.unwrap().is_none());
+    assert_eq!(board.get(&disposable.id).await.unwrap().status, IssueStatus::Backlog);
+    board.remove(&disposable.id).await.unwrap();
+    assert!(board.issue(&disposable.id).await.unwrap().is_none());
 
-    board.close_async().await;
+    board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }

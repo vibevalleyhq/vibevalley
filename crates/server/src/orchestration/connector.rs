@@ -52,7 +52,7 @@ pub enum Handoff {
     Settled,
 }
 
-pub async fn handoff_async(chat: &Chat, message: &str) -> Result<Handoff, ApiError> {
+pub async fn handoff(chat: &Chat, message: &str) -> Result<Handoff, ApiError> {
     let Some((m, read_at, superseded)) = chat.user_receipt(message).await? else {
         return Ok(Handoff::Settled);
     };
@@ -98,7 +98,7 @@ struct HostAdapter {
 
 impl HostAdapter {
     async fn handle_issue_quote_reply(&self, req: &InboundDispatch, push_msg_id: &str, issue_id: &str, category: PushCategory) -> InboundHandled {
-        let issue = match self.board.issue_async(issue_id).await {
+        let issue = match self.board.issue(issue_id).await {
             Ok(Some(issue)) => issue,
             Ok(None) => {
                 let target = short_id(issue_id);
@@ -285,7 +285,7 @@ impl ConnectorHost for HostAdapter {
             if message_id.starts_with("push:") {
                 return Ok(true);
             }
-            Ok(handoff_async(&self.chat, message_id).await? == Handoff::Unseen)
+            Ok(handoff(&self.chat, message_id).await? == Handoff::Unseen)
         })
     }
 
@@ -337,7 +337,7 @@ pub struct ConnectorWorkflow {
 }
 
 impl ConnectorWorkflow {
-    pub async fn open_async(
+    pub async fn open(
         ctx: Arc<Context>,
         setting: Arc<Setting>,
         chat: Arc<Chat>,
@@ -353,7 +353,7 @@ impl ConnectorWorkflow {
             runtime: runtime.clone(),
         });
         let _ = &setting;
-        let connector = crate::connector::open_connector_async(ctx.clone(), options, host).await?;
+        let connector = crate::connector::open_connector(ctx.clone(), options, host).await?;
         let notify = Arc::new(NotifyRouter::new(notify_options.clone()));
         if let (Ok(raw_issues), Ok(sessions)) = (ctx.service.issue.all().await, ctx.service.session.all().await) {
             let derived = vibevalley_core::derive_issues(&raw_issues, &sessions);
@@ -439,7 +439,7 @@ impl ConnectorWorkflow {
         &self.connector
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.connector.close().await;
         self.cancel.cancel();
         let handles = std::mem::take(&mut *self.scheduled.lock());
@@ -449,7 +449,7 @@ impl ConnectorWorkflow {
     }
 
     /// Ties the app to the channel called `name`.
-    pub async fn set_channel_async(&self, id: ConnectorID, name: &str) -> Result<ConnectorStatus, ApiError> {
+    pub async fn set_channel(&self, id: ConnectorID, name: &str) -> Result<ConnectorStatus, ApiError> {
         let channel = self
             .chat
             .channel_by_name(name)
@@ -460,19 +460,19 @@ impl ConnectorWorkflow {
 
     pub(crate) async fn handle_channel_set(&self, req: <ops::ConnectorChannelSet as Op>::Input) -> Result<ConnectorStatus, ApiError> {
         let id = app_of(&req.id)?;
-        self.set_channel_async(id, &req.channel).await
+        self.set_channel(id, &req.channel).await
     }
 
-    pub async fn push_personal_event_async(&self, event: PersonalEvent) -> Result<Option<NotifyDecision>, ApiError> {
+    pub async fn push_personal_event(&self, event: PersonalEvent) -> Result<Option<NotifyDecision>, ApiError> {
         if self.connector.is_closing() || !has_paired_push_target(&self.connector, &self.notify) {
             return Ok(None);
         }
         let channel_notify = event.channel_id.as_deref().map(|cid| self.chat.notify_of(cid)).unwrap_or(Notify::All);
-        let decision = self.notify.submit_event_async(&self.ctx, None, &event, channel_notify).await?;
+        let decision = self.notify.submit_event(&self.ctx, None, &event, channel_notify).await?;
         Ok(Some(decision))
     }
 
-    pub async fn on_session_reported_async(&self, report: &OutboxSessionReported) {
+    pub async fn on_session_reported(&self, report: &OutboxSessionReported) {
         if self.connector.is_closing() || !has_paired_push_target(&self.connector, &self.notify) {
             return;
         }
@@ -526,7 +526,7 @@ impl ConnectorWorkflow {
             }
         };
         if let Some(ev) = event {
-            let _ = self.push_personal_event_async(ev).await;
+            let _ = self.push_personal_event(ev).await;
         }
     }
 
@@ -594,7 +594,7 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
                     ChannelEvent::Posted(c) => {
                         let m = to_message(&c.row);
                         if for_user(&m, chat.notify_of(&m.channel))
-                            && matches!(handoff_async(&chat, &m.id).await, Ok(Handoff::Unseen))
+                            && matches!(handoff(&chat, &m.id).await, Ok(Handoff::Unseen))
                             && let Some(place) = chat.place(&m.channel)
                         {
                             let top = chat.top_of(&m.channel).id;
@@ -643,7 +643,7 @@ async fn process_board_slice_json(ctx: &Context, connector: &Connector, chat: &C
     }
     for event in events {
         let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
-        let _ = notify.submit_event_async(ctx, None, &event, channel_notify).await;
+        let _ = notify.submit_event(ctx, None, &event, channel_notify).await;
     }
 }
 
@@ -766,7 +766,7 @@ fn spawn_permission_watcher(
                             input: request.input,
                         },
                     };
-                    let _ = notify.submit_event_async(&ctx, None, &event, channel_notify).await;
+                    let _ = notify.submit_event(&ctx, None, &event, channel_notify).await;
                 }
                 PermissionEvent::Resolved { session_id, request_id } => {
                     connector.withdraw_push_message_all(&format!("push:perm:{session_id}:{request_id}")).await;

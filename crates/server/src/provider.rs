@@ -598,21 +598,21 @@ async fn fetch_models_for_adapter(
         });
     }
     if adapter == ProviderConnectionAdapter::Moss {
-        const CANONICAL_MOSS_MODELS: [&str; 12] = [
-            "moss-live-1.0",
-            "moss-image-base-1.0",
-            "moss-image-sft-1.0",
-            "moss-tts-2.0-flash-preview",
-            "moss-tts-1.5-flash",
-            "moss-tts-1.0-pro",
-            "moss-ttsd-1.0",
-            "moss-voice-generator-1.0",
-            "moss-transcribe-diarize-pro",
-            "moss-transcribe-diarize-flash-2026-09-02",
-            "moss-vl-1.0",
-            "moss-vl-realtime-1.0",
+        let canonical = [
+            vibevalley_protocol::LIVE_MODELS[0],
+            vibevalley_protocol::IMAGE_MODELS[0],
+            vibevalley_protocol::IMAGE_MODELS[1],
+            vibevalley_protocol::SPEECH_MODELS[0],
+            vibevalley_protocol::SPEECH_MODELS[2],
+            vibevalley_protocol::SPEECH_MODELS[4],
+            vibevalley_protocol::SPEAKERS_MODELS[0],
+            vibevalley_protocol::VOICE_DESIGN_MODELS[0],
+            vibevalley_protocol::TRANSCRIPTION_MODELS[0],
+            vibevalley_protocol::TRANSCRIPTION_MODELS[2],
+            vibevalley_protocol::UNDERSTANDING_MODELS[0],
+            vibevalley_protocol::VISION_MODELS[0],
         ];
-        for id in CANONICAL_MOSS_MODELS {
+        for id in canonical {
             if seen_ids.insert(id.to_string()) {
                 models.push(ProviderModel {
                     id: id.into(),
@@ -644,8 +644,8 @@ impl Provider {
         self.setting.provider_status()
     }
 
-    pub async fn update_async(&self, input: &ProviderUpdate) -> Result<ProviderStatus, ApiError> {
-        self.setting.update_providers_async(|current| connections_over(current, input)).await?;
+    pub async fn update(&self, input: &ProviderUpdate) -> Result<ProviderStatus, ApiError> {
+        self.setting.update_providers(|current| connections_over(current, input)).await?;
         Ok(self.setting.provider_status())
     }
 
@@ -694,7 +694,7 @@ impl Provider {
         verification: ProviderVerification,
     ) -> Result<(), ApiError> {
         self.setting
-            .update_providers_async(|current| {
+            .update_providers(|current| {
                 if current.revision != expected_revision {
                     return Err(refuse("server.provider.changed"));
                 }
@@ -726,7 +726,7 @@ impl Provider {
     }
 
     /// Verifies connectivity for `r.connection` and caches discovered capability-tagged models.
-    pub async fn verify_async(&self, r: &ProviderVerifyRequest) -> Result<ProviderStatus, ApiError> {
+    pub async fn verify(&self, r: &ProviderVerifyRequest) -> Result<ProviderStatus, ApiError> {
         let (adapter, base_url, key) = self.target_at(&r.connection, r.revision)?;
         let checked_at = self.clock.now_ms();
         match fetch_models_for_adapter(&self.fetch, adapter, base_url.as_deref(), &key).await {
@@ -750,7 +750,7 @@ impl Provider {
         Ok(self.setting.provider_status())
     }
 
-    pub async fn voices_async(&self, r: &ProviderVoiceRequest) -> Result<ProviderVoiceListing, ApiError> {
+    pub async fn voices(&self, r: &ProviderVoiceRequest) -> Result<ProviderVoiceListing, ApiError> {
         let (adapter, base_url, key) = self.target_at(&r.connection, r.revision)?;
         let limit = r.limit.unwrap_or(20);
         let fits = (1..=150).contains(&limit)

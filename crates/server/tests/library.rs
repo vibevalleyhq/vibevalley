@@ -46,7 +46,7 @@ fn image(id: &str, attachment: &Value, phase: &str) -> MediaJob {
 fn keeps_what_the_user_says_with_a_file_and_what_a_ready_job_made_once_each() {
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
     let list = |p: Value| ok(call("library.item.list", p));
     let general = ok(call("channel.list", json!(null)))[0]["id"].as_str().unwrap().to_string();
 
@@ -116,7 +116,7 @@ fn keeps_what_the_user_says_with_a_file_and_what_a_ready_job_made_once_each() {
 fn takes_an_item_out_but_keeps_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
     let kept = ok(call("attachment.create", file("a.txt", "a", "text/plain")));
     let item = ok(call("library.item.add", json!({ "attachment": kept["id"] })));
     assert_eq!(item["origin"], json!({ "kind": "uploaded" }));
@@ -198,9 +198,9 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
         ("aUDIO.mp3", "aabbb", "audio/mpeg"),
         ("beta.md", "bbb", "text/markdown"),
     ] {
-        let file = ok(s.router().call_as(Caller::User, "attachment.create", file(name, data, kind)));
+        let file = ok(s.router().call_as_sync(Caller::User, "attachment.create", file(name, data, kind)));
         let id = file["id"].as_str().unwrap().to_string();
-        let added = ok(s.router().call_as(Caller::User, "library.item.add", json!({"attachment": id})));
+        let added = ok(s.router().call_as_sync(Caller::User, "library.item.add", json!({"attachment": id})));
         assert_eq!(added["attachment"], file);
         ids.push(id);
     }
@@ -210,7 +210,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
     drop(db);
     let s = start(dir.path());
     let list = |args: Value| {
-        let items = ok(s.router().call_as(Caller::User, "library.item.list", args));
+        let items = ok(s.router().call_as_sync(Caller::User, "library.item.list", args));
         items
             .as_array()
             .unwrap()
@@ -231,7 +231,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
     );
     assert_eq!(list(json!({"text":"  ALP  "})), [ids[1].clone()]);
     assert!(list(json!({"origin":"generated"})).is_empty());
-    ok(s.router().call_as(Caller::User, "library.item.delete", json!({"id":ids[1]})));
+    ok(s.router().call_as_sync(Caller::User, "library.item.delete", json!({"id":ids[1]})));
     assert!(list(json!({"text":"Alpha"})).is_empty());
     assert_eq!(
         std::fs::read(vibevalley_kit::rt::block_on(s.test_internals().storage.file(&ids[1])).unwrap().path).unwrap(),
@@ -244,7 +244,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
 fn regression_library_observes_edited_message_attachments() {
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
-    let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| app.router().call_as_sync(Caller::User, op, p);
     let list = || ok(call("library.item.list", json!({})));
     let general = ok(call("channel.list", json!(null)))[0]["id"].as_str().unwrap().to_string();
 

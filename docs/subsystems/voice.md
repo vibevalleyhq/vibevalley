@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`crates/server/src/voice/`（服务端窄端口与 `verify_moss_async`）、`crates/realtime/src/moss/`（MOSS Live 门面，线协议私有）、`apps/mac/src/{live_voice.rs,voice_asr.rs,audio.rs}`（原生通话/ASR 与 AVAudioEngine 租约）。接口见 [capabilities.md](docs/reference/capabilities.md)（`voice.*`）。
+`crates/server/src/voice/`（服务端窄端口与 `verify_moss`）、`crates/realtime/src/moss/`（MOSS Live 门面，线协议私有）、`apps/mac/src/{live_voice.rs,voice_asr.rs,audio.rs}`（原生通话/ASR 与 AVAudioEngine 租约）。接口见 [capabilities.md](docs/reference/capabilities.md)（`voice.*`）。
 
 ## 实时通话链路
 

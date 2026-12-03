@@ -33,7 +33,7 @@ impl CronEnv for ServerCronEnv {
 }
 
 /// Opens the cron [`Scheduler`] backed by `ctx.service`.
-pub async fn open_scheduler_async(ctx: Arc<Context>) -> Result<Arc<Scheduler>, ApiError> {
+pub async fn open_scheduler(ctx: Arc<Context>) -> Result<Arc<Scheduler>, ApiError> {
     let service = ctx.service.clone();
     Scheduler::open(Arc::new(SqlCronHost::new(service, ServerCronEnv { ctx }))).await
 }

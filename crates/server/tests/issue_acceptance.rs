@@ -107,7 +107,7 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
-    let call = |op: &str, p: Value| serde_json::to_value(app.router().call_as(Caller::User, op, p)).unwrap();
+    let call = |op: &str, p: Value| serde_json::to_value(app.router().call_as_sync(Caller::User, op, p)).unwrap();
     assert_eq!(call("repo.create", json!({ "name": "farm" }))["bizCode"], 0);
     let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();

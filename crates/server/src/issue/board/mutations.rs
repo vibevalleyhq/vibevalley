@@ -15,8 +15,8 @@ impl Board {
         change: IssueChange,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
         Box::pin(async move {
-            let prev_status = self.state.issue_async(id).await.ok().flatten().map(|i| i.status);
-            let updated = self.state.change_async(id, change).await?;
+            let prev_status = self.state.issue(id).await.ok().flatten().map(|i| i.status);
+            let updated = self.state.change(id, change).await?;
             if let Some(from) = prev_status
                 && from != updated.status
             {
@@ -33,7 +33,7 @@ impl Board {
         })
     }
 
-    pub async fn create_async(&self, new: NewIssue) -> Result<Issue> {
+    pub async fn create(&self, new: NewIssue) -> Result<Issue> {
         let machine_id = new.machine_id.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(String::from);
         let repo_root_from_repo = match &new.repo {
             Some(path) => {
@@ -60,7 +60,7 @@ impl Board {
 
         let id = {
             let _work = self.work.lock().await;
-            let all_issues = self.issues_async().await?;
+            let all_issues = self.issues().await?;
             let parent = match &new.parent {
                 Some(p) => Some(find_issue(&all_issues, p).cloned().ok_or_else(|| BoardError::NoIssue(p.clone()))?),
                 None => None,
@@ -74,7 +74,7 @@ impl Board {
             }
             let repo_root = repo_root_from_repo.or_else(|| parent.as_ref().and_then(|p| p.repo.clone()));
             let stored_max = all_issues.iter().map(|t| t.number).max().unwrap_or(0);
-            let number = self.state.next_async("issue", stored_max).await?;
+            let number = self.state.next("issue", stored_max).await?;
             let id = format!("i{number}");
             let mut graph: Vec<(String, Option<String>, Vec<String>)> =
                 all_issues.iter().map(|t| (t.id.clone(), t.parent.clone(), t.blocked_by.clone())).collect();
@@ -153,7 +153,7 @@ impl Board {
                     executions: vec![],
                 }];
             }
-            self.state.put_issues_async(std::slice::from_ref(&issue)).await?;
+            self.state.put_issues(std::slice::from_ref(&issue)).await?;
             let link_svc = self.ctx.service.link.clone();
             let created_id = id.clone();
             let repo_id = issue.repo.clone();
@@ -179,7 +179,7 @@ impl Board {
             }
             id
         };
-        let created = self.stored_async(&id).await?;
+        let created = self.stored(&id).await?;
         if (!created.assignments.is_empty() || explicit_owner)
             && let Some(assignee) = effective_assignee(&created)
         {
@@ -191,7 +191,7 @@ impl Board {
                 at: created.created_at,
             });
         }
-        let prompt_markdown = self.read_body_note_markdown_async(&created).await;
+        let prompt_markdown = self.read_body_note_markdown(&created).await;
         let links = vibevalley_note::links::extract_markdown_links(&prompt_markdown);
         if let Err(err) = self
             .ctx
@@ -256,12 +256,12 @@ impl Board {
         delivery_receipt: Option<DeliveryReceipt>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Move>> + Send + 'a>> {
         Box::pin(async move {
-            let initial = self.stored_async(reference).await?;
+            let initial = self.stored(reference).await?;
             let issue_guard = self.issue_lock(&initial.id).await;
             let words = words.map(str::trim).filter(|w| !w.is_empty()).map(String::from);
             let (issue, mv) = {
                 let _work = self.work.lock().await;
-                let issue = self.stored_async(&initial.id).await?;
+                let issue = self.stored(&initial.id).await?;
                 Self::verify_approval(&issue, to, seen)?;
                 let mv = match status_move(&issue, to).map_err(BoardError::Refused)? {
                     // An external agent runs outside VibeValley: the issue only changes lane.
@@ -277,7 +277,7 @@ impl Board {
                             self.change_async(&issue.id, IssueChange::Resumed).await?;
                         }
                         if let Some(w) = &words {
-                            self.record_pre_hire_words_async(&issue, w, None).await?;
+                            self.record_pre_hire_words(&issue, w, None).await?;
                         }
                         self.change_async(&issue.id, IssueChange::Queued).await?;
                     }
@@ -286,11 +286,11 @@ impl Board {
                             self.change_async(&issue.id, IssueChange::Unqueued).await?;
                         }
                         if issue.status != IssueStatus::Backlog {
-                            let mut unqueued = self.stored_async(&issue.id).await?;
+                            let mut unqueued = self.stored(&issue.id).await?;
                             unqueued.status = IssueStatus::Backlog;
                             unqueued.queued_at = None;
                             unqueued.reviewed_at = None;
-                            self.state.put_issues_async(&[unqueued]).await?;
+                            self.state.put_issues(&[unqueued]).await?;
                         }
                     }
                     Move::Round | Move::Reopen => {
@@ -311,7 +311,7 @@ impl Board {
                         revived.queued_at = None;
                         revived.reviewed_at = None;
                         let assignee = effective_assignee(&revived);
-                        self.state.put_issues_async(&[revived]).await?;
+                        self.state.put_issues(&[revived]).await?;
                         if prev_status != IssueStatus::Backlog {
                             self.emit_event(IssueEvent::StatusChanged {
                                 issue_id: issue.id.clone(),
@@ -341,7 +341,7 @@ impl Board {
                         self.execution.dismiss_session(&s.id, None).await?;
                     }
                     let _work = self.work.lock().await;
-                    let mut tracked = self.stored_async(&issue.id).await?;
+                    let mut tracked = self.stored(&issue.id).await?;
                     let prev_status = tracked.status;
                     tracked.status = to;
                     tracked.queued_at = None;
@@ -350,7 +350,7 @@ impl Board {
                     tracked.canceled = None;
                     tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
                     let assignee = effective_assignee(&tracked);
-                    self.state.put_issues_async(&[tracked]).await?;
+                    self.state.put_issues(&[tracked]).await?;
                     if prev_status != to {
                         self.emit_event(IssueEvent::StatusChanged {
                             issue_id: issue.id.clone(),
@@ -379,13 +379,13 @@ impl Board {
     }
 
     /// Settles `reference` after its tracked pull request transitions to `merged` or `closed`.
-    pub async fn settle_pull_async(&self, reference: &str, state: PullRequestState) -> Result<Option<Issue>> {
-        let Some(initial) = self.issue_async(reference).await? else {
+    pub async fn settle_pull(&self, reference: &str, state: PullRequestState) -> Result<Option<Issue>> {
+        let Some(initial) = self.issue(reference).await? else {
             return Ok(None);
         };
         let issue_guard = self.issue_lock(&initial.id).await;
-        self.state.refresh_issue_async(&initial.id).await;
-        let Some(updated) = self.issue_async(&initial.id).await? else {
+        self.state.refresh_issue(&initial.id).await;
+        let Some(updated) = self.issue(&initial.id).await? else {
             return Ok(None);
         };
         if state == PullRequestState::Open || !vibevalley_core::pr::finishes_with_pull_request(&updated) {
@@ -484,7 +484,7 @@ impl Board {
     fn close_issue_for_locked_parent_async<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> vibevalley_agent::durable::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let children: Vec<Issue> = self
-                .issues_async()
+                .issues()
                 .await?
                 .into_iter()
                 .filter(|t| t.parent.as_ref() == Some(&issue.id) && !t.status.is_closed())

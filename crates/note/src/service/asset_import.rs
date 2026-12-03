@@ -205,7 +205,7 @@ async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<Lo
             if !public_https(&parsed) {
                 return Err(refused("url must be a public https URL"));
             }
-            let fetched = PublicDownload::get_bytes_async(raw_url, DOWNLOAD_TIMEOUT, ASSET_FILE_MAX_BYTES)
+            let fetched = PublicDownload::get_bytes(raw_url, DOWNLOAD_TIMEOUT, ASSET_FILE_MAX_BYTES)
                 .await
                 .map_err(|e| refused(format!("failed to download image url: {e:?}")))?;
             let slug = parsed

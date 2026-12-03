@@ -45,7 +45,7 @@ fn base_row_page_ssot_strong_schema_and_views() {
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
     let router = app.router().clone();
-    let call = |op: &str, p: Value| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| router.call_as_sync(Caller::User, op, p);
 
     // 1. Create a book_shelf Base via note.base.create.
     let created = ok(call(

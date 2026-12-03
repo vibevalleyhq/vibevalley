@@ -722,7 +722,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
         ],
     );
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     // 1. Invalid cwd is refused cleanly.
     let bad = call(
@@ -943,7 +943,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     // Sending a message lazily reopens with `resume == Some("agy-vendor-1")`.
     let resumed = reopened
         .router()
-        .call_as(Caller::User, "session.send", json!({ "id": sid, "text": "after restart" }));
+        .call_as_sync(Caller::User, "session.send", json!({ "id": sid, "text": "after restart" }));
     assert_eq!(resumed.biz_code, 0, "{}", resumed.message);
     recv_until(&mut rx3, "resumed turn completes", |v| v["kind"] == "state" && v["session"]["runs"] == 5);
     assert_eq!(log2.lock().unwrap().opened.len(), 1);
@@ -975,7 +975,7 @@ fn workspace_plan_mode_multi_select_questions_commands_compaction_and_config_err
     );
     let config_reply = rt.config_reply.clone();
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     let opened = call(
         "session.openWorkspace",
@@ -1101,7 +1101,7 @@ fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_ch
     let cwd = repo_dir.to_string_lossy().into_owned();
     let (rt, log) = MockRuntime::new("antigravity", vec![MockTurn::ImageHookCost]);
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
     let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd }));
     assert_eq!(opened.biz_code, 0, "{}", opened.message);
     let sid = opened.data.unwrap()["id"].as_str().unwrap().to_string();
@@ -1169,7 +1169,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
     .unwrap();
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     // Unknown session watch is refused cleanly.
     let missing_watch = server.router().subscribe("session.watch", json!({ "id": "w999" }));
@@ -1248,7 +1248,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     let issue_id = issue["id"].as_str().unwrap().to_string();
     assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
     let worker_sess = until("issue session starts alongside workspace session", || {
-        let issues = vibevalley_kit::rt::block_on(server.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(server.test_internals().board.issues()).unwrap_or_default();
         crate::support::board_sessions(server.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(issue_id.as_str()))
@@ -1284,7 +1284,7 @@ fn workspace_session_swarm_watch_deltas_dedup_and_child_transcript() {
     let swarm_handle = rt.swarm.clone();
     let transcripts_handle = rt.transcripts.clone();
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd })).data.unwrap();
     let sid = opened["id"].as_str().unwrap().to_string();
@@ -1491,7 +1491,7 @@ fn workspace_session_title_updates_dedup_and_persists_across_restart() {
     let title_handle = rt.title.clone();
     *title_handle.lock().unwrap() = Some("Initial Runtime Title".into());
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd })).data.unwrap();
     let sid = opened["id"].as_str().unwrap().to_string();
@@ -1543,7 +1543,7 @@ fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on
 
     let (rt, log) = MockRuntime::new("antigravity", vec![]);
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     // Populate cached runtime models and set a runtime-wide default effort.
     let refreshed = call("runtime.refresh", json!({ "id": "antigravity" }));
@@ -1666,7 +1666,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
         })],
     );
     let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "demo" })).biz_code, 0);
     let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd, "repo": "demo" }));
@@ -1728,7 +1728,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     assert!(detached_data.bindings.is_empty());
     assert!(!crate::support::board_session(reopened.test_internals().board, &sid).unwrap().is_board_worker());
     assert!(reopened.server().ports().voice.is_some(), "started server exposes voice");
-    let closed = reopened.router().call_as(Caller::User, "session.closeWorkspace", json!({ "id": sid }));
+    let closed = reopened.router().call_as_sync(Caller::User, "session.closeWorkspace", json!({ "id": sid }));
     assert_eq!(closed.biz_code, 0, "{}", closed.message);
     assert!(crate::support::board_session(reopened.test_internals().board, &sid).is_none());
     vibevalley_kit::rt::block_on(reopened.close());

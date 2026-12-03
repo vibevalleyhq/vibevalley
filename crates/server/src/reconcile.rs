@@ -38,7 +38,7 @@ pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[
 ];
 
 /// Runs every registered startup reconciler in order.
-pub(crate) async fn run_startup_reconciliation_async(ctx: &Context) -> Result<Vec<(&'static str, u64)>, StartError> {
+pub(crate) async fn run_startup_reconciliation(ctx: &Context) -> Result<Vec<(&'static str, u64)>, StartError> {
     let mut report = Vec::with_capacity(STARTUP_RECONCILERS.len());
     for entry in STARTUP_RECONCILERS {
         let recovered = (entry.run)(ctx)
@@ -153,7 +153,7 @@ mod tests {
         assert!(ctx.service.outbox.claim_pending(t0 + 1_000, 10).await.unwrap().is_empty());
 
         // Simulate crash + restart: run startup reconciliation registry.
-        let report = run_startup_reconciliation_async(&ctx).await.unwrap();
+        let report = run_startup_reconciliation(&ctx).await.unwrap();
         let recovered_map: std::collections::HashMap<&str, u64> = report.into_iter().collect();
         assert_eq!(recovered_map.get("outbox_item"), Some(&1));
         assert_eq!(recovered_map.get("session_mailbox"), Some(&1));
@@ -278,7 +278,7 @@ mod tests {
         let clock = Arc::new(ManualClock::new(t0));
         let ctx = test_ctx(dir.path(), clock.clone()).await;
 
-        let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
+        let scheduler = crate::cron::open_scheduler(ctx.clone()).await.unwrap();
         let due_at = t0 + 60_000;
         let cron = scheduler
             .add_resolved(
@@ -309,13 +309,13 @@ mod tests {
         assert!(!stored.enabled);
 
         // Simulate restart: reopen scheduler + wire outbox handler, run startup reconciliation + drain.
-        let _ = run_startup_reconciliation_async(&ctx).await.unwrap();
+        let _ = run_startup_reconciliation(&ctx).await.unwrap();
         let registry = Arc::new(Registry::new());
         let driver = Arc::new(RuntimeDriver { registry, model: None });
-        let (runtime, opened) = crate::runtime::open_runtime_async(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+        let (runtime, opened) = crate::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
-        let _board = Board::open_async(ctx.clone(), runtime, opened, None).await.unwrap();
+        let _board = Board::open(ctx.clone(), runtime, opened, None).await.unwrap();
         let fired = Arc::new(AtomicUsize::new(0));
         let fired_cb = fired.clone();
         ctx.outbox.register(OUTBOX_CRON_DUE, move |delivery| {
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(fired.load(Ordering::SeqCst), 1);
 
         // Next tick & drain do not re-fire the completed once cron.
-        let scheduler2 = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
+        let scheduler2 = crate::cron::open_scheduler(ctx.clone()).await.unwrap();
         clock.advance(Duration::from_secs(60));
         assert!(scheduler2.take_due().await.is_empty());
         assert_eq!(ctx.outbox.drain_once_now().await.unwrap(), 0);

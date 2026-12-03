@@ -68,43 +68,43 @@ impl Board {
         Ok(out)
     }
 
-    pub async fn issues_async(&self) -> Result<Vec<Issue>> {
-        self.state.issues_async().await
+    pub async fn issues(&self) -> Result<Vec<Issue>> {
+        self.state.issues().await
     }
 
-    pub async fn raw_issues_async(&self) -> Result<Vec<Issue>> {
-        self.state.raw_issues_async().await
+    pub async fn raw_issues(&self) -> Result<Vec<Issue>> {
+        self.state.raw_issues().await
     }
 
-    pub async fn raw_issues_for_board_async(&self, include_ids: &[String]) -> Result<Vec<Issue>> {
-        self.state.raw_issues_for_board_async(include_ids).await
+    pub async fn raw_issues_for_board(&self, include_ids: &[String]) -> Result<Vec<Issue>> {
+        self.state.raw_issues_for_board(include_ids).await
     }
 
-    pub async fn projection_snapshot_async(&self) -> Result<(Vec<Session>, Vec<Issue>)> {
-        self.state.projection_snapshot_async().await
+    pub async fn projection_snapshot(&self) -> Result<(Vec<Session>, Vec<Issue>)> {
+        self.state.projection_snapshot().await
     }
 
-    pub async fn sessions_async(&self) -> Result<Vec<Session>> {
-        self.state.sessions_async().await
+    pub async fn sessions(&self) -> Result<Vec<Session>> {
+        self.state.sessions().await
     }
 
     /// By id, number or `#number`.
-    pub async fn issue_async(&self, reference: &str) -> Result<Option<Issue>> {
-        self.state.issue_async(reference).await
+    pub async fn issue(&self, reference: &str) -> Result<Option<Issue>> {
+        self.state.issue(reference).await
     }
 
-    pub async fn session_async(&self, id: &str) -> Option<Session> {
-        self.state.session_async(id).await.ok().flatten()
+    pub async fn session(&self, id: &str) -> Option<Session> {
+        self.state.session(id).await.ok().flatten()
     }
 
     /// A session that left the board, as it was when it did.
-    pub async fn past_session_async(&self, id: &str) -> Option<Session> {
-        self.state.past_session_async(id).await
+    pub async fn past_session(&self, id: &str) -> Option<Session> {
+        self.state.past_session(id).await
     }
 
     /// The issue's runs, oldest first.
-    pub async fn runs_async(&self, issue: &str) -> Result<Vec<Run>> {
-        let Some(item) = self.issue_async(issue).await? else {
+    pub async fn runs(&self, issue: &str) -> Result<Vec<Run>> {
+        let Some(item) = self.issue(issue).await? else {
             return Ok(Vec::new());
         };
         let mut sids: Vec<String> = item.executions().map(|e| e.session().to_owned()).collect();
@@ -123,31 +123,31 @@ impl Board {
         Ok(self.ctx.service.session.runs_for_sessions(&sids).await?)
     }
 
-    pub(crate) async fn stored_async(&self, reference: &str) -> Result<Issue> {
-        self.issue_async(reference).await?.ok_or_else(|| BoardError::NoIssue(reference.to_string()))
+    pub(crate) async fn stored(&self, reference: &str) -> Result<Issue> {
+        self.issue(reference).await?.ok_or_else(|| BoardError::NoIssue(reference.to_string()))
     }
 
     /// The issue's newest session, while it is on the board.
     pub(crate) async fn on_board(&self, issue: &Issue) -> Option<Session> {
         let id = issue.latest_session_id()?;
-        self.session_async(id).await
+        self.session(id).await
     }
 
     /// Marks slices dirty so derived issue projections refresh.
-    pub async fn refresh_issue_async(&self, id: &str) {
-        self.state.refresh_issue_async(id).await;
+    pub async fn refresh_issue(&self, id: &str) {
+        self.state.refresh_issue(id).await;
     }
 
     /// Finds an open issue whose active session `cwd`, `delivery_receipt` branch, or
     /// conventional `vibevalley/issue-<n>` branch matches a published branch in `cwd`.
-    pub async fn open_issue_for_branch_async(&self, cwd: &str, branch: &str) -> Option<Issue> {
+    pub async fn open_issue_for_branch(&self, cwd: &str, branch: &str) -> Option<Issue> {
         let cwd_canon = tokio::fs::canonicalize(cwd).await.ok();
         let inferred_repo = match &self.repos {
             Some(repos) => repos.infer_name_for_dir(Path::new(cwd)).await,
             None => None,
         };
-        let issues = self.issues_async().await.ok()?;
-        let sessions = self.sessions_async().await.ok()?;
+        let issues = self.issues().await.ok()?;
+        let sessions = self.sessions().await.ok()?;
         for issue in issues {
             if issue.status.is_closed() {
                 continue;

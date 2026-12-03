@@ -4,7 +4,7 @@
 //! and state transitions persist through [`IssueState`].
 //!
 //! One process holds a board at a time (a lock file next to its data); others
-//! read it with [`Board::snapshot_async`].
+//! read it with [`Board::snapshot`].
 
 mod dispatch;
 mod helpers;

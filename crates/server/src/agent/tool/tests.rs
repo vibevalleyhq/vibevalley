@@ -206,7 +206,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     let inferred_issue = app
         .test_internals()
         .board
-        .issues_async()
+        .issues()
         .await
         .unwrap()
         .into_iter()
@@ -372,7 +372,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     let ans_issue = app
         .test_internals()
         .board
-        .issues_async()
+        .issues()
         .await
         .unwrap()
         .into_iter()
@@ -431,14 +431,14 @@ async fn entity_link_governance_and_parsed_preservation() {
         run: None,
     };
     let i1 = board
-        .create_async(crate::issue::NewIssue {
+        .create(crate::issue::NewIssue {
             title: "First link issue".into(),
             ..Default::default()
         })
         .await
         .unwrap();
     let i2 = board
-        .create_async(crate::issue::NewIssue {
+        .create(crate::issue::NewIssue {
             title: "Second link issue".into(),
             ..Default::default()
         })
@@ -577,7 +577,7 @@ async fn entity_link_governance_and_parsed_preservation() {
         .unwrap();
     let upd_env = app
         .router()
-        .call_as_async(
+        .call_as(
             vibevalley_protocol::Caller::User,
             "note.file.write",
             json!({

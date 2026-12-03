@@ -52,18 +52,18 @@ fn ssrf_blocks_non_http_private_loopback_metadata_and_unsafe_redirects() {
         "http://169.254.169.254/latest/meta-data/",
         "https://metadata.google.internal/computeMetadata/v1/",
     ] {
-        let env = hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": blocked }));
+        let env = hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": blocked }));
         assert_eq!(env.biz_code, BizCode::NoteRefused.code(), "expected SSRF refusal for {blocked}");
     }
     assert!(fetch.requests().is_empty(), "direct SSRF blocks must never dispatch network requests");
 
     // Redirect-based SSRF to loopback / cloud metadata must also be blocked on the redirect hop.
     fetch.enqueue_ok(MemoryResponse::redirect(302, "http://127.0.0.1:8080/internal"));
-    let redir_loopback = hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": "https://example.com/go" }));
+    let redir_loopback = hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": "https://example.com/go" }));
     assert_eq!(redir_loopback.biz_code, BizCode::NoteRefused.code());
 
     fetch.enqueue_ok(MemoryResponse::redirect(301, "http://169.254.169.254/latest/meta-data/"));
-    let redir_meta = hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": "https://example.com/meta" }));
+    let redir_meta = hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": "https://example.com/meta" }));
     assert_eq!(redir_meta.biz_code, BizCode::NoteRefused.code());
     assert_eq!(fetch.requests().len(), 2);
 }
@@ -80,7 +80,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
     fetch.enqueue_ok(MemoryResponse::ok_json(
         br#"{"title":"Papertrails Architecture","author_name":"VibeValley","thumbnail_url":"https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"}"#.to_vec(),
     ));
-    let yt = ok(hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": "https://youtu.be/dQw4w9WgXcQ?t=1m15s" })));
+    let yt = ok(hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": "https://youtu.be/dQw4w9WgXcQ?t=1m15s" })));
     assert_eq!(yt["provider"], "youtube");
     assert_eq!(yt["embedUrl"], "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=75");
     assert_eq!(yt["startSecs"], 75);
@@ -92,7 +92,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
         br#"{"code":0,"data":{"title":"Rust Async Internals","desc":"Tokio deep dive","pic":"http://i0.hdslb.com/bfs/archive/cover.jpg","duration":612,"owner":{"name":"Ferris","face":"//i0.hdslb.com/bfs/face/avatar.jpg"},"stat":{"view":12800,"like":940}}}"#
             .to_vec(),
     ));
-    let bili = ok(hub.call_as(
+    let bili = ok(hub.call_as_sync(
         Caller::User,
         "note.embed.unfurl",
         json!({ "url": "https://www.bilibili.com/video/BV1xx411c7mD?p=2&t=30" }),
@@ -114,7 +114,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
         br#"{"text":"Zero background WebViews for Papertrails embeds!","created_at":"2026-11-28T10:00:00.000Z","favorite_count":320,"conversation_count":18,"user":{"name":"Lucas","screen_name":"lucasay","profile_image_url_https":"https://pbs.twimg.com/profile_images/1/a.jpg"}}"#
             .to_vec(),
     ));
-    let tw = ok(hub.call_as(
+    let tw = ok(hub.call_as_sync(
         Caller::User,
         "note.embed.unfurl",
         json!({ "url": "https://twitter.com/lucasay/status/1900000000000001" }),
@@ -144,7 +144,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
         </head></html>"#
             .to_vec(),
     });
-    let web = ok(hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": "https://vibevalley.dev/docs/note" })));
+    let web = ok(hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": "https://vibevalley.dev/docs/note" })));
     assert_eq!(web["provider"], "web");
     assert_eq!(web["title"], "VibeValley Docs");
     assert_eq!(web["thumbnailUrl"], "https://vibevalley.dev/og.png");
@@ -154,7 +154,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
     assert_eq!(reqs_before_cache, 4);
 
     // 5. TtlCache hit: calling again does NOT hit MemoryFetch
-    let web_cached = ok(hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": "https://vibevalley.dev/docs/note" })));
+    let web_cached = ok(hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": "https://vibevalley.dev/docs/note" })));
     assert_eq!(web_cached["title"], "VibeValley Docs");
     assert_eq!(fetch.requests().len(), reqs_before_cache);
 
@@ -165,7 +165,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
         headers: vec![("content-type".into(), "text/html; charset=utf-8".into())],
         body: br#"<html><head><title>VibeValley Docs v2</title></head></html>"#.to_vec(),
     });
-    let web_refreshed = ok(hub.call_as(Caller::User, "note.embed.unfurl", json!({ "url": "https://vibevalley.dev/docs/note" })));
+    let web_refreshed = ok(hub.call_as_sync(Caller::User, "note.embed.unfurl", json!({ "url": "https://vibevalley.dev/docs/note" })));
     assert_eq!(web_refreshed["title"], "VibeValley Docs v2");
     assert_eq!(fetch.requests().len(), reqs_before_cache + 1);
 }

@@ -70,8 +70,8 @@ impl VoiceWorkflow {
         self.voice.asr_line()
     }
 
-    pub async fn transcribe_wav_async(&self, wav: Vec<u8>) -> Result<String, ApiError> {
-        self.voice.transcribe_wav_async(wav).await
+    pub async fn transcribe_wav(&self, wav: Vec<u8>) -> Result<String, ApiError> {
+        self.voice.transcribe_wav(wav).await
     }
 
     pub fn moss_line(self: &Arc<Self>) -> Result<MossLine, ApiError> {
@@ -89,14 +89,14 @@ impl VoiceWorkflow {
     }
 
     async fn answer_moss_tool(&self, req: MossToolRequest) {
-        let answer = self.orchestrator.brief_wait_async(req.question.clone(), ANSWER_WAIT).await.unwrap_or_default();
+        let answer = self.orchestrator.brief_wait(req.question.clone(), ANSWER_WAIT).await.unwrap_or_default();
         req.respond(&answer);
     }
 
     fn tell(self: &Arc<Self>, agent: String, line: String) {
         let wf = self.clone();
         self.ctx.spawn("voice.tell", async move {
-            let Some(said) = wf.orchestrator.brief_wait_async(line, ANSWER_WAIT).await else {
+            let Some(said) = wf.orchestrator.brief_wait(line, ANSWER_WAIT).await else {
                 return;
             };
             if !said.is_empty() {
@@ -105,7 +105,7 @@ impl VoiceWorkflow {
         });
     }
 
-    pub async fn heard_async(&self, agent: &str, text: &str, picked: Option<&str>, send_key: Option<&str>) -> Result<(), ApiError> {
+    pub async fn heard(&self, agent: &str, text: &str, picked: Option<&str>, send_key: Option<&str>) -> Result<(), ApiError> {
         self.voice.active_call_greeting(agent)?;
         self.chat
             .say(Saying {
@@ -144,7 +144,7 @@ impl VoiceWorkflow {
         Ok(())
     }
 
-    pub async fn said_async(&self, agent: &str, text: &str) -> Result<(), ApiError> {
+    pub async fn said(&self, agent: &str, text: &str) -> Result<(), ApiError> {
         let greeting = self.voice.active_call_greeting(agent)?;
         if text.trim() != greeting
             && let Err(e) = self
@@ -171,19 +171,19 @@ impl VoiceWorkflow {
         let agent = agent.to_string();
         let text = text.to_string();
         self.ctx.spawn("voice.said", async move {
-            let _ = wf.said_async(&agent, &text).await;
+            let _ = wf.said(&agent, &text).await;
         });
         Ok(())
     }
 
-    pub async fn polish_transcript_async(&self, raw: &str) -> Result<String, ApiError> {
+    pub async fn polish_transcript(&self, raw: &str) -> Result<String, ApiError> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Ok(String::new());
         }
         self.voice.ensure_running()?;
         self.orchestrator
-            .polish_text_async(prompt::ASR_POLISH_SYSTEM, trimmed)
+            .polish_text(prompt::ASR_POLISH_SYSTEM, trimmed)
             .await
             .map_err(crate::voice::failed)
     }
@@ -209,14 +209,14 @@ impl LiveVoicePort for VoiceWorkflow {
 
     fn transcribe_wav_async(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
         let voice = self.voice.clone();
-        Box::pin(async move { voice.transcribe_wav_async(wav).await })
+        Box::pin(async move { voice.transcribe_wav(wav).await })
     }
 
     fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
         let me = self.me.upgrade();
         Box::pin(async move {
             let me = me.ok_or_else(Voice::stopped)?;
-            me.polish_transcript_async(&raw).await
+            me.polish_transcript(&raw).await
         })
     }
 

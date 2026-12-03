@@ -1508,7 +1508,7 @@ mod tests {
         let dead_id = internals.service.outbox.enqueue("debug.test.dlq", r#"{"x":1}"#, 1_000).await.unwrap();
         internals.service.outbox.fail(dead_id, "forced dlq error").await.unwrap();
 
-        let snap = internals.debug.snapshot_async().await.unwrap();
+        let snap = internals.debug.snapshot().await.unwrap();
         let dlq_stat = snap
             .state_cache
             .caches
@@ -1525,7 +1525,7 @@ mod tests {
         internals.ctx.outbox.register("debug.test.dlq", |_| async move { Ok::<(), String>(()) });
         let replayed = internals.debug.outbox_replay(Some(dead_id)).await.unwrap();
         assert_eq!(replayed, 1);
-        assert_eq!(internals.ctx.outbox.failed_count_async().await.unwrap(), 0);
+        assert_eq!(internals.ctx.outbox.failed_count().await.unwrap(), 0);
 
         app.close().await;
     }

@@ -3,7 +3,7 @@
 //! a configurable [`DispatchRule`], and executes the resulting
 //! [`DispatchAction`] through an [`IssueDispatchExecutor`].
 //!
-//! In full-server boot (`Orchestration::start_async`), the rule defaults to
+//! In full-server boot (`Orchestration::start`), the rule defaults to
 //! [`DispatchRule::disabled`] while direct `Board::move_to_async` dispatch
 //! remains active; enabling [`DispatchRule::default`] drives runs purely from
 //! issue domain events through the orchestration port.
@@ -116,7 +116,7 @@ impl IssueDispatch {
     }
 
     /// Cooperatively signals the supervised subscriber loop to stop.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.stop.cancel();
     }
 }
@@ -315,7 +315,7 @@ mod tests {
 
         // 1. Creating an issue in Backlog assigned to an agent must NOT trigger a run yet.
         let created = board
-            .create_async(NewIssue {
+            .create(NewIssue {
                 title: "Event-driven task".into(),
                 agent: "coder".into(),
                 ..Default::default()
@@ -387,7 +387,7 @@ mod tests {
         // 5. Disabling the rule stops further auto-dispatch on subsequent transitions.
         dispatch.set_rule(DispatchRule::disabled());
         let second = board
-            .create_async(NewIssue {
+            .create(NewIssue {
                 title: "Manual task".into(),
                 agent: "coder".into(),
                 ..Default::default()
@@ -398,9 +398,9 @@ mod tests {
         vibevalley_kit::task::sleep(Duration::from_millis(60)).await;
         assert_eq!(port.recorded().len(), 2, "disabled DispatchRule must not dispatch runs");
 
-        dispatch.close_async().await;
+        dispatch.close().await;
         let _ = ctx.supervisor.shutdown(Duration::from_secs(1)).await;
-        board.close_async().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
     }
 }

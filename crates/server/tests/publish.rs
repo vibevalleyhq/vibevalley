@@ -246,7 +246,7 @@ fn only_the_user_publishes() {
     ))
     .unwrap();
     let asked = json!({ "cwd": "/tmp", "branch": "fix", "sha": "0", "base": "main", "title": "t", "body": "" });
-    let e = app.router().call_as(Caller::Remote, "repo.pr.submit", asked);
+    let e = app.router().call_as_sync(Caller::Remote, "repo.pr.submit", asked);
     // The router's `can` refuses it before the endpoint's own rule does.
     let codes = [vibevalley_protocol::BizCode::Forbidden.code(), vibevalley_protocol::BizCode::RepoRefused.code()];
     assert!(codes.contains(&e.biz_code), "{}", e.message);
@@ -408,7 +408,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
         .data
         .unwrap();
     let change_id = change_issue["id"].as_str().unwrap();
-    vibevalley_kit::rt::block_on(started.test_internals().pull.upsert_async(vibevalley_server::issue::pull::UpsertPullInput {
+    vibevalley_kit::rt::block_on(started.test_internals().pull.upsert(vibevalley_server::issue::pull::UpsertPullInput {
         platform: vibevalley_protocol::PublishPlatform::Github,
         repo: "acme/farm".into(),
         number: 8,
@@ -420,7 +420,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
         at: 1000,
     }))
     .unwrap();
-    let merged = vibevalley_kit::rt::block_on(started.test_internals().board.settle_pull_async(change_id, PullRequestState::Merged))
+    let merged = vibevalley_kit::rt::block_on(started.test_internals().board.settle_pull(change_id, PullRequestState::Merged))
         .unwrap()
         .unwrap();
     assert_eq!(merged.delivered, Some(Landing::PullRequest));
@@ -565,7 +565,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
 
     let pull_svc = app.test_internals().pull.clone();
     let created = pull_svc
-        .publish_async(
+        .publish(
             &SubmitBranch {
                 cwd: f.work.display().to_string(),
                 branch: "fix".into(),
@@ -583,17 +583,17 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     assert_eq!(created.number, Some(7));
     assert_eq!(created.url.as_deref(), Some("https://github.com/acme/farm/pull/7"));
 
-    let open_state = pull_svc.pull_request_state_async("acme/farm", 7, Some(PublishPlatform::Github)).await.unwrap();
+    let open_state = pull_svc.pull_request_state("acme/farm", 7, Some(PublishPlatform::Github)).await.unwrap();
     assert_eq!(open_state, PullRequestState::Open);
 
     let merged_state = pull_svc
-        .merge_pull_async("acme/farm", 7, Some(PublishPlatform::Github), Some("squash"))
+        .merge_pull("acme/farm", 7, Some(PublishPlatform::Github), Some("squash"))
         .await
         .unwrap();
     assert_eq!(merged_state, PullRequestState::Merged);
     assert!(state.merged.load(Ordering::SeqCst));
 
-    let refreshed = pull_svc.pull_request_state_async("acme/farm", 7, Some(PublishPlatform::Github)).await.unwrap();
+    let refreshed = pull_svc.pull_request_state("acme/farm", 7, Some(PublishPlatform::Github)).await.unwrap();
     assert_eq!(refreshed, PullRequestState::Merged);
 
     app.close().await;

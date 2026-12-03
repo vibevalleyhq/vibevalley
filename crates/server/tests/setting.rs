@@ -68,7 +68,7 @@ fn a_key_saved_here_wins_over_the_configurations_and_only_its_end_is_shown() {
     assert_eq!(cleared["deepseekApiKey"], json!({ "source": "config", "hint": "…0000" }));
     assert!(file(dir.path()).get("deepseekApiKey").is_none());
     // Read again from the file.
-    let again = vibevalley_kit::rt::block_on(Setting::open_async(config(dir.path())));
+    let again = vibevalley_kit::rt::block_on(Setting::open(config(dir.path())));
     assert_eq!(again.status().locale, vibevalley_protocol::Locale::En);
     vibevalley_kit::rt::block_on(app.close());
 }
@@ -77,7 +77,7 @@ fn a_key_saved_here_wins_over_the_configurations_and_only_its_end_is_shown() {
 fn legacy_top_level_deepseek_key_is_ignored_without_compat_fold() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("settings.json"), r#"{"deepseekApiKey":"sk-legacy-5678"}"#).unwrap();
-    let setting = vibevalley_kit::rt::block_on(Setting::open_async(SettingConfig {
+    let setting = vibevalley_kit::rt::block_on(Setting::open(SettingConfig {
         home: dir.path().to_path_buf(),
         work_root: dir.path().join("work"),
         version: "test".into(),
@@ -128,13 +128,13 @@ fn the_voice_keeps_only_what_differs_from_its_defaults() {
 fn readiness_follows_moss_providers_and_hides_keys() {
     let dir = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(config(dir.path())).await;
+        let setting = Setting::open(config(dir.path())).await;
         let status = serde_json::to_value(setting.status()).unwrap();
         assert_eq!(status["readiness"]["live"], json!({ "ready": false, "missing": "mossAccount" }));
         assert_eq!(status["readiness"]["call"], json!({ "ready": false, "missing": "mossAccount" }));
         assert!(status["readiness"].get("dictation").is_none());
         setting
-            .update_providers_async(|p| {
+            .update_providers(|p| {
                 let mut p = serde_json::to_value(p).unwrap();
                 p["revision"] = 1.into();
                 p["connections"] = json!([{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true, "key": "test-private-key" }]);
@@ -263,7 +263,7 @@ fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
 fn non_deepseek_chat_provider_unlocks_orchestrator_readiness_even_unbound() {
     let dir = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(SettingConfig {
+        let setting = Setting::open(SettingConfig {
             home: dir.path().to_path_buf(),
             work_root: dir.path().join("work"),
             version: "test".into(),
@@ -275,7 +275,7 @@ fn non_deepseek_chat_provider_unlocks_orchestrator_readiness_even_unbound() {
         assert_eq!(before["readiness"]["orchestrator"], json!({ "ready": false, "missing": "deepseekKey" }));
 
         setting
-            .update_providers_async(|p| {
+            .update_providers(|p| {
                 let mut v = serde_json::to_value(p).unwrap();
                 v["revision"] = 1.into();
                 v["connections"] = json!([{
@@ -301,7 +301,7 @@ fn non_deepseek_chat_provider_unlocks_orchestrator_readiness_even_unbound() {
 fn regression_a_startup_deepseek_key_alone_reads_ready_everywhere() {
     let dir = tempfile::tempdir().unwrap();
     vibevalley_kit::rt::block_on(async {
-        let setting = Setting::open_async(config(dir.path())).await;
+        let setting = Setting::open(config(dir.path())).await;
         let status = serde_json::to_value(setting.status()).unwrap();
         let providers = serde_json::to_value(setting.provider_status()).unwrap();
         assert_eq!(status["readiness"]["orchestrator"], json!({ "ready": true }));

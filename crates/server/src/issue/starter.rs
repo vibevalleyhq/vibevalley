@@ -45,13 +45,13 @@ impl Board {
     /// Returns `Ok(true)` if the starter issues were created during this call,
     /// or `Ok(false)` if seeding had already run or the database already
     /// contained issues.
-    pub async fn seed_starter_issues_if_fresh_async(&self, locale: Locale) -> Result<bool> {
+    pub async fn seed_starter_issues_if_fresh(&self, locale: Locale) -> Result<bool> {
         let _work = self.work.lock().await;
-        let claim = self.state.next_async(STARTER_SEED_KEY, 0).await?;
+        let claim = self.state.next(STARTER_SEED_KEY, 0).await?;
         if claim > 1 {
             return Ok(false);
         }
-        if !self.state.raw_issues_async().await?.is_empty() {
+        if !self.state.raw_issues().await?.is_empty() {
             return Ok(false);
         }
 
@@ -59,7 +59,7 @@ impl Board {
         let specs = starter_specs(locale);
         let mut issues = Vec::with_capacity(specs.len());
         for (idx, spec) in specs.iter().enumerate() {
-            let number = self.state.next_async("issue", 0).await?;
+            let number = self.state.next("issue", 0).await?;
             let id = format!("i{number}");
             let at = base_at + idx as i64;
             let notes = self
@@ -80,7 +80,7 @@ impl Board {
             }
             issues.push(issue);
         }
-        self.state.put_issues_async(&issues).await?;
+        self.state.put_issues(&issues).await?;
         Ok(true)
     }
 }
@@ -112,7 +112,7 @@ mod tests {
             http.clone(),
             http,
         ));
-        let board = Board::open_standalone_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+        let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
             .await
             .unwrap();
         (dir, ctx, board)
@@ -133,12 +133,12 @@ mod tests {
             ),
         ] {
             let (_dir, ctx, board) = open_test_board().await;
-            assert!(board.seed_starter_issues_if_fresh_async(locale).await.unwrap());
+            assert!(board.seed_starter_issues_if_fresh(locale).await.unwrap());
 
-            // `refresh_queue_async` must never try to dispatch or mutate the starter cards.
-            board.refresh_queue_async().await.unwrap();
+            // `refresh_queue` must never try to dispatch or mutate the starter cards.
+            board.refresh_queue().await.unwrap();
 
-            let issues = board.issues_async().await.unwrap();
+            let issues = board.issues().await.unwrap();
             assert_eq!(issues.len(), 3);
             assert_eq!(issues[0].number, 1);
             assert_eq!(issues[1].number, 2);
@@ -153,7 +153,7 @@ mod tests {
 
             // Next user-created issue receives #4 without colliding with seeded cards.
             let next = board
-                .create_async(NewIssue {
+                .create(NewIssue {
                     title: "User issue".into(),
                     ..Default::default()
                 })
@@ -161,7 +161,7 @@ mod tests {
                 .unwrap();
             assert_eq!(next.number, 4);
 
-            board.close_async().await;
+            board.close().await;
             let _ = ctx.shutdown(Duration::from_secs(1)).await;
         }
     }
@@ -169,20 +169,20 @@ mod tests {
     #[tokio::test]
     async fn seeding_is_idempotent_and_deleted_starters_do_not_resurrect() {
         let (_dir, ctx, board) = open_test_board().await;
-        assert!(board.seed_starter_issues_if_fresh_async(Locale::Zh).await.unwrap());
-        assert!(!board.seed_starter_issues_if_fresh_async(Locale::Zh).await.unwrap());
-        assert_eq!(board.issues_async().await.unwrap().len(), 3);
+        assert!(board.seed_starter_issues_if_fresh(Locale::Zh).await.unwrap());
+        assert!(!board.seed_starter_issues_if_fresh(Locale::Zh).await.unwrap());
+        assert_eq!(board.issues().await.unwrap().len(), 3);
 
         // User deletes all 3 starter cards; restarting/re-seeding must NOT recreate them.
-        for issue in board.issues_async().await.unwrap() {
-            board.remove_async(&issue.id).await.unwrap();
+        for issue in board.issues().await.unwrap() {
+            board.remove(&issue.id).await.unwrap();
         }
-        assert!(board.issues_async().await.unwrap().is_empty());
+        assert!(board.issues().await.unwrap().is_empty());
 
-        assert!(!board.seed_starter_issues_if_fresh_async(Locale::Zh).await.unwrap());
-        assert!(board.issues_async().await.unwrap().is_empty());
+        assert!(!board.seed_starter_issues_if_fresh(Locale::Zh).await.unwrap());
+        assert!(board.issues().await.unwrap().is_empty());
 
-        board.close_async().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
     }
 
@@ -190,24 +190,24 @@ mod tests {
     async fn existing_database_with_issues_skips_starter_seeding() {
         let (_dir, ctx, board) = open_test_board().await;
         let existing = board
-            .create_async(NewIssue {
+            .create(NewIssue {
                 title: "Pre-existing ticket".into(),
                 ..Default::default()
             })
             .await
             .unwrap();
 
-        assert!(!board.seed_starter_issues_if_fresh_async(Locale::En).await.unwrap());
-        let issues = board.issues_async().await.unwrap();
+        assert!(!board.seed_starter_issues_if_fresh(Locale::En).await.unwrap());
+        let issues = board.issues().await.unwrap();
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].id, existing.id);
 
         // Even if the user later removes that ticket, starters still stay absent.
-        board.remove_async(&existing.id).await.unwrap();
-        assert!(!board.seed_starter_issues_if_fresh_async(Locale::En).await.unwrap());
-        assert!(board.issues_async().await.unwrap().is_empty());
+        board.remove(&existing.id).await.unwrap();
+        assert!(!board.seed_starter_issues_if_fresh(Locale::En).await.unwrap());
+        assert!(board.issues().await.unwrap().is_empty());
 
-        board.close_async().await;
+        board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
     }
 }

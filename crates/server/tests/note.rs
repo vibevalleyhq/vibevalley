@@ -40,7 +40,7 @@ fn directory_notes_all_4_types_guides_versions_and_refusals() {
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path());
     let hub = started.router().clone();
-    let call = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
     let general = started.test_internals().channel.default_channel();
 
     let listed_types = ok(call("note.type.list", json!({})));
@@ -152,7 +152,7 @@ fn note_tree_move_links_doc_blocks_and_base_agent_column_work_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path());
     let hub = started.router().clone();
-    let call = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
     // 1. Page tree hierarchy & cycle protection.
     let parent = ok(call("note.create", json!({ "title": "Workspace Home", "noteType": "doc", "announce": false })));
@@ -291,7 +291,7 @@ fn collab_suggestions_presence_and_history_work_for_notes() {
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path());
     let hub = started.router().clone();
-    let call = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
     let doc = ok(call("note.create", json!({ "title": "Collab Note", "noteType": "doc", "announce": false })));
     let id = doc["id"].as_str().unwrap().to_string();
@@ -358,7 +358,7 @@ fn non_destructive_media_annotations_and_review_checklist_bidirectional_sync_end
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path());
     let hub = started.router().clone();
-    let call = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
     let issue = ok(call("issue.create", json!({ "title": "Fix dark header contrast" })));
     let issue_id = issue["id"].as_str().unwrap().to_string();

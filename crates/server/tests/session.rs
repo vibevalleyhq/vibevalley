@@ -200,7 +200,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     ))
     .unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
     let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
@@ -219,7 +219,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
 
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "the session to rest with its run ended", || {
-        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
@@ -275,7 +275,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     ))
     .unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
     let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
@@ -287,7 +287,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
 
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "the session to rest with its run ended", || {
-        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
@@ -337,7 +337,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     ))
     .unwrap();
     let router2 = app2.router().clone();
-    let listed = router2.call_as(Caller::User, "session.list", json!({ "profile": helper.id })).data.unwrap();
+    let listed = router2.call_as_sync(Caller::User, "session.list", json!({ "profile": helper.id })).data.unwrap();
     assert_eq!(listed[0]["telemetry"]["inputTokens"], 2400);
     assert_eq!(listed[0]["telemetry"]["cacheReadTokens"], 800);
     assert_eq!(listed[0]["telemetry"]["cacheWriteTokens"], 200);
@@ -348,7 +348,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     assert_eq!(listed[0]["telemetry"]["llmRetries"], 1);
     assert_eq!(listed[0]["telemetry"]["runErrors"], 1);
 
-    let got = router2.call_as(Caller::User, "session.get", json!({ "id": session.id })).data.unwrap();
+    let got = router2.call_as_sync(Caller::User, "session.get", json!({ "id": session.id })).data.unwrap();
     assert_eq!(got["telemetry"], listed[0]["telemetry"]);
     vibevalley_kit::rt::block_on(app2.close());
 }
@@ -369,7 +369,7 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     ))
     .unwrap();
     let router = app.router().clone();
-    let call = |op: &str, p| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
     let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
@@ -385,7 +385,7 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
 
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "scripted helper to finish", || {
-        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;

@@ -144,7 +144,7 @@ pub fn runtime_host(ctx: Arc<Context>, storage: Option<Arc<Storage>>) -> Arc<dyn
     Arc::new(SqlRuntimeHost::new(service, ServerRuntimeEnv { ctx, storage }))
 }
 
-pub async fn open_runtime_async(
+pub async fn open_runtime(
     ctx: Arc<Context>,
     storage: Option<Arc<Storage>>,
     drivers: Arc<dyn SessionDriver>,
@@ -153,7 +153,7 @@ pub async fn open_runtime_async(
     Runtime::open(runtime_host(ctx, storage), drivers, config).await
 }
 
-pub async fn open_runtime_with_paused_async(
+pub async fn open_runtime_with_paused(
     ctx: Arc<Context>,
     storage: Option<Arc<Storage>>,
     drivers: Arc<dyn SessionDriver>,
@@ -163,7 +163,7 @@ pub async fn open_runtime_with_paused_async(
     Runtime::open_with_paused(runtime_host(ctx, storage), drivers, config, paused_issues).await
 }
 
-pub async fn open_runtime_with_registry_async(
+pub async fn open_runtime_with_registry(
     ctx: Arc<Context>,
     storage: Option<Arc<Storage>>,
     registry: Arc<Registry>,

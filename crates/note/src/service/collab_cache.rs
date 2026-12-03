@@ -538,7 +538,7 @@ mod tests {
         let user = user_maker();
 
         let created = mgr.create(&user, &doc_req("Hot Note")).await.unwrap();
-        assert_eq!(host.snapshot_reads(), 0, "create_async seeds cache directly without reading DB");
+        assert_eq!(host.snapshot_reads(), 0, "create seeds cache directly without reading DB");
 
         // Repeated reads and edits hit the hot LRU cache with zero snapshot reads from DB.
         for i in 1..=3 {

@@ -46,7 +46,7 @@ fn an_issue_runs_directly_in_repo_records_commit_receipt_and_completes() {
     let prompts = rt.prompts.clone();
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    let issue = block_on(w.board.create_async(new("Add the feature", Some(&main)))).unwrap();
+    let issue = block_on(w.board.create(new("Add the feature", Some(&main)))).unwrap();
     assert_eq!((issue.number, issue.status, issue.stage.state), (1, IssueStatus::Backlog, StageKind::Draft));
     assert_eq!(block_on(w.board.move_to_async("#1", IssueStatus::Todo, None)).unwrap(), Move::Start);
 
@@ -108,7 +108,7 @@ fn directoryless_issue_runs_without_repo_and_accepts_polymorphic_delivery_receip
     });
     let w = world(vec![rt], |_| {});
 
-    let note_issue = block_on(w.board.create_async(new("Write design doc", None))).unwrap();
+    let note_issue = block_on(w.board.create(new("Write design doc", None))).unwrap();
     assert!(note_issue.repo.is_none());
     block_on(w.board.move_to_async(&note_issue.id, IssueStatus::Todo, None)).unwrap();
     let reviewing = wait_stage(&w.board, &note_issue.id, StageKind::Reviewing);
@@ -129,7 +129,7 @@ fn directoryless_issue_runs_without_repo_and_accepts_polymorphic_delivery_receip
     assert!(matches!(closed_note.delivery_receipt, Some(DeliveryReceipt::Note { ref note_id, .. }) if note_id == "n-42"));
 
     // Closing an issue with an explicit PullRequest receipt sets Landing::Submitted.
-    let pr_issue = block_on(w.board.create_async(new("Ship PR", None))).unwrap();
+    let pr_issue = block_on(w.board.create(new("Ship PR", None))).unwrap();
     block_on(w.board.move_to_async(&pr_issue.id, IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, &pr_issue.id, StageKind::Reviewing);
     let pr_receipt = DeliveryReceipt::PullRequest {
@@ -162,7 +162,7 @@ fn a_failed_round_is_cured_or_closed_by_hand() {
     });
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Fragile", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Fragile", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let stuck = wait_stage(&w.board, "1", StageKind::Stuck);
     assert_eq!((stuck.status, stuck.stage.stuck), (IssueStatus::InProgress, Some(StuckReason::Failed)));
@@ -182,7 +182,7 @@ fn a_turn_that_errors_is_a_failed_round() {
     let rt = HookRuntime::new("t", script, |_| {});
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Crash", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Crash", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let stuck = wait_stage(&w.board, "1", StageKind::Stuck);
     assert_eq!(stuck.stage.stuck, Some(StuckReason::Failed));
@@ -203,7 +203,7 @@ fn a_question_waits_for_the_answer_and_the_round_goes_on() {
     });
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Pick a port", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Pick a port", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let asking = wait_stage(&w.board, "1", StageKind::Asking);
     assert_eq!(asking.status, IssueStatus::InProgress);
@@ -220,7 +220,7 @@ fn questions_are_read_from_what_the_agent_said_without_a_report() {
     let script = Script::new().turn(vec![Step::text("I looked.\n\nAsk the user: keep the old API? (options: yes | no)\n")]);
     let w = world(vec![HookRuntime::new("t", script, |_| {})], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("API", Some(&main)))).unwrap();
+    block_on(w.board.create(new("API", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let asking = wait_stage(&w.board, "1", StageKind::Asking);
     assert_eq!(asking.questions[0].question, "keep the old API?");
@@ -239,16 +239,16 @@ fn an_interrupted_round_resumes_or_completes() {
     });
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Long", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Long", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let working = wait_stage(&w.board, "1", StageKind::Working);
     assert_eq!(working.status, IssueStatus::InProgress);
     // Telling a working session steers it.
     block_on(w.board.tell_async("1", "also add docs")).unwrap();
-    block_on(w.board.stop_async("1")).unwrap();
+    block_on(w.board.stop("1")).unwrap();
     let stuck = wait_stage(&w.board, "1", StageKind::Stuck);
     assert_eq!(stuck.stage.stuck, Some(StuckReason::Interrupted));
-    assert!(!block_on(w.board.runs_async(&stuck.id)).unwrap().last().unwrap().needs_reconciliation);
+    assert!(!block_on(w.board.runs(&stuck.id)).unwrap().last().unwrap().needs_reconciliation);
     let session = board_session(&w.board, stuck.latest_session_id().unwrap()).unwrap();
     assert!(!session.last_run.unwrap().needs_reconciliation);
 
@@ -265,7 +265,7 @@ fn canceling_lets_the_session_go_and_can_be_reopened() {
     let rt = HookRuntime::new("t", slow_first(30_000), |turn| turn.commit("wip.txt", &turn.prompt));
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Doomed", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Doomed", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, "1", StageKind::Working);
     block_on(w.board.tell_async("1", "x")).unwrap();
@@ -280,10 +280,10 @@ fn canceling_lets_the_session_go_and_can_be_reopened() {
     ));
     block_on(w.board.move_to_async("1", IssueStatus::Todo, Some("try again"))).unwrap();
     wait_stage(&w.board, "1", StageKind::Working);
-    block_on(w.board.stop_async("1")).unwrap();
+    block_on(w.board.stop("1")).unwrap();
 
     // Dropped before it was ever sent: nothing to let go.
-    block_on(w.board.create_async(new("Never", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Never", Some(&main)))).unwrap();
     assert_eq!(block_on(w.board.move_to_async("2", IssueStatus::Canceled, None)).unwrap(), Move::Drop);
     assert_eq!(block_on(w.board.move_to_async("2", IssueStatus::Backlog, None)).unwrap(), Move::Revive);
 }
@@ -298,7 +298,7 @@ fn the_queue_waits_for_room_in_the_space_and_sends_the_next() {
     let w = world(vec![rt], |c| c.space_limit = 1);
     let main = repo(w.dir.path(), "app");
     for title in ["First", "Second"] {
-        block_on(w.board.create_async(new(title, Some(&main)))).unwrap();
+        block_on(w.board.create(new(title, Some(&main)))).unwrap();
     }
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, "1", StageKind::Working);
@@ -318,14 +318,14 @@ fn the_queue_waits_for_room_in_the_space_and_sends_the_next() {
     gate.release();
     wait_stage(&w.board, "2", StageKind::Reviewing);
     // Unqueue before it goes.
-    block_on(w.board.create_async(new("Third", Some(&main)))).unwrap();
-    block_on(w.board.create_async(new("Fourth", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Third", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Fourth", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("3", IssueStatus::Todo, Some("go"))).unwrap();
     block_on(w.board.move_to_async("4", IssueStatus::Todo, None)).unwrap();
     assert_eq!(block_on(w.board.move_to_async("4", IssueStatus::Backlog, None)).unwrap(), Move::Unqueue);
     gate.release();
     wait_stage(&w.board, "3", StageKind::Reviewing);
-    block_on(w.board.refresh_queue_async()).unwrap();
+    block_on(w.board.refresh_queue()).unwrap();
     assert_eq!(board_issue(&w.board, "4").unwrap().status, IssueStatus::Backlog);
 }
 
@@ -339,9 +339,9 @@ fn the_per_repo_limit_holds_one_repo_back_and_not_another() {
     });
     let a = repo(w.dir.path(), "a");
     let b = repo(w.dir.path(), "b");
-    block_on(w.board.create_async(new("a1", Some(&a)))).unwrap();
-    block_on(w.board.create_async(new("a2", Some(&a)))).unwrap();
-    block_on(w.board.create_async(new("b1", Some(&b)))).unwrap();
+    block_on(w.board.create(new("a1", Some(&a)))).unwrap();
+    block_on(w.board.create(new("a2", Some(&a)))).unwrap();
+    block_on(w.board.create(new("b1", Some(&b)))).unwrap();
     for n in ["1", "2", "3"] {
         block_on(w.board.move_to_async(n, IssueStatus::Todo, None)).unwrap();
     }
@@ -359,8 +359,8 @@ fn words_for_a_queued_issue_go_with_it() {
     let prompts = rt.prompts.clone();
     let w = world(vec![rt], |c| c.space_limit = 1);
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("One", Some(&main)))).unwrap();
-    block_on(w.board.create_async(new("Two", Some(&main)))).unwrap();
+    block_on(w.board.create(new("One", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Two", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     block_on(w.board.move_to_async("2", IssueStatus::Todo, None)).unwrap();
     block_on(w.board.tell_async("2", "mind the tests")).unwrap();
@@ -384,14 +384,14 @@ fn a_restart_marks_a_working_session_interrupted_and_it_goes_on() {
     let runtimes: Vec<Arc<dyn Runtime>> = vec![rt.clone()];
     let w = world(runtimes, |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Survive", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Survive", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let working = wait_stage(&w.board, "1", StageKind::Working);
     let session_id = working.latest_session_id().unwrap().clone();
     // Another process cannot take the board while this one holds it.
     let busy = open_board(&w.store, w.registry.clone(), config(w.dir.path()));
     assert!(matches!(busy, Err(BoardError::Busy(_))));
-    block_on(w.board.close_async());
+    block_on(w.board.close());
 
     let (board, _ctx) = open_board(&w.store, w.registry.clone(), config(w.dir.path())).unwrap();
     let issue = board_issue(&board, "1").unwrap();
@@ -413,7 +413,7 @@ fn an_answer_issue_is_acknowledged_with_its_conclusion() {
         turn.report(r#"{"status":"done","summary":"found it","answer":{"conclusion":"It is 42.","evidence":["README.md:1"]}}"#);
     });
     let w = world(vec![rt], |_| {});
-    let issue = block_on(w.board.create_async(NewIssue {
+    let issue = block_on(w.board.create(NewIssue {
         deliver: Deliverable::Answer,
         ..new("What is it?", None)
     }))
@@ -434,7 +434,7 @@ fn an_answer_issue_in_a_repo_without_a_conclusion_is_stuck() {
     let main = repo(w.dir.path(), "app");
     let mut ask = new("Why?", Some(&main));
     ask.deliver = Deliverable::Answer;
-    block_on(w.board.create_async(ask)).unwrap();
+    block_on(w.board.create(ask)).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let stuck = wait_stage(&w.board, "1", StageKind::Stuck);
     assert_eq!(stuck.stage.stuck, Some(StuckReason::Failed));
@@ -451,7 +451,7 @@ fn a_branch_issue_keeps_its_autonomous_branch() {
     let main = repo(w.dir.path(), "app");
     let mut b = new("Branch only", Some(&main));
     b.deliver = Deliverable::Branch;
-    block_on(w.board.create_async(b)).unwrap();
+    block_on(w.board.create(b)).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, "1", StageKind::Reviewing);
     block_on(w.board.move_to_async("1", IssueStatus::Done, None)).unwrap();
@@ -465,7 +465,7 @@ fn a_quiet_session_is_stuck_until_it_speaks() {
     let rt = HookRuntime::new("t", gate.script("back"), |turn| turn.done("ok"));
     let w = world(vec![rt], |c| c.quiet_after = Duration::from_millis(25));
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Quiet", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Quiet", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let quiet = wait_issue(&w.board, "1", "quiet", |t| t.stage.stuck == Some(StuckReason::Quiet));
     assert_eq!(quiet.status, IssueStatus::InProgress);
@@ -490,7 +490,7 @@ fn permission_requests_are_allowed_when_prompts_are_off() {
         c.permission = PermissionMode::Bypass;
     });
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Ask first", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Ask first", Some(&main)))).unwrap();
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, "1", StageKind::Reviewing);
 }
@@ -501,9 +501,9 @@ fn snapshot_reads_stored_issues() {
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
     for n in 0..5 {
-        block_on(w.board.create_async(new(&format!("n{n}"), Some(&main)))).unwrap();
+        block_on(w.board.create(new(&format!("n{n}"), Some(&main)))).unwrap();
     }
-    let snapshot = block_on(Board::snapshot_async(&w.store)).unwrap();
+    let snapshot = block_on(Board::snapshot(&w.store)).unwrap();
     assert_eq!(snapshot.board.issues.len(), 5);
 }
 
@@ -515,15 +515,15 @@ fn a_queued_issue_waits_for_the_issue_it_is_blocked_by() {
     });
     let w = world(vec![rt], |_| {});
     let main = repo(w.dir.path(), "app");
-    block_on(w.board.create_async(new("Base", Some(&main)))).unwrap();
+    block_on(w.board.create(new("Base", Some(&main)))).unwrap();
     let mut after = new("After", Some(&main));
     after.blocked_by = vec!["1".into()];
-    block_on(w.board.create_async(after)).unwrap();
+    block_on(w.board.create(after)).unwrap();
     block_on(w.board.move_to_async("2", IssueStatus::Todo, None)).unwrap();
     assert_eq!(board_issue(&w.board, "2").unwrap().stage.state, StageKind::Queued);
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, "1", StageKind::Reviewing);
-    block_on(w.board.refresh_queue_async()).unwrap();
+    block_on(w.board.refresh_queue()).unwrap();
     assert_eq!(board_issue(&w.board, "2").unwrap().stage.state, StageKind::Queued, "in review is not done");
     block_on(w.board.move_to_async("1", IssueStatus::Done, None)).unwrap();
     wait_stage(&w.board, "2", StageKind::Reviewing);
@@ -531,7 +531,7 @@ fn a_queued_issue_waits_for_the_issue_it_is_blocked_by() {
     let mut circle = new("Circle", Some(&main));
     circle.parent = Some("2".into());
     circle.blocked_by = vec!["2".into()];
-    assert!(block_on(w.board.create_async(circle)).is_err());
+    assert!(block_on(w.board.create(circle)).is_err());
 }
 
 #[test]
@@ -541,8 +541,8 @@ fn regression_concurrent_dispatch_enforces_space_limit() {
     let w = world(vec![rt], |c| c.space_limit = 1);
     let a = repo(w.dir.path(), "a");
     let b = repo(w.dir.path(), "b");
-    block_on(w.board.create_async(new("First", Some(&a)))).unwrap();
-    block_on(w.board.create_async(new("Second", Some(&b)))).unwrap();
+    block_on(w.board.create(new("First", Some(&a)))).unwrap();
+    block_on(w.board.create(new("Second", Some(&b)))).unwrap();
 
     let (r1, r2) = block_on(async {
         tokio::join!(

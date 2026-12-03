@@ -28,7 +28,7 @@ fn png() -> Vec<u8> {
     b
 }
 fn ok(r: &Router, op: &str, p: Value) -> Value {
-    let e = r.call_as(Caller::User, op, p);
+    let e = r.call_as_sync(Caller::User, op, p);
     assert_eq!(e.biz_code, 0, "{}", e.message);
     e.data.unwrap_or(Value::Null)
 }
@@ -52,7 +52,7 @@ fn protocol_adopts_a_kept_attachment_and_delete_preserves_its_bytes() {
     assert_eq!(ok(router, "media.input.previewDelete", json!({"id":id})), json!({"does":[]}));
     assert_ne!(
         router
-            .call_as(Caller::Orchestrator, "media.input.create", serde_json::to_value(request()).unwrap())
+            .call_as_sync(Caller::Orchestrator, "media.input.create", serde_json::to_value(request()).unwrap())
             .biz_code,
         0
     );
@@ -73,7 +73,7 @@ fn invalid_metadata_sizes_and_disguised_files_are_refused_and_upload_can_retry()
     ] {
         let mut r = serde_json::to_value(request()).unwrap();
         r[field] = value;
-        assert_eq!(router.call_as(Caller::User, "media.input.create", r).biz_code, BizCode::MediaRefused.code());
+        assert_eq!(router.call_as_sync(Caller::User, "media.input.create", r).biz_code, BizCode::MediaRefused.code());
     }
     let r = block_on(inputs.create(&request())).unwrap();
     for bytes in [vec![0; 24], png()[..20].to_vec(), vec![1; 25]] {
@@ -365,7 +365,7 @@ fn regression_native_media_paths_stream_validated_files_and_refuse_other_callers
     let reserved = block_on(inputs.create(&request())).unwrap();
     for caller in [Caller::Orchestrator, Caller::Remote] {
         assert_ne!(
-            router.call_as(caller, "media.input.uploadFile", json!({"id":reserved.id,"path":file})).biz_code,
+            router.call_as_sync(caller, "media.input.uploadFile", json!({"id":reserved.id,"path":file})).biz_code,
             0
         );
     }
@@ -376,7 +376,7 @@ fn regression_native_media_paths_stream_validated_files_and_refuse_other_callers
     let stored = ok(router, "media.input.file", json!({"id":reserved.id}));
     assert_eq!(std::fs::read(stored["path"].as_str().unwrap()).unwrap(), png());
     std::fs::write(stored["path"].as_str().unwrap(), b"changed").unwrap();
-    assert_ne!(router.call_as(Caller::User, "media.input.file", json!({"id":reserved.id})).biz_code, 0);
+    assert_ne!(router.call_as_sync(Caller::User, "media.input.file", json!({"id":reserved.id})).biz_code, 0);
     vibevalley_kit::rt::block_on(app.close());
 }
 
@@ -389,7 +389,7 @@ fn regression_list_reads_without_write_lock_during_concurrent_transaction() {
     block_on(inputs.pin(std::slice::from_ref(&ready.id), "job-1")).unwrap();
     let free = block_on(inputs.create(&request())).unwrap();
 
-    // Hold a SQLite write lock open on a separate connection; `MediaInputStore::list_async()` must
+    // Hold a SQLite write lock open on a separate connection; `MediaInputStore::list()` must
     // use plain WAL reads without `BEGIN IMMEDIATE` and return immediately.
     let mut writer = database(dir.path());
     block_on(sqlx::raw_sql("BEGIN IMMEDIATE").execute(&mut writer)).unwrap();

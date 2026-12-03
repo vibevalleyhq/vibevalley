@@ -9,7 +9,7 @@ use vibevalley_protocol::{Caller, SliceKind};
 use vibevalley_server::{App, Config, Router};
 
 fn call(router: &Router, op: &str, payload: Value) -> Value {
-    serde_json::to_value(router.call_as(Caller::User, op, payload)).unwrap()
+    serde_json::to_value(router.call_as_sync(Caller::User, op, payload)).unwrap()
 }
 
 fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_oar::Registry>) -> App {

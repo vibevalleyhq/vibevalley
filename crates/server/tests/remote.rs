@@ -101,7 +101,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     let started = start_server(dir.path());
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    let status_env = started.router().call_as(Caller::User, "remote.status", json!({}));
+    let status_env = started.router().call_as_sync(Caller::User, "remote.status", json!({}));
     assert_eq!(status_env.biz_code, 0, "{}", status_env.message);
     let status = status_env.data.unwrap();
     assert_eq!(status["enabled"], false);
@@ -110,13 +110,13 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert!(status.get("url").is_none());
     assert_eq!(status["devices"], json!([]));
 
-    let pair_disabled = started.router().call_as(Caller::User, "remote.pair.create", json!({}));
+    let pair_disabled = started.router().call_as_sync(Caller::User, "remote.pair.create", json!({}));
     assert_eq!(pair_disabled.biz_code, BizCode::Refused.code());
     assert_eq!(pair_disabled.message, t("server.remote.disabled", &[]));
 
     let enabled_env = started
         .router()
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }));
     assert_eq!(enabled_env.biz_code, 0, "{}", enabled_env.message);
     let enabled = enabled_env.data.unwrap();
     assert_eq!(enabled["enabled"], true);
@@ -127,7 +127,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     let remote_url = enabled["url"].as_str().unwrap().to_string();
     assert_eq!(remote_url, format!("http://127.0.0.1:{bound_port}"));
 
-    let pair_env = started.router().call_as(Caller::User, "remote.pair.create", json!({}));
+    let pair_env = started.router().call_as_sync(Caller::User, "remote.pair.create", json!({}));
     assert_eq!(pair_env.biz_code, 0, "{}", pair_env.message);
     let pair = pair_env.data.unwrap();
     let code = pair["code"].as_str().unwrap().to_string();
@@ -201,7 +201,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(st, 200, "{issues}");
     assert!(issues["data"].is_array());
 
-    let channels = started.router().call_as(Caller::User, "channel.list", json!({})).data.unwrap();
+    let channels = started.router().call_as_sync(Caller::User, "channel.list", json!({})).data.unwrap();
     let default_channel_id = channels[0]["id"].as_str().unwrap().to_string();
     let (st, sent) = post_json(
         &format!("{remote_url}/api/v1/channel/message/send"),
@@ -212,7 +212,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(sent["bizCode"], 0);
     let msgs = started
         .router()
-        .call_as(Caller::User, "channel.message.list", json!({ "id": default_channel_id }))
+        .call_as_sync(Caller::User, "channel.message.list", json!({ "id": default_channel_id }))
         .data
         .unwrap();
     assert!(msgs.to_string().contains("hello from ios"), "{msgs}");
@@ -237,10 +237,10 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_ne!(resumed_id.as_deref(), Some(initial_seq.as_str()));
     assert!(resumed_board["issues"].to_string().contains("Mobile created task"), "{resumed_board}");
 
-    let status_after = started.router().call_as(Caller::User, "remote.status", json!({})).data.unwrap();
+    let status_after = started.router().call_as_sync(Caller::User, "remote.status", json!({})).data.unwrap();
     assert!(status_after["devices"][0]["lastSeenAt"].as_i64().is_some());
 
-    let disabled = started.router().call_as(Caller::User, "remote.disable", json!({})).data.unwrap();
+    let disabled = started.router().call_as_sync(Caller::User, "remote.disable", json!({})).data.unwrap();
     assert_eq!(disabled["enabled"], false);
     assert_eq!(disabled["listening"], false);
     assert!(disabled.get("url").is_none());
@@ -255,7 +255,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
 
     let reenabled = started
         .router()
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }))
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }))
         .data
         .unwrap();
     let persisted_port = reenabled["port"].as_u64().unwrap();
@@ -266,7 +266,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(weak.strong_count(), 0, "Router must drop cleanly after App::close");
 
     let reopened = start_server(dir.path());
-    let restored = reopened.router().call_as(Caller::User, "remote.status", json!({})).data.unwrap();
+    let restored = reopened.router().call_as_sync(Caller::User, "remote.status", json!({})).data.unwrap();
     assert_eq!(restored["enabled"], true);
     assert_eq!(restored["listening"], true);
     assert_eq!(restored["port"], persisted_port);
@@ -292,7 +292,7 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
     ] {
         let ip = forbidden_ip.parse::<IpAddr>().unwrap();
         assert!(!is_allowed_remote_ip(ip), "{forbidden_ip}");
-        let err = started.router().call_as(Caller::User, "remote.enable", json!({ "bindAddr": forbidden_ip }));
+        let err = started.router().call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": forbidden_ip }));
         assert_eq!(err.biz_code, BizCode::Refused.code(), "{forbidden_ip}: {err:?}");
         assert!(serve_remote(started.server(), SocketAddr::new(ip, 0)).is_err());
     }
@@ -302,7 +302,7 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
 
     let enabled = started
         .router()
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }))
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }))
         .data
         .unwrap();
     let remote_url = enabled["url"].as_str().unwrap().to_string();
@@ -312,7 +312,7 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
     let (st, _) = get_json(&format!("{remote_url}/api/v1/slice/board?once=1"), None);
     assert_eq!(st, 403);
 
-    let pair = started.router().call_as(Caller::User, "remote.pair.create", json!({})).data.unwrap();
+    let pair = started.router().call_as_sync(Caller::User, "remote.pair.create", json!({})).data.unwrap();
     let (st, paired) = post_json(
         &format!("{remote_url}/api/v1/remote/pair/exchange"),
         None,
@@ -355,11 +355,11 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
         assert_eq!(body["message"], t("server.remote.unauthorized", &[]));
     }
 
-    let unknown = started.router().call_as(Caller::User, "remote.device.revoke", json!({ "id": "dev_missing" }));
+    let unknown = started.router().call_as_sync(Caller::User, "remote.device.revoke", json!({ "id": "dev_missing" }));
     assert_eq!(unknown.biz_code, BizCode::NotFound.code());
     assert_eq!(unknown.message, t("server.remote.deviceNotFound", &[]));
 
-    let revoked = started.router().call_as(Caller::User, "remote.device.revoke", json!({ "id": device_id }));
+    let revoked = started.router().call_as_sync(Caller::User, "remote.device.revoke", json!({ "id": device_id }));
     assert_eq!(revoked.biz_code, 0, "{}", revoked.message);
 
     for base in [&remote_url, &local_listener.url()] {
@@ -397,15 +397,15 @@ fn remote_manual_clock_drives_pair_expiry_rate_limit_and_last_seen_over_http() {
     let router = started.router();
 
     let enabled = router
-        .call_as(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }))
+        .call_as_sync(Caller::User, "remote.enable", json!({ "bindAddr": "127.0.0.1", "port": 0 }))
         .data
         .unwrap();
     let remote_url = enabled["url"].as_str().unwrap().to_string();
 
     // Code 1 expires after 5 minutes; Code 2 created 3 minutes later remains valid past the 60s rate-limit window.
-    let expiring = router.call_as(Caller::User, "remote.pair.create", json!({})).data.unwrap();
+    let expiring = router.call_as_sync(Caller::User, "remote.pair.create", json!({})).data.unwrap();
     clock.advance(Duration::from_secs(180));
-    let fresh = router.call_as(Caller::User, "remote.pair.create", json!({})).data.unwrap();
+    let fresh = router.call_as_sync(Caller::User, "remote.pair.create", json!({})).data.unwrap();
     clock.advance(Duration::from_secs(121));
 
     let (st, body) = post_json(

@@ -28,7 +28,7 @@ fn issue_create_materializes_hidden_body_note_supports_tree_promotion_and_zero_c
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
     let hub = app.router().clone();
-    let user = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let user = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
     // 1. Auto-created embedded body note defaults to `inTree = false` and stays out of `note.list`.
     let created = ok(user(
@@ -116,7 +116,7 @@ fn issue_create_materializes_hidden_body_note_supports_tree_promotion_and_zero_c
 
     // 5. Reboot persists the exact same bodyNoteId & promoted `inTree` flag.
     let second = start(dir.path());
-    let persisted = ok(second.router().call_as(Caller::User, "issue.get", json!({ "id": issue_id })));
+    let persisted = ok(second.router().call_as_sync(Caller::User, "issue.get", json!({ "id": issue_id })));
     assert_eq!(persisted["bodyNoteId"].as_str(), Some(body_note_id.as_str()));
     vibevalley_kit::rt::block_on(second.close());
 }
@@ -126,7 +126,7 @@ fn doc_edits_project_board_summary_and_divert_agent_edits_to_suggestions() {
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
     let hub = app.router().clone();
-    let user = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let user = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
     let created = ok(user("issue.create", json!({ "title": "Co-edit body flow" })));
     let issue_id = created["id"].as_str().unwrap().to_string();
@@ -155,7 +155,7 @@ fn doc_edits_project_board_summary_and_divert_agent_edits_to_suggestions() {
     assert!(desc.contains("Synced directly from Doc blocks."), "expected paragraph summary: {desc}");
 
     // Non-user (agent/orchestrator) issue.update description creates a reviewable note_suggestion instead of overwriting user blocks.
-    ok(hub.call_as(
+    ok(hub.call_as_sync(
         Caller::Orchestrator,
         "issue.update",
         json!({

@@ -37,7 +37,7 @@ fn collect_orchestrator_skills(agent_skills_dir: &std::path::Path, user_skills_d
 }
 
 impl Orchestrator {
-    pub async fn system_prompt_snapshot_async(&self, id: &str) -> String {
+    pub async fn system_prompt_snapshot(&self, id: &str) -> String {
         let home = self.home.join("agent").join(id);
         let memory = self.memory.port(id, By::Orchestrator).await;
         self.system_prompt(id, &home, memory.as_ref())
@@ -145,7 +145,7 @@ impl Orchestrator {
             ));
         }
         let repos = self.repo.list().await;
-        let healths = self.issue.repo_health_list_async(self.ctx.now()).await.unwrap_or_default();
+        let healths = self.issue.repo_health_list(self.ctx.now()).await.unwrap_or_default();
         let folders = if repos.is_empty() {
             words::NO_REPOS.to_string()
         } else {

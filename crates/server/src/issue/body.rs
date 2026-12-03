@@ -352,7 +352,7 @@ impl Board {
     }
 
     /// Reads the full Markdown body of an issue from its `body_note_id` Doc for prompts/tools.
-    pub async fn read_body_note_markdown_async(&self, issue: &Issue) -> String {
+    pub async fn read_body_note_markdown(&self, issue: &Issue) -> String {
         if let Some(storage) = &self.storage()
             && let Ok(files) = storage.note.read_all_raw(&issue.body_note_id, None).await
             && let Some(bytes) = files.get("structure/doc.json")

@@ -197,14 +197,14 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         "issue.create",
         json!({ "title": "Draft permissions", "repo": "demo", "agent": "Worker" }),
     );
-    let denied = server.router().call_as(Caller::Session, "issue.refine", json!({ "id": draft["id"] }));
+    let denied = server.router().call_as_sync(Caller::Session, "issue.refine", json!({ "id": draft["id"] }));
     assert_eq!(denied.biz_code, BizCode::Forbidden.code());
     call(
         &listener,
         "issue.comment.create",
         json!({"id":draft["id"], "text":"For the implementer", "sendKey":"queued-before-draft"}),
     );
-    let allowed = server.router().call_as(Caller::Orchestrator, "issue.refine", json!({ "id": draft["id"] }));
+    let allowed = server.router().call_as_sync(Caller::Orchestrator, "issue.refine", json!({ "id": draft["id"] }));
     assert_eq!(allowed.biz_code, 0, "{allowed:?}");
     until(&server, "assistant draft finished", || {
         crate::support::board_issue(server.test_internals().board, draft["id"].as_str().unwrap()).filter(|i| i.refining.is_none())
@@ -212,7 +212,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
 
     let draft_id = draft["id"].as_str().unwrap();
     assert!(
-        vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(draft_id))
+        vibevalley_kit::rt::block_on(server.test_internals().board.runs(draft_id))
             .unwrap()
             .is_empty(),
         "completed draft session leaves no worker run trace"
@@ -254,7 +254,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         json!({ "name": "Scheduled task", "text": "Write a scheduled file", "agent": "Worker", "repo": "demo", "when": { "kind": "once", "at": clock.now_ms() + 100 } }),
     );
     clock.advance(Duration::from_millis(150));
-    vibevalley_kit::rt::block_on(server.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(server.test_internals().orchestration.cron.tick());
     let scheduled = until(&server, "cron dispatched", || {
         vibevalley_kit::rt::block_on(
             server
@@ -269,7 +269,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     until(&server, "cron reported", || {
         crate::support::board_issue(server.test_internals().board, &scheduled.id).filter(|i| i.stage.state == IssueStageKind::Reviewing)
     });
-    vibevalley_kit::rt::block_on(server.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(server.test_internals().orchestration.cron.tick());
     assert_eq!(
         vibevalley_kit::rt::block_on(
             server
@@ -293,7 +293,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         crate::support::board_issue(reopened.test_internals().board, &id).unwrap().status,
         IssueStatus::Done
     );
-    assert_eq!(vibevalley_kit::rt::block_on(reopened.test_internals().board.runs_async(&id)).unwrap().len(), 2);
+    assert_eq!(vibevalley_kit::rt::block_on(reopened.test_internals().board.runs(&id)).unwrap().len(), 2);
     assert!(
         vibevalley_kit::rt::block_on(reopened.test_internals().agent.memory.list_memories(worker.profile.as_deref().unwrap()),)
             .unwrap()

@@ -89,7 +89,7 @@ impl<F: Fn(Request) -> Result<Response, FetchError> + Send + Sync + 'static> Fet
 pub struct Http;
 
 impl Http {
-    pub async fn fetch_async(r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
+    pub async fn fetch(r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
         let client = no_redirect_client().map_err(FetchError::Network)?.clone();
         execute_request(client, r, cancel).await
     }
@@ -97,7 +97,7 @@ impl Http {
 
 impl Fetch for Http {
     fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
-        Box::pin(Self::fetch_async(request, Some(cancel)))
+        Box::pin(Self::fetch(request, Some(cancel)))
     }
 }
 
@@ -483,7 +483,7 @@ mod tests {
             }
         });
 
-        let redir = Http::fetch_async(
+        let redir = Http::fetch(
             Request {
                 method: "GET",
                 url: format!("http://{addr}/redir"),
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(redir.status, 302);
         assert_eq!(redir.header("location"), Some("http://127.0.0.1:1/secret"));
 
-        let mut resp = Http::fetch_async(
+        let mut resp = Http::fetch(
             Request {
                 method: "GET",
                 url: format!("http://{addr}/bytes"),

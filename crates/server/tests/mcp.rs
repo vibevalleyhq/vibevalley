@@ -92,7 +92,7 @@ fn vibevalley_token_from(opts: &SessionOptions, expected_door: &str) -> String {
 }
 
 fn upload_text_attachment(app: &vibevalley_server::App, name: &str, bytes: &[u8]) -> String {
-    let uploaded = app.router().call_as(
+    let uploaded = app.router().call_as_sync(
         Caller::User,
         "attachment.create",
         json!({
@@ -125,7 +125,7 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
     app.set_mcp_url(door.clone());
     std::fs::write(dir.path().join("AGENTS.md"), "所有仓库都用 2 个空格缩进。").unwrap();
 
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
     let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
@@ -402,7 +402,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
 
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
     let att_id = upload_text_attachment(&app, "mockup.txt", b"wireframe details");
     let expected_path = dir.path().join("attachments").join(&att_id);
@@ -482,7 +482,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     // Remote WS MCP tunnel never allows empty/blank session tokens (401).
     let mcp_port = Some(app.test_internals().agent.mcp.clone() as vibevalley_server::context::SharedMcp);
     for blank_token in ["", "   "] {
-        let resp = vibevalley_kit::rt::block_on(vibevalley_server::context::dispatch_mcp_tunnel_async(
+        let resp = vibevalley_kit::rt::block_on(vibevalley_server::context::dispatch_mcp_tunnel(
             mcp_port.clone(),
             MachineMcpRequest {
                 request_id: "tunnel-empty".into(),
@@ -520,7 +520,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
 
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
     let repo_cwd = dir.path().join("repos").join("farm");
     let att_id = upload_text_attachment(&app, "brief.txt", b"workspace attachment body");
@@ -590,7 +590,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     let door2 = format!("{}/mcp", listener2.url());
     app2.set_mcp_url(door2.clone());
 
-    let reconnected = app2.router().call_as(
+    let reconnected = app2.router().call_as_sync(
         Caller::User,
         "session.openWorkspace",
         json!({
@@ -631,7 +631,7 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
 
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
 
     let created_skill = call(
@@ -715,7 +715,7 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
 
-    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
 
     // 1. tools/list without a session bearer token exposes all 45 external vv_* tools.

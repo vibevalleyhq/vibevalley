@@ -113,7 +113,7 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
         ("debug.override.set", json!({ "rpcDelayMs": 0, "sliceDelayMs": 0 })),
     ];
     for (op, payload) in cases {
-        let user_env = started.router().call_as(Caller::User, op, payload.clone());
+        let user_env = started.router().call_as_sync(Caller::User, op, payload.clone());
         assert_eq!(
             user_env.biz_code,
             BizCode::Refused.code(),
@@ -121,16 +121,16 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
         );
         assert!(!user_env.message.is_empty());
 
-        let session_env = started.router().call_as(Caller::Session, op, payload);
+        let session_env = started.router().call_as_sync(Caller::Session, op, payload);
         assert_eq!(
             session_env.biz_code,
             BizCode::Forbidden.code(),
             "{op} must reject non-User callers with Forbidden"
         );
     }
-    let bundle_user = started.router().call_as(Caller::User, "debug.bundle.export", json!({}));
+    let bundle_user = started.router().call_as_sync(Caller::User, "debug.bundle.export", json!({}));
     assert_eq!(bundle_user.biz_code, 0, "debug.bundle.export works in normal mode (#299)");
-    let bundle_session = started.router().call_as(Caller::Session, "debug.bundle.export", json!({}));
+    let bundle_session = started.router().call_as_sync(Caller::Session, "debug.bundle.export", json!({}));
     assert_eq!(bundle_session.biz_code, BizCode::Forbidden.code());
 
     let weak = Arc::downgrade(started.router());
@@ -239,7 +239,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
     vrec.raw = format!(r#"{{"apiKey":"{plain_api_key}","msg":"{live_secret} {ghp_token}"}}"#).into_bytes();
     write_voyage_file(&dir.path().join("records/sess-secret.jsonl"), "claude", "sess-secret", &[vrec]);
 
-    let snap_env = started.router().call_as(Caller::User, "debug.snapshot", json!({}));
+    let snap_env = started.router().call_as_sync(Caller::User, "debug.snapshot", json!({}));
     assert_eq!(snap_env.biz_code, 0, "{}", snap_env.message);
     let snap: DebugSnapshot = serde_json::from_value(snap_env.data.clone().unwrap()).unwrap();
     assert_eq!(snap.overview.bundle_mode.as_deref(), Some("nshc"));
@@ -250,7 +250,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
     let tl1: DebugTimelinePage = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.timeline.list", json!({ "lane": "gpui_frame" }))
+            .call_as_sync(Caller::User, "debug.timeline.list", json!({ "lane": "gpui_frame" }))
             .data
             .unwrap(),
     )
@@ -258,7 +258,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
     let tl2: DebugTimelinePage = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.timeline.list", json!({ "lane": "gpui_frame" }))
+            .call_as_sync(Caller::User, "debug.timeline.list", json!({ "lane": "gpui_frame" }))
             .data
             .unwrap(),
     )
@@ -268,17 +268,17 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
 
     let all_tl = started
         .router()
-        .call_as(Caller::User, "debug.timeline.list", json!({ "limit": 500 }))
+        .call_as_sync(Caller::User, "debug.timeline.list", json!({ "limit": 500 }))
         .data
         .unwrap();
-    let traj_list = started.router().call_as(Caller::User, "debug.trajectory.list", json!({})).data.unwrap();
+    let traj_list = started.router().call_as_sync(Caller::User, "debug.trajectory.list", json!({})).data.unwrap();
     let traj_get = started
         .router()
-        .call_as(Caller::User, "debug.trajectory.get", json!({ "id": "sess-secret" }))
+        .call_as_sync(Caller::User, "debug.trajectory.get", json!({ "id": "sess-secret" }))
         .data
         .unwrap();
 
-    let export_env = started.router().call_as(Caller::User, "debug.bundle.export", json!({}));
+    let export_env = started.router().call_as_sync(Caller::User, "debug.bundle.export", json!({}));
     assert_eq!(export_env.biz_code, 0, "{}", export_env.message);
     let exported: DebugBundleResult = serde_json::from_value(export_env.data.unwrap()).unwrap();
     assert!(Path::new(&exported.path).is_file());
@@ -337,7 +337,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     let started = start_server(dir.path(), true, "");
     // Detach the process-global OarObserver and clear startup events so concurrent suite tests do not perturb ring counts.
     vibevalley_oar::set_observer(None);
-    assert_eq!(started.router().call_as(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
+    assert_eq!(started.router().call_as_sync(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
     let collector = started.test_internals().debug.collector();
 
     const PER_LANE: usize = 2000;
@@ -366,7 +366,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
         let page: DebugTimelinePage = serde_json::from_value(
             started
                 .router()
-                .call_as(Caller::User, "debug.timeline.list", json!({ "lane": lane, "limit": 2048 }))
+                .call_as_sync(Caller::User, "debug.timeline.list", json!({ "lane": lane, "limit": 2048 }))
                 .data
                 .unwrap(),
         )
@@ -383,7 +383,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     let filtered: DebugTimelinePage = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.timeline.list", json!({ "search": "oar_wire-ev-1999", "limit": 100 }))
+            .call_as_sync(Caller::User, "debug.timeline.list", json!({ "search": "oar_wire-ev-1999", "limit": 100 }))
             .data
             .unwrap(),
     )
@@ -396,15 +396,15 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     let after: DebugTimelinePage = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.timeline.list", json!({ "afterId": anchor, "limit": 2048 }))
+            .call_as_sync(Caller::User, "debug.timeline.list", json!({ "afterId": anchor, "limit": 2048 }))
             .data
             .unwrap(),
     )
     .unwrap();
     assert!(after.events.iter().all(|e| e.id > anchor));
 
-    assert_eq!(started.router().call_as(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
-    let cleared: DebugTimelinePage = serde_json::from_value(started.router().call_as(Caller::User, "debug.timeline.list", json!({})).data.unwrap()).unwrap();
+    assert_eq!(started.router().call_as_sync(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
+    let cleared: DebugTimelinePage = serde_json::from_value(started.router().call_as_sync(Caller::User, "debug.timeline.list", json!({})).data.unwrap()).unwrap();
     assert!(cleared.events.is_empty());
     assert_eq!(cleared.dropped, 0);
 
@@ -417,9 +417,9 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path(), true, "");
 
-    assert_eq!(started.router().call_as(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
+    assert_eq!(started.router().call_as_sync(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
 
-    let set_env = started.router().call_as(
+    let set_env = started.router().call_as_sync(
         Caller::User,
         "debug.override.set",
         json!({
@@ -435,7 +435,7 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     assert_eq!(cfg.disconnect_topic.as_deref(), Some("slice:board"));
 
     let t_debug = Instant::now();
-    let get_env = started.router().call_as(Caller::User, "debug.snapshot", json!({}));
+    let get_env = started.router().call_as_sync(Caller::User, "debug.snapshot", json!({}));
     let debug_elapsed = t_debug.elapsed();
     assert_eq!(get_env.biz_code, 0);
     assert!(
@@ -444,7 +444,7 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     );
 
     let t_normal = Instant::now();
-    let health = started.router().call_as(Caller::User, "server.health.get", json!({}));
+    let health = started.router().call_as_sync(Caller::User, "server.health.get", json!({}));
     let normal_elapsed = t_normal.elapsed();
     assert_eq!(health.biz_code, 0);
     assert!(
@@ -455,7 +455,7 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     let rpc_page: DebugTimelinePage = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.timeline.list", json!({ "lane": "bridge_rpc" }))
+            .call_as_sync(Caller::User, "debug.timeline.list", json!({ "lane": "bridge_rpc" }))
             .data
             .unwrap(),
     )
@@ -472,10 +472,10 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     assert_eq!(gate.delay_ms("debug.snapshot"), 0);
     assert!(gate.should_disconnect("slice:board"));
     assert!(!gate.should_disconnect("slice:board"), "disconnect_topic must be one-shot");
-    let snap_after: DebugSnapshot = serde_json::from_value(started.router().call_as(Caller::User, "debug.snapshot", json!({})).data.unwrap()).unwrap();
+    let snap_after: DebugSnapshot = serde_json::from_value(started.router().call_as_sync(Caller::User, "debug.snapshot", json!({})).data.unwrap()).unwrap();
     assert_eq!(snap_after.overrides.disconnect_topic, None);
 
-    started.router().call_as(
+    started.router().call_as_sync(
         Caller::User,
         "debug.override.set",
         json!({ "rpcDelayMs": 90, "sliceDelayMs": 45, "targetFilter": "issue." }),
@@ -645,7 +645,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     o1.seq = 1;
     write_voyage_file(&dir.path().join("records/orchestrator.jsonl"), "vibevalley", "orchestrator", &[o0, o1]);
 
-    let list_env = started.router().call_as(Caller::User, "debug.trajectory.list", json!({}));
+    let list_env = started.router().call_as_sync(Caller::User, "debug.trajectory.list", json!({}));
     assert_eq!(list_env.biz_code, 0, "{}", list_env.message);
     let summaries: Vec<DebugTrajectorySummary> = serde_json::from_value(list_env.data.unwrap()).unwrap();
     let find = |id: &str| summaries.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("missing {id} in {summaries:?}"));
@@ -670,7 +670,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     let issue_detail: DebugTrajectoryDetail = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.trajectory.get", json!({ "id": "sess-issue-1" }))
+            .call_as_sync(Caller::User, "debug.trajectory.get", json!({ "id": "sess-issue-1" }))
             .data
             .unwrap(),
     )
@@ -695,7 +695,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     let ws_detail: DebugTrajectoryDetail = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.trajectory.get", json!({ "id": "sess-ws-1" }))
+            .call_as_sync(Caller::User, "debug.trajectory.get", json!({ "id": "sess-ws-1" }))
             .data
             .unwrap(),
     )
@@ -710,7 +710,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     let orch_detail: DebugTrajectoryDetail = serde_json::from_value(
         started
             .router()
-            .call_as(Caller::User, "debug.trajectory.get", json!({ "id": "orchestrator" }))
+            .call_as_sync(Caller::User, "debug.trajectory.get", json!({ "id": "orchestrator" }))
             .data
             .unwrap(),
     )
@@ -723,13 +723,13 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
 
     let missing = started
         .router()
-        .call_as(Caller::User, "debug.trajectory.get", json!({ "id": "does-not-exist" }));
+        .call_as_sync(Caller::User, "debug.trajectory.get", json!({ "id": "does-not-exist" }));
     assert_eq!(missing.biz_code, BizCode::SessionNotFound.code());
 
     let base_board_watchers = started.router().slice_watcher_counts().get("board").copied().unwrap_or(0);
     let _board_watch = started.ctx().feed.subscribe(SliceKind::Board);
 
-    let snap: DebugSnapshot = serde_json::from_value(started.router().call_as(Caller::User, "debug.snapshot", json!({})).data.unwrap()).unwrap();
+    let snap: DebugSnapshot = serde_json::from_value(started.router().call_as_sync(Caller::User, "debug.snapshot", json!({})).data.unwrap()).unwrap();
     let g_issue = snap.graph.sessions.iter().find(|s| s.session_id == "sess-issue-1").unwrap();
     assert_eq!(g_issue.issue_id, Some(7));
     assert_eq!(g_issue.kind, DebugTrajectoryKind::IssueSession);
@@ -745,7 +745,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
 
     // Verify one-click trajectory eval bundle export produces a Store + ReplaySpec readable by vibevalley-eval.
     let export_out = dir.path().join("exported-eval-bundle");
-    let export_env = started.router().call_as(
+    let export_env = started.router().call_as_sync(
         Caller::User,
         "debug.trajectory.export",
         json!({
@@ -779,7 +779,7 @@ fn state_cache_inspects_live_loro_frontiers_and_ephemeral_presence() {
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path(), true, "sk-collab-secret-token");
 
-    let created = started.router().call_as(
+    let created = started.router().call_as_sync(
         Caller::User,
         "note.create",
         json!({ "title": "Collab Inspector Doc", "noteType": "doc", "announce": false }),
@@ -787,7 +787,7 @@ fn state_cache_inspects_live_loro_frontiers_and_ephemeral_presence() {
     assert_eq!(created.biz_code, 0, "{}", created.message);
     let note_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
 
-    let presence = started.router().call_as(
+    let presence = started.router().call_as_sync(
         Caller::User,
         "note.presence.update",
         json!({
@@ -806,7 +806,7 @@ fn state_cache_inspects_live_loro_frontiers_and_ephemeral_presence() {
     );
     assert_eq!(presence.biz_code, 0, "{}", presence.message);
 
-    let snap_env = started.router().call_as(Caller::User, "debug.snapshot", json!({}));
+    let snap_env = started.router().call_as_sync(Caller::User, "debug.snapshot", json!({}));
     assert_eq!(snap_env.biz_code, 0, "{}", snap_env.message);
     let snap: DebugSnapshot = serde_json::from_value(snap_env.data.unwrap()).unwrap();
     let entry = snap

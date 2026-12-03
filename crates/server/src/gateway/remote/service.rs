@@ -173,7 +173,7 @@ pub(super) struct NetworkProbe {
     pub(super) lan_ip: Option<String>,
 }
 
-async fn probe_network_async() -> NetworkProbe {
+async fn probe_network() -> NetworkProbe {
     let tailscale = tailscale::probe().await;
     let lan_ip = lan::detect_lan_ipv4();
     NetworkProbe { tailscale, lan_ip }
@@ -225,7 +225,7 @@ pub(super) fn resolve_auto_bind_ip(ts: &TailscaleInfo, lan_ip: Option<&str>, all
 }
 
 /// Gracefully stops a running remote listener asynchronously without blocking Tokio workers.
-async fn stop_listener_async(listener: Option<Listener>) {
+async fn stop_listener(listener: Option<Listener>) {
     if let Some(live) = listener {
         live.shutdown().await;
     }
@@ -263,7 +263,7 @@ impl Remote {
 
     /// Starts the remote listener on boot only when persisted config has `enabled == true`.
     /// Failures (e.g. an offline Tailscale interface) log a warning without failing server boot.
-    pub async fn restore_if_enabled_async(&self, server: Arc<dyn Server>) {
+    pub async fn restore_if_enabled(&self, server: Arc<dyn Server>) {
         let _guard = self.lifecycle.lock().await;
         let Some(cfg) = self.config_store.get_remote_config().filter(|c| c.enabled) else {
             return;
@@ -279,7 +279,7 @@ impl Remote {
                 }
             },
             None => {
-                let probe = probe_network_async().await;
+                let probe = probe_network().await;
                 resolve_auto_bind_ip(&probe.tailscale, probe.lan_ip.as_deref(), allow_lan)
             }
         };
@@ -296,17 +296,17 @@ impl Remote {
     }
 
     /// Stops the live remote listener without mutating persisted config.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         let _guard = self.lifecycle.lock().await;
         let live = self.state.lock().take_listener_keep_enabled();
-        stop_listener_async(live).await;
+        stop_listener(live).await;
     }
 
-    pub async fn status_async(&self) -> Result<RemoteStatus, ApiError> {
-        self.status_with_probe_async(probe_network_async().await).await
+    pub async fn status(&self) -> Result<RemoteStatus, ApiError> {
+        self.status_with_probe(probe_network().await).await
     }
 
-    pub(super) async fn status_with_probe_async(&self, probe: NetworkProbe) -> Result<RemoteStatus, ApiError> {
+    pub(super) async fn status_with_probe(&self, probe: NetworkProbe) -> Result<RemoteStatus, ApiError> {
         let cfg = self.config_store.get_remote_config();
         let devices = self.ctx.service.remote.list_devices().await?;
         let (enabled, live_addr) = {
@@ -335,11 +335,11 @@ impl Remote {
         })
     }
 
-    pub async fn enable_async(&self, req: RemoteEnableRequest, server: Arc<dyn Server>) -> Result<RemoteStatus, ApiError> {
-        self.enable_with_probe_async(req, server, probe_network_async().await).await
+    pub async fn enable(&self, req: RemoteEnableRequest, server: Arc<dyn Server>) -> Result<RemoteStatus, ApiError> {
+        self.enable_with_probe(req, server, probe_network().await).await
     }
 
-    pub(super) async fn enable_with_probe_async(
+    pub(super) async fn enable_with_probe(
         &self,
         req: RemoteEnableRequest,
         server: Arc<dyn Server>,
@@ -375,14 +375,14 @@ impl Remote {
                     updated_at: self.ctx.now(),
                 })
                 .await?;
-            return self.status_with_probe_async(probe).await;
+            return self.status_with_probe(probe).await;
         }
 
         // Release an existing listener first if it holds the same port so re-binding does not collide.
         let need_drop_first = current_addr.is_some_and(|addr| addr.port() == port);
         if need_drop_first {
             let old = self.state.lock().take_listener_keep_enabled();
-            stop_listener_async(old).await;
+            stop_listener(old).await;
         }
 
         let next = match serve_remote_with_lan(server, target, allow_lan) {
@@ -419,14 +419,14 @@ impl Remote {
             })
             .await?;
         let old = self.state.lock().replace_listener(next);
-        stop_listener_async(old).await;
-        self.status_with_probe_async(probe).await
+        stop_listener(old).await;
+        self.status_with_probe(probe).await
     }
 
-    pub async fn disable_async(&self) -> Result<RemoteStatus, ApiError> {
+    pub async fn disable(&self) -> Result<RemoteStatus, ApiError> {
         let _guard = self.lifecycle.lock().await;
         let old = self.state.lock().disable();
-        stop_listener_async(old).await;
+        stop_listener(old).await;
         self.pairing.lock().clear_codes();
         let stored = self.config_store.get_remote_config();
         let bind_addr = stored.as_ref().and_then(|c| c.bind_addr.clone());
@@ -441,7 +441,7 @@ impl Remote {
                 updated_at: self.ctx.now(),
             })
             .await?;
-        self.status_async().await
+        self.status().await
     }
 
     pub fn pair_create(&self) -> Result<RemotePairCode, ApiError> {
@@ -465,7 +465,7 @@ impl Remote {
         })
     }
 
-    pub async fn pair_exchange_async(&self, req: RemotePairExchangeRequest) -> Result<RemotePairExchangeResult, ApiError> {
+    pub async fn pair_exchange(&self, req: RemotePairExchangeRequest) -> Result<RemotePairExchangeResult, ApiError> {
         if !self.state.lock().is_enabled() {
             return Err(ApiError::new(BizCode::Refused, t("server.remote.disabled", &[])));
         }
@@ -523,7 +523,7 @@ impl Remote {
         })
     }
 
-    pub async fn revoke_device_async(&self, req: RemoteDeviceRevokeRequest) -> Result<(), ApiError> {
+    pub async fn revoke_device(&self, req: RemoteDeviceRevokeRequest) -> Result<(), ApiError> {
         let id = req.id.trim();
         if id.is_empty() || !self.ctx.service.remote.revoke_device(id, self.ctx.now()).await? {
             return Err(ApiError::new(BizCode::NotFound, t("server.remote.deviceNotFound", &[])));
@@ -533,7 +533,7 @@ impl Remote {
     }
 
     /// Silently rotates the calling paired device's Bearer token and extends its expiration window.
-    pub async fn rotate_device_token_async(&self, principal: &CallerPrincipal) -> Result<RemoteDeviceRotateResult, ApiError> {
+    pub async fn rotate_device_token(&self, principal: &CallerPrincipal) -> Result<RemoteDeviceRotateResult, ApiError> {
         authorize_api(&principal_context(principal), &GatewayAction::RotateDeviceToken)?;
         let device_id = match principal {
             CallerPrincipal::RemoteDevice { device_id, .. } => device_id.as_str(),
@@ -554,7 +554,7 @@ impl Remote {
 
     /// Mints a short-lived, resource-scoped HMAC-SHA256 signed URL (`<path>?did=...&exp=...&sig=...`)
     /// so media/attachment tags never embed long-lived Bearer tokens in URLs.
-    pub async fn sign_media_url_async(&self, principal: &CallerPrincipal, req: RemoteMediaSignRequest) -> Result<RemoteMediaSignResult, ApiError> {
+    pub async fn sign_media_url(&self, principal: &CallerPrincipal, req: RemoteMediaSignRequest) -> Result<RemoteMediaSignResult, ApiError> {
         let path = req.path.trim().trim_end_matches('/');
         if !is_signable_media_path(path) {
             return Err(ApiError::new(BizCode::InvalidInput, "path is not a signable media or attachment route"));
@@ -572,7 +572,7 @@ impl Remote {
         })
     }
 
-    pub async fn whoami_async(&self, principal: &CallerPrincipal, caller: Caller) -> Result<RemoteWhoami, ApiError> {
+    pub async fn whoami(&self, principal: &CallerPrincipal, caller: Caller) -> Result<RemoteWhoami, ApiError> {
         let device = match principal {
             CallerPrincipal::RemoteDevice { device_id, .. } if !device_id.is_empty() => self.ctx.service.remote.find_device_by_id(device_id).await?,
             CallerPrincipal::LocalOwner
@@ -632,7 +632,7 @@ impl Remote {
         })
     }
 
-    async fn verify_bearer_inner_async(&self, token: &str) -> Result<RemoteDeviceIdentity, ApiError> {
+    async fn verify_bearer_inner(&self, token: &str) -> Result<RemoteDeviceIdentity, ApiError> {
         if !self.state.lock().is_enabled() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
         }
@@ -655,7 +655,7 @@ impl Remote {
         Ok(identity)
     }
 
-    async fn verify_signed_media_url_inner_async(
+    async fn verify_signed_media_url_inner(
         &self,
         path: &str,
         device_id: &str,
@@ -695,7 +695,7 @@ impl RemoteAuth for Remote {
     }
 
     fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
-        Box::pin(async move { self.verify_bearer_inner_async(&token).await })
+        Box::pin(async move { self.verify_bearer_inner(&token).await })
     }
 
     fn verify_signed_media_url_async(
@@ -705,6 +705,6 @@ impl RemoteAuth for Remote {
         expires_at: Millis,
         signature: String,
     ) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
-        Box::pin(async move { self.verify_signed_media_url_inner_async(&path, &device_id, expires_at, &signature).await })
+        Box::pin(async move { self.verify_signed_media_url_inner(&path, &device_id, expires_at, &signature).await })
     }
 }

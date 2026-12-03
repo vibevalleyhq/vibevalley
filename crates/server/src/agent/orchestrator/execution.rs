@@ -140,14 +140,14 @@ impl ReviewProvider for Bound {
             let o = self.orchestrator.get().and_then(Weak::upgrade).ok_or(Error::Closed)?;
             let Some((issue, report)) = o
                 .issue
-                .review_work_async(vendor, run, request.candidate)
+                .review_work(vendor, run, request.candidate)
                 .await
                 .map_err(|e| Error::Invalid(e.to_string()))?
             else {
                 return Ok(None);
             };
             let changes = if issue.repo.is_some() {
-                let diff = o.issue.diff_async(&issue.id, None).await.map_err(|e| Error::Invalid(e.message))?;
+                let diff = o.issue.diff(&issue.id, None).await.map_err(|e| Error::Invalid(e.message))?;
                 Some(ReviewChanges {
                     files: diff.files,
                     uncommitted: diff.uncommitted,
@@ -166,14 +166,14 @@ impl ReviewProvider for Bound {
                 })
                 .await
                 .map_err(|e| Error::Invalid(e.message))?;
-            let rows = o.issue.acceptance_rows_async(&issue).await;
+            let rows = o.issue.acceptance_rows(&issue).await;
             let deliverables = serde_json::to_string(&ReviewDeliverables {
                 report,
                 acceptance: vibevalley_core::prompts::acceptance_lines(&rows),
                 changes,
                 notes,
             })?;
-            let body_markdown = o.issue.read_body_note_markdown_async(&issue).await;
+            let body_markdown = o.issue.read_body_note_markdown(&issue).await;
             const EVIDENCE_CHARS: usize = 16_000;
             Ok(Some(OutcomeReview {
                 task_prompt: build_outcome_review_task_prompt(&issue.title, &body_markdown, &issue.description),

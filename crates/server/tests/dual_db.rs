@@ -225,7 +225,7 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
 }
 
 fn ok(started: &vibevalley_server::App, op: &str, payload: Value) -> Value {
-    let env = vibevalley_kit::rt::block_on(started.router().call_as_async(Caller::User, op, payload));
+    let env = vibevalley_kit::rt::block_on(started.router().call_as_sync(Caller::User, op, payload));
     assert_eq!(env.biz_code, 0, "{op} failed (biz={}): {}", env.biz_code, env.message);
     env.data.unwrap_or(Value::Null)
 }
@@ -240,7 +240,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     // Install a scripted agent profile for memory / session exercises.
     let mut reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     reviewer.runtime = "scripted".into();
-    let reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save_async(reviewer)).unwrap();
+    let reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(reviewer)).unwrap();
 
     // 1. work/issue
     let created_issue = ok(
@@ -277,7 +277,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     ok(&started, "cron.update", json!({ "id": cron_id, "enabled": false }));
 
     // 4. work/pull
-    let pull_rec = vibevalley_kit::rt::block_on(started.test_internals().pull.upsert_async(UpsertPullInput {
+    let pull_rec = vibevalley_kit::rt::block_on(started.test_internals().pull.upsert(UpsertPullInput {
         platform: PublishPlatform::Github,
         repo: "acme/dual".into(),
         number: 88,
@@ -293,7 +293,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         started
             .test_internals()
             .pull
-            .keep_event_async(&pull_rec.id, "ev-dual-1", Some("round-1"), Some(1)),
+            .keep_event(&pull_rec.id, "ev-dual-1", Some("round-1"), Some(1)),
     )
     .unwrap();
 
@@ -514,7 +514,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     vibevalley_kit::rt::block_on(async {
         let pre_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
-            let env = started.router().call_as_async(Caller::User, "issue.run.list", json!({ "id": pre_id })).await;
+            let env = started.router().call_as(Caller::User, "issue.run.list", json!({ "id": pre_id })).await;
             assert_eq!(env.biz_code, 0, "issue.run.list failed: {}", env.message);
             let has_run = env.data.as_ref().and_then(|d| d.as_array()).is_some_and(|runs| !runs.is_empty());
             if has_run || tokio::time::Instant::now() >= pre_deadline {
@@ -555,7 +555,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             "target": { "kind": "issue", "id": issue_id }
         }),
     );
-    let agent_up = vibevalley_kit::rt::block_on(started.router().call_as_async(
+    let agent_up = vibevalley_kit::rt::block_on(started.router().call_as_sync(
         Caller::Orchestrator,
         "entity.link.upsert",
         json!({
@@ -595,10 +595,10 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let crons = ok(&reopened, "cron.list", json!({}));
     assert!(crons.as_array().unwrap().iter().any(|c| c["id"] == cron_id && c["enabled"] == false));
 
-    let pull_reloaded = vibevalley_kit::rt::block_on(reopened.test_internals().pull.find_async("acme/dual", 88)).expect("pull persisted");
+    let pull_reloaded = vibevalley_kit::rt::block_on(reopened.test_internals().pull.find("acme/dual", 88)).expect("pull persisted");
     assert_eq!(pull_reloaded.issue_id.as_deref(), Some(issue_id.as_str()));
     assert_eq!(
-        vibevalley_kit::rt::block_on(reopened.test_internals().pull.known_events_async(&pull_reloaded.id))
+        vibevalley_kit::rt::block_on(reopened.test_internals().pull.known_events(&pull_reloaded.id))
             .unwrap()
             .len(),
         1

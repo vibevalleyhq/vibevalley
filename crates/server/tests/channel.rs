@@ -41,7 +41,7 @@ fn the_chat_through_its_endpoints() {
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
     let router = app.router();
-    let call = |op: &str, p: Value| router.call_as(Caller::User, op, p);
+    let call = |op: &str, p: Value| router.call_as_sync(Caller::User, op, p);
 
     // A new farm: #general, the default, with the orchestrator in it, and its direct channel.
     let channels = ok(call("channel.list", json!(null)));
@@ -250,7 +250,7 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
     if let Some(home) = std::env::var_os(CHANNEL_CRASH_HOME) {
         let home = std::path::Path::new(&home);
         let server = start(home);
-        let call = |op, params| ok(server.router().call_as(Caller::User, op, params));
+        let call = |op, params| ok(server.router().call_as_sync(Caller::User, op, params));
         let channel = server.test_internals().channel.default_channel();
         for text in ["one", "two", "three"] {
             call("channel.message.send", json!({"id":channel,"text":text,"sendKey":text}));
@@ -284,7 +284,7 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
     assert_eq!(result.signal(), Some(9));
     let first_reply_id = std::fs::read_to_string(dir.path().join("checkpoint")).unwrap().trim().to_owned();
     let server = start(dir.path());
-    let call = |op, params| ok(server.router().call_as(Caller::User, op, params));
+    let call = |op, params| ok(server.router().call_as_sync(Caller::User, op, params));
     let channel = server.test_internals().channel.default_channel();
     let last_two = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, None, Some(2))).unwrap();
     assert_eq!(last_two.iter().map(|m| m.number).collect::<Vec<_>>(), [2, 3]);
@@ -349,7 +349,7 @@ fn regression_deleted_unread_user_mention_clears_inbox_slice() {
         "unread @user mention must appear in InboxSlice"
     );
 
-    ok(app.router().call_as(Caller::User, "channel.message.delete", json!({ "id": msg.id })));
+    ok(app.router().call_as_sync(Caller::User, "channel.message.delete", json!({ "id": msg.id })));
     assert!(
         inbox_slice(&app).items.iter().all(|item| item.kind != vibevalley_protocol::InboxKind::Mention),
         "deleting unread @user mention must immediately clear InboxSlice: {:?}",

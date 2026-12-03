@@ -9,7 +9,7 @@ use crate::context::Context;
 use crate::issue::{Board, Pull};
 use crate::provider::Provider;
 use crate::repo::{Repo, RepoServerExt as _};
-use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused_async, repo_resolver};
+use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused, repo_resolver};
 use crate::setting::{Setting, SettingConfig};
 use crate::storage::{Storage, StorageConfig};
 
@@ -27,7 +27,7 @@ pub(crate) struct BoardStack {
 }
 
 pub(crate) async fn open_foundation(ctx: &Arc<Context>, config: &Config, storage_config: &StorageConfig) -> Result<Foundation, StartError> {
-    let setting = Setting::open_async(SettingConfig {
+    let setting = Setting::open(SettingConfig {
         home: config.home.clone(),
         work_root: config.work_root.clone(),
         version: config.version.clone(),
@@ -70,8 +70,8 @@ pub(crate) async fn open_board_stack(
     };
 
     let drivers: Arc<dyn SessionDriver> = Arc::new(AgentDriver::new(profile.clone(), Some(memory.clone())));
-    let paused_issues = Board::paused_issue_ids_async(ctx).await.map_err(|e| failed("the board")(&e))?;
-    let (runtime, opened) = Box::pin(open_runtime_with_paused_async(
+    let paused_issues = Board::paused_issue_ids(ctx).await.map_err(|e| failed("the board")(&e))?;
+    let (runtime, opened) = Box::pin(open_runtime_with_paused(
         ctx.clone(),
         Some(storage.clone()),
         drivers,
@@ -94,7 +94,7 @@ pub(crate) async fn open_board_stack(
         .publisher
         .take()
         .unwrap_or_else(|| Arc::new(crate::repo::publisher_from_setting(setting)));
-    let pull = Box::pin(Pull::open_async(ctx.clone(), publisher, Some(repo.clone()), Some(board.clone()), None, None))
+    let pull = Box::pin(Pull::open(ctx.clone(), publisher, Some(repo.clone()), Some(board.clone()), None, None))
         .await
         .map_err(|e| failed("the pulls")(&e.message))?;
     pull.start_poller(config.poll_pulls);

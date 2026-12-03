@@ -19,8 +19,8 @@ fn new(title: &str, repo: Option<&Path>) -> NewIssue {
 fn an_unsent_issue_is_edited_placed_and_deleted() {
     let w = world(vec![HookRuntime::new("t", quick(), |turn| turn.done("ok"))], |_| {});
     let main = repo(w.dir.path(), "app");
-    let a = block_on(w.board.create_async(new("First", Some(&main)))).unwrap();
-    let b = block_on(w.board.create_async(new("Second", Some(&main)))).unwrap();
+    let a = block_on(w.board.create(new("First", Some(&main)))).unwrap();
+    let b = block_on(w.board.create(new("Second", Some(&main)))).unwrap();
     let edited = block_on(w.board.edit_async(
         &b.id,
         &IssueUpdate {
@@ -34,14 +34,14 @@ fn an_unsent_issue_is_edited_placed_and_deleted() {
     .unwrap();
     assert_eq!(edited.title, "Renamed");
     assert_eq!(edited.description, "with more words");
-    let rows = block_on(w.board.acceptance_rows_async(&edited));
+    let rows = block_on(w.board.acceptance_rows(&edited));
     assert_eq!(rows.iter().map(|r| r.standard.as_str()).collect::<Vec<_>>(), ["one"]);
     assert_eq!(edited.assigned_agent(), None);
     let ranks: Vec<(String, Option<i64>)> = board_issues(&w.board).into_iter().map(|i| (i.id, i.rank)).collect();
     let rank = |id: &str| ranks.iter().find(|r| r.0 == id).unwrap().1.unwrap_or(0);
     assert!(rank(&b.id) < rank(&a.id), "{ranks:?}");
 
-    block_on(w.board.remove_async(&b.id)).unwrap();
+    block_on(w.board.remove(&b.id)).unwrap();
     assert!(board_issue(&w.board, &b.id).is_none());
     assert!(board_issue(&w.board, &a.id).is_some());
 }
@@ -58,7 +58,7 @@ fn a_sent_issue_keeps_what_was_asked_and_its_runs_make_the_timeline() {
         |_| {},
     );
     let main = repo(w.dir.path(), "app");
-    let issue = block_on(w.board.create_async(new("Make f", Some(&main)))).unwrap();
+    let issue = block_on(w.board.create(new("Make f", Some(&main)))).unwrap();
     block_on(w.board.move_to_async(&issue.id, IssueStatus::Todo, None)).unwrap();
     wait_stage(&w.board, &issue.id, StageKind::Reviewing);
 
@@ -70,7 +70,7 @@ fn a_sent_issue_keeps_what_was_asked_and_its_runs_make_the_timeline() {
         },
     ));
     assert!(matches!(refused, Err(BoardError::Other(_))), "{refused:?}");
-    assert!(block_on(w.board.remove_async(&issue.id)).is_err());
+    assert!(block_on(w.board.remove(&issue.id)).is_err());
     let renamed = block_on(w.board.edit_async(
         &issue.id,
         &IssueUpdate {
@@ -91,7 +91,7 @@ fn a_sent_issue_keeps_what_was_asked_and_its_runs_make_the_timeline() {
     let passed = block_on(w.board.review_async(&issue.id, true, &[], "", None)).unwrap();
     assert!(passed.reviewed_at.is_some() && passed.findings[0].resolved);
 
-    let runs = block_on(w.board.runs_async(&issue.id)).unwrap();
+    let runs = block_on(w.board.runs(&issue.id)).unwrap();
     assert_eq!(runs.len(), 2, "{runs:?}");
     assert_eq!(runs[0].triggered_by.kind, RunTriggerKind::Issue);
     assert_eq!(runs[1].triggered_by.kind, RunTriggerKind::Comment);

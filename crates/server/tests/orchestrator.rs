@@ -157,7 +157,7 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| {
-        let e = hub.call_as(Caller::User, op, p);
+        let e = hub.call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
@@ -243,7 +243,7 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
     assert!(case["tools"].as_array().unwrap().iter().any(|t| t == "issue_create"), "{case}");
     assert_eq!(case["did"].as_array().unwrap().last().unwrap()["content"], "记下了 #1，在备选里。", "{case}");
     assert_eq!(case["before"], json!([]), "the first turn has nothing before it");
-    let refusal = |p: Value| hub.call_as(Caller::User, "session.eval.create", p).biz_code;
+    let refusal = |p: Value| hub.call_as_sync(Caller::User, "session.eval.create", p).biz_code;
     assert_eq!(
         refusal(json!({ "on": 9999, "want": "x" })),
         vibevalley_protocol::BizCode::SessionNotFound.code()
@@ -261,7 +261,7 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
         json!({ "name": "早会", "text": "看看昨天的活", "when": { "kind": "once", "at": at } }),
     );
     clock.advance(Duration::from_millis(150));
-    vibevalley_kit::rt::block_on(started.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(started.test_internals().orchestration.cron.tick());
     model.wait_seen("the cron's turn", |seen| {
         seen.iter()
             .any(|r| r.messages.last().and_then(|m| m.content.clone()).is_some_and(|c| c.contains("[来源：定时]")))
@@ -283,7 +283,7 @@ fn approval_fixture(home: &std::path::Path) -> (Arc<SignaledScripted>, vibevalle
 
 fn ask_to_create_issue(started: &vibevalley_server::App) -> String {
     let channel = started.test_internals().channel.default_channel();
-    let sent = started.router().call_as(
+    let sent = started.router().call_as_sync(
         Caller::User,
         "channel.message.send",
         json!({"id":channel,"text":"create a task","sendKey":"stable-input"}),
@@ -293,7 +293,7 @@ fn ask_to_create_issue(started: &vibevalley_server::App) -> String {
 }
 
 fn pending_approvals(router: &vibevalley_server::Router) -> Value {
-    let reply = router.call_as(Caller::User, "session.approval.list", json!({}));
+    let reply = router.call_as_sync(Caller::User, "session.approval.list", json!({}));
     assert_eq!(reply.biz_code, 0);
     reply.data.unwrap()
 }
@@ -313,14 +313,14 @@ fn durable_approval_survives_restart_and_one_competing_decision_wins() {
 
     let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
     assert_eq!(pending_approvals(reopened.router()), json!([card]));
-    let resolve = |p| reopened.router().call_as(Caller::User, "session.approval.resolve", p);
+    let resolve = |p| reopened.router().call_as_sync(Caller::User, "session.approval.resolve", p);
     let approved = json!({
         "id":card["id"],"taskId":card["taskId"],"toolCallId":card["toolCallId"],"approved":true
     });
     let mut foreign = approved.clone();
     foreign["id"] = json!("wrong");
     assert_ne!(resolve(foreign).biz_code, 0);
-    let denied_as_helper = reopened.router().call_as(Caller::Session, "session.approval.resolve", approved.clone());
+    let denied_as_helper = reopened.router().call_as_sync(Caller::Session, "session.approval.resolve", approved.clone());
     assert_ne!(denied_as_helper.biz_code, 0);
     assert_eq!(pending_approvals(reopened.router()), json!([card]));
 
@@ -338,11 +338,11 @@ fn durable_approval_survives_restart_and_one_competing_decision_wins() {
         Duration::from_secs(30),
         "assistant reported after recovery",
         || {
-            let messages = reopened.router().call_as(Caller::User, "channel.message.list", json!({"id":channel})).data?;
+            let messages = reopened.router().call_as_sync(Caller::User, "channel.message.list", json!({"id":channel})).data?;
             messages.as_array()?.iter().any(|m| m["text"] == "done").then_some(())
         },
     );
-    let list = reopened.router().call_as(Caller::User, "issue.list", json!({})).data.unwrap();
+    let list = reopened.router().call_as_sync(Caller::User, "issue.list", json!({})).data.unwrap();
     assert_eq!(list.as_array().unwrap().iter().filter(|i| i["title"] == "Approved work").count(), 1);
     assert_eq!(pending_approvals(reopened.router()), json!([]));
     assert_eq!(model.seen.lock().unwrap().len(), 2);
@@ -402,7 +402,7 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
             }),
         );
         let call = |op: &str, p: Value| {
-            let e = start.router().call_as(Caller::User, op, p);
+            let e = start.router().call_as_sync(Caller::User, op, p);
             assert_eq!(e.biz_code, 0, "{e:?}");
             e.data.unwrap_or(Value::Null)
         };
@@ -447,7 +447,7 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         std::fs::read(std::path::Path::new(session.cwd.as_deref().unwrap()).join("durable-count.txt")).unwrap(),
         b"x"
     );
-    let runs = vibevalley_kit::rt::block_on(start.test_internals().board.runs_async(&issue.id)).unwrap();
+    let runs = vibevalley_kit::rt::block_on(start.test_internals().board.runs(&issue.id)).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].summary, "recovered same worker");
     assert_eq!(session.runs, 1);
@@ -522,7 +522,7 @@ fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases(
     profile.disallowed_tools.push("probe__fail".into());
     vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(profile.clone())).unwrap();
     let send = |key: &str| {
-        let res = started.router().call_as(
+        let res = started.router().call_as_sync(
             Caller::User,
             "channel.message.send",
             json!({"id":started.test_internals().channel.default_channel(),"text":key,"sendKey":key}),
@@ -666,7 +666,7 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
         Duration::from_secs(30),
         "assistant's approved round settled",
         || {
-            let messages = started.router().call_as(Caller::User, "channel.message.list", json!({"id":channel})).data?;
+            let messages = started.router().call_as_sync(Caller::User, "channel.message.list", json!({"id":channel})).data?;
             messages.as_array()?.iter().any(|m| m["text"] == "done").then_some(())
         },
     );
@@ -679,7 +679,7 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     vibevalley_kit::rt::block_on(started.close());
     let reopened = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
     assert_eq!(pending_approvals(reopened.router()), json!([]));
-    let result = reopened.router().call_as(Caller::User, "issue.list", json!({}));
+    let result = reopened.router().call_as_sync(Caller::User, "issue.list", json!({}));
     let issues: Vec<Issue> = serde_json::from_value(result.data.unwrap()).unwrap();
     let recovered: Vec<_> = issues.into_iter().filter(|i| i.title == "Approved work").map(|i| i.id).collect();
     assert_eq!(recovered, [issue_id]);
@@ -711,7 +711,7 @@ fn channel_command_invokes_user_skill_on_demand_and_orchestrator_toolsets_narrow
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| {
-        let e = hub.call_as(Caller::User, op, p);
+        let e = hub.call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
@@ -793,7 +793,7 @@ fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
     ))
     .unwrap();
     let hub = started.router().clone();
-    let user = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
+    let user = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
     assert_eq!(user("repo.create", json!({ "name": "demo" })).biz_code, 0);
     assert_eq!(user("issue.create", json!({ "title": "Track #55", "repo": "demo" })).biz_code, 0);
@@ -871,7 +871,7 @@ fn orchestrator_exposes_web_tools_uses_primary_binding_and_rejects_unknown_provi
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| {
-        let e = hub.call_as(Caller::User, op, p);
+        let e = hub.call_as_sync(Caller::User, op, p);
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };

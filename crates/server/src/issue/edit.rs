@@ -28,7 +28,7 @@ impl Board {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
         Box::pin(async move {
             let _work = self.work.lock().await;
-            let was = self.stored_async(reference).await?;
+            let was = self.stored(reference).await?;
             let while_open = upd.description.is_none()
                 && upd.repo.is_none()
                 && upd.agent.is_none()
@@ -86,7 +86,7 @@ impl Board {
             let touch_dag = upd.parent.is_some() || upd.blocked_by.is_some();
             let touch_relations = upd.relations.is_some();
             let all_issues = if touch_dag || touch_relations {
-                Some(self.issues_async().await?)
+                Some(self.issues().await?)
             } else {
                 None
             };
@@ -171,7 +171,7 @@ impl Board {
                 let body_md = if upd.description.is_some() || updated_desc != was.description {
                     updated_desc.clone()
                 } else {
-                    self.read_body_note_markdown_async(&edited[0]).await
+                    self.read_body_note_markdown(&edited[0]).await
                 };
                 if let Err(err) = self
                     .write_body_note_markdown(&was.body_note_id, &edited[0].title, &body_md, was.acceptance_note_id.as_deref(), at)
@@ -184,7 +184,7 @@ impl Board {
             let next_assignee = super::board::effective_assignee(&edited[0]);
             let next_status = edited[0].status;
             let next_number = edited[0].number;
-            self.state.put_issues_async(&edited).await?;
+            self.state.put_issues(&edited).await?;
             if let Some(standards) = &upd.acceptance {
                 self.replace_acceptance_standards(&was, &vibevalley_core::refine::kept(standards), at).await?;
             }
@@ -233,14 +233,14 @@ impl Board {
                     tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to sync markdown entity links");
                 }
             }
-            self.stored_async(&was.id).await
+            self.stored(&was.id).await
         })
     }
 
     /// The unsent issues reranked so `id` stands before `before` ("" or
     /// unknown: last). Only those whose rank changes.
     async fn placed(&self, id: &str, before: &str) -> Result<Vec<Issue>> {
-        let mut unsent: Vec<Issue> = self.issues_async().await?.into_iter().filter(|i| i.executions().next().is_none()).collect();
+        let mut unsent: Vec<Issue> = self.issues().await?.into_iter().filter(|i| i.executions().next().is_none()).collect();
         unsent.sort_by(vibevalley_core::issue_order);
         let Some(from) = unsent.iter().position(|i| i.id == id) else {
             return Ok(vec![]);
@@ -276,9 +276,9 @@ impl Board {
     }
 
     /// Deletes an issue never sent: a draft being written goes home.
-    pub async fn remove_async(&self, reference: &str) -> Result<()> {
+    pub async fn remove(&self, reference: &str) -> Result<()> {
         let _work = self.work.lock().await;
-        let issue = self.stored_async(reference).await?;
+        let issue = self.stored(reference).await?;
         if issue.executions().next().is_some() {
             return Err(refused("server.issue.started", &[]));
         }
@@ -287,7 +287,7 @@ impl Board {
         }
         let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
         let _ = self.ctx.service.issue.delete_comments_for_issue(&issue.id).await;
-        self.state.remove_issue_async(&issue.id).await?;
+        self.state.remove_issue(&issue.id).await?;
         if let Some(acceptance) = &issue.acceptance_note_id {
             self.cleanup_acceptance_note(acceptance).await;
         }
@@ -308,7 +308,7 @@ impl Board {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
         Box::pin(async move {
             let _work = if pass { Some(self.work.lock().await) } else { None };
-            let issue = self.stored_async(reference).await?;
+            let issue = self.stored(reference).await?;
             if issue.status != IssueStatus::InReview {
                 return Err(refused("server.issue.nothingToAccept", &[]));
             }
@@ -324,7 +324,7 @@ impl Board {
             let mut all = issue.findings.clone();
             for f in fresh {
                 all.push(Finding {
-                    id: format!("f{}", self.state.next_async("finding", 0).await?),
+                    id: format!("f{}", self.state.next("finding", 0).await?),
                     text: f,
                     at,
                     resolved: false,
@@ -333,7 +333,7 @@ impl Board {
             let words = failed_text(&all, text);
             self.change_async(&issue.id, IssueChange::Failed { findings: all }).await?;
             self.tell_async(&issue.id, &words).await?;
-            self.stored_async(&issue.id).await
+            self.stored(&issue.id).await
         })
     }
 }
@@ -371,7 +371,7 @@ impl Board {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<vibevalley_core::Move>> + Send + 'a>> {
         Box::pin(async move {
             let _work = self.work.lock().await;
-            let issue = self.stored_async(reference).await?;
+            let issue = self.stored(reference).await?;
             let agent = agent.trim();
             self.execution.check_agent(agent)?;
             let words = words.map(str::trim).filter(|w| !w.is_empty()).map(String::from);
@@ -404,7 +404,7 @@ impl Board {
                 let mut all = issue.findings.clone();
                 for f in fresh {
                     all.push(Finding {
-                        id: format!("f{}", self.state.next_async("finding", 0).await?),
+                        id: format!("f{}", self.state.next("finding", 0).await?),
                         text: f,
                         at,
                         resolved: false,
@@ -434,19 +434,19 @@ impl Board {
     }
 
     /// Upgrades an issue's mandate (e.g. from `Inferred` to `Explicit` when a user explicitly starts it).
-    pub async fn set_mandate_async(&self, id: &str, mandate: vibevalley_protocol::IssueMandate) -> Result<Issue> {
+    pub async fn set_mandate(&self, id: &str, mandate: vibevalley_protocol::IssueMandate) -> Result<Issue> {
         let _work = self.work.lock().await;
         self.change_async(id, IssueChange::Mandate(mandate)).await
     }
 
     /// Why one more session cannot start on `issue` now (`noRoom`), or ""
     /// when there is room. Its own session does not count against it.
-    pub async fn no_room_async(&self, issue: &Issue) -> String {
+    pub async fn no_room(&self, issue: &Issue) -> String {
         let except = issue.latest_session_id().cloned().unwrap_or_default();
         let repo = issue.repo.clone().unwrap_or_default();
         let config = self.config();
         let (space_limit, per_repo) = super::board::effective_limits(config);
-        let sessions = self.sessions_async().await.unwrap_or_default();
+        let sessions = self.sessions().await.unwrap_or_default();
         let room = vibevalley_core::rules::room_left(&sessions, &repo, space_limit, per_repo, &except);
         if room.farm == 0 {
             return t("server.session.noRoom.farm", &[("max", space_limit.into())]);

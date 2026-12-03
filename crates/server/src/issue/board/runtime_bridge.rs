@@ -260,7 +260,7 @@ impl IssueExecutionPort for RuntimeExecutionAdapter {
                 None
             };
             let issue = match &assigned_agent {
-                Some(agent) => self.state.change_async(&req.issue.id, IssueChange::Assigned(agent.clone())).await?,
+                Some(agent) => self.state.change(&req.issue.id, IssueChange::Assigned(agent.clone())).await?,
                 None => req.issue,
             };
             let name = format!("{} (draft #{})", drive.name, issue.number);
@@ -309,7 +309,7 @@ impl Rounds for Heard {
         let weak = self.0.clone();
         Box::pin(async move {
             let board = weak.upgrade()?;
-            board.issue_async(issue_id).await.ok().flatten()
+            board.issue(issue_id).await.ok().flatten()
         })
     }
 
@@ -334,8 +334,8 @@ impl Rounds for Heard {
 
 impl Board {
     /// Takes the board lock and wires issue workflow coordination onto an already-opened
-    /// [`Runtime`]. Call `refresh_queue_async` afterwards to send what waits.
-    pub async fn open_async(ctx: Arc<Context>, runtime: Arc<Runtime>, opened: Opened, repos: Option<Arc<Repo>>) -> Result<Arc<Board>> {
+    /// [`Runtime`]. Call `refresh_queue` afterwards to send what waits.
+    pub async fn open(ctx: Arc<Context>, runtime: Arc<Runtime>, opened: Opened, repos: Option<Arc<Repo>>) -> Result<Arc<Board>> {
         Self::with_storage(ctx, runtime, opened, repos, None).await
     }
 
@@ -361,14 +361,14 @@ impl Board {
     }
 
     /// Standalone convenience constructor opening a [`Runtime`] backed by `registry`.
-    pub async fn open_standalone_async(ctx: Arc<Context>, registry: Arc<Registry>, config: BoardConfig) -> Result<Arc<Board>> {
-        let paused = Self::paused_issue_ids_async(&ctx).await?;
+    pub async fn open_standalone(ctx: Arc<Context>, registry: Arc<Registry>, config: BoardConfig) -> Result<Arc<Board>> {
+        let paused = Self::paused_issue_ids(&ctx).await?;
         let drivers = Arc::new(crate::runtime::RuntimeDriver {
             registry,
             model: config.model.clone(),
         });
-        let (runtime, opened) = crate::runtime::open_runtime_with_paused_async(ctx.clone(), None, drivers, config, &paused).await?;
-        Board::open_async(ctx, runtime, opened, None).await
+        let (runtime, opened) = crate::runtime::open_runtime_with_paused(ctx.clone(), None, drivers, config, &paused).await?;
+        Board::open(ctx, runtime, opened, None).await
     }
 
     /// Legacy accessor returning the attached [`Runtime`]. Panics on a pure work-item board
@@ -386,7 +386,7 @@ impl Board {
     }
 
     /// Evaluates whether an active built-in worker run has criteria ready for grading.
-    pub async fn review_work_async(&self, vendor: &str, run_id: &str, candidate: &str) -> Result<Option<(Issue, Report)>> {
+    pub async fn review_work(&self, vendor: &str, run_id: &str, candidate: &str) -> Result<Option<(Issue, Report)>> {
         let Some(runtime) = &self.runtime else {
             return Ok(None);
         };
@@ -396,7 +396,7 @@ impl Board {
         let Some(issue_id) = runtime.session_engine().session_issue_id(&snap.session.id).await else {
             return Ok(None);
         };
-        let Some(issue) = self.issue_async(&issue_id).await? else {
+        let Some(issue) = self.issue(&issue_id).await? else {
             return Ok(None);
         };
         if issue.acceptance.is_none_or(|p| p.total == 0) {
@@ -421,7 +421,7 @@ impl Board {
         let Some(runtime) = &self.runtime else {
             return;
         };
-        let Some(issue) = self.issue_async(&end.issue_id).await.ok().flatten() else {
+        let Some(issue) = self.issue(&end.issue_id).await.ok().flatten() else {
             return;
         };
         if end.refining {

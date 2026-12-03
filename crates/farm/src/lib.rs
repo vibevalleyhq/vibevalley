@@ -108,7 +108,7 @@ impl Game {
     /// Opens the farm ledger under `home`, folds existing entries into `progress`,
     /// settles any completed today's daily tasks not yet settled, seeds host live state,
     /// and marks `SliceMask::FARM` dirty.
-    pub async fn open_with_host_async(home: &Path, host: Arc<dyn FarmHost>) -> Arc<Self> {
+    pub async fn open_with_host(home: &Path, host: Arc<dyn FarmHost>) -> Arc<Self> {
         let file = home.join("ledger.jsonl");
         let mut folded = progress_fold(&read_ledger(&file).await);
         let at = host.now();
@@ -192,7 +192,7 @@ impl Game {
         *self.counter.lock() = Some((cancel, handle));
     }
 
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         let counter = self.counter.lock().take();
         if let Some((cancel, handle)) = counter {
             cancel.cancel();
@@ -567,14 +567,14 @@ impl Game {
         }
     }
 
-    pub async fn record_issue_review_async(&self, issue: &Issue, pass: bool) {
+    pub async fn record_issue_review(&self, issue: &Issue, pass: bool) {
         self.on_issue_reviewed(issue, pass);
         if pass && issue.status == IssueStatus::Done {
-            self.on_issue_status_updated_async(&issue.id, issue.status).await;
+            self.on_issue_status_updated(&issue.id, issue.status).await;
         }
     }
 
-    pub async fn on_issue_status_updated_async(&self, issue_id: &str, status: IssueStatus) {
+    pub async fn on_issue_status_updated(&self, issue_id: &str, status: IssueStatus) {
         if status == IssueStatus::Done {
             let all = self.host.all_issues().await;
             if let Some(issue) = all.iter().find(|i| i.id == issue_id) {
@@ -583,7 +583,7 @@ impl Game {
         }
     }
 
-    pub async fn record_session_report_async(&self, session: &Session, outcome: Outcome) {
+    pub async fn record_session_report(&self, session: &Session, outcome: Outcome) {
         let issue = if outcome == Outcome::Completed {
             self.host.issue_for_session(session.id.clone()).await
         } else {
@@ -666,7 +666,7 @@ impl Game {
         }
     }
 
-    pub async fn shop_list_async(&self) -> Result<FarmShopView, ApiError> {
+    pub async fn shop_list(&self) -> Result<FarmShopView, ApiError> {
         self.refresh_daily();
         let day = local_day(self.host.now());
         let folded = self.folded.lock();
@@ -677,7 +677,7 @@ impl Game {
         })
     }
 
-    pub async fn shop_buy_async(&self, req: &ShopPurchaseRequest) -> Result<FarmShopView, ApiError> {
+    pub async fn shop_buy(&self, req: &ShopPurchaseRequest) -> Result<FarmShopView, ApiError> {
         let Some(spec) = shop_item(&req.id) else {
             return Err(ApiError::new(
                 BizCode::NotFound,
@@ -872,7 +872,7 @@ mod tests {
     async fn workspace_sessions_are_filtered_from_station_agents_streak_and_full_house() {
         let home = tempfile::tempdir().unwrap();
         let host = FakeFarmHost::new(system_clock());
-        let game = Game::open_with_host_async(home.path(), host.clone()).await;
+        let game = Game::open_with_host(home.path(), host.clone()).await;
 
         game.record(LedgerEntry::Harvested(LedgerEntryHarvested {
             at: 0,
@@ -924,7 +924,7 @@ mod tests {
         assert_eq!(game.asked(), 1);
         assert!(host.effect_count() > effects_before);
 
-        game.close_async().await;
+        game.close().await;
         host.shutdown().await;
     }
 
@@ -991,7 +991,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
         let host = FakeFarmHost::new(clock.clone());
-        let game = Game::open_with_host_async(home.path(), host.clone()).await;
+        let game = Game::open_with_host(home.path(), host.clone()).await;
 
         game.want(4);
         let at_inside = clock.advance(Duration::from_millis((WANT_STATION_FOR_MS - 1) as u64));
@@ -1010,7 +1010,7 @@ mod tests {
             "expired station wish must not be applied"
         );
 
-        game.close_async().await;
+        game.close().await;
         host.shutdown().await;
     }
 
@@ -1019,7 +1019,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
         let host = FakeFarmHost::new(clock);
-        let game = Game::open_with_host_async(home.path(), host.clone()).await;
+        let game = Game::open_with_host(home.path(), host.clone()).await;
 
         let w1 = issue_worker("w1", "i1", true, 100);
         let w2 = issue_worker("w2", "i2", false, 101);
@@ -1056,7 +1056,7 @@ mod tests {
         assert!(!game.plays_snapshot().contains_key("w1"));
         assert!(game.plays_snapshot().contains_key("w2"));
 
-        game.close_async().await;
+        game.close().await;
         host.shutdown().await;
     }
 
@@ -1065,7 +1065,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
         let host = FakeFarmHost::new(clock);
-        let game = Game::open_with_host_async(home.path(), host.clone()).await;
+        let game = Game::open_with_host(home.path(), host.clone()).await;
 
         let w1 = issue_worker("w1", "i1", false, 100);
         let w2 = issue_worker("w2", "i2", false, 101);
@@ -1087,7 +1087,7 @@ mod tests {
         assert!(progress.coins >= progress::harvest_coins(2, 1));
         assert_eq!(progress.agents.get("backend").map(|t| t.harvested), Some(1));
 
-        game.close_async().await;
+        game.close().await;
         host.shutdown().await;
     }
 }
