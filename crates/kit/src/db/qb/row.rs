@@ -45,35 +45,47 @@ impl SqlRow {
     }
 }
 
+/// Decodes a single non-null or nullable typed value from a [`SqlRow`].
+///
+/// Downstream crates implement this trait for custom column types (e.g. enums, JSON wrappers);
+/// blanket [`FromSqlCell`] impls automatically provide both `T` and `Option<T>` decoding
+/// without tripping Rust's orphan rule.
+pub trait FromSqlValue: Sized {
+    fn from_sql_col_opt(row: &SqlRow, col: &'static str) -> Result<Option<Self>, QbError>;
+    fn from_sql_index_opt(row: &SqlRow, index: usize) -> Result<Option<Self>, QbError>;
+}
+
 /// Decodes a single typed cell from a [`SqlRow`] by column name or positional index.
 pub trait FromSqlCell: Sized {
     fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError>;
     fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError>;
 }
 
+impl<T: FromSqlValue> FromSqlCell for T {
+    fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError> {
+        T::from_sql_col_opt(row, col)?.ok_or_else(|| QbError::Codec(format!("unexpected NULL in column `{col}`")))
+    }
+
+    fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError> {
+        T::from_sql_index_opt(row, index)?.ok_or_else(|| QbError::Codec(format!("unexpected NULL in column #{index}")))
+    }
+}
+
+impl<T: FromSqlValue> FromSqlCell for Option<T> {
+    fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError> {
+        T::from_sql_col_opt(row, col)
+    }
+
+    fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError> {
+        T::from_sql_index_opt(row, index)
+    }
+}
+
 macro_rules! impl_scalar_cell {
     ($($ty:ty),+ $(,)?) => {
         $(
-            impl FromSqlCell for $ty {
-                fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError> {
-                    match &row.inner {
-                        SqlRowInner::Sqlite(r) => r.try_get::<$ty, _>(col).map_err(QbError::Sqlx),
-                        #[cfg(feature = "postgres")]
-                        SqlRowInner::Postgres(r) => r.try_get::<$ty, _>(col).map_err(QbError::Sqlx),
-                    }
-                }
-
-                fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError> {
-                    match &row.inner {
-                        SqlRowInner::Sqlite(r) => r.try_get::<$ty, _>(index).map_err(QbError::Sqlx),
-                        #[cfg(feature = "postgres")]
-                        SqlRowInner::Postgres(r) => r.try_get::<$ty, _>(index).map_err(QbError::Sqlx),
-                    }
-                }
-            }
-
-            impl FromSqlCell for Option<$ty> {
-                fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError> {
+            impl FromSqlValue for $ty {
+                fn from_sql_col_opt(row: &SqlRow, col: &'static str) -> Result<Option<Self>, QbError> {
                     match &row.inner {
                         SqlRowInner::Sqlite(r) => r.try_get::<Option<$ty>, _>(col).map_err(QbError::Sqlx),
                         #[cfg(feature = "postgres")]
@@ -81,7 +93,7 @@ macro_rules! impl_scalar_cell {
                     }
                 }
 
-                fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError> {
+                fn from_sql_index_opt(row: &SqlRow, index: usize) -> Result<Option<Self>, QbError> {
                     match &row.inner {
                         SqlRowInner::Sqlite(r) => r.try_get::<Option<$ty>, _>(index).map_err(QbError::Sqlx),
                         #[cfg(feature = "postgres")]
@@ -95,29 +107,15 @@ macro_rules! impl_scalar_cell {
 
 impl_scalar_cell!(i64, i32, f64, bool, String, Vec<u8>);
 
-impl<T: DeserializeOwned> FromSqlCell for Json<T> {
-    fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError> {
-        let raw = String::from_sql_col(row, col)?;
-        let decoded = serde_json::from_str(&raw).map_err(|e| QbError::Codec(format!("column `{col}` json: {e}")))?;
-        Ok(Json(decoded))
-    }
-
-    fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError> {
-        let raw = String::from_sql_index(row, index)?;
-        let decoded = serde_json::from_str(&raw).map_err(|e| QbError::Codec(format!("column #{index} json: {e}")))?;
-        Ok(Json(decoded))
-    }
-}
-
-impl<T: DeserializeOwned> FromSqlCell for Option<Json<T>> {
-    fn from_sql_col(row: &SqlRow, col: &'static str) -> Result<Self, QbError> {
-        let raw = Option::<String>::from_sql_col(row, col)?;
+impl<T: DeserializeOwned> FromSqlValue for Json<T> {
+    fn from_sql_col_opt(row: &SqlRow, col: &'static str) -> Result<Option<Self>, QbError> {
+        let raw = String::from_sql_col_opt(row, col)?;
         raw.map(|s| serde_json::from_str(&s).map(Json).map_err(|e| QbError::Codec(format!("column `{col}` json: {e}"))))
             .transpose()
     }
 
-    fn from_sql_index(row: &SqlRow, index: usize) -> Result<Self, QbError> {
-        let raw = Option::<String>::from_sql_index(row, index)?;
+    fn from_sql_index_opt(row: &SqlRow, index: usize) -> Result<Option<Self>, QbError> {
+        let raw = String::from_sql_index_opt(row, index)?;
         raw.map(|s| serde_json::from_str(&s).map(Json).map_err(|e| QbError::Codec(format!("column #{index} json: {e}"))))
             .transpose()
     }
@@ -286,26 +284,20 @@ macro_rules! sql_enum {
             }
         }
 
-        impl $crate::db::qb::FromSqlCell for $Db {
-            fn from_sql_col(row: &$crate::db::qb::SqlRow, col: &'static str) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
-                let raw = <::std::string::String as $crate::db::qb::FromSqlCell>::from_sql_col(row, col)?;
-                Self::from_str_db(&raw)
-            }
-
-            fn from_sql_index(row: &$crate::db::qb::SqlRow, index: usize) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
-                let raw = <::std::string::String as $crate::db::qb::FromSqlCell>::from_sql_index(row, index)?;
-                Self::from_str_db(&raw)
-            }
-        }
-
-        impl $crate::db::qb::FromSqlCell for ::std::option::Option<$Db> {
-            fn from_sql_col(row: &$crate::db::qb::SqlRow, col: &'static str) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
-                let raw = <::std::option::Option<::std::string::String> as $crate::db::qb::FromSqlCell>::from_sql_col(row, col)?;
+        impl $crate::db::qb::FromSqlValue for $Db {
+            fn from_sql_col_opt(
+                row: &$crate::db::qb::SqlRow,
+                col: &'static str,
+            ) -> ::std::result::Result<::std::option::Option<Self>, $crate::db::qb::QbError> {
+                let raw = <::std::string::String as $crate::db::qb::FromSqlValue>::from_sql_col_opt(row, col)?;
                 raw.as_deref().map($Db::from_str_db).transpose()
             }
 
-            fn from_sql_index(row: &$crate::db::qb::SqlRow, index: usize) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
-                let raw = <::std::option::Option<::std::string::String> as $crate::db::qb::FromSqlCell>::from_sql_index(row, index)?;
+            fn from_sql_index_opt(
+                row: &$crate::db::qb::SqlRow,
+                index: usize,
+            ) -> ::std::result::Result<::std::option::Option<Self>, $crate::db::qb::QbError> {
+                let raw = <::std::string::String as $crate::db::qb::FromSqlValue>::from_sql_index_opt(row, index)?;
                 raw.as_deref().map($Db::from_str_db).transpose()
             }
         }
