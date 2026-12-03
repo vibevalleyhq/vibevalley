@@ -302,98 +302,72 @@ pub fn reconcile_review_checklist(
     let mut base_changed = false;
 
     for entry in &entries {
-        match direction {
-            ReviewSyncDirection::DocToBase => {
-                let gen_id = make_row_id();
-                let (row_id, row_changed) =
-                    apply_annotation_to_base_row(sheet, doc_note_id, &entry.block_id, Some(&entry.asset_src), &entry.annotation, now, &gen_id);
-                if row_changed {
+        let matched_row = (direction == ReviewSyncDirection::BaseToDoc).then(|| {
+            entry
+                .annotation
+                .base_row_id
+                .as_deref()
+                .and_then(|rid| sheet.rows.iter().find(|r| r.id == rid))
+                .or_else(|| {
+                    sheet.rows.iter().find(|r| {
+                        r.annotation_ref
+                            .as_ref()
+                            .is_some_and(|aref| aref.note_id == doc_note_id && aref.block_id == entry.block_id && aref.annotation_id == entry.annotation.id)
+                    })
+                })
+                .cloned()
+        });
+
+        if let Some(Some(row)) = matched_row {
+            let patch = extract_annotation_patch_from_base_row(sheet, &row);
+            let row_id = row.id.clone();
+            let changed = mutate_doc_annotation_by_id(&mut doc.blocks, &entry.block_id, &entry.annotation.id, |ann| {
+                let mut c = apply_base_row_patch_to_annotation(ann, &patch, now);
+                if ann.base_row_id.as_deref() != Some(row_id.as_str()) {
+                    ann.base_row_id = Some(row_id.clone());
+                    c = true;
+                }
+                c
+            });
+            if changed {
+                updated_annotations += 1;
+                doc_changed = true;
+            }
+            if let Some(row_mut) = sheet.rows.iter_mut().find(|r| r.id == row_id) {
+                let want_ref = BaseAnnotationRef {
+                    note_id: doc_note_id.to_owned(),
+                    block_id: entry.block_id.clone(),
+                    annotation_id: entry.annotation.id.clone(),
+                    number: Some(entry.annotation.number),
+                };
+                if row_mut.annotation_ref.as_ref() != Some(&want_ref) {
+                    row_mut.annotation_ref = Some(want_ref);
+                    row_mut.updated_at = now;
                     updated_rows += 1;
                     base_changed = true;
                 }
-                if entry.annotation.base_row_id.as_deref() != Some(row_id.as_str()) {
-                    let updated = mutate_doc_annotation_by_id(&mut doc.blocks, &entry.block_id, &entry.annotation.id, |ann| {
-                        ann.base_row_id = Some(row_id.clone());
-                        ann.updated_at = Some(now);
-                        true
-                    });
-                    if updated {
-                        updated_annotations += 1;
-                        doc_changed = true;
-                    }
-                }
-                linked_count += 1;
             }
-            ReviewSyncDirection::BaseToDoc => {
-                let matched_row = entry
-                    .annotation
-                    .base_row_id
-                    .as_deref()
-                    .and_then(|rid| sheet.rows.iter().find(|r| r.id == rid))
-                    .or_else(|| {
-                        sheet.rows.iter().find(|r| {
-                            r.annotation_ref
-                                .as_ref()
-                                .is_some_and(|aref| aref.note_id == doc_note_id && aref.block_id == entry.block_id && aref.annotation_id == entry.annotation.id)
-                        })
-                    })
-                    .cloned();
-
-                if let Some(row) = matched_row {
-                    let patch = extract_annotation_patch_from_base_row(sheet, &row);
-                    let row_id = row.id.clone();
-                    let changed = mutate_doc_annotation_by_id(&mut doc.blocks, &entry.block_id, &entry.annotation.id, |ann| {
-                        let mut c = apply_base_row_patch_to_annotation(ann, &patch, now);
-                        if ann.base_row_id.as_deref() != Some(row_id.as_str()) {
-                            ann.base_row_id = Some(row_id.clone());
-                            c = true;
-                        }
-                        c
-                    });
-                    if changed {
-                        updated_annotations += 1;
-                        doc_changed = true;
-                    }
-                    if let Some(row_mut) = sheet.rows.iter_mut().find(|r| r.id == row_id) {
-                        let want_ref = BaseAnnotationRef {
-                            note_id: doc_note_id.to_owned(),
-                            block_id: entry.block_id.clone(),
-                            annotation_id: entry.annotation.id.clone(),
-                            number: Some(entry.annotation.number),
-                        };
-                        if row_mut.annotation_ref.as_ref() != Some(&want_ref) {
-                            row_mut.annotation_ref = Some(want_ref);
-                            row_mut.updated_at = now;
-                            updated_rows += 1;
-                            base_changed = true;
-                        }
-                    }
-                    linked_count += 1;
-                } else {
-                    let gen_id = make_row_id();
-                    let (row_id, row_changed) =
-                        apply_annotation_to_base_row(sheet, doc_note_id, &entry.block_id, Some(&entry.asset_src), &entry.annotation, now, &gen_id);
-                    if row_changed {
-                        updated_rows += 1;
-                        base_changed = true;
-                    }
-                    let updated = mutate_doc_annotation_by_id(&mut doc.blocks, &entry.block_id, &entry.annotation.id, |ann| {
-                        if ann.base_row_id.as_deref() != Some(row_id.as_str()) {
-                            ann.base_row_id = Some(row_id.clone());
-                            ann.updated_at = Some(now);
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    if updated {
-                        updated_annotations += 1;
-                        doc_changed = true;
-                    }
-                    linked_count += 1;
+        } else {
+            let gen_id = make_row_id();
+            let (row_id, row_changed) =
+                apply_annotation_to_base_row(sheet, doc_note_id, &entry.block_id, Some(&entry.asset_src), &entry.annotation, now, &gen_id);
+            if row_changed {
+                updated_rows += 1;
+                base_changed = true;
+            }
+            if entry.annotation.base_row_id.as_deref() != Some(row_id.as_str()) {
+                let updated = mutate_doc_annotation_by_id(&mut doc.blocks, &entry.block_id, &entry.annotation.id, |ann| {
+                    ann.base_row_id = Some(row_id.clone());
+                    ann.updated_at = Some(now);
+                    true
+                });
+                if updated {
+                    updated_annotations += 1;
+                    doc_changed = true;
                 }
             }
         }
+        linked_count += 1;
     }
 
     Ok(ReviewReconcileOutcome {

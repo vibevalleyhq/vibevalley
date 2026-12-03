@@ -167,46 +167,60 @@ impl CanvasDocument {
     }
 
     fn top_level_rects(&self) -> Vec<(String, bool, Rect)> {
-        let mut out = Vec::new();
-        for (id, val) in &self.elements {
-            let Some(obj) = val.as_object() else { continue };
-            let is_container = obj
-                .get("type")
-                .and_then(Value::as_str)
-                .is_some_and(|t| matches!(t, "container" | "frame" | "group"));
-            let has_parent = obj.get("parentId").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
-            if has_parent && !is_container {
-                continue;
-            }
-            if let Some(r) = value_rect(val) {
-                out.push((id.clone(), is_container, r));
-            }
-        }
-        out
+        self.elements
+            .iter()
+            .filter_map(|(id, val)| {
+                let obj = val.as_object()?;
+                let is_container = is_container_type(str_field(obj, "type"));
+                if opt_str_field(obj, "parentId").is_some() && !is_container {
+                    return None;
+                }
+                Some((id.clone(), is_container, value_rect(val)?))
+            })
+            .collect()
     }
 
     fn child_rects(&self, frame_id: &str) -> Vec<Rect> {
-        let mut out = Vec::new();
-        for val in self.elements.values() {
-            let Some(obj) = val.as_object() else { continue };
-            if obj.get("parentId").and_then(Value::as_str) == Some(frame_id)
-                && let Some(r) = value_rect(val)
-            {
-                out.push(r);
-            }
-        }
-        out
+        self.elements
+            .values()
+            .filter_map(|val| (val.get("parentId").and_then(Value::as_str) == Some(frame_id)).then(|| value_rect(val))?)
+            .collect()
     }
 
     fn container_count(&self) -> usize {
         self.elements
             .values()
-            .filter(|v| {
-                v.get("type")
-                    .and_then(Value::as_str)
-                    .is_some_and(|t| matches!(t, "container" | "frame" | "group"))
-            })
+            .filter(|v| v.get("type").and_then(Value::as_str).is_some_and(is_container_type))
             .count()
+    }
+}
+
+fn is_container_type(t: &str) -> bool {
+    matches!(t, "container" | "frame" | "group")
+}
+
+fn str_field<'a>(obj: &'a Map<String, Value>, key: &str) -> &'a str {
+    obj.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn opt_str_field<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    obj.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn trim_non_empty(opt: Option<&str>) -> Option<&str> {
+    opt.map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn arrow_endpoint<'a>(obj: &'a Map<String, Value>, key: &str) -> &'a str {
+    obj.get(key)
+        .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
+        .unwrap_or("")
+        .trim()
+}
+
+fn insert_opt_str(obj: &mut Map<String, Value>, key: &str, val: Option<&str>) {
+    if let Some(v) = trim_non_empty(val) {
+        obj.insert(key.to_owned(), json!(v));
     }
 }
 
@@ -216,18 +230,10 @@ fn value_rect(val: &Value) -> Option<Rect> {
     let y = obj.get("y").and_then(Value::as_f64)?;
     let w = obj.get("w").and_then(Value::as_f64).unwrap_or(188.0).max(12.0);
     let h = obj.get("h").and_then(Value::as_f64).unwrap_or(92.0).max(12.0);
-    if !x.is_finite() || !y.is_finite() || !w.is_finite() || !h.is_finite() {
-        return None;
-    }
-    Some(Rect::new(x, y, w, h))
+    (x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()).then(|| Rect::new(x, y, w, h))
 }
 
-fn resolve_non_overlapping(candidate: Rect, obstacles: &[Rect], margin: f64, max_row_right: f64) -> Rect {
-    if !obstacles.iter().any(|o| candidate.intersects_with_margin(*o, margin)) {
-        return candidate;
-    }
-    let mut cur = candidate;
-    let start_x = ORIGIN_X;
+fn scan_non_overlapping(mut cur: Rect, obstacles: &[Rect], margin: f64, start_x: f64, max_row_right: f64) -> (Rect, bool) {
     for _ in 0..256 {
         let mut blocker_right: Option<f64> = None;
         let mut blocker_bottom: Option<f64> = None;
@@ -238,7 +244,7 @@ fn resolve_non_overlapping(candidate: Rect, obstacles: &[Rect], margin: f64, max
             }
         }
         let Some(br) = blocker_right else {
-            return cur;
+            return (cur, true);
         };
         let next_x = round1(br + margin);
         if next_x + cur.w <= max_row_right {
@@ -248,9 +254,20 @@ fn resolve_non_overlapping(candidate: Rect, obstacles: &[Rect], margin: f64, max
             cur.y = round1(blocker_bottom.unwrap_or(cur.bottom()) + margin);
         }
     }
+    (cur, false)
+}
+
+fn resolve_non_overlapping(candidate: Rect, obstacles: &[Rect], margin: f64, max_row_right: f64) -> Rect {
+    if !obstacles.iter().any(|o| candidate.intersects_with_margin(*o, margin)) {
+        return candidate;
+    }
+    let (placed, ok) = scan_non_overlapping(candidate, obstacles, margin, ORIGIN_X, max_row_right);
+    if ok {
+        return placed;
+    }
     // Ultimate deterministic fallback: below everything.
     let max_bottom = obstacles.iter().map(|o| o.bottom()).fold(ORIGIN_Y, f64::max);
-    Rect::new(start_x, round1(max_bottom + margin), candidate.w, candidate.h)
+    Rect::new(ORIGIN_X, round1(max_bottom + margin), candidate.w, candidate.h)
 }
 
 /// One element JSON patch (`(element_id, element_json)`) produced by a canvas mutation.
@@ -279,13 +296,7 @@ pub fn allocate_frame(doc: &mut CanvasDocument, req: &NoteCanvasAllocateFrameReq
     if title.is_empty() {
         return Err("frame title must not be empty".to_owned());
     }
-    let frame_id = req
-        .frame_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(generated_id)
-        .to_owned();
+    let frame_id = trim_non_empty(req.frame_id.as_deref()).unwrap_or(generated_id).to_owned();
 
     if let Some(existing) = doc.elements.get(&frame_id)
         && let Some(rect) = value_rect(existing)
@@ -299,29 +310,9 @@ pub fn allocate_frame(doc: &mut CanvasDocument, req: &NoteCanvasAllocateFrameReq
 
     let w = req.width.map(JsNumber::get).unwrap_or(DEFAULT_FRAME_W).clamp(240.0, 2400.0);
     let h = req.height.map(JsNumber::get).unwrap_or(DEFAULT_FRAME_H).clamp(180.0, 1800.0);
-    let placement = req.placement.unwrap_or_default();
-
-    let rect = find_frame_rect(doc, w, h, placement, req.near_element_id.as_deref());
-    let fill = req
-        .fill
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| FRAME_FILL_CYCLE[doc.container_count() % FRAME_FILL_CYCLE.len()].to_owned());
-
-    let mut obj = Map::new();
-    obj.insert("id".to_owned(), json!(frame_id));
-    obj.insert("type".to_owned(), json!("container"));
-    obj.insert("x".to_owned(), json!(round1(rect.x)));
-    obj.insert("y".to_owned(), json!(round1(rect.y)));
-    obj.insert("w".to_owned(), json!(round1(rect.w)));
-    obj.insert("h".to_owned(), json!(round1(rect.h)));
-    obj.insert("z".to_owned(), json!(1));
-    obj.insert("title".to_owned(), json!(title));
-    obj.insert("fill".to_owned(), json!(fill));
-
-    let val = Value::Object(obj);
+    let rect = find_frame_rect(doc, w, h, req.placement.unwrap_or_default(), req.near_element_id.as_deref());
+    let fill = trim_non_empty(req.fill.as_deref()).unwrap_or(FRAME_FILL_CYCLE[doc.container_count() % FRAME_FILL_CYCLE.len()]);
+    let val = build_frame_value(&frame_id, title, fill, rect);
     doc.elements.insert(frame_id.clone(), val.clone());
     Ok(AllocatedFrame {
         frame_id: frame_id.clone(),
@@ -428,58 +419,32 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
         .collect();
 
     // Compute relative positions inside the frame's content area (origin at 0, 0).
-    let (rel_positions, content_w, content_h) = match direction {
-        CanvasFlowDirection::Lr => {
-            let col_widths: Vec<f64> = by_layer.iter().map(|col| col.iter().map(|&i| node_sizes[i].0).fold(0.0, f64::max)).collect();
-            let col_heights: Vec<f64> = by_layer
-                .iter()
-                .map(|col| {
-                    let sum: f64 = col.iter().map(|&i| node_sizes[i].1).sum();
-                    sum + FLOW_ROW_GAP * col.len().saturating_sub(1) as f64
-                })
-                .collect();
-            let total_h = col_heights.iter().copied().fold(0.0, f64::max);
-            let mut pos = vec![(0.0, 0.0); req.nodes.len()];
-            let mut cursor_x = 0.0;
-            for (layer_idx, col) in by_layer.iter().enumerate() {
-                let mut cursor_y = (total_h - col_heights[layer_idx]) * 0.5;
-                for &i in col {
-                    let (nw, nh) = node_sizes[i];
-                    let cx = cursor_x + (col_widths[layer_idx] - nw) * 0.5;
-                    pos[i] = (cx, cursor_y);
-                    cursor_y += nh + FLOW_ROW_GAP;
-                }
-                cursor_x += col_widths[layer_idx] + FLOW_COL_GAP;
-            }
-            let total_w = (cursor_x - FLOW_COL_GAP).max(0.0);
-            (pos, total_w, total_h)
+    let is_lr = matches!(direction, CanvasFlowDirection::Lr);
+    let (primary_gap, cross_gap) = if is_lr { (FLOW_COL_GAP, FLOW_ROW_GAP) } else { (FLOW_ROW_GAP, FLOW_COL_GAP) };
+    let primary_dim = |(w, h): (f64, f64)| if is_lr { w } else { h };
+    let cross_dim = |(w, h): (f64, f64)| if is_lr { h } else { w };
+    let layer_depths: Vec<f64> = by_layer
+        .iter()
+        .map(|grp| grp.iter().map(|&i| primary_dim(node_sizes[i])).fold(0.0, f64::max))
+        .collect();
+    let layer_spans: Vec<f64> = by_layer
+        .iter()
+        .map(|grp| grp.iter().map(|&i| cross_dim(node_sizes[i])).sum::<f64>() + cross_gap * grp.len().saturating_sub(1) as f64)
+        .collect();
+    let total_cross = layer_spans.iter().copied().fold(0.0, f64::max);
+    let mut rel_positions = vec![(0.0, 0.0); req.nodes.len()];
+    let mut cursor_p = 0.0;
+    for (layer_idx, grp) in by_layer.iter().enumerate() {
+        let mut cursor_c = (total_cross - layer_spans[layer_idx]) * 0.5;
+        for &i in grp {
+            let p = cursor_p + (layer_depths[layer_idx] - primary_dim(node_sizes[i])) * 0.5;
+            rel_positions[i] = if is_lr { (p, cursor_c) } else { (cursor_c, p) };
+            cursor_c += cross_dim(node_sizes[i]) + cross_gap;
         }
-        CanvasFlowDirection::Tb => {
-            let row_heights: Vec<f64> = by_layer.iter().map(|row| row.iter().map(|&i| node_sizes[i].1).fold(0.0, f64::max)).collect();
-            let row_widths: Vec<f64> = by_layer
-                .iter()
-                .map(|row| {
-                    let sum: f64 = row.iter().map(|&i| node_sizes[i].0).sum();
-                    sum + FLOW_COL_GAP * row.len().saturating_sub(1) as f64
-                })
-                .collect();
-            let total_w = row_widths.iter().copied().fold(0.0, f64::max);
-            let mut pos = vec![(0.0, 0.0); req.nodes.len()];
-            let mut cursor_y = 0.0;
-            for (layer_idx, row) in by_layer.iter().enumerate() {
-                let mut cursor_x = (total_w - row_widths[layer_idx]) * 0.5;
-                for &i in row {
-                    let (nw, nh) = node_sizes[i];
-                    let cy = cursor_y + (row_heights[layer_idx] - nh) * 0.5;
-                    pos[i] = (cursor_x, cy);
-                    cursor_x += nw + FLOW_COL_GAP;
-                }
-                cursor_y += row_heights[layer_idx] + FLOW_ROW_GAP;
-            }
-            let total_h = (cursor_y - FLOW_ROW_GAP).max(0.0);
-            (pos, total_w, total_h)
-        }
-    };
+        cursor_p += layer_depths[layer_idx] + primary_gap;
+    }
+    let total_primary = (cursor_p - primary_gap).max(0.0);
+    let (content_w, content_h) = if is_lr { (total_primary, total_cross) } else { (total_cross, total_primary) };
 
     let needed_w = (content_w + FRAME_PAD * 2.0).max(320.0);
     let needed_h = (content_h + FRAME_HEADER_H + FRAME_PAD * 2.0).max(200.0);
@@ -488,73 +453,37 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
     let mut created_ids: Vec<String> = Vec::new();
 
     // Resolve or allocate target frame.
-    let (frame_id, frame_rect, origin_x, origin_y) = if let Some(fid) = req.frame_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(existing_rect) = doc.element_rect(fid) {
-            let children = doc.child_rects(fid);
-            let start_y = if children.is_empty() {
-                existing_rect.y + FRAME_HEADER_H + FRAME_PAD
-            } else {
-                let max_b = children.iter().map(|r| r.bottom()).fold(existing_rect.y + FRAME_HEADER_H, f64::max);
-                round1(max_b + FLOW_ROW_GAP)
-            };
-            let start_x = existing_rect.x + FRAME_PAD;
-            let req_w = (start_x - existing_rect.x) + content_w + FRAME_PAD;
-            let req_h = (start_y - existing_rect.y) + content_h + FRAME_PAD;
-            let mut updated_rect = existing_rect;
-            if req_w > existing_rect.w || req_h > existing_rect.h {
-                updated_rect.w = existing_rect.w.max(round1(req_w));
-                updated_rect.h = existing_rect.h.max(round1(req_h));
-                if let Some(val) = doc.elements.get_mut(fid)
-                    && let Some(obj) = val.as_object_mut()
-                {
-                    obj.insert("w".to_owned(), json!(round1(updated_rect.w)));
-                    obj.insert("h".to_owned(), json!(round1(updated_rect.h)));
-                    changed.push((fid.to_owned(), val.clone()));
-                }
-                push_overlapping_siblings_right(doc, fid, updated_rect, &mut changed);
-            }
-            (fid.to_owned(), updated_rect, start_x, start_y)
+    let requested_fid = trim_non_empty(req.frame_id.as_deref());
+    let (frame_id, frame_rect, origin_x, origin_y) = if let Some((fid, existing_rect)) = requested_fid.and_then(|fid| Some((fid, doc.element_rect(fid)?))) {
+        let children = doc.child_rects(fid);
+        let start_y = if children.is_empty() {
+            existing_rect.y + FRAME_HEADER_H + FRAME_PAD
         } else {
-            let alloc_req = NoteCanvasAllocateFrameRequest {
-                id: req.id.clone(),
-                title: req
-                    .frame_title
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("Flowchart")
-                    .to_owned(),
-                frame_id: Some(fid.to_owned()),
-                width: Some(JsNumber(needed_w)),
-                height: Some(JsNumber(needed_h)),
-                fill: req.frame_fill.clone(),
-                placement: Some(CanvasFramePlacement::Auto),
-                near_element_id: None,
-                agent: req.agent.clone(),
-                origin: req.origin.clone(),
-                summary: req.summary.clone(),
-            };
-            let mut alloc = allocate_frame(doc, &alloc_req, fallback_frame_id)?;
-            created_ids.push(alloc.frame_id.clone());
-            changed.append(&mut alloc.changed);
-            (
-                alloc.frame_id,
-                alloc.bounds,
-                alloc.bounds.x + FRAME_PAD,
-                alloc.bounds.y + FRAME_HEADER_H + FRAME_PAD,
-            )
+            let max_b = children.iter().map(|r| r.bottom()).fold(existing_rect.y + FRAME_HEADER_H, f64::max);
+            round1(max_b + FLOW_ROW_GAP)
+        };
+        let start_x = existing_rect.x + FRAME_PAD;
+        let req_w = (start_x - existing_rect.x) + content_w + FRAME_PAD;
+        let req_h = (start_y - existing_rect.y) + content_h + FRAME_PAD;
+        let mut updated_rect = existing_rect;
+        if req_w > existing_rect.w || req_h > existing_rect.h {
+            updated_rect.w = existing_rect.w.max(round1(req_w));
+            updated_rect.h = existing_rect.h.max(round1(req_h));
+            if let Some(val) = doc.elements.get_mut(fid)
+                && let Some(obj) = val.as_object_mut()
+            {
+                obj.insert("w".to_owned(), json!(round1(updated_rect.w)));
+                obj.insert("h".to_owned(), json!(round1(updated_rect.h)));
+                changed.push((fid.to_owned(), val.clone()));
+            }
+            push_overlapping_siblings_right(doc, fid, updated_rect, &mut changed);
         }
+        (fid.to_owned(), updated_rect, start_x, start_y)
     } else {
         let alloc_req = NoteCanvasAllocateFrameRequest {
             id: req.id.clone(),
-            title: req
-                .frame_title
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("Flowchart")
-                .to_owned(),
-            frame_id: None,
+            title: trim_non_empty(req.frame_title.as_deref()).unwrap_or("Flowchart").to_owned(),
+            frame_id: requested_fid.map(ToOwned::to_owned),
             width: Some(JsNumber(needed_w)),
             height: Some(JsNumber(needed_h)),
             fill: req.frame_fill.clone(),
@@ -583,29 +512,26 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
         resolved_node_ids.insert(raw_id.to_owned(), el_id.clone());
         let (rx, ry) = rel_positions[idx];
         let (nw, nh) = node_sizes[idx];
-        let shape = n.shape.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("card");
-        let fill = n.fill.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("default");
+        let shape = trim_non_empty(n.shape.as_deref()).unwrap_or("card");
+        let fill = trim_non_empty(n.fill.as_deref()).unwrap_or("default");
 
-        let mut obj = Map::new();
-        obj.insert("id".to_owned(), json!(el_id));
-        obj.insert("type".to_owned(), json!("shape"));
-        obj.insert("shape".to_owned(), json!(shape));
-        obj.insert("parentId".to_owned(), json!(frame_id));
-        obj.insert("x".to_owned(), json!(round1(origin_x + rx)));
-        obj.insert("y".to_owned(), json!(round1(origin_y + ry)));
-        obj.insert("w".to_owned(), json!(round1(nw)));
-        obj.insert("h".to_owned(), json!(round1(nh)));
-        obj.insert("z".to_owned(), json!(10));
-        obj.insert("title".to_owned(), json!(n.title.trim()));
-        if let Some(body) = n.body.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            obj.insert("body".to_owned(), json!(body));
+        let mut val = json!({
+            "id": el_id,
+            "type": "shape",
+            "shape": shape,
+            "parentId": frame_id,
+            "x": round1(origin_x + rx),
+            "y": round1(origin_y + ry),
+            "w": round1(nw),
+            "h": round1(nh),
+            "z": 10,
+            "title": n.title.trim(),
+            "fill": fill,
+        });
+        if let Some(obj) = val.as_object_mut() {
+            insert_opt_str(obj, "body", n.body.as_deref());
+            insert_opt_str(obj, "badge", n.badge.as_deref());
         }
-        if let Some(badge) = n.badge.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            obj.insert("badge".to_owned(), json!(badge));
-        }
-        obj.insert("fill".to_owned(), json!(fill));
-
-        let val = Value::Object(obj);
         doc.elements.insert(el_id.clone(), val.clone());
         created_ids.push(el_id.clone());
         changed.push((el_id, val));
@@ -623,60 +549,47 @@ pub fn draw_flowchart(doc: &mut CanvasDocument, req: &NoteCanvasDrawFlowchartReq
         };
         let from_id = &resolved_node_ids[from_key];
         let to_id = &resolved_node_ids[to_key];
-        let (from_side, to_side) = match direction {
-            CanvasFlowDirection::Lr => {
-                if layers[to_idx] > layers[from_idx] {
-                    ("e", "w")
-                } else if layers[to_idx] == layers[from_idx] {
-                    if rel_positions[to_idx].1 >= rel_positions[from_idx].1 {
-                        ("s", "n")
-                    } else {
-                        ("n", "s")
-                    }
-                } else {
-                    ("s", "s")
-                }
-            }
-            CanvasFlowDirection::Tb => {
-                if layers[to_idx] > layers[from_idx] {
+        let (from_side, to_side) = match (direction, layers[to_idx].cmp(&layers[from_idx])) {
+            (CanvasFlowDirection::Lr, std::cmp::Ordering::Greater) => ("e", "w"),
+            (CanvasFlowDirection::Lr, std::cmp::Ordering::Equal) => {
+                if rel_positions[to_idx].1 >= rel_positions[from_idx].1 {
                     ("s", "n")
-                } else if layers[to_idx] == layers[from_idx] {
-                    if rel_positions[to_idx].0 >= rel_positions[from_idx].0 {
-                        ("e", "w")
-                    } else {
-                        ("w", "e")
-                    }
                 } else {
-                    ("e", "e")
+                    ("n", "s")
                 }
             }
+            (CanvasFlowDirection::Lr, std::cmp::Ordering::Less) => ("s", "s"),
+            (CanvasFlowDirection::Tb, std::cmp::Ordering::Greater) => ("s", "n"),
+            (CanvasFlowDirection::Tb, std::cmp::Ordering::Equal) => {
+                if rel_positions[to_idx].0 >= rel_positions[from_idx].0 {
+                    ("e", "w")
+                } else {
+                    ("w", "e")
+                }
+            }
+            (CanvasFlowDirection::Tb, std::cmp::Ordering::Less) => ("e", "e"),
         };
 
-        let edge_id =
-            e.id.as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("edge_{from_id}_{to_id}_{eidx}"));
+        let edge_id = trim_non_empty(e.id.as_deref())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| format!("edge_{from_id}_{to_id}_{eidx}"));
+        let curve = trim_non_empty(e.curve.as_deref()).unwrap_or("smooth");
+        let style = trim_non_empty(e.style.as_deref()).unwrap_or("solid");
 
-        let curve = e.curve.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("smooth");
-        let style = e.style.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("solid");
-
-        let mut obj = Map::new();
-        obj.insert("id".to_owned(), json!(edge_id));
-        obj.insert("type".to_owned(), json!("arrow"));
-        obj.insert("parentId".to_owned(), json!(frame_id));
-        obj.insert("from".to_owned(), json!({ "id": from_id, "side": from_side }));
-        obj.insert("to".to_owned(), json!({ "id": to_id, "side": to_side }));
-        obj.insert("curve".to_owned(), json!(curve));
-        obj.insert("style".to_owned(), json!(style));
-        obj.insert("endHead".to_owned(), json!("arrow"));
-        obj.insert("z".to_owned(), json!(20));
-        if let Some(label) = e.label.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            obj.insert("label".to_owned(), json!(label));
+        let mut val = json!({
+            "id": edge_id,
+            "type": "arrow",
+            "parentId": frame_id,
+            "from": { "id": from_id, "side": from_side },
+            "to": { "id": to_id, "side": to_side },
+            "curve": curve,
+            "style": style,
+            "endHead": "arrow",
+            "z": 20,
+        });
+        if let Some(obj) = val.as_object_mut() {
+            insert_opt_str(obj, "label", e.label.as_deref());
         }
-
-        let val = Value::Object(obj);
         doc.elements.insert(edge_id.clone(), val.clone());
         created_ids.push(edge_id.clone());
         changed.push((edge_id, val));
@@ -754,14 +667,7 @@ pub fn add_sticky(doc: &mut CanvasDocument, req: &NoteCanvasAddStickyRequest, ge
     if title.is_empty() {
         return Err("sticky title must not be empty".to_owned());
     }
-    let sticky_id = req
-        .sticky_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(generated_id)
-        .to_owned();
-
+    let sticky_id = trim_non_empty(req.sticky_id.as_deref()).unwrap_or(generated_id).to_owned();
     let w = req.w.map(JsNumber::get).unwrap_or(DEFAULT_STICKY_W).clamp(140.0, 520.0);
     let h = req.h.map(JsNumber::get).unwrap_or(DEFAULT_STICKY_H).clamp(72.0, 360.0);
 
@@ -775,28 +681,7 @@ pub fn add_sticky(doc: &mut CanvasDocument, req: &NoteCanvasAddStickyRequest, ge
         req.y.map(JsNumber::get),
     )?;
 
-    let (fill, badge) = sticky_style(req.category);
-    let mut obj = Map::new();
-    obj.insert("id".to_owned(), json!(sticky_id));
-    obj.insert("type".to_owned(), json!("shape"));
-    obj.insert("shape".to_owned(), json!("sticky"));
-    if let Some(ref pid) = parent_id {
-        obj.insert("parentId".to_owned(), json!(pid));
-    }
-    obj.insert("x".to_owned(), json!(round1(rect.x)));
-    obj.insert("y".to_owned(), json!(round1(rect.y)));
-    obj.insert("w".to_owned(), json!(round1(rect.w)));
-    obj.insert("h".to_owned(), json!(round1(rect.h)));
-    obj.insert("z".to_owned(), json!(10));
-    obj.insert("title".to_owned(), json!(title));
-    if let Some(body) = req.body.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        obj.insert("body".to_owned(), json!(body));
-    }
-    obj.insert("badge".to_owned(), json!(badge));
-    obj.insert("fill".to_owned(), json!(fill));
-    obj.insert("category".to_owned(), json!(req.category.as_str()));
-
-    let val = Value::Object(obj);
+    let val = build_sticky_value(&sticky_id, parent_id.as_deref(), req.category, title, req.body.as_deref(), rect);
     doc.elements.insert(sticky_id.clone(), val.clone());
     changed.push((sticky_id.clone(), val));
 
@@ -812,18 +697,11 @@ pub fn add_sticky(doc: &mut CanvasDocument, req: &NoteCanvasAddStickyRequest, ge
 /// element, or in a free non-overlapping spot.
 pub fn pin_image(doc: &mut CanvasDocument, req: &NoteCanvasPinImageRequest, generated_id: &str) -> Result<CanvasMutation, String> {
     let uri = req.uri.trim();
-    let attachment_id = req.attachment_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let attachment_id = trim_non_empty(req.attachment_id.as_deref());
     if uri.is_empty() && attachment_id.is_none() {
         return Err("pinImage requires a non-empty 'uri' or 'attachmentId'".to_owned());
     }
-    let element_id = req
-        .element_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(generated_id)
-        .to_owned();
-
+    let element_id = trim_non_empty(req.element_id.as_deref()).unwrap_or(generated_id).to_owned();
     let w = req.w.map(JsNumber::get).unwrap_or(DEFAULT_IMAGE_W).clamp(140.0, 960.0);
     let h = req.h.map(JsNumber::get).unwrap_or(DEFAULT_IMAGE_H).clamp(100.0, 720.0);
 
@@ -837,26 +715,21 @@ pub fn pin_image(doc: &mut CanvasDocument, req: &NoteCanvasPinImageRequest, gene
         req.y.map(JsNumber::get),
     )?;
 
-    let mut obj = Map::new();
-    obj.insert("id".to_owned(), json!(element_id));
-    obj.insert("type".to_owned(), json!("image"));
-    if let Some(ref pid) = parent_id {
-        obj.insert("parentId".to_owned(), json!(pid));
+    let mut val = json!({
+        "id": element_id,
+        "type": "image",
+        "x": round1(rect.x),
+        "y": round1(rect.y),
+        "w": round1(rect.w),
+        "h": round1(rect.h),
+        "z": 10,
+        "uri": uri,
+    });
+    if let Some(obj) = val.as_object_mut() {
+        insert_opt_str(obj, "parentId", parent_id.as_deref());
+        insert_opt_str(obj, "attachmentId", attachment_id);
+        insert_opt_str(obj, "alt", req.alt.as_deref());
     }
-    obj.insert("x".to_owned(), json!(round1(rect.x)));
-    obj.insert("y".to_owned(), json!(round1(rect.y)));
-    obj.insert("w".to_owned(), json!(round1(rect.w)));
-    obj.insert("h".to_owned(), json!(round1(rect.h)));
-    obj.insert("z".to_owned(), json!(10));
-    obj.insert("uri".to_owned(), json!(uri));
-    if let Some(att) = attachment_id {
-        obj.insert("attachmentId".to_owned(), json!(att));
-    }
-    if let Some(alt) = req.alt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        obj.insert("alt".to_owned(), json!(alt));
-    }
-
-    let val = Value::Object(obj);
     doc.elements.insert(element_id.clone(), val.clone());
     changed.push((element_id.clone(), val));
 
@@ -878,7 +751,7 @@ fn place_item(
     explicit_y: Option<f64>,
 ) -> Result<(Option<String>, Rect, Vec<ElementPatch>), String> {
     let mut changed = Vec::new();
-    let frame_id_clean = frame_id.map(str::trim).filter(|s| !s.is_empty());
+    let frame_id_clean = trim_non_empty(frame_id);
 
     if let (Some(x), Some(y)) = (explicit_x, explicit_y) {
         return Ok((frame_id_clean.map(ToOwned::to_owned), Rect::new(x, y, w, h), changed));
@@ -892,28 +765,7 @@ fn place_item(
         let inner_left = frame_rect.x + FRAME_PAD;
         let inner_top = frame_rect.y + FRAME_HEADER_H + FRAME_PAD;
         let inner_right = (frame_rect.right() - FRAME_PAD).max(inner_left + w);
-
-        let mut cur = Rect::new(inner_left, inner_top, w, h);
-        for _ in 0..256 {
-            let mut blocker_right: Option<f64> = None;
-            let mut blocker_bottom: Option<f64> = None;
-            for c in &children {
-                if cur.intersects_with_margin(*c, ITEM_GAP) {
-                    blocker_right = Some(blocker_right.map_or(c.right(), |r| r.max(c.right())));
-                    blocker_bottom = Some(blocker_bottom.map_or(c.bottom(), |b| b.max(c.bottom())));
-                }
-            }
-            let Some(br) = blocker_right else {
-                break;
-            };
-            let next_x = round1(br + ITEM_GAP);
-            if next_x + cur.w <= inner_right + 1.0 {
-                cur.x = next_x;
-            } else {
-                cur.x = inner_left;
-                cur.y = round1(blocker_bottom.unwrap_or(cur.bottom()) + ITEM_GAP);
-            }
-        }
+        let (cur, _) = scan_non_overlapping(Rect::new(inner_left, inner_top, w, h), &children, ITEM_GAP, inner_left, inner_right + 1.0);
 
         // Expand frame width/height if item overflows bottom or right.
         let need_w = (cur.right() + FRAME_PAD - frame_rect.x).max(frame_rect.w);
@@ -1185,24 +1037,14 @@ pub fn summarize_canvas(doc: &CanvasDocument) -> CanvasMeetingSummary {
 
     for (id, val) in &doc.elements {
         let Some(obj) = val.as_object() else { continue };
-        let el_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
-        let shape = obj.get("shape").and_then(Value::as_str).unwrap_or("");
-        let parent_id = obj
-            .get("parentId")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
+        let el_type = str_field(obj, "type");
+        let shape = str_field(obj, "shape");
+        let parent_id = opt_str_field(obj, "parentId").map(ToOwned::to_owned);
         let title = element_label(obj);
-        let body = obj
-            .get("body")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
+        let body = opt_str_field(obj, "body").map(ToOwned::to_owned);
 
         match el_type {
-            "container" | "frame" | "group" => {
+            t if is_container_type(t) => {
                 summary.frames.push(CanvasFrameSummary {
                     id: id.clone(),
                     title,
@@ -1210,39 +1052,22 @@ pub fn summarize_canvas(doc: &CanvasDocument) -> CanvasMeetingSummary {
                 });
             }
             "image" => {
-                let uri = obj.get("uri").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-                let alt = obj
-                    .get("alt")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned);
                 summary.images.push(CanvasImageSummary {
                     id: id.clone(),
-                    alt,
-                    uri,
+                    alt: opt_str_field(obj, "alt").map(ToOwned::to_owned),
+                    uri: str_field(obj, "uri").trim().to_owned(),
                     frame_id: parent_id,
                 });
             }
             "arrow" | "edge" => {
-                let from_id = obj
-                    .get("from")
-                    .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
-                    .unwrap_or("");
-                let to_id = obj
-                    .get("to")
-                    .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
-                    .unwrap_or("");
+                let from_id = arrow_endpoint(obj, "from");
+                let to_id = arrow_endpoint(obj, "to");
                 if !from_id.is_empty() && !to_id.is_empty() {
-                    let from_title = node_titles.get(from_id).cloned().unwrap_or_else(|| from_id.to_owned());
-                    let to_title = node_titles.get(to_id).cloned().unwrap_or_else(|| to_id.to_owned());
-                    let label = obj
-                        .get("label")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(ToOwned::to_owned);
-                    summary.flow_edges.push(CanvasFlowEdgeSummary { from_title, to_title, label });
+                    summary.flow_edges.push(CanvasFlowEdgeSummary {
+                        from_title: node_titles.get(from_id).cloned().unwrap_or_else(|| from_id.to_owned()),
+                        to_title: node_titles.get(to_id).cloned().unwrap_or_else(|| to_id.to_owned()),
+                        label: opt_str_field(obj, "label").map(ToOwned::to_owned),
+                    });
                 }
             }
             "shape" if shape == "sticky" || obj.get("category").is_some() => {
@@ -1261,9 +1086,7 @@ pub fn summarize_canvas(doc: &CanvasDocument) -> CanvasMeetingSummary {
                     CanvasStickyCategory::Todo => summary.todos.push(sticky),
                 }
             }
-            "shape" | "card" | "text" if !title.is_empty() => {
-                summary.flow_nodes.push(title);
-            }
+            "shape" | "card" | "text" if !title.is_empty() => summary.flow_nodes.push(title),
             _ => {}
         }
     }
@@ -1319,37 +1142,17 @@ pub fn render_meeting_minutes_markdown(board_title: &str, board_note_id: &str, s
         md.push('\n');
     }
 
-    if !summary.topics.is_empty() {
-        md.push_str("## Topics\n\n");
-        for item in &summary.topics {
-            match item.body.as_deref() {
-                Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
-                None => md.push_str(&format!("- {}\n", item.title)),
+    for (heading, items) in [("Topics", &summary.topics), ("Decisions", &summary.decisions), ("Risks", &summary.risks)] {
+        if !items.is_empty() {
+            md.push_str(&format!("## {heading}\n\n"));
+            for item in items {
+                match item.body.as_deref() {
+                    Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
+                    None => md.push_str(&format!("- {}\n", item.title)),
+                }
             }
+            md.push('\n');
         }
-        md.push('\n');
-    }
-
-    if !summary.decisions.is_empty() {
-        md.push_str("## Decisions\n\n");
-        for item in &summary.decisions {
-            match item.body.as_deref() {
-                Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
-                None => md.push_str(&format!("- {}\n", item.title)),
-            }
-        }
-        md.push('\n');
-    }
-
-    if !summary.risks.is_empty() {
-        md.push_str("## Risks\n\n");
-        for item in &summary.risks {
-            match item.body.as_deref() {
-                Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
-                None => md.push_str(&format!("- {}\n", item.title)),
-            }
-        }
-        md.push('\n');
     }
 
     if !summary.todos.is_empty() {
@@ -1456,175 +1259,199 @@ struct TemplateZoneSpec {
     starter_body: &'static str,
 }
 
+#[allow(clippy::too_many_arguments)]
+const fn zone_spec(
+    slot: &'static str,
+    title: &'static str,
+    fill: &'static str,
+    base_w: f64,
+    base_h: f64,
+    starter_category: CanvasStickyCategory,
+    starter_title: &'static str,
+    starter_body: &'static str,
+) -> TemplateZoneSpec {
+    TemplateZoneSpec {
+        slot,
+        title,
+        fill,
+        base_w,
+        base_h,
+        starter_category,
+        starter_title,
+        starter_body,
+    }
+}
+
 fn template_zones(template: WhiteboardMeetingTemplateId) -> [TemplateZoneSpec; 4] {
+    use CanvasStickyCategory::{Decision, Risk, Todo, Topic};
     match template {
         WhiteboardMeetingTemplateId::Architecture => [
-            TemplateZoneSpec {
-                slot: "z1",
-                title: "1. 目标与边界",
-                fill: "water",
-                base_w: 540.0,
-                base_h: 460.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "核心目标与非目标",
-                starter_body: "明确 SLA、吞吐上限与不纳入本期的范围",
-            },
-            TemplateZoneSpec {
-                slot: "z2",
-                title: "2. 系统架构与核心流程",
-                fill: "lavender",
-                base_w: 1120.0,
-                base_h: 460.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "端到端数据流与关键模块",
-                starter_body: "在此绘制核心链路流程图或贴入架构草图",
-            },
-            TemplateZoneSpec {
-                slot: "z3",
-                title: "3. 风险与权衡",
-                fill: "peach",
-                base_w: 820.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Risk,
-                starter_title: "关键瓶颈与降级策略",
-                starter_body: "记录单点故障、并发冲突与方案取舍",
-            },
-            TemplateZoneSpec {
-                slot: "z4",
-                title: "4. 行动项",
-                fill: "leaf",
-                base_w: 840.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Todo,
-                starter_title: "拆分一期落地工单与负责人",
-                starter_body: "散会归档将自动把待办便签转为工单",
-            },
+            zone_spec(
+                "z1",
+                "1. 目标与边界",
+                "water",
+                540.0,
+                460.0,
+                Topic,
+                "核心目标与非目标",
+                "明确 SLA、吞吐上限与不纳入本期的范围",
+            ),
+            zone_spec(
+                "z2",
+                "2. 系统架构与核心流程",
+                "lavender",
+                1120.0,
+                460.0,
+                Topic,
+                "端到端数据流与关键模块",
+                "在此绘制核心链路流程图或贴入架构草图",
+            ),
+            zone_spec(
+                "z3",
+                "3. 风险与权衡",
+                "peach",
+                820.0,
+                420.0,
+                Risk,
+                "关键瓶颈与降级策略",
+                "记录单点故障、并发冲突与方案取舍",
+            ),
+            zone_spec(
+                "z4",
+                "4. 行动项",
+                "leaf",
+                840.0,
+                420.0,
+                Todo,
+                "拆分一期落地工单与负责人",
+                "散会归档将自动把待办便签转为工单",
+            ),
         ],
         WhiteboardMeetingTemplateId::Kickoff => [
-            TemplateZoneSpec {
-                slot: "z1",
-                title: "1. 痛点与目标",
-                fill: "water",
-                base_w: 540.0,
-                base_h: 460.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "用户痛点与成功指标",
-                starter_body: "写清当前卡点与上线后的可衡量目标",
-            },
-            TemplateZoneSpec {
-                slot: "z2",
-                title: "2. 核心用户旅程",
-                fill: "lavender",
-                base_w: 1120.0,
-                base_h: 460.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "关键入口与主链路步骤",
-                starter_body: "用流程图梳理从触发到完成的关键节点",
-            },
-            TemplateZoneSpec {
-                slot: "z3",
-                title: "3. 界面草图与视觉参考",
-                fill: "peach",
-                base_w: 820.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "低保真草图与竞品参考",
-                starter_body: "贴入界面截图、设计稿或概念图",
-            },
-            TemplateZoneSpec {
-                slot: "z4",
-                title: "4. 拍板与排期",
-                fill: "leaf",
-                base_w: 840.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Todo,
-                starter_title: "确认里程碑与首周交付项",
-                starter_body: "写明关键拍板结论与待跟进工单",
-            },
+            zone_spec(
+                "z1",
+                "1. 痛点与目标",
+                "water",
+                540.0,
+                460.0,
+                Topic,
+                "用户痛点与成功指标",
+                "写清当前卡点与上线后的可衡量目标",
+            ),
+            zone_spec(
+                "z2",
+                "2. 核心用户旅程",
+                "lavender",
+                1120.0,
+                460.0,
+                Topic,
+                "关键入口与主链路步骤",
+                "用流程图梳理从触发到完成的关键节点",
+            ),
+            zone_spec(
+                "z3",
+                "3. 界面草图与视觉参考",
+                "peach",
+                820.0,
+                420.0,
+                Topic,
+                "低保真草图与竞品参考",
+                "贴入界面截图、设计稿或概念图",
+            ),
+            zone_spec(
+                "z4",
+                "4. 拍板与排期",
+                "leaf",
+                840.0,
+                420.0,
+                Todo,
+                "确认里程碑与首周交付项",
+                "写明关键拍板结论与待跟进工单",
+            ),
         ],
         WhiteboardMeetingTemplateId::Brainstorm => [
-            TemplateZoneSpec {
-                slot: "z1",
-                title: "1. 灵感发散",
-                fill: "sun",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "先求数量，不急着否决",
-                starter_body: "每人 3 分钟快速贴出点子、案例或参考图",
-            },
-            TemplateZoneSpec {
-                slot: "z2",
-                title: "2. 方案聚类",
-                fill: "water",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "合并相近方向，提炼主题",
-                starter_body: "把相似便签归组并连线梳理因果关系",
-            },
-            TemplateZoneSpec {
-                slot: "z3",
-                title: "3. 争议与约束",
-                fill: "peach",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Risk,
-                starter_title: "技术、成本与体验约束",
-                starter_body: "标出高争议点与需要验证的前提假设",
-            },
-            TemplateZoneSpec {
-                slot: "z4",
-                title: "4. 精选落地",
-                fill: "leaf",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Todo,
-                starter_title: "挑出 Top 2 方案进入原型验证",
-                starter_body: "把拍板结论与下一步行动转成可执行待办",
-            },
+            zone_spec(
+                "z1",
+                "1. 灵感发散",
+                "sun",
+                760.0,
+                420.0,
+                Topic,
+                "先求数量，不急着否决",
+                "每人 3 分钟快速贴出点子、案例或参考图",
+            ),
+            zone_spec(
+                "z2",
+                "2. 方案聚类",
+                "water",
+                760.0,
+                420.0,
+                Topic,
+                "合并相近方向，提炼主题",
+                "把相似便签归组并连线梳理因果关系",
+            ),
+            zone_spec(
+                "z3",
+                "3. 争议与约束",
+                "peach",
+                760.0,
+                420.0,
+                Risk,
+                "技术、成本与体验约束",
+                "标出高争议点与需要验证的前提假设",
+            ),
+            zone_spec(
+                "z4",
+                "4. 精选落地",
+                "leaf",
+                760.0,
+                420.0,
+                Todo,
+                "挑出 Top 2 方案进入原型验证",
+                "把拍板结论与下一步行动转成可执行待办",
+            ),
         ],
         WhiteboardMeetingTemplateId::Retro => [
-            TemplateZoneSpec {
-                slot: "z1",
-                title: "1. 做得好（顺风）",
-                fill: "leaf",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Decision,
-                starter_title: "值得继续保持的实践",
-                starter_body: "记录本轮提速最明显的方法与协作亮点",
-            },
-            TemplateZoneSpec {
-                slot: "z2",
-                title: "2. 卡点（锚点）",
-                fill: "peach",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Topic,
-                starter_title: "拖慢进度的主要阻力",
-                starter_body: "定位反复返工、等待阻塞或信息断层",
-            },
-            TemplateZoneSpec {
-                slot: "z3",
-                title: "3. 潜在风险（暗礁）",
-                fill: "lavender",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Risk,
-                starter_title: "下轮可能爆发的隐患",
-                starter_body: "提前标出技术债、性能拐点或外部依赖",
-            },
-            TemplateZoneSpec {
-                slot: "z4",
-                title: "4. 下轮改进",
-                fill: "sun",
-                base_w: 760.0,
-                base_h: 420.0,
-                starter_category: CanvasStickyCategory::Todo,
-                starter_title: "定 1–3 条可验证的改进行动",
-                starter_body: "每条行动明确验收方式，散会直接转工单",
-            },
+            zone_spec(
+                "z1",
+                "1. 做得好（顺风）",
+                "leaf",
+                760.0,
+                420.0,
+                Decision,
+                "值得继续保持的实践",
+                "记录本轮提速最明显的方法与协作亮点",
+            ),
+            zone_spec(
+                "z2",
+                "2. 卡点（锚点）",
+                "peach",
+                760.0,
+                420.0,
+                Topic,
+                "拖慢进度的主要阻力",
+                "定位反复返工、等待阻塞或信息断层",
+            ),
+            zone_spec(
+                "z3",
+                "3. 潜在风险（暗礁）",
+                "lavender",
+                760.0,
+                420.0,
+                Risk,
+                "下轮可能爆发的隐患",
+                "提前标出技术债、性能拐点或外部依赖",
+            ),
+            zone_spec(
+                "z4",
+                "4. 下轮改进",
+                "sun",
+                760.0,
+                420.0,
+                Todo,
+                "定 1–3 条可验证的改进行动",
+                "每条行动明确验收方式，散会直接转工单",
+            ),
         ],
     }
 }
@@ -1638,37 +1465,40 @@ fn template_starter_id(template: WhiteboardMeetingTemplateId, slot: &str) -> Str
 }
 
 fn build_frame_value(id: &str, title: &str, fill: &str, rect: Rect) -> Value {
-    let mut obj = Map::new();
-    obj.insert("id".to_owned(), json!(id));
-    obj.insert("type".to_owned(), json!("container"));
-    obj.insert("x".to_owned(), json!(round1(rect.x)));
-    obj.insert("y".to_owned(), json!(round1(rect.y)));
-    obj.insert("w".to_owned(), json!(round1(rect.w)));
-    obj.insert("h".to_owned(), json!(round1(rect.h)));
-    obj.insert("z".to_owned(), json!(1));
-    obj.insert("title".to_owned(), json!(title));
-    obj.insert("fill".to_owned(), json!(fill));
-    Value::Object(obj)
+    json!({
+        "id": id,
+        "type": "container",
+        "x": round1(rect.x),
+        "y": round1(rect.y),
+        "w": round1(rect.w),
+        "h": round1(rect.h),
+        "z": 1,
+        "title": title,
+        "fill": fill,
+    })
 }
 
-fn build_starter_sticky_value(id: &str, frame_id: &str, spec: &TemplateZoneSpec, rect: Rect) -> Value {
-    let (fill, badge) = sticky_style(spec.starter_category);
-    let mut obj = Map::new();
-    obj.insert("id".to_owned(), json!(id));
-    obj.insert("type".to_owned(), json!("shape"));
-    obj.insert("shape".to_owned(), json!("sticky"));
-    obj.insert("parentId".to_owned(), json!(frame_id));
-    obj.insert("x".to_owned(), json!(round1(rect.x)));
-    obj.insert("y".to_owned(), json!(round1(rect.y)));
-    obj.insert("w".to_owned(), json!(round1(rect.w)));
-    obj.insert("h".to_owned(), json!(round1(rect.h)));
-    obj.insert("z".to_owned(), json!(10));
-    obj.insert("title".to_owned(), json!(spec.starter_title));
-    obj.insert("body".to_owned(), json!(spec.starter_body));
-    obj.insert("badge".to_owned(), json!(badge));
-    obj.insert("fill".to_owned(), json!(fill));
-    obj.insert("category".to_owned(), json!(spec.starter_category.as_str()));
-    Value::Object(obj)
+fn build_sticky_value(id: &str, parent_id: Option<&str>, category: CanvasStickyCategory, title: &str, body: Option<&str>, rect: Rect) -> Value {
+    let (fill, badge) = sticky_style(category);
+    let mut val = json!({
+        "id": id,
+        "type": "shape",
+        "shape": "sticky",
+        "x": round1(rect.x),
+        "y": round1(rect.y),
+        "w": round1(rect.w),
+        "h": round1(rect.h),
+        "z": 10,
+        "title": title,
+        "badge": badge,
+        "fill": fill,
+        "category": category.as_str(),
+    });
+    if let Some(obj) = val.as_object_mut() {
+        insert_opt_str(obj, "parentId", parent_id);
+        insert_opt_str(obj, "body", body);
+    }
+    val
 }
 
 fn union_rects(rects: &[Rect]) -> Rect {
@@ -1832,7 +1662,14 @@ fn apply_template_fresh(
                 DEFAULT_STICKY_W,
                 DEFAULT_STICKY_H,
             );
-            let sticky_val = build_starter_sticky_value(&starter_id, fid, spec, sticky_rect);
+            let sticky_val = build_sticky_value(
+                &starter_id,
+                Some(fid),
+                spec.starter_category,
+                spec.starter_title,
+                Some(spec.starter_body),
+                sticky_rect,
+            );
             doc.elements.insert(starter_id.clone(), sticky_val.clone());
             created_ids.push(starter_id.clone());
             changed.push((starter_id, sticky_val));
@@ -1865,20 +1702,9 @@ fn organize_board_into_template(
 
     for (id, val) in &doc.elements {
         let Some(obj) = val.as_object() else { continue };
-        let el_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
-        if matches!(el_type, "arrow" | "edge") {
-            let from_id = obj
-                .get("from")
-                .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            let to_id = obj
-                .get("to")
-                .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
-                .unwrap_or("")
-                .trim()
-                .to_owned();
+        if matches!(str_field(obj, "type"), "arrow" | "edge") {
+            let from_id = arrow_endpoint(obj, "from").to_owned();
+            let to_id = arrow_endpoint(obj, "to").to_owned();
             if !from_id.is_empty() && !to_id.is_empty() && doc.elements.contains_key(&from_id) && doc.elements.contains_key(&to_id) {
                 adj.entry(from_id.clone()).or_default().push(to_id.clone());
                 adj.entry(to_id.clone()).or_default().push(from_id.clone());
@@ -2126,24 +1952,124 @@ mod tests {
     use crate::collab::CommitMeta;
     use vibevalley_protocol::CanvasFlowEdgeInput;
 
+    fn frame_req(id: &str, title: &str, frame_id: Option<&str>, size: Option<(f64, f64)>) -> NoteCanvasAllocateFrameRequest {
+        NoteCanvasAllocateFrameRequest {
+            id: id.into(),
+            title: title.into(),
+            frame_id: frame_id.map(Into::into),
+            width: size.map(|(w, _)| JsNumber(w)),
+            height: size.map(|(_, h)| JsNumber(h)),
+            fill: None,
+            placement: None,
+            near_element_id: None,
+            agent: None,
+            origin: None,
+            summary: None,
+        }
+    }
+
+    fn flow_node(id: &str, title: &str) -> CanvasFlowNodeInput {
+        CanvasFlowNodeInput {
+            id: id.into(),
+            title: title.into(),
+            body: None,
+            badge: None,
+            shape: None,
+            fill: None,
+            w: None,
+            h: None,
+        }
+    }
+
+    fn flow_edge(id: Option<&str>, from: &str, to: &str, label: Option<&str>) -> CanvasFlowEdgeInput {
+        CanvasFlowEdgeInput {
+            id: id.map(Into::into),
+            from: from.into(),
+            to: to.into(),
+            label: label.map(Into::into),
+            style: None,
+            curve: None,
+        }
+    }
+
+    fn sticky_req(
+        id: &str,
+        category: CanvasStickyCategory,
+        title: &str,
+        body: Option<&str>,
+        sticky_id: Option<&str>,
+        frame_id: Option<&str>,
+    ) -> NoteCanvasAddStickyRequest {
+        NoteCanvasAddStickyRequest {
+            id: id.into(),
+            category,
+            title: title.into(),
+            body: body.map(Into::into),
+            sticky_id: sticky_id.map(Into::into),
+            frame_id: frame_id.map(Into::into),
+            near_element_id: None,
+            x: None,
+            y: None,
+            w: None,
+            h: None,
+            agent: None,
+            origin: None,
+            summary: None,
+        }
+    }
+
+    fn pin_req(id: &str, uri: &str, alt: Option<&str>, element_id: Option<&str>, near: Option<&str>) -> NoteCanvasPinImageRequest {
+        NoteCanvasPinImageRequest {
+            id: id.into(),
+            uri: uri.into(),
+            attachment_id: None,
+            alt: alt.map(Into::into),
+            element_id: element_id.map(Into::into),
+            frame_id: None,
+            near_element_id: near.map(Into::into),
+            x: None,
+            y: None,
+            w: None,
+            h: None,
+            agent: None,
+            origin: None,
+            summary: None,
+        }
+    }
+
+    fn flow_req(id: &str, frame_id: Option<&str>, nodes: Vec<CanvasFlowNodeInput>, edges: Vec<CanvasFlowEdgeInput>) -> NoteCanvasDrawFlowchartRequest {
+        NoteCanvasDrawFlowchartRequest {
+            id: id.into(),
+            frame_id: frame_id.map(Into::into),
+            frame_title: None,
+            frame_fill: None,
+            direction: Some(CanvasFlowDirection::Lr),
+            nodes,
+            edges,
+            agent: None,
+            origin: None,
+            summary: None,
+        }
+    }
+
+    fn tpl_req(id: &str, template: WhiteboardMeetingTemplateId, mode: WhiteboardTemplateMode) -> NoteCanvasApplyTemplateRequest {
+        NoteCanvasApplyTemplateRequest {
+            id: id.into(),
+            template,
+            mode: Some(mode),
+            agent: None,
+            origin: None,
+            summary: None,
+        }
+    }
+
     #[test]
     fn concurrent_frame_allocations_never_overlap() {
         let mut doc = CanvasDocument::default();
         let mut rects = Vec::new();
         for i in 0..8 {
-            let req = NoteCanvasAllocateFrameRequest {
-                id: "note_1".into(),
-                title: format!("Agent Frame {i}"),
-                frame_id: Some(format!("frm_{i}")),
-                width: Some(JsNumber(720.0)),
-                height: Some(JsNumber(400.0)),
-                fill: None,
-                placement: Some(CanvasFramePlacement::Auto),
-                near_element_id: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            };
+            let mut req = frame_req("note_1", &format!("Agent Frame {i}"), Some(&format!("frm_{i}")), Some((720.0, 400.0)));
+            req.placement = Some(CanvasFramePlacement::Auto);
             let alloc = allocate_frame(&mut doc, &req, "fallback").expect("alloc");
             assert_eq!(alloc.frame_id, format!("frm_{i}"));
             assert_eq!(alloc.changed.len(), 1);
@@ -2157,24 +2083,7 @@ mod tests {
             rects.push(alloc.bounds);
         }
         // Idempotent re-allocation returns exact same bounds without mutating.
-        let again = allocate_frame(
-            &mut doc,
-            &NoteCanvasAllocateFrameRequest {
-                id: "note_1".into(),
-                title: "Agent Frame 0".into(),
-                frame_id: Some("frm_0".into()),
-                width: None,
-                height: None,
-                fill: None,
-                placement: None,
-                near_element_id: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
-            "unused",
-        )
-        .expect("idempotent");
+        let again = allocate_frame(&mut doc, &frame_req("note_1", "Agent Frame 0", Some("frm_0"), None), "unused").expect("idempotent");
         assert_eq!(again.bounds, rects[0]);
         assert!(again.changed.is_empty());
     }
@@ -2182,66 +2091,39 @@ mod tests {
     #[test]
     fn flowchart_auto_layout_places_nodes_inside_frame_with_bound_edges() {
         let mut doc = CanvasDocument::default();
-        let req = NoteCanvasDrawFlowchartRequest {
-            id: "note_1".into(),
-            frame_id: None,
-            frame_title: Some("Gateway Architecture".into()),
-            frame_fill: Some("water".into()),
-            direction: Some(CanvasFlowDirection::Lr),
-            nodes: vec![
+        let mut req = flow_req(
+            "note_1",
+            None,
+            vec![
                 CanvasFlowNodeInput {
-                    id: "client".into(),
-                    title: "Client".into(),
                     body: Some("macOS / Mobile".into()),
                     badge: Some("Edge".into()),
                     shape: Some("pill".into()),
                     fill: Some("leaf".into()),
-                    w: None,
-                    h: None,
+                    ..flow_node("client", "Client")
                 },
                 CanvasFlowNodeInput {
-                    id: "gw".into(),
-                    title: "API Gateway".into(),
                     body: Some("Rate Limit + Auth".into()),
-                    badge: None,
                     shape: Some("card".into()),
                     fill: Some("water".into()),
-                    w: None,
-                    h: None,
+                    ..flow_node("gw", "API Gateway")
                 },
                 CanvasFlowNodeInput {
-                    id: "db".into(),
-                    title: "SQLite / PG".into(),
-                    body: None,
-                    badge: None,
                     shape: Some("cylinder".into()),
                     fill: Some("lavender".into()),
-                    w: None,
-                    h: None,
+                    ..flow_node("db", "SQLite / PG")
                 },
             ],
-            edges: vec![
+            vec![
+                flow_edge(None, "client", "gw", Some("HTTPS")),
                 CanvasFlowEdgeInput {
-                    id: None,
-                    from: "client".into(),
-                    to: "gw".into(),
-                    label: Some("HTTPS".into()),
-                    style: None,
-                    curve: None,
-                },
-                CanvasFlowEdgeInput {
-                    id: None,
-                    from: "gw".into(),
-                    to: "db".into(),
-                    label: Some("SQL".into()),
                     style: Some("dashed".into()),
-                    curve: None,
+                    ..flow_edge(None, "gw", "db", Some("SQL"))
                 },
             ],
-            agent: None,
-            origin: None,
-            summary: None,
-        };
+        );
+        req.frame_title = Some("Gateway Architecture".into());
+        req.frame_fill = Some("water".into());
         let flow = draw_flowchart(&mut doc, &req, "frm_flow").expect("flowchart");
         assert_eq!(flow.frame_id.as_deref(), Some("frm_flow"));
         assert_eq!(flow.created_ids.len(), 6); // 1 frame + 3 nodes + 2 edges
@@ -2259,24 +2141,7 @@ mod tests {
     fn stickies_and_images_pack_without_overlap_and_merge_across_loro_crdt() {
         let base_doc = CollabDoc::with_peer_id(1).unwrap();
         let mut board = CanvasDocument::default();
-        let alloc_a = allocate_frame(
-            &mut board,
-            &NoteCanvasAllocateFrameRequest {
-                id: "n1".into(),
-                title: "Agent A".into(),
-                frame_id: Some("frm_a".into()),
-                width: Some(JsNumber(560.0)),
-                height: Some(JsNumber(320.0)),
-                fill: None,
-                placement: None,
-                near_element_id: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
-            "frm_a",
-        )
-        .unwrap();
+        let alloc_a = allocate_frame(&mut board, &frame_req("n1", "Agent A", Some("frm_a"), Some((560.0, 320.0))), "frm_a").unwrap();
         let frm_a = alloc_a.frame_id;
         sync_canvas_patches_into_doc(&base_doc, &board, &alloc_a.changed).unwrap();
         base_doc.commit(&CommitMeta::user("user", None, 1)).unwrap();
@@ -2289,43 +2154,20 @@ mod tests {
         let mut board_a = project_canvas_from_snapshot(&peer_a.project_snapshot()).unwrap();
         let m1 = add_sticky(
             &mut board_a,
-            &NoteCanvasAddStickyRequest {
-                id: "n1".into(),
-                category: CanvasStickyCategory::Risk,
-                title: "Token replay risk".into(),
-                body: Some("Add KeyLock".into()),
-                sticky_id: Some("stk_1".into()),
-                frame_id: Some(frm_a.clone()),
-                near_element_id: None,
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
+            &sticky_req(
+                "n1",
+                CanvasStickyCategory::Risk,
+                "Token replay risk",
+                Some("Add KeyLock"),
+                Some("stk_1"),
+                Some(&frm_a),
+            ),
             "stk_1",
         )
         .unwrap();
         let m2 = add_sticky(
             &mut board_a,
-            &NoteCanvasAddStickyRequest {
-                id: "n1".into(),
-                category: CanvasStickyCategory::Decision,
-                title: "Use Loro CRDT".into(),
-                body: None,
-                sticky_id: Some("stk_2".into()),
-                frame_id: Some(frm_a),
-                near_element_id: None,
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
+            &sticky_req("n1", CanvasStickyCategory::Decision, "Use Loro CRDT", None, Some("stk_2"), Some(&frm_a)),
             "stk_2",
         )
         .unwrap();
@@ -2338,22 +2180,7 @@ mod tests {
         let mut board_b = project_canvas_from_snapshot(&peer_b.project_snapshot()).unwrap();
         let m_img = pin_image(
             &mut board_b,
-            &NoteCanvasPinImageRequest {
-                id: "n1".into(),
-                uri: "asset/arch-mockup.png".into(),
-                attachment_id: None,
-                alt: Some("Architecture Mockup".into()),
-                element_id: Some("img_1".into()),
-                frame_id: None,
-                near_element_id: Some("frm_a".into()),
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
+            &pin_req("n1", "asset/arch-mockup.png", Some("Architecture Mockup"), Some("img_1"), Some("frm_a")),
             "img_1",
         )
         .unwrap();
@@ -2366,9 +2193,7 @@ mod tests {
         peer_a.import_bytes(&upd_b).unwrap();
         peer_b.import_bytes(&upd_a).unwrap();
 
-        let s1 = &m1.created_ids[0];
-        let s2 = &m2.created_ids[0];
-        let img_id = &m_img.created_ids[0];
+        let (s1, s2, img_id) = (&m1.created_ids[0], &m2.created_ids[0], &m_img.created_ids[0]);
         let merged_a = project_canvas_from_snapshot(&peer_a.project_snapshot()).unwrap();
         let merged_b = project_canvas_from_snapshot(&peer_b.project_snapshot()).unwrap();
         assert_eq!(merged_a.elements, merged_b.elements);
@@ -2385,107 +2210,19 @@ mod tests {
     #[test]
     fn expanding_frame_pushes_adjacent_sibling_frame_right_without_overlap() {
         let mut doc = CanvasDocument::default();
-        let f1 = allocate_frame(
-            &mut doc,
-            &NoteCanvasAllocateFrameRequest {
-                id: "n1".into(),
-                title: "Frame 1".into(),
-                frame_id: Some("frm_1".into()),
-                width: Some(JsNumber(480.0)),
-                height: Some(JsNumber(320.0)),
-                fill: None,
-                placement: None,
-                near_element_id: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
-            "frm_1",
-        )
-        .unwrap();
-        let f2 = allocate_frame(
-            &mut doc,
-            &NoteCanvasAllocateFrameRequest {
-                id: "n1".into(),
-                title: "Frame 2".into(),
-                frame_id: Some("frm_2".into()),
-                width: Some(JsNumber(480.0)),
-                height: Some(JsNumber(320.0)),
-                fill: None,
-                placement: None,
-                near_element_id: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
-            "frm_2",
-        )
-        .unwrap();
+        let f1 = allocate_frame(&mut doc, &frame_req("n1", "Frame 1", Some("frm_1"), Some((480.0, 320.0))), "frm_1").unwrap();
+        let f2 = allocate_frame(&mut doc, &frame_req("n1", "Frame 2", Some("frm_2"), Some((480.0, 320.0))), "frm_2").unwrap();
         assert!(f2.bounds.x >= f1.bounds.right() + FRAME_GAP - 0.5);
 
         // Draw a 3-node LR flowchart into frm_1 (~892px wide), forcing frm_1 to expand past frm_2's original x.
         draw_flowchart(
             &mut doc,
-            &NoteCanvasDrawFlowchartRequest {
-                id: "n1".into(),
-                frame_id: Some("frm_1".into()),
-                frame_title: None,
-                frame_fill: None,
-                direction: Some(CanvasFlowDirection::Lr),
-                nodes: vec![
-                    CanvasFlowNodeInput {
-                        id: "a".into(),
-                        title: "A".into(),
-                        body: None,
-                        badge: None,
-                        shape: None,
-                        fill: None,
-                        w: None,
-                        h: None,
-                    },
-                    CanvasFlowNodeInput {
-                        id: "b".into(),
-                        title: "B".into(),
-                        body: None,
-                        badge: None,
-                        shape: None,
-                        fill: None,
-                        w: None,
-                        h: None,
-                    },
-                    CanvasFlowNodeInput {
-                        id: "c".into(),
-                        title: "C".into(),
-                        body: None,
-                        badge: None,
-                        shape: None,
-                        fill: None,
-                        w: None,
-                        h: None,
-                    },
-                ],
-                edges: vec![
-                    CanvasFlowEdgeInput {
-                        id: None,
-                        from: "a".into(),
-                        to: "b".into(),
-                        label: None,
-                        style: None,
-                        curve: None,
-                    },
-                    CanvasFlowEdgeInput {
-                        id: None,
-                        from: "b".into(),
-                        to: "c".into(),
-                        label: None,
-                        style: None,
-                        curve: None,
-                    },
-                ],
-                agent: None,
-                origin: None,
-                summary: None,
-            },
+            &flow_req(
+                "n1",
+                Some("frm_1"),
+                vec![flow_node("a", "A"), flow_node("b", "B"), flow_node("c", "C")],
+                vec![flow_edge(None, "a", "b", None), flow_edge(None, "b", "c", None)],
+            ),
             "unused",
         )
         .unwrap();
@@ -2499,67 +2236,16 @@ mod tests {
     #[test]
     fn summarize_canvas_renders_meeting_minutes_dedupes_todos_and_formats_voice_snapshot() {
         let mut doc = CanvasDocument::default();
-        let f1 = allocate_frame(
-            &mut doc,
-            &NoteCanvasAllocateFrameRequest {
-                id: "wb1".into(),
-                title: "Architecture".into(),
-                frame_id: Some("frm_arch".into()),
-                width: Some(JsNumber(720.0)),
-                height: Some(JsNumber(400.0)),
-                fill: None,
-                placement: None,
-                near_element_id: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
-            "frm_arch",
-        )
-        .unwrap();
+        let f1 = allocate_frame(&mut doc, &frame_req("wb1", "Architecture", Some("frm_arch"), Some((720.0, 400.0))), "frm_arch").unwrap();
 
         draw_flowchart(
             &mut doc,
-            &NoteCanvasDrawFlowchartRequest {
-                id: "wb1".into(),
-                frame_id: Some(f1.frame_id.clone()),
-                frame_title: None,
-                frame_fill: None,
-                direction: Some(CanvasFlowDirection::Lr),
-                nodes: vec![
-                    CanvasFlowNodeInput {
-                        id: "n1".into(),
-                        title: "Voice Hub".into(),
-                        body: None,
-                        badge: None,
-                        shape: None,
-                        fill: None,
-                        w: None,
-                        h: None,
-                    },
-                    CanvasFlowNodeInput {
-                        id: "n2".into(),
-                        title: "CRDT Board".into(),
-                        body: None,
-                        badge: None,
-                        shape: None,
-                        fill: None,
-                        w: None,
-                        h: None,
-                    },
-                ],
-                edges: vec![CanvasFlowEdgeInput {
-                    id: None,
-                    from: "n1".into(),
-                    to: "n2".into(),
-                    label: Some("sync".into()),
-                    style: None,
-                    curve: None,
-                }],
-                agent: None,
-                origin: None,
-                summary: None,
-            },
+            &flow_req(
+                "wb1",
+                Some(&f1.frame_id),
+                vec![flow_node("n1", "Voice Hub"), flow_node("n2", "CRDT Board")],
+                vec![flow_edge(None, "n1", "n2", Some("sync"))],
+            ),
             "unused",
         )
         .unwrap();
@@ -2573,47 +2259,12 @@ mod tests {
             (CanvasStickyCategory::Todo, "待办：Add VDP screenshot test", None),
         ] {
             let stk_id = format!("stk_{}", doc.elements.len());
-            add_sticky(
-                &mut doc,
-                &NoteCanvasAddStickyRequest {
-                    id: "wb1".into(),
-                    category: cat,
-                    title: title.into(),
-                    body: body.map(str::to_owned),
-                    sticky_id: None,
-                    frame_id: Some(f1.frame_id.clone()),
-                    near_element_id: None,
-                    x: None,
-                    y: None,
-                    w: None,
-                    h: None,
-                    agent: None,
-                    origin: None,
-                    summary: None,
-                },
-                &stk_id,
-            )
-            .unwrap();
+            add_sticky(&mut doc, &sticky_req("wb1", cat, title, body, None, Some(&f1.frame_id)), &stk_id).unwrap();
         }
 
         pin_image(
             &mut doc,
-            &NoteCanvasPinImageRequest {
-                id: "wb1".into(),
-                uri: "asset/diagram.png".into(),
-                attachment_id: None,
-                alt: Some("System Diagram".into()),
-                element_id: Some("img_1".into()),
-                frame_id: None,
-                near_element_id: None,
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                agent: None,
-                origin: None,
-                summary: None,
-            },
+            &pin_req("wb1", "asset/diagram.png", Some("System Diagram"), Some("img_1"), None),
             "img_1",
         )
         .unwrap();
@@ -2671,14 +2322,7 @@ mod tests {
             WhiteboardMeetingTemplateId::Retro,
         ] {
             let mut doc = CanvasDocument::default();
-            let req = NoteCanvasApplyTemplateRequest {
-                id: "wb_tpl".into(),
-                template,
-                mode: Some(WhiteboardTemplateMode::Apply),
-                agent: None,
-                origin: None,
-                summary: None,
-            };
+            let req = tpl_req("wb_tpl", template, WhiteboardTemplateMode::Apply);
             let res = apply_meeting_template(&mut doc, &req).expect("apply template");
             assert_eq!(res.frame_ids.len(), 4);
             assert_eq!(res.created_ids.len(), 8); // 4 frames + 4 starter guide stickies
@@ -2714,71 +2358,17 @@ mod tests {
 
             // Seed a messy freeform board: ad-hoc frame, 3-node flowchart with 2 bound arrows,
             // 4 scattered stickies (one per category), and 1 pinned image.
-            let flow = draw_flowchart(
-                &mut doc,
-                &NoteCanvasDrawFlowchartRequest {
-                    id: "wb_org".into(),
-                    frame_id: Some("legacy_frm".into()),
-                    frame_title: Some("Ad-hoc Scratch".into()),
-                    frame_fill: None,
-                    direction: Some(CanvasFlowDirection::Lr),
-                    nodes: vec![
-                        CanvasFlowNodeInput {
-                            id: "fn_a".into(),
-                            title: "Client".into(),
-                            body: None,
-                            badge: None,
-                            shape: None,
-                            fill: None,
-                            w: None,
-                            h: None,
-                        },
-                        CanvasFlowNodeInput {
-                            id: "fn_b".into(),
-                            title: "Auth".into(),
-                            body: None,
-                            badge: None,
-                            shape: None,
-                            fill: None,
-                            w: None,
-                            h: None,
-                        },
-                        CanvasFlowNodeInput {
-                            id: "fn_c".into(),
-                            title: "Queue".into(),
-                            body: None,
-                            badge: None,
-                            shape: None,
-                            fill: None,
-                            w: None,
-                            h: None,
-                        },
-                    ],
-                    edges: vec![
-                        CanvasFlowEdgeInput {
-                            id: Some("e_ab".into()),
-                            from: "fn_a".into(),
-                            to: "fn_b".into(),
-                            label: Some("JWT".into()),
-                            style: None,
-                            curve: None,
-                        },
-                        CanvasFlowEdgeInput {
-                            id: Some("e_bc".into()),
-                            from: "fn_b".into(),
-                            to: "fn_c".into(),
-                            label: Some("Enqueue".into()),
-                            style: None,
-                            curve: None,
-                        },
-                    ],
-                    agent: None,
-                    origin: None,
-                    summary: None,
-                },
-                "legacy_frm",
-            )
-            .unwrap();
+            let mut freq = flow_req(
+                "wb_org",
+                Some("legacy_frm"),
+                vec![flow_node("fn_a", "Client"), flow_node("fn_b", "Auth"), flow_node("fn_c", "Queue")],
+                vec![
+                    flow_edge(Some("e_ab"), "fn_a", "fn_b", Some("JWT")),
+                    flow_edge(Some("e_bc"), "fn_b", "fn_c", Some("Enqueue")),
+                ],
+            );
+            freq.frame_title = Some("Ad-hoc Scratch".into());
+            let flow = draw_flowchart(&mut doc, &freq, "legacy_frm").unwrap();
             assert_eq!(flow.frame_id.as_deref(), Some("legacy_frm"));
             let orig_ab_dx = doc.element_rect("fn_b").unwrap().x - doc.element_rect("fn_a").unwrap().x;
             let orig_bc_dx = doc.element_rect("fn_c").unwrap().x - doc.element_rect("fn_b").unwrap().x;
@@ -2789,63 +2379,18 @@ mod tests {
                 ("stk_risk", CanvasStickyCategory::Risk, "Token replay window"),
                 ("stk_todo", CanvasStickyCategory::Todo, "Ship refresh mutex"),
             ] {
-                add_sticky(
-                    &mut doc,
-                    &NoteCanvasAddStickyRequest {
-                        id: "wb_org".into(),
-                        category: cat,
-                        title: title.into(),
-                        body: None,
-                        sticky_id: Some(sid.into()),
-                        frame_id: None,
-                        near_element_id: None,
-                        x: Some(JsNumber(90.0)),
-                        y: Some(JsNumber(90.0)),
-                        w: None,
-                        h: None,
-                        agent: None,
-                        origin: None,
-                        summary: None,
-                    },
-                    sid,
-                )
-                .unwrap();
+                let mut sreq = sticky_req("wb_org", cat, title, None, Some(sid), None);
+                sreq.x = Some(JsNumber(90.0));
+                sreq.y = Some(JsNumber(90.0));
+                add_sticky(&mut doc, &sreq, sid).unwrap();
             }
 
-            pin_image(
-                &mut doc,
-                &NoteCanvasPinImageRequest {
-                    id: "wb_org".into(),
-                    uri: "asset/wireframe.png".into(),
-                    attachment_id: None,
-                    alt: Some("Wireframe".into()),
-                    element_id: Some("img_wire".into()),
-                    frame_id: None,
-                    near_element_id: None,
-                    x: Some(JsNumber(100.0)),
-                    y: Some(JsNumber(100.0)),
-                    w: None,
-                    h: None,
-                    agent: None,
-                    origin: None,
-                    summary: None,
-                },
-                "img_wire",
-            )
-            .unwrap();
+            let mut preq = pin_req("wb_org", "asset/wireframe.png", Some("Wireframe"), Some("img_wire"), None);
+            preq.x = Some(JsNumber(100.0));
+            preq.y = Some(JsNumber(100.0));
+            pin_image(&mut doc, &preq, "img_wire").unwrap();
 
-            let res = apply_meeting_template(
-                &mut doc,
-                &NoteCanvasApplyTemplateRequest {
-                    id: "wb_org".into(),
-                    template,
-                    mode: Some(WhiteboardTemplateMode::Organize),
-                    agent: None,
-                    origin: None,
-                    summary: None,
-                },
-            )
-            .expect("organize board");
+            let res = apply_meeting_template(&mut doc, &tpl_req("wb_org", template, WhiteboardTemplateMode::Organize)).expect("organize board");
 
             assert_eq!(res.frame_ids.len(), 4);
             assert!(!doc.elements.contains_key("legacy_frm"), "legacy emptied frame should be cleaned up");
@@ -2880,22 +2425,14 @@ mod tests {
             assert!((new_bc_dx - orig_bc_dx).abs() < 0.2);
 
             // 4. Stickies and image landed in their exact semantic zones.
-            assert_eq!(
-                doc.elements["stk_topic"]["parentId"],
-                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Topic)]
-            );
-            assert_eq!(
-                doc.elements["stk_dec"]["parentId"],
-                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Decision)]
-            );
-            assert_eq!(
-                doc.elements["stk_risk"]["parentId"],
-                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Risk)]
-            );
-            assert_eq!(
-                doc.elements["stk_todo"]["parentId"],
-                res.frame_ids[route_sticky_zone(template, CanvasStickyCategory::Todo)]
-            );
+            for (el_id, cat) in [
+                ("stk_topic", CanvasStickyCategory::Topic),
+                ("stk_dec", CanvasStickyCategory::Decision),
+                ("stk_risk", CanvasStickyCategory::Risk),
+                ("stk_todo", CanvasStickyCategory::Todo),
+            ] {
+                assert_eq!(doc.elements[el_id]["parentId"], res.frame_ids[route_sticky_zone(template, cat)]);
+            }
             assert_eq!(doc.elements["img_wire"]["parentId"], res.frame_ids[route_image_zone(template)]);
         }
     }

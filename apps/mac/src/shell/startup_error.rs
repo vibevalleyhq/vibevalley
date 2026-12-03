@@ -493,32 +493,22 @@ impl Shell {
                     .child(div().font_family(mono.clone()).text_xs().text_color(colors.muted).child(subtitle)),
             );
 
+        let banner = |border: gpui::Hsla, text: String| {
+            div()
+                .p(px(10.0))
+                .rounded(px(8.0))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(border)
+                .text_sm()
+                .text_color(colors.text)
+                .child(text)
+        };
         if let Some(summary) = summary_text {
-            card = card.child(
-                div()
-                    .p(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(badge_color)
-                    .text_sm()
-                    .text_color(colors.text)
-                    .child(summary),
-            );
+            card = card.child(banner(badge_color, summary));
         }
-
         if let Some(notice) = &self.overlays.startup.reset_notice {
-            card = card.child(
-                div()
-                    .p(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.info)
-                    .text_sm()
-                    .text_color(colors.text)
-                    .child(notice.clone()),
-            );
+            card = card.child(banner(colors.info, notice.clone()));
         }
 
         card = card

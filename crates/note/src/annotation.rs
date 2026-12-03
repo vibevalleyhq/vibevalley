@@ -350,6 +350,28 @@ fn target_media_annotations_mut<'a>(root: &'a mut Value, item_id: Option<&str>) 
     Err(format!("media item `{target_id}` not found"))
 }
 
+fn mutate_media_doc_annotations<T>(
+    raw: &str,
+    item_id: Option<&str>,
+    mutate: impl FnOnce(&mut Vec<MediaAnnotation>) -> Result<T, String>,
+) -> Result<(String, T, Vec<MediaAnnotation>), String> {
+    let mut root: Value = serde_json::from_str(raw).map_err(|e| format!("invalid media.json: {e}"))?;
+    let target = target_media_annotations_mut(&mut root, item_id)?;
+    let mut list: Vec<MediaAnnotation> = target
+        .get("annotations")
+        .and_then(|v| serde_json::from_value::<Vec<MediaAnnotation>>(v.clone()).ok())
+        .unwrap_or_default();
+    let result = mutate(&mut list)?;
+    if list.is_empty() {
+        target.remove("annotations");
+    } else {
+        target.insert("annotations".to_owned(), serde_json::to_value(&list).map_err(|e| e.to_string())?);
+    }
+    let mut encoded = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    encoded.push('\n');
+    Ok((encoded, result, list))
+}
+
 /// Upserts a normalized [`MediaAnnotation`] in `structure/media.json` (root or matching item id).
 pub fn upsert_media_doc_annotation(
     raw: &str,
@@ -358,17 +380,7 @@ pub fn upsert_media_doc_annotation(
     generated_id: &str,
     now: i64,
 ) -> Result<(String, MediaAnnotation, Vec<MediaAnnotation>), String> {
-    let mut root: Value = serde_json::from_str(raw).map_err(|e| format!("invalid media.json: {e}"))?;
-    let target = target_media_annotations_mut(&mut root, item_id)?;
-    let mut list: Vec<MediaAnnotation> = target
-        .get("annotations")
-        .and_then(|v| serde_json::from_value::<Vec<MediaAnnotation>>(v.clone()).ok())
-        .unwrap_or_default();
-    let saved = upsert_annotation_in_list(&mut list, input, generated_id, now)?;
-    target.insert("annotations".to_owned(), serde_json::to_value(&list).map_err(|e| e.to_string())?);
-    let mut encoded = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    encoded.push('\n');
-    Ok((encoded, saved, list))
+    mutate_media_doc_annotations(raw, item_id, |list| upsert_annotation_in_list(list, input, generated_id, now))
 }
 
 /// Deletes a [`MediaAnnotation`] from `structure/media.json` (root or matching item id).
@@ -377,21 +389,7 @@ pub fn delete_media_doc_annotation(
     item_id: Option<&str>,
     annotation_id: &str,
 ) -> Result<(String, Option<MediaAnnotation>, Vec<MediaAnnotation>), String> {
-    let mut root: Value = serde_json::from_str(raw).map_err(|e| format!("invalid media.json: {e}"))?;
-    let target = target_media_annotations_mut(&mut root, item_id)?;
-    let mut list: Vec<MediaAnnotation> = target
-        .get("annotations")
-        .and_then(|v| serde_json::from_value::<Vec<MediaAnnotation>>(v.clone()).ok())
-        .unwrap_or_default();
-    let removed = delete_annotation_in_list(&mut list, annotation_id);
-    if list.is_empty() {
-        target.remove("annotations");
-    } else {
-        target.insert("annotations".to_owned(), serde_json::to_value(&list).map_err(|e| e.to_string())?);
-    }
-    let mut encoded = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    encoded.push('\n');
-    Ok((encoded, removed, list))
+    mutate_media_doc_annotations(raw, item_id, |list| Ok(delete_annotation_in_list(list, annotation_id)))
 }
 
 #[cfg(test)]

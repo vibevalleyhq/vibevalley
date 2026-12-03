@@ -95,24 +95,29 @@ impl GpuiVdpDispatcher {
         self.tx.read().clone()
     }
 
+    async fn request_gpui<T>(&self, build: impl FnOnce(oneshot::Sender<T>) -> GpuiCommand, ctx: &str) -> Result<T, VdpError> {
+        let (tx, rx) = oneshot::channel();
+        self.sender().send(build(tx)).map_err(|_| VdpError::unavailable("main window is closed"))?;
+        match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(_)) => Err(VdpError::unavailable(format!("main window closed {ctx}"))),
+            Err(_) => Err(VdpError::timeout(format!("timed out {ctx}"))),
+        }
+    }
+
     async fn dispatch_ui(&self, view: Option<String>, call: VdpUiCall, timeout: Duration) -> Result<Value, VdpError> {
         let req_id = uuid::Uuid::new_v4().to_string();
         let (resp_rx, mut guard) = ui_requests().register(req_id.clone());
-        let (send_tx, send_rx) = oneshot::channel();
         let method = call.method();
-        let cmd = GpuiCommand::SendUiRequest {
-            view,
-            request: VdpUiRequest { req_id, call },
-            reply: send_tx,
-        };
-        self.sender().send(cmd).map_err(|_| VdpError::unavailable("main window is closed"))?;
-
-        match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, send_rx).await {
-            Ok(Ok(Ok(_resolved_view))) => {}
-            Ok(Ok(Err(err))) => return Err(err),
-            Ok(Err(_)) => return Err(VdpError::unavailable("main window closed before UI request dispatched")),
-            Err(_) => return Err(VdpError::timeout("timed out dispatching UI request to main window")),
-        }
+        self.request_gpui(
+            |reply| GpuiCommand::SendUiRequest {
+                view,
+                request: VdpUiRequest { req_id, call },
+                reply,
+            },
+            "dispatching UI request to main window",
+        )
+        .await??;
 
         match vibevalley_kit::task::timeout(timeout, resp_rx).await {
             Ok(Ok(result)) => {
@@ -125,15 +130,9 @@ impl GpuiVdpDispatcher {
     }
 
     async fn dispatch_inspect_at(&self, x: f32, y: f32) -> Result<Value, VdpError> {
-        let (tx, rx) = oneshot::channel();
-        self.sender()
-            .send(GpuiCommand::PrepareInspectAt { x, y, reply: tx })
-            .map_err(|_| VdpError::unavailable("main window is closed"))?;
-        let (hosted_views, native_hit) = match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
-            Ok(Ok(pair)) => pair,
-            Ok(Err(_)) => return Err(VdpError::unavailable("main window closed during inspect preparation")),
-            Err(_) => return Err(VdpError::timeout("UI.inspectAt preparation timed out")),
-        };
+        let (hosted_views, native_hit) = self
+            .request_gpui(|reply| GpuiCommand::PrepareInspectAt { x, y, reply }, "during UI.inspectAt preparation")
+            .await?;
 
         let mut candidates = Vec::new();
         if let Some(native) = native_hit {
@@ -176,15 +175,9 @@ impl GpuiVdpDispatcher {
     }
 
     async fn dispatch_dump_layout(&self, params: VdpUiDumpLayoutParams, _attached_target: Option<String>) -> Result<Value, VdpError> {
-        let (tx, rx) = oneshot::channel();
-        self.sender()
-            .send(GpuiCommand::PrepareDumpLayout { reply: tx })
-            .map_err(|_| VdpError::unavailable("main window is closed"))?;
-        let (hosted_views, metrics, route) = match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
-            Ok(Ok(triple)) => triple,
-            Ok(Err(_)) => return Err(VdpError::unavailable("main window closed during layout dump")),
-            Err(_) => return Err(VdpError::timeout("UI.dumpLayout preparation timed out")),
-        };
+        let (hosted_views, metrics, route) = self
+            .request_gpui(|reply| GpuiCommand::PrepareDumpLayout { reply }, "during UI.dumpLayout preparation")
+            .await?;
 
         let filter_view = params.view.map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "all");
         let max_depth = params.max_depth.unwrap_or(16);
@@ -248,15 +241,8 @@ fn effective_ui_view(explicit: Option<String>, attached_target: Option<String>) 
 impl VdpDispatcher for GpuiVdpDispatcher {
     fn list_targets(&self, attached: HashSet<String>) -> BoxFuture<'_, Result<Vec<VdpTarget>, VdpError>> {
         Box::pin(async move {
-            let (tx, rx) = oneshot::channel();
-            self.sender()
-                .send(GpuiCommand::ListTargets { attached, reply: tx })
-                .map_err(|_| VdpError::unavailable("main window is closed"))?;
-            match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
-                Ok(Ok(res)) => res,
-                Ok(Err(_)) => Err(VdpError::unavailable("main window closed while listing targets")),
-                Err(_) => Err(VdpError::timeout("Target.list timed out")),
-            }
+            self.request_gpui(|reply| GpuiCommand::ListTargets { attached, reply }, "while listing targets")
+                .await?
         })
     }
 
@@ -303,15 +289,9 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                 }
                 VdpCommand::UiInspectAt(params) => self.dispatch_inspect_at(params.x, params.y).await,
                 other => {
-                    let (tx, rx) = oneshot::channel();
-                    self.sender()
-                        .send(GpuiCommand::Execute { command: other, reply: tx })
-                        .map_err(|_| VdpError::unavailable("main window is closed"))?;
-                    let outcome = match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
-                        Ok(Ok(outcome)) => outcome,
-                        Ok(Err(_)) => return Err(VdpError::unavailable("main window closed while handling VDP command")),
-                        Err(_) => return Err(VdpError::timeout("VDP command timed out on main window")),
-                    };
+                    let outcome = self
+                        .request_gpui(|reply| GpuiCommand::Execute { command: other, reply }, "while handling VDP command")
+                        .await?;
                     match outcome {
                         GpuiExecResult::Ready(res) => res,
                         GpuiExecResult::PendingWebviewCapture(cap_rx) => match vibevalley_kit::task::timeout(Duration::from_secs(8), cap_rx).await {

@@ -75,25 +75,31 @@ impl Shell {
                 let mut worktree_activity = HashMap::new();
                 if worktrees.len() > 1 {
                     const MAX_WORKTREE_GIT_CONCURRENCY: usize = 4;
+                    let build_activity = |st: Option<&Status>, log: &[Commit]| {
+                        let (changed, conflicts, ahead, behind) = match st {
+                            Some(s) => {
+                                let conflicts = s
+                                    .entries
+                                    .iter()
+                                    .filter(|e| e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted)
+                                    .count();
+                                (s.entries.len(), conflicts, s.ahead, s.behind)
+                            }
+                            None => (0, 0, 0, 0),
+                        };
+                        frames::WorktreeActivity {
+                            changed,
+                            conflicts,
+                            ahead,
+                            behind,
+                            summary: log.first().map(|c| c.summary.clone()),
+                        }
+                    };
                     let cur_root = repo.root().to_path_buf();
                     let mut secondary_paths = Vec::new();
                     for w in &worktrees {
                         if w.path == cur_root {
-                            let conflicts = status
-                                .entries
-                                .iter()
-                                .filter(|e| e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted)
-                                .count();
-                            worktree_activity.insert(
-                                w.path.clone(),
-                                frames::WorktreeActivity {
-                                    changed: status.entries.len(),
-                                    conflicts,
-                                    ahead: status.ahead,
-                                    behind: status.behind,
-                                    summary: log.first().map(|c| c.summary.clone()),
-                                },
-                            );
+                            worktree_activity.insert(w.path.clone(), build_activity(Some(&status), &log));
                         } else {
                             secondary_paths.push(w.path.clone());
                         }
@@ -107,26 +113,7 @@ impl Shell {
                                         let act = if let Ok(Some(wrepo)) = Repo::discover_blocking(path) {
                                             let wstatus = wrepo.status_blocking().ok();
                                             let wlog = wrepo.log_blocking(None, 0, 1).unwrap_or_default();
-                                            let (changed, conflicts, ahead, behind) = match wstatus {
-                                                Some(st) => {
-                                                    let conflicts = st
-                                                        .entries
-                                                        .iter()
-                                                        .filter(|e| {
-                                                            e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted
-                                                        })
-                                                        .count();
-                                                    (st.entries.len(), conflicts, st.ahead, st.behind)
-                                                }
-                                                None => (0, 0, 0, 0),
-                                            };
-                                            frames::WorktreeActivity {
-                                                changed,
-                                                conflicts,
-                                                ahead,
-                                                behind,
-                                                summary: wlog.first().map(|c| c.summary.clone()),
-                                            }
+                                            build_activity(wstatus.as_ref(), &wlog)
                                         } else {
                                             frames::WorktreeActivity::default()
                                         };

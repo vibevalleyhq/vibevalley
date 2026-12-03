@@ -872,82 +872,57 @@ mod tests {
 
     #[test]
     fn applies_trigger_modes_and_four_tier_agent_policies() {
-        let mut i_working_pinned = Issue::new("i-1", 10, "Working pinned", 1);
-        i_working_pinned.stage.state = IssueStageKind::Working;
-        i_working_pinned.assignments.push(Assignment {
-            id: "a1".into(),
-            issue: "i-1".into(),
-            agent: "pinned-agent".into(),
-            assigned_at: 1,
-            ended_at: None,
-            executions: vec![],
-        });
-
-        let mut i_waiting_normal = Issue::new("i-2", 11, "Waiting normal", 1);
-        i_waiting_normal.stage.state = IssueStageKind::Asking;
-        i_waiting_normal.assignments.push(Assignment {
-            id: "a2".into(),
-            issue: "i-2".into(),
-            agent: "normal-agent".into(),
-            assigned_at: 1,
-            ended_at: None,
-            executions: vec![],
-        });
-
-        let mut i_working_alerts_only = Issue::new("i-3", 12, "Working alerts only", 1);
-        i_working_alerts_only.stage.state = IssueStageKind::Working;
-        i_working_alerts_only.assignments.push(Assignment {
-            id: "a3".into(),
-            issue: "i-3".into(),
-            agent: "alerts-agent".into(),
-            assigned_at: 1,
-            ended_at: None,
-            executions: vec![],
-        });
-
-        let mut i_waiting_muted = Issue::new("i-4", 13, "Waiting muted", 1);
-        i_waiting_muted.stage.state = IssueStageKind::Reviewing;
-        i_waiting_muted.assignments.push(Assignment {
-            id: "a4".into(),
-            issue: "i-4".into(),
-            agent: "muted-agent".into(),
-            assigned_at: 1,
-            ended_at: None,
-            executions: vec![],
-        });
-
+        let mk_issue = |id: &str, num: i64, title: &str, state: IssueStageKind, aid: &str, agent: &str| {
+            let mut issue = Issue::new(id, num, title, 1);
+            issue.stage.state = state;
+            issue.assignments.push(Assignment {
+                id: aid.into(),
+                issue: id.into(),
+                agent: agent.into(),
+                assigned_at: 1,
+                ended_at: None,
+                executions: vec![],
+            });
+            issue
+        };
         let mut state = IslandState::default();
         state.apply_board(Arc::new(BoardSlice {
             seq: 1,
-            issues: vec![i_working_pinned, i_waiting_normal, i_working_alerts_only, i_waiting_muted],
+            issues: vec![
+                mk_issue("i-1", 10, "Working pinned", IssueStageKind::Working, "a1", "pinned-agent"),
+                mk_issue("i-2", 11, "Waiting normal", IssueStageKind::Asking, "a2", "normal-agent"),
+                mk_issue("i-3", 12, "Working alerts only", IssueStageKind::Working, "a3", "alerts-agent"),
+                mk_issue("i-4", 13, "Waiting muted", IssueStageKind::Reviewing, "a4", "muted-agent"),
+            ],
             ..Default::default()
         }));
 
-        let mut policies = BTreeMap::new();
-        policies.insert(
-            "pinned-agent".into(),
-            HostIslandAgentPolicy {
-                visibility: Some(HostIslandAgentVisibility::Pinned),
-                ring_tone: Some("wheat".into()),
-                show_runtime_badge: Some(false),
-            },
-        );
-        policies.insert(
-            "alerts-agent".into(),
-            HostIslandAgentPolicy {
-                visibility: Some(HostIslandAgentVisibility::AlertsOnly),
-                ring_tone: None,
-                show_runtime_badge: None,
-            },
-        );
-        policies.insert(
-            "muted-agent".into(),
-            HostIslandAgentPolicy {
-                visibility: Some(HostIslandAgentVisibility::Muted),
-                ring_tone: None,
-                show_runtime_badge: None,
-            },
-        );
+        let policies = BTreeMap::from([
+            (
+                "pinned-agent".into(),
+                HostIslandAgentPolicy {
+                    visibility: Some(HostIslandAgentVisibility::Pinned),
+                    ring_tone: Some("wheat".into()),
+                    show_runtime_badge: Some(false),
+                },
+            ),
+            (
+                "alerts-agent".into(),
+                HostIslandAgentPolicy {
+                    visibility: Some(HostIslandAgentVisibility::AlertsOnly),
+                    ring_tone: None,
+                    show_runtime_badge: None,
+                },
+            ),
+            (
+                "muted-agent".into(),
+                HostIslandAgentPolicy {
+                    visibility: Some(HostIslandAgentVisibility::Muted),
+                    ring_tone: None,
+                    show_runtime_badge: None,
+                },
+            ),
+        ]);
 
         let settings = IslandSettings {
             trigger_mode: HostIslandTriggerMode::ActiveOrWaiting,

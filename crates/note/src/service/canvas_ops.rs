@@ -66,43 +66,21 @@ impl NoteManager {
             bounds,
             default_status,
         } = input;
-        let explicit_id = agent.and_then(|a| a.id.as_deref()).map(str::trim).filter(|s| !s.is_empty());
-        let origin_clean = origin.map(str::trim).filter(|s| !s.is_empty());
-        let peer_id = if let Some(id) = explicit_id {
-            id.to_owned()
-        } else if let Some(orig) = origin_clean {
-            orig.to_owned()
-        } else if !maker.by.trim().is_empty() {
-            maker.by.trim().to_owned()
-        } else {
-            return;
+        fn trim_opt(s: Option<&str>) -> Option<&str> {
+            s.map(str::trim).filter(|v| !v.is_empty())
+        }
+        let explicit_id = trim_opt(agent.and_then(|a| a.id.as_deref()));
+        let peer_id = match explicit_id.or_else(|| trim_opt(origin)).or_else(|| trim_opt(Some(maker.by.as_str()))) {
+            Some(id) => id.to_owned(),
+            None => return,
         };
         if is_user_actor(&peer_id) && explicit_id.is_none() {
             return;
         }
-        let name = agent
-            .and_then(|a| a.name.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| display_name_for_actor(&peer_id));
-        let color = agent
-            .and_then(|a| a.color.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| deterministic_agent_tone(&peer_id));
-        let avatar = agent
-            .and_then(|a| a.avatar.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
-        let status = agent
-            .and_then(|a| a.status.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(default_status)
-            .to_owned();
+        let name = trim_opt(agent.and_then(|a| a.name.as_deref())).map_or_else(|| display_name_for_actor(&peer_id), ToOwned::to_owned);
+        let color = trim_opt(agent.and_then(|a| a.color.as_deref())).map_or_else(|| deterministic_agent_tone(&peer_id), ToOwned::to_owned);
+        let avatar = trim_opt(agent.and_then(|a| a.avatar.as_deref())).map(ToOwned::to_owned);
+        let status = trim_opt(agent.and_then(|a| a.status.as_deref())).unwrap_or(default_status).to_owned();
 
         let _ = self
             .update_presence(&NotePresenceUpdateRequest {
@@ -234,119 +212,106 @@ impl NoteManager {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn run_canvas_mutation<F>(
+        &self,
+        note_id: &str,
+        maker: &Maker,
+        origin: Option<&str>,
+        summary: Option<&str>,
+        agent: Option<&CanvasAgentPresence>,
+        default_summary: &str,
+        default_status: &str,
+        use_frame_target: bool,
+        mutate: F,
+    ) -> Result<NoteCanvasMutationResult, ApiError>
+    where
+        F: FnOnce(&mut CanvasDocument) -> Result<crate::canvas::CanvasMutation, String>,
+    {
+        let (seq, m) = self
+            .commit_canvas_mutation(note_id, maker, origin, summary, default_summary, |board| {
+                let m = mutate(board)?;
+                let changed = m.changed.clone();
+                Ok((m, changed))
+            })
+            .await?;
+
+        let target_id = if use_frame_target {
+            Some(m.frame_id.as_deref().unwrap_or_default())
+        } else {
+            m.created_ids.first().map(String::as_str)
+        };
+        if let Some(target_id) = target_id {
+            self.broadcast_canvas_agent_presence(CanvasPresenceBroadcast {
+                note_id,
+                maker,
+                origin,
+                agent,
+                target_id,
+                bounds: m.bounds,
+                default_status,
+            })
+            .await;
+        }
+
+        Ok(NoteCanvasMutationResult {
+            note_id: note_id.to_owned(),
+            seq,
+            frame_id: if use_frame_target { Some(m.frame_id.unwrap_or_default()) } else { m.frame_id },
+            created_ids: m.created_ids,
+            bounds: m.bounds.to_wire(),
+        })
+    }
+
     /// Draws a structured auto-laid-out flowchart inside a target Frame in one atomic CRDT commit.
     pub async fn canvas_draw_flowchart(&self, maker: &Maker, req: &NoteCanvasDrawFlowchartRequest) -> Result<NoteCanvasMutationResult, ApiError> {
         let fallback_frame_id = new_id("frm");
-        let (seq, (frame_id, created_ids, bounds)) = self
-            .commit_canvas_mutation(
-                &req.id,
-                maker,
-                req.origin.as_deref(),
-                req.summary.as_deref(),
-                "Draw whiteboard flowchart",
-                |board| {
-                    let m = draw_flowchart(board, req, &fallback_frame_id)?;
-                    Ok(((m.frame_id.unwrap_or_default(), m.created_ids, m.bounds), m.changed))
-                },
-            )
-            .await?;
-
-        self.broadcast_canvas_agent_presence(CanvasPresenceBroadcast {
-            note_id: &req.id,
+        self.run_canvas_mutation(
+            &req.id,
             maker,
-            origin: req.origin.as_deref(),
-            agent: req.agent.as_ref(),
-            target_id: &frame_id,
-            bounds,
-            default_status: "绘制流程图…",
-        })
-        .await;
-
-        Ok(NoteCanvasMutationResult {
-            note_id: req.id.clone(),
-            seq,
-            frame_id: Some(frame_id),
-            created_ids,
-            bounds: bounds.to_wire(),
-        })
+            req.origin.as_deref(),
+            req.summary.as_deref(),
+            req.agent.as_ref(),
+            "Draw whiteboard flowchart",
+            "绘制流程图…",
+            true,
+            |board| draw_flowchart(board, req, &fallback_frame_id),
+        )
+        .await
     }
 
     /// Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) on a `canvas` whiteboard.
     pub async fn canvas_add_sticky(&self, maker: &Maker, req: &NoteCanvasAddStickyRequest) -> Result<NoteCanvasMutationResult, ApiError> {
         let generated_id = new_id("stk");
-        let (seq, (frame_id, created_ids, bounds)) = self
-            .commit_canvas_mutation(
-                &req.id,
-                maker,
-                req.origin.as_deref(),
-                req.summary.as_deref(),
-                "Add whiteboard sticky note",
-                |board| {
-                    let m = add_sticky(board, req, &generated_id)?;
-                    Ok(((m.frame_id, m.created_ids, m.bounds), m.changed))
-                },
-            )
-            .await?;
-
-        if let Some(target_id) = created_ids.first() {
-            self.broadcast_canvas_agent_presence(CanvasPresenceBroadcast {
-                note_id: &req.id,
-                maker,
-                origin: req.origin.as_deref(),
-                agent: req.agent.as_ref(),
-                target_id,
-                bounds,
-                default_status: "贴便签…",
-            })
-            .await;
-        }
-
-        Ok(NoteCanvasMutationResult {
-            note_id: req.id.clone(),
-            seq,
-            frame_id,
-            created_ids,
-            bounds: bounds.to_wire(),
-        })
+        self.run_canvas_mutation(
+            &req.id,
+            maker,
+            req.origin.as_deref(),
+            req.summary.as_deref(),
+            req.agent.as_ref(),
+            "Add whiteboard sticky note",
+            "贴便签…",
+            false,
+            |board| add_sticky(board, req, &generated_id),
+        )
+        .await
     }
 
     /// Pins a generated or local image card (`type: "image"`) onto a `canvas` whiteboard.
     pub async fn canvas_pin_image(&self, maker: &Maker, req: &NoteCanvasPinImageRequest) -> Result<NoteCanvasMutationResult, ApiError> {
         let generated_id = new_id("img");
-        let (seq, (frame_id, created_ids, bounds)) = self
-            .commit_canvas_mutation(
-                &req.id,
-                maker,
-                req.origin.as_deref(),
-                req.summary.as_deref(),
-                "Pin image card on whiteboard",
-                |board| {
-                    let m = pin_image(board, req, &generated_id)?;
-                    Ok(((m.frame_id, m.created_ids, m.bounds), m.changed))
-                },
-            )
-            .await?;
-
-        if let Some(target_id) = created_ids.first() {
-            self.broadcast_canvas_agent_presence(CanvasPresenceBroadcast {
-                note_id: &req.id,
-                maker,
-                origin: req.origin.as_deref(),
-                agent: req.agent.as_ref(),
-                target_id,
-                bounds,
-                default_status: "贴图…",
-            })
-            .await;
-        }
-
-        Ok(NoteCanvasMutationResult {
-            note_id: req.id.clone(),
-            seq,
-            frame_id,
-            created_ids,
-            bounds: bounds.to_wire(),
-        })
+        self.run_canvas_mutation(
+            &req.id,
+            maker,
+            req.origin.as_deref(),
+            req.summary.as_deref(),
+            req.agent.as_ref(),
+            "Pin image card on whiteboard",
+            "贴图…",
+            false,
+            |board| pin_image(board, req, &generated_id),
+        )
+        .await
     }
 
     /// Applies a curated 4-zone meeting template (`apply`) or reorganizes an existing
