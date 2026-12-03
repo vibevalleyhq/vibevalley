@@ -7,6 +7,8 @@ use tokio::sync::broadcast;
 use vibevalley_core::events::OutboxEvent;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
 use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionTx, SessionsSliceSubscription};
+use vibevalley_kit::db::{SqlTx, SqlVal, query_scalar_params};
+use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, enqueue_outbox_sql};
 use vibevalley_kit::sync::Mutex;
 
 type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
@@ -18,18 +20,39 @@ use vibevalley_protocol::{
 use super::super::{DbError, Service, Tx, link};
 use super::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra, query};
 
-struct SqlSessionTx<'a> {
-    service: &'a Service,
-    tx: &'a Tx,
+enum SessionTxHandle<'a, 'b> {
+    Store(&'a Tx),
+    Durable(&'a vibevalley_agent::durable::DbTx<'b>),
 }
 
-impl SessionTx for SqlSessionTx<'_> {
+struct SqlSessionTx<'a, 'b> {
+    service: &'a Service,
+    tx: SessionTxHandle<'a, 'b>,
+}
+
+impl SessionTx for SqlSessionTx<'_, '_> {
     fn get_issue<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<Issue>, String>> {
-        Box::pin(async move { self.service.issue.get_in_tx(self.tx, id).await.map_err(|e| e.to_string()) })
+        Box::pin(async move {
+            match self.tx {
+                SessionTxHandle::Store(tx) => self.service.issue.get_in_tx(tx, id).await.map_err(|e| e.to_string()),
+                SessionTxHandle::Durable(db_tx) => {
+                    let mut sql_tx = db_tx.lock().await;
+                    self.service.issue.get_in_sql_tx(&mut sql_tx, id).await.map_err(|e| e.to_string())
+                }
+            }
+        })
     }
 
     fn put_issue<'a>(&'a self, issue: &'a Issue) -> RuntimeBoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { self.service.issue.put_in_tx(self.tx, issue).await.map_err(|e| e.to_string()) })
+        Box::pin(async move {
+            match self.tx {
+                SessionTxHandle::Store(tx) => self.service.issue.put_in_tx(tx, issue).await.map_err(|e| e.to_string()),
+                SessionTxHandle::Durable(db_tx) => {
+                    let mut sql_tx = db_tx.lock().await;
+                    self.service.issue.put_in_sql_tx(&mut sql_tx, issue).await.map_err(|e| e.to_string())
+                }
+            }
+        })
     }
 }
 
@@ -67,7 +90,7 @@ impl<E> SqlRuntimeHost<E> {
 }
 
 async fn interrupt_on_reopen(
-    tx: &mut vibevalley_agent::durable::Tx<'_>,
+    sql_tx: &mut SqlTx,
     session: &Session,
     extra: Option<&SessionExtra>,
     drafting: bool,
@@ -77,7 +100,7 @@ async fn interrupt_on_reopen(
     let Some(mut extra) = extra.cloned() else { return Ok(None) };
     let Some(id) = extra.run.take() else { return Ok(None) };
     let mut needs_reconciliation = false;
-    if let Some(mut run) = query::run_impl(tx.transaction(), &id).await.map_err(DbError::into_durable_error)? {
+    if let Some(mut run) = query::run_impl(&mut *sql_tx, &id).await.map_err(DbError::into_durable_error)? {
         if run.outcome.is_none() {
             run.ended_at = Some(at);
             run.outcome = Some(Outcome::Interrupted);
@@ -85,11 +108,11 @@ async fn interrupt_on_reopen(
             if !drafting && session.controller == SessionController::IssueBoard && session.runtime != vibevalley_agent::runtime::ID {
                 run.needs_reconciliation = true;
             }
-            query::put_run_impl(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
+            query::put_run_impl(&mut *sql_tx, &run).await.map_err(DbError::into_durable_error)?;
         }
         needs_reconciliation = run.needs_reconciliation;
     }
-    query::put_extra_impl(tx.transaction(), &session.id, &extra)
+    query::put_extra_impl(&mut *sql_tx, &session.id, &extra)
         .await
         .map_err(DbError::into_durable_error)?;
     Ok(Some((id, needs_reconciliation)))
@@ -273,8 +296,9 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                     let at = state.2;
                     let summary = state.3;
                     Box::pin(async move {
-                        let extras = query::extras_impl(tx.transaction()).await.map_err(DbError::into_durable_error)?;
-                        let recovery = interrupt_on_reopen(tx, &session, extras.get(&session.id), drafting, at, summary).await?;
+                        let mut sql_tx = tx.sql_tx().await;
+                        let extras = query::extras_impl(&mut *sql_tx).await.map_err(DbError::into_durable_error)?;
+                        let recovery = interrupt_on_reopen(&mut sql_tx, &session, extras.get(&session.id), drafting, at, summary).await?;
                         session.last_run = Some(LastRun {
                             needs_reconciliation: recovery.as_ref().is_some_and(|(_, rec)| *rec),
                             outcome: Outcome::Interrupted,
@@ -285,11 +309,9 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                             fix: None,
                         });
                         if let Some(children) = &session.subagents {
-                            query::put_subagents_impl(tx.transaction(), children)
-                                .await
-                                .map_err(DbError::into_durable_error)?;
+                            query::put_subagents_impl(&mut *sql_tx, children).await.map_err(DbError::into_durable_error)?;
                         }
-                        query::put_impl(tx.transaction(), &session, false).await.map_err(DbError::into_durable_error)?;
+                        query::put_impl(&mut *sql_tx, &session, false).await.map_err(DbError::into_durable_error)?;
                         Ok((session, recovery.map(|(run_id, _)| run_id)))
                     })
                 })
@@ -312,17 +334,23 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         Box::pin(async move {
             let sid = session.id.clone();
             super::super::with_write_tx(&service.database, async |tx| {
-                query::put_impl(tx, &session, false).await?;
-                query::put_extra_impl(tx, &sid, &extra).await?;
-                if let Some(tag) = &helper_tag {
-                    query::put_helper_mode_impl(tx, &sid, Some(tag)).await?;
+                {
+                    let mut guard = tx.lock().await;
+                    query::put_impl(&mut *guard, &session, false).await?;
+                    query::put_extra_impl(&mut *guard, &sid, &extra).await?;
+                    if let Some(tag) = &helper_tag {
+                        query::put_helper_mode_impl(&mut *guard, &sid, Some(tag)).await?;
+                    }
                 }
                 if let Some(iid) = &link_readonly_issue_id {
                     link::set_helper_session(tx, iid, &sid, at).await?;
                 }
                 let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
                 if let Some(hook) = tx_hook {
-                    let session_tx = SqlSessionTx { service: &service, tx };
+                    let session_tx = SqlSessionTx {
+                        service: &service,
+                        tx: SessionTxHandle::Store(tx),
+                    };
                     dirty |= hook.apply(&session_tx, at).await.map_err(DbError::custom)?;
                 }
                 Ok::<_, DbError>(dirty)
@@ -341,10 +369,16 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         let service = self.service.clone();
         Box::pin(async move {
             super::super::with_write_tx(&service.database, async |tx| {
-                query::put_impl(tx, &session, false).await?;
+                {
+                    let mut guard = tx.lock().await;
+                    query::put_impl(&mut *guard, &session, false).await?;
+                }
                 let mut dirty = SliceMask::SESSIONS;
                 if let Some(hook) = on_live_turn {
-                    let session_tx = SqlSessionTx { service: &service, tx };
+                    let session_tx = SqlSessionTx {
+                        service: &service,
+                        tx: SessionTxHandle::Store(tx),
+                    };
                     dirty |= hook.apply(&session_tx, at).await.map_err(DbError::custom)?;
                 }
                 Ok::<_, DbError>(dirty)
@@ -358,7 +392,8 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         let service = self.service.clone();
         Box::pin(async move {
             super::super::with_write_tx(&service.database, async |tx| {
-                query::put_impl(tx, &session, false).await?;
+                let mut guard = tx.lock().await;
+                query::put_impl(&mut *guard, &session, false).await?;
                 Ok::<_, DbError>(dirty)
             })
             .await
@@ -370,8 +405,9 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         let service = self.service.clone();
         Box::pin(async move {
             super::super::with_write_tx(&service.database, async |tx| {
-                query::put_impl(tx, &session, true).await?;
-                query::remove_extra_impl(tx, &session.id).await?;
+                let mut guard = tx.lock().await;
+                query::put_impl(&mut *guard, &session, true).await?;
+                query::remove_extra_impl(&mut *guard, &session.id).await?;
                 Ok::<_, DbError>(dirty)
             })
             .await
@@ -390,7 +426,8 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         let service = self.service.clone();
         Box::pin(async move {
             super::super::with_write_tx(&service.database, async |tx| {
-                let Some(mut session) = query::find_by_departed_impl(tx, &id, false).await? else {
+                let mut guard = tx.lock().await;
+                let Some(mut session) = query::find_by_departed_impl(&mut *guard, &id, false).await? else {
                     return Ok::<_, DbError>((None, SliceMask::NONE));
                 };
                 session.phase = phase;
@@ -400,7 +437,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                 if let Some(s) = spent {
                     session.spent = Some(s);
                 }
-                query::put_impl(tx, &session, false).await?;
+                query::put_impl(&mut *guard, &session, false).await?;
                 Ok((Some(session), dirty))
             })
             .await
@@ -424,13 +461,12 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                     let root = state.2.clone();
                     let summary = state.3.clone();
                     Box::pin(async move {
-                        let active = query::active_run_impl(tx.transaction(), &session_id, &run, &root)
+                        let mut sql_tx = tx.sql_tx().await;
+                        let active = query::active_run_impl(&mut *sql_tx, &session_id, &run, &root)
                             .await
                             .map_err(DbError::into_durable_error)?;
                         if active {
-                            query::put_subagents_impl(tx.transaction(), &summary)
-                                .await
-                                .map_err(DbError::into_durable_error)?;
+                            query::put_subagents_impl(&mut *sql_tx, &summary).await.map_err(DbError::into_durable_error)?;
                         }
                         Ok(active)
                     })
@@ -449,7 +485,10 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
             durable
                 .write_with(summary, |tx, summary| {
                     let summary = summary.clone();
-                    Box::pin(async move { query::put_subagents_impl(tx.transaction(), &summary).await.map_err(DbError::into_durable_error) })
+                    Box::pin(async move {
+                        let mut sql_tx = tx.sql_tx().await;
+                        query::put_subagents_impl(&mut *sql_tx, &summary).await.map_err(DbError::into_durable_error)
+                    })
                 })
                 .await
                 .map_err(|e| e.to_string())
@@ -468,7 +507,8 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                     let id = state.0.clone();
                     let message_ids = state.1.clone();
                     Box::pin(async move {
-                        if let Some(mut run) = query::run_impl(tx.transaction(), &id).await.map_err(DbError::into_durable_error)? {
+                        let mut sql_tx = tx.sql_tx().await;
+                        if let Some(mut run) = query::run_impl(&mut *sql_tx, &id).await.map_err(DbError::into_durable_error)? {
                             let mut changed = false;
                             for mid in message_ids {
                                 if !mid.is_empty() && !run.heard.contains(&mid) {
@@ -477,7 +517,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                                 }
                             }
                             if changed {
-                                query::put_run_impl(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
+                                query::put_run_impl(&mut *sql_tx, &run).await.map_err(DbError::into_durable_error)?;
                             }
                         }
                         Ok(())
@@ -502,8 +542,9 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                     let run = state.1.clone();
                     let extra = state.2.clone();
                     Box::pin(async move {
-                        query::put_run_impl(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
-                        query::put_extra_impl(tx.transaction(), &session, &extra)
+                        let mut sql_tx = tx.sql_tx().await;
+                        query::put_run_impl(&mut *sql_tx, &run).await.map_err(DbError::into_durable_error)?;
+                        query::put_extra_impl(&mut *sql_tx, &session, &extra)
                             .await
                             .map_err(DbError::into_durable_error)?;
                         Ok(extra)
@@ -536,14 +577,15 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                     let spent = state.4.clone();
                     let extra = state.5.clone();
                     Box::pin(async move {
-                        if let Some(mut run) = query::run_impl(tx.transaction(), &id).await.map_err(DbError::into_durable_error)? {
+                        let mut sql_tx = tx.sql_tx().await;
+                        if let Some(mut run) = query::run_impl(&mut *sql_tx, &id).await.map_err(DbError::into_durable_error)? {
                             run.ended_at = Some(at);
                             run.outcome = Some(outcome);
                             run.summary = summary;
                             run.spent = spent;
-                            query::put_run_impl(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
+                            query::put_run_impl(&mut *sql_tx, &run).await.map_err(DbError::into_durable_error)?;
                         }
-                        query::put_extra_impl(tx.transaction(), &session, &extra)
+                        query::put_extra_impl(&mut *sql_tx, &session, &extra)
                             .await
                             .map_err(DbError::into_durable_error)?;
                         Ok(extra)
@@ -599,23 +641,32 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                         let outbox_payload = state.8.clone();
                         let hook = state.9.lock().take();
                         Box::pin(async move {
-                            let db_tx = tx.transaction();
-                            if let Some(id) = run_id.as_deref()
-                                && let Some(mut r) = query::run_impl(db_tx, id).await.map_err(DbError::into_durable_error)?
-                            {
-                                r.ended_at = Some(at);
-                                r.outcome = Some(outcome);
-                                r.summary = summary.clone();
-                                r.spent = spent.clone();
-                                r.fix = next_last_run.fix;
-                                query::put_run_impl(db_tx, &r).await.map_err(DbError::into_durable_error)?;
-                                query::clear_run_impl(db_tx, &session_id, id).await.map_err(DbError::into_durable_error)?;
+                            let db_tx = tx
+                                .db_tx()
+                                .ok_or_else(|| vibevalley_agent::durable::Error::Invalid("tx_finish_turn requires SQL durable store".into()))?;
+                            if let Some(id) = run_id.as_deref() {
+                                let mut sql_tx = db_tx.lock().await;
+                                if let Some(mut r) = query::run_impl(&mut *sql_tx, id).await.map_err(DbError::into_durable_error)? {
+                                    r.ended_at = Some(at);
+                                    r.outcome = Some(outcome);
+                                    r.summary = summary.clone();
+                                    r.spent = spent.clone();
+                                    r.fix = next_last_run.fix;
+                                    query::put_run_impl(&mut *sql_tx, &r).await.map_err(DbError::into_durable_error)?;
+                                    query::clear_run_impl(&mut *sql_tx, &session_id, id)
+                                        .await
+                                        .map_err(DbError::into_durable_error)?;
+                                }
                             }
                             if let Some(hook) = hook {
-                                let session_tx = SqlSessionTx { service: &service, tx: db_tx };
+                                let session_tx = SqlSessionTx {
+                                    service: &service,
+                                    tx: SessionTxHandle::Durable(db_tx),
+                                };
                                 let _ = hook.apply(&session_tx, at).await.map_err(vibevalley_agent::durable::Error::Invalid)?;
                             }
-                            let Some(mut stored) = query::find_by_departed_impl(db_tx, &session_id, false)
+                            let mut sql_tx = db_tx.lock().await;
+                            let Some(mut stored) = query::find_by_departed_impl(&mut *sql_tx, &session_id, false)
                                 .await
                                 .map_err(DbError::into_durable_error)?
                             else {
@@ -627,12 +678,27 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                             if let Some(s) = spent {
                                 stored.spent = Some(s);
                             }
-                            query::put_impl(db_tx, &stored, false).await.map_err(DbError::into_durable_error)?;
-                            let _ = service
-                                .outbox
-                                .enqueue_event_in_tx(db_tx, &OutboxEvent::SessionReported(outbox_payload), now_ms)
-                                .await
+                            query::put_impl(&mut *sql_tx, &stored, false).await.map_err(DbError::into_durable_error)?;
+                            let event = OutboxEvent::SessionReported(outbox_payload);
+                            let payload_json = event
+                                .serialize_payload_json()
                                 .map_err(|e| vibevalley_agent::durable::Error::Invalid(e.message))?;
+                            let outbox_sql = enqueue_outbox_sql(sql_tx.backend(), DEFAULT_OUTBOX_TABLE)
+                                .map_err(|e| vibevalley_agent::durable::Error::Invalid(e.to_string()))?;
+                            let _outbox_id: i64 = query_scalar_params(
+                                &mut *sql_tx,
+                                &outbox_sql,
+                                &[
+                                    SqlVal::Text(event.topic().to_owned()),
+                                    SqlVal::Text(payload_json),
+                                    SqlVal::Int(now_ms),
+                                    SqlVal::Int(now_ms),
+                                ],
+                            )
+                            .await
+                            .map_err(DbError::from)
+                            .map_err(DbError::into_durable_error)?
+                            .ok_or_else(|| vibevalley_agent::durable::Error::Invalid("outbox_item insert returned no row".into()))?;
                             Ok((Some(stored), true))
                         })
                     },
