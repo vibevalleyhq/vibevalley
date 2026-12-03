@@ -453,7 +453,7 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-card") === 2);
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === 3);
 
   // Tags, parent badge, refresh button, and scope/filter popover controls exist.
   expect(app.count("id:issue-scope")).toBe(1);
@@ -481,7 +481,7 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   await app.press("id:issue-scope-closed");
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
   await app.press("id:issue-scope-all");
-  await fake.pumpUntil(app, () => app.count("id:issue-card") === 2);
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === 3);
 
   // Open child draft directly to verify TodoDetail inspector controls, EpochDatePicker, status picker, and trimmed triage actions.
   await app.host.send("route", `/issues/${childIssue.id}`);
@@ -903,7 +903,7 @@ test("Group By renders collapsible groups across Kanban & List, and hierarchy mo
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-card") === 3);
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === 4);
 
   // Toolbar folds Group By and Hierarchy cleanly into DisplayMenu without inline layout clutter.
   expect(app.count("id:issue-layout-bar")).toBe(0);
@@ -1468,7 +1468,7 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-card") === 1 && app.count("id:card-preview") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === 2 && app.count("id:card-preview") === 1);
 
   // Default state: comfortable density, all fields visible, no active dot or reset button.
   expect(app.count("id:display-active-dot")).toBe(0);
@@ -1478,7 +1478,7 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
   expect(app.count("id:card-preview")).toBe(1);
   expect(app.texts()).toContain("#701");
   expect(app.texts()).toContain("1/1");
-  const comfortableCardBox = app.layout("id:issue-card >> nth=0")!;
+  const comfortableCardBox = app.layout("id:lane-todo >> id:issue-card >> nth=0")!;
 
   // Open DisplayMenu and toggle compact density + hide preview/tags/dates/owner/number/repo.
   await app.press("id:display");
@@ -1503,9 +1503,9 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
   expect(app.count("id:card-tags")).toBe(0);
   expect(app.count("id:card-date")).toBe(0);
   expect(app.count("id:card-owner")).toBe(0);
-  expect(app.texts().filter((text) => text === "#701")).toHaveLength(0);
+  expect(app.shows("id:lane-todo >> text:#701")).toBe(false);
 
-  const compactCardBox = app.layout("id:issue-card >> nth=0")!;
+  const compactCardBox = app.layout("id:lane-todo >> id:issue-card >> nth=0")!;
   expect(compactCardBox.height).toBeLessThan(comfortableCardBox.height);
 
   // Stored look persists to app storage.
