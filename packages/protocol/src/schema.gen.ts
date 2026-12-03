@@ -5493,6 +5493,111 @@ export const NoteDocApplyOpsRequest = z.object({
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteDocApplyOpsRequest>;
+export const CanvasFramePlacement = z.enum(T.CanvasFramePlacementValues) satisfies Codec<T.CanvasFramePlacement>;
+export const CanvasFlowDirection = z.enum(T.CanvasFlowDirectionValues) satisfies Codec<T.CanvasFlowDirection>;
+export const CanvasStickyCategory = z.enum(T.CanvasStickyCategoryValues) satisfies Codec<T.CanvasStickyCategory>;
+export const CanvasRect = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+}) satisfies Codec<T.CanvasRect>;
+export const CanvasAgentPresence = z.object({
+  id: z.exactOptional(z.string()),
+  name: z.exactOptional(z.string()),
+  avatar: z.exactOptional(z.string()),
+  color: z.exactOptional(z.string()),
+  status: z.exactOptional(z.string()),
+}) satisfies Codec<T.CanvasAgentPresence>;
+export const NoteCanvasAllocateFrameRequest = z.object({
+  id: NoteId,
+  title: z.string(),
+  frameId: z.exactOptional(z.string()),
+  width: z.exactOptional(z.number()),
+  height: z.exactOptional(z.number()),
+  fill: z.exactOptional(z.string()),
+  placement: z.exactOptional(CanvasFramePlacement),
+  nearElementId: z.exactOptional(z.string()),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasAllocateFrameRequest>;
+export const NoteCanvasFrameResult = z.object({
+  noteId: NoteId,
+  seq: z.number(),
+  frameId: z.string(),
+  title: z.string(),
+  bounds: CanvasRect,
+}) satisfies Codec<T.NoteCanvasFrameResult>;
+export const CanvasFlowNodeInput = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.exactOptional(z.string()),
+  badge: z.exactOptional(z.string()),
+  shape: z.exactOptional(z.string()),
+  fill: z.exactOptional(z.string()),
+  w: z.exactOptional(z.number()),
+  h: z.exactOptional(z.number()),
+}) satisfies Codec<T.CanvasFlowNodeInput>;
+export const CanvasFlowEdgeInput = z.object({
+  id: z.exactOptional(z.string()),
+  from: z.string(),
+  to: z.string(),
+  label: z.exactOptional(z.string()),
+  style: z.exactOptional(z.string()),
+  curve: z.exactOptional(z.string()),
+}) satisfies Codec<T.CanvasFlowEdgeInput>;
+export const NoteCanvasDrawFlowchartRequest = z.object({
+  id: NoteId,
+  frameId: z.exactOptional(z.string()),
+  frameTitle: z.exactOptional(z.string()),
+  frameFill: z.exactOptional(z.string()),
+  direction: z.exactOptional(CanvasFlowDirection),
+  nodes: z.array(CanvasFlowNodeInput),
+  edges: z.array(CanvasFlowEdgeInput),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasDrawFlowchartRequest>;
+export const NoteCanvasAddStickyRequest = z.object({
+  id: NoteId,
+  category: CanvasStickyCategory,
+  title: z.string(),
+  body: z.exactOptional(z.string()),
+  stickyId: z.exactOptional(z.string()),
+  frameId: z.exactOptional(z.string()),
+  nearElementId: z.exactOptional(z.string()),
+  x: z.exactOptional(z.number()),
+  y: z.exactOptional(z.number()),
+  w: z.exactOptional(z.number()),
+  h: z.exactOptional(z.number()),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasAddStickyRequest>;
+export const NoteCanvasPinImageRequest = z.object({
+  id: NoteId,
+  uri: z.string(),
+  attachmentId: z.exactOptional(z.string()),
+  alt: z.exactOptional(z.string()),
+  elementId: z.exactOptional(z.string()),
+  frameId: z.exactOptional(z.string()),
+  nearElementId: z.exactOptional(z.string()),
+  x: z.exactOptional(z.number()),
+  y: z.exactOptional(z.number()),
+  w: z.exactOptional(z.number()),
+  h: z.exactOptional(z.number()),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasPinImageRequest>;
+export const NoteCanvasMutationResult = z.object({
+  noteId: NoteId,
+  seq: z.number(),
+  frameId: z.exactOptional(z.string()),
+  createdIds: z.array(z.string()),
+  bounds: CanvasRect,
+}) satisfies Codec<T.NoteCanvasMutationResult>;
 export const BaseSheet = z.object({
   id: z.string(),
   name: z.string(),

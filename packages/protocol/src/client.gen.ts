@@ -423,6 +423,16 @@ export abstract class VibeValleyApiMethods {
       /** Bidirectionally syncs `MediaAnnotation` pins in a `doc` note with an embedded `base` review checklist (creating one when absent). */
       syncReview: (a: T.NoteReviewSyncRequest, options?: { signal?: AbortSignal }): Promise<T.NoteReviewSyncResult> => this.call("note.base.syncReview", a, options),
     },
+    canvas: {
+      /** Allocates a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcasts live agent presence. */
+      allocateFrame: (a: T.NoteCanvasAllocateFrameRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasFrameResult> => this.call("note.canvas.allocateFrame", a, options),
+      /** Draws an auto-laid-out flowchart (nodes + labeled arrows) inside a target Frame in one atomic CRDT commit. */
+      drawFlowchart: (a: T.NoteCanvasDrawFlowchartRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.drawFlowchart", a, options),
+      /** Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to a target element. */
+      addSticky: (a: T.NoteCanvasAddStickyRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.addSticky", a, options),
+      /** Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard. */
+      pinImage: (a: T.NoteCanvasPinImageRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.pinImage", a, options),
+    },
     collab: {
       /** Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector. */
       export: (a: T.NoteCollabExportRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCollabExportResult> => this.call("note.collab.export", a, options),

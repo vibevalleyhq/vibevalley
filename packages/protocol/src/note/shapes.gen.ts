@@ -625,6 +625,35 @@ export type NoteDocAppendBlockRequest = { id: NoteId, block: DocBlock, afterBloc
 
 export type NoteDocApplyOpsRequest = { id: NoteId, ops: Array<DocMutationOp>, origin?: string, summary?: string, };
 
+export const CanvasFramePlacementValues = ["auto", "rightOf", "below"] as const;
+export type CanvasFramePlacement = (typeof CanvasFramePlacementValues)[number];
+
+export const CanvasFlowDirectionValues = ["lr", "tb"] as const;
+export type CanvasFlowDirection = (typeof CanvasFlowDirectionValues)[number];
+
+export const CanvasStickyCategoryValues = ["topic", "decision", "risk", "todo"] as const;
+export type CanvasStickyCategory = (typeof CanvasStickyCategoryValues)[number];
+
+export type CanvasRect = { x: number, y: number, w: number, h: number, };
+
+export type CanvasAgentPresence = { id?: string, name?: string, avatar?: string, color?: string, status?: string, };
+
+export type NoteCanvasAllocateFrameRequest = { id: NoteId, title: string, frameId?: string, width?: number, height?: number, fill?: string, placement?: CanvasFramePlacement, nearElementId?: string, agent?: CanvasAgentPresence, origin?: string, summary?: string, };
+
+export type NoteCanvasFrameResult = { noteId: NoteId, seq: number, frameId: string, title: string, bounds: CanvasRect, };
+
+export type CanvasFlowNodeInput = { id: string, title: string, body?: string, badge?: string, shape?: string, fill?: string, w?: number, h?: number, };
+
+export type CanvasFlowEdgeInput = { id?: string, from: string, to: string, label?: string, style?: string, curve?: string, };
+
+export type NoteCanvasDrawFlowchartRequest = { id: NoteId, frameId?: string, frameTitle?: string, frameFill?: string, direction?: CanvasFlowDirection, nodes: Array<CanvasFlowNodeInput>, edges: Array<CanvasFlowEdgeInput>, agent?: CanvasAgentPresence, origin?: string, summary?: string, };
+
+export type NoteCanvasAddStickyRequest = { id: NoteId, category: CanvasStickyCategory, title: string, body?: string, stickyId?: string, frameId?: string, nearElementId?: string, x?: number, y?: number, w?: number, h?: number, agent?: CanvasAgentPresence, origin?: string, summary?: string, };
+
+export type NoteCanvasPinImageRequest = { id: NoteId, uri: string, attachmentId?: string, alt?: string, elementId?: string, frameId?: string, nearElementId?: string, x?: number, y?: number, w?: number, h?: number, agent?: CanvasAgentPresence, origin?: string, summary?: string, };
+
+export type NoteCanvasMutationResult = { noteId: NoteId, seq: number, frameId?: string, createdIds: Array<string>, bounds: CanvasRect, };
+
 export const BaseColumnKindValues = ["text", "number", "select", "multiSelect", "date", "checkbox", "media", "issueRef", "agentRef", "agentAction", "noteRef", "formula", "rating", "progress", "url", "compare"] as const;
 export type BaseColumnKind = (typeof BaseColumnKindValues)[number];
 

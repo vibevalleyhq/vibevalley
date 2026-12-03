@@ -12,7 +12,9 @@ use vibevalley_protocol::{
     AcceptancePreset, ActorRef, ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseRunAgentColumnRequest,
     BaseRunAgentColumnResult, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest, BaseViewSnapshot, DocView, EntityKind, EntityLink,
     EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
-    NoteAssetImportRequest, NoteAssetImportResult, NoteCard, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest,
+    NoteAssetImportRequest, NoteAssetImportResult, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest,
+    NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCard, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest,
+    NoteFileWriteRequest,
     NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session,
     SuggestionChange,
 };
@@ -740,6 +742,52 @@ pub(super) async fn doc_append_block(
     let maker = caller.prepare_origin(&mut req.origin);
     req.after_block_id = non_empty_trimmed(req.after_block_id);
     tools.note.doc_append_block(&maker, &req).await.for_caller(caller)
+}
+
+pub(super) async fn canvas_allocate_frame(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCanvasAllocateFrameRequest,
+) -> Result<NoteCanvasFrameResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    req.title = require_non_empty(tool_name, "title", &req.title)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    tools.note.canvas_allocate_frame(&maker, &req).await.for_caller(caller)
+}
+
+pub(super) async fn canvas_draw_flowchart(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCanvasDrawFlowchartRequest,
+) -> Result<NoteCanvasMutationResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    tools.note.canvas_draw_flowchart(&maker, &req).await.for_caller(caller)
+}
+
+pub(super) async fn canvas_add_sticky(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCanvasAddStickyRequest,
+) -> Result<NoteCanvasMutationResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    req.title = require_non_empty(tool_name, "title", &req.title)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    tools.note.canvas_add_sticky(&maker, &req).await.for_caller(caller)
+}
+
+pub(super) async fn canvas_pin_image(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCanvasPinImageRequest,
+) -> Result<NoteCanvasMutationResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    tools.note.canvas_pin_image(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {

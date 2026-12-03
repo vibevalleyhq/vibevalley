@@ -276,6 +276,10 @@ const WRITE_TAGS: WriteTagTable = {
   "note.version.create": (input) => [resourceTag.note(input.id), resourceTag.notes(), resourceTag.noteHistory(input.id)],
   "note.doc.appendBlock": (input) => [resourceTag.noteDoc(input.id), resourceTag.noteLinks("note", input.id)],
   "note.doc.applyOps": (input) => [resourceTag.noteDoc(input.id), resourceTag.noteLinks("note", input.id)],
+  "note.canvas.allocateFrame": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
+  "note.canvas.drawFlowchart": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
+  "note.canvas.addSticky": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
+  "note.canvas.pinImage": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
   "note.file.write": (input) =>
     noteFilePathTags(
       input.id,

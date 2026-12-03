@@ -746,6 +746,11 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
         "vv_note_cover_set",
         "vv_doc_view",
         "vv_doc_append_block",
+        "vv_canvas_allocate_frame",
+        "vv_canvas_draw_flowchart",
+        "vv_canvas_add_sticky",
+        "vv_canvas_pin_image",
+        "vv_canvas_presence",
         "vv_base_view",
         "vv_base_create",
         "vv_base_schema_mutate",
@@ -843,6 +848,145 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
 
     let vdp_disc = rpc_no_auth(&door, 12, "tools/call", json!({ "name": "vv_vdp_discover", "arguments": {} }));
     assert_eq!(vdp_disc["result"]["isError"], false, "{vdp_disc}");
+
+    // 5. Multi-agent collaborative whiteboard: non-overlapping frames + flowchart + stickies + image + live presence.
+    let board_made = rpc_no_auth(
+        &door,
+        13,
+        "tools/call",
+        json!({ "name": "vv_note_create", "arguments": { "title": "War Room Whiteboard", "noteType": "canvas" } }),
+    );
+    assert_eq!(board_made["result"]["isError"], false, "{board_made}");
+    let board_id = serde_json::from_str::<Value>(&text_of(&board_made)).unwrap()["id"].as_str().unwrap().to_string();
+
+    let f1 = rpc_no_auth(
+        &door,
+        14,
+        "tools/call",
+        json!({
+            "name": "vv_canvas_allocate_frame",
+            "arguments": {
+                "id": board_id,
+                "title": "Claude Code · 后端架构",
+                "agent": { "id": "agent:claude", "name": "Claude Code", "color": "water", "status": "分配架构区…" }
+            }
+        }),
+    );
+    assert_eq!(f1["result"]["isError"], false, "{f1}");
+    let f1_json: Value = serde_json::from_str(&text_of(&f1)).unwrap();
+    let f1_id = f1_json["frameId"].as_str().unwrap().to_string();
+
+    let f2 = rpc_no_auth(
+        &door,
+        15,
+        "tools/call",
+        json!({
+            "name": "vv_canvas_allocate_frame",
+            "arguments": {
+                "id": board_id,
+                "title": "Codex · 风险与待办",
+                "agent": { "id": "agent:codex", "name": "Codex", "color": "leaf", "status": "分配评审区…" }
+            }
+        }),
+    );
+    assert_eq!(f2["result"]["isError"], false, "{f2}");
+    let f2_json: Value = serde_json::from_str(&text_of(&f2)).unwrap();
+    let f2_id = f2_json["frameId"].as_str().unwrap().to_string();
+    let b1 = &f1_json["bounds"];
+    let b2 = &f2_json["bounds"];
+    assert!(
+        b2["x"].as_f64().unwrap() >= b1["x"].as_f64().unwrap() + b1["w"].as_f64().unwrap()
+            || b2["y"].as_f64().unwrap() >= b1["y"].as_f64().unwrap() + b1["h"].as_f64().unwrap(),
+        "allocated frames must not overlap: b1={b1}, b2={b2}"
+    );
+
+    let flow = rpc_no_auth(
+        &door,
+        16,
+        "tools/call",
+        json!({
+            "name": "vv_canvas_draw_flowchart",
+            "arguments": {
+                "id": board_id,
+                "frameId": f1_id,
+                "direction": "lr",
+                "nodes": [
+                    { "id": "n_voice", "title": "MOSS Live", "shape": "pill", "fill": "leaf" },
+                    { "id": "n_hub", "title": "Loro CRDT Hub", "shape": "card", "fill": "water" }
+                ],
+                "edges": [
+                    { "from": "n_voice", "to": "n_hub", "label": "Tool Call" }
+                ],
+                "agent": { "id": "agent:claude", "name": "Claude Code", "color": "water", "status": "绘制流程图…" }
+            }
+        }),
+    );
+    assert_eq!(flow["result"]["isError"], false, "{flow}");
+
+    let sticky = rpc_no_auth(
+        &door,
+        17,
+        "tools/call",
+        json!({
+            "name": "vv_canvas_add_sticky",
+            "arguments": {
+                "id": board_id,
+                "frameId": f2_id,
+                "category": "risk",
+                "title": "并发帧防重叠",
+                "body": "服务端 per-note lock + CRDT",
+                "agent": { "id": "agent:codex", "name": "Codex", "color": "leaf", "status": "贴风险便签…" }
+            }
+        }),
+    );
+    assert_eq!(sticky["result"]["isError"], false, "{sticky}");
+
+    let img = rpc_no_auth(
+        &door,
+        18,
+        "tools/call",
+        json!({
+            "name": "vv_canvas_pin_image",
+            "arguments": {
+                "id": board_id,
+                "frameId": f2_id,
+                "uri": "asset/architecture.png",
+                "alt": "白板架构草图",
+                "agent": { "id": "agent:vivian", "name": "Vivian", "color": "wheat", "status": "贴入参考图…" }
+            }
+        }),
+    );
+    assert_eq!(img["result"]["isError"], false, "{img}");
+
+    let pres = rpc_no_auth(
+        &door,
+        19,
+        "tools/call",
+        json!({
+            "name": "vv_canvas_presence",
+            "arguments": {
+                "id": board_id,
+                "presence": {
+                    "id": "agent:antigravity",
+                    "name": "Antigravity",
+                    "color": "accent",
+                    "kind": "highlight",
+                    "x": 48, "y": 48, "w": 300, "h": 180,
+                    "status": "总控巡检中…",
+                    "updatedAt": 0
+                }
+            }
+        }),
+    );
+    assert_eq!(pres["result"]["isError"], false, "{pres}");
+    let pres_json: Value = serde_json::from_str(&text_of(&pres)).unwrap();
+    let peers = pres_json["peers"].as_array().unwrap();
+    assert!(peers.len() >= 4, "expected all 4 concurrent agents in presence snapshot: {pres_json}");
+
+    let board_read = rpc_no_auth(&door, 20, "tools/call", json!({ "name": "vv_note_read", "arguments": { "id": board_id } }));
+    assert_eq!(board_read["result"]["isError"], false, "{board_read}");
+    let board_text = text_of(&board_read);
+    assert!(board_text.contains("MOSS Live") && board_text.contains("Loro CRDT Hub") && board_text.contains("并发帧防重叠") && board_text.contains("asset/architecture.png"));
 
     drop(listener);
     vibevalley_kit::rt::block_on(app.close());

@@ -861,6 +861,7 @@ pub struct NoteSuggestionFollowPayload {
 }
 
 crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
     pub enum NotePresenceKind {
         Cursor => "cursor",
         Selection => "selection",
@@ -870,7 +871,7 @@ crate::wire_enum! {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -883,7 +884,7 @@ pub struct ViewportRect {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -908,12 +909,13 @@ pub struct NotePresence {
     pub viewport: Option<ViewportRect>,
     #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
     pub session_id: Option<SessionId>,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
 /// Omit `presence` to remove the caller's live presence entry immediately.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -2156,6 +2158,205 @@ pub struct NoteDocAppendBlockRequest {
 }
 
 // ============================================================================
+// Multi-Agent Collaborative Whiteboard Canvas (#367)
+// ============================================================================
+
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum CanvasFramePlacement {
+        #[default]
+        Auto => "auto",
+        RightOf => "rightOf",
+        Below => "below",
+    }
+}
+
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum CanvasFlowDirection {
+        #[default]
+        Lr => "lr",
+        Tb => "tb",
+    }
+}
+
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum CanvasStickyCategory {
+        #[default]
+        Topic => "topic",
+        Decision => "decision",
+        Risk => "risk",
+        Todo => "todo",
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasRect {
+    pub x: JsNumber,
+    pub y: JsNumber,
+    pub w: JsNumber,
+    pub h: JsNumber,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasAgentPresence {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub avatar: Option<String>,
+    pub color: Option<String>,
+    pub status: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasAllocateFrameRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub title: String,
+    pub frame_id: Option<String>,
+    pub width: Option<JsNumber>,
+    pub height: Option<JsNumber>,
+    pub fill: Option<String>,
+    pub placement: Option<CanvasFramePlacement>,
+    pub near_element_id: Option<String>,
+    pub agent: Option<CanvasAgentPresence>,
+    pub origin: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasFrameResult {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub note_id: NoteId,
+    pub seq: i64,
+    pub frame_id: String,
+    pub title: String,
+    pub bounds: CanvasRect,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasFlowNodeInput {
+    pub id: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub badge: Option<String>,
+    pub shape: Option<String>,
+    pub fill: Option<String>,
+    pub w: Option<JsNumber>,
+    pub h: Option<JsNumber>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasFlowEdgeInput {
+    pub id: Option<String>,
+    pub from: String,
+    pub to: String,
+    pub label: Option<String>,
+    pub style: Option<String>,
+    pub curve: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasDrawFlowchartRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub frame_id: Option<String>,
+    pub frame_title: Option<String>,
+    pub frame_fill: Option<String>,
+    pub direction: Option<CanvasFlowDirection>,
+    pub nodes: Vec<CanvasFlowNodeInput>,
+    #[serde(default)]
+    pub edges: Vec<CanvasFlowEdgeInput>,
+    pub agent: Option<CanvasAgentPresence>,
+    pub origin: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasAddStickyRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub category: CanvasStickyCategory,
+    pub title: String,
+    pub body: Option<String>,
+    pub sticky_id: Option<String>,
+    pub frame_id: Option<String>,
+    pub near_element_id: Option<String>,
+    pub x: Option<JsNumber>,
+    pub y: Option<JsNumber>,
+    pub w: Option<JsNumber>,
+    pub h: Option<JsNumber>,
+    pub agent: Option<CanvasAgentPresence>,
+    pub origin: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasPinImageRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub uri: String,
+    pub attachment_id: Option<String>,
+    pub alt: Option<String>,
+    pub element_id: Option<String>,
+    pub frame_id: Option<String>,
+    pub near_element_id: Option<String>,
+    pub x: Option<JsNumber>,
+    pub y: Option<JsNumber>,
+    pub w: Option<JsNumber>,
+    pub h: Option<JsNumber>,
+    pub agent: Option<CanvasAgentPresence>,
+    pub origin: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasMutationResult {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub note_id: NoteId,
+    pub seq: i64,
+    pub frame_id: Option<String>,
+    pub created_ids: Vec<String>,
+    pub bounds: CanvasRect,
+}
+
+// ============================================================================
 // Multi-Dimensional Database Base (#32, #38, #40)
 // ============================================================================
 
@@ -2975,6 +3176,19 @@ crate::typescript::module! {
     NoteDocViewRequest,
     NoteDocAppendBlockRequest,
     NoteDocApplyOpsRequest,
+    CanvasFramePlacement,
+    CanvasFlowDirection,
+    CanvasStickyCategory,
+    CanvasRect,
+    CanvasAgentPresence,
+    NoteCanvasAllocateFrameRequest,
+    NoteCanvasFrameResult,
+    CanvasFlowNodeInput,
+    CanvasFlowEdgeInput,
+    NoteCanvasDrawFlowchartRequest,
+    NoteCanvasAddStickyRequest,
+    NoteCanvasPinImageRequest,
+    NoteCanvasMutationResult,
     BaseColumnKind,
     BaseViewKind,
     BaseRowDensity,
