@@ -24,7 +24,7 @@
 ## 模型和不变量
 
 - **双层 SSOT**：未上线规划、缺陷与提案留 VibeValley Issues（带 `Category`/`Domain Tags`/`priority`/`criteria`，`architecture` 须写 `Alternatives considered`）；长期架构现状沉淀进 `docs/subsystems/*.md`，`## 还没做的` 仅用 `#NN` 索引 Issue。
-- **链接与报错规范**：文档链接从仓库根写起，反引号源码路径须存在（`doc-links.ts`）；自定义 lint 报错须含原因、`Fix:` 与 `See`；`xtask` 诊断统一 `--json` 输出（`rule`/`file`/`line`/`symbol`/`why`/`fix_hint`）。
+- **链接、上限与报错规范**：文档链接从仓库根写起，反引号源码路径须存在，根目录 `AGENTS.md` 受 10 KB L1 上下文上限守卫（`doc-links.ts`）；自定义 lint 报错须含原因、`Fix:` 与 `See`；`xtask` 诊断统一 `--json` 输出（`rule`/`file`/`line`/`symbol`/`why`/`fix_hint`）。
 - **按语言静态门禁与度量原则**：Rust 靠类型、`clippy -D warnings` 与测试；TS 靠 `tsrs` + `oxlint`，`apps/mac/ui` 靠 `mac-nsh-check`。原生 `xtask` 产出 `crap`/`dry`/`mutate`/`uml`/`ssot` 度量，不引入外部重复 CLI，也不对文件/函数行数设机械硬门槛。
 - **虚拟时钟、死代码与回归保护**：异步超时用 `start_paused` + `ManualClock` + `TurnGate` 替代 `sleep`；4 个原子内核走 `just rust-loom`。`just deadcode` 零容忍死代码；改/删 `regression:` 测试或 `fix/` 未补回归测试须在 PR `## Regression` 说明。
 - **微 Loop 熔断、活文档与四步验收**：需求先在工单活文档写 3–8 行目标与 `criteria` 再派工；探索走 `spike/*`（不合 `main`），生产单 Checkpoint ≤ 15 文件。执行会话按「局部改动 → 读真实输出 → 对照自检」循环，同一前提连败 2 次即熔断上报；高危评审与性能优化按 [interrogate](.agents/skills/vv-governance/references/interrogate.md)、[blast-radius](.agents/skills/vv-governance/references/blast-radius.md) 与 [benchmark-checklist](.agents/skills/vv-governance/references/benchmark-checklist.md) 执行。
@@ -56,7 +56,7 @@
 - **零新依赖 `xtask` + 拒绝机械行数门槛**：避免多套工具配置漂移与凑数切文件；TS 共用原语由 `primitives.md` 自动生成防重复造轮子。
 - **原素材分仓**：原始高清资产留 `vibevalley-assets`，保持主仓轻量。不引入多 CLI 套壳或多 PR 堆叠链（单 PR 有序 commits 后 squash）。
 
-## 还没做的（按条件触发的白皮书治理项）
+## 还没做的（按条件触发的治理项）
 
 | 治理项 | 做法 | 触发时机 |
 |---|---|---|

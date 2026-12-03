@@ -4,6 +4,9 @@ import { dirname, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 
+/** Hard UTF-8 byte ceiling on root `AGENTS.md` to prevent L1 always-on context bloat. */
+const AGENTS_MD_MAX_BYTES = 10_000;
+
 const LINK = /\]\(([^)\s]+)\)/gu;
 
 /** A path with a folder and a source file's extension; files in the user's home (`orchestrator/orchestrator.jsonl`) have none of these. */
@@ -90,6 +93,12 @@ function agentsDirectoryTreeErrors(): string[] {
     return hasWorkspaceRootDirs ? ["AGENTS.md: missing file"] : [];
   }
   const text = readFileSync(agentsPath, "utf8");
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > AGENTS_MD_MAX_BYTES) {
+    errors.push(
+      `AGENTS.md: ${bytes} bytes exceeds ${AGENTS_MD_MAX_BYTES}-byte L1 context ceiling. Fix: sink directory-specific details into crates/AGENTS.md, apps/AGENTS.md, or docs/, and delete rules already enforced by static checks. See docs/AGENTS.md`,
+    );
+  }
   const match = /^## 目录\s*\n+```[^\n]*\n([\s\S]*?)\n```/mu.exec(text);
   if (!match?.[1]) return ["AGENTS.md: missing fenced directory tree under `## 目录`"];
 

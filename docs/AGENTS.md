@@ -8,8 +8,8 @@
 
 | 层 | 负责 | 不放 |
 |---|---|---|
-| 根目录 [AGENTS.md](AGENTS.md) | 常驻规矩：每次会话都要放在上下文里的规则，一到三行一条，链接到它的家 | 故事、例子、一次性的步骤、从别处抄来的内容 |
-| 子目录 `AGENTS.md`（如本文） | 只对那个子目录的规矩 | 根目录已经有的 |
+| 根目录 [AGENTS.md](AGENTS.md) | 常驻规矩：每次会话都要放在上下文里的全局红线与路由表，受 `doc-links.ts` 的 10 KB 上限守卫；已机检的条文应及时删除 | 故事、例子、局部目录细节、已由 lint/clippy/xtask 拦住的细则 |
+| 子目录 `AGENTS.md`（[crates/AGENTS.md](crates/AGENTS.md)、[apps/AGENTS.md](apps/AGENTS.md)、本文） | 只对那个子目录的规矩 | 根目录已经有的 |
 | [README.md](docs/README.md) | 唯一的手工文档地图和用语表 | 文档内容本身、另一份子系统或参考清单 |
 | 教程：[guide.md](docs/guide.md)、[development.md](docs/development.md) | 照着做走到一个结果：使用、开发、素材生成和切图 | 完整的清单和表（链接到参考）、理由 |
 | [architecture.md](docs/architecture.md) | 按顺序的地图：分层、核心状态、事件流、接口和存储；改 `apps/`、`packages/` 之前读 | 各子系统的细节、决策理由 |
