@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::engine::whiteboard::model::{AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, ElementId, Point2, Rect2, Vec2};
+use crate::engine::whiteboard::model::{AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, ElementId, Point2, Rect2, StrokePoint, Vec2};
 
 pub const MIN_ZOOM: f64 = 0.1;
 pub const MAX_ZOOM: f64 = 4.0;
@@ -104,6 +104,30 @@ impl CubicSegment {
         let count = steps.max(4);
         (0..=count).map(|i| self.eval(i as f64 / count as f64)).collect()
     }
+
+    /// Approximate arc length of the cubic segment via chord summation.
+    pub fn approx_length(self) -> f64 {
+        let pts = self.sample(12);
+        pts.windows(2).map(|w| w[0].distance(w[1])).sum()
+    }
+
+    /// Exact de Casteljau prefix subdivision for parameter `t` in `[0, 1]`.
+    pub fn split_prefix(self, t: f64) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let lerp = |a: Point2, b: Point2| Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        let p01 = lerp(self.p0, self.c1);
+        let p12 = lerp(self.c1, self.c2);
+        let p23 = lerp(self.c2, self.p3);
+        let p012 = lerp(p01, p12);
+        let p123 = lerp(p12, p23);
+        let p0123 = lerp(p012, p123);
+        Self {
+            p0: self.p0,
+            c1: p01,
+            c2: p012,
+            p3: p0123,
+        }
+    }
 }
 
 pub fn catmull_rom_cubics(points: &[Point2], tension: f64) -> Vec<CubicSegment> {
@@ -202,6 +226,123 @@ pub fn sample_polyline(points: &[Point2], t: f64) -> Point2 {
         acc += len;
     }
     *dense.last().unwrap_or(&Point2::ZERO)
+}
+
+/// Progressively trims a polyline to normalized arc-length fraction `t` in `[0, 1]`.
+pub fn trim_polyline(points: &[Point2], t: f64) -> Vec<Point2> {
+    let clamped = t.clamp(0.0, 1.0);
+    if points.is_empty() || clamped <= 0.0 {
+        return Vec::new();
+    }
+    if clamped >= 1.0 || points.len() < 2 {
+        return points.to_vec();
+    }
+    let mut lengths = Vec::with_capacity(points.len() - 1);
+    let mut total = 0.0;
+    for pair in points.windows(2) {
+        let len = pair[0].distance(pair[1]);
+        lengths.push(len);
+        total += len;
+    }
+    if total <= 1e-6 {
+        return points.to_vec();
+    }
+    let target = clamped * total;
+    let mut out = Vec::with_capacity(points.len());
+    out.push(points[0]);
+    let mut acc = 0.0;
+    for (idx, len) in lengths.into_iter().enumerate() {
+        let a = points[idx];
+        let b = points[idx + 1];
+        if acc + len < target && idx + 1 < points.len() - 1 {
+            out.push(b);
+            acc += len;
+        } else {
+            let local_t = if len <= 1e-9 { 1.0 } else { ((target - acc) / len).clamp(0.0, 1.0) };
+            out.push(Point2::new(a.x + (b.x - a.x) * local_t, a.y + (b.y - a.y) * local_t));
+            break;
+        }
+    }
+    out
+}
+
+/// Progressively trims an arrow `RouteShape` (polyline or cubic chain) to arc-length fraction `t` in `[0, 1]`.
+pub fn trim_route_shape(shape: &RouteShape, t: f64) -> RouteShape {
+    let clamped = t.clamp(0.0, 1.0);
+    match shape {
+        RouteShape::Polyline(pts) => RouteShape::Polyline(trim_polyline(pts, clamped)),
+        RouteShape::Cubics(segs) => {
+            if segs.is_empty() || clamped <= 0.0 {
+                return RouteShape::Cubics(Vec::new());
+            }
+            if clamped >= 1.0 {
+                return RouteShape::Cubics(segs.clone());
+            }
+            let lengths: Vec<f64> = segs.iter().map(|s| s.approx_length()).collect();
+            let total: f64 = lengths.iter().sum();
+            if total <= 1e-6 {
+                return RouteShape::Cubics(segs.clone());
+            }
+            let target = clamped * total;
+            let mut out = Vec::with_capacity(segs.len());
+            let mut acc = 0.0;
+            for (idx, (&seg, len)) in segs.iter().zip(lengths).enumerate() {
+                if acc + len < target && idx + 1 < segs.len() {
+                    out.push(seg);
+                    acc += len;
+                } else {
+                    let local_t = if len <= 1e-9 { 1.0 } else { ((target - acc) / len).clamp(0.0, 1.0) };
+                    if local_t > 1e-6 {
+                        out.push(seg.split_prefix(local_t));
+                    }
+                    break;
+                }
+            }
+            RouteShape::Cubics(out)
+        }
+    }
+}
+
+/// Progressively trims freedraw `StrokePoint`s along arc length `t` in `[0, 1]`, interpolating pressure at the tip.
+pub fn trim_stroke_points(points: &[StrokePoint], t: f64) -> Vec<StrokePoint> {
+    let clamped = t.clamp(0.0, 1.0);
+    if points.is_empty() || clamped <= 0.0 {
+        return Vec::new();
+    }
+    if clamped >= 1.0 || points.len() < 2 {
+        return points.to_vec();
+    }
+    let mut lengths = Vec::with_capacity(points.len() - 1);
+    let mut total = 0.0;
+    for pair in points.windows(2) {
+        let len = Point2::new(pair[0].x, pair[0].y).distance(Point2::new(pair[1].x, pair[1].y));
+        lengths.push(len);
+        total += len;
+    }
+    if total <= 1e-6 {
+        return points.to_vec();
+    }
+    let target = clamped * total;
+    let mut out = Vec::with_capacity(points.len());
+    out.push(points[0]);
+    let mut acc = 0.0;
+    for (idx, len) in lengths.into_iter().enumerate() {
+        let a = points[idx];
+        let b = points[idx + 1];
+        if acc + len < target && idx + 1 < points.len() - 1 {
+            out.push(b);
+            acc += len;
+        } else {
+            let local_t = if len <= 1e-9 { 1.0 } else { ((target - acc) / len).clamp(0.0, 1.0) };
+            out.push(StrokePoint {
+                x: a.x + (b.x - a.x) * local_t,
+                y: a.y + (b.y - a.y) * local_t,
+                pressure: a.pressure + (b.pressure - a.pressure) * local_t as f32,
+            });
+            break;
+        }
+    }
+    out
 }
 
 /// Projects `pt` onto the ribbon polyline and returns normalized arc-length `t` in `[0, 1]`.
@@ -686,4 +827,76 @@ pub fn rotated_bbox(rect: Rect2, angle_deg: f64) -> Rect2 {
         max_y = max_y.max(c.y);
     }
     Rect2::new(min_x, min_y, max_x - min_x, max_y - min_y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trim_polyline_progressively_reveals_segments() {
+        let pts = vec![Point2::new(0.0, 0.0), Point2::new(100.0, 0.0), Point2::new(100.0, 100.0)];
+
+        assert!(trim_polyline(&pts, 0.0).is_empty());
+
+        let half = trim_polyline(&pts, 0.5);
+        assert_eq!(half.len(), 2);
+        assert_eq!(half[0], Point2::new(0.0, 0.0));
+        assert!((half[1].x - 100.0).abs() < 1e-6);
+        assert!(half[1].y.abs() < 1e-6);
+
+        let three_quarters = trim_polyline(&pts, 0.75);
+        assert_eq!(three_quarters.len(), 3);
+        assert_eq!(three_quarters[1], Point2::new(100.0, 0.0));
+        assert!((three_quarters[2].x - 100.0).abs() < 1e-6);
+        assert!((three_quarters[2].y - 50.0).abs() < 1e-6);
+
+        assert_eq!(trim_polyline(&pts, 1.0), pts);
+    }
+
+    #[test]
+    fn trim_route_shape_handles_cubics_from_zero_to_full() {
+        let seg = CubicSegment {
+            p0: Point2::new(0.0, 0.0),
+            c1: Point2::new(40.0, 0.0),
+            c2: Point2::new(60.0, 100.0),
+            p3: Point2::new(100.0, 100.0),
+        };
+        let shape = RouteShape::Cubics(vec![seg]);
+
+        assert_eq!(trim_route_shape(&shape, 0.0), RouteShape::Cubics(Vec::new()));
+
+        let RouteShape::Cubics(mid) = trim_route_shape(&shape, 0.5) else {
+            panic!("expected cubic route");
+        };
+        assert_eq!(mid.len(), 1);
+        let expected_mid = seg.eval(0.5);
+        assert!((mid[0].p0.x - 0.0).abs() < 1e-6);
+        assert!((mid[0].p3.x - expected_mid.x).abs() < 1e-6);
+        assert!((mid[0].p3.y - expected_mid.y).abs() < 1e-6);
+
+        assert_eq!(trim_route_shape(&shape, 1.0), shape);
+    }
+
+    #[test]
+    fn trim_stroke_points_interpolates_coordinates_and_pressure() {
+        let pts = vec![
+            StrokePoint { x: 0.0, y: 0.0, pressure: 0.2 },
+            StrokePoint {
+                x: 100.0,
+                y: 0.0,
+                pressure: 0.8,
+            },
+        ];
+
+        assert!(trim_stroke_points(&pts, 0.0).is_empty());
+
+        let half = trim_stroke_points(&pts, 0.5);
+        assert_eq!(half.len(), 2);
+        assert!((half[1].x - 50.0).abs() < 1e-6);
+        assert!(half[1].y.abs() < 1e-6);
+        assert!((half[1].pressure - 0.5).abs() < 1e-5);
+
+        assert_eq!(trim_stroke_points(&pts, 1.0), pts);
+    }
 }

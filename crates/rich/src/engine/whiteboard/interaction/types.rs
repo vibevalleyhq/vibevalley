@@ -106,6 +106,55 @@ pub struct AnimationStepResult {
     pub still_animating: bool,
 }
 
+/// Active entrance animation state for a newly appearing whiteboard element.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ElementAppearState {
+    /// Remaining stagger delay in seconds before entrance begins (`>= 0.0`).
+    pub delay_secs: f32,
+    /// Normalized animation progress in `[0.0, 1.0]` once `delay_secs` reaches `0.0`.
+    pub progress: f32,
+    /// Total duration of the entrance animation in seconds.
+    pub duration_secs: f32,
+}
+
+impl ElementAppearState {
+    pub fn new(delay_secs: f32, duration_secs: f32) -> Self {
+        Self {
+            delay_secs: delay_secs.max(0.0),
+            progress: 0.0,
+            duration_secs: duration_secs.max(0.01),
+        }
+    }
+
+    pub fn is_finished(self) -> bool {
+        self.delay_secs <= 0.0 && self.progress >= 0.999
+    }
+
+    /// Advances the animation by `dt_secs` and returns `true` when visible `progress` changed.
+    pub fn advance(&mut self, dt_secs: f32) -> bool {
+        let mut remaining = dt_secs.max(0.0);
+        if self.delay_secs > 0.0 {
+            if remaining <= self.delay_secs {
+                self.delay_secs -= remaining;
+                return false;
+            }
+            remaining -= self.delay_secs;
+            self.delay_secs = 0.0;
+        }
+        let prev = self.progress;
+        self.progress = (self.progress + remaining / self.duration_secs).min(1.0);
+        (self.progress - prev).abs() > 1e-6 || self.is_finished()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct PresenceGlide {
+    pub(super) from: AnimatedPresencePose,
+    pub(super) to: AnimatedPresencePose,
+    pub(super) elapsed: f64,
+    pub(super) duration: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ControllerEffect {
     FlushBatch(Vec<WhiteboardWriteInput>),

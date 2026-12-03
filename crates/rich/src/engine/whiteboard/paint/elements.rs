@@ -4,8 +4,10 @@ use nsh_core::canvas::{CanvasGradient, CanvasTextAlign, CanvasTextBaseline, Line
 use nsh_core::prelude::{Bounds, Hsla, Painter, Percentage, point, px, radians, size};
 
 use crate::engine::whiteboard::geometry::{
-    ArrowGeometry, CubicSegment, HeadShape, RouteShape, arrowhead_geometry, catmull_rom_cubics, route_arrow, sample_polyline,
+    ArrowGeometry, CubicSegment, HeadShape, RouteShape, arrowhead_geometry, catmull_rom_cubics, route_arrow, sample_polyline, trim_route_shape,
+    trim_stroke_points,
 };
+use crate::engine::whiteboard::interaction::{ElementAppearState, ease_out_cubic, ease_out_spring};
 use crate::engine::whiteboard::layout::{measure_text_span, resolve_arrow_label_positions};
 use crate::engine::whiteboard::model::{
     ArrowHead, BoardDoc, ElementId, ElementKind, ElementRecord, MilestoneKind, Point2, Rect2, StrokeStyle, TimelineMilestone, Vec2, WbFill,
@@ -65,7 +67,7 @@ pub fn paint_board_into_painter_animated(
     editing_milestone: Option<usize>,
     anim_hidden_ids: &BTreeSet<ElementId>,
     fast_shadows: bool,
-    element_appear: Option<&HashMap<ElementId, f32>>,
+    element_appear: Option<&HashMap<ElementId, ElementAppearState>>,
 ) -> Painter {
     let should_draw = |idx: usize, el: &ElementRecord| -> bool {
         if anim_hidden_ids.contains(&el.id) {
@@ -73,7 +75,7 @@ pub fn paint_board_into_painter_animated(
         }
         visible_indices.is_none_or(|vis| vis.contains(&idx))
     };
-    let appear_of = |id: &ElementId| -> f32 { element_appear.and_then(|m| m.get(id).copied()).unwrap_or(1.0) };
+    let appear_of = |id: &ElementId| -> f32 { element_appear.and_then(|m| m.get(id).map(|s| s.progress)).unwrap_or(1.0) };
 
     // Pass 1: Containers & Claims
     for (idx, el) in doc.elements.iter().enumerate() {
@@ -194,30 +196,30 @@ fn paint_element_with_label_pos(
     appear_prog: f32,
     arrow_label_pos: Option<Point2>,
 ) -> Painter {
-    let has_rot = el.rotation_deg.abs() > 1e-4 && !el.is_arrow();
     let is_entering = appear_prog < 0.999;
-    let appear_ease = if is_entering {
-        let t = appear_prog.clamp(0.0, 1.0);
-        1.0 - (1.0 - t).powi(3)
-    } else {
-        1.0
-    };
-    let alpha = if is_entering {
-        el.opacity.clamp(0.05, 1.0) * (0.32 + 0.68 * appear_ease)
+    if is_entering && appear_prog <= 0.001 {
+        return painter;
+    }
+    let is_stroke = matches!(el.kind, ElementKind::Arrow { .. } | ElementKind::Path { .. });
+    let has_rot = el.rotation_deg.abs() > 1e-4 && !el.is_arrow();
+    let appear_ease = if is_entering { ease_out_cubic(appear_prog) } else { 1.0 };
+    let pop_entering = is_entering && !is_stroke;
+    let alpha = if pop_entering {
+        (el.opacity.clamp(0.0, 1.0) * appear_ease).clamp(0.0, 1.0)
     } else {
         el.opacity
     };
     let has_alpha = alpha < 0.995;
     let center = el.bbox(lookup).center();
 
-    if has_rot || has_alpha || is_entering {
+    if has_rot || has_alpha || pop_entering {
         painter = painter.save();
         if has_alpha {
-            painter = painter.global_alpha(alpha.clamp(0.05, 1.0));
+            painter = painter.global_alpha(alpha.clamp(0.0, 1.0));
         }
-        if is_entering && !el.is_arrow() {
-            let s = 0.86 + 0.14 * appear_ease;
-            let lift = (1.0 - appear_ease) * 10.0;
+        if pop_entering {
+            let s = 0.92 + 0.08 * ease_out_spring(appear_prog);
+            let lift = (1.0 - appear_ease) * 8.0;
             painter = painter
                 .translate(center.x as f32, (center.y as f32) + lift)
                 .scale(s, s)
@@ -286,6 +288,7 @@ fn paint_element_with_label_pos(
                     *stroke_width,
                     if hide_text { None } else { label.as_deref() },
                     pal,
+                    appear_ease,
                 )
             } else {
                 painter
@@ -394,28 +397,39 @@ fn paint_element_with_label_pos(
             stroke,
             stroke_width,
             mode,
-        } => paint_ink_stroke(painter, points, stroke, *stroke_width, *mode, pal),
+        } => {
+            if is_entering {
+                let revealed = trim_stroke_points(points, f64::from(appear_ease));
+                if revealed.len() >= 2 {
+                    paint_ink_stroke(painter, &revealed, stroke, *stroke_width, *mode, pal)
+                } else {
+                    painter
+                }
+            } else {
+                paint_ink_stroke(painter, points, stroke, *stroke_width, *mode, pal)
+            }
+        }
     };
 
-    if is_entering && !el.is_arrow() {
-        let glow_rect = el.bbox(lookup).expand(f64::from((1.0 - appear_ease) * 6.0));
+    if pop_entering {
+        let glow_rect = el.bbox(lookup).expand(f64::from((1.0 - appear_ease) * 5.0));
         let glow_bounds = Bounds::new(
             point(px(glow_rect.x as f32), px(glow_rect.y as f32)),
             size(px(glow_rect.w as f32), px(glow_rect.h as f32)),
         );
         let ring = Hsla {
-            a: (1.0 - appear_ease) * 0.65,
+            a: (appear_ease * (1.0 - appear_ease) * 1.4).min(0.45),
             ..pal.selection
         };
         painter = painter
             .begin_path()
             .stroke_color(ring)
-            .line_width(2.0)
+            .line_width(1.8)
             .round_rect(glow_bounds, px(12.0))
             .stroke();
     }
 
-    if has_rot || has_alpha || is_entering {
+    if has_rot || has_alpha || pop_entering {
         painter = painter.restore();
     }
     painter
@@ -507,7 +521,13 @@ fn paint_arrow_geom(
     width: f32,
     label: Option<&str>,
     pal: &WhiteboardPalette,
+    reveal_t: f32,
 ) -> Painter {
+    let reveal_t = reveal_t.clamp(0.0, 1.0);
+    if reveal_t <= 0.001 {
+        return painter;
+    }
+
     painter = painter
         .save()
         .stroke_color(color)
@@ -521,17 +541,40 @@ fn paint_arrow_geom(
         StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(5.0)]),
     }
 
-    painter = trace_route_shape(painter.begin_path(), &geom.shape).stroke().restore();
+    let trimmed;
+    let shape = if reveal_t < 0.999 {
+        trimmed = trim_route_shape(&geom.shape, f64::from(reveal_t));
+        &trimmed
+    } else {
+        &geom.shape
+    };
+    painter = trace_route_shape(painter.begin_path(), shape).stroke().restore();
 
     let head_scale = (f64::from(width) / 1.75).clamp(0.85, 1.45);
-    if let Some(shape) = arrowhead_geometry(geom.start, vec2_neg(geom.start_dir), start_head, head_scale) {
-        painter = paint_head_shape(painter, shape, color);
+    let start_alpha = if reveal_t < 0.999 { (reveal_t / 0.2).clamp(0.0, 1.0) } else { 1.0 };
+    if start_alpha > 0.01
+        && let Some(head) = arrowhead_geometry(geom.start, vec2_neg(geom.start_dir), start_head, head_scale)
+    {
+        let head_color = Hsla {
+            a: color.a * start_alpha,
+            ..color
+        };
+        painter = paint_head_shape(painter, head, head_color);
     }
-    if let Some(shape) = arrowhead_geometry(geom.end, geom.end_dir, end_head, head_scale) {
-        painter = paint_head_shape(painter, shape, color);
+    let end_alpha = if reveal_t < 0.999 { ((reveal_t - 0.85) / 0.15).clamp(0.0, 1.0) } else { 1.0 };
+    if end_alpha > 0.01
+        && let Some(head) = arrowhead_geometry(geom.end, geom.end_dir, end_head, head_scale)
+    {
+        let head_color = Hsla {
+            a: color.a * end_alpha,
+            ..color
+        };
+        painter = paint_head_shape(painter, head, head_color);
     }
 
-    if let Some(text) = label
+    let label_alpha = if reveal_t < 0.999 { ((reveal_t - 0.5) / 0.35).clamp(0.0, 1.0) } else { 1.0 };
+    if label_alpha > 0.01
+        && let Some(text) = label
         && !text.trim().is_empty()
     {
         let lw = measure_text_span(text, 11.5, true) + 16.0;
@@ -539,12 +582,19 @@ fn paint_arrow_geom(
             point(px((geom.label_pos.x - lw * 0.5) as f32), px((geom.label_pos.y - 11.0) as f32)),
             size(px(lw as f32), px(22.0)),
         );
+        let fade_label = label_alpha < 0.995;
+        if fade_label {
+            painter = painter.save().global_alpha(label_alpha);
+        }
         painter = fill_and_stroke_round_rect(painter, lb, 6.0, pal.arrow_label_bg, pal.line, 1.0)
             .fill_color(pal.ink)
             .font("600 11px 'PingFang SC', system-ui, sans-serif")
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Middle)
             .fill_text(text, geom.label_pos.x as f32, geom.label_pos.y as f32);
+        if fade_label {
+            painter = painter.restore();
+        }
     }
 
     painter
