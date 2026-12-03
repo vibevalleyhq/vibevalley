@@ -156,11 +156,14 @@ impl<R> TableDef<R> {
 
 /// Zero-proc-macro declarative table schema: defines a typed `Row` struct implementing
 /// [`FromSqlRow`] plus a companion module holding `TABLE`, `COLUMNS`, and typed [`crate::db::Col`] tokens.
+/// Supports optional SQL column renames via `pub field as "sql_col": Ty`.
 #[macro_export]
 macro_rules! sql_table {
+    (@col_name $col:ident) => { stringify!($col) };
+    (@col_name $col:ident $sql_name:literal) => { $sql_name };
     (
         $vis:vis $mod_name:ident ($table_name:literal) -> $row_name:ident {
-            $( $fvis:vis $col:ident : $ty:ty ),+ $(,)?
+            $( $fvis:vis $col:ident $(as $sql_name:literal)? : $ty:ty ),+ $(,)?
         }
     ) => {
         #[derive(Debug, Clone, PartialEq)]
@@ -171,7 +174,7 @@ macro_rules! sql_table {
         impl $crate::db::qb::FromSqlRow for $row_name {
             fn from_sql_row(row: &$crate::db::qb::SqlRow) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
                 Ok(Self {
-                    $( $col: row.get::<$ty>(stringify!($col))?, )+
+                    $( $col: row.get::<$ty>($crate::sql_table!(@col_name $col $($sql_name)?))?, )+
                 })
             }
         }
@@ -181,11 +184,130 @@ macro_rules! sql_table {
             use super::*;
 
             pub const NAME: &'static str = $table_name;
-            pub const COLUMNS: &'static [&'static str] = &[ $( stringify!($col), )+ ];
+            pub const COLUMNS: &'static [&'static str] = &[ $( $crate::sql_table!(@col_name $col $($sql_name)?), )+ ];
             pub const TABLE: $crate::db::qb::TableDef<$row_name> =
                 $crate::db::qb::TableDef::new($table_name, COLUMNS);
 
-            $( pub const $col: $crate::db::Col<$ty> = $crate::db::Col::new(stringify!($col)); )+
+            $( pub const $col: $crate::db::Col<$ty> = $crate::db::Col::new($crate::sql_table!(@col_name $col $($sql_name)?)); )+
+        }
+    };
+}
+
+/// Zero-proc-macro string-backed SQL enum: implements `as_str`, `from_str_db`,
+/// [`FromSqlCell`] (for `T` and `Option<T>`), [`IntoSqlVal`](crate::db::qb::IntoSqlVal) (for `T` and `&T`),
+/// [`SqlNullType`](crate::db::qb::SqlNullType) (`Text`), and optional bidirectional `From<Domain>`.
+#[macro_export]
+macro_rules! sql_enum {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $Db:ident <=> $Domain:ty {
+            $($Variant:ident = $str:literal),+ $(,)?
+        }
+    ) => {
+        $crate::sql_enum! {
+            $(#[$meta])*
+            $vis enum $Db {
+                $($Variant = $str),+
+            }
+        }
+
+        impl ::std::convert::From<$Domain> for $Db {
+            fn from(value: $Domain) -> Self {
+                match value {
+                    $(<$Domain>::$Variant => Self::$Variant,)+
+                }
+            }
+        }
+
+        impl ::std::convert::From<$Db> for $Domain {
+            fn from(value: $Db) -> Self {
+                match value {
+                    $($Db::$Variant => <$Domain>::$Variant,)+
+                }
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $Db:ident {
+            $($Variant:ident = $str:literal),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        $vis enum $Db {
+            $($Variant,)+
+        }
+
+        impl $Db {
+            #[allow(dead_code)]
+            $vis const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$Variant => $str,)+
+                }
+            }
+
+            #[allow(dead_code)]
+            $vis fn from_str_db(raw: &str) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
+                match raw {
+                    $($str => ::std::result::Result::Ok(Self::$Variant),)+
+                    other => ::std::result::Result::Err($crate::db::qb::QbError::Codec(
+                        ::std::format!("invalid {} value: `{other}`", stringify!($Db)),
+                    )),
+                }
+            }
+        }
+
+        impl $crate::db::qb::SqlNullType for $Db {
+            const NULL_KIND: $crate::db::qb::SqlNullKind = $crate::db::qb::SqlNullKind::Text;
+        }
+
+        impl $crate::db::qb::IntoSqlVal<$Db> for $Db {
+            fn into_sql_val(self) -> ::std::result::Result<$crate::db::qb::SqlVal, $crate::db::qb::QbError> {
+                ::std::result::Result::Ok($crate::db::qb::SqlVal::Text(self.as_str().to_owned()))
+            }
+        }
+
+        impl $crate::db::qb::IntoSqlVal<$Db> for &$Db {
+            fn into_sql_val(self) -> ::std::result::Result<$crate::db::qb::SqlVal, $crate::db::qb::QbError> {
+                ::std::result::Result::Ok($crate::db::qb::SqlVal::Text(self.as_str().to_owned()))
+            }
+        }
+
+        impl $crate::db::query::ColValue<$Db> for $Db {
+            fn into_query_value(self) -> $crate::db::query::QueryValue {
+                $crate::db::query::QueryValue::Text(self.as_str().to_owned())
+            }
+        }
+
+        impl $crate::db::query::ColValue<$Db> for &$Db {
+            fn into_query_value(self) -> $crate::db::query::QueryValue {
+                $crate::db::query::QueryValue::Text(self.as_str().to_owned())
+            }
+        }
+
+        impl $crate::db::qb::FromSqlCell for $Db {
+            fn from_sql_col(row: &$crate::db::qb::SqlRow, col: &'static str) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
+                let raw = <::std::string::String as $crate::db::qb::FromSqlCell>::from_sql_col(row, col)?;
+                Self::from_str_db(&raw)
+            }
+
+            fn from_sql_index(row: &$crate::db::qb::SqlRow, index: usize) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
+                let raw = <::std::string::String as $crate::db::qb::FromSqlCell>::from_sql_index(row, index)?;
+                Self::from_str_db(&raw)
+            }
+        }
+
+        impl $crate::db::qb::FromSqlCell for ::std::option::Option<$Db> {
+            fn from_sql_col(row: &$crate::db::qb::SqlRow, col: &'static str) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
+                let raw = <::std::option::Option<::std::string::String> as $crate::db::qb::FromSqlCell>::from_sql_col(row, col)?;
+                raw.as_deref().map($Db::from_str_db).transpose()
+            }
+
+            fn from_sql_index(row: &$crate::db::qb::SqlRow, index: usize) -> ::std::result::Result<Self, $crate::db::qb::QbError> {
+                let raw = <::std::option::Option<::std::string::String> as $crate::db::qb::FromSqlCell>::from_sql_index(row, index)?;
+                raw.as_deref().map($Db::from_str_db).transpose()
+            }
         }
     };
 }
