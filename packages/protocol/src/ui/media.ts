@@ -5,6 +5,12 @@ export interface NoteMediaFileLike {
   readonly path: string;
 }
 
+export interface NoteAssetRef {
+  readonly noteId: string;
+  /** Note-relative storage path under `asset/` (e.g. `asset/img/hero.png`). */
+  readonly path: string;
+}
+
 export type ResourceHostMode =
   | {
       readonly kind: "local";
@@ -19,23 +25,61 @@ export type ResourceHostMode =
       readonly noteFile?: NoteMediaFileLike | undefined;
     };
 
+const VV_SCHEME_RE = /^vv:\/\//iu;
+const VV_ATTACHMENT_URI_RE = /^vv:\/\/attachment\/([^/?#\s]+)$/iu;
+const VV_NOTE_ASSET_URI_RE = /^vv:\/\/note\/([^/?#\s]+)\/assets?\/([^?#\s]+)$/iu;
 const ATTACHMENT_SRC_RE = /^(?:https?:\/\/[^/?#]+)?\/api\/v1\/attachment\/([^/?#\s]+)(?:[?#][^\s]*)?$/iu;
 const ATTACHMENT_SCHEME_RE = /^attachment:([^\s]+)$/iu;
 const DIRECT_URI_RE = /^(?:data:|blob:|https?:\/\/)/iu;
 const FILE_URI_RE = /^file:\/\//iu;
 const SVG_EXT_RE = /\.svg(?:[?#].*)?$/iu;
 
+function stripAngleBrackets(raw: string): string {
+  let trimmed = raw.trim();
+  if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function decodeStrictSegment(raw: string): string | undefined {
+  if (raw === "") return undefined;
+  try {
+    const decoded = decodeURIComponent(raw);
+    return decoded === "" ? undefined : decoded;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Encodes a POSIX file path as a `file://` URI matching the desktop host's file URL encoding. */
 function filePathToFileUri(localPath: string): string {
   return `file://${encodeURI(localPath)}`;
 }
 
-/** Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. */
+function resolveSignedUrl(signedUrl: string | undefined, baseUrl: string): string | undefined {
+  const signed = signedUrl?.trim();
+  if (!signed) return undefined;
+  if (/^https?:\/\//iu.test(signed)) return signed;
+  return baseUrl !== "" ? `${baseUrl}${signed.startsWith("/") ? signed : `/${signed}`}` : signed;
+}
+
+/** Formats an attachment ID as its canonical `vv://attachment/<id>` resource URI. */
+export function attachmentResourceUri(id: string): string {
+  return `vv://attachment/${encodeURIComponent(id.trim())}`;
+}
+
+/**
+ * Extracts an attachment ID from canonical `vv://attachment/<id>`,
+ * `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`.
+ */
 export function extractAttachmentIdFromSrc(rawSrc: string): string | undefined {
-  let trimmed = rawSrc.trim();
+  const trimmed = stripAngleBrackets(rawSrc);
   if (trimmed === "") return undefined;
-  if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) {
-    trimmed = trimmed.slice(1, -1).trim();
+  const vvMatch = VV_ATTACHMENT_URI_RE.exec(trimmed);
+  if (vvMatch?.[1]) {
+    const decoded = decodeStrictSegment(vvMatch[1])?.trim();
+    return decoded && !decoded.includes("/") ? decoded : undefined;
   }
   const schemeMatch = ATTACHMENT_SCHEME_RE.exec(trimmed);
   if (schemeMatch?.[1]) {
@@ -58,11 +102,44 @@ export function extractAttachmentIdFromSrc(rawSrc: string): string | undefined {
   }
 }
 
-/** Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). */
+/**
+ * Extracts `{ noteId, path }` from canonical `vv://note/<id>/assets/<path>` or `vv://note/<id>/asset/<path>`.
+ * Returned `path` is normalized under `asset/` for `note.file.get`.
+ */
+export function extractNoteAssetFromSrc(rawSrc: string): NoteAssetRef | undefined {
+  const trimmed = stripAngleBrackets(rawSrc);
+  if (trimmed === "") return undefined;
+  const match = VV_NOTE_ASSET_URI_RE.exec(trimmed);
+  if (!match?.[1] || !match[2]) return undefined;
+  const noteId = decodeStrictSegment(match[1])?.trim();
+  if (!noteId || noteId.includes("/")) return undefined;
+  const rawSegments = match[2].split("/");
+  const decodedSegments: string[] = [];
+  for (const seg of rawSegments) {
+    const decoded = decodeStrictSegment(seg);
+    if (decoded === undefined || decoded === "." || decoded === ".." || decoded.includes("/")) {
+      return undefined;
+    }
+    decodedSegments.push(decoded);
+  }
+  if (decodedSegments.length === 0) return undefined;
+  return { noteId, path: `asset/${decodedSegments.join("/")}` };
+}
+
+/** Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` or `vv://note/<id>/asset/shot.png` -> `asset/shot.png`). */
 export function normalizeNoteAssetPath(rawSrc: string): string | undefined {
   const trimmed = rawSrc.trim();
   if (trimmed === "") return undefined;
-  if (DIRECT_URI_RE.test(trimmed) || FILE_URI_RE.test(trimmed) || trimmed.startsWith("/") || extractAttachmentIdFromSrc(trimmed) !== undefined) {
+  const vvAsset = extractNoteAssetFromSrc(trimmed);
+  if (vvAsset !== undefined) return vvAsset.path;
+  const unwrapped = stripAngleBrackets(trimmed);
+  if (
+    DIRECT_URI_RE.test(unwrapped) ||
+    FILE_URI_RE.test(unwrapped) ||
+    VV_SCHEME_RE.test(unwrapped) ||
+    unwrapped.startsWith("/") ||
+    extractAttachmentIdFromSrc(trimmed) !== undefined
+  ) {
     return undefined;
   }
   const clean = trimmed.replace(/^(?:\.\/)+/u, "");
@@ -93,14 +170,16 @@ export function noteFileContentToDataUri(file: NoteMediaFileLike): string | unde
 }
 
 /**
- * Resolves any attachment, note-relative asset, local path, or direct URI consistently across
- * desktop local hosts (`file://`) and authenticated remote clients (`/api/v1/...`).
+ * Resolves canonical `vv://attachment/<id>` and `vv://note/<id>/asset[s]/<path>` URIs alongside
+ * legacy attachment paths, note-relative assets, local paths, and direct URIs across desktop local
+ * hosts (`file://`) and authenticated remote clients (`/api/v1/...`).
  */
 export function resolveResourceUri(rawSrc: string, mode: ResourceHostMode): string | undefined {
   const trimmed = rawSrc.trim();
   if (trimmed === "") return undefined;
 
   const attachmentId = extractAttachmentIdFromSrc(trimmed);
+  const noteAsset = attachmentId === undefined ? extractNoteAssetFromSrc(trimmed) : undefined;
   switch (mode.kind) {
     case "local": {
       if (attachmentId !== undefined) {
@@ -108,6 +187,10 @@ export function resolveResourceUri(rawSrc: string, mode: ResourceHostMode): stri
         if (/^https?:\/\//iu.test(trimmed)) return trimmed;
         return undefined;
       }
+      if (noteAsset !== undefined) {
+        return mode.noteFile ? noteFileContentToDataUri(mode.noteFile) : undefined;
+      }
+      if (VV_SCHEME_RE.test(stripAngleBrackets(trimmed))) return undefined;
       if (DIRECT_URI_RE.test(trimmed) || FILE_URI_RE.test(trimmed)) return trimmed;
       if (trimmed.startsWith("/")) return filePathToFileUri(trimmed);
       if (mode.noteFile) return noteFileContentToDataUri(mode.noteFile);
@@ -116,17 +199,20 @@ export function resolveResourceUri(rawSrc: string, mode: ResourceHostMode): stri
     case "remote": {
       const baseUrl = mode.baseUrl.trim().replace(/\/+$/u, "");
       if (attachmentId !== undefined) {
-        const signed = mode.signedUrl?.trim();
-        if (signed) {
-          if (/^https?:\/\//iu.test(signed)) return signed;
-          return baseUrl !== "" ? `${baseUrl}${signed.startsWith("/") ? signed : `/${signed}`}` : signed;
-        }
+        const signed = resolveSignedUrl(mode.signedUrl, baseUrl);
+        if (signed !== undefined) return signed;
         if (baseUrl !== "") {
           return `${baseUrl}/api/v1/attachment/${encodeURIComponent(attachmentId)}`;
         }
         if (/^https?:\/\//iu.test(trimmed)) return trimmed;
         return undefined;
       }
+      if (noteAsset !== undefined) {
+        const signed = resolveSignedUrl(mode.signedUrl, baseUrl);
+        if (signed !== undefined) return signed;
+        return mode.noteFile ? noteFileContentToDataUri(mode.noteFile) : undefined;
+      }
+      if (VV_SCHEME_RE.test(stripAngleBrackets(trimmed))) return undefined;
       if (DIRECT_URI_RE.test(trimmed)) return trimmed;
       if (FILE_URI_RE.test(trimmed) || trimmed.startsWith("/")) {
         if (mode.noteFile) return noteFileContentToDataUri(mode.noteFile);

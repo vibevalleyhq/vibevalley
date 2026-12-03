@@ -471,34 +471,24 @@ pub struct AcceptanceProgress {
     pub total: i64,
 }
 
-/// Which columns an acceptance table starts with.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AcceptancePreset {
-    #[default]
-    #[serde(rename = "general")]
-    General,
-    #[serde(rename = "ui_review")]
-    UiReview,
+crate::wire_enum! {
+    /// Which columns an acceptance table starts with.
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum AcceptancePreset {
+        #[default]
+        General => "general",
+        UiReview => "ui_review",
+    }
 }
 
-impl AcceptancePreset {
-    pub const ALL: [AcceptancePreset; 2] = [AcceptancePreset::General, AcceptancePreset::UiReview];
-}
-
-/// Which side of a before/after pair a piece of evidence fills.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum EvidenceSide {
-    #[serde(rename = "before")]
-    Before,
-    #[serde(rename = "after")]
-    After,
-}
-
-impl EvidenceSide {
-    pub const ALL: [EvidenceSide; 2] = [EvidenceSide::Before, EvidenceSide::After];
+crate::wire_enum! {
+    /// Which side of a before/after pair a piece of evidence fills.
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum EvidenceSide {
+        Before => "before",
+        After => "after",
+    }
 }
 
 /// Puts an image on one side of a compare pair in an acceptance table row. Exactly one source is given.

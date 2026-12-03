@@ -1192,64 +1192,34 @@ pub struct HostTitleBar {
     pub left: u32,
 }
 
-/// One thing the native host can do for a page (`HostInfo::capabilities`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostCapability {
-    Notify,
-    Tray,
-    Locale,
-    Reveal,
-    Theme,
-    Motion,
-    Island,
-    Font,
-    Opening,
-    OpenTerminal,
-    OpenUrl,
-    OpenFile,
-    AssetsDir,
-    PlayAudio,
-    ReadFile,
-    CommandLine,
-    PickFile,
-    PickFolder,
-    SaveFile,
-    Update,
-    MossVoice,
-    Applet,
-    CaptureWebView,
-    Vdp,
-}
-
-impl HostCapability {
-    pub const ALL: [HostCapability; 24] = [
-        HostCapability::Notify,
-        HostCapability::Tray,
-        HostCapability::Locale,
-        HostCapability::Reveal,
-        HostCapability::Theme,
-        HostCapability::Motion,
-        HostCapability::Island,
-        HostCapability::Font,
-        HostCapability::Opening,
-        HostCapability::OpenTerminal,
-        HostCapability::OpenUrl,
-        HostCapability::OpenFile,
-        HostCapability::AssetsDir,
-        HostCapability::PlayAudio,
-        HostCapability::ReadFile,
-        HostCapability::CommandLine,
-        HostCapability::PickFile,
-        HostCapability::PickFolder,
-        HostCapability::SaveFile,
-        HostCapability::Update,
-        HostCapability::MossVoice,
-        HostCapability::Applet,
-        HostCapability::CaptureWebView,
-        HostCapability::Vdp,
-    ];
+crate::wire_enum! {
+    /// One thing the native host can do for a page (`HostInfo::capabilities`).
+    pub enum HostCapability {
+        Notify => "notify",
+        Tray => "tray",
+        Locale => "locale",
+        Reveal => "reveal",
+        Theme => "theme",
+        Motion => "motion",
+        Island => "island",
+        Font => "font",
+        Opening => "opening",
+        OpenTerminal => "openTerminal",
+        OpenUrl => "openUrl",
+        OpenFile => "openFile",
+        AssetsDir => "assetsDir",
+        PlayAudio => "playAudio",
+        ReadFile => "readFile",
+        CommandLine => "commandLine",
+        PickFile => "pickFile",
+        PickFolder => "pickFolder",
+        SaveFile => "saveFile",
+        Update => "update",
+        MossVoice => "mossVoice",
+        Applet => "applet",
+        CaptureWebView => "captureWebView",
+        Vdp => "vdp",
+    }
 }
 
 /// The Dynamic Island settings (`host.island`'s answer, and part of `host.info`).

@@ -1,26 +1,30 @@
 use std::collections::BTreeSet;
 
-use vibevalley_protocol::wire::WireEnum;
+use vibevalley_protocol::resource::{AbsentKind, PullSection};
+use vibevalley_protocol::vdp::{VdpLogLevel, VdpMouseButton, VdpMouseEventKind, VdpScreenshotTarget, VdpTargetKind};
+use vibevalley_protocol::wire::{Caller, WireEnum};
 use vibevalley_protocol::{
-    AcceptanceResult, AchievementCategory, ActWords, ActorKind, AgentExecutionMode, AgentProblemLevel, AgentRole, AgentTemplateSource, BadgeTone,
-    BoardTextTokenKind, BranchCheck, BranchPublicationState, Build, CallState, ChannelType, CompareAnnotationSide, CompareAnnotationTone, ConnectorID,
-    ConnectorState, Crop, DailyTaskKind, DebugTimelineLane, DebugTrajectoryKind, Deliverable, EntityKind, Feature, GitHubAuthMode, Head, HumanPauseSource,
-    InboxKind, IssueAct, IssueCanceled, IssueCardKind, IssueLane, IssuePromptKind, IssueReportMemoryScope, IssueScope, IssueStageKind, IssueStatus,
-    IssueStatusTone, JobKind, KeySource, Landing, LedgerEntryMomentKind, LibraryFileKind, LibraryOriginKind, LibrarySort, LinkOrigin, Locale, MachineInputKind,
-    MachinePlatform, MachineStatus, MandateStrength, McpHostId, McpServerTransportKind, McpTransportKind, MediaAnnotationKind, MediaAnnotationSeverity,
-    MediaAnnotationSide, MediaAnnotationStatus, MediaAudioFormat, MediaAudioMetadataSource, MediaCleanup, MediaImageFormat, MediaImageJobKind, MediaInputKind,
-    MediaInputPhase, MediaPhase, MediaSpeechJobKind, MediaUnderstandingJobKind, MediaUnderstandingPhase, MediaUnderstandingResultIncompleteReason,
+    AcceptancePreset, AcceptanceResult, AcceptanceRowKind, AchievementCategory, ActWords, ActorKind, AgentExecutionMode, AgentProblemLevel, AgentRole,
+    AgentTemplateSource, BadgeTone, BaseColumnKind, BaseFilterConjunction, BaseFilterOp, BaseGalleryAspectRatio, BaseGalleryCardSize, BaseGalleryFit,
+    BaseMutateOp, BaseRowDensity, BaseSummaryOp, BaseTemplateKind, BaseViewKind, BoardTextTokenKind, BranchCheck, BranchPublicationState, Build, CallState,
+    CalloutTone, ChannelType, ChartKind, ColumnAlign, CompareAnnotationSide, CompareAnnotationTone, ConnectorID, ConnectorState, Crop, DailyTaskKind,
+    DebugTimelineLane, DebugTrajectoryKind, Deliverable, EntityKind, EvidenceSide, Feature, GitHubAuthMode, Head, HumanPauseSource, InboxKind, IssueAct,
+    IssueCanceled, IssueCardKind, IssueLane, IssuePromptKind, IssueReportMemoryScope, IssueScope, IssueStageKind, IssueStatus, IssueStatusTone, JobKind,
+    KeySource, KpiTone, Landing, LedgerEntryMomentKind, LibraryFileKind, LibraryOriginKind, LibrarySort, LinkOrigin, Locale, MachineInputKind, MachinePlatform,
+    MachineStatus, MandateStrength, McpHostId, McpServerTransportKind, McpTransportKind, MediaAnnotationKind, MediaAnnotationSeverity, MediaAnnotationSide,
+    MediaAnnotationStatus, MediaAudioFormat, MediaAudioMetadataSource, MediaCleanup, MediaImageFormat, MediaImageJobKind, MediaInputKind, MediaInputPhase,
+    MediaKind, MediaPhase, MediaSpeechJobKind, MediaUnderstandingJobKind, MediaUnderstandingPhase, MediaUnderstandingResultIncompleteReason,
     MediaUnderstandingStatus, MemoryKind, MemorySourceKind, MessageKind, MilestoneKind, Missing, ModelCapability, NoteExportPreset, NoteFileEncoding,
     NotePresenceKind, NoteType, NoticeLevel, Notify, OrchestratorLook, Outcome, Outfit, PersonaMode, PhaseKind, PhaseTone, Priority, ProviderConnectionAdapter,
     ProviderScene, ProviderVerificationStatus, PublishPlatform, PullRequestState, RelationKind, RemotePlatform, ResumeCondition, RetroWindow,
-    ReviewSyncDirection, RunTriggerKind, RuntimeCapability, SessionAction, SessionClose, SessionController, SessionEventType, SessionPermissionDecision,
-    SessionPermissionMode, SessionSwarmMemberState, SessionSwarmRole, ShopItemKind, SliceKind, Species, StuckReason, SubjectKind, SuggestionEventKind,
-    SuggestionStatus, TemplateCategory, TodoStepStatus, ToolAction, ToolConnectionStatus, Toolset, TrajectoryWaterfallLane, Via, WebSearchEngine,
-    all_issue_status_specs, all_phase_specs,
+    ReviewSyncDirection, RunTriggerKind, RuntimeCapability, SessionAction, SessionClose, SessionController, SessionEventType, SessionOption,
+    SessionPermissionDecision, SessionPermissionMode, SessionSwarmMemberState, SessionSwarmRole, ShopItemKind, SliceKind, Species, StuckReason, SubjectKind,
+    SuggestionEventKind, SuggestionStatus, TemplateCategory, TodoStepStatus, ToolAction, ToolConnectionStatus, Toolset, TrajectoryWaterfallLane, VerifyMethod,
+    Via, WebSearchEngine, all_issue_status_specs, all_phase_specs,
 };
 #[cfg(feature = "host")]
 use vibevalley_protocol::{
-    DesktopConnectionMode, DesktopConnectionSource, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, HostMotionChoice,
+    DesktopConnectionMode, DesktopConnectionSource, HostCapability, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, HostMotionChoice,
     HostOpeningPhase, HostPaletteMode, HostPanel, HostRailRunningState, HostSoundName, HostThemeChoice,
 };
 
@@ -102,7 +106,37 @@ fn every_wire_enum_roundtrips_with_serde_and_from_str() {
         assert_wire_enum_roundtrip::<HostIslandTriggerMode>();
         assert_wire_enum_roundtrip::<HostIslandCompactStyle>();
         assert_wire_enum_roundtrip::<HostIslandAgentVisibility>();
+        assert_wire_enum_roundtrip::<HostCapability>();
     }
+    assert_wire_enum_roundtrip::<Caller>();
+    assert_wire_enum_roundtrip::<AcceptanceRowKind>();
+    assert_wire_enum_roundtrip::<VerifyMethod>();
+    assert_wire_enum_roundtrip::<PullSection>();
+    assert_wire_enum_roundtrip::<AbsentKind>();
+    assert_wire_enum_roundtrip::<VdpTargetKind>();
+    assert_wire_enum_roundtrip::<VdpScreenshotTarget>();
+    assert_wire_enum_roundtrip::<VdpMouseEventKind>();
+    assert_wire_enum_roundtrip::<VdpMouseButton>();
+    assert_wire_enum_roundtrip::<VdpLogLevel>();
+    assert_wire_enum_roundtrip::<AcceptancePreset>();
+    assert_wire_enum_roundtrip::<EvidenceSide>();
+    assert_wire_enum_roundtrip::<SessionOption>();
+    assert_wire_enum_roundtrip::<CalloutTone>();
+    assert_wire_enum_roundtrip::<KpiTone>();
+    assert_wire_enum_roundtrip::<ChartKind>();
+    assert_wire_enum_roundtrip::<ColumnAlign>();
+    assert_wire_enum_roundtrip::<MediaKind>();
+    assert_wire_enum_roundtrip::<BaseColumnKind>();
+    assert_wire_enum_roundtrip::<BaseViewKind>();
+    assert_wire_enum_roundtrip::<BaseRowDensity>();
+    assert_wire_enum_roundtrip::<BaseSummaryOp>();
+    assert_wire_enum_roundtrip::<BaseFilterOp>();
+    assert_wire_enum_roundtrip::<BaseFilterConjunction>();
+    assert_wire_enum_roundtrip::<BaseGalleryAspectRatio>();
+    assert_wire_enum_roundtrip::<BaseGalleryFit>();
+    assert_wire_enum_roundtrip::<BaseGalleryCardSize>();
+    assert_wire_enum_roundtrip::<BaseTemplateKind>();
+    assert_wire_enum_roundtrip::<BaseMutateOp>();
     assert_wire_enum_roundtrip::<InboxKind>();
     assert_wire_enum_roundtrip::<Landing>();
     assert_wire_enum_roundtrip::<IssueCanceled>();

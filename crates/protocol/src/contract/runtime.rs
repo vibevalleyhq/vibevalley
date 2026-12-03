@@ -48,30 +48,15 @@ crate::wire_enum! {
     }
 }
 
-/// A session option an agent's profile sets, which a runtime may refuse to take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionOption {
-    SystemPrompt,
-    AppendSystemPrompt,
-    Effort,
-    DisallowedTools,
-    Env,
-    McpServers,
-}
-
-impl SessionOption {
-    /// The name on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionOption::SystemPrompt => "systemPrompt",
-            SessionOption::AppendSystemPrompt => "appendSystemPrompt",
-            SessionOption::Effort => "effort",
-            SessionOption::DisallowedTools => "disallowedTools",
-            SessionOption::Env => "env",
-            SessionOption::McpServers => "mcpServers",
-        }
+crate::wire_enum! {
+    /// A session option an agent's profile sets, which a runtime may refuse to take.
+    pub enum SessionOption {
+        SystemPrompt => "systemPrompt",
+        AppendSystemPrompt => "appendSystemPrompt",
+        Effort => "effort",
+        DisallowedTools => "disallowedTools",
+        Env => "env",
+        McpServers => "mcpServers",
     }
 }
 

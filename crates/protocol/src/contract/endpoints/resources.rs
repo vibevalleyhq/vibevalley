@@ -172,5 +172,12 @@ mod tests {
         assert!(EndpointId::IssueCreate.invalidates_uri(&issues_uri));
         assert!(EndpointId::IssueList.reads_uri(&issue_uri));
         assert!(!EndpointId::IssueList.invalidates_uri(&issue_uri));
+
+        let att_uri = ResourceUri::parse("vv://attachment/att_1").unwrap();
+        let asset_uri = ResourceUri::parse("vv://note/n1/asset/hero.png").unwrap();
+        assert!(EndpointId::AttachmentCreate.invalidates_uri(&att_uri));
+        assert!(!EndpointId::AttachmentCreate.reads_uri(&att_uri));
+        assert!(EndpointId::NoteFileGet.reads_uri(&asset_uri));
+        assert!(EndpointId::NoteFileWrite.invalidates_uri(&asset_uri));
     }
 }

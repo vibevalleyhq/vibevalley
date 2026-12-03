@@ -1716,53 +1716,57 @@ pub struct NoteEmbedUnfurlRequest {
 // Block Doc Projection & Blocks (#31, #38, #39)
 // ============================================================================
 
-/// Declares a closed doc-block vocabulary: one wire name per member, `ALL` in display order, and the line the model's
-/// format guide shows for it ([`doc_vocabulary_markdown`]).
-macro_rules! doc_vocabulary {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident = $wire:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-        #[cfg_attr(feature = "ts-gen", derive(TS))]
-        pub enum $name {
-            $(#[serde(rename = $wire)] $variant),+
-        }
-
-        impl $name {
-            pub const ALL: &'static [$name] = &[$($name::$variant),+];
-
-            /// The string on the wire.
-            pub const fn as_str(self) -> &'static str {
-                match self {
-                    $($name::$variant => $wire),+
-                }
-            }
-        }
-    };
-}
-
-doc_vocabulary! {
+crate::wire_enum! {
     /// A callout's color and icon.
-    CalloutTone { Info = "info", Tip = "tip", Warn = "warn", Danger = "danger", Note = "note" }
+    #[derive(schemars::JsonSchema)]
+    pub enum CalloutTone {
+        Info => "info",
+        Tip => "tip",
+        Warn => "warn",
+        Danger => "danger",
+        Note => "note",
+    }
 }
 
-doc_vocabulary! {
+crate::wire_enum! {
     /// How a KPI item's delta reads: good, bad, a warning, or plain information.
-    KpiTone { Info = "info", Ok = "ok", Warn = "warn", Bad = "bad" }
+    #[derive(schemars::JsonSchema)]
+    pub enum KpiTone {
+        Info => "info",
+        Ok => "ok",
+        Warn => "warn",
+        Bad => "bad",
+    }
 }
 
-doc_vocabulary! {
+crate::wire_enum! {
     /// The chart families a `chart` block draws.
-    ChartKind { Bar = "bar", Line = "line", Area = "area" }
+    #[derive(schemars::JsonSchema)]
+    pub enum ChartKind {
+        Bar => "bar",
+        Line => "line",
+        Area => "area",
+    }
 }
 
-doc_vocabulary! {
+crate::wire_enum! {
     /// Horizontal alignment of one `table` column.
-    ColumnAlign { Left = "left", Center = "center", Right = "right" }
+    #[derive(schemars::JsonSchema)]
+    pub enum ColumnAlign {
+        Left => "left",
+        Center => "center",
+        Right => "right",
+    }
 }
 
-doc_vocabulary! {
+crate::wire_enum! {
     /// What a `media` block plays or shows.
-    MediaKind { Image = "image", Audio = "audio", Video = "video" }
+    #[derive(schemars::JsonSchema)]
+    pub enum MediaKind {
+        Image => "image",
+        Audio => "audio",
+        Video => "video",
+    }
 }
 
 /// The closed vocabularies of doc block fields, as the Markdown table `format.md` embeds between its
@@ -2155,203 +2159,95 @@ pub struct NoteDocAppendBlockRequest {
 // Multi-Dimensional Database Base (#32, #38, #40)
 // ============================================================================
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseColumnKind {
-    #[serde(rename = "text")]
-    Text,
-    #[serde(rename = "number")]
-    Number,
-    #[serde(rename = "select")]
-    Select,
-    #[serde(rename = "multiSelect")]
-    MultiSelect,
-    #[serde(rename = "date")]
-    Date,
-    #[serde(rename = "checkbox")]
-    Checkbox,
-    #[serde(rename = "media")]
-    Media,
-    #[serde(rename = "issueRef")]
-    IssueRef,
-    #[serde(rename = "agentRef")]
-    AgentRef,
-    #[serde(rename = "agentAction")]
-    AgentAction,
-    #[serde(rename = "noteRef")]
-    NoteRef,
-    #[serde(rename = "formula")]
-    Formula,
-    #[serde(rename = "rating")]
-    Rating,
-    #[serde(rename = "progress")]
-    Progress,
-    #[serde(rename = "url")]
-    Url,
-    /// Before/after screenshot pairs, grouped by theme or viewport (`BaseCellValue::Compare`).
-    #[serde(rename = "compare")]
-    Compare,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum BaseColumnKind {
+        Text => "text",
+        Number => "number",
+        Select => "select",
+        MultiSelect => "multiSelect",
+        Date => "date",
+        Checkbox => "checkbox",
+        Media => "media",
+        IssueRef => "issueRef",
+        AgentRef => "agentRef",
+        AgentAction => "agentAction",
+        NoteRef => "noteRef",
+        Formula => "formula",
+        Rating => "rating",
+        Progress => "progress",
+        Url => "url",
+        /// Before/after screenshot pairs, grouped by theme or viewport (`BaseCellValue::Compare`).
+        Compare => "compare",
+    }
 }
 
-impl BaseColumnKind {
-    pub const ALL: [BaseColumnKind; 16] = [
-        BaseColumnKind::Text,
-        BaseColumnKind::Number,
-        BaseColumnKind::Select,
-        BaseColumnKind::MultiSelect,
-        BaseColumnKind::Date,
-        BaseColumnKind::Checkbox,
-        BaseColumnKind::Media,
-        BaseColumnKind::IssueRef,
-        BaseColumnKind::AgentRef,
-        BaseColumnKind::AgentAction,
-        BaseColumnKind::NoteRef,
-        BaseColumnKind::Formula,
-        BaseColumnKind::Rating,
-        BaseColumnKind::Progress,
-        BaseColumnKind::Url,
-        BaseColumnKind::Compare,
-    ];
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseViewKind {
+        #[default]
+        Table => "table",
+        Board => "board",
+        Gallery => "gallery",
+        Timeline => "timeline",
+    }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseViewKind {
-    #[default]
-    #[serde(rename = "table")]
-    Table,
-    #[serde(rename = "board")]
-    Board,
-    #[serde(rename = "gallery")]
-    Gallery,
-    #[serde(rename = "timeline")]
-    Timeline,
+crate::wire_enum! {
+    /// How tall a table view's rows are; every device showing the view uses the same.
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseRowDensity {
+        Compact => "compact",
+        #[default]
+        Default => "default",
+        Comfortable => "comfortable",
+    }
 }
 
-impl BaseViewKind {
-    pub const ALL: [BaseViewKind; 4] = [BaseViewKind::Table, BaseViewKind::Board, BaseViewKind::Gallery, BaseViewKind::Timeline];
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum BaseSummaryOp {
+        Count => "count",
+        CountEmpty => "countEmpty",
+        CountFilled => "countFilled",
+        PercentFilled => "percentFilled",
+        Unique => "unique",
+        Sum => "sum",
+        Avg => "avg",
+        Min => "min",
+        Max => "max",
+    }
 }
 
-/// How tall a table view's rows are; every device showing the view uses the same.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseRowDensity {
-    #[serde(rename = "compact")]
-    Compact,
-    #[default]
-    #[serde(rename = "default")]
-    Default,
-    #[serde(rename = "comfortable")]
-    Comfortable,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum BaseFilterOp {
+        Eq => "eq",
+        Neq => "neq",
+        Contains => "contains",
+        NotContains => "notContains",
+        StartsWith => "startsWith",
+        Gt => "gt",
+        Gte => "gte",
+        Lt => "lt",
+        Lte => "lte",
+        IsAnyOf => "isAnyOf",
+        IsNoneOf => "isNoneOf",
+        Before => "before",
+        After => "after",
+        IsBetween => "isBetween",
+        NotEmpty => "notEmpty",
+        Empty => "empty",
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseSummaryOp {
-    #[serde(rename = "count")]
-    Count,
-    #[serde(rename = "countEmpty")]
-    CountEmpty,
-    #[serde(rename = "countFilled")]
-    CountFilled,
-    #[serde(rename = "percentFilled")]
-    PercentFilled,
-    #[serde(rename = "unique")]
-    Unique,
-    #[serde(rename = "sum")]
-    Sum,
-    #[serde(rename = "avg")]
-    Avg,
-    #[serde(rename = "min")]
-    Min,
-    #[serde(rename = "max")]
-    Max,
-}
-
-impl BaseSummaryOp {
-    pub const ALL: [BaseSummaryOp; 9] = [
-        BaseSummaryOp::Count,
-        BaseSummaryOp::CountEmpty,
-        BaseSummaryOp::CountFilled,
-        BaseSummaryOp::PercentFilled,
-        BaseSummaryOp::Unique,
-        BaseSummaryOp::Sum,
-        BaseSummaryOp::Avg,
-        BaseSummaryOp::Min,
-        BaseSummaryOp::Max,
-    ];
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseFilterOp {
-    #[serde(rename = "eq")]
-    Eq,
-    #[serde(rename = "neq")]
-    Neq,
-    #[serde(rename = "contains")]
-    Contains,
-    #[serde(rename = "notContains")]
-    NotContains,
-    #[serde(rename = "startsWith")]
-    StartsWith,
-    #[serde(rename = "gt")]
-    Gt,
-    #[serde(rename = "gte")]
-    Gte,
-    #[serde(rename = "lt")]
-    Lt,
-    #[serde(rename = "lte")]
-    Lte,
-    #[serde(rename = "isAnyOf")]
-    IsAnyOf,
-    #[serde(rename = "isNoneOf")]
-    IsNoneOf,
-    #[serde(rename = "before")]
-    Before,
-    #[serde(rename = "after")]
-    After,
-    #[serde(rename = "isBetween")]
-    IsBetween,
-    #[serde(rename = "notEmpty")]
-    NotEmpty,
-    #[serde(rename = "empty")]
-    Empty,
-}
-
-impl BaseFilterOp {
-    pub const ALL: [BaseFilterOp; 16] = [
-        BaseFilterOp::Eq,
-        BaseFilterOp::Neq,
-        BaseFilterOp::Contains,
-        BaseFilterOp::NotContains,
-        BaseFilterOp::StartsWith,
-        BaseFilterOp::Gt,
-        BaseFilterOp::Gte,
-        BaseFilterOp::Lt,
-        BaseFilterOp::Lte,
-        BaseFilterOp::IsAnyOf,
-        BaseFilterOp::IsNoneOf,
-        BaseFilterOp::Before,
-        BaseFilterOp::After,
-        BaseFilterOp::IsBetween,
-        BaseFilterOp::NotEmpty,
-        BaseFilterOp::Empty,
-    ];
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseFilterConjunction {
-    #[default]
-    #[serde(rename = "and")]
-    And,
-    #[serde(rename = "or")]
-    Or,
-}
-
-impl BaseFilterConjunction {
-    pub const ALL: [BaseFilterConjunction; 2] = [BaseFilterConjunction::And, BaseFilterConjunction::Or];
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseFilterConjunction {
+        #[default]
+        And => "and",
+        Or => "or",
+    }
 }
 
 #[skip_serializing_none]
@@ -2560,57 +2456,34 @@ pub struct BaseDecoration {
     pub subtitle: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseGalleryAspectRatio {
-    #[serde(rename = "2:3")]
-    Portrait2x3,
-    #[serde(rename = "16:9")]
-    Landscape16x9,
-    #[serde(rename = "1:1")]
-    Square1x1,
-    #[default]
-    #[serde(rename = "auto")]
-    Auto,
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseGalleryAspectRatio {
+        Portrait2x3 => "2:3",
+        Landscape16x9 => "16:9",
+        Square1x1 => "1:1",
+        #[default]
+        Auto => "auto",
+    }
 }
 
-impl BaseGalleryAspectRatio {
-    pub const ALL: [BaseGalleryAspectRatio; 4] = [
-        BaseGalleryAspectRatio::Portrait2x3,
-        BaseGalleryAspectRatio::Landscape16x9,
-        BaseGalleryAspectRatio::Square1x1,
-        BaseGalleryAspectRatio::Auto,
-    ];
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseGalleryFit {
+        #[default]
+        Cover => "cover",
+        Contain => "contain",
+    }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseGalleryFit {
-    #[default]
-    #[serde(rename = "cover")]
-    Cover,
-    #[serde(rename = "contain")]
-    Contain,
-}
-
-impl BaseGalleryFit {
-    pub const ALL: [BaseGalleryFit; 2] = [BaseGalleryFit::Cover, BaseGalleryFit::Contain];
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseGalleryCardSize {
-    #[serde(rename = "sm")]
-    Sm,
-    #[default]
-    #[serde(rename = "md")]
-    Md,
-    #[serde(rename = "lg")]
-    Lg,
-}
-
-impl BaseGalleryCardSize {
-    pub const ALL: [BaseGalleryCardSize; 3] = [BaseGalleryCardSize::Sm, BaseGalleryCardSize::Md, BaseGalleryCardSize::Lg];
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseGalleryCardSize {
+        Sm => "sm",
+        #[default]
+        Md => "md",
+        Lg => "lg",
+    }
 }
 
 #[skip_serializing_none]
@@ -2838,61 +2711,31 @@ pub struct BaseUpsertRowRequest {
     pub origin: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseTemplateKind {
-    #[default]
-    #[serde(rename = "blank")]
-    Blank,
-    #[serde(rename = "book_shelf")]
-    BookShelf,
-    #[serde(rename = "game_library")]
-    GameLibrary,
-    /// The issue acceptance table: standards, how each is verified, results and evidence.
-    #[serde(rename = "acceptance")]
-    Acceptance,
-    /// The acceptance table plus before/after compare shots, module, severity and turning findings into issues.
-    #[serde(rename = "ui_review")]
-    UiReview,
-    #[serde(rename = "watchlist")]
-    Watchlist,
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseTemplateKind {
+        #[default]
+        Blank => "blank",
+        BookShelf => "book_shelf",
+        GameLibrary => "game_library",
+        /// The issue acceptance table: standards, how each is verified, results and evidence.
+        Acceptance => "acceptance",
+        /// The acceptance table plus before/after compare shots, module, severity and turning findings into issues.
+        UiReview => "ui_review",
+        Watchlist => "watchlist",
+    }
 }
 
-impl BaseTemplateKind {
-    pub const ALL: [BaseTemplateKind; 6] = [
-        BaseTemplateKind::Blank,
-        BaseTemplateKind::BookShelf,
-        BaseTemplateKind::GameLibrary,
-        BaseTemplateKind::Acceptance,
-        BaseTemplateKind::UiReview,
-        BaseTemplateKind::Watchlist,
-    ];
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BaseMutateOp {
-    #[default]
-    #[serde(rename = "add")]
-    Add,
-    #[serde(rename = "update")]
-    Update,
-    #[serde(rename = "delete")]
-    Delete,
-    #[serde(rename = "reorder")]
-    Reorder,
-    #[serde(rename = "upsert")]
-    Upsert,
-}
-
-impl BaseMutateOp {
-    pub const ALL: [BaseMutateOp; 5] = [
-        BaseMutateOp::Add,
-        BaseMutateOp::Update,
-        BaseMutateOp::Delete,
-        BaseMutateOp::Reorder,
-        BaseMutateOp::Upsert,
-    ];
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum BaseMutateOp {
+        #[default]
+        Add => "add",
+        Update => "update",
+        Delete => "delete",
+        Reorder => "reorder",
+        Upsert => "upsert",
+    }
 }
 
 #[skip_serializing_none]
