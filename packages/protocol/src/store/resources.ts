@@ -285,6 +285,7 @@ const WRITE_TAGS: WriteTagTable = {
     resourceTag.notes(),
     resourceTag.noteLinks("note", input.id),
     ...(result !== undefined ? [resourceTag.note(result.docId)] : []),
+    ...(result !== undefined && result.createdIssues.length > 0 ? [resourceTag.issues()] : []),
   ],
   "note.file.write": (input) =>
     noteFilePathTags(

@@ -211,12 +211,16 @@ async fn next_outbound_matching(label: &str, outbound_rx: &mut mpsc::Receiver<Va
 fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
     vibevalley_kit::rt::block_on(async {
         let dir = tempfile::tempdir().unwrap();
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
         let app = create_app_with_overrides(
             Config {
                 orchestrator_listens: true,
                 ..Config::for_test(dir.path())
             },
-            TestOverrides::new().with_model_client(Arc::new(WhiteboardFlowchartModel)),
+            TestOverrides::new()
+                .with_registry(Arc::new(registry))
+                .with_model_client(Arc::new(WhiteboardFlowchartModel)),
         )
         .await
         .unwrap();
