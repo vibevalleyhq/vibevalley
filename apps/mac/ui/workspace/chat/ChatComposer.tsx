@@ -92,6 +92,7 @@ export function ChatComposer(props: {
   readonly currentRuntimeLabel: string;
   readonly model: string;
   readonly currentModels: readonly RuntimeModelOption[];
+  readonly modelsLoading?: boolean | undefined;
   readonly modelTriggerLabel: string;
   readonly effortOptions: readonly ThoughtLevel[];
   readonly effectiveThoughtLevel: ThoughtLevel | undefined;
@@ -99,6 +100,7 @@ export function ChatComposer(props: {
   readonly onSelectRuntime: (nextRt: string) => void;
   readonly onSelectModel: (nextModel: string) => void;
   readonly onSelectEffort: (next: ThoughtLevel) => void;
+  readonly onRefreshModels?: (() => void) | undefined;
   readonly swarm: SessionSwarmState | undefined;
   readonly swarmOpen: boolean;
   readonly onToggleSwarm: () => void;
@@ -248,7 +250,7 @@ export function ChatComposer(props: {
     if (props.canSend) return props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send");
     return props.sending === true ? t("web.shell.chat.sendDisabledSending") : t("web.shell.chat.sendDisabledEmpty");
   });
-  const composerMenuClass = `${menuPopupClass} ${motionClass("transition-opacity duration-120 ease-out")}`;
+  const composerMenuClass = `${menuPopupClass} ${motionClass("transition duration-120 ease-out")}`;
 
   return (
     <View class="shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
@@ -352,7 +354,7 @@ export function ChatComposer(props: {
               accessibilityLabel={t("web.shell.chat.attachFile")}
               tooltip={<Bubble text={t("web.shell.chat.attachFile")} />}
               onPress={props.onPickAttachment}
-              class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
+              class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
             >
               <Icon name="attach" size={15} tone="muted" />
             </View>
@@ -362,9 +364,9 @@ export function ChatComposer(props: {
               placement="top"
               align="start"
               offset={6}
-              popupClass="rounded-lg border border-line bg-elevated p-0 shadow-float"
-              popupStartingClass={popupTransition("opacity-0")}
-              popupEndingClass={popupTransition("opacity-0")}
+              popupClass={`rounded-lg border border-line bg-elevated p-0 shadow-float ${motionClass("transition duration-120 ease-out")}`}
+              popupStartingClass={popupTransition("opacity-0 scale-95")}
+              popupEndingClass={popupTransition("opacity-0 scale-95")}
               trigger={
                 <View
                   role="button"
@@ -450,6 +452,18 @@ export function ChatComposer(props: {
                     </If>
 
                     <View class="w-56 shrink-0 p-1.5">
+                      <If when={grouped().direct.length === 0 && grouped().orchestrators.length === 0}>
+                        <View testID="chat-models-empty" class="gap-2 px-2 py-3">
+                          <Text class="text-xs text-muted">
+                            {props.modelsLoading === true ? t("web.shell.chat.loadingModels") : t("web.shell.chat.noModels")}
+                          </Text>
+                          <If when={props.modelsLoading !== true && props.currentRuntime?.available === true && props.onRefreshModels !== undefined}>
+                            <Button size="compact" tone="quiet" testID="chat-models-refresh" onPress={() => props.onRefreshModels?.()}>
+                              {t("web.shell.chat.refreshModels")}
+                            </Button>
+                          </If>
+                        </View>
+                      </If>
                       <Scroll class="max-h-64" contentClass="gap-0.5">
                         <If when={grouped().direct.length > 0}>
                           <Text class="px-2 pt-0.5 pb-1 text-2xs font-semibold text-faint">{t("web.shell.chat.model")}</Text>
@@ -541,8 +555,8 @@ export function ChatComposer(props: {
               align="start"
               offset={6}
               popupClass={composerMenuClass}
-              popupStartingClass={popupTransition("opacity-0")}
-              popupEndingClass={popupTransition("opacity-0")}
+              popupStartingClass={popupTransition("opacity-0 scale-95")}
+              popupEndingClass={popupTransition("opacity-0 scale-95")}
               trigger={
                 <View
                   testID="chat-permission-mode"
@@ -609,7 +623,7 @@ export function ChatComposer(props: {
                 accessibilityLabel={t("web.shell.chat.stop")}
                 tooltip={<Bubble text={t("web.shell.chat.stop")} />}
                 onPress={props.onStop}
-                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line hover:bg-bad-soft ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
+                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line hover:bg-bad-soft ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
               >
                 <Icon name="stop" size={14} tone="berry" />
               </View>
@@ -624,7 +638,7 @@ export function ChatComposer(props: {
               onPress={props.onSend}
               class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
                 props.canSend
-                  ? `border-accent bg-accent hover:bg-accent-hover ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px`
+                  ? `border-accent bg-accent hover:bg-accent-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95`
                   : "border-transparent bg-hover opacity-50"
               } focus-visible:outline-2 focus-visible:outline-focus`}
             >
@@ -634,8 +648,8 @@ export function ChatComposer(props: {
         </View>
       </View>
 
-      <View testID="chat-composer-footer" class="flex-row items-center gap-2 px-1">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+      <View testID="chat-composer-footer" class="flex-row items-center justify-between gap-2 overflow-hidden px-1">
+        <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
           <TelemetryPopover
             telemetry={props.telemetry}
             currentRuntime={props.currentRuntime}
@@ -644,7 +658,7 @@ export function ChatComposer(props: {
           />
           <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
         </View>
-        <Text testID="chat-composer-hints" class="min-w-0 shrink truncate text-right text-2xs text-faint">
+        <Text testID="chat-composer-hints" class="min-w-0 max-w-1/2 shrink truncate text-right text-2xs text-faint">
           {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
         </Text>
       </View>

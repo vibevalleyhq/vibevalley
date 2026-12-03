@@ -51,7 +51,7 @@ function buttonClass(tone: Tone, compact: boolean, disabled: boolean, extra?: st
     `flex-row items-center justify-center gap-1.5 rounded-md border ${motionClass("transition-transform duration-120 ease-out")}`,
     compact ? "h-6 px-2" : "h-7 px-2.5",
     disabled ? restingDisabled[tone] : resting[tone],
-    disabled ? "" : `${interactive[tone]} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`,
+    disabled ? "" : `${interactive[tone]} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`,
     extra ?? "",
   ].join(" ");
 }

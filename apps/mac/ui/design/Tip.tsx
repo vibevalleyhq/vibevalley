@@ -24,10 +24,10 @@ export function Bubble(props: { text: string; placement?: Placement | undefined 
       offset={6}
       margin={8}
       placement={props.placement}
-      class={`max-w-72 rounded-md border bg-ink px-2.5 py-1.5 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
+      class={`max-w-72 rounded-md border bg-ink px-2.5 py-1.5 shadow-float ${motionClass("transition duration-120 ease-out")}`}
       style={{ borderColor: mix("page", 0.14) }}
-      startingClass={popupTransition("opacity-0")}
-      endingClass={popupTransition("opacity-0")}
+      startingClass={popupTransition("opacity-0 scale-95")}
+      endingClass={popupTransition("opacity-0 scale-95")}
     >
       <Text class="min-w-0 text-xs leading-snug text-page">{props.text}</Text>
     </Tooltip>

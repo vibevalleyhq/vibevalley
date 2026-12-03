@@ -5,12 +5,12 @@
 //! `read_child_transcript`, which enforces hard byte/text/step caps and
 //! `symlink_metadata` traversal checks on every path segment.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -25,6 +25,43 @@ pub(crate) const MAX_STEPS: usize = 30;
 pub(crate) const BOARD_WINDOW_CAP: usize = 200;
 const TOOL_SUMMARY_CAP: usize = 200;
 const BOARD_READ_CAP: usize = 4 * 1024 * 1024;
+const WORKTREE_DIFF_TTL: Duration = Duration::from_secs(5);
+
+fn parse_git_numstat(raw: &str) -> (u64, u64) {
+    let mut added = 0u64;
+    let mut removed = 0u64;
+    for line in raw.lines() {
+        let mut parts = line.split('\t');
+        let (Some(a), Some(r)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if let Ok(n) = a.trim().parse::<u64>() {
+            added = added.saturating_add(n);
+        }
+        if let Ok(n) = r.trim().parse::<u64>() {
+            removed = removed.saturating_add(n);
+        }
+    }
+    (added, removed)
+}
+
+fn read_worktree_diff_stats(workspace: &str) -> Option<(u64, u64)> {
+    let dir = Path::new(workspace);
+    if !dir.is_dir() {
+        return None;
+    }
+    let output = std::process::Command::new("git")
+        .args(["-C", workspace, "diff", "--numstat", "HEAD"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Some(parse_git_numstat(&stdout))
+}
 
 type FileStamp = (Option<SystemTime>, u64);
 
@@ -263,6 +300,8 @@ struct RawMember {
     applied_model: Option<String>,
     #[serde(default)]
     workspace_mode: Option<String>,
+    #[serde(default)]
+    workspace: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -340,6 +379,7 @@ pub(crate) struct SwarmReader {
     board_head: Vec<u8>,
     board_messages: VecDeque<SwarmMessage>,
     board_total: u64,
+    diff_cache: HashMap<String, (Instant, Option<(u64, u64)>)>,
 }
 
 impl SwarmReader {
@@ -360,6 +400,7 @@ impl SwarmReader {
             board_head: Vec::new(),
             board_messages: VecDeque::new(),
             board_total: 0,
+            diff_cache: HashMap::new(),
         }
     }
 
@@ -429,6 +470,9 @@ impl SwarmReader {
                     last_read_seq: m.last_read_seq,
                     model,
                     workspace_mode: non_empty(m.workspace_mode),
+                    workspace: non_empty(m.workspace),
+                    diff_added: None,
+                    diff_removed: None,
                     task: None,
                 }
             })
@@ -577,6 +621,25 @@ impl SwarmReader {
                 if let Some(task) = plan.tasks.get(&member.name) {
                     member.task = Some(task.clone());
                 }
+            }
+        }
+        let now = Instant::now();
+        for member in &mut members {
+            let isolated = member.workspace_mode.as_deref().is_some_and(|mode| mode != "inherit");
+            let Some(ws) = member.workspace.as_deref().filter(|_| isolated) else {
+                continue;
+            };
+            let stats = match self.diff_cache.get(ws) {
+                Some((at, cached)) if now.duration_since(*at) < WORKTREE_DIFF_TTL => *cached,
+                _ => {
+                    let fresh = read_worktree_diff_stats(ws);
+                    self.diff_cache.insert(ws.to_string(), (now, fresh));
+                    fresh
+                }
+            };
+            if let Some((added, removed)) = stats {
+                member.diff_added = Some(added);
+                member.diff_removed = Some(removed);
             }
         }
 

@@ -12,6 +12,7 @@ import { useAgent } from "../../../infra/agents";
 import { ready, useAgents } from "../../../infra/query";
 import type { BoardCard, Tone } from "../model/cards";
 import { cardAgent } from "../model/cards";
+import type { LiveIssueWorker } from "../model/liveWorkers";
 
 /** A ring that fills as the work goes on, as Linear draws it. */
 export function StatusMark(props: { status: IssueStatus; size?: number; tone?: Tone | undefined; label?: string }) {
@@ -328,6 +329,56 @@ export function CardFace(props: {
       }
     >
       <AgentFaceOf agent={DEFAULT_ORCHESTRATOR} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
+    </If>
+  );
+}
+
+/** Real-time working agent avatar(s) from Workspace Chat UI or local terminals, with a live green status dot. */
+export function LiveWorkingFaces(props: { workers: readonly LiveIssueWorker[]; size?: number; testid?: string | undefined }) {
+  const allAgents = useAgents();
+  const size = () => props.size ?? 18;
+  const shown = () => props.workers.slice(0, 3);
+  return (
+    <If when={shown().length > 0}>
+      <View testID={props.testid ?? "live-working-faces"} class="shrink-0 flex-row items-center gap-1">
+        <Each of={shown()} key={(w) => w.key}>
+          {(w) => {
+            const agent = () => {
+              const id = w().agent;
+              return id ? ready(allAgents, []).find((a) => a.id === id) : undefined;
+            };
+            const resolvedLook = () => {
+              const a = agent();
+              if (!a || a.role === "orchestrator") return a?.look;
+              const workers = ready(allAgents, []).filter((x) => x.role === "worker");
+              const assigned = assignWorkerAvatars(workers);
+              return withDefaultWorkerAvatar(a, assigned.get(a.id));
+            };
+            const displayName = () => agent()?.name ?? w().label;
+            const tip = () =>
+              w().source === "terminal" ? t("web.issue.card.liveTerminal", { name: displayName() }) : t("web.issue.card.liveChat", { name: displayName() });
+            return (
+              <View
+                testID={`live-worker-${w().key}`}
+                accessible
+                accessibilityLabel={tip()}
+                tooltip={<Bubble text={tip()} />}
+                class="relative shrink-0"
+                style={{ width: size(), height: size() }}
+              >
+                <AgentFace
+                  agentId={w().agent ?? w().runtime ?? w().key}
+                  name={displayName()}
+                  runtime={w().runtime ?? agent()?.runtime}
+                  look={resolvedLook()}
+                  size={size()}
+                />
+                <View class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-page bg-leaf" />
+              </View>
+            );
+          }}
+        </Each>
+      </View>
     </If>
   );
 }

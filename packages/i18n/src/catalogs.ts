@@ -153,6 +153,7 @@ export const catalogs = {
       envHint: "叠加在环境设置的环境变量之上。",
       machine: "环境",
       machineTip: "换环境会清掉模型和推理强度；长相（动物和衣服）不变。",
+      runtimePinned: "这是 {runtime} 的默认队友，绑定环境不可更改。",
       readingMachines: "读取环境…",
       available: "可用",
       disabled: "已停用",
@@ -160,6 +161,8 @@ export const catalogs = {
       notHere: "这台机器上没有",
       model: "模型",
       noModels: "这个环境现在报不出模型列表。",
+      loadingModels: "正在探测这个环境的模型列表…",
+      refreshModels: "重新探测模型",
       modelLevels: "{name}（{n} 档推理）",
       effort: "推理强度",
       effortDefault: "默认由环境决定。",
@@ -886,7 +889,7 @@ export const catalogs = {
         searching: "在找…",
         failed: "没搜成：{why}",
       },
-      direct: { pick: "和谁私聊", none: "还没有角色", open: "和{name}私聊" },
+      direct: { pick: "和谁私聊", none: "还没有角色", open: "和{name}私聊", localAgents: "本地队友", localAgentReady: "就绪", localAgentWorking: "处理中" },
       emoji: { open: "表情", groups: { frequent: "常用", faces: "表情", hands: "手势", things: "东西", nature: "自然", signs: "符号" }, more: "更多表情" },
       media: {
         pdf: "PDF · 在新标签页里看",
@@ -1713,6 +1716,8 @@ export const catalogs = {
         orchestratorWorking: "主助手在做",
         missingFlag: "记录缺失",
         missing: "这一轮的记录缺失：{what}",
+        liveChat: "{name} · 对话处理中",
+        liveTerminal: "{name} · 终端处理中",
       },
       issue: {
         asking: "{who}有 {n} 个问题要问你",
@@ -4414,6 +4419,9 @@ export const catalogs = {
         thoughtLevel: "思考深度",
         agent: "Agent",
         orchestrator: "编排模型",
+        loadingModels: "正在加载模型…",
+        noModels: "暂未读到模型列表",
+        refreshModels: "重新读取模型",
         notInstalled: "未安装",
         defaultProfile: "默认",
         thoughtMinimal: "最少",
@@ -4834,6 +4842,7 @@ export const catalogs = {
       envHint: "On top of the environment's own variables.",
       machine: "Environment",
       machineTip: "Changing the environment clears the model and the effort; the looks (animal and outfit) stay.",
+      runtimePinned: "This is the default teammate for {runtime}; its environment is pinned.",
       readingMachines: "Reading the environments…",
       available: "available",
       disabled: "disabled",
@@ -4841,6 +4850,8 @@ export const catalogs = {
       notHere: "not on this machine",
       model: "Model",
       noModels: "This environment cannot list its models right now.",
+      loadingModels: "Loading models for this environment…",
+      refreshModels: "Refresh models",
       modelLevels: "{name} ({n} effort levels)",
       effort: "Effort",
       effortDefault: "By default the environment decides.",
@@ -5585,7 +5596,14 @@ export const catalogs = {
         searching: "Searching…",
         failed: "The search failed: {why}",
       },
-      direct: { pick: "Talk with", none: "No profiles yet", open: "Talk with {name}" },
+      direct: {
+        pick: "Talk with",
+        none: "No profiles yet",
+        open: "Talk with {name}",
+        localAgents: "Local agents",
+        localAgentReady: "Ready",
+        localAgentWorking: "Working",
+      },
       emoji: {
         open: "Emoji",
         groups: { frequent: "Frequent", faces: "Faces", hands: "Hands", things: "Things", nature: "Nature", signs: "Signs" },
@@ -6484,6 +6502,8 @@ export const catalogs = {
         orchestratorWorking: "the assistant is on it",
         missingFlag: "Record missing",
         missing: "The run's record is missing: {what}",
+        liveChat: "{name} · Working in chat",
+        liveTerminal: "{name} · Working in terminal",
       },
       issue: {
         asking: "{n, plural, one {{who} has a question for you} other {{who} has # questions for you}}",
@@ -9257,6 +9277,9 @@ export const catalogs = {
         thoughtLevel: "Thinking",
         agent: "Agent",
         orchestrator: "Orchestrator",
+        loadingModels: "Loading models…",
+        noModels: "No models reported yet",
+        refreshModels: "Load models",
         notInstalled: "Not installed",
         defaultProfile: "Default",
         thoughtMinimal: "Min",
@@ -9688,6 +9711,7 @@ export interface Messages {
   "web.agent.list.searchHint": undefined;
   "web.agent.list.toggle": { readonly act: string | number; readonly name: string | number };
   "web.agent.loading": undefined;
+  "web.agent.loadingModels": undefined;
   "web.agent.looksAs": undefined;
   "web.agent.looksHint": undefined;
   "web.agent.machine": undefined;
@@ -9745,6 +9769,7 @@ export interface Messages {
   "web.agent.problems": undefined;
   "web.agent.random": undefined;
   "web.agent.readingMachines": undefined;
+  "web.agent.refreshModels": undefined;
   "web.agent.refuses": undefined;
   "web.agent.remove": undefined;
   "web.agent.removeNamed": { readonly name: string | number };
@@ -9755,6 +9780,7 @@ export interface Messages {
   "web.agent.runsLink": undefined;
   "web.agent.runtimeDefault": undefined;
   "web.agent.runtimeDefaultModel": { readonly model: string | number };
+  "web.agent.runtimePinned": { readonly runtime: string | number };
   "web.agent.save": undefined;
   "web.agent.saved": undefined;
   "web.agent.saving": undefined;
@@ -10330,6 +10356,9 @@ export interface Messages {
   "web.channel.dialog.repoNone": undefined;
   "web.channel.dialog.save": undefined;
   "web.channel.dialog.settingsOf": { readonly name: string | number };
+  "web.channel.direct.localAgentReady": undefined;
+  "web.channel.direct.localAgentWorking": undefined;
+  "web.channel.direct.localAgents": undefined;
   "web.channel.direct.none": undefined;
   "web.channel.direct.open": { readonly name: string | number };
   "web.channel.direct.pick": undefined;
@@ -11011,6 +11040,8 @@ export interface Messages {
   "web.issue.calendar.prevMonth": undefined;
   "web.issue.card.assignHelper": undefined;
   "web.issue.card.cron": undefined;
+  "web.issue.card.liveChat": { readonly name: string | number };
+  "web.issue.card.liveTerminal": { readonly name: string | number };
   "web.issue.card.lost": undefined;
   "web.issue.card.missing": { readonly what: string | number };
   "web.issue.card.missingFlag": undefined;
@@ -13965,6 +13996,7 @@ export interface Messages {
   "web.shell.chat.interactionDeclined": undefined;
   "web.shell.chat.interactionMulti": undefined;
   "web.shell.chat.jumpToLatest": undefined;
+  "web.shell.chat.loadingModels": undefined;
   "web.shell.chat.mentionEmpty": undefined;
   "web.shell.chat.mentionTitle": undefined;
   "web.shell.chat.modeAsk": undefined;
@@ -13975,6 +14007,7 @@ export interface Messages {
   "web.shell.chat.modePlan": undefined;
   "web.shell.chat.modePlanHint": undefined;
   "web.shell.chat.model": undefined;
+  "web.shell.chat.noModels": undefined;
   "web.shell.chat.nonImageDropped": { readonly name: string | number };
   "web.shell.chat.notInstalled": undefined;
   "web.shell.chat.orchestrator": undefined;
@@ -13996,6 +14029,7 @@ export interface Messages {
   "web.shell.chat.planKeepPlaceholder": undefined;
   "web.shell.chat.planKept": undefined;
   "web.shell.chat.planWaiting": undefined;
+  "web.shell.chat.refreshModels": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
   "web.shell.chat.renameTab": undefined;
   "web.shell.chat.respondFailed": { readonly why: string | number };

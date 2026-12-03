@@ -164,8 +164,8 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         refused_options: KIMI_CODEBUDDY_REFUSED,
     },
     RuntimeSpec {
-        id: "vibevalley",
-        display_name: "VibeValley",
+        id: "vivian",
+        display_name: "Vivian",
         binary: None,
         in_process: true,
         manual_compaction: true,

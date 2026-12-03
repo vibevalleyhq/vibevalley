@@ -456,7 +456,9 @@
     "runs": "{n, plural, one {# round} other {# rounds}}",
     "orchestratorWorking": "the assistant is on it",
     "missingFlag": "Record missing",
-    "missing": "The run's record is missing: {what}"
+    "missing": "The run's record is missing: {what}",
+    "liveChat": "{name} · Working in chat",
+    "liveTerminal": "{name} · Working in terminal"
   },
   "issue": {
     "asking": "{n, plural, one {{who} has a question for you} other {{who} has # questions for you}}",

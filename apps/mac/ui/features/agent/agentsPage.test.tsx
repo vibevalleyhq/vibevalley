@@ -27,7 +27,7 @@ test("assignWorkerAvatars gives deterministic distinct Papertrails avatars and r
   const workers = [
     { id: "claude", name: "Claude Code", look: { ...baseLook } },
     { id: "codex", name: "Codex", look: { ...baseLook } },
-    { id: "vibevalley", name: "VibeValley", look: { ...baseLook } },
+    { id: "vivian", name: "Vivian", look: { ...baseLook } },
     { id: "codebuddy", name: "CodeBuddy", look: { ...baseLook } },
     { id: "custom-explicit", name: "Explicit", look: { ...baseLook, avatar: "avatar-designer" } },
   ];

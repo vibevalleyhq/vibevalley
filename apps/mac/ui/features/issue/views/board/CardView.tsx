@@ -14,9 +14,10 @@ import { useVdpNode } from "../../../../infra/vdpProbe";
 import { type BoardCard, cardAgent, type CardLook, cardLook, cardRepo, cardUrgencyTone, type Lane, laneLabel, laneStatus, ownStatus } from "../../model/cards";
 import { type BoardDensity, defaultFields, formatCompactDateLabel, type HierarchyMode, type IssueFieldVisibility } from "../../model/display";
 import { useIssues, useNameOf } from "../../model/history";
+import { useLiveIssueWorkers } from "../../model/liveWorkers";
 import { blockerIssuesOf, childIssuesOf, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../../model/meta";
 import { BlockedByChips, CardChildRows, OwnerMark, ParentBadge, TagPills } from "../IssueMetaControls";
-import { AcceptanceMark, CardFace, FlagChip, PriorityMark, ProgressMark, StatusMark } from "../Marks";
+import { AcceptanceMark, CardFace, FlagChip, LiveWorkingFaces, PriorityMark, ProgressMark, StatusMark } from "../Marks";
 import type { Drag } from "./dragFsm";
 
 export function DropPlaceholder(props: { lane: Lane; number?: string | undefined; title: string; height: number; compact?: boolean | undefined }) {
@@ -111,15 +112,21 @@ export function CardSurface(props: {
     const pr = look().priority;
     return pr === "urgent" || pr === "high" ? pr : undefined;
   });
-  const hasFace = computed(() => fields().agent && (Boolean(cardAgent(props.card)) || props.card.kind === "orchestrator"));
+  const liveWorkers = useLiveIssueWorkers(() => props.card.issue);
+  const hasLiveWorkers = computed(() => fields().agent && liveWorkers().length > 0);
+  const assignedCoveredByLive = computed(() => {
+    const assigned = cardAgent(props.card);
+    return Boolean(assigned && liveWorkers().some((w) => w.agent === assigned));
+  });
+  const hasFace = computed(() => fields().agent && !assignedCoveredByLive() && (Boolean(cardAgent(props.card)) || props.card.kind === "orchestrator"));
   const showOwner = computed(() => {
     if (!fields().owner || props.card.issue.owner === undefined) return false;
-    if (hasFace() && props.card.issue.owner.kind === "agent" && props.card.issue.owner.id === cardAgent(props.card)) return false;
+    if ((hasFace() || assignedCoveredByLive()) && props.card.issue.owner.kind === "agent" && props.card.issue.owner.id === cardAgent(props.card)) return false;
     return true;
   });
   const hasTopRow = computed(() => Boolean(showNumber() || showRepo() || loud()));
   // Who works it sits at the bottom-right corner of every card, so the top row keeps the number and repo whole.
-  const hasWho = computed(() => hasFace() || showOwner());
+  const hasWho = computed(() => hasFace() || showOwner() || hasLiveWorkers());
   const showsStatus = computed(() => ownStatus(props.card.lane, look().status));
   const unassignedTodo = computed(
     () =>
@@ -266,6 +273,9 @@ export function CardSurface(props: {
                     <OwnerMark owner={owner()} size={16} />
                   </View>
                 )}
+              </If>
+              <If when={hasLiveWorkers()}>
+                <LiveWorkingFaces workers={liveWorkers()} size={18} testid={isInteractive() ? "card-live-workers" : undefined} />
               </If>
               <If when={hasFace()}>
                 <CardFace card={props.card} size={18} />

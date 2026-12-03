@@ -10,7 +10,7 @@ pub type Millis = i64;
 /// The orchestrator profile every place has.
 pub const DEFAULT_ORCHESTRATOR: &str = "orchestrator";
 /// The runtime the orchestrator runs on.
-pub const ORCHESTRATOR_RUNTIME: &str = "vibevalley";
+pub const ORCHESTRATOR_RUNTIME: &str = "vivian";
 /// The mention that reaches everyone in a channel.
 pub const EVERYONE: &str = "everyone";
 /// The local user as a participant.

@@ -6442,6 +6442,9 @@ export const SessionSwarmMember = z.object({
   waitSince: z.exactOptional(z.number()),
   model: z.exactOptional(z.string()),
   workspaceMode: z.exactOptional(z.string()),
+  workspace: z.exactOptional(z.string()),
+  diffAdded: z.exactOptional(z.number()),
+  diffRemoved: z.exactOptional(z.number()),
   task: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionSwarmMember>;
 export const SessionSwarmThread = z.object({

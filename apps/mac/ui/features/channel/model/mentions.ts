@@ -72,7 +72,7 @@ export const nameables = (
   now: number,
   teammates: readonly Agent[] = [],
 ): Nameable[] => {
-  const active = sessions.filter((h) => h.freeUser !== true);
+  const active = sessions.filter((h) => h.freeUser !== true && h.controller !== "channel");
   const working = new Set(active.map((h) => h.profile).filter((p): p is string => p !== undefined));
   return [
     ...active.filter((h) => h.role === "worker").map((h) => ({ token: `@${h.id}`, name: h.name, note: sessionPhaseText(h, now), session: h })),

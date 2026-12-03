@@ -105,7 +105,7 @@ fn default_registry_includes_vibevalley_and_external_runtimes() {
         "kimi",
         "codebuddy",
         "opencode",
-        "vibevalley",
+        "vivian",
         "scripted",
     ] {
         assert!(registry.get(id).is_some(), "{id}");

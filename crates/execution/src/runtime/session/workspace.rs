@@ -363,6 +363,9 @@ impl SessionEngine {
                 wait_since: m.wait_since.and_then(|v| i64::try_from(v).ok()),
                 model: m.model,
                 workspace_mode: m.workspace_mode,
+                workspace: m.workspace,
+                diff_added: m.diff_added.and_then(|v| i64::try_from(v).ok()),
+                diff_removed: m.diff_removed.and_then(|v| i64::try_from(v).ok()),
                 task: m.task,
             })
             .collect();
@@ -861,7 +864,8 @@ impl SessionEngine {
         }
 
         let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-        let brief = session.brief.is_empty().then(|| vibevalley_core::text::clip(&logged_text, 120));
+        let brief = (session.brief.is_empty() || vibevalley_core::rules::extract_issue_number_from_text(&logged_text).is_some())
+            .then(|| vibevalley_core::text::clip(&logged_text, 120));
         self.persist_phase_change(&session.id, phase, brief, None).await?;
         self.record(
             &session.id,

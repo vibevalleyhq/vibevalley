@@ -3,7 +3,6 @@ import { Dialog as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
-import { Button } from "../../../design/Button";
 import { useModalOverlay } from "../../../design/Dialog";
 import { IconButton } from "../../../design/IconButton";
 import { fadeAnimation } from "../../../design/motion";
@@ -60,7 +59,7 @@ export function IssuePeekModal(props: {
       <IssueChromeContext.Provider value={chrome}>
         <View testID="issue-peek-surface" class="min-h-0 flex-1">
           <View class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-side px-4">
-            <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+            <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
               <IssueParentCrumbView />
               <IssueNumberPill number={props.card.issue.number} />
               <View testID="issue-peek-status" class="h-6 shrink-0 flex-row items-center gap-1.5 rounded-full bg-hover px-2">
@@ -69,20 +68,7 @@ export function IssuePeekModal(props: {
               </View>
             </View>
             <View class="shrink-0 flex-row items-center gap-1.5">
-              <IssueMoreMenu issueNumber={props.card.issue.number} />
-              <If when={chrome.hasSheet()}>
-                <IconButton
-                  testid="issue-peek-inspector-toggle"
-                  icon="sidebarRight"
-                  size={14}
-                  pressed={chrome.inspectorVisible()}
-                  label={t("web.issue.detail.properties")}
-                  onClick={() => chrome.toggleInspector()}
-                />
-              </If>
-              <Button tone="plain" icon="enlarge" testID="issue-peek-expand" onPress={handleExpand}>
-                {t("web.issue.peek.expand")}
-              </Button>
+              <IssueMoreMenu issueNumber={props.card.issue.number} onExpand={handleExpand} />
               <IconButton testid="issue-peek-close" icon="close" size={14} label={t("web.issue.peek.close")} onClick={() => props.onClose()} />
             </View>
           </View>

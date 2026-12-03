@@ -20,10 +20,11 @@ impl Shell {
         }
         let sidebar_ready = self.shown_sidebar().is_some_and(|view| view.read(cx).is_ready());
         let inspector_ready = self.shown_inspector().is_some_and(|slot| slot.view.read(cx).is_ready());
-        if !sidebar_ready && !inspector_ready {
+        let workbench_ready = self.workspace.workbench_ready;
+        if !sidebar_ready && !inspector_ready && !workbench_ready {
             return;
         }
-        let rail = (sidebar_ready && topics.rail).then(|| {
+        let rail = ((sidebar_ready || workbench_ready) && topics.rail).then(|| {
             let rail_items: Vec<RailProject> = self
                 .workspace
                 .ws
@@ -150,12 +151,19 @@ impl Shell {
             Some(pv) => git_frame(pv),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
-        if let Some(r) = rail
-            && let Some(view) = self.shown_sidebar()
-        {
-            view.update(cx, |v, cx| {
-                v.push::<host_frames::Rail>(&r, cx);
-            });
+        if let Some(r) = rail {
+            if sidebar_ready
+                && let Some(view) = self.shown_sidebar()
+            {
+                view.update(cx, |v, cx| {
+                    v.push::<host_frames::Rail>(&r, cx);
+                });
+            }
+            if workbench_ready {
+                self.chrome.workbench.update(cx, |v, cx| {
+                    v.push::<host_frames::Rail>(&r, cx);
+                });
+            }
         }
         if inspector_ready
             && (inspector_rail.is_some() || files.is_some() || git.is_some())

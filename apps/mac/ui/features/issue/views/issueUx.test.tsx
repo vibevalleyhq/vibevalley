@@ -57,7 +57,7 @@ function makeFailedSession(id: string, summary: string, fix?: "deepseekKey"): Se
     role: "worker",
     name: "老周",
     profile: "laozhou",
-    runtime: "vibevalley",
+    runtime: "vivian",
     policy: { kind: "sandboxDir" },
     bindings: [],
     phase: { _tag: "resting" },
@@ -382,16 +382,19 @@ test("Board uses professional PM lane labels without concurrency badge, renders 
   expect(peekBox!.width).toBe(1124);
   expect(peekBox!.height).toBe(720);
   expect(app.count("id:issue")).toBe(0);
-  expect(app.count("id:issue-peek-expand")).toBe(1);
+  expect(app.count("id:issue-more-menu")).toBe(1);
+  expect(app.count("id:issue-peek-inspector-toggle")).toBe(0);
 
   await app.press("id:issue-peek-close");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 0);
 
-  // Reopen via list view and click Expand to transition into full-screen IssueView.
+  // Reopen via list view and click Expand in the overflow menu to transition into full-screen IssueView.
   await app.press("id:issue-view-list");
   await fake.pumpUntil(app, () => app.count("id:issue-list") === 1);
   await app.press("id:issue-card >> nth=0");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1);
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-peek-expand") === 1);
   await app.press("id:issue-peek-expand");
   await fake.pumpUntil(app, () => app.count("id:issue") === 1);
   expect(app.count("id:issue-peek-modal")).toBe(0);

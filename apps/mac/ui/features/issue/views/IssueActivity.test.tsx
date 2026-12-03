@@ -40,7 +40,7 @@ function makeSession(id: string): Session {
     role: "worker",
     name: "Helper",
     profile: "helper",
-    runtime: "vibevalley",
+    runtime: "vivian",
     policy: { kind: "sandboxDir" },
     bindings: [],
     phase: { _tag: "resting" },

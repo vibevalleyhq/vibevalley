@@ -13,7 +13,8 @@
     "balance": "{provider} balance {balances}",
     "balanceLow": "{provider} balance {balances}, not enough",
     "window": "{label} {left}% left",
-    "windowSeparator": ", "
+    "windowSeparator": ", ",
+    "regionSkipped": "skipped in restricted egress region ({country})"
   },
   "lessThanCent": "less than ¥0.01",
   "persona": "{refused}. Change the persona to go at the start of the ticket.",

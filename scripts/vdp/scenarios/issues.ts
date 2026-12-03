@@ -124,7 +124,7 @@ export const issuesScenario = defineScenario({
     await v.wait("issues-page");
     await v.wait(`issue-card-${detailIssueId}`);
     await v.press(`issue-card-${detailIssueId}`);
-    await v.wait("issue-peek-expand");
+    await v.wait("issue-peek-modal");
     await v.wait("note-block-doc-view");
     await v.wait("doc-block-rfc_kpi");
     await v.settle(80);
@@ -147,6 +147,8 @@ export const issuesScenario = defineScenario({
       throw new Error(`Right-edge clipping in embedded RFC doc: blockRight=${blockRight} > docRight=${docRight}`);
     }
 
+    await v.press("issue-more-menu");
+    await v.wait("issue-peek-expand");
     await v.press("issue-peek-expand");
     await v.waitRoute(`/issues/${detailIssueId}`);
     const residualAfterDetailExpand = await v.query({ testId: "issue-peek-modal" });
@@ -168,6 +170,8 @@ export const issuesScenario = defineScenario({
     await v.waitRoute("/issues");
     await v.wait(`issue-card-${parentId}`);
     await v.press(`issue-card-${parentId}`);
+    await v.wait("issue-peek-modal");
+    await v.press("issue-more-menu");
     await v.wait("issue-peek-expand");
     await v.press("issue-peek-expand");
     await v.waitRoute(`/issues/${parentId}`);

@@ -257,6 +257,11 @@ export async function fetchWorkspaceRuntimes(): Promise<Outcome<{ runtimes: read
   return outcome(api.runtime.list().then((list) => ({ runtimes: list.map(toWorkspaceRuntime) })));
 }
 
+/** Explicitly probes a single runtime (e.g. ACP runtimes whose models are skipped on background boot). */
+export async function refreshWorkspaceRuntime(id: string): Promise<Outcome<{ runtime: WorkspaceRuntimeOption }>> {
+  return outcome(api.runtime.refresh({ id }).then((rt) => ({ runtime: toWorkspaceRuntime(rt) })));
+}
+
 type Outcome<T = object> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string };
 
 /** A call's answer, or the reason it was refused or not reached. */

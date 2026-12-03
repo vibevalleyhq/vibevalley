@@ -243,7 +243,10 @@
   "direct": {
     "pick": "Talk with",
     "none": "No profiles yet",
-    "open": "Talk with {name}"
+    "open": "Talk with {name}",
+    "localAgents": "Local agents",
+    "localAgentReady": "Ready",
+    "localAgentWorking": "Working"
   },
   "emoji": {
     "open": "Emoji",

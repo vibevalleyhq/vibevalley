@@ -298,28 +298,34 @@ fn direct_mail_key(agent_id: &str, message_id: &str) -> String {
     format!("direct:{agent_id}:{message_id}")
 }
 
-fn direct_of_session(channel: &Chat, h: &Session) -> Option<String> {
+fn talk_channel_of_session(channel: &Chat, h: &Session) -> Option<String> {
+    if !h.is_direct_talker() {
+        return None;
+    }
     let place = channel.place(h.channel_id()?)?;
-    let profile = h.profile_id()?;
-    (h.is_direct_talker() && place.r#type == ChannelType::Direct && place.peer == Some(agent_seat_id(profile))).then_some(place.id)
+    if place.r#type == ChannelType::Direct {
+        let profile = h.profile_id()?;
+        return (place.peer == Some(agent_seat_id(profile))).then_some(place.id);
+    }
+    Some(place.id)
 }
 
 async fn seat_direct_session(channel: &Chat, h: &Session) {
-    let Some(direct) = direct_of_session(channel, h) else { return };
+    let Some(target) = talk_channel_of_session(channel, h) else { return };
     if let Err(e) = channel
         .seat(&Seat {
             id: h.id.clone(),
             name: h.name.clone(),
             agent: h.profile.clone(),
-            home: Some(direct.clone()),
+            home: Some(target.clone()),
         })
         .await
     {
         tracing::warn!(session_id = %h.id, error = %e.message, "session-chat seat failed");
         return;
     }
-    if !channel.members_of(&direct).contains(&h.id)
-        && let Err(e) = channel.add_follower(&direct, &h.id).await
+    if !channel.members_of(&target).contains(&h.id)
+        && let Err(e) = channel.add_follower(&target, &h.id).await
     {
         tracing::warn!(session_id = %h.id, error = %e.message, "session-chat add follower failed");
     }
@@ -349,7 +355,7 @@ async fn post_talk_report(channel: &Chat, h: &Session, f: &OutboxSessionReported
     if f.outcome == Outcome::Interrupted {
         return;
     }
-    let Some(target) = channel.home_of(&h.id).or_else(|| direct_of_session(channel, h)) else {
+    let Some(target) = channel.home_of(&h.id).or_else(|| talk_channel_of_session(channel, h)) else {
         return;
     };
     let note = Note {

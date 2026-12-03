@@ -49,7 +49,7 @@ export function IconButton(props: {
       class={[
         `size-7 shrink-0 items-center justify-center rounded-md ${motionClass("transition-transform duration-120 ease-out")}`,
         props.pressed === true ? "bg-selected" : "",
-        disabled() ? "opacity-50" : `${hover()} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`,
+        disabled() ? "opacity-50" : `${hover()} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`,
       ].join(" ")}
     >
       <Icon name={props.icon} size={props.size ?? 16} tone={iconTone()} />

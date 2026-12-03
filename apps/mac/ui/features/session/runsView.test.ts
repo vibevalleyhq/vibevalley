@@ -53,7 +53,7 @@ function makeAgent(id: string, role: Agent["role"], name: string, duty = ""): Ag
     mode: "managed",
     duty,
     enabled: true,
-    runtime: role === "orchestrator" ? "vibevalley" : "claude",
+    runtime: role === "orchestrator" ? "vivian" : "claude",
     model: "",
     effort: "",
     persona: "",
@@ -428,7 +428,7 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     id,
     support: { steer: true, refused: {}, capabilities, inProcess: id === "vibevalley" },
   });
-  const runtimes = [supporting("vibevalley", ["compact", "codeMode"]), supporting("claude", ["listModels", "compact"]), supporting("opencode", ["listModels"])];
+  const runtimes = [supporting("vivian", ["compact", "codeMode"]), supporting("claude", ["listModels", "compact"]), supporting("opencode", ["listModels"])];
   const orchAgent = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "Orch");
   const orchIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "orchestrator",
@@ -453,7 +453,7 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
   const vvIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "worker",
     id: "w-vv",
-    session: { ...makeSession({ id: "w-vv", name: "vv", phase: { _tag: "resting" } }), runtime: "vibevalley" },
+    session: { ...makeSession({ id: "w-vv", name: "vv", phase: { _tag: "resting" } }), runtime: "vivian" },
     live: undefined,
     active: false,
   };
@@ -483,7 +483,7 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
   const vvClosed: ReturnType<typeof buildRunEntries>[number] = {
     kind: "worker",
     id: "w-vv-closed",
-    session: { ...makeSession({ id: "w-vv-closed", name: "vv", phase: { _tag: "closed", at: 12, closed: "completed" } }), runtime: "vibevalley" },
+    session: { ...makeSession({ id: "w-vv-closed", name: "vv", phase: { _tag: "closed", at: 12, closed: "completed" } }), runtime: "vivian" },
     live: undefined,
     active: false,
   };

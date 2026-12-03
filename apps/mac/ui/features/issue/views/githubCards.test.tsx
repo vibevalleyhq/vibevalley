@@ -16,7 +16,7 @@ const session: Session = {
   role: "worker",
   name: "老周",
   profile: "laozhou",
-  runtime: "vibevalley",
+  runtime: "vivian",
   policy: { kind: "sandboxDir" },
   bindings: [],
   phase: { _tag: "resting" },

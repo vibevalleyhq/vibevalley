@@ -595,7 +595,7 @@ test("RunsPage exposes manual context compaction and CodeMode dialog for durable
     ...template,
     id: "w-vv" as SessionView["id"],
     name: "Durable Helper",
-    runtime: "vibevalley",
+    runtime: "vivian",
     phase: { _tag: "resting" },
     phaseText: "Idle",
   };

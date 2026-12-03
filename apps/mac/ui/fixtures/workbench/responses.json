@@ -408,7 +408,7 @@
       "mode": "managed",
       "duty": "听你说要什么，拆成工单，派给合适的帮工",
       "enabled": true,
-      "runtime": "vibevalley",
+      "runtime": "vivian",
       "model": "",
       "effort": "",
       "persona": "",
@@ -556,7 +556,7 @@
       "duty": "理解目标、拆解工单、统筹派活并汇总验收结果",
       "style": "拆解清晰 · 统筹推进 · 结果闭环",
       "tags": [],
-      "runtime": "vibevalley",
+      "runtime": "vivian",
       "model": "",
       "effort": "",
       "personaMode": "append",
@@ -1037,11 +1037,11 @@
         "dailyBudget": 5
       },
       "checkedAt": 1793523480000,
-      "id": "vibevalley",
+      "id": "vivian",
       "preset": {
-        "id": "vibevalley",
-        "label": "VibeValley",
-        "blurb": "农场自己的 agent，跑在服务里。",
+        "id": "vivian",
+        "label": "Vivian",
+        "blurb": "Vivian 是 VibeValley 内置的自研编码队友，跑在服务里。",
         "look": {
           "species": "bear",
           "outfit": "farmer",

@@ -1072,7 +1072,7 @@ if [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "1" ]; then
   echo "missing disable auto update" >&2
   exit 1
 fi
-if [ "$1" != "--print" ] || [ "$2" != "/usage" ] || [ "$3" != "--output-format" ] || [ "$4" != "json" ]; then
+if [ "$1" != "usage" ] || [ "$2" != "--json" ]; then
   echo "bad args: $*" >&2
   exit 2
 fi
@@ -1466,7 +1466,7 @@ fn builtin_runtime_specs_match_default_runtimes_and_exclude_dsh() {
     assert!(runtime_spec("dsh").is_none());
     let registry = default_runtimes();
     for spec in BUILTIN_RUNTIME_SPECS {
-        if spec.id == "vibevalley" {
+        if spec.id == "vivian" {
             continue;
         }
         let rt = registry.get(spec.id).unwrap_or_else(|| panic!("missing runtime {}", spec.id));

@@ -408,7 +408,7 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         };
         call("repo.create", json!({"name":"demo"}));
         let mut helper = vibevalley_kit::rt::block_on(start.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
-        helper.runtime = "vibevalley".into();
+        helper.runtime = "vivian".into();
         helper.model = "deepseek-flash".into();
         helper.name = "Durable worker".into();
         vibevalley_kit::rt::block_on(start.test_internals().agent.profile.store.save(helper)).unwrap();

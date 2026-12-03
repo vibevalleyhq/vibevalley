@@ -518,7 +518,7 @@ export type SessionSwarmRole = (typeof SessionSwarmRoleValues)[number];
 export const SessionSwarmMemberStateValues = ["working", "waiting", "stopped", "killed"] as const;
 export type SessionSwarmMemberState = (typeof SessionSwarmMemberStateValues)[number];
 
-export type SessionSwarmMember = { name: string, conversationId: string, role: SessionSwarmRole, state: SessionSwarmMemberState, wakeMode?: string, waitSince?: number, model?: string, workspaceMode?: string, task?: string, };
+export type SessionSwarmMember = { name: string, conversationId: string, role: SessionSwarmRole, state: SessionSwarmMemberState, wakeMode?: string, waitSince?: number, model?: string, workspaceMode?: string, workspace?: string, diffAdded?: number, diffRemoved?: number, task?: string, };
 
 export type SessionSwarmThread = { id: string, title: string, goal?: string, members: Array<string>, };
 

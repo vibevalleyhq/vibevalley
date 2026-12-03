@@ -39,6 +39,7 @@ impl Shell {
             HostedEvent::Ready => {
                 this.workspace.workbench_ready = true;
                 this.chrome.workbench.read(cx).push_update_state(&crate::update::state(), cx);
+                this.push_sidebar_topics(super::projects::SidebarTopics::RAIL, cx);
                 this.finish_opening(true, cx);
                 cx.notify();
             }

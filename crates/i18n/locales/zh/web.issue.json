@@ -456,7 +456,9 @@
     "runs": "{n} 轮",
     "orchestratorWorking": "主助手在做",
     "missingFlag": "记录缺失",
-    "missing": "这一轮的记录缺失：{what}"
+    "missing": "这一轮的记录缺失：{what}",
+    "liveChat": "{name} · 对话处理中",
+    "liveTerminal": "{name} · 终端处理中"
   },
   "issue": {
     "asking": "{who}有 {n} 个问题要问你",

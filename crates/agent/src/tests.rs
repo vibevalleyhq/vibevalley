@@ -432,7 +432,7 @@ async fn governance_extension_allows_readonly_tools_and_parks_on_unsafe_tool() {
                     CONVERSATION_SCOPE,
                     &conv_seed,
                     &OarSessionState {
-                        runtime_id: "vibevalley".into(),
+                        runtime_id: "vivian".into(),
                         vendor_session_id: "gov".into(),
                         cwd: ".".into(),
                         permission_mode: "ask".into(),

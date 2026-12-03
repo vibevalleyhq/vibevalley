@@ -6,7 +6,6 @@ import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
 import { TextInput } from "../design/Field";
-import { Icon } from "../design/Icon";
 import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { newSendKey } from "../infra/api";
@@ -39,6 +38,7 @@ import {
   openWorkspaceSession,
   pickWorkspaceFile,
   preferredModelFor,
+  refreshWorkspaceRuntime,
   respondWorkspaceInteraction,
   respondWorkspacePermission,
   sendWorkspaceMessage,
@@ -119,6 +119,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const errorText = signal<string | undefined>(undefined);
   const telemetryOpen = signal(false);
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
+  const refreshingRuntime = signal<string | undefined>(undefined);
+  const attemptedRuntimeRefresh = new Set<string>();
   let localSeq = 0;
   let lastSentText = "";
   /** Placeholders whose send has not returned yet, by local seq. */
@@ -208,6 +210,39 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     expandedKeys.set(nextMap);
   };
 
+  const ensureRuntimeModels = async (targetRuntimeId: string, force = false) => {
+    if (!host.available() || !targetRuntimeId) return;
+    const found = untracked(runtimes).find((r) => r.id === targetRuntimeId);
+    if (!found || !found.available) return;
+    if (!force && (found.models.length > 0 || attemptedRuntimeRefresh.has(targetRuntimeId))) return;
+    if (untracked(refreshingRuntime) === targetRuntimeId) return;
+    attemptedRuntimeRefresh.add(targetRuntimeId);
+    refreshingRuntime.set(targetRuntimeId);
+    try {
+      const res = await refreshWorkspaceRuntime(targetRuntimeId);
+      if (!res.ok) return;
+      const updated = res.runtime;
+      runtimes.set(untracked(runtimes).map((r) => (r.id === updated.id ? updated : r)));
+      if (untracked(runtime) === updated.id) {
+        const activeAgent = untracked(currentAgent);
+        const curModel = untracked(model);
+        const existing = curModel ? updated.models.find((m) => m.id === curModel) : undefined;
+        if (existing) {
+          thoughtLevel.set(clampThoughtLevel(existing, untracked(thoughtLevel)));
+        } else {
+          const agentPreferred = activeAgent?.model ? updated.models.find((m) => m.id === activeAgent.model) : undefined;
+          const chosen = agentPreferred ?? preferredModelFor(updated);
+          if (chosen !== undefined) {
+            model.set(chosen.id);
+            thoughtLevel.set(clampThoughtLevel(chosen, activeAgent?.effort ?? defaultThoughtLevelFor(chosen)));
+          }
+        }
+      }
+    } finally {
+      if (untracked(refreshingRuntime) === targetRuntimeId) refreshingRuntime.set(undefined);
+    }
+  };
+
   // A failed read says why in the error line and is tried again a little later, until the engines come.
   let runtimesRetry: ReturnType<typeof setTimeout> | undefined;
   let runtimesFailed: string | undefined;
@@ -247,6 +282,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       const chosen = active?.models.find((m) => m.id === curModel);
       thoughtLevel.set(clampThoughtLevel(chosen, untracked(thoughtLevel)));
     }
+    if (active && active.available && active.models.length === 0) {
+      void ensureRuntimeModels(active.id);
+    }
   };
   if (host.available()) void loadRuntimes();
 
@@ -284,8 +322,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         commands.set(ev.commands ?? []);
         pendingPermissions.set(ev.pendingPermissions);
         pendingInteractions.set(ev.pendingInteractions);
+        const hadSwarm = untracked(swarm) !== undefined;
         swarm.set(ev.swarm);
         if (ev.swarm === undefined) swarmOpen.set(false);
+        else if (!hadSwarm) swarmOpen.set(true);
         break;
       }
       case "history": {
@@ -599,6 +639,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     if (host.available() && tabId > 0) {
       act({ type: "bind_chat_session", tab_id: tabId, session_id: untracked(sessionId), runtime: target.runtime });
     }
+    if (found && found.available && found.models.length === 0) {
+      void ensureRuntimeModels(target.runtime);
+    }
   };
 
   const selectRuntime = (nextRt: string) => {
@@ -611,6 +654,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     thoughtLevel.set(defaultThoughtLevelFor(nextModel));
     if (host.available() && tabId > 0) {
       act({ type: "bind_chat_session", tab_id: tabId, session_id: untracked(sessionId), runtime: nextRt });
+    }
+    if (found && found.available && found.models.length === 0) {
+      void ensureRuntimeModels(nextRt);
     }
   };
 
@@ -766,16 +812,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
             <ShellIconButton compact testID="chat-pane-rename-save" icon="check" size={11} label={t("web.shell.chat.renameTab")} onPress={commitRename} />
           </If>
         </View>
-        <View class="shrink-0 flex-row items-center gap-1.5">
-          <If when={repo ?? (cwd || undefined)}>
-            {(loc) => (
-              <View testID="chat-pane-cwd" class="max-w-44 flex-row items-center gap-1 rounded-sm bg-side px-1.5 py-0.5">
-                <Icon name="folder" size={10} tone="muted" />
-                <Text class="truncate font-mono text-2xs text-muted">{loc()}</Text>
-              </View>
-            )}
-          </If>
-        </View>
       </View>
 
       <PaneLayer active={swarmOpen() && swarm() !== undefined} name="swarm" onClose={() => swarmOpen.set(false)} />
@@ -845,6 +881,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         currentRuntimeLabel={currentRuntimeLabel()}
         model={model()}
         currentModels={currentModels()}
+        modelsLoading={refreshingRuntime() === runtime()}
         modelTriggerLabel={modelTriggerLabel()}
         effortOptions={effortOptions()}
         effectiveThoughtLevel={effectiveThoughtLevel()}
@@ -852,6 +889,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         onSelectRuntime={selectRuntime}
         onSelectModel={selectModel}
         onSelectEffort={selectEffort}
+        onRefreshModels={() => void ensureRuntimeModels(untracked(runtime), true)}
         swarm={swarm()}
         swarmOpen={swarmOpen()}
         onToggleSwarm={() => swarmOpen.set(!swarmOpen())}

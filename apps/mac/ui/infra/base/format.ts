@@ -10,7 +10,11 @@ export function ago(at: number, now: number) {
   if (s < 60) return t("web.base.time.secondsAgo", { s });
   if (s < 3600) return t("web.base.time.minutesAgo", { m: Math.round(s / 60) });
   if (s < 86400) return t("web.base.time.hoursAgo", { h: Math.floor(s / 3600) });
-  return t("web.base.time.daysAgo", { d: Math.floor(s / 86400) });
+  const days = Math.floor(s / 86400);
+  if (days < 7) return t("web.base.time.daysAgo", { d: days });
+  const d = new Date(Math.round(at));
+  const ref = new Date(Math.round(now));
+  return d.getFullYear() === ref.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 export function since(at: number, now: number) {

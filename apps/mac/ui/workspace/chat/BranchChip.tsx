@@ -33,10 +33,12 @@ export function BranchChip(props: { branch: ComposerBranch }) {
       testID="chat-branch"
       accessibilityLabel={props.branch.name}
       tooltip={<Bubble text={branchDetails(props.branch)} placement="top" />}
-      class="h-6 min-w-0 shrink flex-row items-center gap-1 rounded-md px-1.5 hover:bg-hover"
+      class="h-6 min-w-0 shrink flex-row items-center gap-1 overflow-hidden rounded-md px-1.5 hover:bg-hover"
     >
-      <Icon name="branch" size={11} tone="muted" />
-      <Text class="min-w-0 truncate font-mono text-2xs text-muted">{props.branch.name}</Text>
+      <View class="shrink-0">
+        <Icon name="branch" size={11} tone="muted" />
+      </View>
+      <Text class="min-w-0 shrink truncate font-mono text-2xs text-muted">{props.branch.name}</Text>
     </View>
   );
 }

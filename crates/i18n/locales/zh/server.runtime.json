@@ -13,7 +13,8 @@
     "balance": "{provider} 余额 {balances}",
     "balanceLow": "{provider} 余额 {balances}，不够用了",
     "window": "{label} 剩 {left}%",
-    "windowSeparator": "，"
+    "windowSeparator": "，",
+    "regionSkipped": "当前网络出口（{country}）受限，已跳过查额度"
   },
   "lessThanCent": "不到 ¥0.01",
   "persona": "{refused}。把人设改成「写进工单开头」。",

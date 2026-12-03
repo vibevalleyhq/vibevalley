@@ -34,7 +34,7 @@ const ORCHESTRATOR_PORTRAIT_KEY: Readonly<Record<string, string>> = {
   robot: "robot",
 };
 
-const ENGINE_LOGOS = new Set(["antigravity", "claude", "codex", "cursor", "dsh", "grok", "kimi", "opencode", "pi", "vibevalley"]);
+const ENGINE_LOGOS = new Set(["antigravity", "claude", "codex", "cursor", "dsh", "grok", "kimi", "opencode", "pi", "vivian"]);
 
 const PROVIDER_LOGOS = ProviderConnectionAdapterValues;
 
