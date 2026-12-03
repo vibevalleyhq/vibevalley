@@ -6,6 +6,7 @@ import { chatScenario } from "./chat.ts";
 import { dashboardScenario } from "./dashboard.ts";
 import { docEditorScenario } from "./doc-editor.ts";
 import { docInteractionScenario } from "./doc-interaction.ts";
+import { farmScenario } from "./farm.ts";
 import { issuesScenario } from "./issues.ts";
 import { leaksScenario } from "./leaks.ts";
 import { libraryScenario } from "./library.ts";
@@ -14,6 +15,7 @@ import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
 
 export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
+  [farmScenario.id]: farmScenario,
   [noteScenario.id]: noteScenario,
   [docEditorScenario.id]: docEditorScenario,
   [docInteractionScenario.id]: docInteractionScenario,

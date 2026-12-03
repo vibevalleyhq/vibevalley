@@ -15,9 +15,11 @@ fi
 assets_repo="$(cd "$assets_repo" && pwd)"
 
 build=0
+farm_prints=0
 for arg in "$@"; do
   case "$arg" in
     --build) build=1 ;;
+    --farm-prints) farm_prints=1 ;;
     *)
       echo "Unknown argument: $arg" >&2
       exit 1
@@ -26,9 +28,14 @@ for arg in "$@"; do
 done
 
 dist="$assets_repo/dist/diorama"
+compiler_args=()
+if [ "$farm_prints" -eq 1 ]; then
+  dist="$assets_repo/dist/diorama-farm-prints"
+  compiler_args=(--farm-prints --out "$dist")
+fi
 if [ "$build" -eq 1 ] || [ ! -f "$dist/manifest.json" ] || [ ! -f "$dist/meshes.bin" ] || [ ! -f "$dist/print/materials.vvtex" ]; then
   echo "Compiling diorama assets in $assets_repo..."
-  (cd "$assets_repo" && cargo run --release -p diorama-compiler)
+  (cd "$assets_repo" && cargo run --release -p diorama-compiler -- "${compiler_args[@]}")
 fi
 
 for req in manifest.json meshes.bin lights.json foley.json print/materials.vvtex; do

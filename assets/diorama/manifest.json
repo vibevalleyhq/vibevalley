@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "sourceSha256": "3557305235fe7eb3bdb97fd2ba495bc38c114576f7518fb620c94b1b16427c1f",
+  "sourceSha256": "d8c0df300a77e7d1441083944aaab0514bcbe11dc885a248e2aebb949b17d634",
   "groundSize": 16.0,
   "groundThickness": 0.28,
   "cardThickness": 0.026,
@@ -8,8 +8,8 @@
     {
       "index": 0,
       "file": "print/cutouts_yard.png",
-      "width": 4,
-      "height": 4
+      "width": 2048,
+      "height": 2048
     },
     {
       "index": 1,
@@ -413,9 +413,9 @@
     },
     "c_carrot_ripe": {
       "atlasIndex": 0,
-      "vertexOffset": 97989,
+      "vertexOffset": 97129,
       "vertexCount": 894,
-      "indexOffset": 142446,
+      "indexOffset": 148989,
       "indexCount": 996,
       "obbHalf": [
         0.3220183,
@@ -433,9 +433,9 @@
     },
     "c_dry": {
       "atlasIndex": 0,
-      "vertexOffset": 99399,
+      "vertexOffset": 101217,
       "vertexCount": 452,
-      "indexOffset": 143988,
+      "indexOffset": 156369,
       "indexCount": 522,
       "obbHalf": [
         0.29164296,
@@ -453,14 +453,14 @@
     },
     "c_flowering": {
       "atlasIndex": 0,
-      "vertexOffset": 95472,
-      "vertexCount": 1252,
-      "indexOffset": 139746,
-      "indexCount": 1302,
+      "vertexOffset": 87967,
+      "vertexCount": 5112,
+      "indexOffset": 130689,
+      "indexCount": 10212,
       "obbHalf": [
-        0.31488475,
-        0.3485371,
-        0.29067373
+        0.39804563,
+        0.4,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -473,14 +473,14 @@
     },
     "c_leafy": {
       "atlasIndex": 0,
-      "vertexOffset": 94824,
-      "vertexCount": 648,
-      "indexOffset": 139098,
-      "indexCount": 648,
+      "vertexOffset": 87285,
+      "vertexCount": 682,
+      "indexOffset": 129333,
+      "indexCount": 1356,
       "obbHalf": [
-        0.40043214,
-        0.25,
-        0.25
+        0.4,
+        0.23136508,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -493,9 +493,9 @@
     },
     "c_seeded": {
       "atlasIndex": 0,
-      "vertexOffset": 93226,
+      "vertexOffset": 85974,
       "vertexCount": 843,
-      "indexOffset": 137406,
+      "indexOffset": 127542,
       "indexCount": 867,
       "obbHalf": [
         0.32913208,
@@ -513,14 +513,14 @@
     },
     "c_sprout": {
       "atlasIndex": 0,
-      "vertexOffset": 94069,
-      "vertexCount": 755,
-      "indexOffset": 138273,
-      "indexCount": 825,
+      "vertexOffset": 86817,
+      "vertexCount": 468,
+      "indexOffset": 128409,
+      "indexCount": 924,
       "obbHalf": [
-        0.28526372,
-        0.25,
-        0.25
+        0.4,
+        0.16047762,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -533,14 +533,14 @@
     },
     "c_weeds": {
       "atlasIndex": 0,
-      "vertexOffset": 98883,
-      "vertexCount": 516,
-      "indexOffset": 143442,
-      "indexCount": 546,
+      "vertexOffset": 98023,
+      "vertexCount": 3194,
+      "indexOffset": 149985,
+      "indexCount": 6384,
       "obbHalf": [
-        0.3002466,
-        0.337,
-        0.30092067
+        0.40000004,
+        0.25358388,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -553,14 +553,14 @@
     },
     "c_wheat_ripe": {
       "atlasIndex": 0,
-      "vertexOffset": 96724,
-      "vertexCount": 1265,
-      "indexOffset": 141048,
-      "indexCount": 1398,
+      "vertexOffset": 93079,
+      "vertexCount": 4050,
+      "indexOffset": 140901,
+      "indexCount": 8088,
       "obbHalf": [
-        0.25908068,
-        0.43700615,
-        0.2716689
+        0.4,
+        0.23655914,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -573,9 +573,9 @@
     },
     "c_withered": {
       "atlasIndex": 0,
-      "vertexOffset": 99851,
+      "vertexOffset": 101669,
       "vertexCount": 348,
-      "indexOffset": 144510,
+      "indexOffset": 156891,
       "indexCount": 408,
       "obbHalf": [
         0.25,
@@ -593,9 +593,9 @@
     },
     "fx_firefly": {
       "atlasIndex": 0,
-      "vertexOffset": 63532,
+      "vertexOffset": 56280,
       "vertexCount": 24,
-      "indexOffset": 94386,
+      "indexOffset": 84522,
       "indexCount": 24,
       "obbHalf": [
         0.25,
@@ -613,9 +613,9 @@
     },
     "fx_petal": {
       "atlasIndex": 0,
-      "vertexOffset": 63520,
+      "vertexOffset": 56268,
       "vertexCount": 12,
-      "indexOffset": 94374,
+      "indexOffset": 84510,
       "indexCount": 12,
       "obbHalf": [
         0.25,
@@ -633,9 +633,9 @@
     },
     "fx_splash": {
       "atlasIndex": 0,
-      "vertexOffset": 63556,
+      "vertexOffset": 56304,
       "vertexCount": 18,
-      "indexOffset": 94410,
+      "indexOffset": 84546,
       "indexCount": 18,
       "obbHalf": [
         0.25,
@@ -673,9 +673,9 @@
     },
     "h_bear": {
       "atlasIndex": 1,
-      "vertexOffset": 70535,
+      "vertexOffset": 63283,
       "vertexCount": 4330,
-      "indexOffset": 103920,
+      "indexOffset": 94056,
       "indexCount": 6366,
       "obbHalf": [
         0.25,
@@ -767,9 +767,9 @@
     },
     "h_cat": {
       "atlasIndex": 1,
-      "vertexOffset": 83810,
+      "vertexOffset": 76558,
       "vertexCount": 4787,
-      "indexOffset": 123522,
+      "indexOffset": 113658,
       "indexCount": 7074,
       "obbHalf": [
         0.25,
@@ -861,9 +861,9 @@
     },
     "h_fox": {
       "atlasIndex": 1,
-      "vertexOffset": 65730,
+      "vertexOffset": 58478,
       "vertexCount": 4805,
-      "indexOffset": 96816,
+      "indexOffset": 86952,
       "indexCount": 7104,
       "obbHalf": [
         0.27888685,
@@ -955,9 +955,9 @@
     },
     "h_owl": {
       "atlasIndex": 1,
-      "vertexOffset": 74865,
+      "vertexOffset": 67613,
       "vertexCount": 4045,
-      "indexOffset": 110286,
+      "indexOffset": 100422,
       "indexCount": 5988,
       "obbHalf": [
         0.25,
@@ -1049,9 +1049,9 @@
     },
     "h_rabbit": {
       "atlasIndex": 1,
-      "vertexOffset": 88597,
+      "vertexOffset": 81345,
       "vertexCount": 4629,
-      "indexOffset": 130596,
+      "indexOffset": 120732,
       "indexCount": 6810,
       "obbHalf": [
         0.28149998,
@@ -1143,9 +1143,9 @@
     },
     "h_shiba": {
       "atlasIndex": 1,
-      "vertexOffset": 78910,
+      "vertexOffset": 71658,
       "vertexCount": 4900,
-      "indexOffset": 116274,
+      "indexOffset": 106410,
       "indexCount": 7248,
       "obbHalf": [
         0.25,
@@ -1237,14 +1237,14 @@
     },
     "p_bamboo": {
       "atlasIndex": 0,
-      "vertexOffset": 105044,
-      "vertexCount": 2300,
-      "indexOffset": 151146,
-      "indexCount": 2820,
+      "vertexOffset": 108315,
+      "vertexCount": 2574,
+      "indexOffset": 167814,
+      "indexCount": 5136,
       "obbHalf": [
-        0.40731737,
-        0.5302526,
-        0.3399034
+        0.5,
+        0.48879102,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1400,14 +1400,14 @@
     },
     "p_bush": {
       "atlasIndex": 0,
-      "vertexOffset": 102892,
-      "vertexCount": 660,
-      "indexOffset": 148473,
-      "indexCount": 660,
+      "vertexOffset": 105191,
+      "vertexCount": 1632,
+      "indexOffset": 162549,
+      "indexCount": 3252,
       "obbHalf": [
-        0.4659912,
-        0.268,
-        0.37135187
+        0.55,
+        0.31617647,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1421,13 +1421,13 @@
     "p_dock_crates": {
       "atlasIndex": 0,
       "vertexOffset": 53880,
-      "vertexCount": 360,
+      "vertexCount": 606,
       "indexOffset": 79980,
-      "indexCount": 540,
+      "indexCount": 1200,
       "obbHalf": [
-        0.6225,
-        0.29999998,
-        0.34
+        0.4206065,
+        0.325,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1440,9 +1440,9 @@
     },
     "p_fence": {
       "atlasIndex": 0,
-      "vertexOffset": 54988,
+      "vertexOffset": 55234,
       "vertexCount": 140,
-      "indexOffset": 81636,
+      "indexOffset": 82536,
       "indexCount": 210,
       "obbHalf": [
         0.69,
@@ -1460,9 +1460,9 @@
     },
     "p_flower_bush": {
       "atlasIndex": 0,
-      "vertexOffset": 63574,
+      "vertexOffset": 56322,
       "vertexCount": 1348,
-      "indexOffset": 94428,
+      "indexOffset": 84564,
       "indexCount": 1428,
       "obbHalf": [
         0.45667714,
@@ -1480,14 +1480,14 @@
     },
     "p_house_a": {
       "atlasIndex": 0,
-      "vertexOffset": 55128,
-      "vertexCount": 4202,
-      "indexOffset": 81846,
-      "indexCount": 6276,
+      "vertexOffset": 55374,
+      "vertexCount": 468,
+      "indexOffset": 82746,
+      "indexCount": 924,
       "obbHalf": [
-        0.491,
-        0.6245,
-        0.502
+        0.75,
+        0.5318182,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1500,14 +1500,14 @@
     },
     "p_house_b": {
       "atlasIndex": 0,
-      "vertexOffset": 59330,
-      "vertexCount": 4190,
-      "indexOffset": 88122,
-      "indexCount": 6252,
+      "vertexOffset": 55842,
+      "vertexCount": 426,
+      "indexOffset": 83670,
+      "indexCount": 840,
       "obbHalf": [
-        0.61099994,
-        0.5445,
-        0.51199996
+        0.70069444,
+        0.65,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1569,14 +1569,14 @@
     },
     "p_mountain_ridge": {
       "atlasIndex": 0,
-      "vertexOffset": 54484,
+      "vertexOffset": 54730,
       "vertexCount": 504,
-      "indexOffset": 80880,
-      "indexCount": 756,
+      "indexOffset": 81540,
+      "indexCount": 996,
       "obbHalf": [
         2.9,
-        0.9365899,
-        0.361
+        0.7134055,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1589,9 +1589,9 @@
     },
     "p_reed": {
       "atlasIndex": 0,
-      "vertexOffset": 64922,
+      "vertexOffset": 57670,
       "vertexCount": 808,
-      "indexOffset": 95856,
+      "indexOffset": 85992,
       "indexCount": 960,
       "obbHalf": [
         0.29531515,
@@ -1609,9 +1609,9 @@
     },
     "p_terrace_hill": {
       "atlasIndex": 0,
-      "vertexOffset": 54240,
+      "vertexOffset": 54486,
       "vertexCount": 244,
-      "indexOffset": 80520,
+      "indexOffset": 81180,
       "indexCount": 360,
       "obbHalf": [
         1.6,
@@ -1629,14 +1629,14 @@
     },
     "p_tree_oak": {
       "atlasIndex": 0,
-      "vertexOffset": 102025,
-      "vertexCount": 867,
-      "indexOffset": 147480,
-      "indexCount": 993,
+      "vertexOffset": 103843,
+      "vertexCount": 1348,
+      "indexOffset": 159861,
+      "indexCount": 2688,
       "obbHalf": [
-        0.41368365,
-        0.5105225,
-        0.38331005
+        0.5,
+        0.45584822,
+        0.06
       ],
       "uvRect": [
         0.0,
@@ -1649,9 +1649,9 @@
     },
     "p_tree_pine": {
       "atlasIndex": 0,
-      "vertexOffset": 101518,
+      "vertexOffset": 103336,
       "vertexCount": 507,
-      "indexOffset": 146874,
+      "indexOffset": 159255,
       "indexCount": 606,
       "obbHalf": [
         0.3611841,
@@ -1669,9 +1669,9 @@
     },
     "p_willow": {
       "atlasIndex": 0,
-      "vertexOffset": 103552,
+      "vertexOffset": 106823,
       "vertexCount": 1492,
-      "indexOffset": 149133,
+      "indexOffset": 165801,
       "indexCount": 2013,
       "obbHalf": [
         0.42949784,
@@ -1709,9 +1709,9 @@
     },
     "s_ask": {
       "atlasIndex": 0,
-      "vertexOffset": 100199,
+      "vertexOffset": 102017,
       "vertexCount": 337,
-      "indexOffset": 144918,
+      "indexOffset": 157299,
       "indexCount": 504,
       "obbHalf": [
         0.25,
@@ -1729,9 +1729,9 @@
     },
     "s_bug": {
       "atlasIndex": 0,
-      "vertexOffset": 100877,
+      "vertexOffset": 102695,
       "vertexCount": 641,
-      "indexOffset": 145926,
+      "indexOffset": 158307,
       "indexCount": 948,
       "obbHalf": [
         0.25,
@@ -1749,9 +1749,9 @@
     },
     "s_review": {
       "atlasIndex": 0,
-      "vertexOffset": 100536,
+      "vertexOffset": 102354,
       "vertexCount": 341,
-      "indexOffset": 145422,
+      "indexOffset": 157803,
       "indexCount": 504,
       "obbHalf": [
         0.25,
@@ -1775,9 +1775,9 @@
     "groundMeanSat": 0.3220777,
     "cardsMeanSat": 0.44,
     "satDelta": 0.117922306,
-    "totalDistBytes": 16066137,
-    "totalVertices": 107344,
-    "totalTriangles": 51322
+    "totalDistBytes": 18588234,
+    "totalVertices": 110889,
+    "totalTriangles": 57650
   },
   "scene": {
     "buildings": [

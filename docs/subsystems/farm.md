@@ -59,6 +59,14 @@
 - **外壳（`apps/mac/src/shell/host_bridge.rs`）**：`DioramaEvent` 交给 `Shell::on_diorama_event`，由它开工作台的页或开终端。
 - **素材流水线**：全部 3D 纸雕源资产与渲染器位于同级 `vibevalley-assets` 仓，经 `design/diorama.sh --build`（或 `design/sync-assets.sh --all`）编译并同步最小运行包至 `assets/diorama/`。同步源由 `VIBEVALLEY_ASSETS_REPO` 指定，应用查找成品的根目录由 `VIBEVALLEY_ASSETS` 指定。
 
+## 农场印画预览
+
+`design/diorama.sh --farm-prints --build` 按素材仓 specs 目录的 farm_prints.json 编译透明印画为有厚度的纸片网格，输出到素材仓 dist 目录的 diorama-farm-prints，再同步到本工作区的 `assets/diorama`。原始 PNG 留在素材仓 raw 目录的 farm_atlas，不进入主仓。普通编译仍使用原立体模型；运行时按材质标记自动选择透明裁切阴影。
+
+预览配置替换 12 个网格槽位，保留原场景布局、建筑掀顶和角色骨骼；包含庄稼、竹林、桑树、茶篱、远山、货包及两间小作坊。印画沿纸片平面显示，侧视体积与原立体模型不同；乌篷船和离散稻苗暂保留原模型，后续范围由 #337 的视觉预览决定。预览产物上限为 20 MiB，独立于普通产物的 16 MiB 上限。
+
+`farm` VDP 场景固定昼／暮时段并检查窄窗口；需要带 `shot` 特性的桌面二进制。
+
 ## 为什么这样
 
 - **用农场隐喻承载异步协作状态**：发芽、开花、干裂缺水、杂草、长虫和收获直观映射异步 agent 的等待与验收状态。
