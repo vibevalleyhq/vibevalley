@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use vibevalley_kit::db::table;
 use vibevalley_protocol::{Millis, RemoteDeviceSummary};
 
 use super::with_write_tx;
-use crate::db::entity::remote_device;
+use crate::db::entity::remote_device::{self, cols};
+use crate::db::enums::DbRemotePlatform;
 use crate::db::{Database, DbResult};
 
-fn summary_from_model(row: remote_device::Model) -> RemoteDeviceSummary {
+fn summary_from_model(row: remote_device::Row) -> RemoteDeviceSummary {
     RemoteDeviceSummary {
         id: row.id,
         name: row.name,
@@ -34,70 +34,74 @@ impl RemoteService {
     }
 
     pub async fn insert_device(&self, device: &RemoteDeviceSummary, token_hash: &str) -> DbResult<()> {
-        remote_device::ActiveModel {
-            id: Set(device.id.clone()),
-            name: Set(device.name.clone()),
-            platform: Set(device.platform.into()),
-            token_hash: Set(token_hash.to_owned()),
-            scope: Set(device.scope.clone()),
-            created_at: Set(device.created_at),
-            last_seen_at: Set(device.last_seen_at),
-            expires_at: Set(device.expires_at),
-            revoked_at: Set(device.revoked_at),
-        }
-        .insert(self.db.write_conn())
-        .await?;
+        table(remote_device::TABLE)
+            .insert(|s| {
+                s.set(cols::id, device.id.as_str())
+                    .set(cols::name, device.name.as_str())
+                    .set(cols::platform, DbRemotePlatform::from(device.platform))
+                    .set(cols::token_hash, token_hash)
+                    .set(cols::scope, device.scope.as_str())
+                    .set(cols::created_at, device.created_at)
+                    .set(cols::last_seen_at, device.last_seen_at)
+                    .set(cols::expires_at, device.expires_at)
+                    .set(cols::revoked_at, device.revoked_at)
+            })
+            .exec(self.db.write_pool())
+            .await?;
         Ok(())
     }
 
     pub async fn find_device_by_token_hash(&self, token_hash: &str) -> DbResult<Option<RemoteDeviceSummary>> {
-        let row = remote_device::Entity::find()
-            .filter(remote_device::Column::TokenHash.eq(token_hash))
-            .one(self.db.read_conn())
+        let row = table(remote_device::TABLE)
+            .where_eq(cols::token_hash, token_hash)
+            .first(self.db.read_pool())
             .await?;
         Ok(row.map(summary_from_model))
     }
 
     pub async fn find_device_by_id(&self, id: &str) -> DbResult<Option<RemoteDeviceSummary>> {
-        let row = remote_device::Entity::find_by_id(id.to_owned()).one(self.db.read_conn()).await?;
+        let row = table(remote_device::TABLE).where_eq(cols::id, id).first(self.db.read_pool()).await?;
         Ok(row.map(summary_from_model))
     }
 
     pub async fn list_devices(&self) -> DbResult<Vec<RemoteDeviceSummary>> {
-        let rows = remote_device::Entity::find()
-            .order_by_desc(remote_device::Column::CreatedAt)
-            .order_by_desc(remote_device::Column::Id)
-            .all(self.db.read_conn())
+        let rows = table(remote_device::TABLE)
+            .order_desc(cols::created_at)
+            .order_desc(cols::id)
+            .get(self.db.read_pool())
             .await?;
         Ok(rows.into_iter().map(summary_from_model).collect())
     }
 
     pub async fn touch_device_last_seen(&self, id: &str, at: Millis) -> DbResult<()> {
-        remote_device::Entity::update_many()
-            .col_expr(remote_device::Column::LastSeenAt, Expr::value(Some(at)))
-            .filter(remote_device::Column::Id.eq(id))
-            .exec(self.db.write_conn())
+        table(remote_device::TABLE)
+            .where_eq(cols::id, id)
+            .update(|s| s.set(cols::last_seen_at, Some(at)))
+            .exec(self.db.write_pool())
             .await?;
         Ok(())
     }
 
     pub async fn rotate_device_token(&self, id: &str, new_token_hash: &str, new_expires_at: Millis, at: Millis) -> DbResult<Option<RemoteDeviceSummary>> {
         with_write_tx(&self.db, async |tx| {
-            let Some(device) = remote_device::Entity::find_by_id(id.to_owned()).one(tx).await? else {
+            let mut guard = tx.lock().await;
+            let Some(device) = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
                 return Ok(None);
             };
             if device.revoked_at.is_some() {
                 return Ok(None);
             }
-            remote_device::Entity::update_many()
-                .col_expr(remote_device::Column::TokenHash, Expr::value(new_token_hash.to_owned()))
-                .col_expr(remote_device::Column::ExpiresAt, Expr::value(Some(new_expires_at)))
-                .col_expr(remote_device::Column::LastSeenAt, Expr::value(Some(at)))
-                .filter(remote_device::Column::Id.eq(id))
-                .filter(remote_device::Column::RevokedAt.is_null())
-                .exec(tx)
+            table(remote_device::TABLE)
+                .where_eq(cols::id, id)
+                .where_null(cols::revoked_at)
+                .update(|s| {
+                    s.set(cols::token_hash, new_token_hash)
+                        .set(cols::expires_at, Some(new_expires_at))
+                        .set(cols::last_seen_at, Some(at))
+                })
+                .exec(&mut *guard)
                 .await?;
-            let updated = remote_device::Entity::find_by_id(id.to_owned()).one(tx).await?;
+            let updated = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await?;
             Ok(updated.map(summary_from_model))
         })
         .await
@@ -105,15 +109,16 @@ impl RemoteService {
 
     pub async fn revoke_device(&self, id: &str, at: Millis) -> DbResult<bool> {
         with_write_tx(&self.db, async |tx| {
-            let Some(device) = remote_device::Entity::find_by_id(id.to_owned()).one(tx).await? else {
+            let mut guard = tx.lock().await;
+            let Some(device) = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
                 return Ok(false);
             };
             if device.revoked_at.is_none() {
-                remote_device::Entity::update_many()
-                    .col_expr(remote_device::Column::RevokedAt, Expr::value(Some(at)))
-                    .filter(remote_device::Column::Id.eq(id))
-                    .filter(remote_device::Column::RevokedAt.is_null())
-                    .exec(tx)
+                table(remote_device::TABLE)
+                    .where_eq(cols::id, id)
+                    .where_null(cols::revoked_at)
+                    .update(|s| s.set(cols::revoked_at, Some(at)))
+                    .exec(&mut *guard)
                     .await?;
             }
             Ok(true)
