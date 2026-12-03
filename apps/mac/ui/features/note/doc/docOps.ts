@@ -57,6 +57,7 @@ export {
   turnSelectedBlocksInto,
 } from "./docOps/selection";
 export {
+  type BlockFamily,
   blockFamilyOf,
   type BlockType,
   buildChartSpecJson,
@@ -69,8 +70,10 @@ export {
   groupSlashCommands,
   isTurnIntoActive,
   makeBlockId,
+  partitionSlashCommands,
   setPendingSlashColumnCount,
   SLASH_COMMANDS,
+  SLASH_FAMILIES,
   type SlashCommandItem,
   slashCommandDesc,
   slashCommandLabel,

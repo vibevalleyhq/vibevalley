@@ -193,11 +193,16 @@
       "danger": "Danger",
       "note": "Note"
     },
-    "slashCat": {
-      "basic": "Basic",
-      "structure": "Structure & Rich Writing",
-      "data": "Data & VibeValley"
+    "slashFamily": {
+      "text": "Text",
+      "layout": "Layout",
+      "link": "Links",
+      "render": "Visual & Render",
+      "media": "Media",
+      "entity": "Data & Issues"
     },
+    "slashMore": "More blocks ({n})",
+    "slashLess": "Fewer blocks",
     "slash": {
       "prose": { "label": "Text", "desc": "Plain paragraph with wikilinks and #issue refs" },
       "heading1": { "label": "Heading 1", "desc": "Large section heading" },

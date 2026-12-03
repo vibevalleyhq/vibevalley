@@ -112,6 +112,12 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
     expect(app.count("id:doc-media-caption-m2")).toBe(1);
     expect(app.texts()).toContain("Initial note");
 
+    const m2StageLayout = app.layout("id:media-annot-stage-m2")!;
+    const m2CaptionLayout = app.layout("id:doc-media-caption-m2")!;
+    expect(m2StageLayout).not.toBeNull();
+    expect(m2CaptionLayout).not.toBeNull();
+    expect(Math.abs(m2CaptionLayout.x - m2StageLayout.x)).toBeLessThanOrEqual(4);
+
     await app.press("id:doc-media-caption-add-m1");
     await app.waitFor("id:doc-media-caption-input-m1");
     await app.type("id:doc-media-caption-input-m1", "Hero overview");

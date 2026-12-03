@@ -191,61 +191,63 @@ export function CompareBlockView(props: {
   };
 
   return (
-    <View testID={`doc-compare-${props.block.id}`} class="group relative min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-3">
-      <View class="min-w-0 flex-row items-center gap-1.5 pr-40">
-        <Icon name="diff" size={14} tone="muted" />
-        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{props.block.title || t("web.base.compare.title")}</Text>
-      </View>
-      <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1.5 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-        <Segmented
-          label={t("web.base.compare.modeLabel")}
-          value={mode()}
-          onChange={(m) => mode.set(m)}
-          options={[
-            { value: "side", label: t("web.base.compare.sideBySide") },
-            { value: "focus", label: t("web.base.compare.after") },
-          ]}
-        />
-        <BlockEditPopover open={editing()} onOpenChange={(open) => editing.set(open)} testID={`doc-compare-edit-${props.block.id}`}>
-          <TextInput
-            value={props.block.title ?? ""}
-            placeholder={t("web.note.doc.titleOptional")}
-            onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
+    <BlockFrame
+      testID={`doc-compare-${props.block.id}`}
+      icon="diff"
+      title={props.block.title || t("web.base.compare.title")}
+      actions={
+        <>
+          <Segmented
+            label={t("web.base.compare.modeLabel")}
+            value={mode()}
+            onChange={(m) => mode.set(m)}
+            options={[
+              { value: "side", label: t("web.base.compare.sideBySide") },
+              { value: "focus", label: t("web.base.compare.after") },
+            ]}
           />
-          <View class="flex-row gap-2">
+          <BlockEditPopover open={editing()} onOpenChange={(open) => editing.set(open)} testID={`doc-compare-edit-${props.block.id}`}>
             <TextInput
-              wide={false}
-              class="flex-1"
-              value={props.block.beforeLabel}
-              placeholder={t("web.base.compare.before")}
-              onInput={(v) => props.onUpdate({ ...props.block, beforeLabel: v })}
+              value={props.block.title ?? ""}
+              placeholder={t("web.note.doc.titleOptional")}
+              onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
             />
-            <TextInput
-              wide={false}
-              class="flex-1"
-              value={props.block.beforeAsset}
-              placeholder="asset/before.png"
-              onInput={(v) => props.onUpdate({ ...props.block, beforeAsset: v })}
-            />
-          </View>
-          <View class="flex-row gap-2">
-            <TextInput
-              wide={false}
-              class="flex-1"
-              value={props.block.afterLabel}
-              placeholder={t("web.base.compare.after")}
-              onInput={(v) => props.onUpdate({ ...props.block, afterLabel: v })}
-            />
-            <TextInput
-              wide={false}
-              class="flex-1"
-              value={props.block.afterAsset}
-              placeholder="asset/after.png"
-              onInput={(v) => props.onUpdate({ ...props.block, afterAsset: v })}
-            />
-          </View>
-        </BlockEditPopover>
-      </View>
+            <View class="flex-row gap-2">
+              <TextInput
+                wide={false}
+                class="flex-1"
+                value={props.block.beforeLabel}
+                placeholder={t("web.base.compare.before")}
+                onInput={(v) => props.onUpdate({ ...props.block, beforeLabel: v })}
+              />
+              <TextInput
+                wide={false}
+                class="flex-1"
+                value={props.block.beforeAsset}
+                placeholder="asset/before.png"
+                onInput={(v) => props.onUpdate({ ...props.block, beforeAsset: v })}
+              />
+            </View>
+            <View class="flex-row gap-2">
+              <TextInput
+                wide={false}
+                class="flex-1"
+                value={props.block.afterLabel}
+                placeholder={t("web.base.compare.after")}
+                onInput={(v) => props.onUpdate({ ...props.block, afterLabel: v })}
+              />
+              <TextInput
+                wide={false}
+                class="flex-1"
+                value={props.block.afterAsset}
+                placeholder="asset/after.png"
+                onInput={(v) => props.onUpdate({ ...props.block, afterAsset: v })}
+              />
+            </View>
+          </BlockEditPopover>
+        </>
+      }
+    >
       <View class="flex-row gap-2">
         <If when={mode() === "side"}>
           <CompareSideStage
@@ -284,7 +286,7 @@ export function CompareBlockView(props: {
           onJumpToBaseRow={props.onJumpToBaseRow}
         />
       </View>
-    </View>
+    </BlockFrame>
   );
 }
 
@@ -444,9 +446,9 @@ export function MediaBlockView(props: {
               role="button"
               testID={`doc-media-caption-${props.block.id}`}
               onPress={startCaptionEdit}
-              class={`mt-1.5 rounded-xs px-0.5 py-0.5 hover:bg-hover ${hasSrc() && isImageKind() ? "self-center" : "self-start"}`}
+              class="mt-1.5 self-start rounded-xs px-0.5 py-0.5 hover:bg-hover"
             >
-              <Text class={`text-xs leading-relaxed text-muted ${hasSrc() && isImageKind() ? "text-center" : ""}`}>{props.block.caption ?? ""}</Text>
+              <Text class="text-xs leading-relaxed text-muted">{props.block.caption ?? ""}</Text>
             </View>
           }
         >

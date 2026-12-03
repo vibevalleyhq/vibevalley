@@ -2860,7 +2860,9 @@ export const catalogs = {
         suggestionYours: "你的建议",
         suggestionWithdraw: "撤回",
         calloutTones: { info: "信息", tip: "提示", warn: "注意", danger: "危险", note: "备注" },
-        slashCat: { basic: "基础块", structure: "结构与富文本", data: "数据与协作" },
+        slashFamily: { text: "文本", layout: "布局与结构", link: "链接", render: "图表与渲染", media: "媒体", entity: "数据与工单" },
+        slashMore: "更多块（{n}）",
+        slashLess: "收起更多",
         slash: {
           prose: { label: "正文", desc: "普通段落，支持双链与 #工单引用" },
           heading1: { label: "一级标题", desc: "大章节标题" },
@@ -7741,7 +7743,9 @@ export const catalogs = {
         suggestionYours: "Your suggestion",
         suggestionWithdraw: "Withdraw",
         calloutTones: { info: "Info", tip: "Tip", warn: "Warn", danger: "Danger", note: "Note" },
-        slashCat: { basic: "Basic", structure: "Structure & Rich Writing", data: "Data & VibeValley" },
+        slashFamily: { text: "Text", layout: "Layout", link: "Links", render: "Visual & Render", media: "Media", entity: "Data & Issues" },
+        slashMore: "More blocks ({n})",
+        slashLess: "Fewer blocks",
         slash: {
           prose: { label: "Text", desc: "Plain paragraph with wikilinks and #issue refs" },
           heading1: { label: "Heading 1", desc: "Large section heading" },
@@ -12882,9 +12886,14 @@ export interface Messages {
   "web.note.doc.slash.toggle.label": undefined;
   "web.note.doc.slash.widget.desc": undefined;
   "web.note.doc.slash.widget.label": undefined;
-  "web.note.doc.slashCat.basic": undefined;
-  "web.note.doc.slashCat.data": undefined;
-  "web.note.doc.slashCat.structure": undefined;
+  "web.note.doc.slashFamily.entity": undefined;
+  "web.note.doc.slashFamily.layout": undefined;
+  "web.note.doc.slashFamily.link": undefined;
+  "web.note.doc.slashFamily.media": undefined;
+  "web.note.doc.slashFamily.render": undefined;
+  "web.note.doc.slashFamily.text": undefined;
+  "web.note.doc.slashLess": undefined;
+  "web.note.doc.slashMore": { readonly n: string | number };
   "web.note.doc.slideLabel": { readonly n: string | number };
   "web.note.doc.slideTitlePlaceholder": undefined;
   "web.note.doc.slidesCount": { readonly n: string | number };
