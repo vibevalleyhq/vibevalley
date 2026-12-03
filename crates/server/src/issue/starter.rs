@@ -93,25 +93,12 @@ mod tests {
     use vibevalley_oar::Registry;
     use vibevalley_protocol::{IssueStatus, Locale};
 
-    use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::issue::{Board, BoardConfig, NewIssue};
-    use crate::service::Service;
 
     async fn open_test_board() -> (tempfile::TempDir, Arc<Context>, Arc<Board>) {
         let dir = tempfile::tempdir().unwrap();
-        let service = Service::open(dir.path()).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-        let ctx = Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            http.clone(),
-            http,
-        ));
+        let ctx = Context::test_in(dir.path()).await;
         let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
             .await
             .unwrap();

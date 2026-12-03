@@ -203,8 +203,13 @@ impl MemoryService {
         Self { db }
     }
 
-    pub async fn get(&self, id: &str) -> DbResult<Option<Memory>> {
-        get_impl(self.db.read_pool(), id).await
+    crate::service::db_delegate! {
+        pub read fn get(id: &str) -> DbResult<Option<Memory>> => get_impl;
+        pub read fn list_all_active() -> DbResult<Vec<Memory>> => list_all_active_impl;
+        pub read fn list_farm_profiles() -> DbResult<Vec<Memory>> => list_farm_profiles_impl;
+        pub write fn delete(agent: &str, id: &str) -> DbResult<u64> => delete_impl;
+        pub tx fn delete_many_in_tx(agent: &str, ids: &[String]) -> DbResult<u64> => delete_many_impl;
+        pub tx fn upsert_issue_memory_in_tx(entry: &NewMemory) -> DbResult<()> => upsert_issue_memory_impl;
     }
 
     pub async fn list(&self, agent: &str) -> DbResult<Vec<Memory>> {
@@ -213,14 +218,6 @@ impl MemoryService {
 
     pub async fn list_all(&self, agent: &str) -> DbResult<Vec<Memory>> {
         list_impl(self.db.read_pool(), agent, false).await
-    }
-
-    pub async fn list_all_active(&self) -> DbResult<Vec<Memory>> {
-        list_all_active_impl(self.db.read_pool()).await
-    }
-
-    pub async fn list_farm_profiles(&self) -> DbResult<Vec<Memory>> {
-        list_farm_profiles_impl(self.db.read_pool()).await
     }
 
     pub async fn list_in_tx(&self, tx: &Tx, agent: &str) -> DbResult<Vec<Memory>> {
@@ -255,15 +252,6 @@ impl MemoryService {
         .await
     }
 
-    pub async fn delete(&self, agent: &str, id: &str) -> DbResult<u64> {
-        delete_impl(self.db.write_pool(), agent, id).await
-    }
-
-    pub async fn delete_many_in_tx(&self, tx: &Tx, agent: &str, ids: &[String]) -> DbResult<u64> {
-        let mut guard = tx.lock().await;
-        delete_many_impl(&mut *guard, agent, ids).await
-    }
-
     pub async fn record_recalled(&self, ids: &[String], at: i64) -> DbResult<u64> {
         if ids.is_empty() {
             return Ok(0);
@@ -277,11 +265,6 @@ impl MemoryService {
                 .await?;
         }
         Ok(affected)
-    }
-
-    pub async fn upsert_issue_memory_in_tx(&self, tx: &Tx, entry: &NewMemory) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        upsert_issue_memory_impl(&mut *guard, entry).await
     }
 
     /// Searches active memories for `agent` using SQLite FTS5 (`memory_fts`) or PostgreSQL

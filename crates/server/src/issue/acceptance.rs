@@ -16,7 +16,6 @@ use super::board::Board;
 use super::body::new_body_note_id;
 use super::store::{BoardError, Result};
 use crate::service::DbError;
-use crate::service::note::{NewNote, NewVersion};
 
 const BASE_FILE: &str = "structure/base.json";
 
@@ -136,54 +135,21 @@ impl Board {
         let snapshot = collab.export_snapshot().map_err(other)?;
         let frontiers_b64 = encode_frontiers(&frontiers);
 
-        let by_name = vibevalley_i18n::t("server.channel.name.user", &[]);
-        let new_note = NewNote {
-            id: note_id.to_owned(),
+        self.persist_v1_hidden_note(
+            note_id,
             title,
-            note_type: NoteType::Base,
-            parent_id: Some(parent_id.to_owned()),
-            sort_order: 0,
-            in_tree: false,
-            preview: Some(preview),
-            by_id: "user:self".to_owned(),
-            by_name: by_name.clone(),
-            version: 1,
-            created_at: at,
-        };
-        let new_ver = NewVersion {
-            note_id: note_id.to_owned(),
-            version: 1,
+            NoteType::Base,
+            Some(parent_id.to_owned()),
+            preview,
             storage_id,
             size,
-            note: None,
-            by_id: "user:self".to_owned(),
-            by_name,
-            created_at: at,
-        };
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let nid = note_id.to_owned();
-        if let Err(err) = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.add_in_tx(tx, new_note).await?;
-                    svc_tx.note.add_version_in_tx(tx, new_ver).await?;
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid, &snapshot, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &nid, 1, at).await?;
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(tx, &nid, 1, "user", Some(&frontiers_b64), &paths, &[], at)
-                        .await?;
-                    Ok(())
-                })
-            })
-            .await
-        {
-            if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory(note_id).await;
-            }
-            return Err(BoardError::Store(err));
-        }
+            snapshot,
+            frontiers_b64,
+            paths,
+            None,
+            at,
+        )
+        .await?;
         Ok(progress)
     }
 

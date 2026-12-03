@@ -5,22 +5,12 @@ use vibevalley_protocol::{BizCode, LastRun, Outcome, Session};
 
 use super::rules as m;
 use super::*;
-use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
+use crate::context::Context;
 use crate::db::DbBackend;
 use crate::service::Service;
 
 fn test_context(service: Arc<Service>) -> Arc<Context> {
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        Arc::new(Http),
-        Arc::new(PublicDownload),
-    ))
+    Context::test_default(service)
 }
 
 #[tokio::test]

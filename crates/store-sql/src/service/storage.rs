@@ -218,21 +218,27 @@ impl StorageService {
     }
 
     pub async fn set_media_input_phase(&self, id: &str, phase: MediaInputPhase) -> DbResult<()> {
-        table(media_input::TABLE)
-            .where_eq(media_input::cols::id, id)
-            .update(|s| s.set(media_input::cols::phase, DbMediaInputPhase::from(phase)))
-            .exec(self.db.write_pool())
-            .await?;
-        Ok(())
+        super::update_col_by_id(
+            self.db.write_pool(),
+            media_input::TABLE,
+            media_input::cols::id,
+            id,
+            media_input::cols::phase,
+            DbMediaInputPhase::from(phase),
+        )
+        .await
     }
 
     pub async fn set_media_input_hash(&self, id: &str, hash: &str) -> DbResult<()> {
-        table(media_input::TABLE)
-            .where_eq(media_input::cols::id, id)
-            .update(|s| s.set(media_input::cols::hash, Some(hash)))
-            .exec(self.db.write_pool())
-            .await?;
-        Ok(())
+        super::update_col_by_id(
+            self.db.write_pool(),
+            media_input::TABLE,
+            media_input::cols::id,
+            id,
+            media_input::cols::hash,
+            Some(hash),
+        )
+        .await
     }
 
     pub async fn mark_media_input_ready(&self, id: &str, expires_at: i64) -> DbResult<()> {
@@ -271,11 +277,7 @@ impl StorageService {
     }
 
     pub async fn delete_media_input(&self, id: &str) -> DbResult<()> {
-        table(media_input::TABLE)
-            .where_eq(media_input::cols::id, id)
-            .delete(self.db.write_pool())
-            .await?;
-        Ok(())
+        super::delete_by_id(self.db.write_pool(), media_input::TABLE, media_input::cols::id, id).await
     }
 
     /// Returns ids of unpinned media inputs that are expired or in `deleting` phase.

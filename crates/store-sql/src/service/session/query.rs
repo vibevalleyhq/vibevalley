@@ -8,10 +8,10 @@ use vibevalley_protocol::{Run, Session, SessionSubagents};
 use super::super::MAX_SQL_BIND_PARAMS;
 use super::super::sql::ReborrowExec;
 use super::{SessionConfig, SessionExtra, SessionService};
+use crate::db::DbResult;
 use crate::db::column::DbJson;
 use crate::db::entity::{session, session_run};
 use crate::db::enums::{DbAgentRole, DbMissing, DbOutcome, DbSessionController, DbSessionPermissionMode};
-use crate::db::{DbResult, Tx};
 
 fn read_session(r: session::Row, subagents: Option<SessionSubagents>) -> Session {
     Session {
@@ -376,13 +376,17 @@ pub(super) async fn put_helper_mode_impl<'a>(db: impl IntoExec<'a>, session_id: 
 }
 
 impl SessionService {
-    pub async fn all(&self) -> DbResult<Vec<Session>> {
-        all_impl(self.db.read_pool()).await
-    }
-
-    pub(in crate::service) async fn all_in_tx(&self, tx: &Tx) -> DbResult<Vec<Session>> {
-        let mut guard = tx.lock().await;
-        all_impl(&mut *guard).await
+    crate::service::db_delegate! {
+        pub read fn all() -> DbResult<Vec<Session>> => all_impl;
+        pub(in crate::service) tx fn all_in_tx() -> DbResult<Vec<Session>> => all_impl;
+        pub read fn config(id: &str) -> DbResult<Option<SessionConfig>> => config_impl;
+        pub read fn configs() -> DbResult<HashMap<String, SessionConfig>> => configs_impl;
+        pub write fn put_config(id: &str, cfg: &SessionConfig) -> DbResult<()> => put_config_impl;
+        pub read fn extras() -> DbResult<HashMap<String, SessionExtra>> => extras_impl;
+        pub write fn put_extra(session_id: &str, extra: &SessionExtra) -> DbResult<()> => put_extra_impl;
+        pub write fn remove_extra(session_id: &str) -> DbResult<()> => remove_extra_impl;
+        pub read fn run(id: &str) -> DbResult<Option<Run>> => run_impl;
+        pub read fn runs_for_sessions(session_ids: &[String]) -> DbResult<Vec<Run>> => runs_for_sessions_impl;
     }
 
     pub async fn get(&self, id: &str) -> DbResult<Option<Session>> {
@@ -398,46 +402,16 @@ impl SessionService {
         put_impl(self.db.write_pool(), session, departed).await
     }
 
-    pub async fn config(&self, id: &str) -> DbResult<Option<SessionConfig>> {
-        config_impl(self.db.read_pool(), id).await
-    }
-
-    pub async fn configs(&self) -> DbResult<HashMap<String, SessionConfig>> {
-        configs_impl(self.db.read_pool()).await
-    }
-
-    pub async fn put_config(&self, id: &str, cfg: &SessionConfig) -> DbResult<()> {
-        put_config_impl(self.db.write_pool(), id, cfg).await
-    }
-
-    pub async fn extras(&self) -> DbResult<HashMap<String, SessionExtra>> {
-        extras_impl(self.db.read_pool()).await
-    }
-
-    pub async fn put_extra(&self, session_id: &str, extra: &SessionExtra) -> DbResult<()> {
-        put_extra_impl(self.db.write_pool(), session_id, extra).await
-    }
-
-    pub async fn remove_extra(&self, session_id: &str) -> DbResult<()> {
-        remove_extra_impl(self.db.write_pool(), session_id).await
-    }
-
-    pub async fn run(&self, id: &str) -> DbResult<Option<Run>> {
-        run_impl(self.db.read_pool(), id).await
-    }
-
-    pub async fn runs_for_sessions(&self, session_ids: &[String]) -> DbResult<Vec<Run>> {
-        runs_for_sessions_impl(self.db.read_pool(), session_ids).await
-    }
-
     pub async fn set_run_pgid(&self, run_id: &str, pgid: Option<u32>) -> DbResult<()> {
-        let value = pgid.map(i64::from);
-        table(session_run::TABLE)
-            .where_eq(session_run::cols::id, run_id)
-            .update(|s| s.set(session_run::cols::pgid, value))
-            .exec(self.db.write_pool())
-            .await?;
-        Ok(())
+        super::super::update_col_by_id(
+            self.db.write_pool(),
+            session_run::TABLE,
+            session_run::cols::id,
+            run_id,
+            session_run::cols::pgid,
+            pgid.map(i64::from),
+        )
+        .await
     }
 
     pub async fn active_run_pgids(&self) -> DbResult<Vec<(String, u32)>> {

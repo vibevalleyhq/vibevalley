@@ -12,24 +12,13 @@ use super::service::{
     Remote, TOKEN_PREFIX, default_scope_for_platform, resolve_auto_bind_ip,
 };
 use super::tailscale::TailscaleInfo;
-use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
+use crate::context::Context;
 use crate::gateway::api::{RemoteAuth, Server};
 use crate::gateway::bridge::fake::FakeServer;
 use crate::service::Service;
 
 async fn test_context(home: &std::path::Path, clock: SharedClock) -> Arc<Context> {
-    let service = Service::open(home).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        clock,
-        Arc::new(Http),
-        Arc::new(PublicDownload),
-    ))
+    Context::test_with_clock(Service::open(home).await.unwrap(), clock)
 }
 
 #[tokio::test]

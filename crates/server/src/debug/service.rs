@@ -259,17 +259,26 @@ impl DebugKit {
         }
     }
 
-    pub async fn snapshot(&self) -> Result<DebugSnapshot, ApiError> {
-        self.ensure_enabled()?;
-        let redactor = Redactor::from_setting(&self.setting);
-        let mut prior_redactions = 0u32;
-        let mut host = self.read_host_payload(&redactor, &mut prior_redactions);
+    async fn collect_core_snapshot(
+        &self,
+        redactor: &Redactor,
+        prior_redactions: &mut u32,
+    ) -> (
+        DebugOverview,
+        DebugRouteState,
+        DebugOverrideConfig,
+        DebugGraph,
+        DebugStateCache,
+        super::RuntimeProbeSnapshot,
+        super::DebugStateSnapshot,
+    ) {
+        let mut host = self.read_host_payload(redactor, prior_redactions);
         let probe = self.sources.runtime_probe();
         let snap = self.sources.state_snapshot_async().await;
         let metrics = extract_state_metrics(&snap);
         let raw_sessions = extract_graph_sessions(&snap.issues, &snap.sessions, &probe.orchestrator_ids);
         let active_clients = host.clients.len() as u32;
-        let graph = finish_graph(raw_sessions, std::mem::take(&mut host.clients), &redactor, &mut prior_redactions);
+        let graph = finish_graph(raw_sessions, std::mem::take(&mut host.clients), redactor, prior_redactions);
         let outbox_failed = self.ctx.outbox.failed_count().await.unwrap_or(0);
         let mut caches = std::mem::take(&mut host.caches);
         caches.push(DebugCacheStat {
@@ -277,10 +286,18 @@ impl DebugKit {
             entries: outbox_failed.min(u32::MAX as u64) as u32,
             detail: Some(format!("dead-lettered outbox items ({outbox_failed})")),
         });
-        let state_cache = self.build_state_cache(&metrics, caches, probe.agent_count, &snap.collab, &redactor, &mut prior_redactions);
-        let overview = self.build_overview(metrics.active_sessions, active_clients, &mut host, probe.runtimes);
+        let state_cache = self.build_state_cache(&metrics, caches, probe.agent_count, &snap.collab, redactor, prior_redactions);
+        let overview = self.build_overview(metrics.active_sessions, active_clients, &mut host, probe.runtimes.clone());
         let routes = host.routes.unwrap_or_else(Self::default_routes);
         let overrides = self.collector.overrides();
+        (overview, routes, overrides, graph, state_cache, probe, snap)
+    }
+
+    pub async fn snapshot(&self) -> Result<DebugSnapshot, ApiError> {
+        self.ensure_enabled()?;
+        let redactor = Redactor::from_setting(&self.setting);
+        let mut prior_redactions = 0u32;
+        let (overview, routes, overrides, graph, state_cache, _, _) = self.collect_core_snapshot(&redactor, &mut prior_redactions).await;
         let recent_timeline = self.collector.recent(SNAPSHOT_RECENT_TIMELINE_LIMIT);
         Ok(DebugSnapshot {
             overview,
@@ -391,25 +408,8 @@ impl DebugKit {
         // and every entry passes through the unified Redactor + contains_leak guard.
         let redactor = Redactor::from_setting(&self.setting);
         let mut prior_redactions = 0u32;
-        let mut host = self.read_host_payload(&redactor, &mut prior_redactions);
-        let probe = self.sources.runtime_probe();
-        let snap = self.sources.state_snapshot_async().await;
-        let raw_sessions = extract_graph_sessions(&snap.issues, &snap.sessions, &probe.orchestrator_ids);
-        let metrics = extract_state_metrics(&snap);
+        let (overview, routes, overrides, graph, state_cache, probe, snap) = self.collect_core_snapshot(&redactor, &mut prior_redactions).await;
         let index = trajectory::extract_trajectory_index(&snap.issues, &snap.sessions);
-        let active_clients = host.clients.len() as u32;
-        let graph = finish_graph(raw_sessions, std::mem::take(&mut host.clients), &redactor, &mut prior_redactions);
-        let outbox_failed = self.ctx.outbox.failed_count().await.unwrap_or(0);
-        let mut caches = std::mem::take(&mut host.caches);
-        caches.push(DebugCacheStat {
-            name: "outbox.failed".into(),
-            entries: outbox_failed.min(u32::MAX as u64) as u32,
-            detail: Some(format!("dead-lettered outbox items ({outbox_failed})")),
-        });
-        let state_cache = self.build_state_cache(&metrics, caches, probe.agent_count, &snap.collab, &redactor, &mut prior_redactions);
-        let overview = self.build_overview(metrics.active_sessions, active_clients, &mut host, probe.runtimes);
-        let routes = host.routes.unwrap_or_else(Self::default_routes);
-        let overrides = self.collector.overrides();
         let timeline = self.collector.all_events();
         let trajectories = trajectory::export_snapshot(
             &self.home,

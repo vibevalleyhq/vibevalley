@@ -18,140 +18,69 @@ use vibevalley_protocol::{
 use super::{AddedBy, Manager};
 use crate::context::api::CallerContext;
 
+macro_rules! caller_forward {
+    (maker: $($name:ident => $inner:ident ($req:ty) -> $res:ty),* $(,)?) => {
+        $(
+            pub(crate) async fn $name(&self, ctx: &CallerContext, req: &$req) -> Result<$res, ApiError> {
+                self.$inner(&self.caller_meta(ctx).0, req).await
+            }
+        )*
+    };
+    (meta: $($name:ident => $inner:ident ($req:ty) -> $res:ty),* $(,)?) => {
+        $(
+            pub(crate) async fn $name(&self, ctx: &CallerContext, req: &$req) -> Result<$res, ApiError> {
+                let (m, _, t) = self.caller_meta(ctx);
+                self.$inner(&m, req, &t).await
+            }
+        )*
+    };
+    (actor: $($name:ident => $inner:ident ($req:ty) -> $res:ty),* $(,)?) => {
+        $(
+            pub(crate) async fn $name(&self, ctx: &CallerContext, req: &$req) -> Result<$res, ApiError> {
+                self.$inner(&self.caller_meta(ctx).1, req).await
+            }
+        )*
+    };
+}
+
 impl Manager {
-    pub(crate) async fn create_for_caller(&self, ctx: &CallerContext, req: &NoteRequest) -> Result<Wire, ApiError> {
-        self.create(&self.caller_meta(ctx).0, req).await
-    }
+    caller_forward!(maker:
+        create_for_caller => create(NoteRequest) -> Wire,
+        history_restore_for_caller => history_restore(NoteHistoryRestoreRequest) -> Wire,
+        history_fork_for_caller => history_fork(NoteHistoryForkRequest) -> Wire,
+        history_undo_origin_for_caller => history_undo_origin(NoteHistoryUndoOriginRequest) -> Wire,
+        collab_import_for_caller => collab_import(NoteCollabImportRequest) -> NoteCollabImportResult,
+        doc_append_block_for_caller => doc_append_block(NoteDocAppendBlockRequest) -> DocView,
+        doc_apply_ops_for_caller => doc_apply_ops(NoteDocApplyOpsRequest) -> DocView,
+        canvas_allocate_frame_for_caller => canvas_allocate_frame(NoteCanvasAllocateFrameRequest) -> NoteCanvasFrameResult,
+        canvas_draw_flowchart_for_caller => canvas_draw_flowchart(NoteCanvasDrawFlowchartRequest) -> NoteCanvasMutationResult,
+        canvas_add_sticky_for_caller => canvas_add_sticky(NoteCanvasAddStickyRequest) -> NoteCanvasMutationResult,
+        canvas_pin_image_for_caller => canvas_pin_image(NoteCanvasPinImageRequest) -> NoteCanvasMutationResult,
+        canvas_apply_template_for_caller => canvas_apply_template(NoteCanvasApplyTemplateRequest) -> NoteCanvasApplyTemplateResult,
+        base_create_for_caller => base_create(BaseCreateRequest) -> BaseCreateResult,
+        base_column_mutate_for_caller => base_column_mutate(BaseColumnMutateRequest) -> BaseViewSnapshot,
+        base_view_mutate_for_caller => base_view_mutate(BaseViewMutateRequest) -> BaseViewSnapshot,
+        base_row_mutate_for_caller => base_row_mutate(BaseRowMutateRequest) -> BaseViewSnapshot,
+        base_upsert_row_for_caller => base_upsert_row(BaseUpsertRowRequest) -> BaseViewSnapshot,
+        annotation_upsert_for_caller => annotation_upsert(NoteAnnotationUpsertRequest) -> NoteAnnotationMutationResult,
+        annotation_delete_for_caller => annotation_delete(NoteAnnotationDeleteRequest) -> NoteAnnotationMutationResult,
+        base_sync_review_for_caller => base_sync_review(NoteReviewSyncRequest) -> NoteReviewSyncResult,
+        issue_evidence_attach_for_caller => issue_evidence_attach(IssueEvidenceInput) -> Vec<ComparePair>,
+    );
 
-    pub(crate) async fn version_for_caller(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Wire, ApiError> {
-        let (m, _, t) = self.caller_meta(ctx);
-        self.version_with_meta(&m, req, &t).await
-    }
+    caller_forward!(meta:
+        version_for_caller => version_with_meta(NoteVersionRequest) -> Wire,
+        write_for_caller => write_files_with_meta(NoteFileWriteRequest) -> NoteFileWriteResult,
+        delete_file_for_caller => delete_file_with_meta(NoteFileDeleteRequest) -> NoteFileDeleteResult,
+    );
 
-    pub(crate) async fn write_for_caller(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
-        let (m, _, t) = self.caller_meta(ctx);
-        self.write_files_with_meta(&m, req, &t).await
-    }
-
-    pub(crate) async fn delete_file_for_caller(&self, ctx: &CallerContext, req: &NoteFileDeleteRequest) -> Result<NoteFileDeleteResult, ApiError> {
-        let (m, _, t) = self.caller_meta(ctx);
-        self.delete_file_with_meta(&m, req, &t).await
-    }
-
-    pub(crate) async fn create_suggestion_for_caller(&self, ctx: &CallerContext, req: &NoteSuggestionCreateInput) -> Result<Suggestion, ApiError> {
-        self.create_suggestion(&self.caller_meta(ctx).1, req).await
-    }
-
-    pub(crate) async fn accept_suggestion_for_caller(&self, ctx: &CallerContext, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
-        self.accept_suggestion(&self.caller_meta(ctx).1, req).await
-    }
+    caller_forward!(actor:
+        create_suggestion_for_caller => create_suggestion(NoteSuggestionCreateInput) -> Suggestion,
+        accept_suggestion_for_caller => accept_suggestion(NoteSuggestionAcceptInput) -> Suggestion,
+    );
 
     pub(crate) async fn reject_suggestion_for_caller(&self, ctx: &CallerContext, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
         self.reject_suggestion(&self.caller_meta(ctx).1, &req.id, &req.suggestion).await
-    }
-
-    pub(crate) async fn history_restore_for_caller(&self, ctx: &CallerContext, req: &NoteHistoryRestoreRequest) -> Result<Wire, ApiError> {
-        self.history_restore(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn history_fork_for_caller(&self, ctx: &CallerContext, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
-        self.history_fork(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn history_undo_origin_for_caller(&self, ctx: &CallerContext, req: &NoteHistoryUndoOriginRequest) -> Result<Wire, ApiError> {
-        self.history_undo_origin(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn collab_import_for_caller(&self, ctx: &CallerContext, req: &NoteCollabImportRequest) -> Result<NoteCollabImportResult, ApiError> {
-        self.collab_import(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn doc_append_block_for_caller(&self, ctx: &CallerContext, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
-        self.doc_append_block(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn doc_apply_ops_for_caller(&self, ctx: &CallerContext, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
-        self.doc_apply_ops(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn canvas_allocate_frame_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteCanvasAllocateFrameRequest,
-    ) -> Result<NoteCanvasFrameResult, ApiError> {
-        self.canvas_allocate_frame(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn canvas_draw_flowchart_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteCanvasDrawFlowchartRequest,
-    ) -> Result<NoteCanvasMutationResult, ApiError> {
-        self.canvas_draw_flowchart(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn canvas_add_sticky_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteCanvasAddStickyRequest,
-    ) -> Result<NoteCanvasMutationResult, ApiError> {
-        self.canvas_add_sticky(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn canvas_pin_image_for_caller(&self, ctx: &CallerContext, req: &NoteCanvasPinImageRequest) -> Result<NoteCanvasMutationResult, ApiError> {
-        self.canvas_pin_image(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn canvas_apply_template_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteCanvasApplyTemplateRequest,
-    ) -> Result<NoteCanvasApplyTemplateResult, ApiError> {
-        self.canvas_apply_template(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn base_create_for_caller(&self, ctx: &CallerContext, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {
-        self.base_create(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn base_column_mutate_for_caller(&self, ctx: &CallerContext, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_column_mutate(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn base_view_mutate_for_caller(&self, ctx: &CallerContext, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_view_mutate(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn base_row_mutate_for_caller(&self, ctx: &CallerContext, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_row_mutate(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn base_upsert_row_for_caller(&self, ctx: &CallerContext, req: &BaseUpsertRowRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_upsert_row(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn annotation_upsert_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteAnnotationUpsertRequest,
-    ) -> Result<NoteAnnotationMutationResult, ApiError> {
-        self.annotation_upsert(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn annotation_delete_for_caller(
-        &self,
-        ctx: &CallerContext,
-        req: &NoteAnnotationDeleteRequest,
-    ) -> Result<NoteAnnotationMutationResult, ApiError> {
-        self.annotation_delete(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn base_sync_review_for_caller(&self, ctx: &CallerContext, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
-        self.base_sync_review(&self.caller_meta(ctx).0, req).await
-    }
-
-    pub(crate) async fn issue_evidence_attach_for_caller(&self, ctx: &CallerContext, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
-        self.issue_evidence_attach(&self.caller_meta(ctx).0, input).await
     }
 
     pub(crate) async fn added_by_for_caller(&self, caller: &CallerContext) -> AddedBy {

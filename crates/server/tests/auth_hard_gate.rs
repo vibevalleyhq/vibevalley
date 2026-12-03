@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
 use vibevalley_kit::core::time::{Clock, ManualClock};
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_oar::{Capabilities, EventKind, Installation, McpServer, ModelInfo, PermissionMode, Registry, Runtime, Session, SessionOptions, StopReason};
+use vibevalley_oar::{EventKind, McpServer, PermissionMode, Registry, Runtime, StopReason};
 use vibevalley_protocol::{Caller, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, StuckReason};
 use vibevalley_server::agent::profile::text::ANSWER_ONLY;
 
@@ -115,61 +115,14 @@ fn call(id: &str, name: &str, args: Value) -> Completion {
     }
 }
 
-struct RecordingRuntime {
-    inner: ScriptedRuntime,
-    opened: std::sync::mpsc::Sender<SessionOptions>,
-    caps: Capabilities,
-}
-
-impl Runtime for RecordingRuntime {
-    fn id(&self) -> &str {
-        self.inner.id()
-    }
-    fn display_name(&self) -> &str {
-        self.inner.display_name()
-    }
-    fn capabilities(&self) -> Capabilities {
-        self.caps
-    }
-    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
-        self.inner.installation()
-    }
-    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
-        self.inner.list_models()
-    }
-    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
-        let _ = self.opened.send(opts.clone());
-        self.inner.open(opts)
-    }
-}
+use crate::support::RecordingRuntime;
 
 fn mcp_rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
-    let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    vibevalley_kit::rt::block_on(async {
-        vibevalley_kit::http::loopback_client()
-            .post(url)
-            .header("authorization", format!("Bearer {token}"))
-            .json(&body)
-            .send()
-            .await
-            .expect("POST /mcp")
-            .json()
-            .await
-            .expect("JSON-RPC response")
-    })
+    crate::support::mcp_rpc(url, Some(token), id, method, params)
 }
 
 fn mcp_token_from(servers: &[McpServer]) -> String {
-    servers
-        .iter()
-        .find_map(|s| match s {
-            McpServer::Http { name, headers, .. } if name == "vibevalley" => headers
-                .iter()
-                .find(|(k, _)| k == "authorization")
-                .map(|(_, v)| v.trim_start_matches("Bearer ").to_string()),
-            _ => None,
-        })
-        .expect("vibevalley mcp server token")
+    crate::support::mcp_token_from(servers, None)
 }
 
 fn install_worker(app: &vibevalley_server::App) -> vibevalley_protocol::Agent {
@@ -298,11 +251,11 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let caps = ScriptedRuntime::demo().capabilities();
     let mut reg = Registry::new();
-    reg.register(Arc::new(RecordingRuntime {
-        inner: ScriptedRuntime::new("scripted", Script::new().turn(vec![Step::sleep_ms(30_000)])),
-        opened: opened_tx,
+    reg.register(Arc::new(RecordingRuntime::with_caps(
+        ScriptedRuntime::new("scripted", Script::new().turn(vec![Step::sleep_ms(30_000)])),
+        opened_tx,
         caps,
-    }));
+    )));
 
     let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
