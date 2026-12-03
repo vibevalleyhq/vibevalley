@@ -315,50 +315,26 @@ impl Render for DioramaView {
                             d.world.set_roof_cutaway(false);
                             d.touch();
                         }
-                        cx.stop_propagation();
-                        cx.notify();
                     }
                     " " | "space" => {
                         d.toggle_cutaway();
-                        cx.stop_propagation();
-                        cx.notify();
                     }
-                    "r" => {
-                        d.reset_camera();
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
+                    "r" => d.reset_camera(),
                     "p" => {
                         if d.phone.open {
                             d.phone.close();
                         } else {
                             d.phone.open = true;
                         }
-                        cx.stop_propagation();
-                        cx.notify();
                     }
-                    "1" => {
-                        d.set_time_of_day(vibevalley_diorama::TimeOfDay::Dawn, false);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    "2" => {
-                        d.set_time_of_day(vibevalley_diorama::TimeOfDay::Noon, false);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    "3" => {
-                        d.set_time_of_day(vibevalley_diorama::TimeOfDay::Dusk, false);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    "4" => {
-                        d.set_time_of_day(vibevalley_diorama::TimeOfDay::Night, false);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    _ => {}
+                    "1" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Dawn, false),
+                    "2" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Noon, false),
+                    "3" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Dusk, false),
+                    "4" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Night, false),
+                    _ => return,
                 }
+                cx.stop_propagation();
+                cx.notify();
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
                 if v.sheet.is_some() || !matches!(v.scene, SceneState::Ready(_)) {

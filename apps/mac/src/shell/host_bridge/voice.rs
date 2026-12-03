@@ -10,23 +10,30 @@ use super::super::Shell;
 use super::reply_result;
 
 impl Shell {
+    fn bg_server_op<O, F>(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>, run: F)
+    where
+        O: vibevalley_protocol::wire::Op,
+        O::Result: Send + 'static,
+        F: FnOnce(Option<std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>>, String) -> Result<O::Result, String> + Send + 'static,
+    {
+        let id = req.id.unwrap_or_default();
+        let server = cx.try_global::<BridgeHub>().map(|b| b.0.server().clone());
+        Self::bg(
+            cx,
+            move || run(server, id),
+            move |_, result, _| reply_result::<O>(reply, BizCode::Refused, result),
+        );
+    }
+
     pub(super) fn host_speech_state(req: HostIdPayload) -> Envelope {
         Envelope::answer::<host_ops::SpeechState>(crate::speech_audio::state(req.id.as_deref().unwrap_or_default()))
     }
 
     pub(super) fn host_speech_start(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>) {
-        let id = req.id.unwrap_or_default();
-        let server = cx.try_global::<BridgeHub>().map(|b| b.0.server().clone());
-        Self::bg(
-            cx,
-            move || {
-                let speech = server
-                    .and_then(|s| s.speech_streams())
-                    .ok_or_else(|| "the speech service is not ready".to_string())?;
-                crate::speech_audio::start(speech, &id)
-            },
-            move |_, result, _| reply_result::<host_ops::SpeechStart>(reply, BizCode::Refused, result),
-        );
+        self.bg_server_op::<host_ops::SpeechStart, _>(req, reply, cx, |server, id| {
+            let speech = server.and_then(|s| s.speech_streams()).ok_or("the speech service is not ready")?;
+            crate::speech_audio::start(speech, &id)
+        });
     }
 
     pub(super) fn host_speech_stop(req: HostIdPayload) -> Envelope {
@@ -38,16 +45,10 @@ impl Shell {
     }
 
     pub(super) fn host_asr_start(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>) {
-        let id = req.id.unwrap_or_default();
-        let server = cx.try_global::<BridgeHub>().map(|b| b.0.server().clone());
-        Self::bg(
-            cx,
-            move || {
-                let voice = server.and_then(|s| s.voice()).ok_or_else(|| "the voice service is not ready".to_string())?;
-                crate::voice_asr::start(voice, id)
-            },
-            move |_, result, _| reply_result::<host_ops::AsrStart>(reply, BizCode::Refused, result),
-        );
+        self.bg_server_op::<host_ops::AsrStart, _>(req, reply, cx, |server, id| {
+            let voice = server.and_then(|s| s.voice()).ok_or("the voice service is not ready")?;
+            crate::voice_asr::start(voice, id)
+        });
     }
 
     pub(super) fn host_asr_stop(req: HostIdPayload) -> Envelope {
@@ -59,16 +60,10 @@ impl Shell {
     }
 
     pub(super) fn host_voice_start(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>) {
-        let id = req.id.unwrap_or_default();
-        let server = cx.try_global::<BridgeHub>().map(|b| b.0.server().clone());
-        Self::bg(
-            cx,
-            move || {
-                let voice = server.and_then(|s| s.voice()).ok_or_else(|| "the voice service is not ready".to_string())?;
-                crate::live_voice::start(voice, id)
-            },
-            move |_, result, _| reply_result::<host_ops::VoiceStart>(reply, BizCode::Refused, result),
-        );
+        self.bg_server_op::<host_ops::VoiceStart, _>(req, reply, cx, |server, id| {
+            let voice = server.and_then(|s| s.voice()).ok_or("the voice service is not ready")?;
+            crate::live_voice::start(voice, id)
+        });
     }
 
     pub(super) fn host_voice_stop(req: HostIdPayload) -> Envelope {

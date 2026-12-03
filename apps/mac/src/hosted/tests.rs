@@ -117,45 +117,10 @@ fn client_identity_maps_hosted_surfaces_to_distinct_kinds() {
 #[test]
 fn route_to_bridge_watches_slices_forwards_applied_slice_and_unwatches() {
     use std::time::Duration;
-    use tokio::sync::Notify;
-    use vibevalley_kit::sync::Mutex;
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
-    use vibevalley_server::gateway::bridge::{Bridge, Outlet, SliceKind};
+    use vibevalley_server::gateway::bridge::{Bridge, SliceKind};
 
-    #[derive(Default)]
-    struct Recorder {
-        events: Mutex<Vec<(String, Value)>>,
-        notify: Notify,
-    }
-    impl Outlet for Recorder {
-        fn send(&self, event: &str, data: Value) {
-            self.events.lock().push((event.to_string(), data));
-            self.notify.notify_waiters();
-        }
-    }
-    impl Recorder {
-        fn named(&self, name: &str) -> Vec<Value> {
-            self.events.lock().iter().filter(|(n, _)| n == name).map(|(_, d)| d.clone()).collect()
-        }
-
-        fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
-                    loop {
-                        let notified = self.notify.notified();
-                        tokio::pin!(notified);
-                        notified.as_mut().enable();
-                        if f(self) {
-                            return;
-                        }
-                        notified.await;
-                    }
-                })
-                .await
-            })
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
-        }
-    }
+    use super::late::tests::Recorder;
 
     let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
     let hub = Bridge::new(fake.clone(), 2);

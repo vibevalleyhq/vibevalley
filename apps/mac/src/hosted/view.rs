@@ -52,13 +52,7 @@ pub struct HostedView {
 pub fn ensure_ui_sets() {
     // nsh serves only nsh/base's core part unless the host names more; register both nsh/base and vibevalley/rich.
     static UI_SETS: std::sync::Once = std::sync::Once::new();
-    UI_SETS.call_once(|| {
-        nsh_platform_gpui::set_ui_sets(vec![
-            nsh_base::registry(),
-            vibevalley_rich::registry(),
-            vibevalley_whiteboard::registry(),
-        ])
-    });
+    UI_SETS.call_once(|| nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry(), vibevalley_rich::registry(), vibevalley_whiteboard::registry()]));
 }
 
 impl HostedView {
@@ -177,13 +171,20 @@ impl HostedView {
                     && op.starts_with("host.")
                 {
                     let id = v["id"].as_str().unwrap_or_default();
+                    let send_reply = |env: &vibevalley_server::gateway::bridge::Envelope| {
+                        if !id.is_empty() {
+                            let _ = reply_host.send(format!("reply:{id}"), serde_json::to_value(env).unwrap_or(Value::Null));
+                        }
+                    };
                     if [host_ops::ConnectionState::NAME, host_ops::ConnectionSave::NAME, host_ops::ConnectionReset::NAME].contains(&op) {
                         if !id.is_empty() {
-                            let op_name = op.to_string();
-                            let payload = v["payload"].clone();
-                            let reply_id = id.to_string();
-                            let reply_host = reply_host.clone();
-                            let active = active_connection.clone();
+                            let (op_name, payload, reply_id, reply_host, active) = (
+                                op.to_string(),
+                                v["payload"].clone(),
+                                id.to_string(),
+                                reply_host.clone(),
+                                active_connection.clone(),
+                            );
                             vibevalley_kit::rt::current_or_global_handle().spawn(async move {
                                 let env = handle_desktop_connection_op(&op_name, payload, &server_home(), &active).await;
                                 let _ = reply_host.send(format!("reply:{reply_id}"), serde_json::to_value(env).unwrap_or(Value::Null));
@@ -192,31 +193,23 @@ impl HostedView {
                         return;
                     }
                     match crate::host::decode_host_op(op, v["payload"].clone()) {
-                        Err(env) => {
-                            if !id.is_empty() {
-                                let _ = reply_host.send(format!("reply:{id}"), serde_json::to_value(env).unwrap_or(Value::Null));
-                            }
-                        }
+                        Err(env) => send_reply(&env),
                         Ok(vibevalley_protocol::HostOp::AssetsDir) => {
-                            if !id.is_empty() {
-                                let env = if has_assets_dir {
-                                    vibevalley_server::gateway::bridge::Envelope::answer::<host_ops::AssetsDir>(vibevalley_protocol::HostAssetsDir {
-                                        path: assets_dir.to_string_lossy().into_owned(),
-                                    })
-                                } else {
-                                    vibevalley_server::gateway::bridge::refusal(
-                                        vibevalley_server::gateway::bridge::BizCode::NotFound,
-                                        "the assets directory is not installed",
-                                    )
-                                };
-                                let _ = reply_host.send(format!("reply:{id}"), serde_json::to_value(env).unwrap_or(Value::Null));
-                            }
+                            let env = if has_assets_dir {
+                                vibevalley_server::gateway::bridge::Envelope::answer::<host_ops::AssetsDir>(vibevalley_protocol::HostAssetsDir {
+                                    path: assets_dir.to_string_lossy().into_owned(),
+                                })
+                            } else {
+                                vibevalley_server::gateway::bridge::refusal(
+                                    vibevalley_server::gateway::bridge::BizCode::NotFound,
+                                    "the assets directory is not installed",
+                                )
+                            };
+                            send_reply(&env);
                         }
                         Ok(host_op) => {
                             if let Some(env) = crate::host::handle_stateless_op(&host_op) {
-                                if !id.is_empty() {
-                                    let _ = reply_host.send(format!("reply:{id}"), serde_json::to_value(env).unwrap_or(Value::Null));
-                                }
+                                send_reply(&env);
                             } else if !id.is_empty() {
                                 let _ = tx.send(EngineMessage::HostCall {
                                     id: id.to_string(),

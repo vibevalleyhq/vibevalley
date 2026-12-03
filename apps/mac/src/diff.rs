@@ -800,6 +800,33 @@ fn gutter_number(no: Option<u32>, width: f32, tinted: bool, border_right: bool, 
     cell
 }
 
+fn sign_cell(width: f32, sign: &'static str, color: Hsla) -> gpui::Div {
+    div()
+        .w(px(width))
+        .h_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .child(sign)
+}
+
+fn code_cell(pad_right: f32, color: Hsla, text: StyledText) -> gpui::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .items_center()
+        .pr(px(pad_right))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_color(color)
+        .child(text)
+}
+
 fn side_cell(s: Option<&Side>, width: f32, c: &Palette) -> impl IntoElement {
     let (bg, emph, sign, sign_color) = s.map_or((None, c.hover, " ", c.faint), |s| line_colors(s.kind, c));
     let mut cell = div().flex_1().min_w_0().h_full().flex().flex_row().items_center().overflow_hidden();
@@ -809,32 +836,10 @@ fn side_cell(s: Option<&Side>, width: f32, c: &Palette) -> impl IntoElement {
         cell = cell.bg(c.surface);
     }
     let text_color = if s.is_some_and(|s| s.kind == LineKind::NoNewline) { c.faint } else { c.text };
+    let content = s.map_or_else(|| StyledText::new(""), |s| styled(&s.text, &s.syntax, &s.emphasis, emph, c));
     cell.child(gutter_number(s.and_then(|s| s.no), width, bg.is_some() || s.is_none(), true, c))
-        .child(
-            div()
-                .w(px(20.0))
-                .h_full()
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(sign_color)
-                .child(sign),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .items_center()
-                .pr(px(12.0))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_color(text_color)
-                .child(s.map_or_else(|| StyledText::new(""), |s| styled(&s.text, &s.syntax, &s.emphasis, emph, c))),
-        )
+        .child(sign_cell(20.0, sign, sign_color))
+        .child(code_cell(12.0, text_color, content))
 }
 
 fn diff_skeleton(line_height: f32, colors: &Palette) -> AnyElement {
@@ -1020,6 +1025,20 @@ impl Render for DiffView {
                             .child(p.display().to_string())
                     }))
                     .children(stats.map(|(file_count, (added, removed))| {
+                        let stat_pill = |count: u32, bg: Hsla, fg: Hsla, text: String| {
+                            div()
+                                .h(px(19.0))
+                                .px(px(5.0))
+                                .flex()
+                                .items_center()
+                                .rounded(px(4.0))
+                                .bg(if count > 0 { bg } else { colors.hover })
+                                .font_family(mono.clone())
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if count > 0 { fg } else { colors.faint })
+                                .child(text)
+                        };
                         div()
                             .flex_none()
                             .flex()
@@ -1031,34 +1050,8 @@ impl Render for DiffView {
                             } else {
                                 format!("{file_count} files")
                             }))
-                            .child(
-                                div()
-                                    .h(px(19.0))
-                                    .px(px(5.0))
-                                    .flex()
-                                    .items_center()
-                                    .rounded(px(4.0))
-                                    .bg(if added > 0 { colors.added_bg } else { colors.hover })
-                                    .font_family(mono.clone())
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if added > 0 { colors.success } else { colors.faint })
-                                    .child(format!("+{added}")),
-                            )
-                            .child(
-                                div()
-                                    .h(px(19.0))
-                                    .px(px(5.0))
-                                    .flex()
-                                    .items_center()
-                                    .rounded(px(4.0))
-                                    .bg(if removed > 0 { colors.removed_bg } else { colors.hover })
-                                    .font_family(mono.clone())
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if removed > 0 { colors.danger } else { colors.faint })
-                                    .child(format!("−{removed}")),
-                            )
+                            .child(stat_pill(added, colors.added_bg, colors.success, format!("+{added}")))
+                            .child(stat_pill(removed, colors.removed_bg, colors.danger, format!("−{removed}")))
                     })),
             )
             .children(self.error.clone().map(|e| {
@@ -1242,32 +1235,24 @@ impl Render for DiffView {
                                             .child("binary")
                                     }))
                                     .children((!binary).then(|| {
+                                        let count_col = |count: u32, fg: Hsla, text: String| {
+                                            div()
+                                                .min_w(px(36.0))
+                                                .flex()
+                                                .justify_end()
+                                                .text_size(px(11.5))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(if count > 0 { fg } else { c.faint })
+                                                .child(text)
+                                        };
                                         div()
                                             .flex_none()
                                             .flex()
                                             .flex_row()
                                             .items_center()
                                             .gap(px(6.0))
-                                            .child(
-                                                div()
-                                                    .min_w(px(36.0))
-                                                    .flex()
-                                                    .justify_end()
-                                                    .text_size(px(11.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(if *added > 0 { c.success } else { c.faint })
-                                                    .child(format!("+{added}")),
-                                            )
-                                            .child(
-                                                div()
-                                                    .min_w(px(36.0))
-                                                    .flex()
-                                                    .justify_end()
-                                                    .text_size(px(11.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(if *removed > 0 { c.danger } else { c.faint })
-                                                    .child(format!("−{removed}")),
-                                            )
+                                            .child(count_col(*added, c.success, format!("+{added}")))
+                                            .child(count_col(*removed, c.danger, format!("−{removed}")))
                                     }))
                                     .into_any_element()
                                 }
@@ -1396,31 +1381,8 @@ impl Render for DiffView {
                                     let mut row = base
                                         .child(gutter_number(*old_no, num_w, bg.is_some(), false, &c))
                                         .child(gutter_number(*new_no, num_w, bg.is_some(), true, &c))
-                                        .child(
-                                            div()
-                                                .w(px(22.0))
-                                                .h_full()
-                                                .flex_none()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(sign_color)
-                                                .child(sign),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .h_full()
-                                                .flex()
-                                                .items_center()
-                                                .pr(px(14.0))
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                .text_color(text_color)
-                                                .child(styled(&side.text, &side.syntax, &side.emphasis, emph, &c)),
-                                        );
+                                        .child(sign_cell(22.0, sign, sign_color))
+                                        .child(code_cell(14.0, text_color, styled(&side.text, &side.syntax, &side.emphasis, emph, &c)));
                                     if let Some(bg) = bg {
                                         row = row.bg(bg);
                                     }

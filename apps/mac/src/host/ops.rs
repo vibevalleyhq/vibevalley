@@ -138,53 +138,7 @@ pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalle
             Ok(matrix) => Envelope::answer::<host_ops::Qr>(matrix),
             Err(e) => refusal(BizCode::InvalidInput, e),
         }),
-        HostOp::Info
-        | HostOp::UpdateState
-        | HostOp::UpdateCheck
-        | HostOp::UpdateInstall
-        | HostOp::CliState
-        | HostOp::CliInstall
-        | HostOp::CliRemove
-        | HostOp::CliReplace
-        | HostOp::Font(_)
-        | HostOp::Notify(_)
-        | HostOp::Tray(_)
-        | HostOp::Island(_)
-        | HostOp::Locale(_)
-        | HostOp::Reveal(_)
-        | HostOp::Theme(_)
-        | HostOp::Motion(_)
-        | HostOp::Opening(_)
-        | HostOp::OpenTerminal(_)
-        | HostOp::OpenUrl(_)
-        | HostOp::OpenFile(_)
-        | HostOp::PickFile
-        | HostOp::PickFolder
-        | HostOp::SaveFile(_)
-        | HostOp::SpeechState(_)
-        | HostOp::SpeechStart(_)
-        | HostOp::SpeechStop(_)
-        | HostOp::VoiceState(_)
-        | HostOp::VoiceStart(_)
-        | HostOp::VoiceStop(_)
-        | HostOp::VoiceMute(_)
-        | HostOp::AsrState(_)
-        | HostOp::AsrStart(_)
-        | HostOp::AsrStop(_)
-        | HostOp::PlayAudio(_)
-        | HostOp::PlaySound(_)
-        | HostOp::StopAudio
-        | HostOp::ReadFile(_)
-        | HostOp::AssetsDir
-        | HostOp::AppletList
-        | HostOp::AppletInstall(_)
-        | HostOp::AppletUninstall(_)
-        | HostOp::AppletOpen(_)
-        | HostOp::CaptureWebView(_)
-        | HostOp::VdpDiscover(_)
-        | HostOp::VdpCall(_)
-        | HostOp::CodeCommitFiles(_)
-        | HostOp::CodeSearchFiles(_) => None,
+        _ => None,
     }
 }
 

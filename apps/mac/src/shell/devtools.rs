@@ -366,36 +366,24 @@ impl Shell {
                 created_view = Some(view.downgrade());
                 let sub = cx.subscribe_in(&view, devtools_window, move |_, _, event: &HostedEvent, _, cx| {
                     let main_shell = main_shell.clone();
-                    match event {
-                        HostedEvent::Action(action) => {
-                            let action = action.clone();
-                            cx.spawn(async move |_, cx| {
-                                let _ = cx.update_window(main_window, |_, window, cx| {
-                                    let _ = main_shell.update(cx, |shell, cx| shell.on_action(action, window, cx));
-                                });
-                            })
-                            .detach();
-                        }
-                        HostedEvent::HostCall { op, reply } => {
-                            let op = op.clone();
-                            let reply = reply.clone();
-                            cx.spawn(async move |_, cx| {
-                                let _ = cx.update_window(main_window, |_, window, cx| {
-                                    let _ = main_shell.update(cx, |shell, cx| shell.host_call(op, reply, window, cx));
-                                });
-                            })
-                            .detach();
-                        }
-                        HostedEvent::Ready => {
-                            let main_shell = main_shell.clone();
-                            cx.spawn(async move |_, cx| {
-                                let _ = cx.update_window(main_window, |_, _, cx| {
-                                    let _ = main_shell.update(cx, |shell, cx| shell.push_devtools_inspector(cx));
-                                });
-                            })
-                            .detach();
-                        }
-                    }
+                    let event = match event {
+                        HostedEvent::Action(a) => HostedEvent::Action(a.clone()),
+                        HostedEvent::HostCall { op, reply } => HostedEvent::HostCall {
+                            op: op.clone(),
+                            reply: reply.clone(),
+                        },
+                        HostedEvent::Ready => HostedEvent::Ready,
+                    };
+                    cx.spawn(async move |_, cx| {
+                        let _ = cx.update_window(main_window, |_, window, cx| {
+                            let _ = main_shell.update(cx, |shell, cx| match event {
+                                HostedEvent::Action(action) => shell.on_action(action, window, cx),
+                                HostedEvent::HostCall { op, reply } => shell.host_call(op, reply, window, cx),
+                                HostedEvent::Ready => shell.push_devtools_inspector(cx),
+                            });
+                        });
+                    })
+                    .detach();
                 });
                 let focus = cx.focus_handle();
                 devtools_window.focus(&view.read(cx).focus_handle(cx), cx);
@@ -543,81 +531,89 @@ impl Shell {
         use vibevalley_workspace::PaneKind;
 
         let mut candidates = Vec::new();
+        let mut push_hit = |surface: &str, test_id: String, role: &str, text: Option<String>, route: Option<&str>, source: &str, bounds: VdpUiBounds| {
+            candidates.push(VdpUiInspectAtResult {
+                hit: true,
+                surface: Some(surface.into()),
+                test_id: Some(test_id),
+                role: Some(role.into()),
+                text,
+                route: route.map(Into::into),
+                source: Some(source.into()),
+                bounds: Some(bounds),
+            });
+        };
         let rail_w = self.chrome.global_rail_width;
 
         if self.overlays.devtools.state.enabled {
             let cap_w = 340.0f32.min(vp_w - 16.0).max(160.0);
-            candidates.push(VdpUiInspectAtResult {
-                hit: true,
-                surface: Some("shell".into()),
-                test_id: Some("devtools-capsule".into()),
-                role: Some("button".into()),
-                text: Some(self.overlays.devtools.state.format_capsule()),
-                route: None,
-                source: Some("apps/mac/src/shell/devtools.rs:475".into()),
-                bounds: Some(VdpUiBounds {
+            push_hit(
+                "shell",
+                "devtools-capsule".into(),
+                "button",
+                Some(self.overlays.devtools.state.format_capsule()),
+                None,
+                "apps/mac/src/shell/devtools.rs:475",
+                VdpUiBounds {
                     x: (vp_w - cap_w) * 0.5,
                     y: (vp_h - 36.0).max(0.0),
                     width: cap_w,
                     height: 26.0,
-                }),
-            });
+                },
+            );
         }
 
         if let Some(slot) = &self.chrome.native_diorama {
-            candidates.push(VdpUiInspectAtResult {
-                hit: true,
-                surface: Some("diorama".into()),
-                test_id: Some("diorama-canvas".into()),
-                role: Some("canvas".into()),
-                text: Some(slot.view.read(cx).debug_state()["kind"].as_str().unwrap_or("diorama").to_string()),
-                route: Some("/farm".into()),
-                source: Some("apps/mac/src/diorama/view.rs:1".into()),
-                bounds: Some(VdpUiBounds {
+            push_hit(
+                "diorama",
+                "diorama-canvas".into(),
+                "canvas",
+                Some(slot.view.read(cx).debug_state()["kind"].as_str().unwrap_or("diorama").to_string()),
+                Some("/farm"),
+                "apps/mac/src/diorama/view.rs:1",
+                VdpUiBounds {
                     x: rail_w,
                     y: 0.0,
                     width: (vp_w - rail_w).max(0.0),
                     height: vp_h,
-                }),
-            });
+                },
+            );
         }
 
         if self.chrome.native_workspace {
             if self.chrome.sidebar_visible {
                 let div_x = rail_w + self.chrome.sidebar_width;
-                candidates.push(VdpUiInspectAtResult {
-                    hit: true,
-                    surface: Some("shell".into()),
-                    test_id: Some("sidebar-divider".into()),
-                    role: Some("separator".into()),
-                    text: None,
-                    route: None,
-                    source: Some("apps/mac/src/shell/render.rs:80".into()),
-                    bounds: Some(VdpUiBounds {
+                push_hit(
+                    "shell",
+                    "sidebar-divider".into(),
+                    "separator",
+                    None,
+                    None,
+                    "apps/mac/src/shell/render.rs:80",
+                    VdpUiBounds {
                         x: (div_x - 3.0).max(0.0),
                         y: 0.0,
                         width: 6.0,
                         height: vp_h,
-                    }),
-                });
+                    },
+                );
             }
             if self.shown_inspector().is_some() {
                 let div_x = (vp_w - self.chrome.inspector_width).max(0.0);
-                candidates.push(VdpUiInspectAtResult {
-                    hit: true,
-                    surface: Some("shell".into()),
-                    test_id: Some("inspector-divider".into()),
-                    role: Some("separator".into()),
-                    text: None,
-                    route: None,
-                    source: Some("apps/mac/src/shell/render.rs:98".into()),
-                    bounds: Some(VdpUiBounds {
+                push_hit(
+                    "shell",
+                    "inspector-divider".into(),
+                    "separator",
+                    None,
+                    None,
+                    "apps/mac/src/shell/render.rs:98",
+                    VdpUiBounds {
                         x: (div_x - 3.0).max(0.0),
                         y: 0.0,
                         width: 6.0,
                         height: vp_h,
-                    }),
-                });
+                    },
+                );
             }
 
             let main_left = rail_w + if self.chrome.sidebar_visible { self.chrome.sidebar_width + 1.0 } else { 0.0 };
@@ -655,16 +651,15 @@ impl Shell {
                     PaneKind::Hosted { module, .. } => (format!("pane:hosted:{module}"), "region", "apps/mac/src/hosted/view.rs:1"),
                     PaneKind::Chat { .. } => ("pane:chat".to_string(), "region", "apps/mac/src/panes.rs:1"),
                 };
-                candidates.push(VdpUiInspectAtResult {
-                    hit: true,
-                    surface: Some("workspace".into()),
-                    test_id: Some(test_id),
-                    role: Some(role.into()),
-                    text: Some(super::tab_title(self, tab, cx)),
-                    route: Some("/workspace".into()),
-                    source: Some(source.into()),
-                    bounds: Some(main_bounds),
-                });
+                push_hit(
+                    "workspace",
+                    test_id,
+                    role,
+                    Some(super::tab_title(self, tab, cx)),
+                    Some("/workspace"),
+                    source,
+                    main_bounds,
+                );
             }
         }
 

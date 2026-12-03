@@ -98,6 +98,23 @@ fn hud_divider(palette: &HudPalette) -> gpui::Div {
     div().w(px(1.0)).h(px(12.0)).mx(px(2.0)).bg(palette.divider)
 }
 
+fn hud_surface(palette: &HudPalette, radius: f32) -> gpui::Div {
+    div().rounded(px(radius)).bg(palette.surface).border_1().border_color(palette.border)
+}
+
+fn hud_pill(palette: &HudPalette, selected: bool) -> gpui::Div {
+    let hover_bg = palette.hover;
+    let button = div()
+        .px(px(7.0))
+        .py(px(3.0))
+        .rounded(px(6.0))
+        .cursor_pointer()
+        .text_size(px(11.5))
+        .bg(if selected { palette.active_bg } else { gpui::rgba(0x00000000).into() })
+        .text_color(if selected { palette.active_fg } else { palette.ink });
+    if selected { button } else { button.hover(move |s| s.bg(hover_bg)) }
+}
+
 fn phone_notification_dot(palette: &HudPalette) -> gpui::Div {
     div()
         .w(px(8.0))
@@ -245,15 +262,7 @@ impl DioramaView {
         ]
         .into_iter()
         .map(|(preset, label_key)| {
-            let selected = active_preset == preset;
-            let button = div()
-                .px(px(7.0))
-                .py(px(3.0))
-                .rounded(px(6.0))
-                .cursor_pointer()
-                .text_size(px(11.5))
-                .bg(if selected { palette.active_bg } else { gpui::rgba(0x00000000).into() })
-                .text_color(if selected { palette.active_fg } else { palette.ink })
+            hud_pill(&palette, active_preset == preset)
                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
                     MouseButton::Left,
@@ -265,8 +274,7 @@ impl DioramaView {
                         }
                     }),
                 )
-                .child(t(label_key, &[]));
-            if selected { button } else { button.hover(move |s| s.bg(hover_bg)) }
+                .child(t(label_key, &[]))
         });
 
         let tod_buttons = [
@@ -277,15 +285,7 @@ impl DioramaView {
         ]
         .into_iter()
         .map(|tod| {
-            let selected = active_tod == tod;
-            let button = div()
-                .px(px(7.0))
-                .py(px(3.0))
-                .rounded(px(6.0))
-                .cursor_pointer()
-                .text_size(px(11.5))
-                .bg(if selected { palette.active_bg } else { gpui::rgba(0x00000000).into() })
-                .text_color(if selected { palette.active_fg } else { palette.ink })
+            hud_pill(&palette, active_tod == tod)
                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
                     MouseButton::Left,
@@ -297,43 +297,28 @@ impl DioramaView {
                         }
                     }),
                 )
-                .child(t(hud_tod_label_key(tod), &[]));
-            if selected { button } else { button.hover(move |s| s.bg(hover_bg)) }
+                .child(t(hud_tod_label_key(tod), &[]))
         });
 
-        let cutaway_button = {
-            let button = div()
-                .px(px(7.0))
-                .py(px(3.0))
-                .rounded(px(6.0))
-                .cursor_pointer()
-                .text_size(px(11.5))
-                .bg(if cutaway { palette.active_bg } else { gpui::rgba(0x00000000).into() })
-                .text_color(if cutaway { palette.active_fg } else { palette.ink })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|v, _, _, cx| {
-                        cx.stop_propagation();
-                        if let SceneState::Ready(d) = &mut v.scene {
-                            d.toggle_cutaway();
-                            cx.notify();
-                        }
-                    }),
-                )
-                .child(t(hud_cutaway_label_key(cutaway), &[]));
-            if cutaway { button } else { button.hover(move |s| s.bg(hover_bg)) }
-        };
+        let cutaway_button = hud_pill(&palette, cutaway)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    cx.stop_propagation();
+                    if let SceneState::Ready(d) = &mut v.scene {
+                        d.toggle_cutaway();
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(t(hud_cutaway_label_key(cutaway), &[]));
 
-        let toolbar = div()
+        let toolbar = hud_surface(&palette, 10.0)
             .flex()
             .items_center()
             .gap(px(4.0))
             .px(px(8.0))
             .py(px(4.0))
-            .rounded(px(10.0))
-            .bg(palette.surface)
-            .border_1()
-            .border_color(palette.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(region_buttons)
@@ -343,14 +328,7 @@ impl DioramaView {
             .child(cutaway_button)
             .child(hud_divider(&palette))
             .child(
-                div()
-                    .px(px(7.0))
-                    .py(px(3.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .text_size(px(11.5))
-                    .text_color(palette.ink)
-                    .hover(move |s| s.bg(hover_bg))
+                hud_pill(&palette, false)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|v, _, _, cx| {
@@ -365,14 +343,7 @@ impl DioramaView {
             )
             .child(hud_divider(&palette))
             .child(
-                div()
-                    .px(px(7.0))
-                    .py(px(3.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .text_size(px(11.5))
-                    .text_color(palette.ink)
-                    .hover(move |s| s.bg(hover_bg))
+                hud_pill(&palette, false)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|_, _, _, cx| {
@@ -383,17 +354,10 @@ impl DioramaView {
                     .child(t("web.farm.menu.repos", &[])),
             )
             .child(
-                div()
+                hud_pill(&palette, false)
                     .flex()
                     .items_center()
                     .gap(px(5.0))
-                    .px(px(7.0))
-                    .py(px(3.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .text_size(px(11.5))
-                    .text_color(palette.ink)
-                    .hover(move |s| s.bg(hover_bg))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|v, _, _, cx| {
@@ -417,7 +381,7 @@ impl DioramaView {
             let left_px = (anchor.x * vw - 56.0).clamp(10.0, (vw - 220.0).max(10.0));
             let top_px = (anchor.y * vh - 14.0).clamp(48.0, (vh - 64.0).max(48.0));
             let clicked = anchor.clone();
-            div()
+            hud_surface(&palette, 8.0)
                 .absolute()
                 .left(px(left_px))
                 .top(px(top_px))
@@ -426,10 +390,6 @@ impl DioramaView {
                 .gap(px(5.0))
                 .px(px(8.0))
                 .py(px(3.0))
-                .rounded(px(8.0))
-                .bg(palette.surface)
-                .border_1()
-                .border_color(palette.border)
                 .cursor_pointer()
                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
@@ -465,7 +425,7 @@ impl DioramaView {
         });
 
         let shop_pill = {
-            let mut pill = div()
+            let mut pill = hud_surface(&palette, 9.0)
                 .absolute()
                 .top(px(12.0))
                 .left(px(14.0))
@@ -474,10 +434,6 @@ impl DioramaView {
                 .gap(px(8.0))
                 .px(px(9.0))
                 .py(px(4.0))
-                .rounded(px(9.0))
-                .bg(palette.surface)
-                .border_1()
-                .border_color(palette.border)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -519,16 +475,12 @@ impl DioramaView {
 
         if let Some(msg) = toast_text.filter(|m| !m.is_empty()) {
             overlay = overlay.child(
-                div()
+                hud_surface(&palette, 8.0)
                     .absolute()
                     .top(px(48.0))
                     .left(px(14.0))
                     .px(px(10.0))
                     .py(px(5.0))
-                    .rounded(px(8.0))
-                    .bg(palette.surface)
-                    .border_1()
-                    .border_color(palette.border)
                     .text_size(px(12.0))
                     .text_color(palette.ink)
                     .child(msg),
@@ -537,16 +489,12 @@ impl DioramaView {
 
         if let Some(label) = hovered_text.filter(|s| !s.is_empty()) {
             overlay = overlay.child(
-                div()
+                hud_surface(&palette, 8.0)
                     .absolute()
                     .bottom(px(14.0))
                     .left(px(14.0))
                     .px(px(9.0))
                     .py(px(4.0))
-                    .rounded(px(8.0))
-                    .bg(palette.surface)
-                    .border_1()
-                    .border_color(palette.border)
                     .text_size(px(11.5))
                     .text_color(palette.ink)
                     .child(label),
@@ -555,7 +503,7 @@ impl DioramaView {
 
         if let Some((label, opens)) = focused_building {
             overlay = overlay.child(
-                div()
+                hud_surface(&palette, 10.0)
                     .absolute()
                     .bottom(px(14.0))
                     .left(px((vw * 0.5 - 120.0).max(16.0)))
@@ -564,22 +512,12 @@ impl DioramaView {
                     .gap(px(8.0))
                     .px(px(10.0))
                     .py(px(5.0))
-                    .rounded(px(10.0))
-                    .bg(palette.surface)
-                    .border_1()
-                    .border_color(palette.border)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(div().text_size(px(12.0)).text_color(palette.ink).child(label))
                     .child(
-                        div()
+                        hud_pill(&palette, true)
                             .px(px(8.0))
-                            .py(px(3.0))
-                            .rounded(px(6.0))
-                            .cursor_pointer()
-                            .bg(palette.active_bg)
-                            .text_color(palette.active_fg)
-                            .text_size(px(11.5))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |v, _, _, cx| {
@@ -593,14 +531,9 @@ impl DioramaView {
                             .child(t("web.farm.hud.enter", &[])),
                     )
                     .child(
-                        div()
+                        hud_pill(&palette, false)
                             .px(px(8.0))
-                            .py(px(3.0))
-                            .rounded(px(6.0))
-                            .cursor_pointer()
                             .text_color(palette.muted)
-                            .hover(move |s| s.bg(hover_bg))
-                            .text_size(px(11.5))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|v, _, _, cx| {

@@ -587,7 +587,7 @@ mod tests {
     use vibevalley_protocol::{ApiError, BizCode, Issue, LiveEvent, NoticeLevel, RemoteDeviceSummary, RemotePlatform};
     use vibevalley_server::gateway::api::{GatewayPorts, RemoteAuth, RemoteDeviceIdentity};
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
-    use vibevalley_server::gateway::bridge::{Bridge as BridgeHub, ClientIdentity, ClientKind, Outlet};
+    use vibevalley_server::gateway::bridge::{Bridge as BridgeHub, ClientIdentity, ClientKind};
     use vibevalley_server::gateway::http;
 
     use super::*;
@@ -643,21 +643,7 @@ mod tests {
 
     impl AuthedFake {
         fn wait_live_watchers(&self, what: &str, min: usize) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(5), async {
-                    loop {
-                        let notified = self.on_live.notified();
-                        tokio::pin!(notified);
-                        notified.as_mut().enable();
-                        if self.inner.live_watchers() >= min {
-                            return;
-                        }
-                        notified.await;
-                    }
-                })
-                .await
-            })
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+            crate::hosted::late::tests::wait_notify(&self.on_live, what, || self.inner.live_watchers() >= min);
         }
     }
 
@@ -701,42 +687,7 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct Recorder {
-        events: Mutex<Vec<(String, Value)>>,
-        notify: Notify,
-    }
-
-    impl Outlet for Recorder {
-        fn send(&self, event: &str, data: Value) {
-            self.events.lock().push((event.to_string(), data));
-            self.notify.notify_waiters();
-        }
-    }
-
-    impl Recorder {
-        fn named(&self, name: &str) -> Vec<Value> {
-            self.events.lock().iter().filter(|(n, _)| n == name).map(|(_, d)| d.clone()).collect()
-        }
-
-        fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(5), async {
-                    loop {
-                        let notified = self.notify.notified();
-                        tokio::pin!(notified);
-                        notified.as_mut().enable();
-                        if f(self) {
-                            return;
-                        }
-                        notified.await;
-                    }
-                })
-                .await
-            })
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
-        }
-    }
+    use crate::hosted::late::tests::Recorder;
 
     #[test]
     fn sse_codec_and_accumulator_handle_chunk_boundaries_crlf_comments_and_multiline_data() {

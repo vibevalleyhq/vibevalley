@@ -70,37 +70,32 @@ impl Shell {
     }
 
     pub(super) fn host_pick_file(&self, reply: Replier, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
-        cx.spawn(async move |_, cx| {
-            let result = match extract_picked_path(chosen.await) {
-                Ok(Some(path)) => cx.background_spawn(async move { crate::host::file_info(&path) }).await.map(Some),
-                Ok(None) => Ok(None),
-                Err(error) => Err(error),
-            };
-            reply_result::<host_ops::PickFile>(reply, BizCode::Refused, result);
-        })
-        .detach();
+        self.host_pick_path::<host_ops::PickFile, _, _>(true, false, |p| crate::host::file_info(&p), reply, cx);
     }
 
     pub(super) fn host_pick_folder(&self, reply: Replier, cx: &mut Context<Self>) {
+        self.host_pick_path::<host_ops::PickFolder, _, _>(false, true, |p| crate::host::folder_info(&p), reply, cx);
+    }
+
+    fn host_pick_path<O, R, F>(&self, files: bool, directories: bool, inspect: F, reply: Replier, cx: &mut Context<Self>)
+    where
+        O: vibevalley_protocol::wire::Op<Result = Option<R>>,
+        R: Send + 'static,
+        F: FnOnce(PathBuf) -> Result<R, String> + Send + 'static,
+    {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
+            files,
+            directories,
             multiple: false,
             prompt: None,
         });
         cx.spawn(async move |_, cx| {
-            let result = match extract_picked_path(chosen.await) {
-                Ok(Some(path)) => cx.background_spawn(async move { crate::host::folder_info(&path) }).await.map(Some),
+            let result = match flatten_prompt_result(chosen.await).map(|opt| opt.and_then(|v| v.into_iter().next())) {
+                Ok(Some(path)) => cx.background_spawn(async move { inspect(path) }).await.map(Some),
                 Ok(None) => Ok(None),
                 Err(error) => Err(error),
             };
-            reply_result::<host_ops::PickFolder>(reply, BizCode::Refused, result);
+            reply_result::<O>(reply, BizCode::Refused, result);
         })
         .detach();
     }
@@ -123,7 +118,7 @@ impl Shell {
                 let name = requested_name.as_deref().or_else(|| source.file_name().and_then(|s| s.to_str()));
                 cx.prompt_for_new_path(&directory, name)
             });
-            let result = match extract_new_path(chosen.await) {
+            let result = match flatten_prompt_result(chosen.await) {
                 Ok(Some(target)) => cx.background_spawn(async move { crate::host::copy_file(&source, &target).map(|_| true) }).await,
                 Ok(None) => Ok(false),
                 Err(error) => Err(error),
@@ -248,18 +243,9 @@ fn apply_worktree_open(this: WeakEntity<Shell>, root: PathBuf, file: PathBuf, re
     });
 }
 
-fn extract_picked_path<E1: ToString, E2: ToString>(outcome: Result<Result<Option<Vec<PathBuf>>, E1>, E2>) -> Result<Option<PathBuf>, String> {
+fn flatten_prompt_result<T, E1: ToString, E2: ToString>(outcome: Result<Result<T, E1>, E2>) -> Result<T, String> {
     match outcome {
-        Ok(Ok(Some(paths))) => Ok(paths.into_iter().next()),
-        Ok(Ok(None)) => Ok(None),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-fn extract_new_path<E1: ToString, E2: ToString>(outcome: Result<Result<Option<PathBuf>, E1>, E2>) -> Result<Option<PathBuf>, String> {
-    match outcome {
-        Ok(Ok(path)) => Ok(path),
+        Ok(Ok(val)) => Ok(val),
         Ok(Err(error)) => Err(error.to_string()),
         Err(error) => Err(error.to_string()),
     }

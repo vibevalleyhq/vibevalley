@@ -598,40 +598,66 @@ impl NoteManager {
                     run: None,
                 };
 
+                let check_base_hash = || -> Result<(), ApiError> {
+                    if let (Some(expected), Some(actual_bytes)) = (sug.base_hash.as_deref(), ctx.disk_files.get(&path))
+                        && sha256_hex_bytes(actual_bytes) != expected
+                    {
+                        return Err(ApiError::new(
+                            BizCode::NoteRefused,
+                            t("server.note.suggestion.staleFile", &[("path", path.as_str().into()), ("hash", expected.into())]),
+                        ));
+                    }
+                    Ok(())
+                };
+
                 if sug.change.delete == Some(true) {
                     if path == "structure/base.json" {
                         self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, None).await?;
                     }
-                    if let (Some(expected), Some(actual_bytes)) = (sug.base_hash.as_deref(), ctx.disk_files.get(&path)) {
-                        let actual = sha256_hex_bytes(actual_bytes);
-                        if actual != expected {
-                            return Err(ApiError::new(
-                                BizCode::NoteRefused,
-                                t("server.note.suggestion.staleFile", &[("path", path.as_str().into()), ("hash", expected.into())]),
-                            ));
-                        }
-                    }
+                    check_base_hash()?;
                     self.storage.delete_file(&ctx.row.id, ty, &ctx.row.title, &path).await?;
                     let _ = ctx.doc.entry_delete(&path);
                     deleted_paths.push(path.clone());
-                } else if let (Some(cs), Some(ce), Some(content)) = (sug.cursor_start.as_deref(), sug.cursor_end.as_deref(), sug.change.content.as_deref()) {
-                    let anchor = TextRangeAnchor {
-                        text_key: path.clone(),
-                        start_cursor: cs.to_string(),
-                        end_cursor: ce.to_string(),
-                    };
-                    ctx.doc
-                        .apply_anchored_replacement(&anchor, content)
-                        .map_err(|e| ApiError::new(BizCode::NoteRefused, format!("apply anchored suggestion: {e}")))?;
-                    let updated_text = ctx.doc.text_get(&path).unwrap_or_default();
-                    if path == "structure/base.json" {
-                        self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(updated_text.as_bytes()))
-                            .await?;
-                    }
-                    let mime = guess_mime(&path, updated_text.as_bytes());
-                    ctx.doc
-                        .entry_put_text(&path, &mime, &updated_text)
-                        .internal_ctx(&format!("collab entry `{path}`"))?;
+                } else {
+                    let (new_content, mime) =
+                        if let (Some(cs), Some(ce), Some(content)) = (sug.cursor_start.as_deref(), sug.cursor_end.as_deref(), sug.change.content.as_deref()) {
+                            let anchor = TextRangeAnchor {
+                                text_key: path.clone(),
+                                start_cursor: cs.to_string(),
+                                end_cursor: ce.to_string(),
+                            };
+                            ctx.doc
+                                .apply_anchored_replacement(&anchor, content)
+                                .map_err(|e| ApiError::new(BizCode::NoteRefused, format!("apply anchored suggestion: {e}")))?;
+                            let updated_text = ctx.doc.text_get(&path).unwrap_or_default();
+                            if path == "structure/base.json" {
+                                self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(updated_text.as_bytes()))
+                                    .await?;
+                            }
+                            let mime = guess_mime(&path, updated_text.as_bytes());
+                            ctx.doc
+                                .entry_put_text(&path, &mime, &updated_text)
+                                .internal_ctx(&format!("collab entry `{path}`"))?;
+                            (updated_text, mime)
+                        } else {
+                            check_base_hash()?;
+                            let new_content = if let Some(patch_raw) = sug.change.patch.as_deref() {
+                                let current_raw = ctx.disk_files.get(&path).and_then(|bytes| std::str::from_utf8(bytes).ok());
+                                apply_json_merge_patch(current_raw, patch_raw).map_err(refused)?
+                            } else {
+                                sug.change.content.clone().unwrap_or_default()
+                            };
+                            let new_content = if path == "structure/base.json" {
+                                self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(new_content.as_bytes()))
+                                    .await?
+                                    .unwrap_or(new_content)
+                            } else {
+                                new_content
+                            };
+                            let mime = guess_mime(&path, new_content.as_bytes());
+                            upsert_single_file_in_doc(&ctx.doc, &path, &mime, new_content.as_bytes())?;
+                            (new_content, mime)
+                        };
                     let written = self
                         .storage
                         .write_files(
@@ -640,54 +666,13 @@ impl NoteManager {
                             &ctx.row.title,
                             &[NoteFileWriteItem {
                                 path: path.clone(),
-                                content: updated_text,
+                                content: new_content,
                                 encoding: Some(NoteFileEncoding::Utf8),
                                 mime: Some(mime),
                                 expected_hash: None,
                             }],
                         )
                         .await?;
-                    changed_files_meta.extend(written);
-                } else {
-                    if let (Some(expected), Some(actual_bytes)) = (sug.base_hash.as_deref(), ctx.disk_files.get(&path)) {
-                        let actual = sha256_hex_bytes(actual_bytes);
-                        if actual != expected {
-                            return Err(ApiError::new(
-                                BizCode::NoteRefused,
-                                t("server.note.suggestion.staleFile", &[("path", path.as_str().into()), ("hash", expected.into())]),
-                            ));
-                        }
-                    }
-                    let new_content = if let Some(patch_raw) = sug.change.patch.as_deref() {
-                        let current_raw = ctx.disk_files.get(&path).and_then(|bytes| std::str::from_utf8(bytes).ok());
-                        apply_json_merge_patch(current_raw, patch_raw).map_err(refused)?
-                    } else {
-                        sug.change.content.clone().unwrap_or_default()
-                    };
-                    let new_content = if path == "structure/base.json" {
-                        self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(new_content.as_bytes()))
-                            .await?
-                            .unwrap_or(new_content)
-                    } else {
-                        new_content
-                    };
-                    let mime = guess_mime(&path, new_content.as_bytes());
-                    let written = self
-                        .storage
-                        .write_files(
-                            &ctx.row.id,
-                            ty,
-                            &ctx.row.title,
-                            &[NoteFileWriteItem {
-                                path: path.clone(),
-                                content: new_content.clone(),
-                                encoding: Some(NoteFileEncoding::Utf8),
-                                mime: Some(mime.clone()),
-                                expected_hash: None,
-                            }],
-                        )
-                        .await?;
-                    upsert_single_file_in_doc(&ctx.doc, &path, &mime, new_content.as_bytes())?;
                     changed_files_meta.extend(written);
                 }
 
@@ -703,20 +688,24 @@ impl NoteManager {
             .await?
             .into_value();
 
+        self.finish_suggestion_resolution(&note_id, &req.suggestion).await
+    }
+
+    async fn finish_suggestion_resolution(&self, note_id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
         let all = self
             .host
-            .stored_suggestions_async(&note_id, SUGGESTIONS_LIMIT)
+            .stored_suggestions_async(note_id, SUGGESTIONS_LIMIT)
             .await?
             .into_iter()
             .map(|s| s.wire)
             .collect();
-        self.emit_suggestions(&note_id, all);
+        self.emit_suggestions(note_id, all);
 
         self.host
-            .stored_suggestion_async(&req.suggestion)
+            .stored_suggestion_async(suggestion_id)
             .await?
             .map(|s| s.wire)
-            .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", req.suggestion.as_str().into())])))
+            .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))
     }
 
     pub async fn reject_suggestion(&self, resolver: &str, id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
@@ -735,20 +724,7 @@ impl NoteManager {
             .resolve_suggestion_async(suggestion_id, SuggestionStatus::Rejected, at, resolver)
             .await?;
 
-        let all = self
-            .host
-            .stored_suggestions_async(id, SUGGESTIONS_LIMIT)
-            .await?
-            .into_iter()
-            .map(|s| s.wire)
-            .collect();
-        self.emit_suggestions(id, all);
-
-        self.host
-            .stored_suggestion_async(suggestion_id)
-            .await?
-            .map(|s| s.wire)
-            .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))
+        self.finish_suggestion_resolution(id, suggestion_id).await
     }
 
     pub async fn update_presence(&self, req: &NotePresenceUpdateRequest) -> Result<Vec<NotePresence>, ApiError> {

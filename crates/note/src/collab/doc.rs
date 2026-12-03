@@ -288,30 +288,27 @@ impl CollabDoc {
     }
 
     pub fn with_peer_id(peer_id: u64) -> Result<Self, CollabError> {
-        let doc = LoroDoc::new();
-        doc.set_peer_id(peer_id)?;
-        configure_doc(&doc);
-        Ok(Self { doc })
+        Self::from_snapshot_opt(&[], Some(peer_id))
     }
 
     pub fn from_snapshot(bytes: &[u8]) -> Result<Self, CollabError> {
-        let doc = LoroDoc::new();
-        configure_doc(&doc);
-        if !bytes.is_empty() {
-            doc.import(bytes)?;
-        }
-        doc.get_tree(TREE_ROOT).enable_fractional_index(0);
-        Ok(Self { doc })
+        Self::from_snapshot_opt(bytes, None)
     }
 
     pub fn from_snapshot_with_peer(bytes: &[u8], peer_id: u64) -> Result<Self, CollabError> {
+        Self::from_snapshot_opt(bytes, Some(peer_id))
+    }
+
+    fn from_snapshot_opt(bytes: &[u8], peer_id: Option<u64>) -> Result<Self, CollabError> {
         let doc = LoroDoc::new();
-        doc.set_peer_id(peer_id)?;
+        if let Some(pid) = peer_id {
+            doc.set_peer_id(pid)?;
+        }
         configure_doc(&doc);
         if !bytes.is_empty() {
             doc.import(bytes)?;
+            doc.get_tree(TREE_ROOT).enable_fractional_index(0);
         }
-        doc.get_tree(TREE_ROOT).enable_fractional_index(0);
         Ok(Self { doc })
     }
 
@@ -338,12 +335,7 @@ impl CollabDoc {
     /// Commits pending operations with persisted JSON `CommitMeta` in `commit_msg`.
     pub fn commit(&self, meta: &CommitMeta) -> Result<Frontiers, CollabError> {
         let msg = serde_json::to_string(meta)?;
-        let mut opts = CommitOptions::new().origin(&meta.origin).commit_msg(&msg);
-        if meta.at > 0 {
-            let secs = if meta.at > 10_000_000_000 { meta.at / 1_000 } else { meta.at };
-            opts = opts.timestamp(secs);
-        }
-        self.doc.commit_with(opts);
+        self.doc.commit_with(commit_options(meta, &msg));
         Ok(self.doc.oplog_frontiers())
     }
 
@@ -357,45 +349,31 @@ impl CollabDoc {
         Ok(self.doc.export(ExportMode::updates(from))?)
     }
 
+    fn make_sync_export(&self, bytes: Vec<u8>, is_snapshot: bool) -> SyncExport {
+        SyncExport {
+            bytes,
+            is_snapshot,
+            version_vector: self.version_vector(),
+            frontiers: self.frontiers(),
+        }
+    }
+
     /// Exports an incremental update since `from` (or full snapshot when `from` is
     /// absent or predates a compacted shallow snapshot root).
     pub fn export_sync_since(&self, from: Option<&VersionVector>) -> Result<SyncExport, CollabError> {
-        match from {
-            Some(vv) => {
-                if self.is_shallow() {
-                    let shallow_vv = self.doc.shallow_since_vv();
-                    let behind_shallow = shallow_vv.iter().any(|(peer, &counter)| vv.get(peer).copied().unwrap_or(0) < counter);
-                    if behind_shallow {
-                        return Ok(SyncExport {
-                            bytes: self.export_snapshot()?,
-                            is_snapshot: true,
-                            version_vector: self.version_vector(),
-                            frontiers: self.frontiers(),
-                        });
-                    }
-                }
-                match self.doc.export(ExportMode::updates(vv)) {
-                    Ok(bytes) => Ok(SyncExport {
-                        bytes,
-                        is_snapshot: false,
-                        version_vector: self.version_vector(),
-                        frontiers: self.frontiers(),
-                    }),
-                    Err(_) if self.is_shallow() => Ok(SyncExport {
-                        bytes: self.export_snapshot()?,
-                        is_snapshot: true,
-                        version_vector: self.version_vector(),
-                        frontiers: self.frontiers(),
-                    }),
-                    Err(e) => Err(CollabError::from(e)),
-                }
+        let Some(vv) = from else {
+            return Ok(self.make_sync_export(self.export_snapshot()?, true));
+        };
+        if self.is_shallow() {
+            let shallow_vv = self.doc.shallow_since_vv();
+            if shallow_vv.iter().any(|(peer, &counter)| vv.get(peer).copied().unwrap_or(0) < counter) {
+                return Ok(self.make_sync_export(self.export_snapshot()?, true));
             }
-            None => Ok(SyncExport {
-                bytes: self.export_snapshot()?,
-                is_snapshot: true,
-                version_vector: self.version_vector(),
-                frontiers: self.frontiers(),
-            }),
+        }
+        match self.doc.export(ExportMode::updates(vv)) {
+            Ok(bytes) => Ok(self.make_sync_export(bytes, false)),
+            Err(_) if self.is_shallow() => Ok(self.make_sync_export(self.export_snapshot()?, true)),
+            Err(e) => Err(CollabError::from(e)),
         }
     }
 
@@ -451,13 +429,7 @@ impl CollabDoc {
     }
 
     pub fn text_get(&self, key: &str) -> Option<String> {
-        let root = self.texts_root();
-        let val = root.get_deep_value();
-        let LoroValue::Map(map) = val else { return None };
-        match map.get(key) {
-            Some(LoroValue::String(s)) => Some(s.to_string()),
-            _ => None,
-        }
+        loro_val_str(&self.texts_root().get_deep_value(), key).map(str::to_string)
     }
 
     pub fn text_insert(&self, key: &str, pos: usize, text: &str) -> Result<(), CollabError> {
@@ -588,36 +560,42 @@ impl CollabDoc {
 
     fn find_tree_id(&self, logical_id: &str) -> Option<TreeID> {
         let tree = self.tree();
-        for tid in tree.nodes() {
-            if tree.is_node_deleted(&tid).unwrap_or(true) {
-                continue;
-            }
-            if let Ok(meta) = tree.get_meta(tid)
-                && let LoroValue::Map(map) = meta.get_deep_value()
-                && let Some(LoroValue::String(id)) = map.get("id")
-                && id.as_str() == logical_id
-            {
-                return Some(tid);
-            }
+        tree.nodes().into_iter().find(|&tid| {
+            !tree.is_node_deleted(&tid).unwrap_or(true)
+                && tree
+                    .get_meta(tid)
+                    .ok()
+                    .is_some_and(|m| loro_val_str(&m.get_deep_value(), "id") == Some(logical_id))
+        })
+    }
+
+    fn require_tree_id(&self, logical_id: &str) -> Result<TreeID, CollabError> {
+        self.find_tree_id(logical_id).ok_or_else(|| CollabError::NotFound(logical_id.to_string()))
+    }
+
+    fn resolve_parent_id(&self, parent_logical_id: Option<&str>) -> Result<TreeParentId, CollabError> {
+        match parent_logical_id {
+            Some(pid) => Ok(TreeParentId::Node(self.require_tree_id(pid)?)),
+            None => Ok(TreeParentId::Root),
         }
-        None
+    }
+
+    fn create_tree_node(tree: &LoroTree, parent: TreeParentId, index: Option<usize>) -> Result<TreeID, CollabError> {
+        match index {
+            Some(i) => {
+                let count = tree.children(parent).map_or(0, |c| c.len());
+                Ok(tree.create_at(parent, i.min(count))?)
+            }
+            None => Ok(tree.create(parent)?),
+        }
     }
 
     /// Creates a new tree node under `parent_logical_id` (or root when `None`)
     /// at optional child `index`, returning its Loro `TreeID`.
     pub fn tree_create(&self, logical_id: &str, parent_logical_id: Option<&str>, index: Option<usize>, kind: Option<&str>) -> Result<TreeID, CollabError> {
         let tree = self.tree();
-        let parent = match parent_logical_id {
-            Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
-            None => TreeParentId::Root,
-        };
-        let tid = match index {
-            Some(i) => {
-                let count = tree.children(parent).map_or(0, |c| c.len());
-                tree.create_at(parent, i.min(count))?
-            }
-            None => tree.create(parent)?,
-        };
+        let parent = self.resolve_parent_id(parent_logical_id)?;
+        let tid = Self::create_tree_node(&tree, parent, index)?;
         let meta = tree.get_meta(tid)?;
         meta.insert("id", logical_id)?;
         if let Some(k) = kind {
@@ -630,57 +608,39 @@ impl CollabDoc {
     /// Loro's Kleppmann Movable Tree guarantees concurrent moves stay cycle-free.
     pub fn tree_move(&self, logical_id: &str, new_parent_logical_id: Option<&str>, index: Option<usize>) -> Result<(), CollabError> {
         let tree = self.tree();
-        let target = self.find_tree_id(logical_id).ok_or_else(|| CollabError::NotFound(logical_id.to_string()))?;
-        let parent = match new_parent_logical_id {
-            Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
-            None => TreeParentId::Root,
-        };
+        let target = self.require_tree_id(logical_id)?;
+        let parent = self.resolve_parent_id(new_parent_logical_id)?;
         match index {
             Some(i) => {
                 let count = tree.children(parent).map_or(0, |c| c.len());
                 tree.mov_to(target, parent, i.min(count))?;
             }
-            None => {
-                tree.mov(target, parent)?;
-            }
+            None => tree.mov(target, parent)?,
         }
         Ok(())
     }
 
     pub fn tree_move_after(&self, logical_id: &str, after_logical_id: &str) -> Result<(), CollabError> {
-        let tree = self.tree();
-        let target = self.find_tree_id(logical_id).ok_or_else(|| CollabError::NotFound(logical_id.to_string()))?;
-        let after = self
-            .find_tree_id(after_logical_id)
-            .ok_or_else(|| CollabError::NotFound(after_logical_id.to_string()))?;
-        tree.mov_after(target, after)?;
+        self.tree()
+            .mov_after(self.require_tree_id(logical_id)?, self.require_tree_id(after_logical_id)?)?;
         Ok(())
     }
 
     pub fn tree_move_before(&self, logical_id: &str, before_logical_id: &str) -> Result<(), CollabError> {
-        let tree = self.tree();
-        let target = self.find_tree_id(logical_id).ok_or_else(|| CollabError::NotFound(logical_id.to_string()))?;
-        let before = self
-            .find_tree_id(before_logical_id)
-            .ok_or_else(|| CollabError::NotFound(before_logical_id.to_string()))?;
-        tree.mov_before(target, before)?;
+        self.tree()
+            .mov_before(self.require_tree_id(logical_id)?, self.require_tree_id(before_logical_id)?)?;
         Ok(())
     }
 
     pub fn tree_delete(&self, logical_id: &str) -> Result<(), CollabError> {
-        let tree = self.tree();
-        let target = self.find_tree_id(logical_id).ok_or_else(|| CollabError::NotFound(logical_id.to_string()))?;
-        tree.delete(target)?;
+        self.tree().delete(self.require_tree_id(logical_id)?)?;
         Ok(())
     }
 
     /// Patches attribute fields on a tree node using property-level mergeable map.
     pub fn tree_patch_attrs(&self, logical_id: &str, patch: &Value) -> Result<(), CollabError> {
-        let tree = self.tree();
-        let target = self.find_tree_id(logical_id).ok_or_else(|| CollabError::NotFound(logical_id.to_string()))?;
-        let meta = tree.get_meta(target)?;
-        let attrs = meta.ensure_mergeable_map("attrs")?;
-        apply_json_object_patch(&attrs, patch)
+        let meta = self.tree().get_meta(self.require_tree_id(logical_id)?)?;
+        apply_json_object_patch(&meta.ensure_mergeable_map("attrs")?, patch)
     }
 
     /// Upserts a block/outline node (hierarchy in `"tree"` + text in `"texts"`).
@@ -928,12 +888,7 @@ impl CollabDoc {
                 continue;
             }
             scratch.apply_diff(inverse)?;
-            let mut opts = CommitOptions::new().origin(&undo_meta.origin).commit_msg(&msg);
-            if undo_meta.at > 0 {
-                let secs = if undo_meta.at > 10_000_000_000 { undo_meta.at / 1_000 } else { undo_meta.at };
-                opts = opts.timestamp(secs);
-            }
-            scratch.commit_with(opts);
+            scratch.commit_with(commit_options(undo_meta, &msg));
             let delta = scratch.export(ExportMode::updates(&vv_before))?;
             if !delta.is_empty() {
                 self.doc.import(&delta)?;
@@ -978,12 +933,10 @@ impl CollabDoc {
         let tree = self.tree();
         tree.nodes().into_iter().any(|tid| {
             !tree.is_node_deleted(&tid).unwrap_or(true)
-                && tree.get_meta(tid).ok().is_some_and(|m| {
-                    matches!(
-                        m.get_deep_value(),
-                        LoroValue::Map(map) if matches!(map.get("kind"), Some(LoroValue::String(k)) if k.as_str() == DOC_BLOCK_NODE_KIND)
-                    )
-                })
+                && tree
+                    .get_meta(tid)
+                    .ok()
+                    .is_some_and(|m| loro_val_str(&m.get_deep_value(), "kind") == Some(DOC_BLOCK_NODE_KIND))
         })
     }
 
@@ -1122,18 +1075,14 @@ impl CollabDoc {
     }
 
     fn insert_doc_block_tree(&self, block: &DocBlock, parent_id: Option<&str>, after_block_id: Option<&str>) -> Result<(), CollabError> {
-        let parent = match parent_id {
-            Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
-            None => TreeParentId::Root,
-        };
+        let parent = self.resolve_parent_id(parent_id)?;
         let tree = self.tree();
         if let Some(existing) = self.find_tree_id(&block.id) {
             let idx = self.resolve_target_insert_index(parent, after_block_id, Some(existing));
             self.move_tree_node_to_index(existing, parent, idx)?;
         } else {
             let idx = self.resolve_target_insert_index(parent, after_block_id, None);
-            let count = tree.children(parent).map_or(0, |c| c.len());
-            let created = tree.create_at(parent, idx.min(count))?;
+            let created = Self::create_tree_node(&tree, parent, Some(idx))?;
             let meta = tree.get_meta(created)?;
             meta.insert("id", block.id.as_str())?;
             meta.insert("kind", DOC_BLOCK_NODE_KIND)?;
@@ -1161,11 +1110,8 @@ impl CollabDoc {
 
     fn move_doc_block_tree(&self, block_id: &str, parent_id: Option<&str>, after_block_id: Option<&str>) -> Result<(), CollabError> {
         let tree = self.tree();
-        let target = self.find_tree_id(block_id).ok_or_else(|| CollabError::NotFound(block_id.to_string()))?;
-        let parent = match parent_id {
-            Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
-            None => TreeParentId::Root,
-        };
+        let target = self.require_tree_id(block_id)?;
+        let parent = self.resolve_parent_id(parent_id)?;
 
         if let Some(aid) = after_block_id
             && let Some(after_tid) = self.find_tree_id(aid)
@@ -1184,23 +1130,14 @@ impl CollabDoc {
 
     fn upsert_doc_block_node(&self, block: &DocBlock, parent_id: Option<&str>, index: Option<usize>) -> Result<TreeID, CollabError> {
         let tree = self.tree();
-        let parent = match parent_id {
-            Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
-            None => TreeParentId::Root,
-        };
+        let parent = self.resolve_parent_id(parent_id)?;
         let tid = if let Some(existing) = self.find_tree_id(&block.id) {
             if let Some(i) = index {
                 self.move_tree_node_to_index(existing, parent, i)?;
             }
             existing
         } else {
-            let tid = match index {
-                Some(i) => {
-                    let count = tree.children(parent).map_or(0, |c| c.len());
-                    tree.create_at(parent, i.min(count))?
-                }
-                None => tree.create(parent)?,
-            };
+            let tid = Self::create_tree_node(&tree, parent, index)?;
             let meta = tree.get_meta(tid)?;
             meta.insert("id", block.id.as_str())?;
             meta.insert("kind", DOC_BLOCK_NODE_KIND)?;
@@ -1211,7 +1148,7 @@ impl CollabDoc {
     }
 
     fn write_doc_block_payload(&self, block: &DocBlock) -> Result<(), CollabError> {
-        let tid = self.find_tree_id(&block.id).ok_or_else(|| CollabError::NotFound(block.id.clone()))?;
+        let tid = self.require_tree_id(&block.id)?;
         let meta = self.tree().get_meta(tid)?;
         let serialized = serde_json::to_value(block)?;
         let Value::Object(mut obj) = serialized else {
@@ -1360,6 +1297,23 @@ fn rebuild_doc_block_from_snapshot(
     serde_json::from_value(Value::Object(obj)).ok()
 }
 
+fn commit_options<'a>(meta: &'a CommitMeta, msg: &'a str) -> CommitOptions {
+    let mut opts = CommitOptions::new().origin(&meta.origin).commit_msg(msg);
+    if meta.at > 0 {
+        let secs = if meta.at > 10_000_000_000 { meta.at / 1_000 } else { meta.at };
+        opts = opts.timestamp(secs);
+    }
+    opts
+}
+
+fn loro_val_str<'a>(val: &'a LoroValue, key: &str) -> Option<&'a str> {
+    let LoroValue::Map(map) = val else { return None };
+    match map.get(key) {
+        Some(LoroValue::String(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
 fn configure_doc(doc: &LoroDoc) {
     // Prevent Loro from coalescing distinct server-proxied commits that happen
     // within the default 1000s merge window on the same peer.
@@ -1478,15 +1432,9 @@ fn project_doc(doc: &LoroDoc) -> DocSnapshot {
     let mut entry_meta: BTreeMap<String, (String, String)> = BTreeMap::new();
     if let LoroValue::Map(map) = doc.get_map(ENTRY_META_ROOT).get_deep_value() {
         for (path, v) in map.iter() {
-            if let LoroValue::Map(m) = v {
-                let kind = match m.get("kind") {
-                    Some(LoroValue::String(s)) => s.to_string(),
-                    _ => "text".to_string(),
-                };
-                let mime = match m.get("mime") {
-                    Some(LoroValue::String(s)) => s.to_string(),
-                    _ => "text/plain".to_string(),
-                };
+            if matches!(v, LoroValue::Map(_)) {
+                let kind = loro_val_str(v, "kind").unwrap_or("text").to_string();
+                let mime = loro_val_str(v, "mime").unwrap_or("text/plain").to_string();
                 entry_meta.insert(path.clone(), (kind, mime));
             }
         }
@@ -1523,13 +1471,9 @@ fn project_doc(doc: &LoroDoc) -> DocSnapshot {
         }
         if let Ok(meta) = tree_container.get_meta(tid) {
             let deep = meta.get_deep_value();
-            let logical = match &deep {
-                LoroValue::Map(m) => match m.get("id") {
-                    Some(LoroValue::String(s)) if !s.is_empty() => s.to_string(),
-                    _ => tid.to_string(),
-                },
-                _ => tid.to_string(),
-            };
+            let logical = loro_val_str(&deep, "id")
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| tid.to_string(), str::to_string);
             tid_to_logical.insert(tid, logical);
             meta_cache.insert(tid, deep);
         }
@@ -1579,21 +1523,13 @@ fn collect_tree_preorder(
         let logical_id = tid_to_logical.get(&tid).cloned().unwrap_or_else(|| tid.to_string());
         let order_key = tree.fractional_index(tid).unwrap_or_default();
         let (kind, block_type, attrs) = match meta_cache.get(&tid) {
-            Some(LoroValue::Map(m)) => {
-                let kind = match m.get("kind") {
-                    Some(LoroValue::String(s)) => Some(s.to_string()),
-                    _ => None,
+            Some(val @ LoroValue::Map(m)) => {
+                let kind = loro_val_str(val, "kind").map(str::to_string);
+                let block_type = loro_val_str(val, "blockType").map(str::to_string);
+                let attrs_map = match m.get("attrs") {
+                    Some(LoroValue::Map(am)) => am.iter().map(|(k, v)| (k.clone(), loro_to_json(v))).collect(),
+                    _ => BTreeMap::new(),
                 };
-                let block_type = match m.get("blockType") {
-                    Some(LoroValue::String(s)) => Some(s.to_string()),
-                    _ => None,
-                };
-                let mut attrs_map = BTreeMap::new();
-                if let Some(LoroValue::Map(am)) = m.get("attrs") {
-                    for (k, v) in am.iter() {
-                        attrs_map.insert(k.clone(), loro_to_json(v));
-                    }
-                }
                 (kind, block_type, attrs_map)
             }
             _ => (None, None, BTreeMap::new()),
