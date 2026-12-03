@@ -247,6 +247,53 @@ impl Shell {
                 view.update(cx, |v, cx| v.reload(cx));
             }
         }
+        if self.workspace.ws.active_id() == Some(id)
+            && let Some(diff) = &self.chrome.code_viewport.diff
+        {
+            diff.update(cx, |v, cx| v.reload(cx));
+        }
+    }
+
+    pub(in crate::shell) fn git_sync_op(&mut self, pull: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.workspace.ws.active_id() else { return };
+        let Some(pv) = self.workspace.projects.get_mut(&id) else { return };
+        pv.git_busy = true;
+        pv.git_error = None;
+        let root = pv.tree.root.clone();
+        self.push_sidebar(cx);
+        Self::bg(
+            cx,
+            move || -> Result<i64, String> {
+                let Some(repo) = Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
+                    return Err("not a git repository".into());
+                };
+                if pull {
+                    repo.pull_blocking().map_err(|e| e.to_string())?;
+                } else {
+                    repo.fetch_blocking().map_err(|e| e.to_string())?;
+                }
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+                    .unwrap_or(0);
+                Ok(now_ms)
+            },
+            move |s, result, cx| {
+                if let Some(pv) = s.workspace.projects.get_mut(&id) {
+                    pv.git_busy = false;
+                    match result {
+                        Ok(ts) => {
+                            pv.last_fetched_at = Some(ts);
+                            pv.git_error = None;
+                        }
+                        Err(err) => {
+                            pv.git_error = Some(err);
+                        }
+                    }
+                }
+                s.refresh_git(id, cx);
+            },
+        );
     }
 
     pub(in crate::shell) fn add_worktree(&mut self, branch: String, window: &mut Window, cx: &mut Context<Self>) {

@@ -629,6 +629,8 @@ export interface OpTypes {
   readonly "host.connectionState": { readonly input: undefined; readonly result: T.DesktopConnectionSnapshot };
   readonly "host.connectionSave": { readonly input: T.ConnectionSaveRequest; readonly result: T.DesktopConnectionSnapshot };
   readonly "host.connectionReset": { readonly input: undefined; readonly result: T.DesktopConnectionSnapshot };
+  readonly "host.codeCommitFiles": { readonly input: T.HostCodeCommitFilesPayload; readonly result: T.HostGitFileRow[] };
+  readonly "host.codeSearchFiles": { readonly input: T.HostCodeSearchFilesPayload; readonly result: T.HostPaletteFileMatch[] };
 }
 
 export const endpoints: readonly Endpoint[] = [

@@ -8,6 +8,7 @@ import { layers } from "../design/layerStack";
 import { ToastHost } from "../design/ToastHost";
 import { AgentsRoute } from "../features/agent";
 import { ChannelSidePane, ChatPage } from "../features/channel";
+import { CodePage } from "../features/code";
 import { DashboardPage, type DashboardTab } from "../features/dashboard";
 import { Follow } from "../features/inbox";
 import { IssuesPage, issueSearch } from "../features/issue";
@@ -158,6 +159,7 @@ const routes: readonly RouteDefinition[] = [
       page("/agents", "team", (rest) => <AgentsRoute rest={rest()} />),
       page("/runtimes", "runtimes", (rest) => <RuntimesPage rest={rest()} />),
       page("/repos", "workspace", (rest) => <ReposPage rest={rest()} />),
+      page("/code", "code", (rest) => <CodePage rest={rest()} />),
       {
         path: "/content",
         component: () => (
@@ -180,7 +182,7 @@ const routes: readonly RouteDefinition[] = [
 ];
 
 function isNativeSurfacePath(pathname: string): boolean {
-  return pathname === "/workspace" || pathname === "/farm" || pathname.startsWith("/farm/");
+  return pathname === "/workspace" || pathname === "/code" || pathname.startsWith("/code/") || pathname === "/farm" || pathname.startsWith("/farm/");
 }
 
 function WorkbenchSurface() {

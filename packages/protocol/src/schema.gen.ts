@@ -2641,9 +2641,17 @@ export const HostGitPanelFrame = z.object({
   log: z.exactOptional(z.array(HostGitCommit)),
   added: z.exactOptional(z.number()),
   removed: z.exactOptional(z.number()),
+  lastFetchedAt: z.exactOptional(z.number()),
   error: z.exactOptional(z.string()),
   busy: z.boolean(),
 }) satisfies Codec<T.HostGitPanelFrame>;
+export const HostCodeViewportKind = z.enum(T.HostCodeViewportKindValues) satisfies Codec<T.HostCodeViewportKind>;
+export const HostCodeCommitFilesPayload = z.object({
+  commitId: z.string(),
+}) satisfies Codec<T.HostCodeCommitFilesPayload>;
+export const HostCodeSearchFilesPayload = z.object({
+  query: z.string(),
+}) satisfies Codec<T.HostCodeSearchFilesPayload>;
 export const HostPaletteMode = z.enum(T.HostPaletteModeValues) satisfies Codec<T.HostPaletteMode>;
 export const HostPaletteCommand = z.object({
   id: z.string(),
@@ -2809,6 +2817,25 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   id: z.string(),
 }), z.object({
   type: z.literal("refresh_git"),
+}), z.object({
+  type: z.literal("fetch_git"),
+}), z.object({
+  type: z.literal("pull_git"),
+}), z.object({
+  type: z.literal("code_select_path"),
+  path: z.string(),
+}), z.object({
+  type: z.literal("code_viewport"),
+  active: z.boolean(),
+  left: z.number(),
+  top: z.number(),
+  kind: HostCodeViewportKind,
+  path: z.exactOptional(z.string()),
+  staged: z.exactOptional(z.boolean()),
+  commit_id: z.exactOptional(z.string()),
+  mode: z.exactOptional(z.string()),
+  ignore_whitespace: z.exactOptional(z.boolean()),
+  word_wrap: z.exactOptional(z.boolean()),
 }), z.object({
   type: z.literal("palette_query"),
   query: z.string(),
@@ -3342,6 +3369,12 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.vdpCall"),
   payload: HostVdpCallPayload,
+}), z.object({
+  op: z.literal("host.codeCommitFiles"),
+  payload: HostCodeCommitFilesPayload,
+}), z.object({
+  op: z.literal("host.codeSearchFiles"),
+  payload: HostCodeSearchFilesPayload,
 })]) satisfies Codec<T.HostOp>;
 export const IssueStatusTone = z.enum(T.IssueStatusToneValues) satisfies Codec<T.IssueStatusTone>;
 export const IssueStatusSpec = z.object({

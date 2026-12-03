@@ -81,7 +81,11 @@ impl Render for Shell {
         let inspector_view = show_inspector
             .then(|| self.chrome.inspector.as_ref().map(|slot| (slot.view.clone(), slot.revealed(cx))))
             .flatten();
-        let raise_workbench = should_raise_workbench_overlay(self.chrome.modal_overlay, self.chrome.native_workspace, self.chrome.native_diorama.is_some());
+        let raise_workbench = should_raise_workbench_overlay(
+            self.chrome.modal_overlay,
+            self.chrome.native_workspace,
+            self.chrome.native_diorama.is_some() || (self.chrome.native_code && self.chrome.code_viewport.has_view()),
+        );
         self.sync_file_viewer_occlusion(launch.is_none() && self.chrome.native_workspace && !raise_workbench, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
         let native_workspace_layer = main.map(|main| {
@@ -159,6 +163,24 @@ impl Render for Shell {
                 .left(px(self.chrome.global_rail_width))
                 .child(slot.view.clone())
         });
+        let native_code_layer = (self.chrome.native_code && self.chrome.code_viewport.has_view()).then(|| {
+            let vp = &self.chrome.code_viewport;
+            let content = match vp.kind {
+                vibevalley_protocol::HostCodeViewportKind::Diff => vp.diff.as_ref().map(|v| div().size_full().child(v.clone())),
+                vibevalley_protocol::HostCodeViewportKind::File => vp.file.as_ref().map(|(_, v)| div().size_full().child(v.clone())),
+                vibevalley_protocol::HostCodeViewportKind::Empty => None,
+            };
+            div()
+                .id("native-code-viewport")
+                .occlude()
+                .absolute()
+                .top(px(vp.top))
+                .bottom_0()
+                .right_0()
+                .left(px(vp.left))
+                .bg(colors.bg)
+                .children(content)
+        });
         let (workbench_below, workbench_above) = if raise_workbench {
             (None, Some(workbench_layer))
         } else {
@@ -183,9 +205,13 @@ impl Render for Shell {
                                 s.handle_inspector_click(f32::from(e.position.x), f32::from(e.position.y), window, cx);
                                 return;
                             }
+                            let in_native_code = s.chrome.native_code
+                                && s.chrome.code_viewport.has_view()
+                                && f32::from(e.position.x) >= s.chrome.code_viewport.left
+                                && f32::from(e.position.y) >= s.chrome.code_viewport.top;
                             if e.button == MouseButton::Left
                                 && (s.chrome.modal_overlay
-                                    || (!s.chrome.native_workspace && s.chrome.native_diorama.is_none())
+                                    || (!s.chrome.native_workspace && s.chrome.native_diorama.is_none() && !in_native_code)
                                     || f32::from(e.position.x) < s.chrome.global_rail_width)
                             {
                                 let wb_focus = s.chrome.workbench.read(cx).focus_handle(cx);
@@ -354,6 +380,7 @@ impl Render for Shell {
             .child(window_mouse_bridge)
             .children(workbench_below)
             .children(native_workspace_layer)
+            .children(native_code_layer)
             .children(native_diorama_layer)
             .children(workbench_above)
             .children(palette)

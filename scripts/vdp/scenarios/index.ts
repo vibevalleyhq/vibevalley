@@ -5,6 +5,7 @@ import { agentPlayScenario } from "./agent-play.ts";
 import { baseInteractionScenario } from "./base-interaction.ts";
 import { chatSessionScenario } from "./chat-session.ts";
 import { chatScenario } from "./chat.ts";
+import { codeScenario } from "./code.ts";
 import { dashboardScenario } from "./dashboard.ts";
 import { dismissLayersScenario } from "./dismiss-layers.ts";
 import { docEditorScenario } from "./doc-editor.ts";
@@ -28,6 +29,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [acceptanceScenario.id]: acceptanceScenario,
   [chatScenario.id]: chatScenario,
   [chatSessionScenario.id]: chatSessionScenario,
+  [codeScenario.id]: codeScenario,
   [libraryScenario.id]: libraryScenario,
   [dashboardScenario.id]: dashboardScenario,
   [settingsScenario.id]: settingsScenario,

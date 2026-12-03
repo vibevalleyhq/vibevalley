@@ -25,6 +25,7 @@ pub struct ProjectView {
     pub worktree_activity: HashMap<PathBuf, frames::WorktreeActivity>,
     pub log: Vec<Commit>,
     pub lines: Option<LineChanges>,
+    pub last_fetched_at: Option<i64>,
     pub git_error: Option<String>,
     pub git_busy: bool,
     pub index: Option<Arc<FileIndex>>,
@@ -80,6 +81,46 @@ pub struct PaneSlot {
 pub struct DioramaSlot {
     pub view: Entity<crate::diorama::DioramaView>,
     pub(super) _sub: Subscription,
+}
+
+/// Native GPUI right-pane viewport (DiffView / FileViewer) hosted inside `/code`.
+pub struct CodeViewportSlot {
+    pub active: bool,
+    pub left: f32,
+    pub top: f32,
+    pub kind: vibevalley_protocol::HostCodeViewportKind,
+    pub diff: Option<Entity<crate::diff::DiffView>>,
+    pub(super) _diff_sub: Option<Subscription>,
+    pub file: Option<(PathBuf, Entity<crate::viewer::FileViewer>)>,
+    pub(super) _file_sub: Option<Subscription>,
+}
+
+impl Default for CodeViewportSlot {
+    fn default() -> Self {
+        Self {
+            active: false,
+            left: 0.0,
+            top: 0.0,
+            kind: vibevalley_protocol::HostCodeViewportKind::Empty,
+            diff: None,
+            _diff_sub: None,
+            file: None,
+            _file_sub: None,
+        }
+    }
+}
+
+impl CodeViewportSlot {
+    pub fn has_view(&self) -> bool {
+        if !self.active {
+            return false;
+        }
+        match self.kind {
+            vibevalley_protocol::HostCodeViewportKind::Empty => false,
+            vibevalley_protocol::HostCodeViewportKind::Diff => self.diff.is_some(),
+            vibevalley_protocol::HostCodeViewportKind::File => self.file.is_some(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
