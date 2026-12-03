@@ -9,26 +9,13 @@ use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, Publ
 use super::publish::{Answer, HostRun, Publisher};
 use super::service::Pull;
 use super::snapshot::{self, GitHubCheck, actions_job_of, checks_fingerprint, checks_verdict};
-use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
+use crate::context::Context;
 use crate::issue::types::best_pull_for_issue;
 use crate::issue::{Board, BoardConfig, NewIssue};
-use crate::service::Service;
 use crate::service::issue::{PullRecord, UpsertPullInput};
 
 async fn test_context(dir: &Path) -> Arc<Context> {
-    let service = Service::open(dir).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ))
+    Context::test_in(dir).await
 }
 
 fn fake_record(id: &str, number: i64, state: PullRequestState, issue_id: Option<&str>, updated_at: i64) -> PullRecord {

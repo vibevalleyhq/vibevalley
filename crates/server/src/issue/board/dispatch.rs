@@ -198,30 +198,43 @@ impl Board {
         Box::pin(self.send_for_issue_inner(id, words, kind, false))
     }
 
+    async fn prepare_dispatch(
+        &self,
+        id: &str,
+        words: Option<String>,
+        force_dispatch: bool,
+    ) -> Result<std::result::Result<(Issue, Option<Session>, Option<String>, Vec<i64>, Vec<String>, Option<String>), Sent>> {
+        let issue = self.stored(id).await?;
+        if issue.mandate.is_paused() {
+            return Err(BoardError::Api(ApiError::new(
+                BizCode::IssueRefused,
+                crate::issue::phrases::issue_phrases().paused_wait_resume.clone(),
+            )));
+        }
+        let all_issues = self.issues().await?;
+        let blocked = vibevalley_core::blocked_issues(&issue, &all_issues);
+        let session = self.on_board(&issue).await;
+        if !force_dispatch && !self.execution.supports_direct_dispatch() {
+            self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
+            return Ok(Err(Sent::Queued { blocked_by: blocked }));
+        }
+        let (space, repo) = self.room(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
+        if !blocked.is_empty() || space == 0 || repo == 0 {
+            self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
+            return Ok(Err(Sent::Queued { blocked_by: blocked }));
+        }
+        let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words(session.as_ref(), words).await?;
+        Ok(Ok((issue, session, combined, claimed_ids, heard_ids, explicit_words)))
+    }
+
     async fn send_for_issue_inner(&self, id: &str, words: Option<String>, kind: RunTriggerKind, force_dispatch: bool) -> Result<Sent> {
         let (issue, session, _slot_guard, combined, claimed_ids, heard_ids, explicit_words) = {
             let _work = self.work.lock().await;
-            let issue = self.stored(id).await?;
-            if issue.mandate.is_paused() {
-                return Err(BoardError::Api(ApiError::new(
-                    BizCode::IssueRefused,
-                    crate::issue::phrases::issue_phrases().paused_wait_resume.clone(),
-                )));
-            }
-            let all_issues = self.issues().await?;
-            let blocked = vibevalley_core::blocked_issues(&issue, &all_issues);
-            let session = self.on_board(&issue).await;
-            if !force_dispatch && !self.execution.supports_direct_dispatch() {
-                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
-                return Ok(Sent::Queued { blocked_by: blocked });
-            }
-            let (space, repo) = self.room(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
-            if !blocked.is_empty() || space == 0 || repo == 0 {
-                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
-                return Ok(Sent::Queued { blocked_by: blocked });
-            }
+            let (issue, session, combined, claimed_ids, heard_ids, explicit_words) = match self.prepare_dispatch(id, words, force_dispatch).await? {
+                Ok(ready) => ready,
+                Err(queued) => return Ok(queued),
+            };
             let slot_guard = self.reserve_in_flight(&issue);
-            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words(session.as_ref(), words).await?;
             (issue, session, slot_guard, combined, claimed_ids, heard_ids, explicit_words)
         };
         let result = self.dispatch_via_port(&issue, session.clone(), combined, heard_ids, kind).await;
@@ -299,26 +312,10 @@ impl Board {
         kind: RunTriggerKind,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Sent>> + Send + 'a>> {
         Box::pin(async move {
-            let issue = self.stored(id).await?;
-            if issue.mandate.is_paused() {
-                return Err(BoardError::Api(ApiError::new(
-                    BizCode::IssueRefused,
-                    crate::issue::phrases::issue_phrases().paused_wait_resume.clone(),
-                )));
-            }
-            let all_issues = self.issues().await?;
-            let blocked = vibevalley_core::blocked_issues(&issue, &all_issues);
-            let session = self.on_board(&issue).await;
-            if !self.execution.supports_direct_dispatch() {
-                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
-                return Ok(Sent::Queued { blocked_by: blocked });
-            }
-            let (space, repo) = self.room(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
-            if !blocked.is_empty() || space == 0 || repo == 0 {
-                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
-                return Ok(Sent::Queued { blocked_by: blocked });
-            }
-            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words(session.as_ref(), words).await?;
+            let (issue, session, combined, claimed_ids, heard_ids, explicit_words) = match self.prepare_dispatch(id, words, false).await? {
+                Ok(ready) => ready,
+                Err(queued) => return Ok(queued),
+            };
             let result = self.dispatch_via_port(&issue, session.clone(), combined, heard_ids, kind).await;
             match result {
                 Ok(DispatchedRun { session_id, run_id }) => {

@@ -132,12 +132,11 @@ mod tests {
     use vibevalley_protocol::{ActorRef, IssueStatus, IssueUpdate, ResourceUri, RunTriggerKind, Session, SessionClose};
 
     use super::*;
-    use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::issue::{
         BoardConfig, ClaimedIssueWords, DispatchIssueRun, DispatchedRun, IssueAgentInfo, IssueExecutionPort, IssueMessageDelivery, NewIssue, Result,
         StartRefineRun, StartedRefinement,
     };
-    use crate::service::Service;
 
     /// Pure mock [`IssueExecutionPort`] that never touches `Runtime` or `SessionEngine`,
     /// recording every run dispatched through L4 orchestration.
@@ -238,19 +237,7 @@ mod tests {
     }
 
     async fn test_context(dir: &std::path::Path) -> Arc<Context> {
-        let service = Service::open(dir).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-        Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            http.clone(),
-            http,
-        ))
+        Context::test_in(dir).await
     }
 
     #[test]

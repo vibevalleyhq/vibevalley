@@ -371,16 +371,10 @@ pub(super) async fn delete_channel_impl(tx: &Tx, id: &str) -> DbResult<()> {
 }
 
 impl ChannelService {
-    pub async fn default_id(&self) -> DbResult<Option<String>> {
-        default_id_on(self.db.read_pool()).await
-    }
-
-    pub async fn create_channel(&self, id: &str, is_default: bool, name: &str, description: Option<&str>, repo: Option<&str>, at: i64) -> DbResult<()> {
-        create_channel_on(self.db.write_pool(), id, is_default, name, description, repo, at).await
-    }
-
-    pub async fn all_channels(&self) -> DbResult<Vec<ChannelRow>> {
-        all_channels_impl(self.db.read_pool()).await
+    crate::service::db_delegate! {
+        pub read fn default_id() -> DbResult<Option<String>> => default_id_on;
+        pub write fn create_channel(id: &str, is_default: bool, name: &str, description: Option<&str>, repo: Option<&str>, at: i64) -> DbResult<()> => create_channel_on;
+        pub read fn all_channels() -> DbResult<Vec<ChannelRow>> => all_channels_impl;
     }
 
     pub async fn recent_channels(&self, n: i64) -> DbResult<Vec<ChannelRow>> {

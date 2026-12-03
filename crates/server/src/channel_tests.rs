@@ -1,27 +1,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vibevalley_kit::core::time::system_clock;
 use vibevalley_protocol::SayRequest;
 
 use super::{Saying, local_user_id, open_chat};
-use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-use crate::service::Service;
+use crate::context::Context;
 use crate::storage::Storage;
 
 async fn test_context(home: &std::path::Path) -> (Arc<Context>, Arc<Storage>) {
-    let service = Service::open(home).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        system_clock(),
-        Arc::new(Http),
-        Arc::new(PublicDownload),
-    ));
+    let ctx = Context::test_in(home).await;
     let storage = Storage::open(home, ctx.clone()).await.unwrap();
     (ctx, storage)
 }

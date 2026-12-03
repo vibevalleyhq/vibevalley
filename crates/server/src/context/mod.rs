@@ -174,6 +174,31 @@ impl Context {
         let tasks_ok = self.task.shutdown(grace).await;
         report.is_clean() && tasks_ok
     }
+
+    #[cfg(test)]
+    pub(crate) fn test_with_clock(service: Arc<Service>, clock: SharedClock) -> Arc<Self> {
+        let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
+        Arc::new(Self::new(
+            service,
+            TaskGroup::new(),
+            Arc::new(LiveState::new()),
+            outbox,
+            Arc::new(StateFeed::new()),
+            clock,
+            Arc::new(Http),
+            Arc::new(PublicDownload),
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_default(service: Arc<Service>) -> Arc<Self> {
+        Self::test_with_clock(service, vibevalley_kit::core::time::system_clock())
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn test_in(dir: &std::path::Path) -> Arc<Self> {
+        Self::test_default(Service::open(dir).await.unwrap())
+    }
 }
 
 #[cfg(test)]

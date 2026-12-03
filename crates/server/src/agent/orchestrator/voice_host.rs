@@ -421,13 +421,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         y: None,
                         w: None,
                         h: None,
-                        agent: Some(CanvasAgentPresence {
-                            id: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
-                            name: Some("MOSS Live".to_owned()),
-                            avatar: None,
-                            color: Some("water".to_owned()),
-                            status: Some("贴便签…".to_owned()),
-                        }),
+                        agent: Some(voice_presence("贴便签…")),
                         origin: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
                         summary: Some("Add whiteboard sticky from voice meeting".to_owned()),
                     };
@@ -463,13 +457,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         id: note_id,
                         template: args.template,
                         mode: Some(args.mode),
-                        agent: Some(CanvasAgentPresence {
-                            id: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
-                            name: Some("MOSS Live".to_owned()),
-                            avatar: None,
-                            color: Some("water".to_owned()),
-                            status: Some(status.to_owned()),
-                        }),
+                        agent: Some(voice_presence(status)),
                         origin: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
                         summary: Some(format!("Voice {} whiteboard template `{}`", args.mode.as_str(), args.template.as_str())),
                     };
@@ -508,72 +496,27 @@ impl VoiceToolHost for VoiceAgentHost {
                         return Err("question must be non-empty".into());
                     }
 
-                    let job_id = format!("voice-job-{}", uuid::Uuid::now_v7());
-                    let cancel = CancellationToken::new();
-                    self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
-
-                    let orchestrator = self.orchestrator.clone();
-                    let jobs_bg = self.jobs.clone();
-                    let job_id_bg = job_id.clone();
-                    let cancel_bg = cancel.clone();
                     let summary = vibevalley_core::text::clip(&question, 120);
-                    let summary_bg = summary.clone();
-                    let tool_name = call.name;
-
-                    self.orchestrator.ctx.spawn("orchestrator.voice_job", async move {
-                        let _guard = JobGuard {
-                            jobs: jobs_bg,
-                            job_id: job_id_bg.clone(),
-                        };
-                        let _ = events
-                            .send(VoiceBackgroundEvent::WorkerStarted {
-                                job_id: job_id_bg.clone(),
-                                tool_name,
-                                summary: summary_bg.clone(),
-                            })
+                    Ok(self.spawn_voice_job(
+                        "voice-job",
+                        "orchestrator.voice_job",
+                        call.name,
+                        summary,
+                        events,
+                        |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
+                            run_voice_brief_and_report(
+                                &orchestrator,
+                                &events,
+                                job_id_bg,
+                                summary_bg,
+                                &cancel_bg,
+                                question,
+                                None,
+                                "orchestrator did not return a reply in time",
+                            )
                             .await;
-
-                        let answer = tokio::select! {
-                            biased;
-                            _ = cancel_bg.cancelled() => return,
-                            res = orchestrator.brief_wait(question, VOICE_BRIEF_WAIT) => res,
-                        };
-
-                        if cancel_bg.is_cancelled() {
-                            return;
-                        }
-
-                        match answer {
-                            Some(text) if !text.trim().is_empty() => {
-                                let _ = events
-                                    .send(VoiceBackgroundEvent::WorkerCompleted {
-                                        job_id: job_id_bg,
-                                        summary: summary_bg,
-                                        output: Some(text),
-                                    })
-                                    .await;
-                            }
-                            Some(_) => {
-                                let _ = events
-                                    .send(VoiceBackgroundEvent::WorkerCompleted {
-                                        job_id: job_id_bg,
-                                        summary: summary_bg,
-                                        output: None,
-                                    })
-                                    .await;
-                            }
-                            None => {
-                                let _ = events
-                                    .send(VoiceBackgroundEvent::WorkerFailed {
-                                        job_id: job_id_bg,
-                                        error: "orchestrator did not return a reply in time".into(),
-                                    })
-                                    .await;
-                            }
-                        }
-                    });
-
-                    Ok(DispatchedJob { job_id, summary, cancel })
+                        },
+                    ))
                 }
                 TOOL_WHITEBOARD_DISPATCH_AGENT => {
                     let args: WhiteboardDispatchAgentArgs = call
@@ -593,31 +536,8 @@ impl VoiceToolHost for VoiceAgentHost {
                         .unwrap_or("local-agent")
                         .to_owned();
 
-                    let job_id = format!("voice-wb-{}", uuid::Uuid::now_v7());
-                    let cancel = CancellationToken::new();
-                    self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
-
-                    let orchestrator = self.orchestrator.clone();
-                    let jobs_bg = self.jobs.clone();
-                    let job_id_bg = job_id.clone();
-                    let cancel_bg = cancel.clone();
                     let summary = vibevalley_core::text::clip(&format!("[{agent_label}] {frame_title}: {task}"), 120);
-                    let summary_bg = summary.clone();
-                    let tool_name = call.name;
-
-                    self.orchestrator.ctx.spawn("orchestrator.voice_whiteboard_job", async move {
-                        let _guard = JobGuard {
-                            jobs: jobs_bg,
-                            job_id: job_id_bg.clone(),
-                        };
-                        let _ = events
-                            .send(VoiceBackgroundEvent::WorkerStarted {
-                                job_id: job_id_bg.clone(),
-                                tool_name,
-                                summary: summary_bg.clone(),
-                            })
-                            .await;
-
+                    Ok(self.spawn_voice_job("voice-wb", "orchestrator.voice_whiteboard_job", call.name, summary, events, move |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
                         let maker = voice_maker();
                         let alloc_req = NoteCanvasAllocateFrameRequest {
                             id: note_id.clone(),
@@ -667,48 +587,9 @@ impl VoiceToolHost for VoiceAgentHost {
                              Use `note_canvas_draw_flowchart`, `note_canvas_add_sticky`, or `note_canvas_pin_image` targeting `frameId=\"{}\"` and return a concise 1-sentence spoken summary when done.",
                             frame.title, frame.frame_id, frame.frame_id
                         );
-
-                        let answer = tokio::select! {
-                            biased;
-                            _ = cancel_bg.cancelled() => return,
-                            res = orchestrator.brief_wait(prompt, VOICE_BRIEF_WAIT) => res,
-                        };
-
-                        if cancel_bg.is_cancelled() {
-                            return;
-                        }
-
-                        match answer {
-                            Some(text) if !text.trim().is_empty() => {
-                                let _ = events
-                                    .send(VoiceBackgroundEvent::WorkerCompleted {
-                                        job_id: job_id_bg,
-                                        summary: summary_bg,
-                                        output: Some(text),
-                                    })
-                                    .await;
-                            }
-                            Some(_) => {
-                                let _ = events
-                                    .send(VoiceBackgroundEvent::WorkerCompleted {
-                                        job_id: job_id_bg,
-                                        summary: summary_bg,
-                                        output: Some(format!("Updated frame `{}` ({})", frame.title, frame.frame_id)),
-                                    })
-                                    .await;
-                            }
-                            None => {
-                                let _ = events
-                                    .send(VoiceBackgroundEvent::WorkerFailed {
-                                        job_id: job_id_bg,
-                                        error: "whiteboard agent task timed out".into(),
-                                    })
-                                    .await;
-                            }
-                        }
-                    });
-
-                    Ok(DispatchedJob { job_id, summary, cancel })
+                        let fallback_output = format!("Updated frame `{}` ({})", frame.title, frame.frame_id);
+                        run_voice_brief_and_report(&orchestrator, &events, job_id_bg, summary_bg, &cancel_bg, prompt, Some(fallback_output), "whiteboard agent task timed out").await;
+                    }))
                 }
                 other => Err(format!("unsupported async voice tool: {other}")),
             }
@@ -741,6 +622,97 @@ impl VoiceToolHost for VoiceAgentHost {
             }
         })
     }
+}
+
+impl VoiceAgentHost {
+    fn spawn_voice_job<F, Fut>(
+        &self,
+        id_prefix: &str,
+        task_name: &'static str,
+        tool_name: String,
+        summary: String,
+        events: mpsc::Sender<VoiceBackgroundEvent>,
+        body: F,
+    ) -> DispatchedJob
+    where
+        F: FnOnce(Arc<Orchestrator>, String, String, CancellationToken, mpsc::Sender<VoiceBackgroundEvent>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let job_id = format!("{id_prefix}-{}", uuid::Uuid::now_v7());
+        let cancel = CancellationToken::new();
+        self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
+
+        let orchestrator = self.orchestrator.clone();
+        let jobs_bg = self.jobs.clone();
+        let job_id_bg = job_id.clone();
+        let cancel_bg = cancel.clone();
+        let summary_bg = summary.clone();
+
+        self.orchestrator.ctx.spawn(task_name, async move {
+            let _guard = JobGuard {
+                jobs: jobs_bg,
+                job_id: job_id_bg.clone(),
+            };
+            let _ = events
+                .send(VoiceBackgroundEvent::WorkerStarted {
+                    job_id: job_id_bg.clone(),
+                    tool_name,
+                    summary: summary_bg.clone(),
+                })
+                .await;
+            body(orchestrator, job_id_bg, summary_bg, cancel_bg, events).await;
+        });
+
+        DispatchedJob { job_id, summary, cancel }
+    }
+}
+
+fn voice_presence(status: &str) -> CanvasAgentPresence {
+    CanvasAgentPresence {
+        id: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
+        name: Some("MOSS Live".to_owned()),
+        avatar: None,
+        color: Some("water".to_owned()),
+        status: Some(status.to_owned()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_voice_brief_and_report(
+    orchestrator: &Orchestrator,
+    events: &mpsc::Sender<VoiceBackgroundEvent>,
+    job_id: String,
+    summary: String,
+    cancel: &CancellationToken,
+    prompt: String,
+    empty_fallback: Option<String>,
+    timeout_error: &str,
+) {
+    let answer = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return,
+        res = orchestrator.brief_wait(prompt, VOICE_BRIEF_WAIT) => res,
+    };
+    if cancel.is_cancelled() {
+        return;
+    }
+    let event = match answer {
+        Some(text) if !text.trim().is_empty() => VoiceBackgroundEvent::WorkerCompleted {
+            job_id,
+            summary,
+            output: Some(text),
+        },
+        Some(_) => VoiceBackgroundEvent::WorkerCompleted {
+            job_id,
+            summary,
+            output: empty_fallback,
+        },
+        None => VoiceBackgroundEvent::WorkerFailed {
+            job_id,
+            error: timeout_error.into(),
+        },
+    };
+    let _ = events.send(event).await;
 }
 
 impl Orchestrator {

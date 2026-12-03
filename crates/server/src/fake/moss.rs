@@ -408,25 +408,8 @@ async fn answer(state: &Mutex<State>, r: Request, cancel: CancellationToken) -> 
         }
         let large = text.contains("[audio:large]");
         let format = if !large && input["response_format"] == "mp3" { "mp3" } else { "wav" };
-        let kind = if format == "mp3" { "audio/mpeg" } else { "audio/wav" };
         let mut s = state.lock();
-        let id = format!("audio-{}", next(&mut s));
-        let url = format!("https://media.example.com/{id}.{format}");
-        let bytes = if large {
-            wav((26 * 1024 * 1024 - 44) / 2)
-        } else if format == "mp3" {
-            mp3()
-        } else {
-            wav(2880)
-        };
-        s.assets.insert(
-            url.clone(),
-            Asset {
-                bytes,
-                kind: kind.into(),
-                fail_once: text.contains("[audio:download-failure]"),
-            },
-        );
+        let (id, url, kind) = insert_audio_asset(&mut s, "audio", format, large, text.contains("[audio:download-failure]"));
         s.tasks.insert(
             id.clone(),
             json!({ "account": auth, "object": if speakers { "audio.speech" } else { "audio.voice_generation" }, "pending": if text.contains("[audio:pending]") { 1 } else { 0 }, "status": "SUCCESS", "url": url, "response_format": format, "content_type": kind }),
@@ -490,25 +473,8 @@ async fn answer(state: &Mutex<State>, r: Request, cancel: CancellationToken) -> 
         let asked = input["response_format"].as_str().unwrap_or("");
         if input["async"] == json!(true) {
             let format = if !large && asked == "mp3" { "mp3" } else { "wav" };
-            let kind = if format == "mp3" { "audio/mpeg" } else { "audio/wav" };
             let mut s = state.lock();
-            let id = format!("speech-{}", next(&mut s));
-            let url = format!("https://media.example.com/{id}.{format}");
-            let bytes = if large {
-                wav((26 * 1024 * 1024 - 44) / 2)
-            } else if format == "mp3" {
-                mp3()
-            } else {
-                wav(2880)
-            };
-            s.assets.insert(
-                url.clone(),
-                Asset {
-                    bytes,
-                    kind: kind.into(),
-                    fail_once: fails,
-                },
-            );
+            let (id, url, kind) = insert_audio_asset(&mut s, "speech", format, large, fails);
             s.tasks.insert(
                 id.clone(),
                 json!({ "account": auth, "object": "audio.speech", "status": "SUCCESS", "url": url, "response_format": format, "content_type": kind }),
@@ -519,28 +485,11 @@ async fn answer(state: &Mutex<State>, r: Request, cancel: CancellationToken) -> 
             return empty(400);
         }
         let format = if large { "wav" } else { asked };
-        let kind = if format == "wav" { "audio/wav" } else { "audio/mpeg" };
         let mut s = state.lock();
-        let n = next(&mut s);
-        let url = format!("https://media.example.com/{n}.{format}");
-        let bytes = if large {
-            wav((26 * 1024 * 1024 - 44) / 2)
-        } else if format == "wav" {
-            wav(2880)
-        } else {
-            mp3()
-        };
-        s.assets.insert(
-            url.clone(),
-            Asset {
-                bytes,
-                kind: kind.into(),
-                fail_once: fails,
-            },
-        );
+        let (id, url, kind) = insert_audio_asset(&mut s, "speech", format, large, fails);
         return json_response(
             200,
-            &json!({ "id": format!("speech-{n}"), "object": "audio.speech", "status": "SUCCESS", "created_at": 1, "url": url, "response_format": format, "content_type": kind }),
+            &json!({ "id": id, "object": "audio.speech", "status": "SUCCESS", "created_at": 1, "url": url, "response_format": format, "content_type": kind }),
         );
     }
     if path == format!("{MOSS}/files") && r.method == "POST" && form {
@@ -627,6 +576,30 @@ async fn answer(state: &Mutex<State>, r: Request, cancel: CancellationToken) -> 
         }
     }
     Err(FetchError::Network(format!("the offline network has no {} {}", r.method, path)))
+}
+
+fn insert_audio_asset(s: &mut State, prefix: &str, format: &str, large: bool, fail_once: bool) -> (String, String, &'static str) {
+    let kind = if format == "mp3" { "audio/mpeg" } else { "audio/wav" };
+    s.next += 1;
+    let n = s.next;
+    let id = format!("{prefix}-{n}");
+    let url = format!("https://media.example.com/{id}.{format}");
+    let bytes = if large {
+        wav((26 * 1024 * 1024 - 44) / 2)
+    } else if format == "mp3" {
+        mp3()
+    } else {
+        wav(2880)
+    };
+    s.assets.insert(
+        url.clone(),
+        Asset {
+            bytes,
+            kind: kind.into(),
+            fail_once,
+        },
+    );
+    (id, url, kind)
 }
 
 /// Serves offline generated assets; rejects requests carrying credentials and

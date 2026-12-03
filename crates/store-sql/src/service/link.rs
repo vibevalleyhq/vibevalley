@@ -531,60 +531,40 @@ impl EntityLinkService {
         }
 
         let pool = self.db.read_pool();
-        let backend = pool.backend();
-
         let note_ids: Vec<String> = needed_notes.into_iter().collect();
-        let note_rows: Vec<(String, String, DbNoteType)> = super::query_chunked(&note_ids, |chunk| async move {
-            let vals: Vec<SqlVal> = chunk.into_iter().map(SqlVal::Text).collect();
-            let mut q = RawQuery::new(backend);
-            q.sql("SELECT \"id\", \"title\", \"note_type\" FROM \"note\" WHERE \"id\" IN (")
-                .bind_in(&vals)
-                .sql(")");
-            let rows = q.query_all(pool).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                out.push((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?));
-            }
-            Ok(out)
-        })
+        let note_rows: Vec<(String, String, DbNoteType)> = super::query_chunked_in(
+            pool,
+            "SELECT \"id\", \"title\", \"note_type\" FROM \"note\" WHERE \"id\" IN (",
+            &note_ids,
+            SqlVal::Text,
+            |row| Ok((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?)),
+        )
         .await?;
         let resolved_notes: HashMap<String, (String, Option<NoteType>)> = note_rows.into_iter().map(|(id, title, nt)| (id, (title, Some(nt.into())))).collect();
 
         let mut resolved_issues: HashMap<String, (String, i64)> = HashMap::with_capacity(needed_issues.len());
         let mut issue_by_num: HashMap<String, String> = HashMap::with_capacity(needed_issue_nums.len());
         let issue_ids: Vec<String> = needed_issues.into_iter().collect();
-        let issue_rows: Vec<(String, String, i64)> = super::query_chunked(&issue_ids, |chunk| async move {
-            let vals: Vec<SqlVal> = chunk.into_iter().map(SqlVal::Text).collect();
-            let mut q = RawQuery::new(backend);
-            q.sql("SELECT \"id\", \"title\", \"number\" FROM \"issue\" WHERE \"id\" IN (")
-                .bind_in(&vals)
-                .sql(")");
-            let rows = q.query_all(pool).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                out.push((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?));
-            }
-            Ok(out)
-        })
+        let issue_rows: Vec<(String, String, i64)> = super::query_chunked_in(
+            pool,
+            "SELECT \"id\", \"title\", \"number\" FROM \"issue\" WHERE \"id\" IN (",
+            &issue_ids,
+            SqlVal::Text,
+            |row| Ok((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?)),
+        )
         .await?;
         for (id, title, number) in issue_rows {
             issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
             resolved_issues.insert(id, (title, number));
         }
         let missing_nums: Vec<i64> = needed_issue_nums.into_iter().filter(|n| !issue_by_num.contains_key(&n.to_string())).collect();
-        let missing_rows: Vec<(String, String, i64)> = super::query_chunked(&missing_nums, |chunk| async move {
-            let vals: Vec<SqlVal> = chunk.into_iter().map(SqlVal::Int).collect();
-            let mut q = RawQuery::new(backend);
-            q.sql("SELECT \"id\", \"title\", \"number\" FROM \"issue\" WHERE \"number\" IN (")
-                .bind_in(&vals)
-                .sql(")");
-            let rows = q.query_all(pool).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                out.push((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?));
-            }
-            Ok(out)
-        })
+        let missing_rows: Vec<(String, String, i64)> = super::query_chunked_in(
+            pool,
+            "SELECT \"id\", \"title\", \"number\" FROM \"issue\" WHERE \"number\" IN (",
+            &missing_nums,
+            SqlVal::Int,
+            |row| Ok((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?)),
+        )
         .await?;
         for (id, title, number) in missing_rows {
             issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
@@ -592,19 +572,13 @@ impl EntityLinkService {
         }
 
         let channel_ids: Vec<String> = needed_channels.into_iter().collect();
-        let channel_rows: Vec<(String, Option<String>, String)> = super::query_chunked(&channel_ids, |chunk| async move {
-            let vals: Vec<SqlVal> = chunk.into_iter().map(SqlVal::Text).collect();
-            let mut q = RawQuery::new(backend);
-            q.sql("SELECT \"id\", \"name\", \"type\" FROM \"channel\" WHERE \"id\" IN (")
-                .bind_in(&vals)
-                .sql(")");
-            let rows = q.query_all(pool).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                out.push((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?));
-            }
-            Ok(out)
-        })
+        let channel_rows: Vec<(String, Option<String>, String)> = super::query_chunked_in(
+            pool,
+            "SELECT \"id\", \"name\", \"type\" FROM \"channel\" WHERE \"id\" IN (",
+            &channel_ids,
+            SqlVal::Text,
+            |row| Ok((row.get_index(0)?, row.get_index(1)?, row.get_index(2)?)),
+        )
         .await?;
         let mut resolved_channels: HashMap<String, String> = HashMap::with_capacity(channel_rows.len());
         for (id, name, ty) in channel_rows {

@@ -4,7 +4,9 @@ use std::future::Future;
 
 pub(super) use vibevalley_kit::db::query::escape_like;
 pub(super) use vibevalley_kit::db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
-use vibevalley_kit::db::{Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RowSetter, SqlPool, SqlTx, TableDef, TableQuery, table};
+use vibevalley_kit::db::{
+    Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, RowSetter, SqlPool, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, table,
+};
 
 use crate::db::{Database, DbError, DbResult, Tx, begin_write_tx, commit_tx, rollback_tx};
 
@@ -342,4 +344,52 @@ macro_rules! delegate_async_port {
     };
 }
 
+/// Runs a chunked `SELECT ... WHERE col IN (...)` query over `items`, mapping each row with `map_row`.
+pub(super) async fn query_chunked_in<T, R>(
+    pool: &SqlPool,
+    sql_prefix: &str,
+    items: &[T],
+    to_val: impl Fn(T) -> SqlVal + Copy,
+    map_row: impl Fn(&SqlRow) -> DbResult<R> + Copy,
+) -> DbResult<Vec<R>>
+where
+    T: Clone,
+{
+    let backend = pool.backend();
+    query_chunked(items, |chunk| async move {
+        let vals: Vec<SqlVal> = chunk.into_iter().map(to_val).collect();
+        let mut q = RawQuery::new(backend);
+        q.sql(sql_prefix).bind_in(&vals).sql(")");
+        let rows = q.query_all(pool).await?;
+        rows.iter().map(map_row).collect()
+    })
+    .await
+}
+
+/// Concisely generates `read_pool`, `write_pool`, and `tx.lock().await` forwarding methods on domain services.
+macro_rules! db_delegate {
+    () => {};
+    ($vis:vis read fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $imp:path; $($rest:tt)*) => {
+        $vis async fn $name(&self, $($arg : $ty),*) -> $ret {
+            $imp(self.db.read_pool() $(, $arg)*).await
+        }
+        crate::service::sql::db_delegate!($($rest)*);
+    };
+    ($vis:vis write fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $imp:path; $($rest:tt)*) => {
+        $vis async fn $name(&self, $($arg : $ty),*) -> $ret {
+            $imp(self.db.write_pool() $(, $arg)*).await
+        }
+        crate::service::sql::db_delegate!($($rest)*);
+    };
+    ($vis:vis tx fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $imp:path; $($rest:tt)*) => {
+        #[allow(clippy::too_many_arguments)]
+        $vis async fn $name(&self, tx: &crate::db::Tx $(, $arg : $ty)*) -> $ret {
+            let mut guard = tx.lock().await;
+            $imp(&mut *guard $(, $arg)*).await
+        }
+        crate::service::sql::db_delegate!($($rest)*);
+    };
+}
+
+pub(crate) use db_delegate;
 pub(crate) use delegate_async_port;

@@ -488,49 +488,16 @@ impl Orchestrator {
         let is_daemon = session.as_ref().is_some_and(|s| s.controller == SessionController::Daemon) || self.profile.is_orchestrator(id);
         if is_daemon {
             let model = self.model_of(id).unwrap_or_default();
-            return match self.execution.harness.engine().compact_manual(id, &model).await {
-                Ok(Some(summary)) => {
-                    self.memory.record_compaction_episode(id, "manual-compact", "manual", &summary, None).await;
-                    Ok(SessionCompactResult {
-                        id: id.into(),
-                        compacted: true,
-                        summary: Some(summary),
-                        reason: None,
-                    })
-                }
-                Ok(None) => Ok(SessionCompactResult {
-                    id: id.into(),
-                    compacted: false,
-                    summary: None,
-                    reason: Some(t("server.session.compact.notEnoughEntries", &[])),
-                }),
-                Err(DurableError::Missing(_)) => Ok(SessionCompactResult {
-                    id: id.into(),
-                    compacted: false,
-                    summary: None,
-                    reason: Some(t("server.session.compact.empty", &[])),
-                }),
-                Err(DurableError::Invalid(msg)) => Err(ApiError::new(BizCode::SessionRefused, msg)),
-                Err(err) => Err(ApiError::new(BizCode::InternalError, err.to_string())),
-            };
-        }
-        let Some(session) = session else {
-            if self.runtime.past_session(id).await.is_some() {
-                return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
+            let res = self.execution.harness.engine().compact_manual(id, &model).await;
+            if let Ok(Some(summary)) = &res {
+                self.memory.record_compaction_episode(id, "manual-compact", "manual", summary, None).await;
             }
-            return Err(missing(t("server.helperRef", &[("id", id.into())]), LookIn::Session));
-        };
-        if matches!(session.phase, Phase::Closed(_)) {
-            return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
+            return map_manual_compact(id, res);
         }
+        let session = self.require_open_session(id, session).await?;
         if session.runtime != vibevalley_agent::runtime::ID {
             self.runtime.session_engine().compact_live(id).await?;
-            return Ok(SessionCompactResult {
-                id: id.into(),
-                compacted: true,
-                summary: None,
-                reason: None,
-            });
+            return Ok(compact_result(id, true, None, None));
         }
         let conv = self.runtime.session_engine().worker_conversation(id);
         let prev = match conv.as_deref() {
@@ -546,50 +513,27 @@ impl Orchestrator {
             if let Some((seq, summary)) = after
                 && Some(seq) != prev
             {
-                return Ok(SessionCompactResult {
-                    id: id.into(),
-                    compacted: true,
-                    summary: Some(summary),
-                    reason: None,
-                });
+                return Ok(compact_result(id, true, Some(summary), None));
             }
-            return Ok(SessionCompactResult {
-                id: id.into(),
-                compacted: false,
-                summary: None,
-                reason: Some(t("server.session.compact.notEnoughEntries", &[])),
-            });
+            return Ok(compact_result(id, false, None, Some("server.session.compact.notEnoughEntries")));
         }
         let Some(conv) = conv else {
-            return Ok(SessionCompactResult {
-                id: id.into(),
-                compacted: false,
-                summary: None,
-                reason: Some(t("server.session.compact.empty", &[])),
-            });
+            return Ok(compact_result(id, false, None, Some("server.session.compact.empty")));
         };
-        match self.execution.harness.engine().compact_manual(&conv, "").await {
-            Ok(Some(summary)) => Ok(SessionCompactResult {
-                id: id.into(),
-                compacted: true,
-                summary: Some(summary),
-                reason: None,
-            }),
-            Ok(None) => Ok(SessionCompactResult {
-                id: id.into(),
-                compacted: false,
-                summary: None,
-                reason: Some(t("server.session.compact.notEnoughEntries", &[])),
-            }),
-            Err(DurableError::Missing(_)) => Ok(SessionCompactResult {
-                id: id.into(),
-                compacted: false,
-                summary: None,
-                reason: Some(t("server.session.compact.empty", &[])),
-            }),
-            Err(DurableError::Invalid(msg)) => Err(ApiError::new(BizCode::SessionRefused, msg)),
-            Err(err) => Err(ApiError::new(BizCode::InternalError, err.to_string())),
+        map_manual_compact(id, self.execution.harness.engine().compact_manual(&conv, "").await)
+    }
+
+    async fn require_open_session(&self, id: &str, session: Option<vibevalley_protocol::Session>) -> Result<vibevalley_protocol::Session, ApiError> {
+        let Some(session) = session else {
+            if self.runtime.past_session(id).await.is_some() {
+                return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
+            }
+            return Err(missing(t("server.helperRef", &[("id", id.into())]), LookIn::Session));
+        };
+        if matches!(session.phase, Phase::Closed(_)) {
+            return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
         }
+        Ok(session)
     }
 
     pub(crate) async fn run_code(self: &Arc<Self>, input: SessionRunCodeInput) -> Result<SessionRunCodeResult, ApiError> {
@@ -605,15 +549,7 @@ impl Orchestrator {
         let conv = if is_daemon {
             id.to_owned()
         } else {
-            let Some(session) = session else {
-                if self.runtime.past_session(id).await.is_some() {
-                    return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
-                }
-                return Err(missing(t("server.helperRef", &[("id", id.into())]), LookIn::Session));
-            };
-            if matches!(session.phase, Phase::Closed(_)) {
-                return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
-            }
+            let session = self.require_open_session(id, session).await?;
             if session.runtime != vibevalley_agent::runtime::ID {
                 return Err(ApiError::new(
                     BizCode::RuntimeRefused,
@@ -723,5 +659,24 @@ impl Orchestrator {
             cron_id: Some(cron_id.to_string()),
         })
         .await
+    }
+}
+
+fn compact_result(id: &str, compacted: bool, summary: Option<String>, reason_key: Option<&str>) -> SessionCompactResult {
+    SessionCompactResult {
+        id: id.into(),
+        compacted,
+        summary,
+        reason: reason_key.map(|key| t(key, &[])),
+    }
+}
+
+fn map_manual_compact(id: &str, res: Result<Option<String>, DurableError>) -> Result<SessionCompactResult, ApiError> {
+    match res {
+        Ok(Some(summary)) => Ok(compact_result(id, true, Some(summary), None)),
+        Ok(None) => Ok(compact_result(id, false, None, Some("server.session.compact.notEnoughEntries"))),
+        Err(DurableError::Missing(_)) => Ok(compact_result(id, false, None, Some("server.session.compact.empty"))),
+        Err(DurableError::Invalid(msg)) => Err(ApiError::new(BizCode::SessionRefused, msg)),
+        Err(err) => Err(ApiError::new(BizCode::InternalError, err.to_string())),
     }
 }

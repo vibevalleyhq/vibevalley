@@ -371,22 +371,10 @@ fn file_too_big() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-    use crate::service::Service;
 
     async fn test_storage() -> (tempfile::TempDir, Arc<Context>, Arc<AttachmentStorage>) {
         let dir = tempfile::tempdir().expect("tempdir");
-        let service = Service::open(dir.path()).await.expect("open service");
-        let ctx = Arc::new(Context::new(
-            service.clone(),
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            Arc::new(Outbox::new(service)),
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ));
+        let ctx = Context::test_in(dir.path()).await;
         let files = AttachmentStorage::open(dir.path(), ctx.clone());
         (dir, ctx, files)
     }

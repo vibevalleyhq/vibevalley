@@ -21,4 +21,5 @@ pub mod toolset;
 pub use chat::message_line;
 pub use dispatch::{Held, Tool, held, held_for, helper, orchestrator, unrun};
 pub use registry::{Route, RouteSource, ToolRegistry, Who, Words};
+pub(crate) use shared::execute_base_agent_column;
 pub use toolset::{Role, ToolAccess, access_of, allows, can_role, denied_message, toolset_of};

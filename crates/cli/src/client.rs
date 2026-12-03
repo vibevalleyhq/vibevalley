@@ -360,18 +360,29 @@ impl Client {
         serde_json::from_value(value).map_err(decode_failure)
     }
 
-    /// Calls an op by name with an explicit JSON payload over `POST /api/v1/<op>`.
-    pub async fn ask_raw(&self, op: &str, body: &Value) -> Result<Value, Failure> {
-        let url = self.url(&format!("/api/v1/{}", op.replace('.', "/")));
-        let body = if body.is_null() { json!({}) } else { body.clone() };
-        let response = attach_headers(self.http.post(&url).header("content-type", "application/json"), self.token.as_ref())
-            .body_text(body.to_string())
+    fn map_http_err(&self, err: HttpError) -> Failure {
+        match err {
+            HttpError::Status { status, body, .. } => failure_of(status, &body),
+            other => unreachable(&self.server, other),
+        }
+    }
+
+    async fn send_envelope(&self, req: kit_http::RequestBuilder) -> Result<Value, Failure> {
+        let response = attach_headers(req, self.token.as_ref())
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?;
         let status = response.status();
         let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
         decode_envelope(status, &text)
+    }
+
+    /// Calls an op by name with an explicit JSON payload over `POST /api/v1/<op>`.
+    pub async fn ask_raw(&self, op: &str, body: &Value) -> Result<Value, Failure> {
+        let url = self.url(&format!("/api/v1/{}", op.replace('.', "/")));
+        let body = if body.is_null() { json!({}) } else { body.clone() };
+        self.send_envelope(self.http.post(&url).header("content-type", "application/json").body_text(body.to_string()))
+            .await
     }
 
     /// Probes `/api/v1/health` first (accepting either raw `Health` JSON or a protocol `Envelope`),
@@ -421,10 +432,7 @@ impl Client {
         attach_headers(self.http.get(&url).header("accept", "application/json"), self.token.as_ref())
             .send_text()
             .await
-            .map_err(|err| match err {
-                HttpError::Status { status, body, .. } => failure_of(status, &body),
-                other => unreachable(&self.server, other),
-            })
+            .map_err(|err| self.map_http_err(err))
     }
 
     /// Fetches raw JSON from a `GET` endpoint (e.g. `/api/v1/slice/<name>?once=1`).
@@ -463,10 +471,7 @@ impl Client {
             .map_err(|e| unreachable(&self.server, e))?
             .ok()
             .await
-            .map_err(|err| match err {
-                HttpError::Status { status, body, .. } => failure_of(status, &body),
-                other => unreachable(&self.server, other),
-            })?;
+            .map_err(|err| self.map_http_err(err))?;
         let content_type = response.header("content-type").map(ToString::to_string);
         if let Some(len) = response.content_length()
             && len > MAX_DOWNLOAD_BYTES
@@ -486,14 +491,9 @@ impl Client {
     /// Streams binary bytes to a `PUT` endpoint and decodes its JSON `Envelope`.
     pub async fn put_bytes<T: DeserializeOwned>(&self, path: &str, content_type: &str, bytes: &[u8]) -> Result<T, Failure> {
         let url = self.url(path);
-        let response = attach_headers(self.http.put(&url).header("content-type", content_type), self.token.as_ref())
-            .body_bytes(bytes.to_vec())
-            .send()
-            .await
-            .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status();
-        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
-        let data = decode_envelope(status, &text)?;
+        let data = self
+            .send_envelope(self.http.put(&url).header("content-type", content_type).body_bytes(bytes.to_vec()))
+            .await?;
         serde_json::from_value(data).map_err(decode_failure)
     }
 
@@ -507,10 +507,7 @@ impl Client {
                 .map_err(|e| unreachable(&self.server, e))?
                 .ok()
                 .await
-                .map_err(|err| match err {
-                    HttpError::Status { status, body, .. } => failure_of(status, &body),
-                    other => unreachable(&self.server, other),
-                })?;
+                .map_err(|err| self.map_http_err(err))?;
             let mut events = response.into_sse_stream();
             while let Some(ev) = events.next_event().await.map_err(|_| unreachable(&self.server, "stream ended"))? {
                 if !ev.data.is_empty() && !on(&ev.data).await? {

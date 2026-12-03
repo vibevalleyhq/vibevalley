@@ -24,30 +24,40 @@ pub(super) struct ServerNoteHost {
     pub(super) media: Arc<Media>,
 }
 
+macro_rules! note_host_svc_str {
+    ($($fn_name:ident ($arg:ident) => $svc:ident -> $ret:ty),* $(,)?) => {
+        $(
+            fn $fn_name(&self, $arg: &str) -> NoteBoxFuture<'_, Result<$ret, ApiError>> {
+                let $arg = $arg.to_owned();
+                Box::pin(async move { self.ctx.service.note.$svc(&$arg).await.internal_ctx("note") })
+            }
+        )*
+    };
+}
+
 impl NoteHost for ServerNoteHost {
     fn now(&self) -> i64 {
         self.ctx.now()
     }
-
     fn clock(&self) -> SharedClock {
         self.ctx.clock.clone()
     }
-
     fn task(&self) -> &TaskGroup {
         &self.ctx.task
     }
-
     fn download(&self) -> Arc<dyn Fetch> {
         self.ctx.download.clone()
     }
-
     fn mark_dirty(&self, mask: SliceMask) {
         self.ctx.mark_dirty(mask);
     }
 
-    fn get_note_async(&self, id: &str) -> NoteBoxFuture<'_, Result<Option<NoteRow>, ApiError>> {
-        let id = id.to_owned();
-        Box::pin(async move { self.ctx.service.note.get(&id).await.internal_ctx("note") })
+    note_host_svc_str! {
+        get_note_async(id) => get -> Option<NoteRow>,
+        list_versions_async(note_id) => versions -> Vec<VersionRow>,
+        delete_note_async(id) => delete -> (),
+        collab_snapshot_async(note_id) => collab_snapshot -> Option<Vec<u8>>,
+        stored_suggestion_async(suggestion_id) => stored_suggestion -> Option<StoredSuggestion>,
     }
 
     fn list_notes_async(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>> {
@@ -63,11 +73,6 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn list_versions_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Vec<VersionRow>, ApiError>> {
-        let note_id = note_id.to_owned();
-        Box::pin(async move { self.ctx.service.note.versions(&note_id).await.internal_ctx("note") })
-    }
-
     fn versions_by_note_ids_async(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>> {
         let note_ids = note_ids.to_vec();
         Box::pin(async move { self.ctx.service.note.versions_by_note_ids(&note_ids).await.internal_ctx("note") })
@@ -76,16 +81,6 @@ impl NoteHost for ServerNoteHost {
     fn get_version_async(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>> {
         let note_id = note_id.to_owned();
         Box::pin(async move { self.ctx.service.note.version(&note_id, version).await.internal_ctx("note") })
-    }
-
-    fn delete_note_async(&self, id: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
-        let id = id.to_owned();
-        Box::pin(async move { self.ctx.service.note.delete(&id).await.internal_ctx("note") })
-    }
-
-    fn collab_snapshot_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Option<Vec<u8>>, ApiError>> {
-        let note_id = note_id.to_owned();
-        Box::pin(async move { self.ctx.service.note.collab_snapshot(&note_id).await.internal_ctx("note") })
     }
 
     fn upsert_collab_snapshot_async(&self, note_id: &str, snapshot: &[u8], at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>> {
@@ -102,11 +97,6 @@ impl NoteHost for ServerNoteHost {
     fn stored_suggestions_async(&self, note_id: &str, limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>> {
         let note_id = note_id.to_owned();
         Box::pin(async move { self.ctx.service.note.stored_suggestions(&note_id, limit).await.internal_ctx("note") })
-    }
-
-    fn stored_suggestion_async(&self, suggestion_id: &str) -> NoteBoxFuture<'_, Result<Option<StoredSuggestion>, ApiError>> {
-        let suggestion_id = suggestion_id.to_owned();
-        Box::pin(async move { self.ctx.service.note.stored_suggestion(&suggestion_id).await.internal_ctx("note") })
     }
 
     fn add_suggestion_async(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
@@ -200,14 +190,13 @@ impl NoteHost for ServerNoteHost {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::time::Duration;
 
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     use vibevalley_note::collab::{CollabDoc, CommitMeta, VersionVector};
     use vibevalley_protocol::{NoteCollabExportRequest, NoteCollabImportRequest, NoteRequest, NoteType};
 
-    use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::note::{Maker, Manager, NOTE_USER_ORIGIN};
     use crate::service::Service;
     use crate::setting::{Setting, SettingConfig};
@@ -220,17 +209,7 @@ mod tests {
         tokio::fs::create_dir_all(&home).await.unwrap();
 
         let service = Service::open(&home).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let ctx = Arc::new(Context::new(
-            service.clone(),
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ));
+        let ctx = Context::test_default(service.clone());
         let setting = Setting::open(SettingConfig {
             home: home.clone(),
             work_root: dir.path().join("work"),

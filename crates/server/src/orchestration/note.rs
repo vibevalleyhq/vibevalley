@@ -21,7 +21,7 @@ use crate::channel::{ChannelMessageEvent, Chat};
 use crate::context::Context;
 use crate::context::api::CallerContext;
 use crate::issue::{Board, NewIssue};
-use crate::note::{ExecutedAgentCellOutcome, Manager as NoteManager};
+use crate::note::Manager as NoteManager;
 
 fn channel_sender(from: &str) -> String {
     if from == "user" { crate::channel::local_user_id() } else { from.to_owned() }
@@ -198,45 +198,8 @@ impl NoteWorkflow {
     }
 
     pub async fn base_run_agent_column(&self, ctx: &CallerContext, r: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
-        let plan = self.note.prepare_base_agent_column(r).await?;
-        let mut outcomes = Vec::with_capacity(plan.tasks.len());
-        for task in &plan.tasks {
-            let mut outcome = ExecutedAgentCellOutcome {
-                row_id: task.row_id.clone(),
-                column_id: plan.column_id.clone(),
-                target_column_id: task.target_column_id.clone(),
-                status: "done".to_owned(),
-                summary: format!("Prepared task: {}", task.row_title),
-                session_id: None,
-                spawned_issue_id: None,
-            };
-            if let Some(repo) = &task.spawn_issue_repo {
-                match self
-                    .board
-                    .create(NewIssue {
-                        title: task.row_title.clone(),
-                        description: task.rendered_prompt.clone(),
-                        repo: Some(PathBuf::from(repo)),
-                        agent: task.agent_id.clone().unwrap_or_default(),
-                        ..Default::default()
-                    })
-                    .await
-                {
-                    Ok(issue) => {
-                        outcome.status = "spawned".to_owned();
-                        outcome.summary = format!("Spawned issue #{}", issue.number);
-                        outcome.spawned_issue_id = Some(issue.id);
-                    }
-                    Err(err) => {
-                        outcome.status = "error".to_owned();
-                        outcome.summary = err.to_string();
-                    }
-                }
-            }
-            outcomes.push(outcome);
-        }
         let (maker, _, _) = self.note.caller_meta(ctx);
-        self.note.apply_base_agent_column_outcomes(&maker, &plan, &outcomes).await
+        crate::agent::tool::execute_base_agent_column(&self.note, &self.board, &maker, r).await
     }
 
     /// Archives a collaborative whiteboard into a structured Block Doc meeting minutes note

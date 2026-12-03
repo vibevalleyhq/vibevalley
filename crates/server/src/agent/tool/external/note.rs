@@ -505,47 +505,34 @@ pub(super) async fn tool_entity_link_delete(tools: &ToolRegistry, _home: Option<
     ok_json(&json!({ "ok": true }))
 }
 
+macro_rules! ext_shared_tool {
+    ($($fn_name:ident ($req:ty) => $shared:ident),* $(,)?) => {
+        $(
+            pub(super) async fn $fn_name(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: $req) -> ToolResult {
+                ok_json(&$shared(tools, &ToolCaller::external(None), tool_name, req).await?)
+            }
+        )*
+    };
+}
+
 pub(super) async fn tool_doc_view(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteDocViewRequest) -> ToolResult {
     ok_json(&doc_view(tools, &ToolCaller::external(None), tool_name, &args.id).await?)
 }
 
-pub(super) async fn tool_doc_append_block(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteDocAppendBlockRequest) -> ToolResult {
-    ok_json(&doc_append_block(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_canvas_allocate_frame(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    req: NoteCanvasAllocateFrameRequest,
-) -> ToolResult {
-    ok_json(&canvas_allocate_frame(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_canvas_draw_flowchart(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    req: NoteCanvasDrawFlowchartRequest,
-) -> ToolResult {
-    ok_json(&canvas_draw_flowchart(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_canvas_add_sticky(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCanvasAddStickyRequest) -> ToolResult {
-    ok_json(&canvas_add_sticky(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_canvas_pin_image(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCanvasPinImageRequest) -> ToolResult {
-    ok_json(&canvas_pin_image(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_canvas_apply_template(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    req: NoteCanvasApplyTemplateRequest,
-) -> ToolResult {
-    ok_json(&canvas_apply_template(tools, &ToolCaller::external(None), tool_name, req).await?)
+ext_shared_tool! {
+    tool_doc_append_block(NoteDocAppendBlockRequest) => doc_append_block,
+    tool_canvas_allocate_frame(NoteCanvasAllocateFrameRequest) => canvas_allocate_frame,
+    tool_canvas_draw_flowchart(NoteCanvasDrawFlowchartRequest) => canvas_draw_flowchart,
+    tool_canvas_add_sticky(NoteCanvasAddStickyRequest) => canvas_add_sticky,
+    tool_canvas_pin_image(NoteCanvasPinImageRequest) => canvas_pin_image,
+    tool_canvas_apply_template(NoteCanvasApplyTemplateRequest) => canvas_apply_template,
+    tool_base_schema_mutate(BaseColumnMutateRequest) => base_column_mutate,
+    tool_base_view_mutate(BaseViewMutateRequest) => base_view_mutate,
+    tool_base_row_mutate(BaseRowMutateRequest) => base_row_mutate,
+    tool_base_view(BaseViewRequest) => base_view,
+    tool_base_upsert_row(BaseUpsertRowRequest) => base_upsert_row,
+    tool_base_run_agent_column(BaseRunAgentColumnRequest) => base_run_agent_column,
+    tool_note_asset_import(NoteAssetImportRequest) => import_note_asset,
 }
 
 pub(super) async fn tool_canvas_presence(
@@ -566,39 +553,6 @@ pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>,
         None => None,
     };
     api_json(create_base_with_links(tools, &ToolCaller::external(None).maker(), req, issue).await)
-}
-
-pub(super) async fn tool_base_schema_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseColumnMutateRequest) -> ToolResult {
-    ok_json(&base_column_mutate(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_base_view_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseViewMutateRequest) -> ToolResult {
-    ok_json(&base_view_mutate(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_base_row_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseRowMutateRequest) -> ToolResult {
-    ok_json(&base_row_mutate(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_base_view(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseViewRequest) -> ToolResult {
-    ok_json(&base_view(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_base_upsert_row(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseUpsertRowRequest) -> ToolResult {
-    ok_json(&base_upsert_row(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_base_run_agent_column(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    req: BaseRunAgentColumnRequest,
-) -> ToolResult {
-    ok_json(&base_run_agent_column(tools, &ToolCaller::external(None), tool_name, req).await?)
-}
-
-pub(super) async fn tool_note_asset_import(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteAssetImportRequest) -> ToolResult {
-    ok_json(&import_note_asset(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
 pub(super) async fn tool_note_cover_set(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCoverSetRequest) -> ToolResult {

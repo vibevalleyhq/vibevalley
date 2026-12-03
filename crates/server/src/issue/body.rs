@@ -124,63 +124,96 @@ impl Board {
             ("v1".to_owned(), total_size, vec!["manifest.json".to_owned(), "structure/doc.json".to_owned()])
         };
 
+        self.persist_v1_hidden_note(
+            &note_id,
+            title.to_owned(),
+            NoteType::Doc,
+            None,
+            built.preview,
+            storage_id,
+            size,
+            built.collab_snapshot,
+            built.frontiers_b64,
+            paths_list,
+            Some(built.links),
+            at,
+        )
+        .await?;
+
+        Ok((note_id, built.summary))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn persist_v1_hidden_note(
+        &self,
+        note_id: &str,
+        title: String,
+        note_type: NoteType,
+        parent_id: Option<String>,
+        preview: vibevalley_protocol::NotePreview,
+        storage_id: String,
+        size: i64,
+        snapshot: Vec<u8>,
+        frontiers_b64: String,
+        paths: Vec<String>,
+        links: Option<Vec<NoteLinkRef>>,
+        at: i64,
+    ) -> Result<()> {
+        let by_name = vibevalley_i18n::t("server.channel.name.user", &[]);
         let new_note = NewNote {
-            id: note_id.clone(),
-            title: title.to_owned(),
-            note_type: NoteType::Doc,
-            parent_id: None,
+            id: note_id.to_owned(),
+            title,
+            note_type,
+            parent_id,
             sort_order: 0,
             in_tree: false,
-            preview: Some(built.preview),
+            preview: Some(preview),
             by_id: "user:self".to_owned(),
-            by_name: vibevalley_i18n::t("server.channel.name.user", &[]),
+            by_name: by_name.clone(),
             version: 1,
             created_at: at,
         };
         let new_ver = NewVersion {
-            note_id: note_id.clone(),
+            note_id: note_id.to_owned(),
             version: 1,
             storage_id,
             size,
             note: None,
             by_id: "user:self".to_owned(),
-            by_name: vibevalley_i18n::t("server.channel.name.user", &[]),
+            by_name,
             created_at: at,
         };
-
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
-        let nid_tx = note_id.clone();
-        let frontiers_tx = built.frontiers_b64.clone();
-        let snapshot_tx = built.collab_snapshot;
-        let paths_tx = paths_list;
-        let links_tx = built.links;
+        let nid = note_id.to_owned();
         if let Err(err) = svc
             .transaction::<_, DbError>(move |tx| {
                 Box::pin(async move {
                     svc_tx.note.add_in_tx(tx, new_note).await?;
                     svc_tx.note.add_version_in_tx(tx, new_ver).await?;
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid_tx, &snapshot_tx, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &nid_tx, 1, at).await?;
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid, &snapshot, at).await?;
+                    svc_tx.note.set_seq_in_tx(tx, &nid, 1, at).await?;
                     svc_tx
                         .note
-                        .add_file_change_in_tx(tx, &nid_tx, 1, "user", Some(&frontiers_tx), &paths_tx, &[], at)
+                        .add_file_change_in_tx(tx, &nid, 1, "user", Some(&frontiers_b64), &paths, &[], at)
                         .await?;
-                    svc_tx
-                        .link
-                        .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: nid_tx }, &links_tx, "user:self", at)
-                        .await
+                    if let Some(links) = links {
+                        svc_tx
+                            .link
+                            .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: nid }, &links, "user:self", at)
+                            .await?;
+                    }
+                    Ok(())
                 })
             })
             .await
         {
             if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory(&note_id).await;
+                let _ = storage.note.delete_directory(note_id).await;
             }
             return Err(BoardError::Store(err));
         }
-
-        Ok((note_id, built.summary))
+        Ok(())
     }
 
     /// Writes updated Markdown into an issue's `body_note_id` Doc, keeping its acceptance table embedded, and refreshes

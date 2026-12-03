@@ -907,20 +907,14 @@ impl ChannelService {
         user_read_reports_impl(&self.db, viewer).await
     }
 
+    crate::service::db_delegate! {
+        pub read fn pending_deliveries_all() -> DbResult<Vec<DeliveryRow>> => pending_deliveries_all_impl;
+        pub read fn pending_deliveries_for_recipient(recipient_kind: &str, recipient_id: &str, max_id: i64) -> DbResult<Vec<DeliveryRow>> => pending_deliveries_for_recipient_impl;
+        pub read fn delivery_is_pending(id: i64) -> DbResult<bool> => delivery_is_pending_impl;
+    }
+
     pub async fn insert_delivery_in_tx(&self, tx: &Tx, delivery: &NewDelivery<'_>) -> DbResult<i64> {
         insert_delivery_impl(tx, delivery).await
-    }
-
-    pub async fn pending_deliveries_all(&self) -> DbResult<Vec<DeliveryRow>> {
-        pending_deliveries_all_impl(self.db.read_pool()).await
-    }
-
-    pub async fn pending_deliveries_for_recipient(&self, recipient_kind: &str, recipient_id: &str, max_id: i64) -> DbResult<Vec<DeliveryRow>> {
-        pending_deliveries_for_recipient_impl(self.db.read_pool(), recipient_kind, recipient_id, max_id).await
-    }
-
-    pub async fn delivery_is_pending(&self, id: i64) -> DbResult<bool> {
-        delivery_is_pending_impl(self.db.read_pool(), id).await
     }
 
     pub async fn pending_deliveries_for_message(&self, message_id: &str) -> DbResult<i64> {

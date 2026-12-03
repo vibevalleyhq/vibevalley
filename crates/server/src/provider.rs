@@ -39,218 +39,199 @@ pub fn provider_display_name(adapter: ProviderConnectionAdapter) -> &'static str
     }
 }
 
+fn has_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|n| haystack.contains(n))
+}
+
 /// Infers normalized capability tags (`Chat` / `ASR` / `TTS` / `Realtime` / `Vision` / `Image`)
 /// from the provider adapter and model identifier.
 pub fn infer_model_capabilities(adapter: ProviderConnectionAdapter, model_id: &str) -> Vec<ModelCapability> {
-    let lower = model_id.to_ascii_lowercase();
+    use ModelCapability::*;
+    use ProviderConnectionAdapter as A;
+    let l = model_id.to_ascii_lowercase();
     let mut caps = Vec::new();
-    let mut push = |cap: ModelCapability| {
-        if !caps.contains(&cap) {
-            caps.push(cap);
+    let mut add = |list: &[ModelCapability]| {
+        for &cap in list {
+            if !caps.contains(&cap) {
+                caps.push(cap);
+            }
         }
     };
 
     match adapter {
-        ProviderConnectionAdapter::DeepSeek => {
-            push(ModelCapability::Chat);
-            if lower.contains("vl") || lower.contains("vision") {
-                push(ModelCapability::Vision);
+        A::DeepSeek => {
+            add(&[Chat]);
+            if has_any(&l, &["vl", "vision"]) {
+                add(&[Vision]);
             }
         }
-        ProviderConnectionAdapter::MiniMax => {
-            if lower.contains("speech") || lower.contains("tts") || lower.contains("t2a") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("asr") || lower.contains("transcribe") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("realtime") || lower.contains("live") {
-                push(ModelCapability::Realtime);
-            } else if lower.contains("image") {
-                push(ModelCapability::Image);
-            } else if lower.contains("vl") || lower.contains("vision") {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
+        A::MiniMax => {
+            if has_any(&l, &["speech", "tts", "t2a"]) {
+                add(&[Tts]);
+            } else if has_any(&l, &["asr", "transcribe"]) {
+                add(&[Asr]);
+            } else if has_any(&l, &["realtime", "live"]) {
+                add(&[Realtime]);
+            } else if l.contains("image") {
+                add(&[Image]);
+            } else if has_any(&l, &["vl", "vision"]) {
+                add(&[Chat, Vision]);
             } else {
-                push(ModelCapability::Chat);
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::Moss => {
-            if lower.contains("image") {
-                push(ModelCapability::Image);
-            } else if lower.contains("vl-realtime") {
-                push(ModelCapability::Vision);
-                push(ModelCapability::Realtime);
-            } else if lower.contains("-vl") || lower.contains("vision") {
-                push(ModelCapability::Vision);
-            } else if lower.contains("live") || lower.contains("realtime") {
-                push(ModelCapability::Realtime);
-            } else if lower.contains("transcribe") || lower.contains("asr") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("tts") || lower.contains("voice-generator") || lower.contains("speech") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("chat") {
-                push(ModelCapability::Chat);
+        A::Moss => {
+            if l.contains("image") {
+                add(&[Image]);
+            } else if l.contains("vl-realtime") {
+                add(&[Vision, Realtime]);
+            } else if has_any(&l, &["-vl", "vision"]) {
+                add(&[Vision]);
+            } else if has_any(&l, &["live", "realtime"]) {
+                add(&[Realtime]);
+            } else if has_any(&l, &["transcribe", "asr"]) {
+                add(&[Asr]);
+            } else if has_any(&l, &["tts", "voice-generator", "speech"]) {
+                add(&[Tts]);
+            } else if l.contains("chat") {
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::Kimi => {
-            push(ModelCapability::Chat);
-            if lower.contains("vision") || lower.contains("vl") || lower.contains("k2.5") || lower.contains("k2-5") {
-                push(ModelCapability::Vision);
+        A::Kimi => {
+            add(&[Chat]);
+            if has_any(&l, &["vision", "vl", "k2.5", "k2-5"]) {
+                add(&[Vision]);
             }
         }
-        ProviderConnectionAdapter::OpenRouter => {
-            if lower.contains("whisper") || lower.contains("transcribe") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("tts") {
-                push(ModelCapability::Tts);
-            } else if (lower.contains("dall-e") || lower.contains("flux") || lower.contains("imagen") || lower.contains("/image")) && !lower.contains("vision")
-            {
-                push(ModelCapability::Image);
+        A::OpenRouter => {
+            if has_any(&l, &["whisper", "transcribe"]) {
+                add(&[Asr]);
+            } else if l.contains("tts") {
+                add(&[Tts]);
+            } else if has_any(&l, &["dall-e", "flux", "imagen", "/image"]) && !l.contains("vision") {
+                add(&[Image]);
             } else {
-                push(ModelCapability::Chat);
-                if lower.contains("vision")
-                    || lower.contains("-vl")
-                    || lower.contains("vl-")
-                    || lower.contains("4o")
-                    || lower.contains("4.1")
-                    || lower.contains("claude-")
-                    || lower.contains("gemini-")
-                    || lower.contains("gpt-5")
-                    || lower.contains("pixtral")
-                    || lower.contains("multimodal")
-                {
-                    push(ModelCapability::Vision);
+                add(&[Chat]);
+                if has_any(
+                    &l,
+                    &["vision", "-vl", "vl-", "4o", "4.1", "claude-", "gemini-", "gpt-5", "pixtral", "multimodal"],
+                ) {
+                    add(&[Vision]);
                 }
             }
         }
-        ProviderConnectionAdapter::Qwen => {
-            if lower.contains("asr") || lower.contains("paraformer") || lower.contains("sensevoice") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("tts") || lower.contains("cosyvoice") || lower.contains("sambert") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("wanx") || lower.contains("qwen-image") || lower.contains("image") {
-                push(ModelCapability::Image);
-            } else if lower.contains("omni") || lower.contains("realtime") {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
-                push(ModelCapability::Realtime);
-            } else if lower.contains("-vl") || lower.contains("vision") || lower.contains("qvq") {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
+        A::Qwen => {
+            if has_any(&l, &["asr", "paraformer", "sensevoice"]) {
+                add(&[Asr]);
+            } else if has_any(&l, &["tts", "cosyvoice", "sambert"]) {
+                add(&[Tts]);
+            } else if has_any(&l, &["wanx", "qwen-image", "image"]) {
+                add(&[Image]);
+            } else if has_any(&l, &["omni", "realtime"]) {
+                add(&[Chat, Vision, Realtime]);
+            } else if has_any(&l, &["-vl", "vision", "qvq"]) {
+                add(&[Chat, Vision]);
             } else {
-                push(ModelCapability::Chat);
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::Zhipu => {
-            if lower.contains("cogview") || lower.contains("image") {
-                push(ModelCapability::Image);
-            } else if lower.contains("realtime") {
-                push(ModelCapability::Realtime);
-                push(ModelCapability::Chat);
-            } else if lower.contains("glm-4v") || lower.contains("glm-4.5v") || lower.contains("glm-4.6v") || lower.contains("-vl") || lower.contains("vision")
-            {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
+        A::Zhipu => {
+            if has_any(&l, &["cogview", "image"]) {
+                add(&[Image]);
+            } else if l.contains("realtime") {
+                add(&[Realtime, Chat]);
+            } else if has_any(&l, &["glm-4v", "glm-4.5v", "glm-4.6v", "-vl", "vision"]) {
+                add(&[Chat, Vision]);
             } else {
-                push(ModelCapability::Chat);
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::SiliconFlow => {
-            if lower.contains("sensevoice") || lower.contains("whisper") || lower.contains("asr") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("fish-speech") || lower.contains("cosyvoice") || lower.contains("tts") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("flux")
-                || lower.contains("kolors")
-                || lower.contains("stable-diffusion")
-                || lower.contains("janus")
-                || lower.contains("image")
-            {
-                push(ModelCapability::Image);
-            } else if lower.contains("-vl") || lower.contains("vl-") || lower.contains("vision") || lower.contains("qvq") {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
+        A::SiliconFlow => {
+            if has_any(&l, &["sensevoice", "whisper", "asr"]) {
+                add(&[Asr]);
+            } else if has_any(&l, &["fish-speech", "cosyvoice", "tts"]) {
+                add(&[Tts]);
+            } else if has_any(&l, &["flux", "kolors", "stable-diffusion", "janus", "image"]) {
+                add(&[Image]);
+            } else if has_any(&l, &["-vl", "vl-", "vision", "qvq"]) {
+                add(&[Chat, Vision]);
             } else {
-                push(ModelCapability::Chat);
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::Doubao => {
-            if lower.contains("seedream") || lower.contains("image") {
-                push(ModelCapability::Image);
-            } else if lower.contains("realtime") {
-                push(ModelCapability::Realtime);
-                push(ModelCapability::Chat);
-            } else if lower.contains("asr") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("tts") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("vision") || lower.contains("-vl") {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
+        A::Doubao => {
+            if has_any(&l, &["seedream", "image"]) {
+                add(&[Image]);
+            } else if l.contains("realtime") {
+                add(&[Realtime, Chat]);
+            } else if l.contains("asr") {
+                add(&[Asr]);
+            } else if l.contains("tts") {
+                add(&[Tts]);
+            } else if has_any(&l, &["vision", "-vl"]) {
+                add(&[Chat, Vision]);
             } else {
-                push(ModelCapability::Chat);
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::OpenAi => {
-            if lower.contains("realtime") {
-                push(ModelCapability::Realtime);
-                push(ModelCapability::Chat);
-            } else if lower.contains("whisper") || lower.contains("transcribe") {
-                push(ModelCapability::Asr);
-            } else if lower.starts_with("tts-") || lower.contains("-tts") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("dall-e") || lower.contains("image") {
-                push(ModelCapability::Image);
-            } else if lower.contains("4o") || lower.contains("4.1") || lower.contains("turbo") || lower.contains("gpt-5") || lower.contains("vision") {
-                push(ModelCapability::Chat);
-                push(ModelCapability::Vision);
-                if lower.contains("audio") {
-                    push(ModelCapability::Tts);
-                    push(ModelCapability::Asr);
+        A::OpenAi => {
+            if l.contains("realtime") {
+                add(&[Realtime, Chat]);
+            } else if has_any(&l, &["whisper", "transcribe"]) {
+                add(&[Asr]);
+            } else if l.starts_with("tts-") || l.contains("-tts") {
+                add(&[Tts]);
+            } else if has_any(&l, &["dall-e", "image"]) {
+                add(&[Image]);
+            } else if has_any(&l, &["4o", "4.1", "turbo", "gpt-5", "vision"]) {
+                add(&[Chat, Vision]);
+                if l.contains("audio") {
+                    add(&[Tts, Asr]);
                 }
             } else {
-                push(ModelCapability::Chat);
+                add(&[Chat]);
             }
         }
-        ProviderConnectionAdapter::Anthropic => {
-            push(ModelCapability::Chat);
-            if lower.starts_with("claude-") {
-                push(ModelCapability::Vision);
+        A::Anthropic => {
+            add(&[Chat]);
+            if l.starts_with("claude-") {
+                add(&[Vision]);
             }
         }
-        ProviderConnectionAdapter::Gemini => {
-            if lower.contains("imagen") || lower.contains("image-generation") {
-                push(ModelCapability::Image);
-            } else if !lower.contains("embedding") {
-                push(ModelCapability::Chat);
-                if lower.contains("gemini") || lower.contains("vision") {
-                    push(ModelCapability::Vision);
+        A::Gemini => {
+            if has_any(&l, &["imagen", "image-generation"]) {
+                add(&[Image]);
+            } else if !l.contains("embedding") {
+                add(&[Chat]);
+                if has_any(&l, &["gemini", "vision"]) {
+                    add(&[Vision]);
                 }
-                if lower.contains("live") || lower.contains("realtime") {
-                    push(ModelCapability::Realtime);
+                if has_any(&l, &["live", "realtime"]) {
+                    add(&[Realtime]);
                 }
             }
         }
-        ProviderConnectionAdapter::Grok => {
-            if lower.contains("image") {
-                push(ModelCapability::Image);
+        A::Grok => {
+            if l.contains("image") {
+                add(&[Image]);
             } else {
-                push(ModelCapability::Chat);
-                if lower.contains("vision") || lower.contains("grok-2-vision") || lower.contains("grok-3") || lower.contains("grok-4") {
-                    push(ModelCapability::Vision);
+                add(&[Chat]);
+                if has_any(&l, &["vision", "grok-2-vision", "grok-3", "grok-4"]) {
+                    add(&[Vision]);
                 }
             }
         }
-        ProviderConnectionAdapter::CustomOpenAi => {
-            if lower.contains("whisper") || lower.contains("asr") {
-                push(ModelCapability::Asr);
-            } else if lower.contains("tts") {
-                push(ModelCapability::Tts);
-            } else if lower.contains("dall-e") || lower.contains("image") {
-                push(ModelCapability::Image);
+        A::CustomOpenAi => {
+            if has_any(&l, &["whisper", "asr"]) {
+                add(&[Asr]);
+            } else if l.contains("tts") {
+                add(&[Tts]);
+            } else if has_any(&l, &["dall-e", "image"]) {
+                add(&[Image]);
             } else {
-                push(ModelCapability::Chat);
-                if lower.contains("vl") || lower.contains("vision") || lower.contains("4o") || lower.contains("claude") || lower.contains("gemini") {
-                    push(ModelCapability::Vision);
+                add(&[Chat]);
+                if has_any(&l, &["vl", "vision", "4o", "claude", "gemini"]) {
+                    add(&[Vision]);
                 }
             }
         }
@@ -313,6 +294,35 @@ fn validate_binding(next: &Providers, u: Use, b: &ProviderBinding) -> Result<(),
     Ok(())
 }
 
+fn resolve_key_and_base_url(
+    key_in: &Option<Option<String>>,
+    base_url_in: &Option<Option<String>>,
+    prev_key: Option<&Secret>,
+    prev_base_url: Option<&String>,
+) -> Result<(Secret, Option<String>), ApiError> {
+    let key = match key_in {
+        None => prev_key.cloned().unwrap_or_default(),
+        Some(None) => Secret::default(),
+        Some(Some(k)) => Secret::new(k.trim()),
+    };
+    let given_empty = matches!(key_in, Some(Some(_))) && key.is_empty();
+    if given_empty || key.expose().chars().any(char::is_whitespace) || key.expose().encode_utf16().count() > 4096 {
+        return Err(refuse("server.provider.key"));
+    }
+    let base_url = match base_url_in {
+        None => prev_base_url.cloned(),
+        Some(None) => None,
+        Some(Some(u)) => {
+            let trimmed = u.trim().trim_end_matches('/').to_string();
+            if trimmed.is_empty() || !good_base_url(&trimmed) {
+                return Err(refuse("server.provider.baseUrl"));
+            }
+            Some(trimmed)
+        }
+    };
+    Ok((key, base_url))
+}
+
 /// Lays `update` over `current` providers; refused when invalid or stale.
 pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<Providers, ApiError> {
     if update.revision != current.revision {
@@ -332,26 +342,7 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
             return Err(refuse("server.provider.name"));
         }
         let prev = current.connections.iter().find(|c| c.id == input.id);
-        let key = match &input.key {
-            None => prev.map(|c| c.key.clone()).unwrap_or_default(),
-            Some(None) => Secret::default(),
-            Some(Some(k)) => Secret::new(k.trim()),
-        };
-        let given_empty = matches!(&input.key, Some(Some(_))) && key.is_empty();
-        if given_empty || key.expose().chars().any(char::is_whitespace) || key.expose().encode_utf16().count() > 4096 {
-            return Err(refuse("server.provider.key"));
-        }
-        let base_url = match &input.base_url {
-            None => prev.and_then(|c| c.base_url.clone()),
-            Some(None) => None,
-            Some(Some(u)) => {
-                let trimmed = u.trim().trim_end_matches('/').to_string();
-                if trimmed.is_empty() || !good_base_url(&trimmed) {
-                    return Err(refuse("server.provider.baseUrl"));
-                }
-                Some(trimmed)
-            }
-        };
+        let (key, base_url) = resolve_key_and_base_url(&input.key, &input.base_url, prev.map(|c| &c.key), prev.and_then(|c| c.base_url.as_ref()))?;
         let (models, verification) = match prev {
             Some(p) if p.adapter == input.adapter && p.key == key && p.base_url == base_url && !key.is_empty() => (p.models.clone(), p.verification.clone()),
             _ => (Vec::new(), None),
@@ -379,26 +370,7 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
         None => current.web_search.clone(),
         Some(ws) => {
             let prev = current.web_search.as_ref();
-            let key = match &ws.key {
-                None => prev.map(|p| p.key.clone()).unwrap_or_default(),
-                Some(None) => Secret::default(),
-                Some(Some(k)) => Secret::new(k.trim()),
-            };
-            let given_empty = matches!(&ws.key, Some(Some(_))) && key.is_empty();
-            if given_empty || key.expose().chars().any(char::is_whitespace) || key.expose().encode_utf16().count() > 4096 {
-                return Err(refuse("server.provider.key"));
-            }
-            let base_url = match &ws.base_url {
-                None => prev.and_then(|p| p.base_url.clone()),
-                Some(None) => None,
-                Some(Some(u)) => {
-                    let trimmed = u.trim().trim_end_matches('/').to_string();
-                    if trimmed.is_empty() || !good_base_url(&trimmed) {
-                        return Err(refuse("server.provider.baseUrl"));
-                    }
-                    Some(trimmed)
-                }
-            };
+            let (key, base_url) = resolve_key_and_base_url(&ws.key, &ws.base_url, prev.map(|p| &p.key), prev.and_then(|p| p.base_url.as_ref()))?;
             Some(StoredWebSearch {
                 engine: ws.engine,
                 key,
