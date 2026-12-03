@@ -654,6 +654,12 @@ export type NoteCanvasPinImageRequest = { id: NoteId, uri: string, attachmentId?
 
 export type NoteCanvasMutationResult = { noteId: NoteId, seq: number, frameId?: string, createdIds: Array<string>, bounds: CanvasRect, };
 
+export type NoteCanvasMeetingWrapUpRequest = { id: NoteId, docTitle?: string, createIssues?: boolean, repo?: string, channel?: string, };
+
+export type NoteCanvasWrapUpIssue = { id: IssueId, number: number, title: string, };
+
+export type NoteCanvasMeetingWrapUpResult = { docId: NoteId, docTitle: string, createdIssues: Array<NoteCanvasWrapUpIssue>, };
+
 export const BaseColumnKindValues = ["text", "number", "select", "multiSelect", "date", "checkbox", "media", "issueRef", "agentRef", "agentAction", "noteRef", "formula", "rating", "progress", "url", "compare"] as const;
 export type BaseColumnKind = (typeof BaseColumnKindValues)[number];
 

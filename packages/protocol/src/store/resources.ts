@@ -280,6 +280,12 @@ const WRITE_TAGS: WriteTagTable = {
   "note.canvas.drawFlowchart": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
   "note.canvas.addSticky": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
   "note.canvas.pinImage": (input) => [resourceTag.note(input.id), resourceTag.noteFiles(input.id)],
+  "note.canvas.meetingWrapUp": (input, result) => [
+    resourceTag.note(input.id),
+    resourceTag.notes(),
+    resourceTag.noteLinks("note", input.id),
+    ...(result !== undefined ? [resourceTag.note(result.docId)] : []),
+  ],
   "note.file.write": (input) =>
     noteFilePathTags(
       input.id,

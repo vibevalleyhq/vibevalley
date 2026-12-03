@@ -527,7 +527,24 @@
     "curveOrthogonal": "直角折线",
     "curveStraight": "直线",
     "styleSolid": "实线",
-    "styleDashed": "虚线"
+    "styleDashed": "虚线",
+    "meeting": {
+      "toggle": "会议模式",
+      "exit": "结束会议",
+      "statusReady": "MOSS Live 待命",
+      "statusConnecting": "语音连接中…",
+      "statusListening": "语音聆听中",
+      "statusSpeaking": "语音播报中",
+      "statusMuted": "已静音",
+      "agentsCount": "{n} 位队友在线",
+      "selectedCount": "已选中 {n} 个元素",
+      "viewportSynced": "视口已同步",
+      "wrapUp": "散会归档",
+      "wrappingUp": "正在归档…",
+      "wrapUpDone": "已生成纪要「{title}」",
+      "wrapUpDoneWithIssues": "已生成纪要「{title}」并创建 {n} 条工单",
+      "openMinutes": "打开纪要"
+    }
   },
   "standalone": {
     "missing": "这篇笔记已经删掉了，或者没有这篇笔记。",

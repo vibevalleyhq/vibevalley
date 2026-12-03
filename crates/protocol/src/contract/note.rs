@@ -2356,6 +2356,40 @@ pub struct NoteCanvasMutationResult {
     pub bounds: CanvasRect,
 }
 
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasMeetingWrapUpRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub doc_title: Option<String>,
+    pub create_issues: Option<bool>,
+    pub repo: Option<String>,
+    pub channel: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasWrapUpIssue {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+    pub id: IssueId,
+    pub number: i64,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCanvasMeetingWrapUpResult {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub doc_id: NoteId,
+    pub doc_title: String,
+    pub created_issues: Vec<NoteCanvasWrapUpIssue>,
+}
+
 // ============================================================================
 // Multi-Dimensional Database Base (#32, #38, #40)
 // ============================================================================
@@ -3189,6 +3223,9 @@ crate::typescript::module! {
     NoteCanvasAddStickyRequest,
     NoteCanvasPinImageRequest,
     NoteCanvasMutationResult,
+    NoteCanvasMeetingWrapUpRequest,
+    NoteCanvasWrapUpIssue,
+    NoteCanvasMeetingWrapUpResult,
     BaseColumnKind,
     BaseViewKind,
     BaseRowDensity,

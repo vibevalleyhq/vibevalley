@@ -1101,6 +1101,359 @@ pub fn project_canvas_from_snapshot(snap: &DocSnapshot) -> Option<CanvasDocument
     Some(doc)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasFrameSummary {
+    pub id: String,
+    pub title: String,
+    pub child_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasStickySummary {
+    pub id: String,
+    pub category: CanvasStickyCategory,
+    pub title: String,
+    pub body: Option<String>,
+    pub frame_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasImageSummary {
+    pub id: String,
+    pub alt: Option<String>,
+    pub uri: String,
+    pub frame_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasFlowEdgeSummary {
+    pub from_title: String,
+    pub to_title: String,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CanvasMeetingSummary {
+    pub frames: Vec<CanvasFrameSummary>,
+    pub topics: Vec<CanvasStickySummary>,
+    pub decisions: Vec<CanvasStickySummary>,
+    pub risks: Vec<CanvasStickySummary>,
+    pub todos: Vec<CanvasStickySummary>,
+    pub flow_nodes: Vec<String>,
+    pub flow_edges: Vec<CanvasFlowEdgeSummary>,
+    pub images: Vec<CanvasImageSummary>,
+    pub total_elements: usize,
+}
+
+fn element_label(obj: &Map<String, Value>) -> String {
+    for key in ["title", "label", "text"] {
+        if let Some(s) = obj.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            return s.to_owned();
+        }
+    }
+    obj.get("id").and_then(Value::as_str).unwrap_or("").trim().to_owned()
+}
+
+fn infer_sticky_category(obj: &Map<String, Value>) -> CanvasStickyCategory {
+    if let Some(cat) = obj.get("category").and_then(Value::as_str) {
+        match cat.trim().to_ascii_lowercase().as_str() {
+            "topic" => return CanvasStickyCategory::Topic,
+            "decision" => return CanvasStickyCategory::Decision,
+            "risk" => return CanvasStickyCategory::Risk,
+            "todo" => return CanvasStickyCategory::Todo,
+            _ => {}
+        }
+    }
+    if let Some(badge) = obj.get("badge").and_then(Value::as_str).map(str::trim) {
+        match badge {
+            "结论" | "Decision" | "decision" => return CanvasStickyCategory::Decision,
+            "风险" | "Risk" | "risk" => return CanvasStickyCategory::Risk,
+            "待办" | "Todo" | "todo" | "TODO" => return CanvasStickyCategory::Todo,
+            "议题" | "Topic" | "topic" => return CanvasStickyCategory::Topic,
+            _ => {}
+        }
+    }
+    match obj.get("fill").and_then(Value::as_str).map(str::trim) {
+        Some("leaf") => CanvasStickyCategory::Decision,
+        Some("berry") => CanvasStickyCategory::Risk,
+        Some("sun") => CanvasStickyCategory::Todo,
+        _ => CanvasStickyCategory::Topic,
+    }
+}
+
+/// Extracts frames, categorized stickies, flowchart nodes/edges, and pinned images
+/// from a whiteboard `CanvasDocument`.
+pub fn summarize_canvas(doc: &CanvasDocument) -> CanvasMeetingSummary {
+    let mut summary = CanvasMeetingSummary {
+        total_elements: doc.elements.len(),
+        ..Default::default()
+    };
+
+    let mut child_counts: HashMap<String, usize> = HashMap::new();
+    let mut node_titles: HashMap<String, String> = HashMap::new();
+
+    for (id, val) in &doc.elements {
+        let Some(obj) = val.as_object() else { continue };
+        if let Some(pid) = obj.get("parentId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            *child_counts.entry(pid.to_owned()).or_insert(0) += 1;
+        }
+        node_titles.insert(id.clone(), element_label(obj));
+    }
+
+    for (id, val) in &doc.elements {
+        let Some(obj) = val.as_object() else { continue };
+        let el_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        let shape = obj.get("shape").and_then(Value::as_str).unwrap_or("");
+        let parent_id = obj
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let title = element_label(obj);
+        let body = obj
+            .get("body")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+
+        match el_type {
+            "container" | "frame" | "group" => {
+                summary.frames.push(CanvasFrameSummary {
+                    id: id.clone(),
+                    title,
+                    child_count: child_counts.get(id).copied().unwrap_or(0),
+                });
+            }
+            "image" => {
+                let uri = obj.get("uri").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                let alt = obj
+                    .get("alt")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                summary.images.push(CanvasImageSummary {
+                    id: id.clone(),
+                    alt,
+                    uri,
+                    frame_id: parent_id,
+                });
+            }
+            "arrow" | "edge" => {
+                let from_id = obj
+                    .get("from")
+                    .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
+                    .unwrap_or("");
+                let to_id = obj
+                    .get("to")
+                    .and_then(|v| v.get("id").and_then(Value::as_str).or_else(|| v.as_str()))
+                    .unwrap_or("");
+                if !from_id.is_empty() && !to_id.is_empty() {
+                    let from_title = node_titles.get(from_id).cloned().unwrap_or_else(|| from_id.to_owned());
+                    let to_title = node_titles.get(to_id).cloned().unwrap_or_else(|| to_id.to_owned());
+                    let label = obj
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned);
+                    summary.flow_edges.push(CanvasFlowEdgeSummary { from_title, to_title, label });
+                }
+            }
+            "shape" if shape == "sticky" || obj.get("category").is_some() => {
+                let category = infer_sticky_category(obj);
+                let sticky = CanvasStickySummary {
+                    id: id.clone(),
+                    category,
+                    title,
+                    body,
+                    frame_id: parent_id,
+                };
+                match category {
+                    CanvasStickyCategory::Topic => summary.topics.push(sticky),
+                    CanvasStickyCategory::Decision => summary.decisions.push(sticky),
+                    CanvasStickyCategory::Risk => summary.risks.push(sticky),
+                    CanvasStickyCategory::Todo => summary.todos.push(sticky),
+                }
+            }
+            "shape" | "card" | "text" if !title.is_empty() => {
+                summary.flow_nodes.push(title);
+            }
+            _ => {}
+        }
+    }
+
+    summary
+}
+
+fn clean_todo_title(raw: &str) -> String {
+    let mut s = raw.trim();
+    for prefix in ["- [ ]", "- [x]", "- [X]", "[ ]", "[x]", "[X]", "TODO:", "todo:", "待办：", "待办:", "- "] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest.trim();
+        }
+    }
+    s.to_owned()
+}
+
+/// Extracts deduplicated `(title, description)` pairs from all `todo` stickies on the board.
+pub fn extract_deduped_todo_items(summary: &CanvasMeetingSummary, board_title: &str, board_note_id: &str) -> Vec<(String, String)> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for sticky in &summary.todos {
+        let title = clean_todo_title(&sticky.title);
+        if title.is_empty() {
+            continue;
+        }
+        let norm = title.to_lowercase();
+        if !seen.insert(norm) {
+            continue;
+        }
+        let mut desc = String::new();
+        if let Some(body) = sticky.body.as_deref().filter(|b| !b.is_empty()) {
+            desc.push_str(body);
+            desc.push_str("\n\n");
+        }
+        desc.push_str(&format!("From whiteboard [[note:{board_note_id}]] ({board_title})."));
+        out.push((title, desc));
+    }
+    out
+}
+
+/// Renders a structured Markdown meeting minutes document from a whiteboard summary.
+pub fn render_meeting_minutes_markdown(board_title: &str, board_note_id: &str, summary: &CanvasMeetingSummary) -> String {
+    let mut md = String::new();
+    md.push_str(&format!("# {board_title} · Meeting Minutes\n\n"));
+    md.push_str(&format!("Source whiteboard: [[note:{board_note_id}]]\n\n"));
+
+    if !summary.frames.is_empty() {
+        md.push_str("## Frames\n\n");
+        for f in &summary.frames {
+            md.push_str(&format!("- **{}** ({} elements)\n", f.title, f.child_count));
+        }
+        md.push('\n');
+    }
+
+    if !summary.topics.is_empty() {
+        md.push_str("## Topics\n\n");
+        for item in &summary.topics {
+            match item.body.as_deref() {
+                Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
+                None => md.push_str(&format!("- {}\n", item.title)),
+            }
+        }
+        md.push('\n');
+    }
+
+    if !summary.decisions.is_empty() {
+        md.push_str("## Decisions\n\n");
+        for item in &summary.decisions {
+            match item.body.as_deref() {
+                Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
+                None => md.push_str(&format!("- {}\n", item.title)),
+            }
+        }
+        md.push('\n');
+    }
+
+    if !summary.risks.is_empty() {
+        md.push_str("## Risks\n\n");
+        for item in &summary.risks {
+            match item.body.as_deref() {
+                Some(b) => md.push_str(&format!("- **{}**: {b}\n", item.title)),
+                None => md.push_str(&format!("- {}\n", item.title)),
+            }
+        }
+        md.push('\n');
+    }
+
+    if !summary.todos.is_empty() {
+        md.push_str("## Action Items\n\n");
+        for item in &summary.todos {
+            let clean = clean_todo_title(&item.title);
+            let title = if clean.is_empty() { &item.title } else { &clean };
+            match item.body.as_deref() {
+                Some(b) => md.push_str(&format!("- [ ] **{title}** — {b}\n")),
+                None => md.push_str(&format!("- [ ] {title}\n")),
+            }
+        }
+        md.push('\n');
+    }
+
+    if !summary.flow_edges.is_empty() || !summary.flow_nodes.is_empty() {
+        md.push_str("## Flowcharts & Diagrams\n\n");
+        for edge in &summary.flow_edges {
+            match edge.label.as_deref() {
+                Some(lbl) => md.push_str(&format!("- {} --({})--> {}\n", edge.from_title, lbl, edge.to_title)),
+                None => md.push_str(&format!("- {} --> {}\n", edge.from_title, edge.to_title)),
+            }
+        }
+        if summary.flow_edges.is_empty() {
+            for node in &summary.flow_nodes {
+                md.push_str(&format!("- {node}\n"));
+            }
+        }
+        md.push('\n');
+    }
+
+    if !summary.images.is_empty() {
+        md.push_str("## Pinned Visuals\n\n");
+        for img in &summary.images {
+            let label = img.alt.as_deref().unwrap_or(&img.id);
+            md.push_str(&format!("- {label} (`{}`)\n", img.uri));
+        }
+        md.push('\n');
+    }
+
+    md
+}
+
+/// Builds a concise structured JSON snapshot of a whiteboard for `VoiceAgentHost`'s fast `whiteboard_snapshot` tool.
+pub fn format_canvas_snapshot_for_voice(board_title: &str, note_id: &str, doc: &CanvasDocument, selected_ids: &[String]) -> Value {
+    let summary = summarize_canvas(doc);
+    let selected: Vec<Value> = selected_ids
+        .iter()
+        .filter_map(|id| {
+            let obj = doc.elements.get(id)?.as_object()?;
+            Some(json!({
+                "id": id,
+                "type": obj.get("type").and_then(Value::as_str).unwrap_or("unknown"),
+                "title": element_label(obj),
+            }))
+        })
+        .collect();
+    let frames: Vec<Value> = summary
+        .frames
+        .iter()
+        .map(|f| json!({ "id": f.id, "title": f.title, "children": f.child_count }))
+        .collect();
+    let stickies = |items: &[CanvasStickySummary]| -> Vec<Value> {
+        items
+            .iter()
+            .map(|s| json!({ "id": s.id, "title": s.title, "frameId": s.frame_id }))
+            .collect()
+    };
+
+    json!({
+        "noteId": note_id,
+        "title": board_title,
+        "totalElements": summary.total_elements,
+        "frames": frames,
+        "stickies": {
+            "topic": stickies(&summary.topics),
+            "decision": stickies(&summary.decisions),
+            "risk": stickies(&summary.risks),
+            "todo": stickies(&summary.todos),
+        },
+        "flowNodeCount": summary.flow_nodes.len(),
+        "flowEdgeCount": summary.flow_edges.len(),
+        "imageCount": summary.images.len(),
+        "selected": selected,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1434,5 +1787,140 @@ mod tests {
         let r2 = doc.element_rect("frm_2").unwrap();
         assert!(!r1.intersects_with_margin(r2, FRAME_GAP - 1.0), "r1={r1:?} must not overlap r2={r2:?}");
         assert!(r2.x >= r1.right() + FRAME_GAP - 0.5);
+    }
+
+    #[test]
+    fn summarize_canvas_renders_meeting_minutes_dedupes_todos_and_formats_voice_snapshot() {
+        let mut doc = CanvasDocument::default();
+        let f1 = allocate_frame(
+            &mut doc,
+            &NoteCanvasAllocateFrameRequest {
+                id: "wb1".into(),
+                title: "Architecture".into(),
+                frame_id: Some("frm_arch".into()),
+                width: Some(JsNumber(720.0)),
+                height: Some(JsNumber(400.0)),
+                fill: None,
+                placement: None,
+                near_element_id: None,
+                agent: None,
+                origin: None,
+                summary: None,
+            },
+            "frm_arch",
+        )
+        .unwrap();
+
+        draw_flowchart(
+            &mut doc,
+            &NoteCanvasDrawFlowchartRequest {
+                id: "wb1".into(),
+                frame_id: Some(f1.frame_id.clone()),
+                frame_title: None,
+                frame_fill: None,
+                direction: Some(CanvasFlowDirection::Lr),
+                nodes: vec![
+                    CanvasFlowNodeInput { id: "n1".into(), title: "Voice Hub".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                    CanvasFlowNodeInput { id: "n2".into(), title: "CRDT Board".into(), body: None, badge: None, shape: None, fill: None, w: None, h: None },
+                ],
+                edges: vec![CanvasFlowEdgeInput {
+                    id: None,
+                    from: "n1".into(),
+                    to: "n2".into(),
+                    label: Some("sync".into()),
+                    style: None,
+                    curve: None,
+                }],
+                agent: None,
+                origin: None,
+                summary: None,
+            },
+            "unused",
+        )
+        .unwrap();
+
+        for (cat, title, body) in [
+            (CanvasStickyCategory::Topic, "Full-duplex latency", Some("Keep fast tools < 50ms")),
+            (CanvasStickyCategory::Decision, "Use LoroMap per element", None),
+            (CanvasStickyCategory::Risk, "Audio barge-in jitter", Some("Flush playback immediately")),
+            (CanvasStickyCategory::Todo, "- [ ] Ship Phase 3 wrap-up", Some("Create minutes Doc + issues")),
+            (CanvasStickyCategory::Todo, "TODO: ship phase 3 wrap-up", None),
+            (CanvasStickyCategory::Todo, "待办：Add VDP screenshot test", None),
+        ] {
+            let stk_id = format!("stk_{}", doc.elements.len());
+            add_sticky(
+                &mut doc,
+                &NoteCanvasAddStickyRequest {
+                    id: "wb1".into(),
+                    category: cat,
+                    title: title.into(),
+                    body: body.map(str::to_owned),
+                    sticky_id: None,
+                    frame_id: Some(f1.frame_id.clone()),
+                    near_element_id: None,
+                    x: None,
+                    y: None,
+                    w: None,
+                    h: None,
+                    agent: None,
+                    origin: None,
+                    summary: None,
+                },
+                &stk_id,
+            )
+            .unwrap();
+        }
+
+        pin_image(
+            &mut doc,
+            &NoteCanvasPinImageRequest {
+                id: "wb1".into(),
+                uri: "asset/diagram.png".into(),
+                attachment_id: None,
+                alt: Some("System Diagram".into()),
+                element_id: Some("img_1".into()),
+                frame_id: None,
+                near_element_id: None,
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                agent: None,
+                origin: None,
+                summary: None,
+            },
+            "img_1",
+        )
+        .unwrap();
+
+        let summary = summarize_canvas(&doc);
+        assert_eq!(summary.frames.len(), 1);
+        assert_eq!(summary.topics.len(), 1);
+        assert_eq!(summary.decisions.len(), 1);
+        assert_eq!(summary.risks.len(), 1);
+        assert_eq!(summary.todos.len(), 3);
+        assert_eq!(summary.flow_edges.len(), 1);
+        assert_eq!(summary.images.len(), 1);
+
+        let todos = extract_deduped_todo_items(&summary, "Sprint Review", "wb1");
+        assert_eq!(todos.len(), 2);
+        assert_eq!(todos[0].0, "Ship Phase 3 wrap-up");
+        assert!(todos[0].1.contains("[[note:wb1]]"));
+        assert_eq!(todos[1].0, "Add VDP screenshot test");
+
+        let md = render_meeting_minutes_markdown("Sprint Review", "wb1", &summary);
+        assert!(md.contains("# Sprint Review · Meeting Minutes"));
+        assert!(md.contains("## Decisions"));
+        assert!(md.contains("## Risks"));
+        assert!(md.contains("- [ ] **Ship Phase 3 wrap-up**"));
+        assert!(md.contains("Voice Hub --(sync)--> CRDT Board"));
+        assert!(md.contains("System Diagram"));
+
+        let snap = format_canvas_snapshot_for_voice("Sprint Review", "wb1", &doc, &["n1".into()]);
+        assert_eq!(snap["noteId"], "wb1");
+        assert_eq!(snap["frames"].as_array().unwrap().len(), 1);
+        assert_eq!(snap["stickies"]["todo"].as_array().unwrap().len(), 3);
+        assert_eq!(snap["selected"][0]["id"], "n1");
+        assert_eq!(snap["selected"][0]["title"], "Voice Hub");
     }
 }

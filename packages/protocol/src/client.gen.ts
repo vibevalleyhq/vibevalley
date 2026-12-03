@@ -432,6 +432,8 @@ export abstract class VibeValleyApiMethods {
       addSticky: (a: T.NoteCanvasAddStickyRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.addSticky", a, options),
       /** Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard. */
       pinImage: (a: T.NoteCanvasPinImageRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.pinImage", a, options),
+      /** Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies. */
+      meetingWrapUp: (a: T.NoteCanvasMeetingWrapUpRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMeetingWrapUpResult> => this.call("note.canvas.meetingWrapUp", a, options),
     },
     collab: {
       /** Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector. */

@@ -3151,6 +3151,23 @@ export const catalogs = {
         curveStraight: "直线",
         styleSolid: "实线",
         styleDashed: "虚线",
+        meeting: {
+          toggle: "会议模式",
+          exit: "结束会议",
+          statusReady: "MOSS Live 待命",
+          statusConnecting: "语音连接中…",
+          statusListening: "语音聆听中",
+          statusSpeaking: "语音播报中",
+          statusMuted: "已静音",
+          agentsCount: "{n} 位队友在线",
+          selectedCount: "已选中 {n} 个元素",
+          viewportSynced: "视口已同步",
+          wrapUp: "散会归档",
+          wrappingUp: "正在归档…",
+          wrapUpDone: "已生成纪要「{title}」",
+          wrapUpDoneWithIssues: "已生成纪要「{title}」并创建 {n} 条工单",
+          openMinutes: "打开纪要",
+        },
       },
       standalone: { missing: "这篇笔记已经删掉了，或者没有这篇笔记。", version: "第 {version} 稿", live: "最新" },
       applet: {
@@ -8041,6 +8058,23 @@ export const catalogs = {
         curveStraight: "Straight",
         styleSolid: "Solid",
         styleDashed: "Dashed",
+        meeting: {
+          toggle: "Meeting",
+          exit: "End meeting",
+          statusReady: "MOSS Live ready",
+          statusConnecting: "Connecting voice…",
+          statusListening: "Listening",
+          statusSpeaking: "Speaking",
+          statusMuted: "Muted",
+          agentsCount: "{n} teammates active",
+          selectedCount: "{n} selected",
+          viewportSynced: "Viewport synced",
+          wrapUp: "Wrap up",
+          wrappingUp: "Wrapping up…",
+          wrapUpDone: "Archived minutes “{title}”",
+          wrapUpDoneWithIssues: "Archived “{title}” and created {n} issues",
+          openMinutes: "Open minutes",
+        },
       },
       standalone: { missing: "This note was deleted, or there is no such note.", version: "v{version}", live: "Live" },
       applet: {
@@ -13089,6 +13123,21 @@ export interface Messages {
   "web.note.whiteboard.fitView": undefined;
   "web.note.whiteboard.inspector": undefined;
   "web.note.whiteboard.label": undefined;
+  "web.note.whiteboard.meeting.agentsCount": { readonly n: string | number };
+  "web.note.whiteboard.meeting.exit": undefined;
+  "web.note.whiteboard.meeting.openMinutes": undefined;
+  "web.note.whiteboard.meeting.selectedCount": { readonly n: string | number };
+  "web.note.whiteboard.meeting.statusConnecting": undefined;
+  "web.note.whiteboard.meeting.statusListening": undefined;
+  "web.note.whiteboard.meeting.statusMuted": undefined;
+  "web.note.whiteboard.meeting.statusReady": undefined;
+  "web.note.whiteboard.meeting.statusSpeaking": undefined;
+  "web.note.whiteboard.meeting.toggle": undefined;
+  "web.note.whiteboard.meeting.viewportSynced": undefined;
+  "web.note.whiteboard.meeting.wrapUp": undefined;
+  "web.note.whiteboard.meeting.wrapUpDone": { readonly title: string | number };
+  "web.note.whiteboard.meeting.wrapUpDoneWithIssues": { readonly n: string | number; readonly title: string | number };
+  "web.note.whiteboard.meeting.wrappingUp": undefined;
   "web.note.whiteboard.noSticker": undefined;
   "web.note.whiteboard.pan": undefined;
   "web.note.whiteboard.pen": undefined;

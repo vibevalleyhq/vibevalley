@@ -40,6 +40,8 @@ macro_rules! endpoints {
             NoteCanvasAddSticky "note.canvas.addSticky" (NoteCanvasAddStickyRequest) -> (NoteCanvasMutationResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard.
             NoteCanvasPinImage "note.canvas.pinImage" (NoteCanvasPinImageRequest) -> (NoteCanvasMutationResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies.
+            NoteCanvasMeetingWrapUp "note.canvas.meetingWrapUp" (NoteCanvasMeetingWrapUpRequest) -> (NoteCanvasMeetingWrapUpResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet.
             NoteBaseView "note.base.view" (BaseViewRequest) -> (BaseViewSnapshot) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Inserts or updates a row in a `base` note sheet.

@@ -12,8 +12,9 @@ use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_docume
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BizCode, Caller, EntityKind, EntityLink, EntityLinkDeleteRequest,
     EntityLinkListRequest, EntityLinkListResult, EntityLinkUpsertRequest, EntityRef, IssueUpdateInput, LinkOrigin, MediaUnderstandingAuthorizationRequest,
-    MediaUnderstandingJob, Note, NoteCard, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput,
-    NoteUpdateRequest, NoteVersionRequest, RelationKind, SuggestionChange,
+    MediaUnderstandingJob, Note, NoteCanvasMeetingWrapUpRequest, NoteCanvasMeetingWrapUpResult, NoteCanvasWrapUpIssue, NoteCard, NoteFileWriteRequest,
+    NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, NoteUpdateRequest, NoteVersionRequest, RelationKind,
+    SuggestionChange,
 };
 
 use crate::channel::{ChannelMessageEvent, Chat};
@@ -236,6 +237,100 @@ impl NoteWorkflow {
         }
         let (maker, _, _) = self.note.caller_meta(ctx);
         self.note.apply_base_agent_column_outcomes(&maker, &plan, &outcomes).await
+    }
+
+    /// Archives a collaborative whiteboard into a structured Block Doc meeting minutes note
+    /// linked back to the whiteboard, and optionally batch-creates Issues from `todo` stickies.
+    pub async fn canvas_meeting_wrap_up(
+        &self,
+        ctx: &CallerContext,
+        req: &NoteCanvasMeetingWrapUpRequest,
+    ) -> Result<NoteCanvasMeetingWrapUpResult, ApiError> {
+        let prepared = self
+            .note
+            .canvas_prepare_meeting_wrap_up(&req.id, req.doc_title.as_deref())
+            .await?;
+
+        let created_doc = self
+            .create_for_caller(
+                ctx,
+                &NoteRequest {
+                    title: prepared.doc_title.clone(),
+                    note_type: NoteType::Doc,
+                    parent_id: Some(prepared.board_note_id.clone()),
+                    sort_order: None,
+                    in_tree: Some(true),
+                    content: Some(prepared.doc_json),
+                    markdown: None,
+                    files: None,
+                    announce: Some(false),
+                    note: None,
+                    channel: req.channel.clone(),
+                    issue: None,
+                },
+            )
+            .await?;
+
+        let _ = self
+            .entity_link_upsert(
+                ctx,
+                &EntityLinkUpsertRequest {
+                    source: EntityRef::Note { id: created_doc.id.clone() },
+                    kind: RelationKind::Link,
+                    target: EntityRef::Note {
+                        id: prepared.board_note_id.clone(),
+                    },
+                    origin: None,
+                    reason: Some("Meeting minutes archived from whiteboard".to_owned()),
+                },
+            )
+            .await;
+
+        let mut created_issues = Vec::new();
+        if req.create_issues == Some(true) {
+            let repo_path = req
+                .repo
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            for (title, description) in prepared.todo_items {
+                if let Ok(issue) = self
+                    .board
+                    .create(NewIssue {
+                        title,
+                        description,
+                        repo: repo_path.clone(),
+                        ..Default::default()
+                    })
+                    .await
+                {
+                    let _ = self
+                        .entity_link_upsert(
+                            ctx,
+                            &EntityLinkUpsertRequest {
+                                source: EntityRef::Note { id: created_doc.id.clone() },
+                                kind: RelationKind::Link,
+                                target: EntityRef::Issue { id: issue.id.clone() },
+                                origin: None,
+                                reason: Some("Action item from whiteboard meeting".to_owned()),
+                            },
+                        )
+                        .await;
+                    created_issues.push(NoteCanvasWrapUpIssue {
+                        id: issue.id,
+                        number: issue.number,
+                        title: issue.title,
+                    });
+                }
+            }
+        }
+
+        Ok(NoteCanvasMeetingWrapUpResult {
+            doc_id: created_doc.id,
+            doc_title: created_doc.title,
+            created_issues,
+        })
     }
 
     async fn resolve_entity_ref(&self, raw: &EntityRef) -> Result<EntityRef, ApiError> {

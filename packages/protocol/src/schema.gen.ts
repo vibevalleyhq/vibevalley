@@ -5598,6 +5598,23 @@ export const NoteCanvasMutationResult = z.object({
   createdIds: z.array(z.string()),
   bounds: CanvasRect,
 }) satisfies Codec<T.NoteCanvasMutationResult>;
+export const NoteCanvasMeetingWrapUpRequest = z.object({
+  id: NoteId,
+  docTitle: z.exactOptional(z.string()),
+  createIssues: z.exactOptional(z.boolean()),
+  repo: z.exactOptional(z.string()),
+  channel: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasMeetingWrapUpRequest>;
+export const NoteCanvasWrapUpIssue = z.object({
+  id: IssueId,
+  number: z.number(),
+  title: z.string(),
+}) satisfies Codec<T.NoteCanvasWrapUpIssue>;
+export const NoteCanvasMeetingWrapUpResult = z.object({
+  docId: NoteId,
+  docTitle: z.string(),
+  createdIssues: z.array(NoteCanvasWrapUpIssue),
+}) satisfies Codec<T.NoteCanvasMeetingWrapUpResult>;
 export const BaseSheet = z.object({
   id: z.string(),
   name: z.string(),

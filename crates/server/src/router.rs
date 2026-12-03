@@ -241,6 +241,7 @@ impl Router {
             E::NoteCanvasDrawFlowchart => h::<o::NoteCanvasDrawFlowchart, _, _, _>(p, |r| async move { n.canvas_draw_flowchart_for_caller(ctx, &r).await }),
             E::NoteCanvasAddSticky => h::<o::NoteCanvasAddSticky, _, _, _>(p, |r| async move { n.canvas_add_sticky_for_caller(ctx, &r).await }),
             E::NoteCanvasPinImage => h::<o::NoteCanvasPinImage, _, _, _>(p, |r| async move { n.canvas_pin_image_for_caller(ctx, &r).await }),
+            E::NoteCanvasMeetingWrapUp => h::<o::NoteCanvasMeetingWrapUp, _, _, _>(p, |r| async move { w.note.canvas_meeting_wrap_up(ctx, &r).await }),
             E::NoteBaseView => h::<o::NoteBaseView, _, _, _>(p, |r| async move { n.base_view(&r).await }),
             E::NoteBaseUpsertRow => h::<o::NoteBaseUpsertRow, _, _, _>(p, |r| async move { n.base_upsert_row_for_caller(ctx, &r).await }),
             E::NoteBaseCreate => h::<o::NoteBaseCreate, _, _, _>(p, |r| async move { n.base_create_for_caller(ctx, &r).await }),

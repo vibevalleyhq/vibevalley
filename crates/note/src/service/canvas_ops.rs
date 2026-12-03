@@ -4,7 +4,7 @@
 use serde_json::Value;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
-    ApiError, CanvasAgentPresence, JsNumber, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest,
+    ApiError, CanvasAgentPresence, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest,
     NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind,
     NotePresenceUpdateRequest, NoteType,
 };
@@ -13,8 +13,10 @@ use super::collab_ops::{commit_meta_for_maker, upsert_file_for_write};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
-    BOARD_FILE_PATH, CanvasDocument, Rect, add_sticky, allocate_frame, draw_flowchart, pin_image, sync_canvas_patches_into_doc,
+    BOARD_FILE_PATH, CanvasDocument, Rect, add_sticky, allocate_frame, draw_flowchart, extract_deduped_todo_items, pin_image,
+    render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc,
 };
+use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 
 const AGENT_PRESENCE_TONES: [&str; 5] = ["water", "leaf", "wheat", "berry", "accent"];
 
@@ -354,4 +356,61 @@ impl NoteManager {
             bounds: bounds.to_wire(),
         })
     }
+
+    /// Reads and parses `structure/board.json` for a `canvas` whiteboard note.
+    pub async fn canvas_read_document(&self, note_id: &str) -> Result<(Note, CanvasDocument), ApiError> {
+        let note = self.get(note_id).await?;
+        if note.note_type != NoteType::Canvas {
+            return Err(refused(format!(
+                "note `{}` is `{}`, expected `canvas`",
+                note.id,
+                note.note_type.as_str()
+            )));
+        }
+        let doc = match self.storage.read_file(&note.id, &note.title, BOARD_FILE_PATH, None).await {
+            Ok(file) => CanvasDocument::parse(&file.content).map_err(refused)?,
+            Err(_) => CanvasDocument::default(),
+        };
+        Ok((note, doc))
+    }
+
+    /// Reads a whiteboard and prepares structured meeting minutes (`structure/doc.json`)
+    /// plus deduplicated `todo` sticky items ready for Issue creation.
+    pub async fn canvas_prepare_meeting_wrap_up(
+        &self,
+        note_id: &str,
+        custom_doc_title: Option<&str>,
+    ) -> Result<PreparedMeetingWrapUp, ApiError> {
+        let (board_note, board_doc) = self.canvas_read_document(note_id).await?;
+        let summary = summarize_canvas(&board_doc);
+        let doc_title = custom_doc_title
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| format!("{} · Meeting Minutes", board_note.title));
+        let markdown = render_meeting_minutes_markdown(&board_note.title, &board_note.id, &summary);
+        let doc_struct = DocDocument {
+            version: 1,
+            blocks: markdown_to_blocks(&markdown),
+        };
+        let doc_json = serialize_doc_document(&doc_struct).map_err(refused)?;
+        let todo_items = extract_deduped_todo_items(&summary, &board_note.title, &board_note.id);
+        Ok(PreparedMeetingWrapUp {
+            board_note_id: board_note.id,
+            board_title: board_note.title,
+            doc_title,
+            doc_json,
+            todo_items,
+        })
+    }
+}
+
+/// Prepared payload for archiving a collaborative whiteboard into a meeting minutes Doc and Issues.
+#[derive(Debug, Clone)]
+pub struct PreparedMeetingWrapUp {
+    pub board_note_id: String,
+    pub board_title: String,
+    pub doc_title: String,
+    pub doc_json: String,
+    pub todo_items: Vec<(String, String)>,
 }

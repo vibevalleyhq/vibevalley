@@ -19,6 +19,7 @@ import { noteScenario } from "./note.ts";
 import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
 import { whiteboardCollabScenario } from "./whiteboard-collab.ts";
+import { whiteboardMeetingScenario } from "./whiteboard-meeting.ts";
 
 export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [noteScenario.id]: noteScenario,
@@ -40,6 +41,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [leaksScenario.id]: leaksScenario,
   [routeSwitchScenario.id]: routeSwitchScenario,
   [whiteboardCollabScenario.id]: whiteboardCollabScenario,
+  [whiteboardMeetingScenario.id]: whiteboardMeetingScenario,
 };
 
 export function listScenarios(): readonly VdpScenario[] {

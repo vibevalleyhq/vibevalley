@@ -527,7 +527,24 @@
     "curveOrthogonal": "Orthogonal",
     "curveStraight": "Straight",
     "styleSolid": "Solid",
-    "styleDashed": "Dashed"
+    "styleDashed": "Dashed",
+    "meeting": {
+      "toggle": "Meeting",
+      "exit": "End meeting",
+      "statusReady": "MOSS Live ready",
+      "statusConnecting": "Connecting voice…",
+      "statusListening": "Listening",
+      "statusSpeaking": "Speaking",
+      "statusMuted": "Muted",
+      "agentsCount": "{n} teammates active",
+      "selectedCount": "{n} selected",
+      "viewportSynced": "Viewport synced",
+      "wrapUp": "Wrap up",
+      "wrappingUp": "Wrapping up…",
+      "wrapUpDone": "Archived minutes “{title}”",
+      "wrapUpDoneWithIssues": "Archived “{title}” and created {n} issues",
+      "openMinutes": "Open minutes"
+    }
   },
   "standalone": {
     "missing": "This note was deleted, or there is no such note.",

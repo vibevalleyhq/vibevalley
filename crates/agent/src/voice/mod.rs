@@ -21,5 +21,5 @@ pub use host::VoiceToolHost;
 pub use transport::{MossLiveTransport, VoiceTransport};
 pub use types::{
     DispatchedJob, VoiceBackgroundEvent, VoiceControl, VoiceError, VoiceLoopEvent, VoiceLoopOutcome, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec,
-    VoiceToolTier,
+    VoiceToolTier, VoiceViewportContext,
 };

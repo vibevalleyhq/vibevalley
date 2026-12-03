@@ -178,6 +178,54 @@ impl VoiceBackgroundEvent {
     }
 }
 
+/// Structured viewport & selection snapshot synced from an active Whiteboard Meeting session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceViewportContext {
+    pub note_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub selected_ids: Vec<String>,
+    #[serde(default)]
+    pub selected_labels: Vec<String>,
+    pub viewport_x: Option<f64>,
+    pub viewport_y: Option<f64>,
+    pub viewport_w: Option<f64>,
+    pub viewport_h: Option<f64>,
+    pub zoom: Option<f64>,
+    #[serde(default)]
+    pub active_agents: Vec<String>,
+}
+
+impl VoiceViewportContext {
+    /// Formats a concise human/model-readable viewport summary for MOSS Live commentary injection.
+    pub fn format_for_voice(&self) -> String {
+        let mut parts = vec![format!("Whiteboard: {} (noteId={})", self.title.trim(), self.note_id.trim())];
+        if !self.selected_ids.is_empty() {
+            if !self.selected_labels.is_empty() {
+                parts.push(format!(
+                    "Selected ({}): {}",
+                    self.selected_ids.len(),
+                    self.selected_labels.join(", ")
+                ));
+            } else {
+                parts.push(format!(
+                    "Selected ({}): {}",
+                    self.selected_ids.len(),
+                    self.selected_ids.join(", ")
+                ));
+            }
+        }
+        if let (Some(x), Some(y), Some(z)) = (self.viewport_x, self.viewport_y, self.zoom) {
+            parts.push(format!("Viewport: x={x:.0}, y={y:.0}, zoom={z:.2}"));
+        }
+        if !self.active_agents.is_empty() {
+            parts.push(format!("Active agents: {}", self.active_agents.join(", ")));
+        }
+        parts.join(" | ")
+    }
+}
+
 /// Foreground control commands sent into a running [`super::VoiceLoop`].
 #[derive(Debug, Clone)]
 pub enum VoiceControl {
@@ -195,6 +243,13 @@ pub enum VoiceControl {
     CancelJob { job_id: String, reason: Option<String> },
     /// Gracefully shut down the voice loop and cancel any active background jobs.
     Shutdown,
+}
+
+impl VoiceControl {
+    /// Converts a typed [`VoiceViewportContext`] into a [`VoiceControl::UpdateViewport`] command.
+    pub fn from_viewport(ctx: &VoiceViewportContext) -> Self {
+        Self::UpdateViewport(ctx.format_for_voice())
+    }
 }
 
 /// Observable events emitted by [`super::VoiceLoop`] to host UI/audio players/tests.
