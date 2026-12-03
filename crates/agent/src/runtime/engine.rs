@@ -27,7 +27,7 @@ use crate::tools::{SearchResolver, SearchSettings, TypedToolAdapter, Workspace, 
 
 use super::driver::WorkerDriver;
 
-pub const ID: &str = "vibevalley";
+pub const ID: &str = "vivian";
 
 const SYSTEM: &str = "You are a careful software engineer working in the user's repository through tools. \
     Read before you change; keep changes small and focused; run the project's tests when they exist; \
@@ -129,11 +129,11 @@ impl Runtime for VibeValleyRuntime {
     }
 
     fn display_name(&self) -> &str {
-        "VibeValley"
+        "Vivian"
     }
 
     fn capabilities(&self) -> Capabilities {
-        vibevalley_oar::runtime_spec(ID).expect("vibevalley runtime spec").capabilities
+        vibevalley_oar::runtime_spec(ID).expect("vivian runtime spec").capabilities
     }
 
     fn installation(&self) -> BoxFuture<'_, Installation> {

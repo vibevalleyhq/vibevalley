@@ -242,11 +242,15 @@ pub fn project_sessions_shared(
     seq: i64,
 ) -> SessionsSlice {
     let session_issues = crate::rules::session_issues_map(raw_issues);
+    let issues_by_number: HashMap<i64, &Issue> = raw_issues.iter().map(|i| (i.number, i)).collect();
     let sessions = shared
         .overlaid_sessions
         .iter()
         .map(|h| {
-            let issue = session_issues.get(h.id.as_str()).copied();
+            let issue = session_issues
+                .get(h.id.as_str())
+                .copied()
+                .or_else(|| crate::rules::inferred_user_session_issue(h, &issues_by_number));
             let live_has_tel = live.sessions.get(&h.id).is_some_and(|o| o.telemetry.is_some());
             if !live_has_tel && let Some(tel) = telemetry.remove(&h.id) {
                 let mut with_tel = h.clone();
@@ -306,9 +310,19 @@ pub fn project_board(input: &BoardInput, live: &LiveSnapshot, seq: i64) -> Board
 pub fn project_sessions(input: &SessionInput, live: &LiveSnapshot, seq: i64) -> SessionsSlice {
     let sessions = overlay_sessions(&input.sessions, &live.sessions);
     let session_issues = crate::rules::session_issues_map(&input.issues);
+    let issues_by_number: HashMap<i64, &Issue> = input.issues.iter().map(|i| (i.number, i)).collect();
     SessionsSlice {
         seq,
-        sessions: sessions.iter().map(|h| session_view(h, session_issues.get(h.id.as_str()).copied())).collect(),
+        sessions: sessions
+            .iter()
+            .map(|h| {
+                let issue = session_issues
+                    .get(h.id.as_str())
+                    .copied()
+                    .or_else(|| crate::rules::inferred_user_session_issue(h, &issues_by_number));
+                session_view(h, issue)
+            })
+            .collect(),
         machines: input.machines.clone(),
     }
 }

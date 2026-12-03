@@ -4,7 +4,7 @@ import { seedNoteShowcase } from "../fixtures/note.ts";
 
 export const noteScenario = defineScenario({
   id: "note",
-  description: "3+1 Note editorial audit (Doc, HR & Delivery Base, Dual Whiteboards, Media, Presenter, IssueNotes) with minimal Dark sample",
+  description: "3+1 Note editorial audit (Doc, HR & Delivery Base, Dual Whiteboards, Media, Presenter) with minimal Dark sample",
   async run(v) {
     const ids = await seedNoteShowcase(v);
     const primaryTheme = v.defaultThemes[0] ?? "light";
@@ -242,12 +242,5 @@ export const noteScenario = defineScenario({
       label: "BaseEmbed Row -> MediaAnnotation Bidirectional Jump & Table",
       settleMs: 90,
     });
-
-    await v.nav(`/issues/${ids.issueIds[1]}`);
-    await v.waitRoute(`/issues/${ids.issueIds[1]}`);
-    await v.wait("issue-notes");
-    await v.assertClean(`issue-notes-${primaryTheme}`);
-    await v.assertLayoutChecks(`issue-notes-${primaryTheme}`);
-    await v.shot(`11-issue-notes-${primaryTheme}`, { label: "Issue Linked Notes Panel", settleMs: 70 });
   },
 });

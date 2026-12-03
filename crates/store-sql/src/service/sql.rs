@@ -49,14 +49,7 @@ pub(super) fn fts5_trigram_phrase(raw: &str) -> Option<String> {
     Some(format!("\"{}\"", trimmed.replace('"', "\"\"")))
 }
 
-pub(super) async fn update_col_by_id<'a, R, T, V>(
-    db: impl IntoExec<'a>,
-    def: TableDef<R>,
-    id_col: Col<String>,
-    id: &str,
-    col: Col<T>,
-    val: V,
-) -> DbResult<()>
+pub(super) async fn update_col_by_id<'a, R, T, V>(db: impl IntoExec<'a>, def: TableDef<R>, id_col: Col<String>, id: &str, col: Col<T>, val: V) -> DbResult<()>
 where
     R: FromSqlRow,
     V: IntoSqlVal<T>,

@@ -50,7 +50,7 @@ fn graded_issue(
     user("note.create", json!({"title":"unrelated note private marker","noteType":"doc"}));
     let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.name = "Checked".into();
-    helper.runtime = "vibevalley".into();
+    helper.runtime = "vivian".into();
     vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(helper)).unwrap();
     let issue = user(
         "issue.create",

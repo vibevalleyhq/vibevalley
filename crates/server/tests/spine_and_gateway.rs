@@ -95,7 +95,9 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     assert_eq!(journal.to_lowercase(), "wal");
 
     // Exercise writes across issue, channel, attachment, note, memory, cron, remote.
-    let issue = started.router().call_as_sync(Caller::User, "issue.create", json!({ "title": "Single DB task" }));
+    let issue = started
+        .router()
+        .call_as_sync(Caller::User, "issue.create", json!({ "title": "Single DB task" }));
     assert_eq!(issue.biz_code, 0, "{}", issue.message);
     let issue_id = issue.data.unwrap()["id"].as_str().unwrap().to_string();
 
@@ -198,7 +200,10 @@ fn hub_invoke_enforces_rbac_and_fires_observer() {
         .unwrap();
     assert!(issues.is_empty());
 
-    let remote_issues = started.router().invoke_as_sync::<ops::IssueList>(Caller::Remote, IssueFilter::default()).unwrap();
+    let remote_issues = started
+        .router()
+        .invoke_as_sync::<ops::IssueList>(Caller::Remote, IssueFilter::default())
+        .unwrap();
     assert!(remote_issues.is_empty());
 
     let denied = started
@@ -477,7 +482,9 @@ fn slice_feed_caches_pre_encoded_json_arc_across_reads() {
     let json2 = started.ctx().feed.snapshot_json(SliceKind::Board);
     assert!(Arc::ptr_eq(&json1, &json2), "unchanged slice snapshot must reuse cached Arc<str>");
 
-    let created = started.router().call_as_sync(Caller::User, "issue.create", json!({ "title": "Cached JSON test" }));
+    let created = started
+        .router()
+        .call_as_sync(Caller::User, "issue.create", json!({ "title": "Cached JSON test" }));
     assert_eq!(created.biz_code, 0, "{}", created.message);
 
     vibevalley_kit::rt::block_on(started.ctx().feed.flush());

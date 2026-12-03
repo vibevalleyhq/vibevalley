@@ -172,11 +172,7 @@ impl<R: FromSqlRow> TableQuery<R> {
     fn push_cmp<T>(mut self, col: Col<T>, op: &'static str, val: impl IntoSqlVal<T>) -> Self {
         if self.deferred_err.is_none() {
             match val.into_sql_val() {
-                Ok(v) => self.wheres.push(WhereClause::Compare {
-                    col: col.name(),
-                    op,
-                    val: v,
-                }),
+                Ok(v) => self.wheres.push(WhereClause::Compare { col: col.name(), op, val: v }),
                 Err(e) => self.deferred_err = Some(e),
             }
         }
@@ -222,10 +218,7 @@ impl<R: FromSqlRow> TableQuery<R> {
                     }
                 }
             }
-            self.wheres.push(WhereClause::In {
-                col: col.name(),
-                vals: bound,
-            });
+            self.wheres.push(WhereClause::In { col: col.name(), vals: bound });
         }
         self
     }
@@ -391,12 +384,7 @@ impl<R: FromSqlRow> TableQuery<R> {
     }
 
     /// Fetches up to `limit` rows using `limit + 1` overfetching and wraps them in a [`CursorPage<R>`].
-    pub async fn fetch_cursor_page<'a>(
-        mut self,
-        limit: usize,
-        cursor_of: impl FnOnce(&R) -> String,
-        db: impl IntoExec<'a>,
-    ) -> Result<CursorPage<R>, QbError> {
+    pub async fn fetch_cursor_page<'a>(mut self, limit: usize, cursor_of: impl FnOnce(&R) -> String, db: impl IntoExec<'a>) -> Result<CursorPage<R>, QbError> {
         self.limit = Some(limit.saturating_add(1));
         let rows = self.get(db).await?;
         Ok(CursorPage::from_overfetched(rows, limit, cursor_of))
@@ -499,12 +487,7 @@ impl<R: FromSqlRow> TableQuery<R> {
     }
 
     /// Batch-inserts all `items`, automatically chunking rows to respect [`MAX_SQL_BIND_PARAMS`] (`900`).
-    pub async fn insert_all<'a, T>(
-        self,
-        items: &[T],
-        build: impl Fn(RowSetter, &T) -> RowSetter,
-        db: impl IntoExec<'a>,
-    ) -> Result<u64, QbError> {
+    pub async fn insert_all<'a, T>(self, items: &[T], build: impl Fn(RowSetter, &T) -> RowSetter, db: impl IntoExec<'a>) -> Result<u64, QbError> {
         super::write::exec_insert_all(self.def, items, build, db).await
     }
 

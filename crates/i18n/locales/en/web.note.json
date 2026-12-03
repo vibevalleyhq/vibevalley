@@ -52,7 +52,6 @@
     "missingNote": "Deleted note",
     "missingIssue": "Deleted issue",
     "missingEntity": "Deleted item",
-    "removeLink": "Remove link",
     "relation": {
       "link": "link",
       "embed": "embed",
@@ -194,11 +193,16 @@
       "danger": "Danger",
       "note": "Note"
     },
-    "slashCat": {
-      "basic": "Basic",
-      "structure": "Structure & Rich Writing",
-      "data": "Data & VibeValley"
+    "slashFamily": {
+      "text": "Text",
+      "layout": "Layout",
+      "link": "Links",
+      "render": "Visual & Render",
+      "media": "Media",
+      "entity": "Data & Issues"
     },
+    "slashMore": "More blocks ({n})",
+    "slashLess": "Fewer blocks",
     "slash": {
       "prose": { "label": "Text", "desc": "Plain paragraph with wikilinks and #issue refs" },
       "heading1": { "label": "Heading 1", "desc": "Large section heading" },
@@ -424,20 +428,8 @@
     "htmlPreviewMode": "Preview"
   },
   "issue": {
-    "title": "Notes",
-    "empty": "No linked notes yet",
-    "linkExisting": "Link existing note…",
     "linkPlaceholder": "Search notes…",
-    "linkEmpty": "No matching unlinked notes",
-    "new": "New note",
-    "newDialogTitle": "New linked note",
-    "newTitle": "Title",
-    "newTitlePlaceholder": "Give this note a title…",
-    "newType": "Primitive",
-    "newCreate": "Create",
-    "unlink": "Unlink \"{title}\"",
-    "linkedToast": "Linked \"{title}\"",
-    "unlinkedToast": "Unlinked \"{title}\""
+    "new": "New note"
   },
   "blocks": {
     "saved": "All saved",
@@ -535,7 +527,51 @@
     "curveOrthogonal": "Orthogonal",
     "curveStraight": "Straight",
     "styleSolid": "Solid",
-    "styleDashed": "Dashed"
+    "styleDashed": "Dashed",
+    "meeting": {
+      "toggle": "Meeting",
+      "exit": "End meeting",
+      "statusReady": "MOSS Live ready",
+      "statusConnecting": "Connecting voice…",
+      "statusListening": "Listening",
+      "statusSpeaking": "Speaking",
+      "statusMuted": "Muted",
+      "agentsCount": "{n} teammates active",
+      "selectedCount": "{n} selected",
+      "viewportSynced": "Viewport synced",
+      "wrapUp": "Wrap up",
+      "wrappingUp": "Wrapping up…",
+      "wrapUpDone": "Archived minutes “{title}”",
+      "wrapUpDoneWithIssues": "Archived “{title}” and created {n} issues",
+      "openMinutes": "Open minutes",
+      "templates": {
+        "button": "Templates",
+        "title": "Meeting templates",
+        "subtitle": "Lay out structured zones before a call, or organize a freeform board after",
+        "apply": "Apply",
+        "organize": "Organize",
+        "appliedToast": "Applied “{name}” template ({n} zones)",
+        "organizedToast": "Organized {n} elements into “{name}”",
+        "emptyStarterTitle": "Start with a meeting template",
+        "emptyStarterHint": "Lay out four structured zones right away, or organize scattered notes anytime",
+        "architecture": {
+          "name": "Architecture War Room",
+          "desc": "Goals & Scope · System Flow · Risks & Trade-offs · Actions"
+        },
+        "kickoff": {
+          "name": "Product Kickoff",
+          "desc": "Pain & Goals · User Journey · Visuals · Decisions & Plan"
+        },
+        "brainstorm": {
+          "name": "Brainstorm & Cluster",
+          "desc": "Ideas · Clusters · Constraints · Shortlist"
+        },
+        "retro": {
+          "name": "Sailboat Retro",
+          "desc": "Wind (Wins) · Anchor (Blockers) · Reefs (Risks) · Next"
+        }
+      }
+    }
   },
   "standalone": {
     "missing": "This note was deleted, or there is no such note.",

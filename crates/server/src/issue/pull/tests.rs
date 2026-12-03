@@ -218,9 +218,7 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
 
     // Updating the issue MUST NOT null pull.issue_id (regression test for PutIssue ON CONFLICT DO UPDATE)
     board.move_to_async(&issue.id, IssueStatus::Todo, None).await.unwrap();
-    let reopened = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, None, None)
-        .await
-        .unwrap();
+    let reopened = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, None, None).await.unwrap();
     assert_eq!(reopened.find("acme/demo", 9).await.unwrap().issue_id.as_deref(), Some(issue.id.as_str()));
 
     // Direct PR snapshot fetch (`snapshot::fetch_snapshot` via `HostRunner`)

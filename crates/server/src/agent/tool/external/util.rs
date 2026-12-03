@@ -99,14 +99,29 @@ pub(in crate::agent::tool) fn is_external_tool(name: &str) -> bool {
     EXTERNAL_TOOLS.iter().any(|t| t.name == name)
 }
 
-pub(in crate::agent::tool) async fn call_external_tool(tools: &ToolRegistry, server_home: Option<&Path>, name: &str, args_json: &str) -> ToolCallResult {
+tokio::task_local! {
+    static EXTERNAL_CALLER_HINT: Option<String>;
+}
+
+pub(super) fn current_caller_hint() -> Option<String> {
+    EXTERNAL_CALLER_HINT.try_with(Clone::clone).ok().flatten()
+}
+
+pub(in crate::agent::tool) async fn call_external_tool(
+    tools: &ToolRegistry,
+    server_home: Option<&Path>,
+    name: &str,
+    args_json: &str,
+    caller_hint: Option<&str>,
+) -> ToolCallResult {
     let args: Value = match serde_json::from_str(args_json) {
         Ok(Value::Null) => json!({}),
         Ok(v) => v,
         Err(err) => return ToolCallResult::error(format!("invalid JSON arguments for {name}: {err}")),
     };
+    let hint = caller_hint.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     match EXTERNAL_TOOLS.iter().find(|t| t.name == name) {
-        Some(tool) => (tool.call)(tools, server_home, tool.name, args).await,
+        Some(tool) => EXTERNAL_CALLER_HINT.scope(hint, (tool.call)(tools, server_home, tool.name, args)).await,
         None => ToolCallResult::error(format!("unknown tool: {name}")),
     }
 }

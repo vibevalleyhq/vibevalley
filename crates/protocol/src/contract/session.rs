@@ -1918,6 +1918,7 @@ pub struct SessionContextFile {
 pub struct SessionOpenWorkspaceInput {
     pub session_id: Option<String>,
     pub runtime: String,
+    pub profile: Option<String>,
     #[serde(default)]
     pub cwd: Option<String>,
     pub repo: Option<String>,
@@ -2034,6 +2035,9 @@ pub struct SessionSwarmMember {
     pub wait_since: Option<i64>,
     pub model: Option<String>,
     pub workspace_mode: Option<String>,
+    pub workspace: Option<String>,
+    pub diff_added: Option<i64>,
+    pub diff_removed: Option<i64>,
     pub task: Option<String>,
 }
 

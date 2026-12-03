@@ -80,9 +80,9 @@ impl VvMarkdownSize {
 
     pub const fn h1_line_height_pt(self) -> f32 {
         match self {
-            Self::Base => 26.0,
-            Self::Sm => 23.0,
-            Self::Doc => 34.0,
+            Self::Base => 24.5,
+            Self::Sm => 21.5,
+            Self::Doc => 32.0,
         }
     }
 
@@ -112,9 +112,9 @@ impl VvMarkdownSize {
 
     pub const fn h2_line_height_pt(self) -> f32 {
         match self {
-            Self::Base => 23.5,
-            Self::Sm => 21.0,
-            Self::Doc => 26.5,
+            Self::Base => 22.5,
+            Self::Sm => 20.0,
+            Self::Doc => 25.0,
         }
     }
 
@@ -330,6 +330,7 @@ pub(crate) fn build_vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewPa
         .part(TextViewPart::Heading1, move |s| {
             s.text_size(move || Length::from(px(size.get().h1_pt())))
                 .line_height(move || px(size.get().h1_line_height_pt()))
+                .font_weight(FontWeight::BOLD)
                 .mt(move || px(size.get().h1_mt_pt()))
                 .mb(move || px(size.get().h1_mb_pt()))
                 .pb(move || px(if size.get().is_doc() { 10.0 } else { 4.0 }))
@@ -466,4 +467,22 @@ pub(crate) fn build_vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewPa
         .part(TextViewPart::Rule, move |s| {
             s.my(move || px(if size.get().is_doc() { 16.0 } else { 8.0 })).border_color(AdaptiveUi::LINE)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VvMarkdownSize;
+
+    #[test]
+    fn heading_hierarchy_and_tight_display_leading_hold_across_all_sizes() {
+        for size in [VvMarkdownSize::Sm, VvMarkdownSize::Base, VvMarkdownSize::Doc] {
+            assert!(size.h1_pt() > size.h2_pt());
+            assert!(size.h2_pt() > size.h3_pt());
+            assert!(size.h3_pt() >= size.body_pt());
+            let h1_ratio = size.h1_line_height_pt() / size.h1_pt();
+            let h2_ratio = size.h2_line_height_pt() / size.h2_pt();
+            assert!((1.15..=1.35).contains(&h1_ratio), "h1 ratio {h1_ratio} out of range for {size:?}");
+            assert!((1.20..=1.40).contains(&h2_ratio), "h2 ratio {h2_ratio} out of range for {size:?}");
+        }
+    }
 }

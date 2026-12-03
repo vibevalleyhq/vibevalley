@@ -39,7 +39,8 @@ import { useIssues, useNameOf } from "../model/history";
 import { buildIssueIndex, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../model/meta";
 import { EmptyNote, OlderLink } from "./Board";
 import { BlockedByChips, CardChildRows, IssueGroupHeader, OwnerMark, ParentBadge, TagPills, useGroupLabel } from "./IssueMetaControls";
-import { AcceptanceMark, AgentFaceOf, CardFace, FlagChip, NoFaceMark, PriorityMark, ProgressMark, StatusMark } from "./Marks";
+import { useLiveIssueWorkers } from "./liveWorkers";
+import { AcceptanceMark, AgentFaceOf, CardFace, FlagChip, LiveWorkingFaces, NoFaceMark, PriorityMark, ProgressMark, StatusMark } from "./Marks";
 import type { NewIssueAt } from "./NewIssue";
 import { useWidth } from "./Sheet";
 
@@ -349,10 +350,17 @@ function Row(props: {
   const tags = computed(() => (fields().tags ? (props.card.issue.tags ?? []) : []));
   const showProgress = computed(() => (fields().progress ? look().progress : undefined));
   const dateLabel = computed(() => (fields().dates ? formatCompactDateLabel(props.card.issue) : undefined));
-  const showAgent = computed(() => fields().agent && (Boolean(cardAgent(props.card)) || props.card.kind === "orchestrator"));
+  const liveWorkers = useLiveIssueWorkers(() => props.card.issue);
+  const hasLiveWorkers = computed(() => fields().agent && liveWorkers().length > 0);
+  const assignedCoveredByLive = computed(() => {
+    const assigned = cardAgent(props.card);
+    return Boolean(assigned && liveWorkers().some((w) => w.agent === assigned));
+  });
+  const showAgent = computed(() => fields().agent && !assignedCoveredByLive() && (Boolean(cardAgent(props.card)) || props.card.kind === "orchestrator"));
   const showOwner = computed(() => {
     if (!fields().owner || props.card.issue.owner === undefined) return false;
-    if (showAgent() && props.card.issue.owner.kind === "agent" && props.card.issue.owner.id === cardAgent(props.card)) return false;
+    if ((showAgent() || assignedCoveredByLive()) && props.card.issue.owner.kind === "agent" && props.card.issue.owner.id === cardAgent(props.card))
+      return false;
     return true;
   });
   const attachmentCount = computed(() => props.card.issue.attachments?.length ?? 0);
@@ -465,6 +473,9 @@ function Row(props: {
                   <OwnerMark owner={owner()} size={15} showIdentity={owner().kind === "agent" && !showAgent()} showName={false} />
                 </View>
               )}
+            </If>
+            <If when={hasLiveWorkers()}>
+              <LiveWorkingFaces workers={liveWorkers()} size={18} testid="row-live-workers" />
             </If>
             <If when={showAgent()}>
               <CardFace card={props.card} size={18} showIdentity showName={false} modeCorner />

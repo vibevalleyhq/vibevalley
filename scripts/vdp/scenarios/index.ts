@@ -5,17 +5,21 @@ import { agentPlayScenario } from "./agent-play.ts";
 import { baseInteractionScenario } from "./base-interaction.ts";
 import { chatSessionScenario } from "./chat-session.ts";
 import { chatScenario } from "./chat.ts";
+import { codeScenario } from "./code.ts";
 import { dashboardScenario } from "./dashboard.ts";
 import { dismissLayersScenario } from "./dismiss-layers.ts";
 import { docEditorScenario } from "./doc-editor.ts";
 import { docInteractionScenario } from "./doc-interaction.ts";
 import { docTreeScenario } from "./doc-tree.ts";
+import { issueActivityScenario } from "./issue-activity.ts";
 import { issuesScenario } from "./issues.ts";
 import { leaksScenario } from "./leaks.ts";
 import { libraryScenario } from "./library.ts";
 import { noteScenario } from "./note.ts";
 import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
+import { whiteboardCollabScenario } from "./whiteboard-collab.ts";
+import { whiteboardMeetingScenario } from "./whiteboard-meeting.ts";
 
 export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [noteScenario.id]: noteScenario,
@@ -25,15 +29,19 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [baseInteractionScenario.id]: baseInteractionScenario,
   [dismissLayersScenario.id]: dismissLayersScenario,
   [issuesScenario.id]: issuesScenario,
+  [issueActivityScenario.id]: issueActivityScenario,
   [acceptanceScenario.id]: acceptanceScenario,
   [chatScenario.id]: chatScenario,
   [chatSessionScenario.id]: chatSessionScenario,
+  [codeScenario.id]: codeScenario,
   [libraryScenario.id]: libraryScenario,
   [dashboardScenario.id]: dashboardScenario,
   [settingsScenario.id]: settingsScenario,
   [agentPlayScenario.id]: agentPlayScenario,
   [leaksScenario.id]: leaksScenario,
   [routeSwitchScenario.id]: routeSwitchScenario,
+  [whiteboardCollabScenario.id]: whiteboardCollabScenario,
+  [whiteboardMeetingScenario.id]: whiteboardMeetingScenario,
 };
 
 export function listScenarios(): readonly VdpScenario[] {

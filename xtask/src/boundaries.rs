@@ -848,7 +848,10 @@ fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex
             rule: BoundaryRule::OneTableOneEntityFile,
             file: file_path.to_owned(),
             line: tables[0].0,
-            message: format!("entity file `{file_name}` declares `sql_table!` table `\"{}\"` instead of `\"{stem}\"`", tables[0].1),
+            message: format!(
+                "entity file `{file_name}` declares `sql_table!` table `\"{}\"` instead of `\"{stem}\"`",
+                tables[0].1
+            ),
             fix: format!("Rename the file or update the `sql_table!` table name so `db/entity/{stem}.rs` owns table `{stem}`."),
             details: Vec::new(),
         });
@@ -1888,7 +1891,10 @@ mod tests {
             ),
             sf("crates/server/src/issue/board.rs", "use sea_orm::EntityTrait;\nuse crate::db::entity::issue;\n"),
             sf("crates/server/src/db/mod.rs", "#[cfg(test)]\nmod tests { use crate::db::entity::channel; }\n"),
-            sf("crates/server/src/db/entity/issue.rs", "vibevalley_kit::sql_table! { pub cols (\"issue\") -> Row { pub id: String } }"),
+            sf(
+                "crates/server/src/db/entity/issue.rs",
+                "vibevalley_kit::sql_table! { pub cols (\"issue\") -> Row { pub id: String } }",
+            ),
             sf(
                 "crates/server/src/db/entity/wrong_name.rs",
                 "vibevalley_kit::sql_table! { pub cols (\"other\") -> Row { pub id: String } }",

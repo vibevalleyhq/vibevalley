@@ -1,14 +1,18 @@
-use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
+use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin};
 use nsh_core::prelude::{Bounds, Hsla, Painter, Points, point, px, radians, rgb, size};
 use nsh_core::{Color, PaintStyle};
 
 use crate::engine::whiteboard::ink::build_ink_outline;
 use crate::engine::whiteboard::layout::{layout_card, layout_table, locate_highlight_span, measure_text_span, wrap_text};
-use crate::engine::whiteboard::model::{InkMode, Rect2, ShapeKind, StrokePoint, StrokeStyle, TextAlign, TextVariant, WbFill};
+use crate::engine::whiteboard::model::{ElementId, InkMode, Point2, Rect2, ShapeKind, StrokePoint, StrokeStyle, TextAlign, TextVariant, WbFill};
 use crate::engine::whiteboard::stickers::{cached_svg_drawing, resolve_sticker_svg};
 
 use super::palette::{WhiteboardPalette, parse_hex_hsla};
 use super::primitives::{fast_shadow_color, fill_and_stroke_round_rect, fill_round_rect_shadowed};
+use super::rough::{
+    RoughOptions, RoughRng, double_line, ellipse_polygon, rough_diamond, rough_ellipse, rough_hachure_fill, rough_rect, rough_rounded_rect, rough_triangle,
+    rounded_rect_polygon, trace_rough_chains, trace_rough_segments,
+};
 
 vibevalley_kit::mirror_enum!(
     fn to_canvas_text_align(TextAlign) -> CanvasTextAlign {
@@ -19,6 +23,7 @@ vibevalley_kit::mirror_enum!(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_shape(
     mut painter: Painter,
+    id: &ElementId,
     rect: Rect2,
     shape: ShapeKind,
     title: &str,
@@ -34,6 +39,7 @@ pub(super) fn paint_shape(
     pal: &WhiteboardPalette,
     hide_text: bool,
     fast_shadows: bool,
+    sketch_mode: bool,
 ) -> Painter {
     let tone = pal.shape_tone(shape, fill);
     let border = stroke.and_then(parse_hex_hsla).unwrap_or(tone.border);
@@ -65,34 +71,38 @@ pub(super) fn paint_shape(
         painter = trace_shape_path(painter.begin_path(), rect, bounds, shape, r).fill().restore();
     }
 
-    // 2. Stroke outline.
-    painter = painter.save().stroke_color(border).line_width(1.2);
-    match stroke_style {
-        StrokeStyle::Solid => {}
-        StrokeStyle::Dashed => painter = painter.line_dash(&[px(6.0), px(4.0)]),
-        StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(4.0)]),
-    }
-    painter = trace_shape_path(painter.begin_path(), rect, bounds, shape, r).stroke().restore();
+    // 2. Stroke outline (and subtle hachure fill in Sketch mode).
+    if sketch_mode {
+        painter = paint_shape_sketch_overlay(painter, id, rect, shape, r, fill, border, stroke_style);
+    } else {
+        painter = painter.save().stroke_color(border).line_width(1.2);
+        match stroke_style {
+            StrokeStyle::Solid => {}
+            StrokeStyle::Dashed => painter = painter.line_dash(&[px(6.0), px(4.0)]),
+            StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(4.0)]),
+        }
+        painter = trace_shape_path(painter.begin_path(), rect, bounds, shape, r).stroke().restore();
 
-    // Extra visual detail for Cylinder top ellipse.
-    if shape == ShapeKind::Cylinder {
-        let rx = (rect.w * 0.5) as f32;
-        let ry = (rect.h * 0.16).clamp(8.0, 18.0) as f32;
-        let cx = rect.center().x as f32;
-        let top_cy = rect.y as f32 + ry;
-        painter = painter
-            .begin_path()
-            .stroke_color(border)
-            .line_width(1.25)
-            .ellipse(
-                point(px(cx), px(top_cy)),
-                size(px(rx), px(ry)),
-                radians(0.0),
-                radians(0.0),
-                radians(std::f32::consts::TAU),
-                false,
-            )
-            .stroke();
+        // Extra visual detail for Cylinder top ellipse.
+        if shape == ShapeKind::Cylinder {
+            let rx = (rect.w * 0.5) as f32;
+            let ry = (rect.h * 0.16).clamp(8.0, 18.0) as f32;
+            let cx = rect.center().x as f32;
+            let top_cy = rect.y as f32 + ry;
+            painter = painter
+                .begin_path()
+                .stroke_color(border)
+                .line_width(1.25)
+                .ellipse(
+                    point(px(cx), px(top_cy)),
+                    size(px(rx), px(ry)),
+                    radians(0.0),
+                    radians(0.0),
+                    radians(std::f32::consts::TAU),
+                    false,
+                )
+                .stroke();
+        }
     }
 
     // 3. Perched editorial sticker overhanging top edge (matching reference aesthetic).
@@ -162,6 +172,136 @@ pub(super) fn paint_shape(
     }
 
     painter
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_shape_sketch_overlay(
+    mut painter: Painter,
+    id: &ElementId,
+    rect: Rect2,
+    shape: ShapeKind,
+    r: f32,
+    fill: &WbFill,
+    border: Hsla,
+    stroke_style: StrokeStyle,
+) -> Painter {
+    let mut rng = RoughRng::from_id(id.as_str());
+    let is_light_card = matches!(shape, ShapeKind::Sticky | ShapeKind::Card);
+    let opts = if is_light_card { RoughOptions::light() } else { RoughOptions::default() };
+
+    // Subtle angled hachure lines at low alpha so foreground typography stays sharp and legible.
+    let hachure_poly = shape_hachure_polygon(rect, shape, f64::from(r));
+    let hachure_lines = rough_hachure_fill(&hachure_poly, &opts, &mut rng);
+    if !hachure_lines.is_empty() {
+        let hachure_alpha = if is_light_card || matches!(fill, WbFill::Default | WbFill::Side) {
+            0.09
+        } else {
+            0.17
+        };
+        let hachure_color = Hsla {
+            a: border.a * hachure_alpha,
+            ..border
+        };
+        painter = painter.save().stroke_color(hachure_color).line_width(1.0).line_cap(LineCap::Round).begin_path();
+        painter = trace_rough_segments(painter, &hachure_lines).stroke().restore();
+    }
+
+    // Rough double-stroke outline.
+    painter = painter
+        .save()
+        .stroke_color(border)
+        .line_width(if is_light_card { 1.25 } else { 1.35 })
+        .line_cap(LineCap::Round)
+        .line_join(LineJoin::Round);
+    match stroke_style {
+        StrokeStyle::Solid => {}
+        StrokeStyle::Dashed => painter = painter.line_dash(&[px(6.0), px(4.0)]),
+        StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(4.0)]),
+    }
+
+    match shape {
+        ShapeKind::Rect => {
+            let segs = if r <= 2.5 {
+                rough_rect(rect, &opts, &mut rng)
+            } else {
+                rough_rounded_rect(rect, f64::from(r), &opts, &mut rng)
+            };
+            painter = trace_rough_segments(painter.begin_path(), &segs).stroke().restore();
+        }
+        ShapeKind::Card | ShapeKind::Sticky | ShapeKind::Rounded | ShapeKind::Pill => {
+            let segs = rough_rounded_rect(rect, f64::from(r), &opts, &mut rng);
+            painter = trace_rough_segments(painter.begin_path(), &segs).stroke().restore();
+        }
+        ShapeKind::Diamond => {
+            let segs = rough_diamond(rect, &opts, &mut rng);
+            painter = trace_rough_segments(painter.begin_path(), &segs).stroke().restore();
+        }
+        ShapeKind::Triangle => {
+            let segs = rough_triangle(rect, &opts, &mut rng);
+            painter = trace_rough_segments(painter.begin_path(), &segs).stroke().restore();
+        }
+        ShapeKind::Ellipse => {
+            let c = rect.center();
+            let chains = rough_ellipse(c.x, c.y, rect.w * 0.5, rect.h * 0.5, &opts, &mut rng);
+            painter = trace_rough_chains(painter.begin_path(), &chains).stroke().restore();
+        }
+        ShapeKind::Cylinder => {
+            let rx = rect.w * 0.5;
+            let ry = (rect.h * 0.16).clamp(8.0, 18.0);
+            let cx = rect.center().x;
+            let top_cy = rect.y + ry;
+            let bot_cy = rect.bottom() - ry;
+            let top_chains = rough_ellipse(cx, top_cy, rx, ry, &opts, &mut rng);
+            let bot_chains = rough_ellipse(cx, bot_cy, rx, ry, &opts, &mut rng);
+            let mut side_segs = double_line(Point2::new(rect.x, top_cy), Point2::new(rect.x, bot_cy), &opts, &mut rng);
+            side_segs.extend(double_line(
+                Point2::new(rect.right(), top_cy),
+                Point2::new(rect.right(), bot_cy),
+                &opts,
+                &mut rng,
+            ));
+            painter = painter.begin_path();
+            painter = trace_rough_chains(painter, &top_chains);
+            painter = trace_rough_chains(painter, &bot_chains);
+            painter = trace_rough_segments(painter, &side_segs);
+            painter = painter.stroke().restore();
+        }
+    }
+
+    painter
+}
+
+fn shape_hachure_polygon(rect: Rect2, shape: ShapeKind, r: f64) -> Vec<Point2> {
+    let inset = rect.expand(-3.0);
+    if inset.w <= 4.0 || inset.h <= 4.0 {
+        return Vec::new();
+    }
+    match shape {
+        ShapeKind::Card | ShapeKind::Sticky | ShapeKind::Rect | ShapeKind::Rounded | ShapeKind::Pill | ShapeKind::Cylinder => {
+            rounded_rect_polygon(inset, (r - 2.0).max(0.0))
+        }
+        ShapeKind::Ellipse => {
+            let c = inset.center();
+            ellipse_polygon(c.x, c.y, inset.w * 0.5, inset.h * 0.5, 24)
+        }
+        ShapeKind::Diamond => {
+            let c = inset.center();
+            vec![
+                Point2::new(c.x, inset.y),
+                Point2::new(inset.right(), c.y),
+                Point2::new(c.x, inset.bottom()),
+                Point2::new(inset.x, c.y),
+            ]
+        }
+        ShapeKind::Triangle => {
+            let c = inset.center();
+            vec![
+                Point2::new(c.x, inset.y),
+                Point2::new(inset.right(), inset.bottom()),
+                Point2::new(inset.x, inset.bottom()),
+            ]
+        }
+    }
 }
 
 fn trace_shape_path(mut painter: Painter, rect: Rect2, bounds: Bounds<Points>, shape: ShapeKind, r: f32) -> Painter {

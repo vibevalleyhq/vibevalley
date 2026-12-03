@@ -73,9 +73,7 @@ async fn resolve_issue_numbers_map(mut db: impl ReborrowExec, ids: &[String]) ->
         let exec = db.as_exec();
         let vals: Vec<SqlVal> = chunk.iter().copied().map(SqlVal::Int).collect();
         let mut q = RawQuery::new(exec.backend());
-        q.sql("SELECT \"number\", \"id\" FROM \"issue\" WHERE \"number\" IN (")
-            .bind_in(&vals)
-            .sql(")");
+        q.sql("SELECT \"number\", \"id\" FROM \"issue\" WHERE \"number\" IN (").bind_in(&vals).sql(")");
         for row in q.query_all(exec).await? {
             let num: i64 = row.get_index(0)?;
             let id: String = row.get_index(1)?;
@@ -167,13 +165,7 @@ pub(super) async fn delete_for_entity_conn(tx: &Tx, kind: EntityKind, id: &str) 
     delete_for_entity_exec(&mut *guard, kind, id).await
 }
 
-pub(super) async fn replace_parsed_links_conn(
-    tx: &Tx,
-    source: &EntityRef,
-    links: &[NoteLinkRef],
-    created_by: &str,
-    created_at: i64,
-) -> DbResult<()> {
+pub(super) async fn replace_parsed_links_conn(tx: &Tx, source: &EntityRef, links: &[NoteLinkRef], created_by: &str, created_at: i64) -> DbResult<()> {
     use entity_link::cols as c;
     let mut guard = tx.lock().await;
     let sk = DbEntityKind::from(source.entity_kind());
@@ -228,14 +220,7 @@ pub(super) async fn replace_parsed_links_conn(
     Ok(())
 }
 
-async fn set_explicit_note_owner(
-    tx: &Tx,
-    owner_kind: EntityKind,
-    owner_id: Option<&str>,
-    note_id: &str,
-    created_by: &str,
-    at: i64,
-) -> DbResult<()> {
+async fn set_explicit_note_owner(tx: &Tx, owner_kind: EntityKind, owner_id: Option<&str>, note_id: &str, created_by: &str, at: i64) -> DbResult<()> {
     use entity_link::cols as c;
     let mut guard = tx.lock().await;
     table(entity_link::TABLE)
@@ -285,13 +270,7 @@ pub(super) async fn set_helper_session(tx: &Tx, issue_id: &str, session_id: &str
     upsert_link_exec(&mut *guard, &canon).await.map(|_| ())
 }
 
-pub(super) async fn sync_primary_project_conn(
-    tx: &Tx,
-    subject: &EntityRef,
-    project: Option<&str>,
-    created_by: &str,
-    at: i64,
-) -> DbResult<()> {
+pub(super) async fn sync_primary_project_conn(tx: &Tx, subject: &EntityRef, project: Option<&str>, created_by: &str, at: i64) -> DbResult<()> {
     use entity_link::cols as c;
     let mut guard = tx.lock().await;
     match project.map(str::trim).filter(|s| !s.is_empty()) {
@@ -315,13 +294,7 @@ pub(super) async fn sync_primary_project_conn(
     Ok(())
 }
 
-pub(super) async fn replace_issue_relations_conn(
-    tx: &Tx,
-    issue_id: &str,
-    relations: &[IssueRelation],
-    created_by: &str,
-    at: i64,
-) -> DbResult<()> {
+pub(super) async fn replace_issue_relations_conn(tx: &Tx, issue_id: &str, relations: &[IssueRelation], created_by: &str, at: i64) -> DbResult<()> {
     use entity_link::cols as c;
     let mut guard = tx.lock().await;
     table(entity_link::TABLE)

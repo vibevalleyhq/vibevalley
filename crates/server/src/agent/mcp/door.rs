@@ -88,7 +88,9 @@ impl McpHandler for Mcp {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
             let mut result = if token.is_empty() && self.dispatch.is_external_tool(name) {
-                self.dispatch.call_external_async(self.home.as_deref(), name, &args_json).await
+                self.dispatch
+                    .call_external_async(self.home.as_deref(), name, &args_json, ctx.caller_hint.as_deref())
+                    .await
             } else {
                 let called = mode::dispatch_tool_for_token(self.dispatch.as_ref(), ctx.bearer_token.as_deref(), name, &args_json, unknown_caller()).await;
                 let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
@@ -180,6 +182,7 @@ impl McpGateway for Mcp {
                 protocol_version: None,
                 meta: Default::default(),
                 bearer_token: (!token.is_empty()).then_some(token),
+                caller_hint: None,
             };
             dispatch_json(self.as_ref(), &ctx, &message_json).await.ok().flatten()
         })
@@ -277,6 +280,7 @@ mod tests {
             protocol_version: Some(PROTOCOL_STATELESS.into()),
             method: Some("tools/call".into()),
             name: None,
+            caller_hint: None,
         };
         let mismatch = dispatch_http(mcp.as_ref(), &bad_headers, None, list_req).await;
         assert_eq!(mismatch.status, 400);

@@ -128,11 +128,34 @@ impl DailySpend {
 }
 
 const HELD_OBSERVATION_CACHE_CAPACITY: std::num::NonZeroUsize = std::num::NonZeroUsize::new(128).expect("non-zero capacity");
+const EGRESS_COUNTRY_TTL: Duration = Duration::from_secs(5 * 60);
+#[cfg(not(test))]
+const EGRESS_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(not(test))]
+const EGRESS_TRACE_URL: &str = "https://www.cloudflare.com/cdn-cgi/trace";
+
+fn needs_overseas_quota_guard(runtime_id: &str) -> bool {
+    let bare = runtime_id.strip_prefix("acp:").unwrap_or(runtime_id);
+    matches!(bare, "antigravity" | "claude" | "codex" | "grok")
+}
+
+fn parse_trace_country(body: &str) -> Option<String> {
+    body.lines()
+        .find_map(|line| line.trim().strip_prefix("loc="))
+        .map(str::trim)
+        .filter(|cc| cc.len() == 2 && cc.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map(|cc| cc.to_ascii_uppercase())
+}
+
+fn is_restricted_quota_country(code: &str) -> bool {
+    matches!(code.trim().to_ascii_uppercase().as_str(), "CN" | "HK" | "MO")
+}
 
 struct FleetState {
     held: vibevalley_kit::cache::LruCache<String, Observation>,
     spend: DailySpend,
     probing: HashSet<String>,
+    egress_country: Option<(std::time::Instant, Option<String>)>,
 }
 
 /// Probed runtime fleet backing agent profiles across local and remote machines.
@@ -247,6 +270,7 @@ impl RuntimeFleet {
                 held: vibevalley_kit::cache::LruCache::new(HELD_OBSERVATION_CACHE_CAPACITY),
                 spend: DailySpend::new(),
                 probing: HashSet::new(),
+                egress_country: None,
             }),
             reads: AtomicU64::new(0),
             cancel,
@@ -350,17 +374,63 @@ impl RuntimeFleet {
         });
     }
 
+    async fn detect_egress_country(&self) -> Option<String> {
+        {
+            let state = self.state.lock();
+            if let Some((at, ref cached)) = state.egress_country
+                && at.elapsed() < EGRESS_COUNTRY_TTL
+            {
+                return cached.clone();
+            }
+        }
+        #[cfg(test)]
+        let detected: Option<String> = None;
+        #[cfg(not(test))]
+        let detected: Option<String> = {
+            if self.cancel.is_cancelled() {
+                return None;
+            }
+            let fut = async {
+                let client = vibevalley_kit::net::outbound::client::pooled_client().ok()?;
+                let resp = client.get(EGRESS_TRACE_URL).timeout(EGRESS_PROBE_TIMEOUT).send().await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let body = resp.text().await.ok()?;
+                parse_trace_country(&body)
+            };
+            tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => return None,
+                res = vibevalley_kit::task::timeout(EGRESS_PROBE_TIMEOUT, fut) => res.ok().flatten(),
+            }
+        };
+        self.state.lock().egress_country = Some((std::time::Instant::now(), detected.clone()));
+        detected
+    }
+
+    async fn probe_usage_guarded(&self, id: &str, runtime: &dyn Runtime) -> Option<vibevalley_protocol::AccountUsage> {
+        if needs_overseas_quota_guard(id)
+            && let Some(country) = self.detect_egress_country().await
+            && is_restricted_quota_country(&country)
+        {
+            return Some(vibevalley_protocol::AccountUsage::Unavailable(vibevalley_protocol::AccountUsageUnavailable {
+                reason: t("server.runtime.quota.regionSkipped", &[("country", country.into())]),
+            }));
+        }
+        probe_with_timeout(&self.cancel, runtime.account_usage())
+            .await
+            .and_then(Result::ok)
+            .map(usage_from_oar)
+    }
+
     pub async fn refresh_usage(&self, id: &str) {
         let Some(before) = self.held(id) else { return };
         if !matches!(before.info.installation, Installation::Available(_)) || self.cancel.is_cancelled() {
             return;
         }
         let Some(runtime) = self.runtime(id) else { return };
-        let Some(usage) = probe_with_timeout(&self.cancel, runtime.account_usage())
-            .await
-            .and_then(Result::ok)
-            .map(usage_from_oar)
-        else {
+        let Some(usage) = self.probe_usage_guarded(id, runtime.as_ref()).await else {
             return;
         };
         let info = {
@@ -544,9 +614,9 @@ impl RuntimeFleet {
             };
             return info;
         }
-        let (models_res, usage_res, mcp_res) = tokio::join!(
+        let (models_res, usage, mcp_res) = tokio::join!(
             probe_with_timeout(&self.cancel, runtime.list_models()),
-            probe_with_timeout(&self.cancel, runtime.account_usage()),
+            self.probe_usage_guarded(id, runtime.as_ref()),
             probe_with_timeout(&self.cancel, runtime.list_mcp_servers()),
         );
         info.models = models_res.and_then(Result::ok).map(|models| {
@@ -561,7 +631,7 @@ impl RuntimeFleet {
                 })
                 .collect()
         });
-        info.usage = usage_res.and_then(Result::ok).map(usage_from_oar);
+        info.usage = usage;
         info.mcp_servers = match mcp_res {
             Some(Ok(Some(servers))) => Some(servers.into_iter().map(inventory_entry_from_host_mcp).collect()),
             Some(Ok(None)) | None => None,
@@ -1347,6 +1417,83 @@ mod usage_tests {
         let updated_entries = updated.mcp_servers.unwrap();
         assert_eq!(updated_entries.len(), 1);
         assert_eq!(updated_entries[0].name, "context7");
+
+        fleet.close();
+    }
+
+    #[test]
+    fn egress_country_parsing_and_quota_guard() {
+        assert_eq!(parse_trace_country("fl=123\nloc=CN\ntls=TLSv1.3\n"), Some("CN".into()));
+        assert_eq!(parse_trace_country("loc=us\n"), Some("US".into()));
+        assert_eq!(parse_trace_country("loc=invalid\n"), None);
+
+        assert!(is_restricted_quota_country("CN"));
+        assert!(is_restricted_quota_country("hk"));
+        assert!(!is_restricted_quota_country("US"));
+
+        assert!(needs_overseas_quota_guard("antigravity"));
+        assert!(needs_overseas_quota_guard("acp:antigravity"));
+        assert!(needs_overseas_quota_guard("claude"));
+        assert!(needs_overseas_quota_guard("codex"));
+        assert!(!needs_overseas_quota_guard("kimi"));
+        assert!(!needs_overseas_quota_guard("qwen"));
+        assert!(!needs_overseas_quota_guard("vibevalley"));
+    }
+
+    #[tokio::test]
+    async fn restricted_egress_skips_overseas_quota_probe() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct UsageCountingStub {
+            usage_calls: Arc<AtomicUsize>,
+        }
+        impl Runtime for UsageCountingStub {
+            fn id(&self) -> &str {
+                "acp:antigravity"
+            }
+            fn display_name(&self) -> &str {
+                "Antigravity"
+            }
+            fn capabilities(&self) -> vibevalley_oar::Capabilities {
+                vibevalley_oar::Capabilities::default()
+            }
+            fn probes_start_agent(&self) -> bool {
+                true
+            }
+            fn installation(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Installation> {
+                Box::pin(async {
+                    vibevalley_oar::Installation::Available {
+                        version: Some("1.5.23".into()),
+                        path: std::path::PathBuf::from("/usr/local/bin/agy"),
+                    }
+                })
+            }
+            fn account_usage(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<vibevalley_oar::AccountUsage>> {
+                let calls = self.usage_calls.clone();
+                Box::pin(async move {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Ok(vibevalley_oar::AccountUsage::Unsupported { reason: "stub".into() })
+                })
+            }
+            fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<vibevalley_oar::ModelInfo>>> {
+                Box::pin(async { Ok(Vec::new()) })
+            }
+            fn open(&self, _opts: vibevalley_oar::SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn vibevalley_oar::Session>>> {
+                Box::pin(async { Err(vibevalley_oar::AgentError::Io("unused".into())) })
+            }
+        }
+
+        let home = tempfile::tempdir().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut registry = Registry::new();
+        registry.register(Arc::new(UsageCountingStub { usage_calls: calls.clone() }));
+        let profiles = ProfileStore::open(home.path(), &[]).await.unwrap();
+        let fleet = RuntimeFleet::new(Arc::new(registry), profiles, FakeProfileHost::new(), false);
+
+        fleet.state.lock().egress_country = Some((std::time::Instant::now(), Some("CN".into())));
+        let probed = fleet.refresh("antigravity").await.unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 0, "overseas quota probe must be skipped in CN");
+        assert!(matches!(probed.usage, Some(vibevalley_protocol::AccountUsage::Unavailable(_))));
 
         fleet.close();
     }

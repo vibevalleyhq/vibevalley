@@ -290,10 +290,7 @@ pub(crate) async fn insert_conversation(db: &mut SqlTx, conv: &Conversation) -> 
 pub(crate) async fn advance_sequence(db: &mut SqlTx, conv: &str, now_ms: i64) -> Result<Option<i64>> {
     let row = table(durable_conversation::TABLE)
         .where_eq(durable_conversation::id, conv)
-        .update(|r| {
-            r.increment(durable_conversation::next_seq, 1)
-                .set(durable_conversation::updated_at_ms, now_ms)
-        })
+        .update(|r| r.increment(durable_conversation::next_seq, 1).set(durable_conversation::updated_at_ms, now_ms))
         .returning_one(db)
         .await?;
     Ok(row.map(|r| r.next_seq))
@@ -558,10 +555,7 @@ pub(crate) async fn consume_first_signal(db: &mut SqlTx, task_id: &str, name: &s
         .sql(
             r#" ORDER BY "insert_seq" ASC LIMIT 1) RETURNING "id", "insert_seq", "task_id", "signal_name", "signal_key", "payload_json", "consumed", "consumed_at_ms", "created_at_ms""#,
         );
-    q.fetch_optional::<durable_signal::Row>(db)
-        .await?
-        .map(TryInto::try_into)
-        .transpose()
+    q.fetch_optional::<durable_signal::Row>(db).await?.map(TryInto::try_into).transpose()
 }
 
 const MAX_IN_PARAMS: usize = 500;
@@ -583,10 +577,7 @@ pub(crate) async fn prune_expired_batch(db: &mut SqlTx, before_ms: i64, limit: u
                 a.where_gt(durable_signal::consumed_at_ms, 0)
                     .where_lt(durable_signal::consumed_at_ms, before_ms)
             })
-            .where_all(|a| {
-                a.where_eq(durable_signal::consumed_at_ms, 0)
-                    .where_lt(durable_signal::created_at_ms, before_ms)
-            })
+            .where_all(|a| a.where_eq(durable_signal::consumed_at_ms, 0).where_lt(durable_signal::created_at_ms, before_ms))
         })
         .order_asc(durable_signal::insert_seq)
         .limit(limit_usize)
@@ -634,11 +625,7 @@ pub(crate) async fn prune_expired_batch(db: &mut SqlTx, before_ms: i64, limit: u
         .limit(limit_usize.saturating_add(active_owners.len()))
         .pluck(durable_task::id, &mut *db)
         .await?;
-    let prunable_tasks: Vec<String> = candidate_tasks
-        .into_iter()
-        .filter(|id| !active_owners.contains(id))
-        .take(limit_usize)
-        .collect();
+    let prunable_tasks: Vec<String> = candidate_tasks.into_iter().filter(|id| !active_owners.contains(id)).take(limit_usize).collect();
     for chunk in prunable_tasks.chunks(MAX_IN_PARAMS) {
         let deleted = table(durable_task::TABLE)
             .where_in(durable_task::id, chunk.iter().map(String::as_str))

@@ -339,12 +339,7 @@ impl Remote {
         self.enable_with_probe(req, server, probe_network().await).await
     }
 
-    pub(super) async fn enable_with_probe(
-        &self,
-        req: RemoteEnableRequest,
-        server: Arc<dyn Server>,
-        probe: NetworkProbe,
-    ) -> Result<RemoteStatus, ApiError> {
+    pub(super) async fn enable_with_probe(&self, req: RemoteEnableRequest, server: Arc<dyn Server>, probe: NetworkProbe) -> Result<RemoteStatus, ApiError> {
         let _guard = self.lifecycle.lock().await;
         let stored = self.config_store.get_remote_config();
         let requested_bind = req.bind_addr.trimmed_non_empty().map(String::from).or_else(env_bind_addr);
@@ -655,13 +650,7 @@ impl Remote {
         Ok(identity)
     }
 
-    async fn verify_signed_media_url_inner(
-        &self,
-        path: &str,
-        device_id: &str,
-        expires_at: Millis,
-        signature: &str,
-    ) -> Result<RemoteDeviceIdentity, ApiError> {
+    async fn verify_signed_media_url_inner(&self, path: &str, device_id: &str, expires_at: Millis, signature: &str) -> Result<RemoteDeviceIdentity, ApiError> {
         let normalized = path.trim_end_matches('/');
         if !is_signable_media_path(normalized) {
             return Err(ApiError::new(BizCode::Forbidden, "invalid signed media path"));

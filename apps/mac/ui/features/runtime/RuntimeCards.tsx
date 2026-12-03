@@ -289,7 +289,7 @@ export function SettingsCard(props: { info: RuntimeInfo; onSaved: (got: RuntimeI
     const onSaved = props.onSaved;
     return saving.run(async () => onSaved(await api.runtime.setting.update({ id, ...body })));
   };
-  const budgeted = () => props.info.id === "pi" || props.info.id === "vibevalley";
+  const budgeted = () => props.info.id === "pi" || props.info.id === "vivian";
   const resolvedCommand = () => (props.info.installation.status === "available" ? props.info.installation.command : undefined);
   const resolvedFolder = () => {
     const cmd = resolvedCommand();

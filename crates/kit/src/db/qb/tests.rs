@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::db::engine::{DbBackendKind, SqlPool, SqlitePoolConfig, connect_sqlite_pool};
 use crate::db::migrate::{SqlMigration, has_pending_migrations, pending_migrations, run_migrations};
 use crate::db::qb::{
-    IntoSqlVal, Json, QbError, RawQuery, SqlNullKind, SqlTx, SqlVal, exec_raw_sql, exec_sql, fetch_all_sql, fetch_built_sql, fetch_optional_sql,
-    query_all, query_optional, query_scalar, query_scalar_params, table,
+    IntoSqlVal, Json, QbError, RawQuery, SqlNullKind, SqlTx, SqlVal, exec_raw_sql, exec_sql, fetch_all_sql, fetch_built_sql, fetch_optional_sql, query_all,
+    query_optional, query_scalar, query_scalar_params, table,
 };
 use crate::db::query::{QuerySpec, QueryValue, SqlQueryBuilder};
 
@@ -112,7 +112,10 @@ async fn crud_upsert_cas_chunked_insert_and_tx_rollback_work_end_to_end() {
                     .set(items::enabled, false)
                     .set(items::revision, 1)
             },
-            |u| u.update_cols(&[items::note.name(), items::meta.name(), items::enabled.name()]).increment(items::revision, 1),
+            |u| {
+                u.update_cols(&[items::note.name(), items::meta.name(), items::enabled.name()])
+                    .increment(items::revision, 1)
+            },
         )
         .returning_one(&pool)
         .await
@@ -154,7 +157,13 @@ async fn crud_upsert_cas_chunked_insert_and_tx_rollback_work_end_to_end() {
             |r, i| {
                 r.set(items::name, format!("batch-{i}"))
                     .set(items::note, Option::<String>::None)
-                    .set(items::meta, Json(Payload { tag: "b".into(), count: *i as u32 }))
+                    .set(
+                        items::meta,
+                        Json(Payload {
+                            tag: "b".into(),
+                            count: *i as u32,
+                        }),
+                    )
                     .set(items::enabled, *i % 2 == 0)
                     .set(items::revision, 1)
             },
@@ -263,16 +272,10 @@ fn typed_nulls_int32_and_query_value_conversion() {
         SqlVal::Null(SqlNullKind::Text)
     );
 
-    assert_eq!(
-        SqlVal::try_from_query_value(QueryValue::Text("x".into())).unwrap(),
-        SqlVal::Text("x".into())
-    );
+    assert_eq!(SqlVal::try_from_query_value(QueryValue::Text("x".into())).unwrap(), SqlVal::Text("x".into()));
     assert_eq!(SqlVal::try_from_query_value(QueryValue::Int(42)).unwrap(), SqlVal::Int(42));
     assert_eq!(SqlVal::try_from_query_value(QueryValue::Bool(true)).unwrap(), SqlVal::Bool(true));
-    assert_eq!(
-        SqlVal::try_from_query_value(QueryValue::Null).unwrap(),
-        SqlVal::Null(SqlNullKind::Text)
-    );
+    assert_eq!(SqlVal::try_from_query_value(QueryValue::Null).unwrap(), SqlVal::Null(SqlNullKind::Text));
     assert!(matches!(
         SqlVal::try_from_query_value(QueryValue::TextList(vec!["a".into()])),
         Err(QbError::Codec(_))
@@ -321,10 +324,7 @@ fn sql_enum_and_column_rename_and_where_groups_and_raw_query_render() {
         .sql(" AND \"id\" IN (")
         .bind_in(&[SqlVal::Text("a".into()), SqlVal::Text("b".into())])
         .sql(")");
-    assert_eq!(
-        rq.as_sql(),
-        "SELECT * FROM \"records\" WHERE \"type\" = $1 AND \"id\" IN ($2, $3)"
-    );
+    assert_eq!(rq.as_sql(), "SELECT * FROM \"records\" WHERE \"type\" = $1 AND \"id\" IN ($2, $3)");
     assert_eq!(rq.params().len(), 3);
 }
 
@@ -354,12 +354,9 @@ async fn extended_qb_writes_upsert_raw_sql_savepoint_and_migrations_work_end_to_
 
     assert!(has_pending_migrations(&pool, "seaql_test_migrations", &migrations).await.unwrap());
     // Verify has_pending_migrations did NOT create the history table.
-    let history_exists: Option<String> = query_scalar(
-        &pool,
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'seaql_test_migrations'",
-    )
-    .await
-    .unwrap();
+    let history_exists: Option<String> = query_scalar(&pool, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'seaql_test_migrations'")
+        .await
+        .unwrap();
     assert_eq!(history_exists, None);
 
     let applied = run_migrations(&pool, "seaql_test_migrations", &migrations).await.unwrap();
@@ -490,8 +487,7 @@ async fn extended_qb_writes_upsert_raw_sql_savepoint_and_migrations_work_end_to_
     assert_eq!(via_built[0].id, "r1");
 
     let mut rq = RawQuery::new(DbBackendKind::Sqlite);
-    rq.sql("SELECT COUNT(*) FROM \"records\" WHERE \"type\" = ")
-        .bind(SqlVal::Text("note".into()));
+    rq.sql("SELECT COUNT(*) FROM \"records\" WHERE \"type\" = ").bind(SqlVal::Text("note".into()));
     assert_eq!(rq.query_scalar::<i64>(&pool).await.unwrap(), Some(130));
     assert_eq!(
         query_scalar_params::<i64>(&pool, "SELECT COUNT(*) FROM \"records\" WHERE \"type\" = ?", &[SqlVal::Text("issue".into())])
@@ -543,10 +539,7 @@ async fn extended_qb_writes_upsert_raw_sql_savepoint_and_migrations_work_end_to_
     rtx.commit().await.unwrap();
 
     let mut wtx = SqlTx::begin_write(&pool).await.unwrap();
-    let sp_val: i64 = wtx
-        .with_savepoint("sp_check", async |tx| table(records::TABLE).count(tx).await)
-        .await
-        .unwrap();
+    let sp_val: i64 = wtx.with_savepoint("sp_check", async |tx| table(records::TABLE).count(tx).await).await.unwrap();
     assert_eq!(sp_val, 131);
     wtx.commit().await.unwrap();
 }

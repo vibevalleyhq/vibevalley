@@ -152,6 +152,18 @@
     "orch": "向 doc 笔记的 structure/doc.json 追加或按 afterBlockId 插入一个 DocBlock。",
     "helper": "向 doc 笔记的 structure/doc.json 追加或按 afterBlockId 插入一个 DocBlock（heading/prose/bulleted/numbered/todo/toggle/columns/code/table/chart/baseEmbed/issueCard 等）。"
   },
+  "note.canvas.allocateFrame": {
+    "both": "在 canvas 白板上自动分配不与现有元素重叠的 Frame 分区容器，并广播当前 Agent 的实时协作光标与高亮区域。"
+  },
+  "note.canvas.drawFlowchart": {
+    "both": "在指定 Frame（或自动分配的新 Frame）内一次原子写入自动排版的流程图/架构图（节点 + 带标签连线），并经 Loro CRDT 合并与广播实时协作状态。"
+  },
+  "note.canvas.addSticky": {
+    "both": "向 canvas 白板添加分类便签（topic 议题 / decision 结论 / risk 风险 / todo 待办），支持自动排入目标 Frame 或紧邻指定元素而不重叠。"
+  },
+  "note.canvas.pinImage": {
+    "both": "向 canvas 白板贴入生成图或本地图片卡片（image），支持自动排入目标 Frame 或紧邻指定元素而不重叠。"
+  },
   "note.base.create": {
     "both": "用内置模板（blank、book_shelf、game_library、acceptance、ui_review、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。"
   },

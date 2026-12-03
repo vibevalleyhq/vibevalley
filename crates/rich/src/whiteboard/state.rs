@@ -32,6 +32,7 @@ pub(super) struct PresenceEmitThrottle {
 const PRESENCE_EMIT_MIN_INTERVAL: Duration = Duration::from_millis(80);
 const ANIM_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const NAV_SETTLE_DELAY: Duration = Duration::from_millis(120);
+pub(super) const MINIMAP_AUTO_OPEN_MIN_WIDTH: f32 = 960.0;
 
 pub(super) fn animations_disabled() -> bool {
     if reduce_motion() {
@@ -60,6 +61,7 @@ pub(super) struct WhiteboardUiSnapshot {
     pub(super) can_undo: bool,
     pub(super) can_redo: bool,
     pub(super) grid: GridStyle,
+    pub(super) sketch_mode: bool,
     pub(super) selection: Vec<ElementId>,
     pub(super) selection_kind: SelectionSummary,
     pub(super) presences: Vec<Presence>,
@@ -204,6 +206,8 @@ pub(super) struct WbState {
     pub(super) timer_open: Signal<bool>,
     pub(super) export_menu_open: Signal<bool>,
     pub(super) minimap_open: Signal<bool>,
+    pub(super) minimap_user_toggled: Rc<Cell<bool>>,
+    pub(super) minimap_dragging: Rc<Cell<bool>>,
     pub(super) timer_running: Signal<bool>,
     pub(super) timer_secs: Signal<u32>,
     pub(super) dismissed_notes: Signal<BTreeSet<String>>,
@@ -278,7 +282,9 @@ impl WbState {
             template_picker_open: signal(false),
             timer_open: signal(false),
             export_menu_open: signal(false),
-            minimap_open: signal(false),
+            minimap_open: signal(true),
+            minimap_user_toggled: Rc::new(Cell::new(false)),
+            minimap_dragging: Rc::new(Cell::new(false)),
             timer_running,
             timer_secs,
             dismissed_notes: signal(BTreeSet::new()),
@@ -515,6 +521,7 @@ impl WbState {
                 }
                 ControllerEffect::ToolChanged(_)
                 | ControllerEffect::GridChanged(_)
+                | ControllerEffect::SketchModeChanged(_)
                 | ControllerEffect::HistoryChanged { .. }
                 | ControllerEffect::FollowChanged(_) => {
                     rebuild_ui = true;
@@ -860,6 +867,7 @@ fn build_ui_snapshot(ctrl: &WhiteboardController) -> WhiteboardUiSnapshot {
         can_undo: ctrl.history.can_undo(),
         can_redo: ctrl.history.can_redo(),
         grid: ctrl.doc.meta.grid,
+        sketch_mode: ctrl.sketch_mode,
         selection: ctrl.selection.clone(),
         selection_kind,
         presences: ctrl.doc.presences.clone(),
@@ -943,6 +951,7 @@ fn is_mutating_action(action: &BoardAction) -> bool {
             | BoardAction::AskOrchestrator
             | BoardAction::Export(_)
             | BoardAction::CopySelection
+            | BoardAction::SetSketchMode(_)
     )
 }
 

@@ -40,7 +40,7 @@ function makeSession(id: string): Session {
     role: "worker",
     name: "Helper",
     profile: "helper",
-    runtime: "vibevalley",
+    runtime: "vivian",
     policy: { kind: "sandboxDir" },
     bindings: [],
     phase: { _tag: "resting" },
@@ -363,4 +363,62 @@ test("IssueActivity creates, renders [[note:...]] links in, and deletes standalo
   await fake.pumpUntil(app, () => app.count("id:issue-comment-c-note-ref") === 0);
   expect(fake.calls.some((c) => c.op === "issue.comment.delete")).toBe(true);
   expect(fake.calls.some((c) => c.op === "issue.conversation.get")).toBe(false);
+});
+
+test("IssueActivity renders property/status system events with unified timeline and accurate All/Comments filter counts", async () => {
+  setLocale("en");
+  const todo = makeIssue({
+    id: "i-sys-events",
+    number: 94,
+    title: "Unified activity with property changes",
+    status: "in_progress",
+    stage: { state: "working", acts: [] },
+  });
+  const milestones: Milestone[] = [
+    { at: SCENARIO_NOW - 500_000, kind: "opened", text: "Created" },
+    { at: SCENARIO_NOW - 400_000, kind: "status_changed", who: "User", text: "changed status from Backlog to To do" },
+    { at: SCENARIO_NOW - 350_000, kind: "dates_changed", who: "User", text: "set due date to 2026-12-10" },
+    { at: SCENARIO_NOW - 300_000, kind: "priority_changed", who: "User", text: "changed priority from Normal to High" },
+    { at: SCENARIO_NOW - 250_000, kind: "tags_changed", who: "User", text: "added tags activity, ui" },
+  ];
+  const comments: IssueComment[] = [
+    makeComment({ id: "c-sys-1", issueId: todo.id, createdAt: SCENARIO_NOW - 200_000, body: "Looks ready for implementation" }),
+  ];
+
+  const state: SliceBundle = {
+    ...scenarios.empty.state,
+    board: sampleBoardSlice([todo], 1),
+  };
+  const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${todo.id}`, locale: "en" });
+  fake.respond("issue.timeline.get", { milestones });
+  fake.respond("issue.run.list", []);
+  fake.respond("issue.comment.list", comments);
+
+  const app = await open("../../../app/main.tsx", {
+    width: 1200,
+    height: 1000,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:issue-activity") === 1 && app.count("id:milestone") === 5 && app.count("id:issue-comment-c-sys-1") === 1);
+
+  // Filter counts: All = 6 (5 system/milestone + 1 comment), Comments = 1.
+  const allTexts = app.texts();
+  expect(allTexts).toContain("changed status from Backlog to To do");
+  expect(allTexts).toContain("set due date to 2026-12-10");
+  expect(allTexts).toContain("changed priority from Normal to High");
+  expect(allTexts).toContain("added tags activity, ui");
+  expect(allTexts).toContain("Looks ready for implementation");
+  expect(allTexts).toContain("6");
+  expect(allTexts).toContain("1");
+
+  // Switching to Comments hides all system events and leaves strictly the comment card.
+  await app.press("id:issue-activity-filter-comments");
+  await fake.pumpUntil(app, () => app.count("id:milestone") === 0 && app.count("id:issue-comment-c-sys-1") === 1);
+
+  // Switching back to All restores all 5 milestones + 1 comment.
+  await app.press("id:issue-activity-filter-all");
+  await fake.pumpUntil(app, () => app.count("id:milestone") === 5 && app.count("id:issue-comment-c-sys-1") === 1);
 });

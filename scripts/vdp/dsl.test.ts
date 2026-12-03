@@ -252,15 +252,19 @@ describe("vdp TS embedded DSL", () => {
       "base-interaction",
       "dismiss-layers",
       "issues",
+      "issue-activity",
       "acceptance",
       "chat",
       "chat-session",
+      "code",
       "library",
       "dashboard",
       "settings",
       "agent-play",
       "leaks",
       "route-switch",
+      "whiteboard-collab",
+      "whiteboard-meeting",
     ]);
     for (const id of ids) {
       expect(SCENARIOS[id]?.id).toBe(id);

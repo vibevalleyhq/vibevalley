@@ -135,7 +135,7 @@ impl<'a> AudienceSink<'a> {
         }
         let allowed = match &recipient {
             ParticipantId::User(_) => self.humans.is_empty() || self.humans.contains(&recipient),
-            ParticipantId::Agent(profile) => reason == Reason::Direct || self.orchestrators.iter().any(|o| o == profile),
+            ParticipantId::Agent(profile) => reason == Reason::Direct || reason == Reason::Mention || self.orchestrators.iter().any(|o| o == profile),
             ParticipantId::Session(sid) => sid.starts_with("issue:") || self.present.iter().any(|p| p == sid),
         };
         if allowed {
@@ -662,6 +662,21 @@ mod tests {
             ..base.clone()
         };
         assert_eq!(heard(&human_dm, &[]), vec![Recipient::new(bob.clone(), Reason::Direct, true)]);
+
+        // Human @mentions a non-orchestrator local agent profile in a channel: wakes via Mention.
+        let mention_local_agent = Audience {
+            mentions: vec!["agent:runtime-claude".into()],
+            ..base.clone()
+        };
+        let got_agent: Vec<(ParticipantId, Reason, bool)> = heard(&mention_local_agent, &[]).into_iter().map(|d| (d.recipient, d.reason, d.wakes)).collect();
+        assert_eq!(
+            got_agent,
+            vec![
+                (ParticipantId::agent("runtime-claude"), Reason::Mention, true),
+                (ParticipantId::agent("lead"), Reason::Channel, false),
+                (ParticipantId::session("w1"), Reason::Channel, false),
+            ]
+        );
 
         // Worker speaks in channel without mentioning orchestrator: lead gets passive context (wakes: false).
         let worker_chat = Audience {

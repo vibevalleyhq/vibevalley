@@ -1,0 +1,68 @@
+{
+  "title": "Code",
+  "slot": {
+    "repo": "Current repository",
+    "worktree": "Current worktree",
+    "branch": "Current branch",
+    "sync": "Remote sync",
+    "mainWorktree": "Main",
+    "detachedHead": "Detached HEAD",
+    "noRepo": "No repository selected",
+    "noWorktrees": "No worktrees found",
+    "noBranches": "No matching branches",
+    "filterRepos": "Filter repositories…",
+    "filterBranches": "Filter branches…",
+    "fetch": "Fetch",
+    "fetching": "Fetching…",
+    "pull": "Pull",
+    "pulling": "Pulling…",
+    "neverFetched": "Never fetched",
+    "justNow": "Just now",
+    "fetchedAgo": "Fetched {time}"
+  },
+  "tab": {
+    "changes": "Changes",
+    "history": "History",
+    "files": "Files"
+  },
+  "filter": {
+    "changesPlaceholder": "Filter changed files…",
+    "historyPlaceholder": "Filter commits…",
+    "filesPlaceholder": "Search files by path…",
+    "all": "All",
+    "modified": "Modified",
+    "added": "Added",
+    "deleted": "Deleted",
+    "staged": "Staged"
+  },
+  "list": {
+    "changedFiles": "{n} changed files",
+    "changedFileSingle": "1 changed file",
+    "noChanges": "Working tree is clean",
+    "noChangesHint": "No uncommitted modifications in this worktree.",
+    "noFilterMatches": "No matching files",
+    "noCommits": "No commits yet",
+    "noCommitMatches": "No matching commits",
+    "loadingCommitFiles": "Loading commit files…",
+    "noFiles": "No files in this directory",
+    "searchResults": "{n} matches",
+    "searchingFiles": "Searching files…"
+  },
+  "viewer": {
+    "unified": "Unified",
+    "split": "Split",
+    "ignoreWhitespace": "Ignore whitespace",
+    "wordWrap": "Word wrap",
+    "viewSource": "View full source",
+    "viewDiff": "View diff",
+    "copiedPath": "Path copied",
+    "viewOptions": "Diff view options",
+    "emptyTitle": "Select a file to inspect",
+    "emptyHint": "Choose a changed file, commit, or source file from the left panel.",
+    "noRepoTitle": "No repository loaded",
+    "noRepoHint": "Add a repository in Projects or choose one from the top bar.",
+    "nativeDiffHint": "Showing native GPUI DiffView for {path}",
+    "nativeCommitHint": "Showing commit {sha} diff",
+    "nativeFileHint": "Showing native GPUI FileViewer for {path}"
+  }
+}

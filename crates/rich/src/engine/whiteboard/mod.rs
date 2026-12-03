@@ -24,7 +24,7 @@ pub use export::{build_export_painter, export_json, export_json_canvas, export_s
 pub use geometry::{
     ArrowGeometry, Camera, CubicSegment, HeadShape, MAX_ZOOM, MIN_ZOOM, RouteShape, anchor_point, arrowhead_geometry, auto_anchor_sides, catmull_rom_cubics,
     cubics_to_svg_path, dist_sq_point_segment, distance_to_polyline, project_point_to_polyline, resolve_arrow_endpoints, rotate_point, rotated_bbox,
-    route_arrow, sample_polyline, unrotate_point,
+    route_arrow, sample_polyline, trim_polyline, trim_route_shape, trim_stroke_points, unrotate_point,
 };
 pub use hit::{
     HitConfig, HitTarget, MarqueeMode, ResizeHandle8, anchor_port_pos, can_host_anchor_port, container_at_point, container_header_rect, expand_with_children,
@@ -32,8 +32,8 @@ pub use hit::{
 };
 pub use ink::{build_ink_outline, simplify_stroke_points, strokes_hit_by_eraser};
 pub use interaction::{
-    AnimatedPresencePose, AnimationStepResult, BoardAction, ControllerEffect, ExportFormat, InlineEditTarget, InteractionMode, Modifiers, PointerButton,
-    PointerInput, Tool, WhiteboardController, live_anchor_point,
+    AnimatedPresencePose, AnimationStepResult, BoardAction, ControllerEffect, ElementAppearState, ExportFormat, InlineEditTarget, InteractionMode, Modifiers,
+    PointerButton, PointerInput, Tool, WhiteboardController, ease_out_cubic, ease_out_spring, live_anchor_point,
 };
 pub use layout::{
     CardTextLayout, HighlightSpan, TableLayout, layout_card, layout_table, locate_highlight_span, measure_text_span, resolve_arrow_label_positions, wrap_text,
@@ -48,10 +48,11 @@ pub use ops::{
     apply_remote_entries, make_sticky_or_shape,
 };
 pub use paint::{
-    FillTone, FramePaintInput, LayerPaintInput, ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, WhiteboardPalette, paint_board_frame,
-    paint_board_frame_painter, paint_board_into_painter, paint_board_into_painter_ex, paint_grid, paint_minimap, paint_minimap_painter, paint_overlay_layer,
-    paint_overlay_layer_painter, paint_overlay_layer_painter_filtered, paint_presences_into_painter, paint_static_layer, paint_static_layer_painter,
-    split_text_runs, visible_pieces,
+    FillTone, FramePaintInput, LayerPaintInput, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, RoughArrowPaths, RoughOptions, RoughRng,
+    ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, WhiteboardPalette, double_line, paint_board_frame, paint_board_frame_painter,
+    paint_board_into_painter, paint_board_into_painter_ex, paint_grid, paint_minimap, paint_minimap_painter, paint_overlay_layer, paint_overlay_layer_painter,
+    paint_overlay_layer_painter_filtered, paint_presences_into_painter, paint_static_layer, paint_static_layer_painter, rough_arrow, rough_diamond,
+    rough_ellipse, rough_hachure_fill, rough_polyline, rough_rect, rough_rounded_rect, seed_from_id, split_text_runs, trim_cubic_chain, visible_pieces,
 };
 pub use snap::{
     AlignOp, DistributeAxis, SnapAxis, SnapConfig, SnapGuide, compute_align_deltas, compute_distribute_deltas, compute_move_snap, compute_resize_snap,

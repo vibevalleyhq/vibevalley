@@ -201,6 +201,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         .py(px(2.0))
         .cursor_pointer()
         .hover(|s| s.bg(AdaptiveUi::HOVER))
+        .active(|s| s.opacity(0.75))
         .on_press(move |_: &PressEvent| {
             let code = props.code.get_untracked();
             let language = props.language.get_untracked();
@@ -234,10 +235,12 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         .flex_row()
         .items_center()
         .gap(px(8.0))
-        .pt(px(6.0))
+        .pt(px(5.0))
         .pr(px(6.0))
-        .pl(px(12.0))
-        .pb(px(2.0))
+        .pl(px(10.0))
+        .pb(px(4.0))
+        .border_b_1()
+        .border_color(AdaptiveUi::LINE)
         .child(
             text(header_label)
                 .flex_1()
@@ -295,7 +298,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
             scroll().horizontal().child(code_text).into_element()
         };
 
-        let mut container = view().px(px(12.0)).pb(px(10.0)).pt(px(4.0)).overflow_hidden();
+        let mut container = view().px(px(10.0)).pb(px(8.0)).pt(px(6.0)).overflow_hidden();
         if collapsed {
             container = container.max_h(px(fold_limit as f32 * CODE_LINE_HEIGHT));
         }
@@ -316,6 +319,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
                 .py(px(2.0))
                 .cursor_pointer()
                 .hover(|s| s.bg(AdaptiveUi::HOVER))
+                .active(|s| s.opacity(0.75))
                 .on_press(move |_: &PressEvent| folded.update(|f| *f = !*f))
                 .child(
                     text(move || {
@@ -334,11 +338,12 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
     view()
         .test_id("code-block")
         .flex_col()
-        .my(px(8.0))
-        .rounded_md()
+        .my(px(4.0))
+        .rounded(px(8.0))
         .border_1()
         .border_color(AdaptiveUi::LINE)
         .bg(AdaptiveUi::CODE_SURFACE)
+        .overflow_hidden()
         .child(header)
         .child(body)
         .child(fold_footer)

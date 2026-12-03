@@ -301,6 +301,98 @@ pub(crate) fn session_issues_map(issues: &[Issue]) -> std::collections::HashMap<
     map
 }
 
+/// Extracts the first positive `#<number>` issue reference from free text (chat messages, titles, briefs).
+pub fn extract_issue_number_from_text(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'#' {
+            let valid_prev = i == 0 || {
+                let prev = text[..i].chars().next_back().unwrap_or(' ');
+                !prev.is_ascii_alphanumeric() && prev != '_' && prev != '#' && prev != '&'
+            };
+            if valid_prev {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start {
+                    let valid_next = end == bytes.len() || {
+                        let next = text[end..].chars().next().unwrap_or(' ');
+                        !next.is_ascii_alphanumeric() && next != '_'
+                    };
+                    if valid_next
+                        && let Ok(num) = text[start..end].parse::<i64>()
+                        && num > 0
+                    {
+                        return Some(num);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Extracts a positive issue number from a git branch or worktree path segment
+/// (e.g. `issue-362`, `feat/362-avatar`, `fix/362`, `i362-fix`, or `#362`).
+pub fn extract_issue_number_from_branch(raw: &str) -> Option<i64> {
+    if let Some(n) = extract_issue_number_from_text(raw) {
+        return Some(n);
+    }
+    let lower = raw.to_ascii_lowercase();
+    for segment in lower.split('/') {
+        if segment.is_empty() {
+            continue;
+        }
+        if let Some(rest) = segment
+            .strip_prefix("issue-")
+            .or_else(|| segment.strip_prefix("issue_"))
+            .or_else(|| segment.strip_prefix("issues-"))
+            .or_else(|| segment.strip_prefix("issues_"))
+            .or_else(|| segment.strip_prefix("gh-"))
+            .or_else(|| segment.strip_prefix("vv-"))
+            && let Some(n) = leading_positive_number(rest)
+        {
+            return Some(n);
+        }
+        if let Some(rest) = segment.strip_prefix('i')
+            && rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            && let Some(n) = leading_positive_number(rest)
+        {
+            return Some(n);
+        }
+        if let Some(n) = leading_positive_number(segment) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+fn leading_positive_number(s: &str) -> Option<i64> {
+    let end = s.bytes().take_while(u8::is_ascii_digit).count();
+    if end == 0 {
+        return None;
+    }
+    if end < s.len() && !matches!(s.as_bytes()[end], b'-' | b'_' | b'.' | b'/') {
+        return None;
+    }
+    s[..end].parse::<i64>().ok().filter(|&n| n > 0)
+}
+
+/// Auto-detects the issue a user workspace session is working on from its brief, title, or cwd path.
+pub(crate) fn inferred_user_session_issue<'a>(h: &Session, issues_by_number: &std::collections::HashMap<i64, &'a Issue>) -> Option<&'a Issue> {
+    if h.controller != vibevalley_protocol::SessionController::User || issues_by_number.is_empty() {
+        return None;
+    }
+    let num = extract_issue_number_from_text(&h.brief)
+        .or_else(|| extract_issue_number_from_text(&h.name))
+        .or_else(|| h.cwd.as_deref().and_then(extract_issue_number_from_branch))?;
+    issues_by_number.get(&num).copied()
+}
+
 /// `actorRoleOf`.
 pub fn actor_role_of(actor: &Actor) -> Option<AgentRole> {
     match actor {
@@ -477,5 +569,20 @@ mod tests {
         assert_eq!(room.repo, None);
         assert_eq!(room.busy, 10);
         assert_eq!(room.in_repo, 10);
+    }
+
+    #[test]
+    fn extracts_issue_numbers_from_text_and_branches() {
+        assert_eq!(extract_issue_number_from_text("fix #362 please"), Some(362));
+        assert_eq!(extract_issue_number_from_text("处理 #42 问题"), Some(42));
+        assert_eq!(extract_issue_number_from_text("(#99)"), Some(99));
+        assert_eq!(extract_issue_number_from_text("color #ff00aa and foo#12"), None);
+        assert_eq!(extract_issue_number_from_text("#0"), None);
+
+        assert_eq!(extract_issue_number_from_branch("issue-362"), Some(362));
+        assert_eq!(extract_issue_number_from_branch("feat/362-live-avatars"), Some(362));
+        assert_eq!(extract_issue_number_from_branch("fix/i128_race"), Some(128));
+        assert_eq!(extract_issue_number_from_branch("main"), None);
+        assert_eq!(extract_issue_number_from_branch("feat/chat-ui-polish"), None);
     }
 }

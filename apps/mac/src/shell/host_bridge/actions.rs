@@ -1,10 +1,13 @@
 use std::path::PathBuf;
 
-use gpui::{Context, Focusable as _, Window};
+use gpui::{AppContext as _, Context, Focusable as _, Window};
 use serde_json::json;
+use vibevalley_protocol::HostCodeViewportKind;
 use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId};
 
+use crate::diff::{DiffView, DiffViewOptions, Mode as DiffMode};
 use crate::hosted::Action;
+use crate::viewer::FileViewer;
 
 use super::super::Shell;
 use super::super::projects::SidebarTopics;
@@ -91,6 +94,21 @@ impl Shell {
                     self.refresh_git(id, cx);
                 }
             }
+            Action::FetchGit => self.git_sync_op(false, cx),
+            Action::PullGit => self.git_sync_op(true, cx),
+            Action::CodeSelectPath { path } => self.code_select_path(PathBuf::from(path), window, cx),
+            Action::CodeViewport {
+                active,
+                left,
+                top,
+                kind,
+                path,
+                staged,
+                commit_id,
+                mode,
+                ignore_whitespace,
+                word_wrap,
+            } => self.update_code_viewport(active, left, top, kind, path, staged, commit_id, mode, ignore_whitespace, word_wrap, window, cx),
             Action::PaletteQuery { query } => self.on_palette_query(query, cx),
             Action::PaletteSelect { id } => self.palette_select(&id, window, cx),
             Action::PaletteClose => self.close_palette(window, cx),
@@ -161,10 +179,13 @@ impl Shell {
 
     fn on_global_route(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         let next_native = path == "/workspace";
+        let next_code = path == "/code" || path.starts_with("/code/");
         let had_diorama = self.chrome.native_diorama.is_some();
         let route_changed = self.chrome.last_route.as_deref() != Some(path.as_str());
         let native_changed = self.chrome.native_workspace != next_native;
+        let code_changed = self.chrome.native_code != next_code;
         self.chrome.native_workspace = next_native;
+        self.chrome.native_code = next_code;
         if self.chrome.native_workspace {
             self.ensure_workspace_projects_warm(cx);
             self.with_workspace_project(window, cx, move |s, _, w, cx| {
@@ -172,6 +193,13 @@ impl Shell {
                     s.focus_active_pane(w, cx);
                 }
             });
+        }
+        if self.chrome.native_code {
+            self.ensure_workspace_projects_warm(cx);
+            if let Some(id) = self.workspace.ws.active_id() {
+                self.ensure_project_view(id, cx);
+            }
+            self.push_sidebar(cx);
         }
         if !path.starts_with("/farm") {
             self.chrome.native_diorama = None;
@@ -185,10 +213,111 @@ impl Shell {
             self.chrome.last_route = Some(path);
             self.save_settings(cx);
         }
-        if route_changed || native_changed || diorama_changed {
+        if route_changed || native_changed || code_changed || diorama_changed {
             self.publish_host_debug(cx);
             cx.notify();
         }
+    }
+
+    fn code_select_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.with_project_at(path, window, cx, move |s, result, window, cx| match result {
+            Ok(id) => {
+                s.activate_project(id, window, cx);
+                s.push_sidebar(cx);
+            }
+            Err(error) => tracing::warn!(error = %error, "failed to select repository/worktree for /code"),
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_code_viewport(
+        &mut self,
+        active: bool,
+        left: f32,
+        top: f32,
+        kind: HostCodeViewportKind,
+        path: Option<String>,
+        staged: bool,
+        commit_id: Option<String>,
+        mode: Option<String>,
+        ignore_whitespace: bool,
+        word_wrap: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.chrome.code_viewport.active = active;
+        self.chrome.code_viewport.left = left.max(self.chrome.global_rail_width);
+        self.chrome.code_viewport.top = top.max(0.0);
+        self.chrome.code_viewport.kind = kind;
+        if !active || matches!(kind, HostCodeViewportKind::Empty) {
+            cx.notify();
+            return;
+        }
+        let Some(active_root) = self.workspace.ws.active().map(|p| p.root().to_path_buf()) else {
+            cx.notify();
+            return;
+        };
+        match kind {
+            HostCodeViewportKind::Empty => {}
+            HostCodeViewportKind::Diff => {
+                let spec = if let Some(id) = commit_id.filter(|s| !s.is_empty()) {
+                    DiffSpec::Commit { id }
+                } else if staged {
+                    DiffSpec::Staged
+                } else {
+                    DiffSpec::Uncommitted
+                };
+                let rel_path = path.filter(|s| !s.is_empty()).map(PathBuf::from);
+                let diff_mode = match mode.as_deref() {
+                    Some("split") => Some(DiffMode::Split),
+                    Some("unified") => Some(DiffMode::Unified),
+                    _ => None,
+                };
+                let options = DiffViewOptions {
+                    mode: diff_mode,
+                    ignore_whitespace,
+                    word_wrap,
+                };
+                if let Some(existing) = self.chrome.code_viewport.diff.clone() {
+                    existing.update(cx, |v, cx| {
+                        v.set_target(active_root, spec, rel_path, options, cx);
+                    });
+                } else {
+                    let view = cx.new(|cx| DiffView::new(active_root.clone(), spec.clone(), rel_path.clone(), cx));
+                    if diff_mode.is_some() || ignore_whitespace || word_wrap {
+                        view.update(cx, |v, cx| {
+                            v.set_target(active_root, spec, rel_path, options, cx);
+                        });
+                    }
+                    let sub = cx.subscribe(&view, |this, _, _: &crate::diff::DiffChanged, cx| {
+                        if let Some(id) = this.workspace.ws.active_id() {
+                            this.refresh_git(id, cx);
+                        }
+                    });
+                    self.chrome.code_viewport.diff = Some(view);
+                    self.chrome.code_viewport._diff_sub = Some(sub);
+                }
+            }
+            HostCodeViewportKind::File => {
+                let Some(raw_path) = path.filter(|s| !s.is_empty()) else {
+                    self.chrome.code_viewport.kind = HostCodeViewportKind::Empty;
+                    cx.notify();
+                    return;
+                };
+                let full_path = {
+                    let p = PathBuf::from(&raw_path);
+                    if p.is_absolute() { p } else { active_root.join(p) }
+                };
+                let already_same = self.chrome.code_viewport.file.as_ref().is_some_and(|(p, _)| *p == full_path);
+                if !already_same {
+                    let view = cx.new(|cx| FileViewer::new(full_path.clone(), cx));
+                    let sub = cx.subscribe(&view, |_this, _, _ev: &crate::viewer::ViewerEvent, _cx| {});
+                    self.chrome.code_viewport.file = Some((full_path, view));
+                    self.chrome.code_viewport._file_sub = Some(sub);
+                }
+            }
+        }
+        cx.notify();
     }
 
     fn on_show_panel(&mut self, panel: crate::hosted::Panel, window: &mut Window, cx: &mut Context<Self>) {

@@ -6,6 +6,7 @@ import { t } from "@vibevalley/i18n";
 import { Icon } from "../design/Icon";
 import { SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { Dot } from "../design/Tag";
+import { LineCounts } from "./chat/ToolPreviews";
 import {
   fetchChildTranscript,
   formatTokens,
@@ -87,6 +88,9 @@ function ThreadCard(props: {
                   <Dot tone={memberStateTone(member()?.state ?? "stopped")} size={6} ring={false} />
                   <Text class="shrink-0 font-mono text-2xs font-semibold text-ink">{name()}</Text>
                   <If when={blurb()}>{(txt) => <Text class="min-w-0 flex-1 truncate text-2xs text-muted">{txt()}</Text>}</If>
+                  <If when={member()?.diffAdded !== undefined || member()?.diffRemoved !== undefined}>
+                    <LineCounts added={member()?.diffAdded ?? 0} removed={member()?.diffRemoved ?? 0} />
+                  </If>
                 </View>
               );
             }}
@@ -354,7 +358,12 @@ export function SwarmPanel(props: SwarmPanelProps) {
                         {member().role === "coordinator" ? t("web.shell.swarm.roleCoordinator") : t("web.shell.swarm.roleWorker")}
                       </Text>
                     </View>
-                    <Text class="truncate text-2xs text-muted">{memberStateLabel(member())}</Text>
+                    <View class="flex-row items-center justify-between gap-1.5">
+                      <Text class="min-w-0 flex-1 truncate text-2xs text-muted">{memberStateLabel(member())}</Text>
+                      <If when={member().diffAdded !== undefined || member().diffRemoved !== undefined}>
+                        <LineCounts added={member().diffAdded ?? 0} removed={member().diffRemoved ?? 0} />
+                      </If>
+                    </View>
                     <If when={member().model || member().workspaceMode}>
                       <Text class="truncate font-mono text-2xs text-faint">{[member().model, member().workspaceMode].filter(Boolean).join(" · ")}</Text>
                     </If>
@@ -379,6 +388,9 @@ export function SwarmPanel(props: SwarmPanelProps) {
                     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                       <Text class="shrink-0 font-mono text-xs font-semibold text-ink">{member().name}</Text>
                       <Text class="min-w-0 truncate text-2xs text-muted">{t("web.shell.swarm.transcriptTitle")}</Text>
+                      <If when={member().diffAdded !== undefined || member().diffRemoved !== undefined}>
+                        <LineCounts added={member().diffAdded ?? 0} removed={member().diffRemoved ?? 0} />
+                      </If>
                     </View>
                     <ShellIconButton
                       compact

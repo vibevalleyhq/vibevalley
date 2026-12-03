@@ -140,10 +140,10 @@ test("RuntimesPage: top-level nav above Experts, 3-column full-height layout, ma
   // Machine with 0 installed coding agents is hidden.
   expect(app.count("id:machine-group-empty-host")).toBe(0);
 
-  // Local machine: claude, codex, vibevalley are available; opencode is not_found -> MUST NOT appear on local!
+  // Local machine: claude, codex, vivian are available; opencode is not_found -> MUST NOT appear on local!
   expect(app.count("id:runtime-row-local-claude")).toBe(1);
   expect(app.count("id:runtime-row-local-codex")).toBe(1);
-  expect(app.count("id:runtime-row-local-vibevalley")).toBe(1);
+  expect(app.count("id:runtime-row-local-vivian")).toBe(1);
   expect(app.count("id:runtime-row-local-opencode")).toBe(0);
   expect(app.count("id:runtime-detail")).toBe(1);
   expect(app.count("id:runtime-bin-path")).toBe(1);
@@ -159,7 +159,7 @@ test("RuntimesPage: top-level nav above Experts, 3-column full-height layout, ma
   expect(app.texts()).not.toContain(t("web.runtime.tools"));
 
   // VibeValley has both skills: null and tools: null -> both empty inspector cards are hidden.
-  await app.press("id:runtime-row-local-vibevalley");
+  await app.press("id:runtime-row-local-vivian");
   await fake.pump(app);
   expect(app.texts()).not.toContain(t("web.runtime.skills"));
   expect(app.texts()).not.toContain(t("web.runtime.tools"));

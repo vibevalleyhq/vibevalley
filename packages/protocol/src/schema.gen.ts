@@ -84,6 +84,7 @@ export const Agent = z.object({
   look: Look,
   voice: z.exactOptional(z.string()),
   from: z.exactOptional(AgentFrom),
+  defaultRuntime: z.exactOptional(z.string()),
 }) satisfies Codec<T.Agent>;
 export const AgentTemplateSource = z.enum(T.AgentTemplateSourceValues) satisfies Codec<T.AgentTemplateSource>;
 export const TemplateCategory = z.enum(T.TemplateCategoryValues) satisfies Codec<T.TemplateCategory>;
@@ -2640,9 +2641,17 @@ export const HostGitPanelFrame = z.object({
   log: z.exactOptional(z.array(HostGitCommit)),
   added: z.exactOptional(z.number()),
   removed: z.exactOptional(z.number()),
+  lastFetchedAt: z.exactOptional(z.number()),
   error: z.exactOptional(z.string()),
   busy: z.boolean(),
 }) satisfies Codec<T.HostGitPanelFrame>;
+export const HostCodeViewportKind = z.enum(T.HostCodeViewportKindValues) satisfies Codec<T.HostCodeViewportKind>;
+export const HostCodeCommitFilesPayload = z.object({
+  commitId: z.string(),
+}) satisfies Codec<T.HostCodeCommitFilesPayload>;
+export const HostCodeSearchFilesPayload = z.object({
+  query: z.string(),
+}) satisfies Codec<T.HostCodeSearchFilesPayload>;
 export const HostPaletteMode = z.enum(T.HostPaletteModeValues) satisfies Codec<T.HostPaletteMode>;
 export const HostPaletteCommand = z.object({
   id: z.string(),
@@ -2808,6 +2817,25 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   id: z.string(),
 }), z.object({
   type: z.literal("refresh_git"),
+}), z.object({
+  type: z.literal("fetch_git"),
+}), z.object({
+  type: z.literal("pull_git"),
+}), z.object({
+  type: z.literal("code_select_path"),
+  path: z.string(),
+}), z.object({
+  type: z.literal("code_viewport"),
+  active: z.boolean(),
+  left: z.number(),
+  top: z.number(),
+  kind: HostCodeViewportKind,
+  path: z.exactOptional(z.string()),
+  staged: z.exactOptional(z.boolean()),
+  commit_id: z.exactOptional(z.string()),
+  mode: z.exactOptional(z.string()),
+  ignore_whitespace: z.exactOptional(z.boolean()),
+  word_wrap: z.exactOptional(z.boolean()),
 }), z.object({
   type: z.literal("palette_query"),
   query: z.string(),
@@ -3341,6 +3369,12 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.vdpCall"),
   payload: HostVdpCallPayload,
+}), z.object({
+  op: z.literal("host.codeCommitFiles"),
+  payload: HostCodeCommitFilesPayload,
+}), z.object({
+  op: z.literal("host.codeSearchFiles"),
+  payload: HostCodeSearchFilesPayload,
 })]) satisfies Codec<T.HostOp>;
 export const IssueStatusTone = z.enum(T.IssueStatusToneValues) satisfies Codec<T.IssueStatusTone>;
 export const IssueStatusSpec = z.object({
@@ -5459,6 +5493,148 @@ export const NoteDocApplyOpsRequest = z.object({
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteDocApplyOpsRequest>;
+export const CanvasFramePlacement = z.enum(T.CanvasFramePlacementValues) satisfies Codec<T.CanvasFramePlacement>;
+export const CanvasFlowDirection = z.enum(T.CanvasFlowDirectionValues) satisfies Codec<T.CanvasFlowDirection>;
+export const CanvasStickyCategory = z.enum(T.CanvasStickyCategoryValues) satisfies Codec<T.CanvasStickyCategory>;
+export const WhiteboardMeetingTemplateId = z.enum(T.WhiteboardMeetingTemplateIdValues) satisfies Codec<T.WhiteboardMeetingTemplateId>;
+export const WhiteboardTemplateMode = z.enum(T.WhiteboardTemplateModeValues) satisfies Codec<T.WhiteboardTemplateMode>;
+export const CanvasRect = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+}) satisfies Codec<T.CanvasRect>;
+export const CanvasAgentPresence = z.object({
+  id: z.exactOptional(z.string()),
+  name: z.exactOptional(z.string()),
+  avatar: z.exactOptional(z.string()),
+  color: z.exactOptional(z.string()),
+  status: z.exactOptional(z.string()),
+}) satisfies Codec<T.CanvasAgentPresence>;
+export const NoteCanvasAllocateFrameRequest = z.object({
+  id: NoteId,
+  title: z.string(),
+  frameId: z.exactOptional(z.string()),
+  width: z.exactOptional(z.number()),
+  height: z.exactOptional(z.number()),
+  fill: z.exactOptional(z.string()),
+  placement: z.exactOptional(CanvasFramePlacement),
+  nearElementId: z.exactOptional(z.string()),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasAllocateFrameRequest>;
+export const NoteCanvasFrameResult = z.object({
+  noteId: NoteId,
+  seq: z.number(),
+  frameId: z.string(),
+  title: z.string(),
+  bounds: CanvasRect,
+}) satisfies Codec<T.NoteCanvasFrameResult>;
+export const CanvasFlowNodeInput = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.exactOptional(z.string()),
+  badge: z.exactOptional(z.string()),
+  shape: z.exactOptional(z.string()),
+  fill: z.exactOptional(z.string()),
+  w: z.exactOptional(z.number()),
+  h: z.exactOptional(z.number()),
+}) satisfies Codec<T.CanvasFlowNodeInput>;
+export const CanvasFlowEdgeInput = z.object({
+  id: z.exactOptional(z.string()),
+  from: z.string(),
+  to: z.string(),
+  label: z.exactOptional(z.string()),
+  style: z.exactOptional(z.string()),
+  curve: z.exactOptional(z.string()),
+}) satisfies Codec<T.CanvasFlowEdgeInput>;
+export const NoteCanvasDrawFlowchartRequest = z.object({
+  id: NoteId,
+  frameId: z.exactOptional(z.string()),
+  frameTitle: z.exactOptional(z.string()),
+  frameFill: z.exactOptional(z.string()),
+  direction: z.exactOptional(CanvasFlowDirection),
+  nodes: z.array(CanvasFlowNodeInput),
+  edges: z.array(CanvasFlowEdgeInput),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasDrawFlowchartRequest>;
+export const NoteCanvasAddStickyRequest = z.object({
+  id: NoteId,
+  category: CanvasStickyCategory,
+  title: z.string(),
+  body: z.exactOptional(z.string()),
+  stickyId: z.exactOptional(z.string()),
+  frameId: z.exactOptional(z.string()),
+  nearElementId: z.exactOptional(z.string()),
+  x: z.exactOptional(z.number()),
+  y: z.exactOptional(z.number()),
+  w: z.exactOptional(z.number()),
+  h: z.exactOptional(z.number()),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasAddStickyRequest>;
+export const NoteCanvasPinImageRequest = z.object({
+  id: NoteId,
+  uri: z.string(),
+  attachmentId: z.exactOptional(z.string()),
+  alt: z.exactOptional(z.string()),
+  elementId: z.exactOptional(z.string()),
+  frameId: z.exactOptional(z.string()),
+  nearElementId: z.exactOptional(z.string()),
+  x: z.exactOptional(z.number()),
+  y: z.exactOptional(z.number()),
+  w: z.exactOptional(z.number()),
+  h: z.exactOptional(z.number()),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasPinImageRequest>;
+export const NoteCanvasMutationResult = z.object({
+  noteId: NoteId,
+  seq: z.number(),
+  frameId: z.exactOptional(z.string()),
+  createdIds: z.array(z.string()),
+  bounds: CanvasRect,
+}) satisfies Codec<T.NoteCanvasMutationResult>;
+export const NoteCanvasMeetingWrapUpRequest = z.object({
+  id: NoteId,
+  docTitle: z.exactOptional(z.string()),
+  createIssues: z.exactOptional(z.boolean()),
+  repo: z.exactOptional(z.string()),
+  channel: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasMeetingWrapUpRequest>;
+export const NoteCanvasWrapUpIssue = z.object({
+  id: IssueId,
+  number: z.number(),
+  title: z.string(),
+}) satisfies Codec<T.NoteCanvasWrapUpIssue>;
+export const NoteCanvasMeetingWrapUpResult = z.object({
+  docId: NoteId,
+  docTitle: z.string(),
+  createdIssues: z.array(NoteCanvasWrapUpIssue),
+}) satisfies Codec<T.NoteCanvasMeetingWrapUpResult>;
+export const NoteCanvasApplyTemplateRequest = z.object({
+  id: NoteId,
+  template: WhiteboardMeetingTemplateId,
+  mode: z.exactOptional(WhiteboardTemplateMode),
+  agent: z.exactOptional(CanvasAgentPresence),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasApplyTemplateRequest>;
+export const NoteCanvasApplyTemplateResult = z.object({
+  noteId: NoteId,
+  seq: z.number(),
+  template: WhiteboardMeetingTemplateId,
+  mode: WhiteboardTemplateMode,
+  frameIds: z.array(z.string()),
+  createdIds: z.array(z.string()),
+  movedIds: z.array(z.string()),
+  bounds: CanvasRect,
+}) satisfies Codec<T.NoteCanvasApplyTemplateResult>;
 export const BaseSheet = z.object({
   id: z.string(),
   name: z.string(),
@@ -6384,6 +6560,7 @@ export const SessionContextFile = z.object({
 export const SessionOpenWorkspaceInput = z.object({
   sessionId: z.exactOptional(z.string()),
   runtime: z.string(),
+  profile: z.exactOptional(z.string()),
   cwd: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
   model: z.exactOptional(z.string()),
@@ -6440,6 +6617,9 @@ export const SessionSwarmMember = z.object({
   waitSince: z.exactOptional(z.number()),
   model: z.exactOptional(z.string()),
   workspaceMode: z.exactOptional(z.string()),
+  workspace: z.exactOptional(z.string()),
+  diffAdded: z.exactOptional(z.number()),
+  diffRemoved: z.exactOptional(z.number()),
   task: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionSwarmMember>;
 export const SessionSwarmThread = z.object({

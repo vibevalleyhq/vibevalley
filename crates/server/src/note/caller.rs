@@ -8,9 +8,11 @@ use vibevalley_note::service::{Maker, NOTE_USER_ORIGIN, commit_meta_for_maker};
 use vibevalley_protocol::{
     ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseUpsertRowRequest, BaseViewMutateRequest,
     BaseViewSnapshot, Caller, ComparePair, DocView, IssueEvidenceInput, Note as Wire, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult,
-    NoteAnnotationUpsertRequest, NoteCollabImportRequest, NoteCollabImportResult, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileDeleteRequest,
-    NoteFileDeleteResult, NoteFileWriteRequest, NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest,
-    NoteRequest, NoteReviewSyncRequest, NoteReviewSyncResult, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteVersionRequest, Suggestion,
+    NoteAnnotationUpsertRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCollabImportRequest,
+    NoteCollabImportResult, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileWriteRequest,
+    NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteRequest, NoteReviewSyncRequest,
+    NoteReviewSyncResult, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteVersionRequest, Suggestion,
 };
 
 use super::{AddedBy, Manager};
@@ -70,6 +72,42 @@ impl Manager {
 
     pub(crate) async fn doc_apply_ops_for_caller(&self, ctx: &CallerContext, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
         self.doc_apply_ops(&self.caller_meta(ctx).0, req).await
+    }
+
+    pub(crate) async fn canvas_allocate_frame_for_caller(
+        &self,
+        ctx: &CallerContext,
+        req: &NoteCanvasAllocateFrameRequest,
+    ) -> Result<NoteCanvasFrameResult, ApiError> {
+        self.canvas_allocate_frame(&self.caller_meta(ctx).0, req).await
+    }
+
+    pub(crate) async fn canvas_draw_flowchart_for_caller(
+        &self,
+        ctx: &CallerContext,
+        req: &NoteCanvasDrawFlowchartRequest,
+    ) -> Result<NoteCanvasMutationResult, ApiError> {
+        self.canvas_draw_flowchart(&self.caller_meta(ctx).0, req).await
+    }
+
+    pub(crate) async fn canvas_add_sticky_for_caller(
+        &self,
+        ctx: &CallerContext,
+        req: &NoteCanvasAddStickyRequest,
+    ) -> Result<NoteCanvasMutationResult, ApiError> {
+        self.canvas_add_sticky(&self.caller_meta(ctx).0, req).await
+    }
+
+    pub(crate) async fn canvas_pin_image_for_caller(&self, ctx: &CallerContext, req: &NoteCanvasPinImageRequest) -> Result<NoteCanvasMutationResult, ApiError> {
+        self.canvas_pin_image(&self.caller_meta(ctx).0, req).await
+    }
+
+    pub(crate) async fn canvas_apply_template_for_caller(
+        &self,
+        ctx: &CallerContext,
+        req: &NoteCanvasApplyTemplateRequest,
+    ) -> Result<NoteCanvasApplyTemplateResult, ApiError> {
+        self.canvas_apply_template(&self.caller_meta(ctx).0, req).await
     }
 
     pub(crate) async fn base_create_for_caller(&self, ctx: &CallerContext, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {

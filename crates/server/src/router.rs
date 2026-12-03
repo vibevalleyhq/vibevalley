@@ -128,9 +128,7 @@ impl Router {
             E::SessionChildTranscript => h::<o::SessionChildTranscript, _, _, _>(p, |r| se.read_child_transcript(r)),
             E::SessionCompact => h::<o::SessionCompact, _, _, _>(p, |r| async move { orch.compact_session(&r.id).await }),
             E::SessionRunCode => h::<o::SessionRunCode, _, _, _>(p, |r| orch.run_code(r)),
-            E::SessionEvalCreate => {
-                h::<o::SessionEvalCreate, _, _, _>(p, |r| async move { orch.mark_wrong(r.id.as_deref(), r.on.0 as i64, &r.want).await })
-            }
+            E::SessionEvalCreate => h::<o::SessionEvalCreate, _, _, _>(p, |r| async move { orch.mark_wrong(r.id.as_deref(), r.on.0 as i64, &r.want).await }),
             E::SessionApprovalList => h::<o::SessionApprovalList, _, _, _>(p, |r| async move { orch.approvals(r.id.as_deref()).await }),
             E::SessionApprovalResolve => hv::<o::SessionApprovalResolve, _, _, _, _>(p, |r| orch.resolve_approval(r)),
             E::IssueConversationGet => h::<o::IssueConversationGet, _, _, _>(p, |r| async move { w.issue.conversation(&r.id).await }),
@@ -237,6 +235,12 @@ impl Router {
             E::NoteDocView => h::<o::NoteDocView, _, _, _>(p, |r| async move { n.doc_view(&r.id).await }),
             E::NoteDocAppendBlock => h::<o::NoteDocAppendBlock, _, _, _>(p, |r| async move { n.doc_append_block_for_caller(ctx, &r).await }),
             E::NoteDocApplyOps => h::<o::NoteDocApplyOps, _, _, _>(p, |r| async move { n.doc_apply_ops_for_caller(ctx, &r).await }),
+            E::NoteCanvasAllocateFrame => h::<o::NoteCanvasAllocateFrame, _, _, _>(p, |r| async move { n.canvas_allocate_frame_for_caller(ctx, &r).await }),
+            E::NoteCanvasDrawFlowchart => h::<o::NoteCanvasDrawFlowchart, _, _, _>(p, |r| async move { n.canvas_draw_flowchart_for_caller(ctx, &r).await }),
+            E::NoteCanvasAddSticky => h::<o::NoteCanvasAddSticky, _, _, _>(p, |r| async move { n.canvas_add_sticky_for_caller(ctx, &r).await }),
+            E::NoteCanvasPinImage => h::<o::NoteCanvasPinImage, _, _, _>(p, |r| async move { n.canvas_pin_image_for_caller(ctx, &r).await }),
+            E::NoteCanvasApplyTemplate => h::<o::NoteCanvasApplyTemplate, _, _, _>(p, |r| async move { n.canvas_apply_template_for_caller(ctx, &r).await }),
+            E::NoteCanvasMeetingWrapUp => h::<o::NoteCanvasMeetingWrapUp, _, _, _>(p, |r| async move { w.note.canvas_meeting_wrap_up(ctx, &r).await }),
             E::NoteBaseView => h::<o::NoteBaseView, _, _, _>(p, |r| async move { n.base_view(&r).await }),
             E::NoteBaseUpsertRow => h::<o::NoteBaseUpsertRow, _, _, _>(p, |r| async move { n.base_upsert_row_for_caller(ctx, &r).await }),
             E::NoteBaseCreate => h::<o::NoteBaseCreate, _, _, _>(p, |r| async move { n.base_create_for_caller(ctx, &r).await }),

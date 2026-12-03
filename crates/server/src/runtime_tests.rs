@@ -605,6 +605,7 @@ mod workspace_tests {
         let opened = sessions
             .open_workspace(SessionOpenWorkspaceInput {
                 runtime: "stub".into(),
+                profile: None,
                 cwd: Some(project_dir.to_string_lossy().into_owned()),
                 repo: None,
                 model: None,
@@ -687,6 +688,7 @@ mod workspace_tests {
         };
         let input = SessionOpenWorkspaceInput {
             runtime: "claude".into(),
+            profile: None,
             cwd: Some("/tmp".into()),
             repo: None,
             model: Some("opus".into()),
@@ -746,6 +748,7 @@ mod workspace_tests {
         let opened = sessions
             .open_workspace(SessionOpenWorkspaceInput {
                 runtime: "stub".into(),
+                profile: None,
                 cwd: Some(external.to_string_lossy().into_owned()),
                 repo: Some("vibevalley".into()),
                 model: None,

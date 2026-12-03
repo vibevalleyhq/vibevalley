@@ -15,6 +15,7 @@ import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import type { Tone } from "../model/cards";
 
 export interface IssueDangerAction {
@@ -110,13 +111,33 @@ const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-stro
 import { menuRowClass } from "../../../design/MenuRow";
 
 /** Overflow actions menu placed in the Issue top bar so secondary links stay out of the main content flow. */
-export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
+export function IssueMoreMenu(props: { issueNumber?: number | undefined; onExpand?: (() => void) | undefined }) {
   const chrome = IssueChromeContext();
   const router = useRouter();
   const { copy } = useCopy({ toast: true });
   const hasAny = () =>
-    chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || chrome?.danger() !== undefined || props.issueNumber !== undefined;
+    props.onExpand !== undefined ||
+    chrome?.bodyNoteHref() !== undefined ||
+    chrome?.trajectoryHref() !== undefined ||
+    chrome?.danger() !== undefined ||
+    props.issueNumber !== undefined;
+  const menuOpen = signal(false);
   const asking = signal<IssueDangerAction | undefined>(undefined);
+  useVdpNode({
+    testId: "issue-more-menu",
+    role: "button",
+    onPress: () => menuOpen.set(!untracked(menuOpen)),
+  });
+  if (untracked(() => props.onExpand !== undefined)) {
+    useVdpNode({
+      testId: "issue-peek-expand",
+      role: "menuitem",
+      onPress: () => {
+        menuOpen.set(false);
+        props.onExpand?.();
+      },
+    });
+  }
   let confirming: IssueDangerAction | undefined;
   const pickDanger = (action: IssueDangerAction) => {
     if (action.disabled === true) return;
@@ -129,22 +150,39 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
   return (
     <If when={hasAny()}>
       <Menu
+        open={menuOpen()}
+        onOpenChange={(e) => menuOpen.set(e.open)}
         placement="bottom"
         align="end"
         offset={4}
         popupClass={issueMorePopupClass}
-        popupStartingClass={popupTransition("opacity-0")}
-        popupEndingClass={popupTransition("opacity-0")}
+        popupStartingClass={popupTransition("opacity-0 scale-95")}
+        popupEndingClass={popupTransition("opacity-0 scale-95")}
         trigger={
           <View
             testID="issue-more-menu"
             accessibilityLabel={t("web.note.page.more")}
-            class="size-7 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus aria-expanded:bg-selected"
+            class={`size-7 items-center justify-center rounded-md ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:scale-95 focus-visible:outline-2 focus-visible:outline-focus aria-expanded:bg-selected`}
           >
             <Icon name="more" size={14} tone="muted" />
           </View>
         }
       >
+        <If when={props.onExpand !== undefined}>
+          {() => (
+            <MenuItem
+              testID="issue-peek-expand"
+              onSelect={() => {
+                menuOpen.set(false);
+                props.onExpand?.();
+              }}
+              class={menuRowClass}
+            >
+              <Icon name="enlarge" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.issue.peek.expand")}</Text>
+            </MenuItem>
+          )}
+        </If>
         <If when={chrome?.bodyNoteHref()}>
           {(href) => (
             <MenuItem testID="issue-open-body-note" onSelect={() => router.navigate(href())} class={menuRowClass}>
@@ -496,7 +534,7 @@ export function IssueNumberPill(props: { number: number }) {
       accessibilityLabel={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
       tooltip={<Bubble text={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")} />}
       onPress={copy}
-      class="group relative h-7 shrink-0 flex-row items-center rounded-md pr-5 pl-1.5 hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus"
+      class={`group relative h-7 shrink-0 flex-row items-center rounded-md pr-5 pl-1.5 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
     >
       <Text class={`text-sm font-medium tabular-nums ${copied() ? "text-leaf" : "text-ink"}`}>{`#${props.number}`}</Text>
       <View
@@ -517,18 +555,20 @@ export function IssueParentCrumbView() {
       {(crumb) => {
         const full = () => (crumb().number !== undefined ? `#${crumb().number} ${crumb().title ?? ""}`.trim() : t("web.issue.family.parent"));
         return (
-          <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="min-w-0 shrink flex-row items-center gap-1.5">
+          <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="min-w-0 shrink flex-row items-center gap-1.5 overflow-hidden">
             <View
               role="button"
               testID="parent-issue"
               accessibilityLabel={full()}
               tooltip={<Bubble text={full()} />}
               onPress={() => crumb().open(crumb().id)}
-              class="h-7 min-w-0 max-w-52 shrink flex-row items-center rounded-md px-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+              class="h-7 min-w-0 max-w-52 shrink flex-row items-center overflow-hidden rounded-md px-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             >
-              <Text class="min-w-0 truncate text-sm font-medium text-muted tabular-nums">{full()}</Text>
+              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-muted tabular-nums">{full()}</Text>
             </View>
-            <Icon name="next" size={10} tone="faint" />
+            <View class="shrink-0">
+              <Icon name="next" size={10} tone="faint" />
+            </View>
           </View>
         );
       }}

@@ -62,7 +62,7 @@ export const MOTION_ENTER_CLASSES: Readonly<Record<MotionTier, string>> = {
 };
 
 /** Shared tactile press transition class (always gated through `motionClass`). */
-export const TACTILE_PRESS_CLASS = "transition-transform duration-120 ease-out active:translate-y-px";
+export const TACTILE_PRESS_CLASS = "transition-transform duration-120 ease-out active:scale-95";
 
 /** Default semantic tones for status icons when callers omit both `color` and `tone`. */
 const DEFAULT_ICON_TONES: Readonly<Record<string, string>> = {

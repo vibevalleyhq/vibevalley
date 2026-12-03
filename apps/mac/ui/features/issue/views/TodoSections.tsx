@@ -31,7 +31,7 @@ export function TodoTitle(props: { value: string; editable: boolean; onCommit: (
           when={props.editable}
           else={
             <View class="-mx-2 w-full rounded-md border border-transparent px-2 py-1">
-              <Text role="header" testID="issue-title" class="text-2xl leading-snug font-semibold text-ink">
+              <Text role="header" testID="issue-title" class="text-2xl leading-snug font-semibold tracking-tight text-ink">
                 {props.value}
               </Text>
             </View>
@@ -86,7 +86,7 @@ function TodoTitleInput(props: { initial: string; onInput: (v: string) => void; 
         onSubmit={() => props.onFinish(true)}
         placeholder={t("web.issue.todo.titleHint")}
         accessibilityLabel={t("web.issue.todo.title")}
-        class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
+        class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold tracking-tight text-ink placeholder:text-faint"
       />
     </>
   );

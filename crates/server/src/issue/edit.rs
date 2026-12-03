@@ -85,11 +85,7 @@ impl Board {
             }
             let touch_dag = upd.parent.is_some() || upd.blocked_by.is_some();
             let touch_relations = upd.relations.is_some();
-            let all_issues = if touch_dag || touch_relations {
-                Some(self.issues().await?)
-            } else {
-                None
-            };
+            let all_issues = if touch_dag || touch_relations { Some(self.issues().await?) } else { None };
             if let Some(raw_parent) = upd.parent.as_deref().map(str::trim) {
                 if raw_parent.is_empty() {
                     issue.parent = None;
@@ -185,6 +181,8 @@ impl Board {
             let next_status = edited[0].status;
             let next_number = edited[0].number;
             self.state.put_issues(&edited).await?;
+            self.record_issue_activities(&was, &edited[0], vibevalley_protocol::ActorRef::self_user(), at)
+                .await;
             if let Some(standards) = &upd.acceptance {
                 self.replace_acceptance_standards(&was, &vibevalley_core::refine::kept(standards), at).await?;
             }
@@ -287,6 +285,7 @@ impl Board {
         }
         let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
         let _ = self.ctx.service.issue.delete_comments_for_issue(&issue.id).await;
+        let _ = self.ctx.service.issue.delete_activities_for_issue(&issue.id).await;
         self.state.remove_issue(&issue.id).await?;
         if let Some(acceptance) = &issue.acceptance_note_id {
             self.cleanup_acceptance_note(acceptance).await;

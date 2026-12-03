@@ -317,6 +317,8 @@ test("regression: todo add button renders in lane header above cards and draggin
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1);
   expect(app.count("id:issue")).toBe(0);
 
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-peek-expand") === 1);
   await app.press("id:issue-peek-expand");
   await fake.pumpUntil(app, () => app.count("id:issue") === 1);
   expect(app.count("id:issue-peek-modal")).toBe(0);

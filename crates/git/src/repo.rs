@@ -230,7 +230,7 @@ impl Repo {
             .collect())
     }
 
-    async fn raw_diff(&self, target: &DiffTarget, paths: &[&Path]) -> Result<Vec<u8>> {
+    async fn raw_diff(&self, target: &DiffTarget, paths: &[&Path], ignore_whitespace: bool) -> Result<Vec<u8>> {
         const FORMAT: [&str; 6] = ["--patch", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--default-prefix"];
         let mut temp_index = None;
         let mut cmd = match target {
@@ -275,6 +275,9 @@ impl Repo {
                 self.git("diff").args(FORMAT).arg(from).arg(to)
             }
         };
+        if ignore_whitespace {
+            cmd = cmd.arg("--ignore-all-space");
+        }
         cmd = cmd.arg("--").args(paths);
         let out = cmd.read().run().await?;
         drop(temp_index);
@@ -282,8 +285,12 @@ impl Repo {
     }
 
     pub async fn diff(&self, target: &DiffTarget, path: Option<&Path>) -> Result<Vec<FileDiff>> {
+        self.diff_with_options(target, path, false).await
+    }
+
+    pub async fn diff_with_options(&self, target: &DiffTarget, path: Option<&Path>, ignore_whitespace: bool) -> Result<Vec<FileDiff>> {
         let paths: Vec<&Path> = path.into_iter().collect();
-        let raw = self.raw_diff(target, &paths).await?;
+        let raw = self.raw_diff(target, &paths, ignore_whitespace).await?;
         Ok(diff::parse(&raw)?.into_iter().map(|f| f.diff).collect())
     }
 
@@ -292,6 +299,10 @@ impl Repo {
     /// old name through the path filter.
     pub fn diff_blocking(&self, target: &DiffTarget, path: Option<&Path>) -> Result<Vec<FileDiff>> {
         block_on(self.diff(target, path))
+    }
+
+    pub fn diff_blocking_with_options(&self, target: &DiffTarget, path: Option<&Path>, ignore_whitespace: bool) -> Result<Vec<FileDiff>> {
+        block_on(self.diff_with_options(target, path, ignore_whitespace))
     }
 
     pub async fn stage(&self, paths: &[PathBuf]) -> Result<()> {
@@ -372,7 +383,7 @@ impl Repo {
         if paths.is_empty() {
             return Err(stale("the diff names no file"));
         }
-        let raw = self.raw_diff(&target, &paths).await?;
+        let raw = self.raw_diff(&target, &paths, false).await?;
         let parsed = diff::parse(&raw)?;
         let current: &ParsedFile = parsed
             .iter()
@@ -650,6 +661,68 @@ impl Repo {
         object.extend_from_slice(path_bytes(path));
         let out = self.git("cat-file").arg("blob").arg(path_from_bytes(&object)).read().run().await?;
         Ok(out.stdout)
+    }
+
+    pub fn show_file_blocking(&self, rev: Option<&str>, path: &Path) -> Result<Vec<u8>> {
+        block_on(self.show_file(rev, path))
+    }
+
+    pub async fn fetch(&self) -> Result<()> {
+        self.git("fetch").args(["--prune"]).user_facing().run().await?;
+        Ok(())
+    }
+
+    pub fn fetch_blocking(&self) -> Result<()> {
+        block_on(self.fetch())
+    }
+
+    pub async fn pull(&self) -> Result<()> {
+        self.git("pull").args(["--ff-only"]).user_facing().run().await?;
+        Ok(())
+    }
+
+    pub fn pull_blocking(&self) -> Result<()> {
+        block_on(self.pull())
+    }
+
+    pub async fn commit_files(&self, rev: &str) -> Result<Vec<crate::CommitFile>> {
+        let commit = self.require_commit("show", rev).await?;
+        let out = self
+            .git("show")
+            .args(["--format=", "--name-status", "--diff-merges=first-parent", "-z"])
+            .arg(commit)
+            .read()
+            .run()
+            .await?;
+        let mut parts = split_nul(&out.stdout);
+        let mut files = Vec::new();
+        while let Some(status_bytes) = parts.next() {
+            let status = String::from_utf8_lossy(status_bytes);
+            let Some(first) = status.chars().next() else { continue };
+            let (change, takes_two) = match first {
+                'A' => (crate::Change::Added, false),
+                'D' => (crate::Change::Deleted, false),
+                'M' => (crate::Change::Modified, false),
+                'R' => (crate::Change::Renamed, true),
+                'C' => (crate::Change::Copied, true),
+                'T' => (crate::Change::TypeChanged, false),
+                'U' => (crate::Change::Conflicted, false),
+                _ => (crate::Change::Modified, false),
+            };
+            let Some(p1) = parts.next() else { break };
+            let path = if takes_two {
+                let Some(p2) = parts.next() else { break };
+                path_from_bytes(p2)
+            } else {
+                path_from_bytes(p1)
+            };
+            files.push(crate::CommitFile { path, change });
+        }
+        Ok(files)
+    }
+
+    pub fn commit_files_blocking(&self, rev: &str) -> Result<Vec<crate::CommitFile>> {
+        block_on(self.commit_files(rev))
     }
 
     /// Lists the main checkout and all linked worktrees (pure Rust).

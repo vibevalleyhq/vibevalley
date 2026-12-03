@@ -1,5 +1,5 @@
-import { computed, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
-import { Input, MenuItem, MenuSeparator } from "nsh/base";
+import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
+import { Input, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
@@ -9,20 +9,23 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { Menu } from "../../design/Menu";
 import { motionClass, popupTransition } from "../../design/motion";
+import { Popover } from "../../design/Popover";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import type { DictateSlot } from "../../infra/dictation";
-import type {
-  ChatPhase,
-  ComposerFile,
-  RuntimeModelOption,
-  SessionPermissionMode,
-  SessionSlashCommand,
-  SessionSwarmState,
-  ThoughtLevel,
-  WorkspaceRuntimeOption,
+import {
+  groupRuntimeModels,
+  type ChatPhase,
+  type ComposerFile,
+  type RuntimeModelOption,
+  type SessionPermissionMode,
+  type SessionSlashCommand,
+  type SessionSwarmState,
+  type ThoughtLevel,
+  type WorkspaceAgentOption,
+  type WorkspaceRuntimeOption,
 } from "../chatSession";
-import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
+import { menuPopupClass, ShellIconButton } from "../chrome";
 import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { BranchChip, type ComposerBranch } from "./BranchChip";
@@ -83,16 +86,21 @@ export function ChatComposer(props: {
   readonly sessionId: string;
   readonly runtime: string;
   readonly runtimes: readonly WorkspaceRuntimeOption[];
+  readonly agents?: readonly WorkspaceAgentOption[] | undefined;
+  readonly currentAgent?: WorkspaceAgentOption | undefined;
   readonly currentRuntime: WorkspaceRuntimeOption | undefined;
   readonly currentRuntimeLabel: string;
   readonly model: string;
   readonly currentModels: readonly RuntimeModelOption[];
+  readonly modelsLoading?: boolean | undefined;
   readonly modelTriggerLabel: string;
   readonly effortOptions: readonly ThoughtLevel[];
   readonly effectiveThoughtLevel: ThoughtLevel | undefined;
+  readonly onSelectAgent?: ((nextAgentId: string) => void) | undefined;
   readonly onSelectRuntime: (nextRt: string) => void;
   readonly onSelectModel: (nextModel: string) => void;
   readonly onSelectEffort: (next: ThoughtLevel) => void;
+  readonly onRefreshModels?: (() => void) | undefined;
   readonly swarm: SessionSwarmState | undefined;
   readonly swarmOpen: boolean;
   readonly onToggleSwarm: () => void;
@@ -242,12 +250,7 @@ export function ChatComposer(props: {
     if (props.canSend) return props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send");
     return props.sending === true ? t("web.shell.chat.sendDisabledSending") : t("web.shell.chat.sendDisabledEmpty");
   });
-  const runtimeOptions = computed((): readonly { value: string; label: string; disabled?: boolean }[] =>
-    props.runtimes.map((r) => ({ value: r.id, label: r.name, disabled: !r.available })),
-  );
-  const modelOptions = computed(() => props.currentModels.map((m) => ({ value: m.id, label: m.label })));
   const composerMenuClass = `${menuPopupClass} ${motionClass("transition-opacity duration-120 ease-out")}`;
-  const composerMenuItemClass = "h-7 flex-row items-center justify-between gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
 
   return (
     <View class="shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
@@ -351,112 +354,209 @@ export function ChatComposer(props: {
               accessibilityLabel={t("web.shell.chat.attachFile")}
               tooltip={<Bubble text={t("web.shell.chat.attachFile")} />}
               onPress={props.onPickAttachment}
-              class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
+              class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
             >
               <Icon name="attach" size={15} tone="muted" />
             </View>
-            <Menu
+            <Popover
               open={modelMenuOpen()}
               onOpenChange={(e) => modelMenuOpen.set(e.open)}
               placement="top"
               align="start"
               offset={6}
-              popupClass={composerMenuClass}
-              popupStartingClass={popupTransition("opacity-0")}
-              popupEndingClass={popupTransition("opacity-0")}
+              popupClass={`rounded-lg border border-line bg-elevated p-0 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
+              popupStartingClass={popupTransition("opacity-0 scale-95")}
+              popupEndingClass={popupTransition("opacity-0 scale-95")}
               trigger={
                 <View
+                  role="button"
                   testID="chat-model-select"
                   accessibilityLabel={t("web.shell.chat.chooseModel")}
                   tooltip={<Bubble text={t("web.shell.chat.chooseModel")} />}
-                  class="h-7 min-w-0 max-w-44 shrink flex-row items-center gap-1 overflow-hidden rounded-md px-2 hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
+                  class="h-7 min-w-0 max-w-64 shrink flex-row items-center gap-1.5 overflow-hidden rounded-md px-2 hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <Text class="min-w-0 shrink truncate text-xs font-medium text-muted">{props.modelTriggerLabel}</Text>
+                  <If when={props.effortOptions.length > 0}>
+                    <View testID="chat-thought-level" class="shrink-0 flex-row items-center gap-0.5 rounded bg-hover px-1 py-0.5">
+                      <Icon name="idea" size={10} tone="faint" />
+                      <Text class="text-2xs font-medium text-muted">{thoughtLabel(props.effectiveThoughtLevel ?? props.effortOptions[0] ?? "medium")}</Text>
+                    </View>
+                  </If>
                   <View class="shrink-0" style={{ transform: [{ rotate: "90deg" }] }}>
                     <Icon name="expand" size={9} tone="faint" />
                   </View>
                 </View>
               }
             >
-              <If when={props.sessionId.length === 0}>
-                <Text class="px-2 pt-1 pb-0.5 text-2xs font-semibold text-faint">{t("web.shell.chat.runtime")}</Text>
-                <Each of={runtimeOptions()} key={(opt) => opt.value}>
-                  {(opt) => (
-                    <MenuItem
-                      testID={`chat-runtime-option-${opt().value}`}
-                      disabled={opt().disabled === true}
-                      onSelect={() => props.onSelectRuntime(opt().value)}
-                      class={composerMenuItemClass}
-                    >
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{opt().label}</Text>
-                      <If when={props.runtime === opt().value}>
-                        <Icon name="check" size={12} tone="accent" />
-                      </If>
-                    </MenuItem>
-                  )}
-                </Each>
-              </If>
-              <If when={modelOptions().length > 0}>
-                <If when={props.sessionId.length === 0}>
-                  <MenuSeparator class={menuSeparatorClass} />
-                </If>
-                <Text class="px-2 pt-1 pb-0.5 text-2xs font-semibold text-faint">{t("web.shell.chat.model")}</Text>
-                <Each of={modelOptions()} key={(opt) => opt.value}>
-                  {(opt) => (
-                    <MenuItem testID={`chat-model-option-${opt().value}`} onSelect={() => props.onSelectModel(opt().value)} class={composerMenuItemClass}>
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{opt().label}</Text>
-                      <If when={props.model === opt().value}>
-                        <Icon name="check" size={12} tone="accent" />
-                      </If>
-                    </MenuItem>
-                  )}
-                </Each>
-              </If>
-            </Menu>
+              {() => {
+                const agentList = computed((): readonly WorkspaceAgentOption[] => {
+                  if (props.agents && props.agents.length > 0) return props.agents;
+                  return props.runtimes.map((rt) => ({
+                    id: `runtime-${rt.id}`,
+                    profileId: undefined,
+                    name: rt.name,
+                    runtime: rt.id,
+                    runtimeName: rt.name,
+                    model: rt.defaultModel,
+                    effort: undefined,
+                    isDefaultRuntime: true,
+                    available: rt.available,
+                  }));
+                });
+                const grouped = computed(() => groupRuntimeModels(props.currentModels));
+                const showAgentCol = computed(() => props.sessionId.length === 0 && agentList().length > 0);
+                const pickAgent = (agent: WorkspaceAgentOption) => {
+                  if (!agent.available) return;
+                  if (props.onSelectAgent) props.onSelectAgent(agent.id);
+                  else props.onSelectRuntime(agent.runtime);
+                };
+                return (
+                  <View testID="chat-model-popover" class="flex-row">
+                    <If when={showAgentCol()}>
+                      <View class="w-44 shrink-0 border-r border-line p-1.5">
+                        <Text class="px-2 pt-0.5 pb-1 text-2xs font-semibold text-faint">{t("web.shell.chat.agent")}</Text>
+                        <Scroll class="max-h-64" contentClass="gap-0.5">
+                          <Each of={agentList()} key={(a) => a.id}>
+                            {(a) => {
+                              const active = computed(() =>
+                                props.currentAgent !== undefined ? props.currentAgent.id === a().id : props.runtime === a().runtime,
+                              );
+                              return (
+                                <View
+                                  role="button"
+                                  testID={`chat-agent-option-${a().id}`}
+                                  disabled={!a().available}
+                                  onPress={() => pickAgent(a())}
+                                  class={`flex-row items-center justify-between gap-1.5 rounded-md px-2 py-1.5 ${
+                                    !a().available ? "opacity-45" : active() ? "bg-selected" : "hover:bg-hover"
+                                  }`}
+                                >
+                                  <View class="min-w-0 flex-1">
+                                    <Text class="truncate text-xs text-ink">{a().name}</Text>
+                                    <If when={!a().available}>
+                                      <Text class="truncate text-2xs text-faint">{t("web.shell.chat.notInstalled")}</Text>
+                                    </If>
+                                    <If when={a().available && !a().isDefaultRuntime}>
+                                      <Text class="truncate text-2xs text-faint">{a().runtimeName}</Text>
+                                    </If>
+                                  </View>
+                                  <If when={active()}>
+                                    <Icon name="check" size={12} tone="accent" />
+                                  </If>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </Scroll>
+                      </View>
+                    </If>
 
-            <If when={props.effortOptions.length > 0}>
-              <Menu
-                placement="top"
-                align="start"
-                offset={6}
-                popupClass={composerMenuClass}
-                popupStartingClass={popupTransition("opacity-0")}
-                popupEndingClass={popupTransition("opacity-0")}
-                trigger={
-                  <View
-                    testID="chat-thought-level"
-                    accessibilityLabel={t("web.shell.chat.thoughtLevel")}
-                    tooltip={<Bubble text={t("web.shell.chat.thoughtLevel")} />}
-                    class="h-7 shrink-0 flex-row items-center gap-1 rounded-md px-2 hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <Icon name="idea" size={12} tone="faint" />
-                    <Text class="text-xs font-medium text-muted">{thoughtLabel(props.effectiveThoughtLevel ?? props.effortOptions[0] ?? "medium")}</Text>
-                    <View class="shrink-0" style={{ transform: [{ rotate: "90deg" }] }}>
-                      <Icon name="expand" size={9} tone="faint" />
+                    <View class="w-56 shrink-0 p-1.5">
+                      <If when={grouped().direct.length === 0 && grouped().orchestrators.length === 0}>
+                        <View testID="chat-models-empty" class="gap-2 px-2 py-3">
+                          <Text class="text-xs text-muted">
+                            {props.modelsLoading === true ? t("web.shell.chat.loadingModels") : t("web.shell.chat.noModels")}
+                          </Text>
+                          <If when={props.modelsLoading !== true && props.currentRuntime?.available === true && props.onRefreshModels !== undefined}>
+                            <Button size="compact" tone="quiet" testID="chat-models-refresh" onPress={() => props.onRefreshModels?.()}>
+                              {t("web.shell.chat.refreshModels")}
+                            </Button>
+                          </If>
+                        </View>
+                      </If>
+                      <Scroll class="max-h-64" contentClass="gap-0.5">
+                        <If when={grouped().direct.length > 0}>
+                          <Text class="px-2 pt-0.5 pb-1 text-2xs font-semibold text-faint">{t("web.shell.chat.model")}</Text>
+                          <Each of={grouped().direct} key={(m) => m.id}>
+                            {(m) => {
+                              const active = computed(() => props.model === m().id);
+                              return (
+                                <View
+                                  role="button"
+                                  testID={`chat-model-option-${m().id}`}
+                                  onPress={() => {
+                                    props.onSelectModel(m().id);
+                                    if (m().effortLevels.length === 0) modelMenuOpen.set(false);
+                                  }}
+                                  class={`flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 ${active() ? "bg-selected" : "hover:bg-hover"}`}
+                                >
+                                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{m().label}</Text>
+                                  <If when={active()}>
+                                    <Icon name="check" size={12} tone="accent" />
+                                  </If>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </If>
+
+                        <If when={grouped().orchestrators.length > 0}>
+                          <If when={grouped().direct.length > 0}>
+                            <View class="my-1 h-px bg-line" />
+                          </If>
+                          <Text class="px-2 pt-0.5 pb-1 text-2xs font-semibold text-faint">{t("web.shell.chat.orchestrator")}</Text>
+                          <Each of={grouped().orchestrators} key={(item) => item.model.id}>
+                            {(item) => {
+                              const active = computed(() => props.model === item().model.id);
+                              return (
+                                <View
+                                  role="button"
+                                  testID={`chat-model-option-${item().model.id}`}
+                                  onPress={() => {
+                                    props.onSelectModel(item().model.id);
+                                    if (item().model.effortLevels.length === 0) modelMenuOpen.set(false);
+                                  }}
+                                  class={`flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 ${active() ? "bg-selected" : "hover:bg-hover"}`}
+                                >
+                                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{item().variantLabel}</Text>
+                                  <If when={active()}>
+                                    <Icon name="check" size={12} tone="accent" />
+                                  </If>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </If>
+                      </Scroll>
+
+                      <If when={props.effortOptions.length > 0}>
+                        <View class="mt-1.5 border-t border-line pt-1.5">
+                          <Text class="px-2 pb-1 text-2xs font-semibold text-faint">{t("web.shell.chat.thoughtLevel")}</Text>
+                          <View class="flex-row flex-wrap gap-1 px-1">
+                            <Each of={props.effortOptions} key={(lvl) => lvl}>
+                              {(lvl) => {
+                                const active = computed(() => props.effectiveThoughtLevel === lvl());
+                                return (
+                                  <View
+                                    role="button"
+                                    testID={`chat-thought-level-${lvl()}`}
+                                    onPress={() => {
+                                      props.onSelectEffort(lvl());
+                                      modelMenuOpen.set(false);
+                                    }}
+                                    class={`flex-1 items-center justify-center rounded-md px-2 py-1 ${active() ? "bg-selected" : "bg-side hover:bg-hover"}`}
+                                  >
+                                    <Text class={`text-2xs font-medium ${active() ? "text-ink" : "text-muted"}`}>{thoughtLabel(lvl())}</Text>
+                                  </View>
+                                );
+                              }}
+                            </Each>
+                          </View>
+                        </View>
+                      </If>
                     </View>
                   </View>
-                }
-              >
-                <Each of={props.effortOptions} key={(lvl) => lvl}>
-                  {(lvl) => (
-                    <MenuItem testID={`chat-thought-level-${lvl()}`} onSelect={() => props.onSelectEffort(lvl())} class={composerMenuItemClass}>
-                      <Text class="text-xs text-ink">{thoughtLabel(lvl())}</Text>
-                      <If when={props.effectiveThoughtLevel === lvl()}>
-                        <Icon name="check" size={12} tone="accent" />
-                      </If>
-                    </MenuItem>
-                  )}
-                </Each>
-              </Menu>
-            </If>
+                );
+              }}
+            </Popover>
 
             <Menu
               placement="top"
               align="start"
               offset={6}
               popupClass={composerMenuClass}
-              popupStartingClass={popupTransition("opacity-0")}
-              popupEndingClass={popupTransition("opacity-0")}
+              popupStartingClass={popupTransition("opacity-0 scale-95")}
+              popupEndingClass={popupTransition("opacity-0 scale-95")}
               trigger={
                 <View
                   testID="chat-permission-mode"
@@ -523,7 +623,7 @@ export function ChatComposer(props: {
                 accessibilityLabel={t("web.shell.chat.stop")}
                 tooltip={<Bubble text={t("web.shell.chat.stop")} />}
                 onPress={props.onStop}
-                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line hover:bg-bad-soft ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
+                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line hover:bg-bad-soft ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
               >
                 <Icon name="stop" size={14} tone="berry" />
               </View>
@@ -538,7 +638,7 @@ export function ChatComposer(props: {
               onPress={props.onSend}
               class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
                 props.canSend
-                  ? `border-accent bg-accent hover:bg-accent-hover ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px`
+                  ? `border-accent bg-accent hover:bg-accent-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95`
                   : "border-transparent bg-hover opacity-50"
               } focus-visible:outline-2 focus-visible:outline-focus`}
             >
@@ -548,8 +648,8 @@ export function ChatComposer(props: {
         </View>
       </View>
 
-      <View testID="chat-composer-footer" class="flex-row items-center gap-2 px-1">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+      <View testID="chat-composer-footer" class="flex-row items-center justify-between gap-2 overflow-hidden px-1">
+        <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
           <TelemetryPopover
             telemetry={props.telemetry}
             currentRuntime={props.currentRuntime}
@@ -558,7 +658,7 @@ export function ChatComposer(props: {
           />
           <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
         </View>
-        <Text testID="chat-composer-hints" class="min-w-0 shrink truncate text-right text-2xs text-faint">
+        <Text testID="chat-composer-hints" class="min-w-0 max-w-1/2 shrink truncate text-right text-2xs text-faint">
           {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
         </Text>
       </View>

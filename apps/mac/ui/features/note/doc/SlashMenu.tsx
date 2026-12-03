@@ -6,7 +6,15 @@ import { Icon } from "../../../design/Icon";
 import { FloatingPanel } from "../../../design/Layer";
 import { Kbd } from "../../../design/layout";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { filterSlashCommands, groupSlashCommands, setPendingSlashColumnCount, slashCommandDesc, slashCommandLabel, type SlashCommandItem } from "./docOps";
+import {
+  filterSlashCommands,
+  groupSlashCommands,
+  partitionSlashCommands,
+  setPendingSlashColumnCount,
+  slashCommandDesc,
+  slashCommandLabel,
+  type SlashCommandItem,
+} from "./docOps";
 
 interface SlashMenuProps {
   readonly open: boolean;
@@ -20,16 +28,21 @@ interface SlashMenuProps {
 
 export function SlashMenu(props: SlashMenuProps) {
   const activeIndex = signal(0);
+  const showMore = signal(false);
 
+  const hasQuery = computed(() => props.query.trim().length > 0);
   const filtered = computed(() => {
     const base = filterSlashCommands(props.query);
     return props.excludeColumns === true ? base.filter((item) => item.type !== "columns") : base;
   });
-  const grouped = computed(() => groupSlashCommands(filtered()));
+  const hasSecondary = computed(() => filtered().some((item) => item.secondary === true));
+  const partitioned = computed(() => partitionSlashCommands(filtered(), { query: props.query, expanded: showMore() }));
+  const grouped = computed(() => groupSlashCommands(partitioned().visible));
   const flatItems = computed(() => grouped().flatMap((g) => g.items));
 
   effect(() => {
     if (!props.open) {
+      showMore.set(false);
       setPendingSlashColumnCount(undefined);
       return;
     }
@@ -130,9 +143,9 @@ export function SlashMenu(props: SlashMenuProps) {
                 </View>
               }
             >
-              <Each of={grouped()} key={(group) => group.category}>
+              <Each of={grouped()} key={(group) => group.family}>
                 {(group) => (
-                  <View testID={`doc-slash-group-${group().category}`} class="gap-0.5">
+                  <View testID={`doc-slash-group-${group().family}`} class="gap-0.5">
                     <Text class="px-2 pt-1 pb-0.5 text-2xs font-semibold text-faint">{group().label}</Text>
                     <Each of={group().items} key={(item) => item.key}>
                       {(item) => {
@@ -166,6 +179,20 @@ export function SlashMenu(props: SlashMenuProps) {
                   </View>
                 )}
               </Each>
+              <If when={!hasQuery() && hasSecondary()}>
+                <View
+                  role="button"
+                  focusable={false}
+                  testID="doc-slash-more"
+                  onPress={() => showMore.set(!untracked(showMore))}
+                  class="mt-0.5 flex-row items-center justify-center gap-1.5 rounded-md border border-line px-2 py-1.5 hover:bg-hover"
+                >
+                  <Icon name={showMore() ? "collapse" : "expand"} size={12} tone="muted" />
+                  <Text class="text-2xs font-medium text-muted">
+                    {showMore() ? t("web.note.doc.slashLess") : t("web.note.doc.slashMore", { n: partitioned().hiddenCount })}
+                  </Text>
+                </View>
+              </If>
             </If>
           </Scroll>
         </View>

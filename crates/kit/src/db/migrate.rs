@@ -2,7 +2,6 @@
 //! (`seaql_migrations` / `seaql_server_migrations`).
 
 use std::collections::HashSet;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::db::engine::{DbBackendKind, SqlPool};
 use crate::db::qb::{QbError, RawQuery, SqlTx, SqlVal, exec_raw_sql, query_all};
@@ -76,29 +75,17 @@ async fn load_applied_versions(pool: &SqlPool, history_table: &'static str) -> R
 ///
 /// Pure read-only check: does not create `history_table` if missing, so callers can decide
 /// whether to take a pre-migration backup before mutating the database.
-pub async fn pending_migrations(
-    pool: &SqlPool,
-    history_table: &'static str,
-    migrations: &[SqlMigration],
-) -> Result<Vec<&'static str>, QbError> {
+pub async fn pending_migrations(pool: &SqlPool, history_table: &'static str, migrations: &[SqlMigration]) -> Result<Vec<&'static str>, QbError> {
     validate_history_table(history_table)?;
     if !history_table_exists(pool, history_table).await? {
         return Ok(migrations.iter().map(|m| m.version).collect());
     }
     let applied = load_applied_versions(pool, history_table).await?;
-    Ok(migrations
-        .iter()
-        .filter(|m| !applied.contains(m.version))
-        .map(|m| m.version)
-        .collect())
+    Ok(migrations.iter().filter(|m| !applied.contains(m.version)).map(|m| m.version).collect())
 }
 
 /// Non-mutating check returning `true` when at least one migration in `migrations` is unapplied.
-pub async fn has_pending_migrations(
-    pool: &SqlPool,
-    history_table: &'static str,
-    migrations: &[SqlMigration],
-) -> Result<bool, QbError> {
+pub async fn has_pending_migrations(pool: &SqlPool, history_table: &'static str, migrations: &[SqlMigration]) -> Result<bool, QbError> {
     Ok(!pending_migrations(pool, history_table, migrations).await?.is_empty())
 }
 
@@ -106,15 +93,9 @@ pub async fn has_pending_migrations(
 /// migration inside a write transaction, recording `(version, unix_secs)`.
 ///
 /// Returns the versions applied during this call (empty when already up to date).
-pub async fn run_migrations(
-    pool: &SqlPool,
-    history_table: &'static str,
-    migrations: &[SqlMigration],
-) -> Result<Vec<&'static str>, QbError> {
+pub async fn run_migrations(pool: &SqlPool, history_table: &'static str, migrations: &[SqlMigration]) -> Result<Vec<&'static str>, QbError> {
     validate_history_table(history_table)?;
-    let create_sql = format!(
-        "CREATE TABLE IF NOT EXISTS \"{history_table}\" (\"version\" TEXT NOT NULL PRIMARY KEY, \"applied_at\" BIGINT NOT NULL)"
-    );
+    let create_sql = format!("CREATE TABLE IF NOT EXISTS \"{history_table}\" (\"version\" TEXT NOT NULL PRIMARY KEY, \"applied_at\" BIGINT NOT NULL)");
     exec_raw_sql(pool, &create_sql).await?;
 
     let applied = load_applied_versions(pool, history_table).await?;
@@ -125,10 +106,7 @@ pub async fn run_migrations(
         if applied.contains(migration.version) {
             continue;
         }
-        let applied_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
+        let applied_at = crate::time::now_ms() / 1000;
         let mut tx = SqlTx::begin_write(pool).await?;
         let script = migration.sql_for(backend);
         if !script.trim().is_empty() {

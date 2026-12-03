@@ -117,14 +117,7 @@ pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> Result<Str
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
-    let sessions = f.ctx.service.session.all().await.unwrap_or_default();
-    let session_names: std::collections::HashMap<&str, &str> = sessions.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
-    let timeline: Option<IssueTimeline> = f
-        .issue
-        .runs(&item.id)
-        .await
-        .ok()
-        .map(|runs| vibevalley_core::brief::milestones_of(&item, &runs, |s| session_names.get(s).map(|n| (*n).to_string())));
+    let timeline: Option<IssueTimeline> = f.issue.issue_timeline(&item.id).await.ok();
     let at = f.ctx.now();
     let rep = &replies().issue;
     let mut lines = vec![text::issue_detail(&item, &f.who_of(&item).await, timeline.as_ref(), at)];

@@ -4,7 +4,9 @@ use vibevalley_i18n::t_in;
 use crate::engine::whiteboard::{AlignOp, ArrowCurve, BoardAction, DistributeAxis, GridStyle, StrokeStyle, WbFill, paint::parse_hex_hsla};
 use crate::theme::AdaptiveUi;
 
-use super::chrome::{ICON_REDO, ICON_UNDO, floating_pill, pill_divider, pill_icon_btn, pill_text_btn, presence_adaptive_color_for};
+use super::chrome::{
+    ICON_REDO, ICON_SKETCH, ICON_UNDO, floating_pill, pill_divider, pill_icon_btn, pill_icon_text_btn, pill_text_btn, presence_adaptive_color_for,
+};
 use super::state::WbState;
 
 pub(super) fn build_top_right_hud(st: &WbState) -> impl IntoElement {
@@ -82,7 +84,18 @@ pub(super) fn build_top_right_hud(st: &WbState) -> impl IntoElement {
             .child(pill_text_btn("wb-grid-toggle", grid_lbl, false, false, {
                 let st = st.clone();
                 move || st.run_action(BoardAction::SetGrid(next_grid))
-            }));
+            }))
+            .child(pill_icon_text_btn(
+                "wb-sketch-toggle",
+                if is_en { "Sketch" } else { "手绘" },
+                ICON_SKETCH,
+                snap.sketch_mode,
+                {
+                    let st = st.clone();
+                    let next_sketch = !snap.sketch_mode;
+                    move || st.run_action(BoardAction::SetSketchMode(next_sketch))
+                },
+            ));
 
         if !ro {
             row = row.child(pill_divider()).child(pill_text_btn(
@@ -325,7 +338,7 @@ pub(super) fn build_style_bar(st: &WbState) -> impl IntoElement {
                 },
             ));
 
-        let minimap_reserve = if st.minimap_open.get() { 172.0 } else { 0.0 };
+        let minimap_reserve = if st.minimap_open.get() { 184.0 } else { 0.0 };
         view()
             .absolute()
             .bottom(px(56.0))

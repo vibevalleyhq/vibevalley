@@ -171,6 +171,10 @@ host_endpoints! {
     ConnectionState "host.connectionState" () -> (DesktopConnectionSnapshot);
     ConnectionSave "host.connectionSave" (ConnectionSaveRequest) -> (DesktopConnectionSnapshot);
     ConnectionReset "host.connectionReset" () -> (DesktopConnectionSnapshot);
+    /// Files changed in a specific commit of the active repository.
+    CodeCommitFiles "host.codeCommitFiles" (HostCodeCommitFilesPayload) -> (Vec<HostGitFileRow>);
+    /// Fuzzy file search over the active repository index for `/code`.
+    CodeSearchFiles "host.codeSearchFiles" (HostCodeSearchFilesPayload) -> (Vec<HostPaletteFileMatch>);
 }
 
 host_pushes! {

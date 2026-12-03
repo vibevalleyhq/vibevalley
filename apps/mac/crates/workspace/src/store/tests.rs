@@ -25,12 +25,12 @@ fn store_is_send_and_sync() {
 }
 
 #[test]
-fn default_path_is_under_application_support() {
+fn default_path_is_under_vibevalley_home() {
     let path = Store::default_path();
-    assert!(path.ends_with("Library/Application Support/VibeValley/state.db"));
-    assert!(Store::default_path_for("VibeValley-beta").ends_with("Library/Application Support/VibeValley-beta/state.db"));
-    assert!(Store::default_path_for("VibeValley-alpha").ends_with("Library/Application Support/VibeValley-alpha/state.db"));
-    assert!(Store::default_path_for("VibeValley-dev").ends_with("Library/Application Support/VibeValley-dev/state.db"));
+    assert!(path.ends_with(".vibevalley/shell/state.db"));
+    assert!(Store::default_path_for(".vibevalley-beta").ends_with(".vibevalley-beta/shell/state.db"));
+    assert!(Store::default_path_for(".vibevalley-alpha").ends_with(".vibevalley-alpha/shell/state.db"));
+    assert!(Store::default_path_for(".vibevalley-dev").ends_with(".vibevalley-dev/shell/state.db"));
 }
 
 #[tokio::test]
@@ -65,10 +65,7 @@ async fn rename_relocate_touch() {
     assert!(matches!(s.relocate_project(a.id, &b.path).await, Err(StoreError::Db(_))));
 
     s.run(async |pool| {
-        table(projects::TABLE)
-            .update(|u| u.set(projects::last_opened_ms, 1i64))
-            .exec(pool)
-            .await?;
+        table(projects::TABLE).update(|u| u.set(projects::last_opened_ms, 1i64)).exec(pool).await?;
         Ok(())
     })
     .await

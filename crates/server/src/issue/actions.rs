@@ -373,9 +373,7 @@ impl Board {
 
     /// Looks up an issue by id, number, or `#number`, returning `IssueNotFound` on miss.
     pub async fn get(&self, reference: &str) -> Result<Issue, ApiError> {
-        self.issue(reference)
-            .await?
-            .ok_or_else(|| api(BoardError::NoIssue(reference.to_string())))
+        self.issue(reference).await?.ok_or_else(|| api(BoardError::NoIssue(reference.to_string())))
     }
 
     /// Returns the diff for `reference`, optionally computing changes since `since_tree`.
@@ -390,11 +388,7 @@ impl Board {
     }
 
     /// Creates an issue from an [`IssueRequest`] with an explicit/inferred caller mandate.
-    pub async fn create_from_request_with_mandate(
-        &self,
-        req: &IssueRequest,
-        mandate: Option<vibevalley_protocol::IssueMandate>,
-    ) -> Result<Issue, ApiError> {
+    pub async fn create_from_request_with_mandate(&self, req: &IssueRequest, mandate: Option<vibevalley_protocol::IssueMandate>) -> Result<Issue, ApiError> {
         let raw_agent = req.agent.as_deref().unwrap_or("");
         let agent = resolve_agent(self, raw_agent);
         let on_duty = self.execution().profile_info(&agent).is_some_and(|p| p.is_orchestrator);
@@ -947,7 +941,51 @@ impl Board {
         let item = self.get(id).await?;
         let runs = self.runs(&item.id).await?;
         let sessions = self.sessions().await?;
-        Ok(milestones_of(&item, &runs, |s| sessions.iter().find(|x| x.id == s).map(|x| x.name.clone())))
+        let activities = self.ctx.service.issue.list_activities(&item.id).await.map_internal()?;
+        let mut issue_labels = std::collections::HashMap::<String, String>::new();
+        for act in &activities {
+            match &act.payload {
+                vibevalley_protocol::IssueActivityPayload::ParentChanged { from, to } => {
+                    for id_opt in [from.as_deref(), to.as_deref()] {
+                        if let Some(ref_id) = id_opt
+                            && !issue_labels.contains_key(ref_id)
+                            && let Ok(Some(found)) = self.ctx.service.issue.get_by_ref(ref_id).await
+                        {
+                            issue_labels.insert(ref_id.to_owned(), format!("#{}", found.number));
+                        }
+                    }
+                }
+                vibevalley_protocol::IssueActivityPayload::DependenciesChanged { added, removed } => {
+                    for ref_id in added.iter().chain(removed.iter()) {
+                        if !issue_labels.contains_key(ref_id)
+                            && let Ok(Some(found)) = self.ctx.service.issue.get_by_ref(ref_id).await
+                        {
+                            issue_labels.insert(ref_id.clone(), format!("#{}", found.number));
+                        }
+                    }
+                }
+                vibevalley_protocol::IssueActivityPayload::RelationsChanged { added, removed } => {
+                    for rel in added.iter().chain(removed.iter()) {
+                        let ref_id = rel.issue.as_str();
+                        if !issue_labels.contains_key(ref_id)
+                            && let Ok(Some(found)) = self.ctx.service.issue.get_by_ref(ref_id).await
+                        {
+                            issue_labels.insert(ref_id.to_owned(), format!("#{}", found.number));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let execution = self.execution();
+        Ok(milestones_of(
+            &item,
+            &runs,
+            &activities,
+            |s| sessions.iter().find(|x| x.id == s).map(|x| x.name.clone()),
+            |agent_id| execution.profile_info(agent_id).map(|p| p.name),
+            |ref_id| issue_labels.get(ref_id).cloned().unwrap_or_else(|| ref_id.to_owned()),
+        ))
     }
 
     pub(crate) async fn issue_runs(&self, id: &str) -> Result<Vec<Run>, ApiError> {

@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, type JSX } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -24,8 +24,10 @@ import { Segmented } from "../../design/Segmented";
 import { Tabs } from "../../design/Tabs";
 import { Bubble } from "../../design/Tip";
 import { sortRuntimes } from "../../infra/agents";
-import { providerQuery, providerVoicesQuery, ready, useQuery, useRuntimes } from "../../infra/query";
+import { api } from "../../infra/api";
+import { providerQuery, providerVoicesQuery, ready, runtimesQuery, useQuery, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A } from "../../infra/router";
+import { reportIgnored } from "../../infra/uiLogger";
 import { MemoryPanel } from "../memory";
 import { type DisplayMachine, useMergedMachines, useSkills } from "../runtime";
 import { Labeled } from "./AgentLook";
@@ -237,7 +239,14 @@ function MachineTargetChoice(props: { draft: Agent; patch: Patch }) {
 function RuntimeChoice(props: { draft: Agent; patch: Patch }) {
   const all = useRuntimes();
   const runtimes = computed(() => sortRuntimes(ready(all, [])));
+  const pinnedRuntime = computed(() => props.draft.defaultRuntime?.trim() || undefined);
+  const pinnedLabel = computed(() => {
+    const id = pinnedRuntime();
+    if (!id) return undefined;
+    return runtimes().find((r) => r.id === id)?.preset.label ?? id;
+  });
   const choose = (info: RuntimeInfo) => {
+    if (pinnedRuntime() !== undefined) return;
     const f = supportOf(info);
     const cannotTakeSystemPrompt = !!f.refused.appendSystemPrompt || !!f.refused.systemPrompt;
     const d = props.draft;
@@ -251,7 +260,11 @@ function RuntimeChoice(props: { draft: Agent; patch: Patch }) {
     });
   };
   return (
-    <Labeled label={t("web.agent.machine")} tip={t("web.agent.machineTip")}>
+    <Labeled
+      label={t("web.agent.machine")}
+      tip={t("web.agent.machineTip")}
+      hint={pinnedLabel() ? t("web.agent.runtimePinned", { runtime: pinnedLabel() ?? "" }) : undefined}
+    >
       <If when={runtimes().length > 0} else={<Text class="text-xs text-muted">{t("web.agent.readingMachines")}</Text>}>
         <View class="grid gap-1.5 sm:grid-cols-2">
           <Each of={runtimes()} key={(r) => r.id}>
@@ -259,6 +272,7 @@ function RuntimeChoice(props: { draft: Agent; patch: Patch }) {
               const available = () => info().installation.status === "available";
               const ok = () => available() && info().settings.enabled;
               const active = () => props.draft.runtime === info().id;
+              const locked = () => pinnedRuntime() !== undefined && !active();
               const status = () => {
                 const inst = info().installation;
                 if (inst.status === "unsupported" && inst.signInCommand) return t("web.runtime.quota.signedOut");
@@ -275,11 +289,12 @@ function RuntimeChoice(props: { draft: Agent; patch: Patch }) {
                 <View
                   role="button"
                   testID={`runtime-${info().id}`}
-                  accessibilityState={{ selected: active() }}
+                  disabled={locked()}
+                  accessibilityState={{ selected: active(), disabled: locked() }}
                   accessibilityLabel={info().preset.label}
                   onPress={() => choose(info())}
                   class={`flex-row items-center gap-2 rounded-md border p-2 focus-visible:outline-2 focus-visible:outline-focus ${
-                    active() ? "border-accent bg-selected" : "border-line hover:border-faint hover:bg-hover"
+                    active() ? "border-accent bg-selected" : locked() ? "border-line opacity-45" : "border-line hover:border-faint hover:bg-hover"
                   }`}
                 >
                   <View style={{ opacity: ok() ? 1 : 0.5 }}>
@@ -300,7 +315,32 @@ function RuntimeChoice(props: { draft: Agent; patch: Patch }) {
 }
 
 function ModelAndEffort(props: { draft: Agent; runtime?: RuntimeInfo | undefined; patch: Patch }) {
+  const client = useQueryClient();
+  const probingId = signal<string | undefined>(undefined);
+  const attempted = new Set<string>();
   const models = computed(() => props.runtime?.models ?? []);
+  const runtimeAvailable = computed(() => props.runtime?.installation.status === "available");
+  const isProbing = computed(() => props.runtime !== undefined && probingId() === props.runtime.id);
+  const refreshModels = async (id: string, force = false) => {
+    if (!force && attempted.has(id)) return;
+    if (untracked(probingId) === id) return;
+    attempted.add(id);
+    probingId.set(id);
+    try {
+      const got = await api.runtime.refresh({ id });
+      client.setData(runtimesQuery(), (all) => (all ? { value: all.value.map((r) => (r.id === got.id ? got : r)) } : undefined));
+    } catch (err) {
+      reportIgnored("agentConfig.refreshModels", err);
+    } finally {
+      if (untracked(probingId) === id) probingId.set(undefined);
+    }
+  };
+  effect(() => {
+    const rt = props.runtime;
+    if (rt && rt.installation.status === "available" && (rt.models?.length ?? 0) === 0 && !attempted.has(rt.id)) {
+      void refreshModels(rt.id);
+    }
+  });
   const fallback = computed(() => props.runtime?.settings.defaultModel || models().find((m) => m.isDefault)?.id || "");
   const model = computed(() => models().find((m) => m.id === (props.draft.model || fallback())));
   const refusedEffort = computed(() => supportOf(props.runtime).refused.effort);
@@ -317,14 +357,23 @@ function ModelAndEffort(props: { draft: Agent; runtime?: RuntimeInfo | undefined
   ]);
   return (
     <>
-      <Labeled label={t("web.agent.model")} hint={models().length === 0 ? t("web.agent.noModels") : undefined}>
-        <Select
-          label={t("web.agent.model")}
-          value={props.draft.model}
-          placeholder={fallback() ? t("web.agent.runtimeDefaultModel", { model: fallback() }) : t("web.agent.runtimeDefault")}
-          options={modelOptions()}
-          onChange={(m) => props.patch({ ...props.draft, model: m, effort: "" })}
-        />
+      <Labeled label={t("web.agent.model")} hint={isProbing() ? t("web.agent.loadingModels") : models().length === 0 ? t("web.agent.noModels") : undefined}>
+        <View class="gap-1.5">
+          <Select
+            label={t("web.agent.model")}
+            value={props.draft.model}
+            placeholder={fallback() ? t("web.agent.runtimeDefaultModel", { model: fallback() }) : t("web.agent.runtimeDefault")}
+            options={modelOptions()}
+            onChange={(m) => props.patch({ ...props.draft, model: m, effort: "" })}
+          />
+          <If when={runtimeAvailable() && models().length === 0 && !isProbing() && props.runtime !== undefined}>
+            <View class="self-start">
+              <Button size="compact" tone="quiet" testID="agent-models-refresh" onPress={() => props.runtime && void refreshModels(props.runtime.id, true)}>
+                {t("web.agent.refreshModels")}
+              </Button>
+            </View>
+          </If>
+        </View>
       </Labeled>
       <Labeled
         label={t("web.agent.effort")}

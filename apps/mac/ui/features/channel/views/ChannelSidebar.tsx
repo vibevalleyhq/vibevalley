@@ -1,7 +1,7 @@
 import { computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
+import { type Agent, type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
 
 import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
@@ -18,7 +18,7 @@ import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { channelTime } from "../../../infra/base/format";
 import { orchestratorMood, type OrchestratorMood, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
-import { ready, settingsQuery, useAgents, useQuery } from "../../../infra/query";
+import { ready, settingsQuery, useAgents, useQuery, useRuntimes } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
 import { useRouter } from "../../../infra/router";
 import { runsHref } from "../../session";
@@ -247,6 +247,21 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
         <Each of={items()} key={(c) => c.id}>
           {(c) => <ChannelRow channel={c()} here={c().id === props.channel?.id} unread={unreadOf(c())} lacks={lacks()} onClick={() => go(c())} />}
         </Each>
+        <If when={filter() !== "group"}>
+          <LocalAgentsSection
+            openDirectPeers={
+              new Set(
+                items()
+                  .map((c) => directPeerOf(c))
+                  .filter((id): id is string => id !== undefined),
+              )
+            }
+            onOpened={(id) => {
+              router.navigate(`/chat/${id}`);
+              props.onPick();
+            }}
+          />
+        </If>
         <If when={archived().length > 0}>
           <SidebarSection
             title={t("web.channel.manage.archivedTitle")}
@@ -269,6 +284,68 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
         </If>
       </Scroll>
     </View>
+  );
+}
+
+/** One-click DM entries for available local coding agents that do not already have an open DM row. */
+function LocalAgentsSection(props: { openDirectPeers: ReadonlySet<string>; onOpened: (channelId: string) => void }) {
+  const allAgents = useAgents();
+  const runtimes = useRuntimes();
+  const sessionsSlice = useSessionsSlice();
+  const act = createAct();
+  const localAgents = computed((): readonly Agent[] => {
+    const rtList = ready(runtimes, []);
+    const availableRuntimes = new Set(rtList.filter((r) => r.installation.status === "available" && r.stop === "").map((r) => r.id));
+    return ready(allAgents, []).filter((a) => {
+      if (a.role !== "worker" || a.enabled === false) return false;
+      if (props.openDirectPeers.has(a.id)) return false;
+      if (rtList.length > 0 && a.mode !== "external" && !availableRuntimes.has(a.runtime)) return false;
+      return true;
+    });
+  });
+  const isWorking = (agentId: string) => (sessionsSlice()?.sessions ?? []).some((s) => s.profile === agentId && s.phase._tag === "working");
+  const open = async (agentId: string) => {
+    const id = await act.run(() => api.channel.direct.create({ agent: agentId }));
+    if (id !== undefined) props.onOpened(id);
+  };
+  return (
+    <If when={localAgents().length > 0}>
+      <SidebarSection
+        title={t("web.channel.direct.localAgents")}
+        count={localAgents().length}
+        testID="side-section-local-agents"
+        toggleTestID="side-section-local-agents-toggle"
+        class="mt-2 px-1"
+        listClass="mt-0.5 gap-0.5"
+      >
+        <Each of={localAgents()} key={(a) => a.id}>
+          {(a) => {
+            const working = () => isWorking(a().id);
+            const statusText = () => `${a().runtime} · ${working() ? t("web.channel.direct.localAgentWorking") : t("web.channel.direct.localAgentReady")}`;
+            return (
+              <View
+                role="button"
+                testID={`local-agent-${a().id}`}
+                accessibilityLabel={t("web.channel.direct.open", { name: a().name })}
+                onPress={() => void open(a().id)}
+                class="flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover active:bg-selected"
+              >
+                <View class="relative size-7 shrink-0">
+                  <HelperFace agent={a().id} runtime={a().runtime} size={28} />
+                  <View class="absolute -right-0.5 -bottom-0.5">
+                    <Dot tone={working() ? "leaf" : "muted"} size={6} />
+                  </View>
+                </View>
+                <View class="min-w-0 flex-1">
+                  <Text class="truncate text-sm font-medium text-ink">{a().name}</Text>
+                  <Text class="truncate text-2xs text-muted">{statusText()}</Text>
+                </View>
+              </View>
+            );
+          }}
+        </Each>
+      </SidebarSection>
+    </If>
   );
 }
 

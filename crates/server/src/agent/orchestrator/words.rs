@@ -20,32 +20,17 @@ static SOURCE_HEADS: LazyLock<SourceHeadsAsset> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../assets/orchestrator/source_heads.json")).expect("valid orchestrator/source_heads.json"));
 
 /// Who woke the orchestrator: what the input's words are worth.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Source {
-    User,
-    Chat,
-    Issue,
-    Cron,
-    Patrol,
-    /// A call under way: what to tell the user on it, or what its model passes on.
-    Call,
-}
+pub use vibevalley_agent::orchestrator::Source;
 
-impl Source {
-    /// `sourceHead`.
-    pub fn head(self) -> &'static str {
-        match self {
-            Source::User => SOURCE_HEADS.user.as_str(),
-            Source::Chat => SOURCE_HEADS.chat.as_str(),
-            Source::Issue => SOURCE_HEADS.issue.as_str(),
-            Source::Cron => SOURCE_HEADS.cron.as_str(),
-            Source::Patrol => SOURCE_HEADS.patrol.as_str(),
-            Source::Call => SOURCE_HEADS.call.as_str(),
-        }
-    }
-    /// `intake[source].now`: whether it goes into the turn under way.
-    pub fn now(self) -> bool {
-        self == Source::User
+/// `sourceHead`: localized prompt prefix for a [`Source`].
+pub fn source_head(source: Source) -> &'static str {
+    match source {
+        Source::User => SOURCE_HEADS.user.as_str(),
+        Source::Chat => SOURCE_HEADS.chat.as_str(),
+        Source::Issue => SOURCE_HEADS.issue.as_str(),
+        Source::Cron => SOURCE_HEADS.cron.as_str(),
+        Source::Patrol => SOURCE_HEADS.patrol.as_str(),
+        Source::Call => SOURCE_HEADS.call.as_str(),
     }
 }
 
@@ -148,60 +133,9 @@ pub fn news(lines: &str) -> String {
     WORDS.news.replace("{lines}", lines)
 }
 
-struct Line {
-    head: String,
-    line: String,
-}
-
-fn situation_lines(text: &str) -> Vec<Line> {
-    let mut out = vec![];
-    let mut at = String::new();
-    for l in text.split('\n') {
-        if l.starts_with("- ") || l.starts_with(' ') {
-            out.push(Line {
-                head: at.clone(),
-                line: l.into(),
-            });
-            continue;
-        }
-        at = l.into();
-        out.push(Line {
-            head: String::new(),
-            line: l.into(),
-        });
-    }
-    out
-}
-
 /// `situationDelta`: what changed, line by line.
 pub fn situation_delta(before: &str, now: &str) -> String {
-    let was = situation_lines(before);
-    let is = situation_lines(now);
-    let has = |all: &[Line], l: &Line| all.iter().any(|x| x.head == l.head && x.line == l.line);
-    let changes: Vec<(&Line, &str)> = is
-        .iter()
-        .filter(|l| !has(&was, l))
-        .map(|l| (l, "+ "))
-        .chain(was.iter().filter(|l| !has(&is, l)).map(|l| (l, "− ")))
-        .collect();
-    if changes.is_empty() {
-        return String::new();
-    }
-    if changes.len() * 2 > is.len() {
-        return now.to_string();
-    }
-    let mut out = vec![WORDS.situation_delta_head.clone()];
-    let mut at = String::new();
-    for (c, mark) in changes {
-        if c.head.is_empty() {
-            at = c.line.clone();
-        } else if c.head != at {
-            out.push(c.head.clone());
-            at = c.head.clone();
-        }
-        out.push(format!("{mark}{}", c.line));
-    }
-    out.join("\n")
+    vibevalley_agent::orchestrator::situation_delta(before, now, &WORDS.situation_delta_head)
 }
 
 pub fn events_line(lines: &str) -> String {

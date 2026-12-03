@@ -36,6 +36,112 @@ import { ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
 
+const EXT_LANGUAGE: Readonly<Record<string, string>> = {
+  md: "markdown",
+  markdown: "markdown",
+  rs: "rust",
+  ts: "typescript",
+  tsx: "tsx",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "jsx",
+  json: "json",
+  toml: "toml",
+  yaml: "yaml",
+  yml: "yaml",
+  sh: "bash",
+  bash: "bash",
+  zsh: "bash",
+  py: "python",
+  css: "css",
+  html: "html",
+  xml: "xml",
+  sql: "sql",
+  swift: "swift",
+  go: "go",
+};
+
+function languageFromPath(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw.length === 0) return undefined;
+  const cleaned = raw.split(/[\s:?#]/u)[0] ?? raw;
+  const dot = cleaned.lastIndexOf(".");
+  if (dot < 0 || dot === cleaned.length - 1) return undefined;
+  const ext = cleaned.slice(dot + 1).toLowerCase();
+  return EXT_LANGUAGE[ext];
+}
+
+function parseCompactInputFields(raw: string): readonly { readonly key: string; readonly value: string }[] | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const entries = Object.entries(parsed);
+    if (entries.length === 0 || entries.length > 6) return undefined;
+    const fields: { key: string; value: string }[] = [];
+    for (const [key, val] of entries) {
+      if (val === null) {
+        fields.push({ key, value: "null" });
+      } else if (typeof val === "string") {
+        if (val.includes("\n") || val.length > 240) return undefined;
+        fields.push({ key, value: val });
+      } else if (typeof val === "number" || typeof val === "boolean") {
+        fields.push({ key, value: String(val) });
+      } else {
+        return undefined;
+      }
+    }
+    return fields;
+  } catch {
+    return undefined;
+  }
+}
+
+const SHOWING_LINES_RE = /^Showing lines \d+-\d+ of \d+$/u;
+const NUMBERED_LINE_RE = /^\s*\d+:\s?(.*)$/u;
+
+function prepareToolOutputCode(
+  raw: string,
+  headline: string,
+  targetPath?: string,
+): { readonly code: string; readonly language?: string | undefined; readonly meta?: string | undefined } | undefined {
+  const trimmed = raw.trimEnd();
+  if (trimmed.length === 0) return undefined;
+  const lines = trimmed.split("\n");
+  let meta: string | undefined;
+  let bodyLines = lines;
+  if (lines[0] !== undefined && SHOWING_LINES_RE.test(lines[0].trim())) {
+    meta = lines[0].trim();
+    bodyLines = lines.slice(1);
+  }
+  const numbered = bodyLines.length > 0 && bodyLines.slice(0, 5).every((line) => NUMBERED_LINE_RE.test(line));
+  const code = numbered
+    ? bodyLines
+        .map((line) => {
+          const match = NUMBERED_LINE_RE.exec(line);
+          return match?.[1] ?? line;
+        })
+        .join("\n")
+    : bodyLines.join("\n");
+
+  const headlinePath = headline.replace(/^(?:File|Read|Edit|Write)\s+/iu, "");
+  let language = languageFromPath(targetPath) ?? languageFromPath(headlinePath);
+  if (language === undefined && !numbered) {
+    const check = code.trim();
+    if ((check.startsWith("{") && check.endsWith("}")) || (check.startsWith("[") && check.endsWith("]"))) {
+      try {
+        JSON.parse(check);
+        language = "json";
+      } catch {
+        // Not valid JSON; render as plain text.
+      }
+    }
+  }
+  if (language === undefined && !numbered && meta === undefined) return undefined;
+  return { code, language, meta };
+}
+
 function actionIconFor(action: ToolAction | undefined): IconName {
   if (action !== undefined && action in actionIcon) return actionIcon[action];
   return "bolt";
@@ -317,7 +423,7 @@ export function ThinkingBlock(props: {
         onPress={() => setToggled(!open())}
         class={
           embedded()
-            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2.5 pl-5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             : "h-7 flex-row items-center gap-1.5 px-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
@@ -343,17 +449,17 @@ export function ThinkingBlock(props: {
         <If
           when={embedded()}
           else={
-            <View class="gap-1.5 border-t border-line bg-page px-3 py-2">
+            <View class="gap-1 border-t border-line bg-page px-2.5 py-1.5">
               <View class="flex-row items-center justify-end">
-                <CopyTextButton text={props.step.text} />
+                <CopyTextButton text={props.step.text.trim()} />
               </View>
-              <Text class="text-xs leading-5 text-muted select-text">{props.step.text}</Text>
+              <Text class="text-xs leading-4 text-muted select-text">{props.step.text.trim()}</Text>
             </View>
           }
         >
-          <View class="mr-2.5 mb-1.5 ml-10 flex-row items-start gap-1.5">
-            <Text class="min-w-0 flex-1 text-xs leading-5 text-muted select-text">{props.step.text}</Text>
-            <CopyTextButton text={props.step.text} />
+          <View class="mr-2 mb-1 ml-5 flex-row items-start gap-1.5">
+            <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{props.step.text.trim()}</Text>
+            <CopyTextButton text={props.step.text.trim()} />
           </View>
         </If>
       </If>
@@ -473,7 +579,7 @@ export function ToolCallCard(props: {
 
   return (
     <View testID={`chat-tool-${props.step.seq}`} class={embedded() ? "bg-transparent" : "rounded-lg border border-line bg-side"}>
-      <View class={embedded() ? "min-h-6 flex-row items-center gap-1.5 py-0 pr-2 pl-4" : "min-h-8 flex-row items-center gap-1.5 px-2 py-1"}>
+      <View class={embedded() ? "min-h-6 flex-row items-center gap-1 py-0 pr-2 pl-1.5" : "min-h-8 flex-row items-center gap-1.5 px-2 py-1"}>
         <View
           role="button"
           testID={`chat-tool-toggle-${props.step.seq}`}
@@ -551,7 +657,7 @@ export function ToolCallCard(props: {
         </If>
       </View>
       <If when={open()}>
-        <View class={embedded() ? "mr-2.5 mb-1.5 ml-10 gap-1.5" : "gap-2 border-t border-line bg-page p-2.5"}>
+        <View class={embedded() ? "mr-2 mb-1 ml-5 gap-1" : "gap-1.5 border-t border-line bg-page p-2"}>
           <If
             when={todo()}
             else={
@@ -572,17 +678,43 @@ export function ToolCallCard(props: {
                                 else={
                                   <>
                                     <If when={details().formattedInput.length > 0}>
-                                      <View class="gap-1">
-                                        <View class="flex-row items-center justify-between gap-2">
-                                          <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
-                                          <CopyTextButton text={details().formattedInput} />
-                                        </View>
-                                        <Scroll class={inputBoxClass()}>
-                                          <Text class={`font-mono text-xs select-text ${embedded() ? "text-muted" : "text-code-ink"}`}>
-                                            {details().formattedInput}
-                                          </Text>
-                                        </Scroll>
-                                      </View>
+                                      {() => {
+                                        const compactFields = computed(() => parseCompactInputFields(details().formattedInput));
+                                        return (
+                                          <If
+                                            when={compactFields()}
+                                            else={
+                                              <View class="gap-0.5">
+                                                <View class="flex-row items-center justify-between gap-2">
+                                                  <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
+                                                  <CopyTextButton text={details().formattedInput} />
+                                                </View>
+                                                <Scroll class={inputBoxClass()}>
+                                                  <Text class={`font-mono text-xs leading-4 select-text ${embedded() ? "text-muted" : "text-code-ink"}`}>
+                                                    {details().formattedInput.trim()}
+                                                  </Text>
+                                                </Scroll>
+                                              </View>
+                                            }
+                                          >
+                                            {(fields) => (
+                                              <View class="flex-row items-start gap-1.5 rounded-md bg-side px-2 py-1">
+                                                <View class="min-w-0 flex-1 gap-0.5">
+                                                  <Each of={fields()} key={(f) => f.key}>
+                                                    {(f) => (
+                                                      <View class="flex-row items-start gap-1.5">
+                                                        <Text class="shrink-0 font-mono text-2xs leading-4 text-faint">{`${f().key}:`}</Text>
+                                                        <Text class="min-w-0 flex-1 font-mono text-2xs leading-4 text-ink select-text">{f().value}</Text>
+                                                      </View>
+                                                    )}
+                                                  </Each>
+                                                </View>
+                                                <CopyTextButton text={details().formattedInput} />
+                                              </View>
+                                            )}
+                                          </If>
+                                        );
+                                      }}
                                     </If>
                                     <If
                                       when={props.step.output}
@@ -590,26 +722,45 @@ export function ToolCallCard(props: {
                                         <Text class="text-xs text-faint">{running() ? t("web.shell.chat.toolPending") : t("web.shell.chat.toolNoOutput")}</Text>
                                       }
                                     >
-                                      {(out) => (
-                                        <View class="gap-1">
-                                          <View class="flex-row items-center justify-between gap-2">
-                                            <View class="flex-row items-center gap-1.5">
-                                              <Text class={`text-2xs font-semibold ${failed() ? "text-berry" : "text-muted"}`}>
-                                                {t("web.shell.chat.toolOutput")}
-                                              </Text>
-                                              <If when={details().outputLines > 0}>
-                                                <Text class="text-2xs text-faint tabular-nums">
-                                                  {t("web.shell.chat.toolLines", { n: details().outputLines })}
+                                      {(out) => {
+                                        const highlighted = computed(() =>
+                                          failed() ? undefined : prepareToolOutputCode(out(), details().headline, target()?.path),
+                                        );
+                                        return (
+                                          <View class="gap-1">
+                                            <View class="flex-row items-center justify-between gap-2">
+                                              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                                                <Text class={`shrink-0 text-2xs font-semibold ${failed() ? "text-berry" : "text-muted"}`}>
+                                                  {t("web.shell.chat.toolOutput")}
                                                 </Text>
+                                                <If when={details().outputLines > 0}>
+                                                  <Text class="shrink-0 text-2xs text-faint tabular-nums">
+                                                    {t("web.shell.chat.toolLines", { n: details().outputLines })}
+                                                  </Text>
+                                                </If>
+                                                <If when={highlighted()?.meta}>
+                                                  {(m) => <Text class="min-w-0 truncate text-2xs text-faint tabular-nums">{m()}</Text>}
+                                                </If>
+                                              </View>
+                                              <If when={highlighted() === undefined}>
+                                                <CopyTextButton text={out()} />
                                               </If>
                                             </View>
-                                            <CopyTextButton text={out()} />
+                                            <If
+                                              when={highlighted()}
+                                              else={
+                                                <Scroll class={outputBoxClass()}>
+                                                  <Text class={`font-mono text-xs leading-4 select-text ${failed() ? "text-berry" : "text-ink"}`}>
+                                                    {out().trimEnd()}
+                                                  </Text>
+                                                </Scroll>
+                                              }
+                                            >
+                                              {(hi) => <CodeBlock code={hi().code} language={hi().language} foldLines={14} selectable class="my-0" />}
+                                            </If>
                                           </View>
-                                          <Scroll class={outputBoxClass()}>
-                                            <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
-                                          </Scroll>
-                                        </View>
-                                      )}
+                                        );
+                                      }}
                                     </If>
                                   </>
                                 }
@@ -667,7 +818,7 @@ export function MemoryRecalledRow(props: { step: SessionEvent; embedded?: boolea
       testID={`chat-memory-${props.step.seq}`}
       class={
         embedded()
-          ? "min-h-6 flex-row items-center gap-1.5 bg-transparent py-0.5 pr-2.5 pl-4"
+          ? "min-h-6 flex-row items-center gap-1.5 bg-transparent py-0.5 pr-2 pl-2"
           : "flex-row items-center gap-1.5 rounded-lg border border-line bg-side px-2.5 py-1.5"
       }
     >
@@ -709,13 +860,20 @@ export function ActivityGroup(props: {
   });
 
   return (
-    <View testID={`chat-activity-${props.item.key}`} class="overflow-hidden rounded-lg border border-line bg-side">
+    <View
+      testID={`chat-activity-${props.item.key}`}
+      class={open() ? "overflow-hidden rounded-lg bg-transparent" : "overflow-hidden rounded-lg border border-line bg-side"}
+    >
       <View
         role="button"
         testID={`chat-activity-toggle-${props.item.key}`}
         accessibilityState={{ expanded: open() }}
         onPress={() => setToggled(!open())}
-        class="min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+        class={
+          open()
+            ? "min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            : "min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+        }
       >
         <View
           class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
@@ -809,7 +967,7 @@ export function ActivityGroup(props: {
       </If>
 
       <If when={open()}>
-        <View testID={`chat-activity-steps-${props.item.key}`} class="border-t border-line bg-page py-0.5">
+        <View testID={`chat-activity-steps-${props.item.key}`} class="ml-2.5 border-l border-line py-0.5 pl-1">
           <Each of={props.item.steps} key={(entry) => entry.step.seq}>
             {(entry, index) => (
               <View testID={`chat-step-${entry().step.seq}`}>

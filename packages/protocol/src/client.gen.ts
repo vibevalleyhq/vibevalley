@@ -226,6 +226,10 @@ export abstract class VibeValleyApiMethods {
     connectionState: (options?: { signal?: AbortSignal }): Promise<T.DesktopConnectionSnapshot> => this.call("host.connectionState", undefined, options),
     connectionSave: (a: T.ConnectionSaveRequest, options?: { signal?: AbortSignal }): Promise<T.DesktopConnectionSnapshot> => this.call("host.connectionSave", a, options),
     connectionReset: (options?: { signal?: AbortSignal }): Promise<T.DesktopConnectionSnapshot> => this.call("host.connectionReset", undefined, options),
+    /** Files changed in a specific commit of the active repository. */
+    codeCommitFiles: (a: T.HostCodeCommitFilesPayload, options?: { signal?: AbortSignal }): Promise<T.HostGitFileRow[]> => this.call("host.codeCommitFiles", a, options),
+    /** Fuzzy file search over the active repository index for `/code`. */
+    codeSearchFiles: (a: T.HostCodeSearchFilesPayload, options?: { signal?: AbortSignal }): Promise<T.HostPaletteFileMatch[]> => this.call("host.codeSearchFiles", a, options),
   };
 
   readonly issue = {
@@ -418,6 +422,20 @@ export abstract class VibeValleyApiMethods {
       runAgentColumn: (a: T.BaseRunAgentColumnRequest, options?: { signal?: AbortSignal }): Promise<T.BaseRunAgentColumnResult> => this.call("note.base.runAgentColumn", a, options),
       /** Bidirectionally syncs `MediaAnnotation` pins in a `doc` note with an embedded `base` review checklist (creating one when absent). */
       syncReview: (a: T.NoteReviewSyncRequest, options?: { signal?: AbortSignal }): Promise<T.NoteReviewSyncResult> => this.call("note.base.syncReview", a, options),
+    },
+    canvas: {
+      /** Allocates a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcasts live agent presence. */
+      allocateFrame: (a: T.NoteCanvasAllocateFrameRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasFrameResult> => this.call("note.canvas.allocateFrame", a, options),
+      /** Draws an auto-laid-out flowchart (nodes + labeled arrows) inside a target Frame in one atomic CRDT commit. */
+      drawFlowchart: (a: T.NoteCanvasDrawFlowchartRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.drawFlowchart", a, options),
+      /** Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to a target element. */
+      addSticky: (a: T.NoteCanvasAddStickyRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.addSticky", a, options),
+      /** Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard. */
+      pinImage: (a: T.NoteCanvasPinImageRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.pinImage", a, options),
+      /** Applies a curated 4-zone meeting template (`apply`) or reorganizes existing board elements into it (`organize`). */
+      applyTemplate: (a: T.NoteCanvasApplyTemplateRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasApplyTemplateResult> => this.call("note.canvas.applyTemplate", a, options),
+      /** Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies. */
+      meetingWrapUp: (a: T.NoteCanvasMeetingWrapUpRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMeetingWrapUpResult> => this.call("note.canvas.meetingWrapUp", a, options),
     },
     collab: {
       /** Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector. */

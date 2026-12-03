@@ -1116,7 +1116,8 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   expect(app.count("id:chat-tool-3")).toBe(1);
   await app.press("id:chat-tool-toggle-3");
   await host.pump(app);
-  expect(app.texts()).toContain(t("web.shell.chat.toolInput"));
+  expect(app.texts()).toContain("path:");
+  expect(app.texts()).toContain("crates/runtime/src/oar/acp/mod.rs");
   expect(app.texts()).toContain(t("web.shell.chat.toolOutput"));
 
   // Failed tool calls auto-expand their input/output details immediately.
@@ -1369,6 +1370,10 @@ test("workspace SwarmPanel hides pill when absent, switches Overview/Roster/Boar
 
   expect(app.count("id:chat-swarm-pill")).toBe(1);
   expect(app.texts()).toContain("Swarm · 1/3");
+  // SwarmPanel auto-opens when a swarm first becomes active; toggling the pill collapses and re-opens it.
+  expect(app.count("id:chat-swarm-panel")).toBe(1);
+
+  await app.press("id:chat-swarm-pill");
   expect(app.count("id:chat-swarm-panel")).toBe(0);
 
   await app.press("id:chat-swarm-pill");

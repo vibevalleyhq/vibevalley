@@ -4,6 +4,7 @@ pub mod acceptance_ops;
 pub mod annotation_ops;
 pub mod asset_import;
 pub mod base_ops;
+pub mod canvas_ops;
 mod collab_cache;
 pub mod collab_ops;
 mod commit_tx;

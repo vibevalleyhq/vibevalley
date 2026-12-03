@@ -600,7 +600,84 @@ crate::wire_enum! {
         Rejected => "rejected",
         Accepted => "accepted",
         Closed => "closed",
+        StatusChanged => "status_changed",
+        DatesChanged => "dates_changed",
+        AssigneeChanged => "assignee_changed",
+        OwnerChanged => "owner_changed",
+        PriorityChanged => "priority_changed",
+        TagsChanged => "tags_changed",
+        ParentChanged => "parent_changed",
+        DependenciesChanged => "dependencies_changed",
+        RelationsChanged => "relations_changed",
+        TitleChanged => "title_changed",
+        RepoChanged => "repo_changed",
     }
+}
+
+/// Structured durable record of a property or status mutation on an issue.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IssueActivityPayload {
+    #[serde(rename_all = "camelCase")]
+    StatusChanged { from: IssueStatus, to: IssueStatus },
+    #[serde(rename_all = "camelCase")]
+    StartAtChanged { from: Option<i64>, to: Option<i64> },
+    #[serde(rename_all = "camelCase")]
+    DueAtChanged { from: Option<i64>, to: Option<i64> },
+    #[serde(rename_all = "camelCase")]
+    AssigneeChanged { from: Option<String>, to: Option<String> },
+    #[serde(rename_all = "camelCase")]
+    OwnerChanged { from: Option<ActorRef>, to: Option<ActorRef> },
+    #[serde(rename_all = "camelCase")]
+    PriorityChanged { from: Priority, to: Priority },
+    #[serde(rename_all = "camelCase")]
+    TagsChanged { added: Vec<String>, removed: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    ParentChanged { from: Option<String>, to: Option<String> },
+    #[serde(rename_all = "camelCase")]
+    DependenciesChanged { added: Vec<String>, removed: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    RelationsChanged { added: Vec<IssueRelation>, removed: Vec<IssueRelation> },
+    #[serde(rename_all = "camelCase")]
+    TitleChanged { from: String, to: String },
+    #[serde(rename_all = "camelCase")]
+    RepoChanged { from: Option<String>, to: Option<String> },
+}
+
+impl IssueActivityPayload {
+    pub fn milestone_kind(&self) -> MilestoneKind {
+        match self {
+            Self::StatusChanged { .. } => MilestoneKind::StatusChanged,
+            Self::StartAtChanged { .. } | Self::DueAtChanged { .. } => MilestoneKind::DatesChanged,
+            Self::AssigneeChanged { .. } => MilestoneKind::AssigneeChanged,
+            Self::OwnerChanged { .. } => MilestoneKind::OwnerChanged,
+            Self::PriorityChanged { .. } => MilestoneKind::PriorityChanged,
+            Self::TagsChanged { .. } => MilestoneKind::TagsChanged,
+            Self::ParentChanged { .. } => MilestoneKind::ParentChanged,
+            Self::DependenciesChanged { .. } => MilestoneKind::DependenciesChanged,
+            Self::RelationsChanged { .. } => MilestoneKind::RelationsChanged,
+            Self::TitleChanged { .. } => MilestoneKind::TitleChanged,
+            Self::RepoChanged { .. } => MilestoneKind::RepoChanged,
+        }
+    }
+}
+
+/// Durable persisted row in `issue_activity`, projected into [`IssueTimeline`] milestones.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueActivityRecord {
+    pub id: String,
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+    pub issue_id: IssueId,
+    pub actor: ActorRef,
+    pub payload: IssueActivityPayload,
+    pub created_at: i64,
 }
 
 #[skip_serializing_none]

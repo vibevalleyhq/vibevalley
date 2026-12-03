@@ -96,7 +96,7 @@ fn a_sent_issue_keeps_what_was_asked_and_its_runs_make_the_timeline() {
     assert_eq!(runs[0].triggered_by.kind, RunTriggerKind::Issue);
     assert_eq!(runs[1].triggered_by.kind, RunTriggerKind::Comment);
     assert!(runs.iter().all(|r| r.outcome == Some(Outcome::Completed) && r.summary == "Made f.txt"));
-    let timeline = vibevalley_core::brief::milestones_of(&passed, &runs, |_| Some("helper".into()));
+    let timeline = vibevalley_core::brief::milestones_of(&passed, &runs, &[], |_| Some("helper".into()), |_| None, |id| id.to_owned());
     let kinds: Vec<MilestoneKind> = timeline.milestones.iter().map(|m| m.kind).collect();
     assert_eq!(kinds.first(), Some(&MilestoneKind::Opened), "{kinds:?}");
     assert_eq!(kinds.last(), Some(&MilestoneKind::Accepted), "{kinds:?}");

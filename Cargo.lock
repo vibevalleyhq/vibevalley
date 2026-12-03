@@ -11802,6 +11802,7 @@ dependencies = [
  "vibevalley-kit",
  "vibevalley-oar",
  "vibevalley-protocol",
+ "vibevalley-realtime",
 ]
 
 [[package]]

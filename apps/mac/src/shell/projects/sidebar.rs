@@ -20,10 +20,11 @@ impl Shell {
         }
         let sidebar_ready = self.shown_sidebar().is_some_and(|view| view.read(cx).is_ready());
         let inspector_ready = self.shown_inspector().is_some_and(|slot| slot.view.read(cx).is_ready());
-        if !sidebar_ready && !inspector_ready {
+        let workbench_ready = self.workspace.workbench_ready;
+        if !sidebar_ready && !inspector_ready && !workbench_ready {
             return;
         }
-        let rail = (sidebar_ready && topics.rail).then(|| {
+        let rail = ((sidebar_ready || workbench_ready) && topics.rail).then(|| {
             let rail_items: Vec<RailProject> = self
                 .workspace
                 .ws
@@ -138,23 +139,39 @@ impl Shell {
                 .collect();
             frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open))
         });
+        let code_ready = workbench_ready && self.chrome.native_code;
         let inspector_rail = (inspector_ready && topics.rail).then(|| frames::rail(&[], self.chrome.panel, Some(self.chrome.inspector_open)));
-        let active_pv = inspector_ready
+        let active_pv = (inspector_ready || code_ready)
             .then(|| self.workspace.ws.active_id().and_then(|id| self.workspace.projects.get(&id)))
             .flatten();
-        let files = (inspector_ready && topics.files).then(|| match active_pv {
+        let files = ((inspector_ready || code_ready) && topics.files).then(|| match active_pv {
             Some(pv) => frames::file_tree(&pv.tree, &pv.tones),
             None => frames::empty_file_tree(!self.workspace.loaded),
         });
-        let git = (inspector_ready && topics.git).then(|| match active_pv {
+        let git = ((inspector_ready || code_ready) && topics.git).then(|| match active_pv {
             Some(pv) => git_frame(pv),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
-        if let Some(r) = rail
-            && let Some(view) = self.shown_sidebar()
-        {
-            view.update(cx, |v, cx| {
-                v.push::<host_frames::Rail>(&r, cx);
+        if let Some(r) = rail {
+            if sidebar_ready && let Some(view) = self.shown_sidebar() {
+                view.update(cx, |v, cx| {
+                    v.push::<host_frames::Rail>(&r, cx);
+                });
+            }
+            if workbench_ready {
+                self.chrome.workbench.update(cx, |v, cx| {
+                    v.push::<host_frames::Rail>(&r, cx);
+                });
+            }
+        }
+        if code_ready && (files.is_some() || git.is_some()) {
+            self.chrome.workbench.update(cx, |v, cx| {
+                if let Some(f) = &files {
+                    v.push::<host_frames::Files>(f, cx);
+                }
+                if let Some(g) = &git {
+                    v.push::<host_frames::Git>(g, cx);
+                }
             });
         }
         if inspector_ready
@@ -205,6 +222,7 @@ fn git_frame(pv: &ProjectView) -> vibevalley_protocol::HostGitPanelFrame {
         current_root: pv.repo_root.as_deref(),
         log: &pv.log,
         lines: pv.lines,
+        last_fetched_at: pv.last_fetched_at,
         error: pv.git_error.as_deref(),
         busy: pv.git_busy,
     })

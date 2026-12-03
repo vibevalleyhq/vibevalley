@@ -21,6 +21,10 @@
       "hint": "管理仓库与项目",
       "name": "项目"
     },
+    "code": {
+      "label": "代码",
+      "hint": "审阅 Diff、翻看提交历史与阅读源码"
+    },
     "content": {
       "label": "笔记",
       "hint": "块文档、自由画布、多维库与媒体记录"
@@ -201,7 +205,6 @@
     "keepEmpty": "不改就空着",
     "save": "保存",
     "reset": "恢复默认",
-    "never": "取消",
     "remove": "删除",
     "from": {
       "settings": "存在设置里",

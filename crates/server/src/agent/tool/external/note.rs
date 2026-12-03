@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    NoteAssetImportRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest,
-    NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput,
-    NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
+    NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest,
+    NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest,
+    NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NotePresenceUpdateRequest, NoteRequest, NoteSuggestionAcceptInput,
+    NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
 };
 
 use super::note_defs::{
@@ -21,9 +22,9 @@ use super::util::{
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
     DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate, base_run_agent_column,
-    base_upsert_row, base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view,
-    import_note_asset, issue_ref, list_entity_links, list_notes, non_empty_trimmed, paginate_vec, require_non_empty, set_note_cover, upsert_entity_link,
-    write_note_files,
+    base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template, canvas_draw_flowchart, canvas_pin_image,
+    create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset, issue_ref, list_entity_links, list_notes,
+    non_empty_trimmed, paginate_vec, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
 };
 
 async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> Result<(vibevalley_protocol::Note, String), String> {
@@ -510,6 +511,52 @@ pub(super) async fn tool_doc_view(tools: &ToolRegistry, _home: Option<&Path>, to
 
 pub(super) async fn tool_doc_append_block(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteDocAppendBlockRequest) -> ToolResult {
     ok_json(&doc_append_block(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_allocate_frame(
+    tools: &ToolRegistry,
+    _home: Option<&Path>,
+    tool_name: &'static str,
+    req: NoteCanvasAllocateFrameRequest,
+) -> ToolResult {
+    ok_json(&canvas_allocate_frame(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_draw_flowchart(
+    tools: &ToolRegistry,
+    _home: Option<&Path>,
+    tool_name: &'static str,
+    req: NoteCanvasDrawFlowchartRequest,
+) -> ToolResult {
+    ok_json(&canvas_draw_flowchart(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_add_sticky(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCanvasAddStickyRequest) -> ToolResult {
+    ok_json(&canvas_add_sticky(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_pin_image(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCanvasPinImageRequest) -> ToolResult {
+    ok_json(&canvas_pin_image(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_apply_template(
+    tools: &ToolRegistry,
+    _home: Option<&Path>,
+    tool_name: &'static str,
+    req: NoteCanvasApplyTemplateRequest,
+) -> ToolResult {
+    ok_json(&canvas_apply_template(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_presence(
+    tools: &ToolRegistry,
+    _home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: NotePresenceUpdateRequest,
+) -> ToolResult {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let peers = tools.note.update_presence(&req).await.tool_api()?;
+    ok_json(&json!({ "ok": true, "peers": peers }))
 }
 
 pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseCreateRequest) -> ToolResult {

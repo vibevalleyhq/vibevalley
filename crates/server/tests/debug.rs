@@ -404,7 +404,8 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     assert!(after.events.iter().all(|e| e.id > anchor));
 
     assert_eq!(started.router().call_as_sync(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
-    let cleared: DebugTimelinePage = serde_json::from_value(started.router().call_as_sync(Caller::User, "debug.timeline.list", json!({})).data.unwrap()).unwrap();
+    let cleared: DebugTimelinePage =
+        serde_json::from_value(started.router().call_as_sync(Caller::User, "debug.timeline.list", json!({})).data.unwrap()).unwrap();
     assert!(cleared.events.is_empty());
     assert_eq!(cleared.dropped, 0);
 

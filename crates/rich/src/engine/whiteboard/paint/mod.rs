@@ -3,6 +3,7 @@ mod elements;
 mod overlay;
 mod palette;
 mod primitives;
+pub mod rough;
 mod text_runs;
 
 use std::collections::{BTreeSet, HashMap};
@@ -17,10 +18,15 @@ use crate::engine::whiteboard::spatial::SpatialIndex;
 
 pub use elements::{paint_board_into_painter, paint_board_into_painter_animated, paint_board_into_painter_ex};
 pub use overlay::{
-    paint_minimap, paint_minimap_painter, paint_overlay_layer, paint_overlay_layer_painter, paint_overlay_layer_painter_filtered, paint_presences_into_painter,
+    MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, paint_minimap, paint_minimap_painter, paint_overlay_layer, paint_overlay_layer_painter,
+    paint_overlay_layer_painter_filtered, paint_presences_into_painter,
 };
 pub use palette::{FillTone, WhiteboardPalette, parse_hex_hsla};
 pub use primitives::paint_grid;
+pub use rough::{
+    RoughArrowPaths, RoughOptions, RoughRng, double_line, rough_arrow, rough_diamond, rough_ellipse, rough_hachure_fill, rough_polyline, rough_rect,
+    rough_rounded_rect, seed_from_id, trim_cubic_chain,
+};
 pub use text_runs::{ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, split_text_runs, visible_pieces};
 
 use overlay::paint_overlay_world_contents;
@@ -141,6 +147,7 @@ pub fn paint_board_frame_painter(input: &FramePaintInput<'_>) -> Painter {
         input.anim_hidden_ids,
         input.fast_shadows,
         (!ctrl.element_appear.is_empty()).then_some(&ctrl.element_appear),
+        ctrl.sketch_mode,
     );
     painter = paint_overlay_world_contents(painter, ctrl, &pal, camera.zoom, input.dismissed_notes, input.fast_shadows);
     painter = painter.restore();

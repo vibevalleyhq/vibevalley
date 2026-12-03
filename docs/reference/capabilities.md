@@ -274,6 +274,12 @@ MOSS Live 语音通话
 | `note.doc.view` | 读取块文档（Doc）的结构化内容块、字数、分页与外链投影 | `/api/v1/note/doc/view` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.appendBlock` | 向块文档（Doc）追加一个结构化内容块并刷新双向链接索引 | `/api/v1/note/doc/appendBlock` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.applyOps` | cap.op.note.doc.applyOps | `/api/v1/note/doc/applyOps` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.allocateFrame` | cap.op.note.canvas.allocateFrame | `/api/v1/note/canvas/allocateFrame` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.drawFlowchart` | cap.op.note.canvas.drawFlowchart | `/api/v1/note/canvas/drawFlowchart` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.addSticky` | cap.op.note.canvas.addSticky | `/api/v1/note/canvas/addSticky` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.pinImage` | cap.op.note.canvas.pinImage | `/api/v1/note/canvas/pinImage` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.applyTemplate` | cap.op.note.canvas.applyTemplate | `/api/v1/note/canvas/applyTemplate` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.meetingWrapUp` | cap.op.note.canvas.meetingWrapUp | `/api/v1/note/canvas/meetingWrapUp` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.view` | 读取多维库（Base）指定工作表与视图经过筛选、排序、分组和汇总后的投影 | `/api/v1/note/base/view` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.upsertRow` | 在多维库（Base）工作表中新增或更新一行数据 | `/api/v1/note/base/upsertRow` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.create` | cap.op.note.base.create | `/api/v1/note/base/create` | ✓ | ✓ | ✓ | ✓ |

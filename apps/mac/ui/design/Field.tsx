@@ -301,8 +301,8 @@ export function Select<V extends string>(props: {
         offset={4}
         align="start"
         popupClass={`min-w-40 max-h-72 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
-        popupStartingClass={popupTransition("opacity-0")}
-        popupEndingClass={popupTransition("opacity-0")}
+        popupStartingClass={popupTransition("opacity-0 scale-95")}
+        popupEndingClass={popupTransition("opacity-0 scale-95")}
         listClass="gap-0.5"
         itemClass={
           props.itemClass ??

@@ -232,6 +232,7 @@ impl Shell {
                 worktree_activity: HashMap::new(),
                 log: Vec::new(),
                 lines: None,
+                last_fetched_at: None,
                 git_error: None,
                 git_busy: false,
                 index: None,

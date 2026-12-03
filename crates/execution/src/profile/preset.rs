@@ -530,7 +530,7 @@ mod tests {
             assert!(!ids.iter().any(|id| id == "dsh"), "obsolete dsh must be dropped ({locale})");
             assert!(ids.iter().all(|id| preset_of(id).id == *id));
             assert_eq!(preset_of("nope").label, "nope");
-            assert!(support_of("vibevalley").in_process);
+            assert!(support_of("vivian").in_process);
             assert!(
                 support_of("antigravity").capabilities.contains(&RuntimeCapability::AccountUsage),
                 "antigravity must advertise accountUsage capability ({locale})"
@@ -658,6 +658,7 @@ mod tests {
             },
             voice: None,
             from: None,
+            default_runtime: None,
         };
 
         // Inherited runtime default effort is cleared for models with no effort levels.
@@ -785,6 +786,7 @@ mod tests {
             },
             voice: None,
             from: None,
+            default_runtime: None,
         };
 
         // 1. Regression: single-group runtime exhaustion still triggers money_stop.
@@ -903,10 +905,10 @@ mod tests {
     fn agent_problems_propagates_typed_installation_fix() {
         use vibevalley_protocol::{AgentRole, Build, Head, Look};
         let rt = RuntimeInfo {
-            id: "vibevalley".into(),
+            id: "vivian".into(),
             machine_id: None,
-            preset: preset_of("vibevalley"),
-            support: support_of("vibevalley"),
+            preset: preset_of("vivian"),
+            support: support_of("vivian"),
             installation: Installation::Unsupported(vibevalley_protocol::InstallationUnsupported {
                 reason: t("server.runtime.missingDeepseekKey", &[]),
                 sign_in_command: None,
@@ -929,7 +931,7 @@ mod tests {
             name: "w1".into(),
             role: AgentRole::Worker,
             mode: vibevalley_protocol::AgentExecutionMode::Managed,
-            runtime: "vibevalley".into(),
+            runtime: "vivian".into(),
             model: String::new(),
             effort: String::new(),
             persona: String::new(),
@@ -946,6 +948,7 @@ mod tests {
             machine_id: None,
             voice: None,
             from: None,
+            default_runtime: None,
             look: Look {
                 species: None,
                 outfit: None,

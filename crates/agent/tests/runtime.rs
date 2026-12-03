@@ -97,17 +97,7 @@ fn msg(content: Option<&str>, calls: Vec<ToolCall>) -> Completion {
 #[test]
 fn default_registry_includes_vibevalley_and_external_runtimes() {
     let registry = default_registry();
-    for id in [
-        "claude",
-        "codex",
-        "antigravity",
-        "grok",
-        "kimi",
-        "codebuddy",
-        "opencode",
-        "vibevalley",
-        "scripted",
-    ] {
+    for id in ["claude", "codex", "antigravity", "grok", "kimi", "codebuddy", "opencode", "vivian", "scripted"] {
         assert!(registry.get(id).is_some(), "{id}");
     }
 }

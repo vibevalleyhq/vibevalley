@@ -366,8 +366,7 @@ pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) ->
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let (runtime, opened) =
-            vibevalley_server::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
+        let (runtime, opened) = vibevalley_server::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
         let board = Board::open(ctx.clone(), runtime, opened, None).await?;
         Ok((board, ctx))
     })

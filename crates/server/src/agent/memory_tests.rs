@@ -112,9 +112,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
     assert_eq!(service.backend(), expected_backend);
     let ctx = test_context(service);
     let registry = Arc::new(vibevalley_oar::Registry::new());
-    let profile = crate::agent::profile::open_profile(ctx.clone(), home, &[], registry, false)
-        .await
-        .unwrap();
+    let profile = crate::agent::profile::open_profile(ctx.clone(), home, &[], registry, false).await.unwrap();
     let memories = super::open_memory(ctx.clone(), profile);
 
     // Blank note is refused.

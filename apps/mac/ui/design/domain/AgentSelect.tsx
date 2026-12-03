@@ -114,8 +114,8 @@ export function AgentSelect(props: {
         offset={4}
         align="start"
         popupClass={`max-h-80 min-w-64 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
-        popupStartingClass={popupTransition("opacity-0")}
-        popupEndingClass={popupTransition("opacity-0")}
+        popupStartingClass={popupTransition("opacity-0 scale-95")}
+        popupEndingClass={popupTransition("opacity-0 scale-95")}
         listClass="max-h-64 gap-0.5"
         itemClass="group min-h-8 flex-row items-center gap-2 rounded-md px-2 py-1 focus:bg-hover hover:bg-hover selected:bg-selected disabled:opacity-50"
         renderItem={(entry) => {

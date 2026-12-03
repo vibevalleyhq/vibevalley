@@ -32,6 +32,18 @@ macro_rules! endpoints {
             NoteDocAppendBlock "note.doc.appendBlock" (NoteDocAppendBlockRequest) -> (DocView) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT.
             NoteDocApplyOps "note.doc.applyOps" (NoteDocApplyOpsRequest) -> (DocView) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Allocates a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcasts live agent presence.
+            NoteCanvasAllocateFrame "note.canvas.allocateFrame" (NoteCanvasAllocateFrameRequest) -> (NoteCanvasFrameResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Draws an auto-laid-out flowchart (nodes + labeled arrows) inside a target Frame in one atomic CRDT commit.
+            NoteCanvasDrawFlowchart "note.canvas.drawFlowchart" (NoteCanvasDrawFlowchartRequest) -> (NoteCanvasMutationResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to a target element.
+            NoteCanvasAddSticky "note.canvas.addSticky" (NoteCanvasAddStickyRequest) -> (NoteCanvasMutationResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard.
+            NoteCanvasPinImage "note.canvas.pinImage" (NoteCanvasPinImageRequest) -> (NoteCanvasMutationResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Applies a curated 4-zone meeting template (`apply`) or reorganizes existing board elements into it (`organize`).
+            NoteCanvasApplyTemplate "note.canvas.applyTemplate" (NoteCanvasApplyTemplateRequest) -> (NoteCanvasApplyTemplateResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies.
+            NoteCanvasMeetingWrapUp "note.canvas.meetingWrapUp" (NoteCanvasMeetingWrapUpRequest) -> (NoteCanvasMeetingWrapUpResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet.
             NoteBaseView "note.base.view" (BaseViewRequest) -> (BaseViewSnapshot) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Inserts or updates a row in a `base` note sheet.

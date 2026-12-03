@@ -414,7 +414,7 @@ impl DioramaView {
 
         let anchor_pills = anchors.into_iter().map(|anchor| {
             let dot = palette.anchor_dot(&anchor.tone);
-            let left_px = (anchor.x * vw - 56.0).clamp(10.0, (vw - 140.0).max(10.0));
+            let left_px = (anchor.x * vw - 56.0).clamp(10.0, (vw - 220.0).max(10.0));
             let top_px = (anchor.y * vh - 14.0).clamp(48.0, (vh - 64.0).max(48.0));
             let clicked = anchor.clone();
             div()
@@ -443,14 +443,23 @@ impl DioramaView {
                         }
                     }),
                 )
-                .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot))
-                .child(div().text_size(px(11.0)).text_color(palette.ink).child(anchor.badge))
+                .child(div().w(px(6.0)).h(px(6.0)).flex_shrink_0().rounded_full().bg(dot))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_size(px(11.0))
+                        .text_color(palette.ink)
+                        .child(anchor.badge),
+                )
                 .child(
                     div()
                         .text_size(px(11.0))
                         .text_color(palette.muted)
-                        .max_w(px(110.0))
+                        .max_w(px(140.0))
                         .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
                         .child(anchor.label),
                 )
         });

@@ -92,7 +92,11 @@ voice?: string,
 /**
  * The template it was installed from, at that template's version; none for one made by hand.
  */
-from?: AgentFrom, };
+from?: AgentFrom,
+/**
+ * When set, this is the built-in default profile for the named coding runtime (editable, cannot be deleted).
+ */
+defaultRuntime?: string, };
 
 export const AgentTemplateSourceValues = ["builtIn", "added"] as const;
 export type AgentTemplateSource = (typeof AgentTemplateSourceValues)[number];

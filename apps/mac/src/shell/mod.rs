@@ -23,7 +23,7 @@ mod tests;
 pub use devtools::devtools_enabled;
 pub use menus::{bind_keys, update_menus};
 pub use pane_layout::{numbered_titles, tab_title};
-pub use slots::{ChatTabStatus, DioramaSlot, GitSummary, InspectorSlot, Palette, PaneSlot, ProjectView, TerminalSlot};
+pub use slots::{ChatTabStatus, CodeViewportSlot, DioramaSlot, GitSummary, InspectorSlot, Palette, PaneSlot, ProjectView, TerminalSlot};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -81,6 +81,8 @@ pub struct HostChrome {
     pub(super) inspector_retention: inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
     pub native_workspace: bool,
+    pub native_code: bool,
+    pub code_viewport: CodeViewportSlot,
     pub native_diorama: Option<DioramaSlot>,
     pub modal_overlay: bool,
     pub global_rail_width: f32,
@@ -150,7 +152,7 @@ pub(super) fn should_ensure_workspace_panes(native_workspace: bool) -> bool {
     native_workspace
 }
 
-/// Workspace file watchers, `FileIndex` builds, and git rail summaries are deferred until `/workspace` is shown (#240).
+/// Workspace file watchers, `FileIndex` builds, and git rail summaries are deferred until `/workspace` or `/code` is shown (#240).
 pub(super) fn should_warm_workspace_projects(native_workspace: bool) -> bool {
     native_workspace
 }

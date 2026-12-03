@@ -147,7 +147,7 @@ impl WorkerDriver {
                         CONVERSATION_SCOPE,
                         &conv_write,
                         &OarSessionState {
-                            runtime_id: "vibevalley".into(),
+                            runtime_id: "vivian".into(),
                             vendor_session_id: session_owned,
                             cwd: cwd_str,
                             permission_mode: permission_mode_str(permission_mode).into(),

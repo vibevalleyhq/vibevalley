@@ -182,8 +182,36 @@ pub struct HostGitPanelFrame {
     /// Lines the uncommitted changes add and remove against `HEAD`.
     pub added: Option<u32>,
     pub removed: Option<u32>,
+    /// Epoch milliseconds of the last successful `git fetch` / `git pull`.
+    pub last_fetched_at: Option<i64>,
     pub error: Option<String>,
     pub busy: bool,
+}
+
+crate::wire_enum! {
+    pub enum HostCodeViewportKind {
+        Empty => "empty",
+        Diff => "diff",
+        File => "file",
+    }
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostCodeCommitFilesPayload {
+    pub commit_id: String,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostCodeSearchFilesPayload {
+    pub query: String,
 }
 
 crate::wire_enum! {
@@ -419,6 +447,34 @@ pub enum HostAction {
         id: String,
     },
     RefreshGit,
+    FetchGit,
+    PullGit,
+    /// Activates a repository or worktree path for `/code` without navigating to `/workspace`.
+    CodeSelectPath {
+        path: String,
+    },
+    /// Synchronizes the native GPUI right-pane viewport (DiffView / FileViewer) on `/code`.
+    CodeViewport {
+        active: bool,
+        left: f32,
+        top: f32,
+        kind: HostCodeViewportKind,
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        staged: bool,
+        #[serde(default)]
+        commit_id: Option<String>,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        ignore_whitespace: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        word_wrap: bool,
+    },
 
     PaletteQuery {
         query: String,
@@ -1513,6 +1569,10 @@ pub enum HostOp {
     VdpDiscover(HostVdpDiscoverPayload),
     #[serde(rename = "host.vdpCall")]
     VdpCall(HostVdpCallPayload),
+    #[serde(rename = "host.codeCommitFiles")]
+    CodeCommitFiles(HostCodeCommitFilesPayload),
+    #[serde(rename = "host.codeSearchFiles")]
+    CodeSearchFiles(HostCodeSearchFilesPayload),
 }
 
 impl HostOp {
@@ -1571,6 +1631,8 @@ impl HostOp {
             HostOp::CaptureWebView(_) => "host.captureWebView",
             HostOp::VdpDiscover(_) => "host.vdpDiscover",
             HostOp::VdpCall(_) => "host.vdpCall",
+            HostOp::CodeCommitFiles(_) => "host.codeCommitFiles",
+            HostOp::CodeSearchFiles(_) => "host.codeSearchFiles",
         }
     }
 
@@ -1678,6 +1740,12 @@ impl HostOp {
                 .map(HostOp::VdpDiscover)
                 .map_err(|e| format!("vdpDiscover: {e}")),
             "host.vdpCall" => serde_json::from_value(payload).map(HostOp::VdpCall).map_err(|e| format!("vdpCall: {e}")),
+            "host.codeCommitFiles" => serde_json::from_value(payload)
+                .map(HostOp::CodeCommitFiles)
+                .map_err(|e| format!("codeCommitFiles: {e}")),
+            "host.codeSearchFiles" => serde_json::from_value(payload)
+                .map(HostOp::CodeSearchFiles)
+                .map_err(|e| format!("codeSearchFiles: {e}")),
             other => Err(format!("the host has no op {other}")),
         }
     }
@@ -1699,6 +1767,9 @@ crate::typescript::module! {
     HostGitWorktree,
     HostGitCommit,
     HostGitPanelFrame,
+    HostCodeViewportKind,
+    HostCodeCommitFilesPayload,
+    HostCodeSearchFilesPayload,
     HostPaletteMode,
     HostPaletteCommand,
     HostPaletteFileMatch,
@@ -2030,6 +2101,16 @@ mod tests {
                     session_id: Some("s1".into()),
                     timeout_ms: Some(5000),
                 }),
+            ),
+            (
+                "host.codeCommitFiles",
+                json!({ "commitId": "abc1234" }),
+                HostOp::CodeCommitFiles(HostCodeCommitFilesPayload { commit_id: "abc1234".into() }),
+            ),
+            (
+                "host.codeSearchFiles",
+                json!({ "query": "diff.rs" }),
+                HostOp::CodeSearchFiles(HostCodeSearchFilesPayload { query: "diff.rs".into() }),
             ),
         ];
 

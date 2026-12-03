@@ -58,6 +58,7 @@ fn worker_profile(id: &str, name: &str, runtime: &str) -> Agent {
         look: default_look(),
         from: None,
         voice: None,
+        default_runtime: None,
     }
 }
 

@@ -110,14 +110,22 @@ impl_scalar_cell!(i64, i32, f64, bool, String, Vec<u8>);
 impl<T: DeserializeOwned> FromSqlValue for Json<T> {
     fn from_sql_col_opt(row: &SqlRow, col: &'static str) -> Result<Option<Self>, QbError> {
         let raw = String::from_sql_col_opt(row, col)?;
-        raw.map(|s| serde_json::from_str(&s).map(Json).map_err(|e| QbError::Codec(format!("column `{col}` json: {e}"))))
-            .transpose()
+        raw.map(|s| {
+            serde_json::from_str(&s)
+                .map(Json)
+                .map_err(|e| QbError::Codec(format!("column `{col}` json: {e}")))
+        })
+        .transpose()
     }
 
     fn from_sql_index_opt(row: &SqlRow, index: usize) -> Result<Option<Self>, QbError> {
         let raw = String::from_sql_index_opt(row, index)?;
-        raw.map(|s| serde_json::from_str(&s).map(Json).map_err(|e| QbError::Codec(format!("column #{index} json: {e}"))))
-            .transpose()
+        raw.map(|s| {
+            serde_json::from_str(&s)
+                .map(Json)
+                .map_err(|e| QbError::Codec(format!("column #{index} json: {e}")))
+        })
+        .transpose()
     }
 }
 

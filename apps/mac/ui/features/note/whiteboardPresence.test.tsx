@@ -42,3 +42,31 @@ test("boardPeerCursorPosition flips pill left near right viewport edge", () => {
   expect(centerPos.left).toBeGreaterThanOrEqual(16);
   expect(centerPos.right).toBeUndefined();
 });
+
+test("boardPeerCursorPosition anchors container presence near frame header", () => {
+  const doc = parseBoardDocument(
+    JSON.stringify({
+      version: 1,
+      elements: {
+        frm_arch: {
+          id: "frm_arch",
+          type: "container",
+          x: 48,
+          y: 80,
+          w: 760,
+          h: 420,
+          title: "Backend Architecture",
+        },
+      },
+    }),
+  );
+  const framePos = boardPeerCursorPosition(
+    { id: "agent:claude", name: "Claude Code", status: "绘制流程图…", selector: "frm_arch" },
+    doc,
+    { panX: 0, panY: 0, zoom: 1 },
+    { w: 1280, h: 720 },
+  );
+  // Anchored near top header (y + 20 = 100), not bottom of the 420px frame (y + h - 10 = 490).
+  expect(framePos.top).toBe(100);
+  expect(framePos.flipLeft).toBe(false);
+});

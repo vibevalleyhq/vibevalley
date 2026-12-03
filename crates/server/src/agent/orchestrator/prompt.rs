@@ -199,11 +199,7 @@ impl Orchestrator {
             .unwrap_or_default()
             .to_zoned_datetime(jiff::tz::TimeZone::system());
         let time = at.strftime("%Y/%-m/%-d %H:%M").to_string();
-        let asked: Vec<String> = batch.iter().map(|i| format!("{}{}", i.source.head(), i.line)).collect();
-        [words::now_line(&time), shown, news, asked.join("\n\n")]
-            .into_iter()
-            .filter(|p| !p.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n")
+        let asked: Vec<String> = batch.iter().map(|i| format!("{}{}", words::source_head(i.source), i.line)).collect();
+        vibevalley_agent::orchestrator::compose_turn_input(&words::now_line(&time), &shown, &news, &asked)
     }
 }

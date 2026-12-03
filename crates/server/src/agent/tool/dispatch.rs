@@ -110,8 +110,14 @@ impl ToolDispatchPort for ToolRegistry {
         external::is_external_tool(name)
     }
 
-    fn call_external_async<'a>(&'a self, server_home: Option<&'a Path>, name: &'a str, args_json: &'a str) -> BoxFuture<'a, ToolCallResult> {
-        Box::pin(external::call_external_tool(self, server_home, name, args_json))
+    fn call_external_async<'a>(
+        &'a self,
+        server_home: Option<&'a Path>,
+        name: &'a str,
+        args_json: &'a str,
+        caller_hint: Option<&'a str>,
+    ) -> BoxFuture<'a, ToolCallResult> {
+        Box::pin(external::call_external_tool(self, server_home, name, args_json, caller_hint))
     }
 
     fn session_for_token<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Option<Session>> {

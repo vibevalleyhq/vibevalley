@@ -37,6 +37,7 @@ import {
   extractTocEntries,
   filterSlashCommands,
   formatWikilinkToken,
+  groupSlashCommands,
   insertBlockAfter,
   insertTableRowAt,
   isTurnIntoActive,
@@ -51,6 +52,7 @@ import {
   parseInlineLinkSegments,
   parseInlineMarkdownRuns,
   parseMarkdownToBlocks,
+  partitionSlashCommands,
   removeTableColumn,
   removeTableRow,
   replaceBlockWithManyById,
@@ -60,6 +62,7 @@ import {
   setColumnsRatioPreset,
   shouldAutoSplitPasteMarkdown,
   SLASH_COMMANDS,
+  SLASH_FAMILIES,
   splitBlockAtSelection,
   stripSlashTrigger,
   TURN_INTO_OPTIONS,
@@ -113,9 +116,11 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
       expect(created.id).toBe(`id_${type}`);
       expect(created.type).toBe(type);
     }
-    expect(SLASH_COMMANDS.filter((c) => c.category === "basic").length).toBeGreaterThanOrEqual(8);
-    expect(SLASH_COMMANDS.filter((c) => c.category === "structure").length).toBeGreaterThanOrEqual(8);
-    expect(SLASH_COMMANDS.filter((c) => c.category === "data").length).toBeGreaterThanOrEqual(8);
+    const groups = groupSlashCommands(SLASH_COMMANDS);
+    expect(groups.map((g) => g.family)).toEqual([...SLASH_FAMILIES]);
+    for (const group of groups) {
+      expect(group.items.length).toBeGreaterThanOrEqual(2);
+    }
   });
 
   test("filterSlashCommands filters by label, shortcut, and pinyin alias", () => {
@@ -140,6 +145,9 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     expect(byKey.get("list-bullet")?.icon).toBe("indent");
     expect(byKey.get("list-ordered")?.icon).toBe("log");
     expect(byKey.get("motionScene")?.icon).toBe("play");
+    expect(byKey.get("svgArtifact")?.icon).toBe("understand");
+    expect(byKey.get("widget")?.icon).toBe("command");
+    expect(byKey.get("preview")?.icon).toBe("web");
     expect(byKey.get("baseEmbed")?.icon).toBe("catalog");
     expect(byKey.get("embed")?.icon).toBe("web");
 
@@ -154,6 +162,33 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     expect(blockFamilyOf("issueCard")).toBe("entity");
     expect(blockFamilyOf("issueList")).toBe("entity");
     expect(blockFamilyOf("baseEmbed")).toBe("entity");
+  });
+
+  test("#332 slash menu folds low-frequency items on empty query while keeping them searchable", () => {
+    const expectedFolded = ["columns3", "columns4", "svgArtifact", "motionScene", "widget", "preview"];
+    const collapsed = partitionSlashCommands(SLASH_COMMANDS, { query: "", expanded: false });
+    expect(collapsed.hiddenCount).toBe(expectedFolded.length);
+    const visibleKeys = new Set(collapsed.visible.map((c) => c.key));
+    for (const key of expectedFolded) {
+      expect(visibleKeys.has(key)).toBe(false);
+    }
+
+    const expanded = partitionSlashCommands(SLASH_COMMANDS, { query: "", expanded: true });
+    expect(expanded.hiddenCount).toBe(0);
+    expect(expanded.visible.length).toBe(SLASH_COMMANDS.length);
+
+    for (const [query, key] of [
+      ["3col", "columns3"],
+      ["4col", "columns4"],
+      ["svg", "svgArtifact"],
+      ["dolly", "motionScene"],
+      ["widget", "widget"],
+      ["preview", "preview"],
+    ] as const) {
+      const searched = partitionSlashCommands(filterSlashCommands(query), { query, expanded: false });
+      expect(searched.hiddenCount).toBe(0);
+      expect(searched.visible.some((c) => c.key === key)).toBe(true);
+    }
   });
 
   test("matchMarkdownInputRule converts all prose prefixes accurately", () => {
@@ -1140,5 +1175,43 @@ describe("BlockDocView UI: the slash menu in every text block", () => {
     await app.keyboard.press("enter");
     await app.waitFor("id:doc-quote-b_h3");
     expect(app.count("id:doc-heading-b_h3")).toBe(0);
+  });
+
+  test("groups by family, folds secondary blocks behind More toggle on empty query, and reaches them via search", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", { width: 1100, height: 860, colorScheme: "light", platform: "macos" });
+
+    // CompareBlockView uses BlockFrame shell (single-layer border, no bg-side card fill).
+    const compareStyle = app.viewStyle("id:doc-compare-b_compare");
+    expect(compareStyle?.backgroundColor).toBeUndefined();
+    expect(app.texts()).toContain("UI Diff");
+    expect(app.texts()).toContain("No before asset");
+    await app.press("id:doc-compare-b_compare >> text:After");
+    await app.waitFor("text:No before asset", { state: "gone" });
+    await app.press("id:doc-compare-b_compare >> text:Side by side");
+    await app.waitFor("text:No before asset");
+
+    await app.press("id:doc-block-input-b_prose_slash");
+    await app.type("id:doc-block-input-b_prose_slash", "/");
+    await app.waitFor("id:doc-slash-menu-b_prose_slash");
+
+    for (const family of SLASH_FAMILIES) {
+      expect(app.count(`id:doc-slash-group-${family}`)).toBe(1);
+    }
+    expect(app.count("id:doc-slash-item-widget")).toBe(0);
+    expect(app.count("id:doc-slash-item-columns3")).toBe(0);
+    expect(app.count("id:doc-slash-more")).toBe(1);
+
+    await app.press("id:doc-slash-more");
+    await app.waitFor("id:doc-slash-item-widget");
+    expect(app.count("id:doc-slash-item-columns3")).toBe(1);
+    expect(app.count("id:doc-slash-item-preview")).toBe(1);
+
+    await app.press("id:doc-slash-more");
+    await app.waitFor("id:doc-slash-item-widget", { state: "gone" });
+
+    await app.type("id:doc-block-input-b_prose_slash", "wid");
+    await app.waitFor("id:doc-slash-item-widget");
+    expect(app.count("id:doc-slash-more")).toBe(0);
   });
 });

@@ -711,7 +711,7 @@ export function BaseView(props: BaseViewProps) {
           onUpdateDecoration={updateDecoration}
         />
 
-        <View class="shrink-0 gap-2 border-b border-line bg-side px-3 py-2">
+        <View class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-side px-3 py-1.5">
           <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
             <If when={activeSheet()}>
               {(sheet) => (
@@ -753,14 +753,14 @@ export function BaseView(props: BaseViewProps) {
             </If>
             <If when={(props.snapshot?.decoration ?? activeView().decoration)?.subtitle}>
               {(sub) => (
-                <Text testID="base-decoration-subtitle" class="ml-2 min-w-0 flex-1 truncate text-right text-xs text-faint">
+                <Text testID="base-decoration-subtitle" class="ml-2 min-w-0 truncate text-xs text-faint">
                   {sub()}
                 </Text>
               )}
             </If>
           </View>
 
-          <View class="flex-row flex-wrap items-center gap-0.5">
+          <View class="ml-auto flex-row flex-wrap items-center gap-1">
             <If when={props.onMutateView !== undefined}>
               <BaseFilterPopover
                 noteId={props.note.id}
@@ -803,9 +803,8 @@ export function BaseView(props: BaseViewProps) {
               onInput={(v) => filterText.set(v)}
               placeholder={t("web.note.base.filterPlaceholder")}
               label={t("web.note.base.filterPlaceholder")}
-              class="w-36"
+              class="w-32"
             />
-            <View class="flex-1" />
             <Text testID="base-rows-count" class="text-2xs text-muted tabular-nums">
               {t("web.note.base.rowsCount", { n: filteredRows().length })}
             </Text>

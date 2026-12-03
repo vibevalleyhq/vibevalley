@@ -14,7 +14,7 @@ use vibevalley_agent::extensions::grader::{GraderExtension, OutcomeReview, Revie
 use vibevalley_agent::extensions::subagent::SubagentExtension;
 use vibevalley_agent::extensions::todo::TodoExtension;
 use vibevalley_agent::harness::{Harness, SharedExecution, generation_kind};
-use vibevalley_agent::{AgentEvent, Brain, BrainError, Message, TurnOutcome};
+use vibevalley_agent::{AgentEvent, Brain, BrainError, TurnOutcome};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::sync::Snapshot;
@@ -39,11 +39,7 @@ pub(super) trait RunSink: Send + Sync {
     fn on<'a>(&'a mut self, e: AgentEvent) -> BoxFuture<'a, ()>;
 }
 
-pub(super) enum EvalEntry {
-    TurnStarted { input: String },
-    Message(Message),
-    Compacted { summary: String },
-}
+pub(super) use vibevalley_agent::orchestrator::EvalEntry;
 
 struct Bound {
     orchestrator: OnceLock<Weak<Orchestrator>>,

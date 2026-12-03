@@ -243,7 +243,10 @@
   "direct": {
     "pick": "和谁私聊",
     "none": "还没有角色",
-    "open": "和{name}私聊"
+    "open": "和{name}私聊",
+    "localAgents": "本地队友",
+    "localAgentReady": "就绪",
+    "localAgentWorking": "处理中"
   },
   "emoji": {
     "open": "表情",

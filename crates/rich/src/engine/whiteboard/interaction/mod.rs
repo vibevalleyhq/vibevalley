@@ -12,10 +12,12 @@ use crate::engine::whiteboard::ops::UndoHistory;
 use crate::engine::whiteboard::snap::{SnapConfig, SnapGuide};
 use crate::engine::whiteboard::spatial::SpatialIndex;
 
+pub use animation::{ease_out_cubic, ease_out_spring};
 pub use pointer::live_anchor_point;
+use types::PresenceGlide;
 pub use types::{
-    AnimatedPresencePose, AnimationStepResult, BoardAction, ControllerEffect, ExportFormat, InlineEditTarget, InteractionMode, Modifiers, PointerButton,
-    PointerInput, Tool,
+    AnimatedPresencePose, AnimationStepResult, BoardAction, ControllerEffect, ElementAppearState, ExportFormat, InlineEditTarget, InteractionMode, Modifiers,
+    PointerButton, PointerInput, Tool,
 };
 
 pub struct WhiteboardController {
@@ -37,8 +39,10 @@ pub struct WhiteboardController {
     pub active_stroke_width: f32,
     pub follow_actor: Option<String>,
     pub presence_poses: HashMap<String, AnimatedPresencePose>,
-    pub element_appear: HashMap<ElementId, f32>,
+    presence_glides: HashMap<String, PresenceGlide>,
+    pub element_appear: HashMap<ElementId, ElementAppearState>,
     pub smooth_animations: bool,
+    pub sketch_mode: bool,
     pub(super) camera_target: Option<Camera>,
     pub(super) next_id_seq: u64,
     pub(super) gesture_seq: u64,
@@ -75,8 +79,10 @@ impl WhiteboardController {
             active_stroke_width: 3.0,
             follow_actor: None,
             presence_poses,
+            presence_glides: HashMap::new(),
             element_appear: HashMap::new(),
             smooth_animations: false,
+            sketch_mode: false,
             camera_target: None,
             next_id_seq: 1,
             gesture_seq: 1,

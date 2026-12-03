@@ -16,6 +16,8 @@
   "notSaved": "Not saved: could not write {file} ({why})",
   "builtInSkill": "\"{name}\" ships with VibeValley and is updated with it: it can't be changed or deleted here. To work another way, make a skill of your own",
   "orchestratorStays": "The default assistant cannot be deleted: there is always at least one assistant",
+  "runtimeDefaultStays": "The default profile for {runtime} cannot be deleted; you can edit its settings instead",
+  "runtimeDefaultRuntimePinned": "The default profile for {runtime} must stay bound to {runtime}",
   "defaultStaysOrchestrator": "The default assistant stays an assistant: there is always at least one",
   "noAgent": "There is no profile {id}",
   "noSkill": "There is no skill {id}",

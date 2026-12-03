@@ -84,8 +84,212 @@ fn start_words(trigger: &RunTrigger, first: bool) -> String {
     }
 }
 
-/// `milestonesOf`: chronological oldest-first milestones; `name_of` a session's name by id.
-pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Option<String>) -> IssueTimeline {
+fn format_date_ymd(at: i64) -> String {
+    jiff::Timestamp::from_millisecond(at)
+        .map(|ts| ts.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d").to_string())
+        .unwrap_or_else(|_| at.to_string())
+}
+
+fn actor_display(actor: &ActorRef, agent_name: &impl Fn(&str) -> Option<String>) -> Option<String> {
+    match actor {
+        ActorRef::User { .. } => Some(t("server.issue.timeline.actorUser", &[])),
+        ActorRef::Agent { id } => Some(agent_name(id).unwrap_or_else(|| id.clone())),
+    }
+}
+
+fn format_activity_payload(payload: &IssueActivityPayload, agent_name: &impl Fn(&str) -> Option<String>, issue_label: &impl Fn(&str) -> String) -> String {
+    let sep = t("shared.join.separator", &[]);
+    match payload {
+        IssueActivityPayload::StatusChanged { from, to } => t(
+            "server.issue.timeline.statusChanged",
+            &[
+                ("from", t(&format!("shared.status.{}", from.as_str()), &[]).into()),
+                ("to", t(&format!("shared.status.{}", to.as_str()), &[]).into()),
+            ],
+        ),
+        IssueActivityPayload::StartAtChanged { from, to } => match (from, to) {
+            (Some(f), Some(next)) => t(
+                "server.issue.timeline.startAtChanged",
+                &[("from", format_date_ymd(*f).into()), ("to", format_date_ymd(*next).into())],
+            ),
+            (None, Some(next)) => t("server.issue.timeline.startAtSet", &[("to", format_date_ymd(*next).into())]),
+            (_, None) => t("server.issue.timeline.startAtCleared", &[]),
+        },
+        IssueActivityPayload::DueAtChanged { from, to } => match (from, to) {
+            (Some(f), Some(next)) => t(
+                "server.issue.timeline.dueAtChanged",
+                &[("from", format_date_ymd(*f).into()), ("to", format_date_ymd(*next).into())],
+            ),
+            (None, Some(next)) => t("server.issue.timeline.dueAtSet", &[("to", format_date_ymd(*next).into())]),
+            (_, None) => t("server.issue.timeline.dueAtCleared", &[]),
+        },
+        IssueActivityPayload::AssigneeChanged { to, .. } => match to {
+            Some(a) => t(
+                "server.issue.timeline.assigneeSet",
+                &[("to", agent_name(a).unwrap_or_else(|| a.clone()).into())],
+            ),
+            None => t("server.issue.timeline.assigneeCleared", &[]),
+        },
+        IssueActivityPayload::OwnerChanged { to, .. } => match to {
+            Some(o) => {
+                let label = actor_display(o, agent_name).unwrap_or_default();
+                t("server.issue.timeline.ownerSet", &[("to", label.into())])
+            }
+            None => t("server.issue.timeline.ownerCleared", &[]),
+        },
+        IssueActivityPayload::PriorityChanged { from, to } => t(
+            "server.issue.timeline.priorityChanged",
+            &[
+                ("from", t(&format!("shared.priority.{}", from.as_str()), &[]).into()),
+                ("to", t(&format!("shared.priority.{}", to.as_str()), &[]).into()),
+            ],
+        ),
+        IssueActivityPayload::TagsChanged { added, removed } => {
+            let a = added.join(&sep);
+            let r = removed.join(&sep);
+            match (added.is_empty(), removed.is_empty()) {
+                (false, false) => t("server.issue.timeline.tagsChanged", &[("added", a.into()), ("removed", r.into())]),
+                (false, true) => t("server.issue.timeline.tagsAdded", &[("added", a.into())]),
+                (true, false) => t("server.issue.timeline.tagsRemoved", &[("removed", r.into())]),
+                (true, true) => String::new(),
+            }
+        }
+        IssueActivityPayload::ParentChanged { to, .. } => match to {
+            Some(p) => t("server.issue.timeline.parentSet", &[("to", issue_label(p).into())]),
+            None => t("server.issue.timeline.parentCleared", &[]),
+        },
+        IssueActivityPayload::DependenciesChanged { added, removed } => {
+            let a = added.iter().map(|id| issue_label(id)).collect::<Vec<_>>().join(&sep);
+            let r = removed.iter().map(|id| issue_label(id)).collect::<Vec<_>>().join(&sep);
+            match (added.is_empty(), removed.is_empty()) {
+                (false, false) => t("server.issue.timeline.dependenciesChanged", &[("added", a.into()), ("removed", r.into())]),
+                (false, true) => t("server.issue.timeline.dependenciesAdded", &[("added", a.into())]),
+                (true, false) => t("server.issue.timeline.dependenciesRemoved", &[("removed", r.into())]),
+                (true, true) => String::new(),
+            }
+        }
+        IssueActivityPayload::RelationsChanged { added, removed } => {
+            let a = added.iter().map(|rel| issue_label(rel.issue.as_str())).collect::<Vec<_>>().join(&sep);
+            let r = removed.iter().map(|rel| issue_label(rel.issue.as_str())).collect::<Vec<_>>().join(&sep);
+            match (added.is_empty(), removed.is_empty()) {
+                (false, false) => t("server.issue.timeline.relationsChanged", &[("added", a.into()), ("removed", r.into())]),
+                (false, true) => t("server.issue.timeline.relationsAdded", &[("added", a.into())]),
+                (true, false) => t("server.issue.timeline.relationsRemoved", &[("removed", r.into())]),
+                (true, true) => String::new(),
+            }
+        }
+        IssueActivityPayload::TitleChanged { to, .. } => t("server.issue.timeline.titleChanged", &[("to", short_title(to).into())]),
+        IssueActivityPayload::RepoChanged { to, .. } => match to {
+            Some(r) => t("server.issue.timeline.repoSet", &[("to", r.clone().into())]),
+            None => t("server.issue.timeline.repoCleared", &[]),
+        },
+    }
+}
+
+/// Computes structured property/status change records between two snapshots of the same issue.
+pub fn diff_issue_activities(was: &Issue, now: &Issue, actor: ActorRef, at: i64, mut next_id: impl FnMut() -> String) -> Vec<IssueActivityRecord> {
+    let mut payloads = Vec::new();
+    if was.status != now.status {
+        payloads.push(IssueActivityPayload::StatusChanged {
+            from: was.status,
+            to: now.status,
+        });
+    }
+    if was.start_at != now.start_at {
+        payloads.push(IssueActivityPayload::StartAtChanged {
+            from: was.start_at.map(|n| n.0 as i64),
+            to: now.start_at.map(|n| n.0 as i64),
+        });
+    }
+    if was.due_at != now.due_at {
+        payloads.push(IssueActivityPayload::DueAtChanged {
+            from: was.due_at.map(|n| n.0 as i64),
+            to: now.due_at.map(|n| n.0 as i64),
+        });
+    }
+    let was_assignee = was.assigned_agent().map(str::to_owned);
+    let now_assignee = now.assigned_agent().map(str::to_owned);
+    if was_assignee != now_assignee {
+        payloads.push(IssueActivityPayload::AssigneeChanged {
+            from: was_assignee,
+            to: now_assignee,
+        });
+    }
+    if was.owner != now.owner {
+        payloads.push(IssueActivityPayload::OwnerChanged {
+            from: was.owner.clone(),
+            to: now.owner.clone(),
+        });
+    }
+    if was.priority != now.priority {
+        payloads.push(IssueActivityPayload::PriorityChanged {
+            from: was.priority,
+            to: now.priority,
+        });
+    }
+    let added_tags: Vec<String> = now.tags.iter().filter(|tag| !was.tags.contains(tag)).cloned().collect();
+    let removed_tags: Vec<String> = was.tags.iter().filter(|tag| !now.tags.contains(tag)).cloned().collect();
+    if !added_tags.is_empty() || !removed_tags.is_empty() {
+        payloads.push(IssueActivityPayload::TagsChanged {
+            added: added_tags,
+            removed: removed_tags,
+        });
+    }
+    if was.parent != now.parent {
+        payloads.push(IssueActivityPayload::ParentChanged {
+            from: was.parent.clone(),
+            to: now.parent.clone(),
+        });
+    }
+    let added_deps: Vec<String> = now.blocked_by.iter().filter(|d| !was.blocked_by.contains(d)).cloned().collect();
+    let removed_deps: Vec<String> = was.blocked_by.iter().filter(|d| !now.blocked_by.contains(d)).cloned().collect();
+    if !added_deps.is_empty() || !removed_deps.is_empty() {
+        payloads.push(IssueActivityPayload::DependenciesChanged {
+            added: added_deps,
+            removed: removed_deps,
+        });
+    }
+    let added_rels: Vec<IssueRelation> = now.relations.iter().filter(|r| !was.relations.contains(r)).cloned().collect();
+    let removed_rels: Vec<IssueRelation> = was.relations.iter().filter(|r| !now.relations.contains(r)).cloned().collect();
+    if !added_rels.is_empty() || !removed_rels.is_empty() {
+        payloads.push(IssueActivityPayload::RelationsChanged {
+            added: added_rels,
+            removed: removed_rels,
+        });
+    }
+    if was.title != now.title {
+        payloads.push(IssueActivityPayload::TitleChanged {
+            from: was.title.clone(),
+            to: now.title.clone(),
+        });
+    }
+    if was.repo != now.repo {
+        payloads.push(IssueActivityPayload::RepoChanged {
+            from: was.repo.clone(),
+            to: now.repo.clone(),
+        });
+    }
+    payloads
+        .into_iter()
+        .map(|payload| IssueActivityRecord {
+            id: next_id(),
+            issue_id: now.id.clone(),
+            actor: actor.clone(),
+            payload,
+            created_at: at,
+        })
+        .collect()
+}
+
+/// `milestonesOf`: chronological oldest-first milestones combining issue lifecycle, runs, and persisted activities.
+pub fn milestones_of(
+    issue: &Issue,
+    runs: &[Run],
+    activities: &[IssueActivityRecord],
+    session_name: impl Fn(&str) -> Option<String>,
+    agent_name: impl Fn(&str) -> Option<String>,
+    issue_label: impl Fn(&str) -> String,
+) -> IssueTimeline {
     let mut out = vec![Milestone {
         at: issue.created_at,
         kind: MilestoneKind::Opened,
@@ -97,7 +301,7 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
     }];
     let last_done = runs.iter().rposition(|r| r.ended_at.is_some());
     for (i, r) in runs.iter().enumerate() {
-        let who = name_of(&r.session);
+        let who = session_name(&r.session);
         let draft = r.triggered_by.kind == RunTriggerKind::Refine;
         let first = !runs[..i].iter().any(|x| x.triggered_by.kind != RunTriggerKind::Refine);
         out.push(Milestone {
@@ -166,7 +370,41 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
             fix: None,
         });
     }
-    if let Some(at) = issue.closed_at {
+    let mut has_closed_activity_at_close = false;
+    for act in activities {
+        if let IssueActivityPayload::StatusChanged { to, .. } = &act.payload
+            && to.is_closed()
+            && issue.closed_at == Some(act.created_at)
+        {
+            has_closed_activity_at_close = true;
+            out.push(Milestone {
+                at: act.created_at,
+                kind: MilestoneKind::Closed,
+                who: actor_display(&act.actor, &agent_name),
+                text: closed_text(issue),
+                said: None,
+                run: None,
+                fix: None,
+            });
+            continue;
+        }
+        let text = format_activity_payload(&act.payload, &agent_name, &issue_label);
+        if text.is_empty() {
+            continue;
+        }
+        out.push(Milestone {
+            at: act.created_at,
+            kind: act.payload.milestone_kind(),
+            who: actor_display(&act.actor, &agent_name),
+            text,
+            said: None,
+            run: None,
+            fix: None,
+        });
+    }
+    if let Some(at) = issue.closed_at
+        && !has_closed_activity_at_close
+    {
         out.push(Milestone {
             at,
             kind: MilestoneKind::Closed,
@@ -199,12 +437,26 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
 /// Minimum number of consecutive quiet milestones on the same day before collapsing into a fold row.
 pub const QUIET_MILESTONE_FOLD_MIN: usize = 3;
 
-/// Routine progress milestones render as one quiet line and fold when consecutive.
+/// Routine progress milestones and property updates render as one quiet line and fold when consecutive.
 pub fn is_quiet_milestone_kind(kind: MilestoneKind) -> bool {
     match kind {
-        MilestoneKind::Opened | MilestoneKind::Refined | MilestoneKind::Started | MilestoneKind::Accepted | MilestoneKind::Closed | MilestoneKind::Stopped => {
-            true
-        }
+        MilestoneKind::Opened
+        | MilestoneKind::Refined
+        | MilestoneKind::Started
+        | MilestoneKind::Accepted
+        | MilestoneKind::Closed
+        | MilestoneKind::Stopped
+        | MilestoneKind::StatusChanged
+        | MilestoneKind::DatesChanged
+        | MilestoneKind::AssigneeChanged
+        | MilestoneKind::OwnerChanged
+        | MilestoneKind::PriorityChanged
+        | MilestoneKind::TagsChanged
+        | MilestoneKind::ParentChanged
+        | MilestoneKind::DependenciesChanged
+        | MilestoneKind::RelationsChanged
+        | MilestoneKind::TitleChanged
+        | MilestoneKind::RepoChanged => true,
         MilestoneKind::Reported | MilestoneKind::Asked | MilestoneKind::Failed | MilestoneKind::Rejected => false,
     }
 }
@@ -361,7 +613,7 @@ mod tests {
         let r3 = make_run("r3", RunTriggerKind::Comment, 300, Some(350), Some(Outcome::Failed), "Test **failed**");
         let r4 = make_run("r4", RunTriggerKind::Runtime, 360, None, None, "");
 
-        let tl = milestones_of(&issue, &[r1, r2, r3, r4], |_| Some("helper".into()));
+        let tl = milestones_of(&issue, &[r1, r2, r3, r4], &[], |_| Some("helper".into()), |_| None, |id| id.to_owned());
         let kinds: Vec<MilestoneKind> = tl.milestones.iter().map(|m| m.kind).collect();
         assert_eq!(
             kinds,
@@ -415,7 +667,7 @@ mod tests {
             Some(Outcome::Completed),
             "Ask the user: Which port?",
         );
-        let tl = milestones_of(&issue, &[r1], |_| None);
+        let tl = milestones_of(&issue, &[r1], &[], |_| None, |_| None, |id| id.to_owned());
         let kinds: Vec<MilestoneKind> = tl.milestones.iter().map(|m| m.kind).collect();
         assert_eq!(kinds, vec![MilestoneKind::Opened, MilestoneKind::Started, MilestoneKind::Asked]);
         assert_eq!(tl.milestones[2].said, None);
@@ -522,6 +774,17 @@ mod tests {
             MilestoneKind::Accepted,
             MilestoneKind::Closed,
             MilestoneKind::Stopped,
+            MilestoneKind::StatusChanged,
+            MilestoneKind::DatesChanged,
+            MilestoneKind::AssigneeChanged,
+            MilestoneKind::OwnerChanged,
+            MilestoneKind::PriorityChanged,
+            MilestoneKind::TagsChanged,
+            MilestoneKind::ParentChanged,
+            MilestoneKind::DependenciesChanged,
+            MilestoneKind::RelationsChanged,
+            MilestoneKind::TitleChanged,
+            MilestoneKind::RepoChanged,
         ] {
             assert!(is_quiet_milestone_kind(kind), "{kind:?} should be quiet");
         }
@@ -547,5 +810,87 @@ mod tests {
         assert!(matches!(rows[4], ActivityFoldRow::Item { index: 3, quiet: false, .. }));
         assert!(matches!(rows[5], ActivityFoldRow::Item { index: 4, quiet: true, .. }));
         assert!(matches!(rows[6], ActivityFoldRow::Day { at: 60, .. }));
+    }
+
+    #[test]
+    fn diff_and_project_issue_activities_into_milestones() {
+        let was = Issue::new("i10", 10, "Old title", 1_000);
+        let mut now = was.clone();
+        now.status = IssueStatus::Todo;
+        now.start_at = Some(JsNumber(1_760_000_000_000.0));
+        now.due_at = Some(JsNumber(1_760_500_000_000.0));
+        now.priority = Priority::High;
+        now.tags = vec!["backend".into(), "urgent".into()];
+        now.parent = Some("i2".into());
+        now.blocked_by = vec!["i3".into()];
+        now.relations = vec![IssueRelation {
+            kind: IssueRelationKind::Related,
+            issue: "i4".into(),
+        }];
+        now.assignments.push(Assignment {
+            id: "i10-a1".into(),
+            issue: "i10".into(),
+            agent: "coder".into(),
+            assigned_at: 2_000,
+            ended_at: None,
+            executions: vec![],
+        });
+        now.owner = Some(ActorRef::Agent { id: "lead".into() });
+        now.title = "New title".into();
+        now.repo = Some("vibevalley".into());
+
+        let mut seq = 0;
+        let activities = diff_issue_activities(&was, &now, ActorRef::self_user(), 2_000, || {
+            seq += 1;
+            format!("act_{seq}")
+        });
+        assert_eq!(activities.len(), 12);
+
+        let tl = milestones_of(
+            &now,
+            &[],
+            &activities,
+            |_| None,
+            |id| match id {
+                "coder" => Some("Coder".into()),
+                "lead" => Some("Lead".into()),
+                _ => None,
+            },
+            |id| format!("#{}", id.trim_start_matches('i')),
+        );
+        // Opened + 12 property/status activities
+        assert_eq!(tl.milestones.len(), 13);
+        assert_eq!(tl.milestones[0].kind, MilestoneKind::Opened);
+        let kinds: Vec<MilestoneKind> = tl.milestones[1..].iter().map(|m| m.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                MilestoneKind::StatusChanged,
+                MilestoneKind::DatesChanged,
+                MilestoneKind::DatesChanged,
+                MilestoneKind::AssigneeChanged,
+                MilestoneKind::OwnerChanged,
+                MilestoneKind::PriorityChanged,
+                MilestoneKind::TagsChanged,
+                MilestoneKind::ParentChanged,
+                MilestoneKind::DependenciesChanged,
+                MilestoneKind::RelationsChanged,
+                MilestoneKind::TitleChanged,
+                MilestoneKind::RepoChanged,
+            ]
+        );
+        assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::ParentChanged && m.text.contains("#2")));
+        assert!(
+            tl.milestones
+                .iter()
+                .any(|m| m.kind == MilestoneKind::DependenciesChanged && m.text.contains("#3"))
+        );
+        assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::RelationsChanged && m.text.contains("#4")));
+        assert!(
+            tl.milestones
+                .iter()
+                .any(|m| m.kind == MilestoneKind::AssigneeChanged && m.text.contains("Coder"))
+        );
+        assert!(tl.milestones.iter().any(|m| m.kind == MilestoneKind::OwnerChanged && m.text.contains("Lead")));
     }
 }

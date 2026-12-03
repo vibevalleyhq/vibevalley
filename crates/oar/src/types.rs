@@ -550,6 +550,12 @@ pub struct SwarmMember {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_added: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_removed: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
 }
 

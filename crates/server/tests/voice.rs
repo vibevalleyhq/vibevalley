@@ -289,9 +289,7 @@ fn a_farm_call_runs_over_moss_live() {
     // The host's socket closing ends the call.
     drop(line);
     assert_eq!(
-        vibevalley_kit::rt::block_on(f.voice().heard(&agent, "喂", None, None))
-            .unwrap_err()
-            .biz_code,
+        vibevalley_kit::rt::block_on(f.voice().heard(&agent, "喂", None, None)).unwrap_err().biz_code,
         BizCode::VoiceCallFailed
     );
     assert_eq!(

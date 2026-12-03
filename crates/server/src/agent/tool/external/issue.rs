@@ -306,10 +306,17 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
         None => None,
     };
     let thread = tools.chat.issue_thread(&item.id, &item.title, session_channel.as_deref()).await.tool_api()?;
+    let caller = tools.profile.resolve_external_caller(super::util::current_caller_hint().as_deref());
+    let (from, from_name) = match caller {
+        Some(agent) => (Some(vibevalley_protocol::ParticipantId::agent(&agent.id)), Some(agent.name)),
+        None => (None, None),
+    };
     tools
         .chat
         .say(Saying {
             text,
+            from,
+            from_name,
             channel: Some(thread.clone()),
             attachments: attachments.clone(),
             ..Saying::default()

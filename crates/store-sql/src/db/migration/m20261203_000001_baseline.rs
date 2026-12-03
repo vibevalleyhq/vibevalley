@@ -189,6 +189,16 @@ macro_rules! baseline_ddl {
             CREATE INDEX IF NOT EXISTS idx_issue_comment_issue_created ON issue_comment (issue_id, created_at, id);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_issue_comment_issue_send_key ON issue_comment (issue_id, send_key);
 
+            CREATE TABLE IF NOT EXISTS issue_activity (
+                id TEXT NOT NULL PRIMARY KEY,
+                issue_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at ", $int, " NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_issue_activity_issue_created ON issue_activity (issue_id, created_at, id);
+
             CREATE TABLE IF NOT EXISTS cron (
                 id TEXT NOT NULL PRIMARY KEY,
                 name TEXT NOT NULL,

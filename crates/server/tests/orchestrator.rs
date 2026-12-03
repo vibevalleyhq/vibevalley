@@ -338,7 +338,10 @@ fn durable_approval_survives_restart_and_one_competing_decision_wins() {
         Duration::from_secs(30),
         "assistant reported after recovery",
         || {
-            let messages = reopened.router().call_as_sync(Caller::User, "channel.message.list", json!({"id":channel})).data?;
+            let messages = reopened
+                .router()
+                .call_as_sync(Caller::User, "channel.message.list", json!({"id":channel}))
+                .data?;
             messages.as_array()?.iter().any(|m| m["text"] == "done").then_some(())
         },
     );
@@ -408,7 +411,7 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         };
         call("repo.create", json!({"name":"demo"}));
         let mut helper = vibevalley_kit::rt::block_on(start.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
-        helper.runtime = "vibevalley".into();
+        helper.runtime = "vivian".into();
         helper.model = "deepseek-flash".into();
         helper.name = "Durable worker".into();
         vibevalley_kit::rt::block_on(start.test_internals().agent.profile.store.save(helper)).unwrap();
@@ -666,7 +669,10 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
         Duration::from_secs(30),
         "assistant's approved round settled",
         || {
-            let messages = started.router().call_as_sync(Caller::User, "channel.message.list", json!({"id":channel})).data?;
+            let messages = started
+                .router()
+                .call_as_sync(Caller::User, "channel.message.list", json!({"id":channel}))
+                .data?;
             messages.as_array()?.iter().any(|m| m["text"] == "done").then_some(())
         },
     );

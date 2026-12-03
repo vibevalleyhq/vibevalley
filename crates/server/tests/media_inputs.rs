@@ -73,7 +73,10 @@ fn invalid_metadata_sizes_and_disguised_files_are_refused_and_upload_can_retry()
     ] {
         let mut r = serde_json::to_value(request()).unwrap();
         r[field] = value;
-        assert_eq!(router.call_as_sync(Caller::User, "media.input.create", r).biz_code, BizCode::MediaRefused.code());
+        assert_eq!(
+            router.call_as_sync(Caller::User, "media.input.create", r).biz_code,
+            BizCode::MediaRefused.code()
+        );
     }
     let r = block_on(inputs.create(&request())).unwrap();
     for bytes in [vec![0; 24], png()[..20].to_vec(), vec![1; 25]] {
@@ -365,7 +368,9 @@ fn regression_native_media_paths_stream_validated_files_and_refuse_other_callers
     let reserved = block_on(inputs.create(&request())).unwrap();
     for caller in [Caller::Orchestrator, Caller::Remote] {
         assert_ne!(
-            router.call_as_sync(caller, "media.input.uploadFile", json!({"id":reserved.id,"path":file})).biz_code,
+            router
+                .call_as_sync(caller, "media.input.uploadFile", json!({"id":reserved.id,"path":file}))
+                .biz_code,
             0
         );
     }

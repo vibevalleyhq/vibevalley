@@ -6,6 +6,7 @@
 pub mod acceptance;
 pub mod annotation;
 pub mod base;
+pub mod canvas;
 pub mod collab;
 pub mod doc;
 pub mod dolly;

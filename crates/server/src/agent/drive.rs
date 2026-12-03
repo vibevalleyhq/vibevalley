@@ -308,6 +308,23 @@ impl SessionDriver for AgentDriver {
         })
     }
 
+    fn drive_profile<'a>(&'a self, profile_id: &'a str, model: Option<&'a str>, effort: Option<&'a str>) -> BoxFuture<'a, Result<Drive, RuntimeError>> {
+        Box::pin(async move {
+            let id = profile_id.trim();
+            let Some(profile) = self.profile.agent(id) else {
+                return Err(refusal(t("server.agent.noAgent", &[("id", id.into())]), vec![LookIn::Agent.next()]));
+            };
+            let mut drive = self.drive_on(&profile, None).await?;
+            if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+                drive.model = Some(m.to_string());
+            }
+            if let Some(e) = effort.map(str::trim).filter(|e| !e.is_empty()) {
+                drive.effort = Some(e.to_string());
+            }
+            Ok(drive)
+        })
+    }
+
     fn drafter<'a>(&'a self, issue: &'a Issue) -> BoxFuture<'a, Result<Drive, RuntimeError>> {
         Box::pin(async move {
             let named = match issue.assigned_agent() {

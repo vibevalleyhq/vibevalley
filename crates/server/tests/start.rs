@@ -119,7 +119,9 @@ fn a_closed_farm_opens_again_in_the_same_process() {
     };
     let (cfg, ov) = open();
     let first = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
-    let made = first.router().call_as_sync(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
+    let made = first
+        .router()
+        .call_as_sync(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
     assert_eq!(made.biz_code, 0, "{}", made.message);
     vibevalley_kit::rt::block_on(first.close());
     let (cfg, ov) = open();

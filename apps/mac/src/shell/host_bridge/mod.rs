@@ -81,6 +81,8 @@ impl Shell {
             HostOp::CaptureWebView(req) => return crate::capture::capture_webview_for_reply(window, req.width, req.height, reply, cx),
             HostOp::VdpDiscover(req) => return self.host_vdp_discover(req, reply, cx),
             HostOp::VdpCall(req) => return Self::host_vdp_call(req, reply),
+            HostOp::CodeCommitFiles(req) => return self.host_code_commit_files(req, reply, cx),
+            HostOp::CodeSearchFiles(req) => return self.host_code_search_files(req, reply, cx),
             stateless @ (HostOp::Sha256(_) | HostOp::RandomBytes(_) | HostOp::Qr(_)) => {
                 crate::host::handle_stateless_op(&stateless).expect("stateless HostOp handled")
             }

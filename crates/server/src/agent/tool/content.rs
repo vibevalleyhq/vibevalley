@@ -10,17 +10,19 @@ use serde_json::json;
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     Caller, EntityLinkDeleteRequest, EntityLinkListRequest, LibraryAddRequest, LibraryListRequest, MediaImageRequest, MediaSource, MediaSpeakersRequest,
-    MediaSpeechRequest, MediaVoiceDesignRequest, NoteAssetImportRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileDeleteRequest,
-    NoteFileGetRequest, NoteFileListRequest, NoteFileWriteRequest, NoteRequest, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteTypeReadRequest,
-    NoteVersionRequest, Session,
+    MediaSpeechRequest, MediaVoiceDesignRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
+    NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest,
+    NoteFileDeleteRequest, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteRequest, NoteRequest, NoteSuggestionCreateInput, NoteTreeMoveRequest,
+    NoteTypeReadRequest, NoteVersionRequest, Session,
 };
 
 use super::registry::{ToolRegistry, Who};
 use super::replies::{render, replies};
 use super::shared::{
     EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
-    base_run_agent_column, base_upsert_row, base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
-    doc_view, given, import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
+    base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
+    canvas_draw_flowchart, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, given,
+    import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
 };
 use crate::agent::mcp::ResourceReadArgs as McpResourceReadArgs;
 use crate::note::AddedBy;
@@ -253,6 +255,11 @@ json_op!(note_content(f, _who, a: NoteContentArgs) => f.note.content(&a.id, a.ve
 json_op!(note_tree_move(f, _who, req: NoteTreeMoveRequest) => f.note.move_tree(&req));
 caller_json_op!(note_doc_view(f, caller, a: LooseIdArgs) => doc_view(f, &caller, "note_doc_view", &a.id));
 caller_json_op!(note_doc_append_block(f, caller, req: NoteDocAppendBlockRequest) => doc_append_block(f, &caller, "note_doc_append_block", req));
+caller_json_op!(note_canvas_allocate_frame(f, caller, req: NoteCanvasAllocateFrameRequest) => canvas_allocate_frame(f, &caller, "note_canvas_allocate_frame", req));
+caller_json_op!(note_canvas_draw_flowchart(f, caller, req: NoteCanvasDrawFlowchartRequest) => canvas_draw_flowchart(f, &caller, "note_canvas_draw_flowchart", req));
+caller_json_op!(note_canvas_add_sticky(f, caller, req: NoteCanvasAddStickyRequest) => canvas_add_sticky(f, &caller, "note_canvas_add_sticky", req));
+caller_json_op!(note_canvas_pin_image(f, caller, req: NoteCanvasPinImageRequest) => canvas_pin_image(f, &caller, "note_canvas_pin_image", req));
+caller_json_op!(note_canvas_apply_template(f, caller, req: NoteCanvasApplyTemplateRequest) => canvas_apply_template(f, &caller, "note_canvas_apply_template", req));
 caller_json_op!(note_base_view(f, caller, req: BaseViewRequest) => base_view(f, &caller, "note_base_view", req));
 caller_json_op!(note_base_schema_mutate(f, caller, req: BaseColumnMutateRequest) => base_column_mutate(f, &caller, "note_base_schema_mutate", req));
 caller_json_op!(note_base_view_mutate(f, caller, req: BaseViewMutateRequest) => base_view_mutate(f, &caller, "note_base_view_mutate", req));

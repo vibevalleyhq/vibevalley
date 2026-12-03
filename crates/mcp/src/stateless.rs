@@ -27,6 +27,8 @@ pub struct RequestContext {
     pub meta: RequestMeta,
     /// Optional Bearer token supplied by HTTP transport (empty/None for stdio or unauthenticated loopback).
     pub bearer_token: Option<String>,
+    /// Optional caller hint from `X-VibeValley-Agent`, `X-VibeValley-Runtime`, or `User-Agent` for local CLI identity mapping.
+    pub caller_hint: Option<String>,
 }
 
 /// Narrow async server handler trait shared by HTTP (`vibevalley-server`) and stdio (`vibevalley-cli`) servers.
@@ -94,6 +96,7 @@ pub struct HttpHeaders {
     pub protocol_version: Option<String>,
     pub method: Option<String>,
     pub name: Option<String>,
+    pub caller_hint: Option<String>,
 }
 
 /// Result of validating an incoming Streamable HTTP JSON body against [`HttpHeaders`].
@@ -132,6 +135,8 @@ impl HttpHeaders {
     /// Parses `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` case-insensitively from HTTP header pairs.
     pub fn from_pairs<'a>(iter: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
         let mut out = Self::default();
+        let mut runtime_hint: Option<String> = None;
+        let mut ua_hint: Option<String> = None;
         for (key, value) in iter {
             let trimmed = value.trim();
             if trimmed.is_empty() {
@@ -143,7 +148,16 @@ impl HttpHeaders {
                 out.method = Some(trimmed.to_owned());
             } else if key.eq_ignore_ascii_case(HEADER_NAME) {
                 out.name = Some(trimmed.to_owned());
+            } else if key.eq_ignore_ascii_case("x-vibevalley-agent") {
+                out.caller_hint = Some(trimmed.to_owned());
+            } else if key.eq_ignore_ascii_case("x-vibevalley-runtime") {
+                runtime_hint = Some(trimmed.to_owned());
+            } else if key.eq_ignore_ascii_case("user-agent") {
+                ua_hint = Some(trimmed.to_owned());
             }
+        }
+        if out.caller_hint.is_none() {
+            out.caller_hint = runtime_hint.or(ua_hint);
         }
         out
     }
@@ -553,6 +567,7 @@ pub async fn dispatch_http<H: McpHandler + ?Sized>(handler: &H, headers: &HttpHe
         protocol_version: Some(validated.negotiated_protocol.clone()),
         meta: RequestMeta::default(),
         bearer_token,
+        caller_hint: headers.caller_hint.clone(),
     };
 
     let mut responses = Vec::with_capacity(validated.requests.len());

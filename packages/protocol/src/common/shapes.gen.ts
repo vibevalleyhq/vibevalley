@@ -78,7 +78,7 @@ export type CompareMarkdownSegment = { "kind": "markdown", text: string, } | { "
 
 export const DEFAULT_ORCHESTRATOR = "orchestrator";
 
-export const ORCHESTRATOR_RUNTIME = "vibevalley";
+export const ORCHESTRATOR_RUNTIME = "vivian";
 
 export const EVERYONE = "everyone";
 

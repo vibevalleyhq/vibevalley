@@ -1016,7 +1016,7 @@ impl<D: Driver> CoreSession<D> {
                     Err(e) => Err(e),
                     Ok(()) if action == A::Compact => {
                         let result = self.driver.compact().await;
-                        if result.is_err() || self.runtime_id() == "vibevalley" {
+                        if result.is_err() || self.runtime_id() == "vivian" {
                             let mut state = self.core.lock();
                             state.compacting = false;
                             state.manual_compaction = false;

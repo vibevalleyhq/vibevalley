@@ -31,9 +31,7 @@ pub async fn has_pending_migrations(pool: &SqlPool) -> DbResult<bool> {
 /// PostgreSQL `pg_trgm` search indexes outside the transaction.
 pub async fn up(pool: &SqlPool) -> DbResult<Vec<&'static str>> {
     let applied = vibevalley_kit::db::run_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?;
-    if pool.backend() == DbBackendKind::Postgres
-        && exec_raw_sql(pool, "CREATE EXTENSION IF NOT EXISTS pg_trgm").await.is_ok()
-    {
+    if pool.backend() == DbBackendKind::Postgres && exec_raw_sql(pool, "CREATE EXTENSION IF NOT EXISTS pg_trgm").await.is_ok() {
         for sql in m20261203_000001_baseline::POSTGRES_PG_TRGM_INDEXES {
             exec_raw_sql(pool, sql).await?;
         }

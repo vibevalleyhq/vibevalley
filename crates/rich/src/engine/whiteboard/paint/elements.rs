@@ -4,8 +4,10 @@ use nsh_core::canvas::{CanvasGradient, CanvasTextAlign, CanvasTextBaseline, Line
 use nsh_core::prelude::{Bounds, Hsla, Painter, Percentage, point, px, radians, size};
 
 use crate::engine::whiteboard::geometry::{
-    ArrowGeometry, CubicSegment, HeadShape, RouteShape, arrowhead_geometry, catmull_rom_cubics, route_arrow, sample_polyline,
+    ArrowGeometry, CubicSegment, HeadShape, RouteShape, arrowhead_geometry, catmull_rom_cubics, route_arrow, sample_polyline, trim_route_shape,
+    trim_stroke_points,
 };
+use crate::engine::whiteboard::interaction::{ElementAppearState, ease_out_cubic, ease_out_spring};
 use crate::engine::whiteboard::layout::{measure_text_span, resolve_arrow_label_positions};
 use crate::engine::whiteboard::model::{
     ArrowHead, BoardDoc, ElementId, ElementKind, ElementRecord, MilestoneKind, Point2, Rect2, StrokeStyle, TimelineMilestone, Vec2, WbFill,
@@ -15,6 +17,9 @@ use crate::engine::whiteboard::stickers::resolve_sticker_svg;
 use super::cards::{paint_embedded_svg, paint_html_card, paint_image_card, paint_ink_stroke, paint_shape, paint_table, paint_text};
 use super::palette::{WhiteboardPalette, parse_hex_hsla};
 use super::primitives::{fill_and_stroke_circle, fill_and_stroke_round_rect, fill_round_rect_shadowed};
+use super::rough::{
+    RoughOptions, RoughRng, rough_arrow, rough_hachure_fill, rough_rounded_rect, rounded_rect_polygon, trace_rough_chains, trace_rough_segments,
+};
 
 pub fn paint_board_into_painter(
     painter: Painter,
@@ -51,6 +56,7 @@ pub fn paint_board_into_painter_ex(
         anim_hidden_ids,
         fast_shadows,
         None,
+        false,
     )
 }
 
@@ -65,7 +71,8 @@ pub fn paint_board_into_painter_animated(
     editing_milestone: Option<usize>,
     anim_hidden_ids: &BTreeSet<ElementId>,
     fast_shadows: bool,
-    element_appear: Option<&HashMap<ElementId, f32>>,
+    element_appear: Option<&HashMap<ElementId, ElementAppearState>>,
+    sketch_mode: bool,
 ) -> Painter {
     let should_draw = |idx: usize, el: &ElementRecord| -> bool {
         if anim_hidden_ids.contains(&el.id) {
@@ -73,7 +80,7 @@ pub fn paint_board_into_painter_animated(
         }
         visible_indices.is_none_or(|vis| vis.contains(&idx))
     };
-    let appear_of = |id: &ElementId| -> f32 { element_appear.and_then(|m| m.get(id).copied()).unwrap_or(1.0) };
+    let appear_of = |id: &ElementId| -> f32 { element_appear.and_then(|m| m.get(id).map(|s| s.progress)).unwrap_or(1.0) };
 
     // Pass 1: Containers & Claims
     for (idx, el) in doc.elements.iter().enumerate() {
@@ -82,7 +89,7 @@ pub fn paint_board_into_painter_animated(
         }
         if matches!(el.kind, ElementKind::Container { .. } | ElementKind::Claim { .. }) {
             let hide_text = editing_id == Some(&el.id);
-            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id));
+            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode);
         }
     }
 
@@ -95,7 +102,18 @@ pub fn paint_board_into_painter_animated(
         if matches!(el.kind, ElementKind::Arrow { .. }) {
             let hide_text = editing_id == Some(&el.id);
             let label_pos = arrow_label_positions.get(&el.id).copied();
-            painter = paint_element_with_label_pos(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), label_pos);
+            painter = paint_element_with_label_pos(
+                painter,
+                el,
+                lookup,
+                pal,
+                hide_text,
+                None,
+                fast_shadows,
+                appear_of(&el.id),
+                label_pos,
+                sketch_mode,
+            );
         }
     }
 
@@ -116,6 +134,7 @@ pub fn paint_board_into_painter_animated(
                 hide_ms,
                 fast_shadows,
                 appear_of(&el.id),
+                sketch_mode,
             );
         }
     }
@@ -130,7 +149,7 @@ pub fn paint_board_into_painter_animated(
             ElementKind::Shape { .. } | ElementKind::Table { .. } | ElementKind::Image { .. } | ElementKind::HtmlEmbed { .. }
         ) {
             let hide_text = editing_id == Some(&el.id);
-            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id));
+            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode);
         }
     }
 
@@ -141,7 +160,7 @@ pub fn paint_board_into_painter_animated(
         }
         if matches!(el.kind, ElementKind::Text { .. }) {
             let hide_text = editing_id == Some(&el.id);
-            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id));
+            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode);
         }
     }
 
@@ -151,7 +170,7 @@ pub fn paint_board_into_painter_animated(
             continue;
         }
         if matches!(el.kind, ElementKind::Sticker { .. } | ElementKind::Svg { .. }) {
-            painter = paint_element(painter, el, lookup, pal, false, None, fast_shadows, appear_of(&el.id));
+            painter = paint_element(painter, el, lookup, pal, false, None, fast_shadows, appear_of(&el.id), sketch_mode);
         }
     }
 
@@ -161,7 +180,7 @@ pub fn paint_board_into_painter_animated(
             continue;
         }
         if matches!(el.kind, ElementKind::Path { .. }) {
-            painter = paint_element(painter, el, lookup, pal, false, None, fast_shadows, appear_of(&el.id));
+            painter = paint_element(painter, el, lookup, pal, false, None, fast_shadows, appear_of(&el.id), sketch_mode);
         }
     }
 
@@ -178,8 +197,20 @@ fn paint_element(
     hide_milestone: Option<usize>,
     fast_shadows: bool,
     appear_prog: f32,
+    sketch_mode: bool,
 ) -> Painter {
-    paint_element_with_label_pos(painter, el, lookup, pal, hide_text, hide_milestone, fast_shadows, appear_prog, None)
+    paint_element_with_label_pos(
+        painter,
+        el,
+        lookup,
+        pal,
+        hide_text,
+        hide_milestone,
+        fast_shadows,
+        appear_prog,
+        None,
+        sketch_mode,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -193,31 +224,32 @@ fn paint_element_with_label_pos(
     fast_shadows: bool,
     appear_prog: f32,
     arrow_label_pos: Option<Point2>,
+    sketch_mode: bool,
 ) -> Painter {
-    let has_rot = el.rotation_deg.abs() > 1e-4 && !el.is_arrow();
     let is_entering = appear_prog < 0.999;
-    let appear_ease = if is_entering {
-        let t = appear_prog.clamp(0.0, 1.0);
-        1.0 - (1.0 - t).powi(3)
-    } else {
-        1.0
-    };
-    let alpha = if is_entering {
-        el.opacity.clamp(0.05, 1.0) * (0.32 + 0.68 * appear_ease)
+    if is_entering && appear_prog <= 0.001 {
+        return painter;
+    }
+    let is_stroke = matches!(el.kind, ElementKind::Arrow { .. } | ElementKind::Path { .. });
+    let has_rot = el.rotation_deg.abs() > 1e-4 && !el.is_arrow();
+    let appear_ease = if is_entering { ease_out_cubic(appear_prog) } else { 1.0 };
+    let pop_entering = is_entering && !is_stroke;
+    let alpha = if pop_entering {
+        (el.opacity.clamp(0.0, 1.0) * appear_ease).clamp(0.0, 1.0)
     } else {
         el.opacity
     };
     let has_alpha = alpha < 0.995;
     let center = el.bbox(lookup).center();
 
-    if has_rot || has_alpha || is_entering {
+    if has_rot || has_alpha || pop_entering {
         painter = painter.save();
         if has_alpha {
-            painter = painter.global_alpha(alpha.clamp(0.05, 1.0));
+            painter = painter.global_alpha(alpha.clamp(0.0, 1.0));
         }
-        if is_entering && !el.is_arrow() {
-            let s = 0.86 + 0.14 * appear_ease;
-            let lift = (1.0 - appear_ease) * 10.0;
+        if pop_entering {
+            let s = 0.92 + 0.08 * ease_out_spring(appear_prog);
+            let lift = (1.0 - appear_ease) * 8.0;
             painter = painter
                 .translate(center.x as f32, (center.y as f32) + lift)
                 .scale(s, s)
@@ -243,12 +275,14 @@ fn paint_element_with_label_pos(
             collapsed,
         } => paint_container(
             painter,
+            &el.id,
             Rect2::new(*x, *y, *w, *h),
             (!hide_text).then_some(title.as_str()),
             fill,
             stroke.as_deref(),
             *collapsed,
             pal,
+            sketch_mode,
         ),
         ElementKind::Claim {
             x,
@@ -278,6 +312,7 @@ fn paint_element_with_label_pos(
                 let color = stroke.as_deref().and_then(parse_hex_hsla).unwrap_or(pal.arrow_default);
                 paint_arrow_geom(
                     painter,
+                    &el.id,
                     &geom,
                     *style,
                     *start_head,
@@ -286,6 +321,8 @@ fn paint_element_with_label_pos(
                     *stroke_width,
                     if hide_text { None } else { label.as_deref() },
                     pal,
+                    appear_ease,
+                    sketch_mode,
                 )
             } else {
                 painter
@@ -327,6 +364,7 @@ fn paint_element_with_label_pos(
             align,
         } => paint_shape(
             painter,
+            &el.id,
             Rect2::new(*x, *y, *w, *h),
             *shape,
             title,
@@ -342,6 +380,7 @@ fn paint_element_with_label_pos(
             pal,
             hide_text,
             fast_shadows,
+            sketch_mode,
         ),
         ElementKind::Table {
             x,
@@ -394,41 +433,55 @@ fn paint_element_with_label_pos(
             stroke,
             stroke_width,
             mode,
-        } => paint_ink_stroke(painter, points, stroke, *stroke_width, *mode, pal),
+        } => {
+            if is_entering {
+                let revealed = trim_stroke_points(points, f64::from(appear_ease));
+                if revealed.len() >= 2 {
+                    paint_ink_stroke(painter, &revealed, stroke, *stroke_width, *mode, pal)
+                } else {
+                    painter
+                }
+            } else {
+                paint_ink_stroke(painter, points, stroke, *stroke_width, *mode, pal)
+            }
+        }
     };
 
-    if is_entering && !el.is_arrow() {
-        let glow_rect = el.bbox(lookup).expand(f64::from((1.0 - appear_ease) * 6.0));
+    if pop_entering {
+        let glow_rect = el.bbox(lookup).expand(f64::from((1.0 - appear_ease) * 5.0));
         let glow_bounds = Bounds::new(
             point(px(glow_rect.x as f32), px(glow_rect.y as f32)),
             size(px(glow_rect.w as f32), px(glow_rect.h as f32)),
         );
         let ring = Hsla {
-            a: (1.0 - appear_ease) * 0.65,
+            a: (appear_ease * (1.0 - appear_ease) * 1.4).min(0.45),
             ..pal.selection
         };
         painter = painter
             .begin_path()
             .stroke_color(ring)
-            .line_width(2.0)
+            .line_width(1.8)
             .round_rect(glow_bounds, px(12.0))
             .stroke();
     }
 
-    if has_rot || has_alpha || is_entering {
+    if has_rot || has_alpha || pop_entering {
         painter = painter.restore();
     }
     painter
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_container(
     mut painter: Painter,
+    id: &ElementId,
     rect: Rect2,
     title: Option<&str>,
     fill: &WbFill,
     stroke: Option<&str>,
     collapsed: bool,
     pal: &WhiteboardPalette,
+    sketch_mode: bool,
 ) -> Painter {
     let tone = pal.tone(fill);
     let box_bg = if matches!(fill, WbFill::Side | WbFill::Default) {
@@ -438,15 +491,41 @@ fn paint_container(
     };
     let box_border = stroke.and_then(parse_hex_hsla).unwrap_or(pal.container_border);
     let draw_h = if collapsed { 36.0 } else { rect.h };
+    let draw_rect = Rect2::new(rect.x, rect.y, rect.w, draw_h);
     let bounds = Bounds::new(point(px(rect.x as f32), px(rect.y as f32)), size(px(rect.w as f32), px(draw_h as f32)));
 
     painter = painter.begin_path().fill_color(box_bg).round_rect(bounds, px(12.0)).fill();
 
-    painter = painter.save().stroke_color(box_border).line_width(1.2);
-    if collapsed {
-        painter = painter.line_dash(&[px(5.0), px(4.0)]);
+    if sketch_mode {
+        let mut rng = RoughRng::from_id(id.as_str());
+        let opts = RoughOptions::container();
+        if !collapsed && !matches!(fill, WbFill::Side | WbFill::Default) {
+            let poly = rounded_rect_polygon(draw_rect, 12.0);
+            let hachure = rough_hachure_fill(&poly, &opts, &mut rng);
+            if !hachure.is_empty() {
+                let hachure_color = Hsla { a: 0.12, ..box_border };
+                painter = painter.save().stroke_color(hachure_color).line_width(1.0).line_cap(LineCap::Round).begin_path();
+                painter = trace_rough_segments(painter, &hachure).stroke().restore();
+            }
+        }
+        let outline = rough_rounded_rect(draw_rect, 12.0, &opts, &mut rng);
+        painter = painter
+            .save()
+            .stroke_color(box_border)
+            .line_width(1.3)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round);
+        if collapsed {
+            painter = painter.line_dash(&[px(5.0), px(4.0)]);
+        }
+        painter = trace_rough_segments(painter.begin_path(), &outline).stroke().restore();
+    } else {
+        painter = painter.save().stroke_color(box_border).line_width(1.2);
+        if collapsed {
+            painter = painter.line_dash(&[px(5.0), px(4.0)]);
+        }
+        painter = painter.begin_path().round_rect(bounds, px(12.0)).stroke().restore();
     }
-    painter = painter.begin_path().round_rect(bounds, px(12.0)).stroke().restore();
 
     if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
         painter = painter
@@ -499,6 +578,7 @@ fn paint_claim(mut painter: Painter, rect: Rect2, label: &str, agent_id: Option<
 #[allow(clippy::too_many_arguments)]
 fn paint_arrow_geom(
     mut painter: Painter,
+    id: &ElementId,
     geom: &ArrowGeometry,
     style: StrokeStyle,
     start_head: ArrowHead,
@@ -507,44 +587,154 @@ fn paint_arrow_geom(
     width: f32,
     label: Option<&str>,
     pal: &WhiteboardPalette,
+    reveal_t: f32,
+    sketch_mode: bool,
 ) -> Painter {
-    painter = painter
-        .save()
-        .stroke_color(color)
-        .line_width(width.max(1.2))
-        .line_cap(LineCap::Round)
-        .line_join(LineJoin::Round);
-
-    match style {
-        StrokeStyle::Solid => {}
-        StrokeStyle::Dashed => painter = painter.line_dash(&[px(7.0), px(5.0)]),
-        StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(5.0)]),
+    let reveal_t = reveal_t.clamp(0.0, 1.0);
+    if reveal_t <= 0.001 {
+        return painter;
     }
-
-    painter = trace_route_shape(painter.begin_path(), &geom.shape).stroke().restore();
 
     let head_scale = (f64::from(width) / 1.75).clamp(0.85, 1.45);
-    if let Some(shape) = arrowhead_geometry(geom.start, vec2_neg(geom.start_dir), start_head, head_scale) {
-        painter = paint_head_shape(painter, shape, color);
-    }
-    if let Some(shape) = arrowhead_geometry(geom.end, geom.end_dir, end_head, head_scale) {
-        painter = paint_head_shape(painter, shape, color);
+    let start_alpha = if reveal_t < 0.999 { (reveal_t / 0.2).clamp(0.0, 1.0) } else { 1.0 };
+    let end_alpha = if reveal_t < 0.999 { ((reveal_t - 0.82) / 0.18).clamp(0.0, 1.0) } else { 1.0 };
+
+    if sketch_mode {
+        let mut rng = RoughRng::from_id(id.as_str());
+        let opts = RoughOptions::default();
+        let rough = rough_arrow(geom, start_head, end_head, head_scale, reveal_t, &opts, &mut rng);
+
+        if !rough.shaft_passes.is_empty() {
+            painter = painter
+                .save()
+                .stroke_color(color)
+                .line_width(width.max(1.2))
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round);
+            match style {
+                StrokeStyle::Solid => {}
+                StrokeStyle::Dashed => painter = painter.line_dash(&[px(7.0), px(5.0)]),
+                StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(5.0)]),
+            }
+            painter = trace_rough_chains(painter.begin_path(), &rough.shaft_passes).stroke().restore();
+        }
+
+        let head_width = (width * 0.95).max(1.3);
+        if start_alpha > 0.01 && (!rough.start_head_strokes.is_empty() || !rough.start_head_loops.is_empty()) {
+            let head_color = Hsla {
+                a: color.a * start_alpha,
+                ..color
+            };
+            painter = painter
+                .save()
+                .stroke_color(head_color)
+                .line_width(head_width)
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round)
+                .begin_path();
+            painter = trace_rough_segments(painter, &rough.start_head_strokes);
+            painter = trace_rough_chains(painter, &rough.start_head_loops);
+            painter = painter.stroke().restore();
+        }
+        if end_alpha > 0.01 && (!rough.end_head_strokes.is_empty() || !rough.end_head_loops.is_empty()) {
+            let head_color = Hsla {
+                a: color.a * end_alpha,
+                ..color
+            };
+            painter = painter
+                .save()
+                .stroke_color(head_color)
+                .line_width(head_width)
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round)
+                .begin_path();
+            painter = trace_rough_segments(painter, &rough.end_head_strokes);
+            painter = trace_rough_chains(painter, &rough.end_head_loops);
+            painter = painter.stroke().restore();
+        }
+    } else {
+        painter = painter
+            .save()
+            .stroke_color(color)
+            .line_width(width.max(1.2))
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round);
+
+        match style {
+            StrokeStyle::Solid => {}
+            StrokeStyle::Dashed => painter = painter.line_dash(&[px(7.0), px(5.0)]),
+            StrokeStyle::Dotted => painter = painter.line_dash(&[px(2.0), px(5.0)]),
+        }
+
+        let trimmed;
+        let shape = if reveal_t < 0.999 {
+            trimmed = trim_route_shape(&geom.shape, f64::from(reveal_t));
+            &trimmed
+        } else {
+            &geom.shape
+        };
+        painter = trace_route_shape(painter.begin_path(), shape).stroke().restore();
+
+        if start_alpha > 0.01
+            && let Some(head) = arrowhead_geometry(geom.start, vec2_neg(geom.start_dir), start_head, head_scale)
+        {
+            let head_color = Hsla {
+                a: color.a * start_alpha,
+                ..color
+            };
+            painter = paint_head_shape(painter, head, head_color);
+        }
+        if end_alpha > 0.01
+            && let Some(head) = arrowhead_geometry(geom.end, geom.end_dir, end_head, head_scale)
+        {
+            let head_color = Hsla {
+                a: color.a * end_alpha,
+                ..color
+            };
+            painter = paint_head_shape(painter, head, head_color);
+        }
     }
 
-    if let Some(text) = label
+    let label_alpha = if reveal_t < 0.999 { ((reveal_t - 0.5) / 0.35).clamp(0.0, 1.0) } else { 1.0 };
+    if label_alpha > 0.01
+        && let Some(text) = label
         && !text.trim().is_empty()
     {
         let lw = measure_text_span(text, 11.5, true) + 16.0;
+        let lb_rect = Rect2::new(geom.label_pos.x - lw * 0.5, geom.label_pos.y - 11.0, lw, 22.0);
         let lb = Bounds::new(
-            point(px((geom.label_pos.x - lw * 0.5) as f32), px((geom.label_pos.y - 11.0) as f32)),
-            size(px(lw as f32), px(22.0)),
+            point(px(lb_rect.x as f32), px(lb_rect.y as f32)),
+            size(px(lb_rect.w as f32), px(lb_rect.h as f32)),
         );
-        painter = fill_and_stroke_round_rect(painter, lb, 6.0, pal.arrow_label_bg, pal.line, 1.0)
+        let fade_label = label_alpha < 0.995;
+        if fade_label {
+            painter = painter.save().global_alpha(label_alpha);
+        }
+        if sketch_mode {
+            let mut rng = RoughRng::from_id(&format!("{}:label", id.as_str()));
+            let outline = rough_rounded_rect(lb_rect, 6.0, &RoughOptions::light(), &mut rng);
+            painter = painter
+                .begin_path()
+                .fill_color(pal.arrow_label_bg)
+                .round_rect(lb, px(6.0))
+                .fill()
+                .save()
+                .stroke_color(pal.line)
+                .line_width(1.0)
+                .line_cap(LineCap::Round);
+            painter = trace_rough_segments(painter.begin_path(), &outline).stroke().restore();
+        } else {
+            painter = fill_and_stroke_round_rect(painter, lb, 6.0, pal.arrow_label_bg, pal.line, 1.0);
+        }
+        painter = painter
             .fill_color(pal.ink)
             .font("600 11px 'PingFang SC', system-ui, sans-serif")
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Middle)
             .fill_text(text, geom.label_pos.x as f32, geom.label_pos.y as f32);
+        if fade_label {
+            painter = painter.restore();
+        }
     }
 
     painter

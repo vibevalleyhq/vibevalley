@@ -7,7 +7,7 @@ import { matches } from "../../../../infra/base/search";
 
 export type BlockType = DocBlock["type"];
 export type BlockFamily = "text" | "layout" | "render" | "link" | "media" | "entity";
-type SlashCategory = "basic" | "structure" | "data";
+export const SLASH_FAMILIES: readonly BlockFamily[] = ["text", "layout", "link", "render", "media", "entity"];
 
 /** Maps every `BlockKind` into its `#332` UI family without altering wire schema. */
 export function blockFamilyOf(type: BlockType): BlockFamily {
@@ -92,10 +92,10 @@ export interface SlashCommandItem {
   readonly key: string;
   readonly type: BlockType;
   readonly family: BlockFamily;
+  readonly secondary?: boolean;
   readonly action?: "aiImage";
   readonly headingLevel?: 1 | 2 | 3;
   readonly columnCount?: 2 | 3 | 4;
-  readonly category: SlashCategory;
   readonly labelKey: `web.note.doc.slash.${SlashI18nId}.label`;
   readonly descKey: `web.note.doc.slash.${SlashI18nId}.desc`;
   readonly shortcut?: string;
@@ -103,14 +103,11 @@ export interface SlashCommandItem {
   readonly keywords: readonly string[];
 }
 
-const SLASH_CATEGORIES: readonly SlashCategory[] = ["basic", "structure", "data"];
-
 export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "prose",
     type: "prose",
     family: "text",
-    category: "basic",
     labelKey: "web.note.doc.slash.prose.label",
     descKey: "web.note.doc.slash.prose.desc",
     icon: "edit",
@@ -121,7 +118,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     type: "heading",
     family: "text",
     headingLevel: 1,
-    category: "basic",
     labelKey: "web.note.doc.slash.heading1.label",
     descKey: "web.note.doc.slash.heading1.desc",
     shortcut: "#",
@@ -133,7 +129,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     type: "heading",
     family: "text",
     headingLevel: 2,
-    category: "basic",
     labelKey: "web.note.doc.slash.heading2.label",
     descKey: "web.note.doc.slash.heading2.desc",
     shortcut: "##",
@@ -145,7 +140,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     type: "heading",
     family: "text",
     headingLevel: 3,
-    category: "basic",
     labelKey: "web.note.doc.slash.heading3.label",
     descKey: "web.note.doc.slash.heading3.desc",
     shortcut: "###",
@@ -156,7 +150,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "list-bullet",
     type: "bulleted",
     family: "text",
-    category: "basic",
     labelKey: "web.note.doc.slash.listBullet.label",
     descKey: "web.note.doc.slash.listBullet.desc",
     shortcut: "-",
@@ -167,7 +160,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "list-ordered",
     type: "numbered",
     family: "text",
-    category: "basic",
     labelKey: "web.note.doc.slash.listOrdered.label",
     descKey: "web.note.doc.slash.listOrdered.desc",
     shortcut: "1.",
@@ -178,7 +170,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "todo",
     type: "todo",
     family: "text",
-    category: "basic",
     labelKey: "web.note.doc.slash.todo.label",
     descKey: "web.note.doc.slash.todo.desc",
     shortcut: "[]",
@@ -189,7 +180,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "quote",
     type: "quote",
     family: "text",
-    category: "basic",
     labelKey: "web.note.doc.slash.quote.label",
     descKey: "web.note.doc.slash.quote.desc",
     shortcut: ">",
@@ -200,7 +190,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "divider",
     type: "divider",
     family: "text",
-    category: "basic",
     labelKey: "web.note.doc.slash.divider.label",
     descKey: "web.note.doc.slash.divider.desc",
     shortcut: "---",
@@ -211,7 +200,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "callout",
     type: "callout",
     family: "layout",
-    category: "structure",
     labelKey: "web.note.doc.slash.callout.label",
     descKey: "web.note.doc.slash.callout.desc",
     icon: "info",
@@ -221,7 +209,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "toggle",
     type: "toggle",
     family: "layout",
-    category: "structure",
     labelKey: "web.note.doc.slash.toggle.label",
     descKey: "web.note.doc.slash.toggle.desc",
     icon: "expand",
@@ -231,7 +218,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "code",
     type: "code",
     family: "layout",
-    category: "structure",
     labelKey: "web.note.doc.slash.code.label",
     descKey: "web.note.doc.slash.code.desc",
     shortcut: "```",
@@ -242,7 +228,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "table",
     type: "table",
     family: "layout",
-    category: "structure",
     labelKey: "web.note.doc.slash.table.label",
     descKey: "web.note.doc.slash.table.desc",
     icon: "catalog",
@@ -252,7 +237,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "toc",
     type: "toc",
     family: "layout",
-    category: "structure",
     labelKey: "web.note.doc.slash.toc.label",
     descKey: "web.note.doc.slash.toc.desc",
     icon: "sidebarRight",
@@ -263,7 +247,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     type: "columns",
     family: "layout",
     columnCount: 2,
-    category: "structure",
     labelKey: "web.note.doc.slash.columns.label",
     descKey: "web.note.doc.slash.columns.desc",
     shortcut: "/2col",
@@ -274,8 +257,8 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "columns3",
     type: "columns",
     family: "layout",
+    secondary: true,
     columnCount: 3,
-    category: "structure",
     labelKey: "web.note.doc.slash.columns3.label",
     descKey: "web.note.doc.slash.columns3.desc",
     shortcut: "/3col",
@@ -286,8 +269,8 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "columns4",
     type: "columns",
     family: "layout",
+    secondary: true,
     columnCount: 4,
-    category: "structure",
     labelKey: "web.note.doc.slash.columns4.label",
     descKey: "web.note.doc.slash.columns4.desc",
     shortcut: "/4col",
@@ -298,7 +281,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "pageBreak",
     type: "pageBreak",
     family: "layout",
-    category: "structure",
     labelKey: "web.note.doc.slash.pageBreak.label",
     descKey: "web.note.doc.slash.pageBreak.desc",
     icon: "present",
@@ -308,7 +290,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "bookmark",
     type: "bookmark",
     family: "link",
-    category: "structure",
     labelKey: "web.note.doc.slash.bookmark.label",
     descKey: "web.note.doc.slash.bookmark.desc",
     icon: "link",
@@ -318,7 +299,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "embed",
     type: "embed",
     family: "link",
-    category: "structure",
     labelKey: "web.note.doc.slash.embed.label",
     descKey: "web.note.doc.slash.embed.desc",
     icon: "web",
@@ -328,7 +308,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "diagram",
     type: "diagram",
     family: "render",
-    category: "data",
     labelKey: "web.note.doc.slash.diagram.label",
     descKey: "web.note.doc.slash.diagram.desc",
     icon: "branch",
@@ -338,7 +317,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "chart",
     type: "chart",
     family: "render",
-    category: "data",
     labelKey: "web.note.doc.slash.chart.label",
     descKey: "web.note.doc.slash.chart.desc",
     icon: "realtime",
@@ -348,7 +326,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "math",
     type: "math",
     family: "render",
-    category: "data",
     labelKey: "web.note.doc.slash.math.label",
     descKey: "web.note.doc.slash.math.desc",
     shortcut: "$$",
@@ -359,18 +336,18 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "svgArtifact",
     type: "svgArtifact",
     family: "render",
-    category: "data",
+    secondary: true,
     labelKey: "web.note.doc.slash.svgArtifact.label",
     descKey: "web.note.doc.slash.svgArtifact.desc",
     shortcut: "```svg-artifact",
-    icon: "idea",
+    icon: "understand",
     keywords: ["svg", "artifact", "architecture", "stage", "interactive", "widget", "jiagou"],
   },
   {
     key: "motionScene",
     type: "motionScene",
     family: "render",
-    category: "data",
+    secondary: true,
     labelKey: "web.note.doc.slash.motionScene.label",
     descKey: "web.note.doc.slash.motionScene.desc",
     shortcut: "```dolly",
@@ -381,28 +358,27 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "widget",
     type: "widget",
     family: "render",
-    category: "data",
+    secondary: true,
     labelKey: "web.note.doc.slash.widget.label",
     descKey: "web.note.doc.slash.widget.desc",
     shortcut: "```widget",
-    icon: "bolt",
+    icon: "command",
     keywords: ["widget", "applet", "quickjs", "miniapp", "xiaochengxu", "sandbox"],
   },
   {
     key: "preview",
     type: "preview",
     family: "render",
-    category: "data",
+    secondary: true,
     labelKey: "web.note.doc.slash.preview.label",
     descKey: "web.note.doc.slash.preview.desc",
-    icon: "open",
+    icon: "web",
     keywords: ["preview", "html", "prototype", "yulan"],
   },
   {
     key: "kpi",
     type: "kpi",
     family: "render",
-    category: "data",
     labelKey: "web.note.doc.slash.kpi.label",
     descKey: "web.note.doc.slash.kpi.desc",
     icon: "spend",
@@ -412,7 +388,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "media",
     type: "media",
     family: "media",
-    category: "data",
     labelKey: "web.note.doc.slash.media.label",
     descKey: "web.note.doc.slash.media.desc",
     icon: "image",
@@ -423,7 +398,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     type: "media",
     family: "media",
     action: "aiImage",
-    category: "data",
     labelKey: "web.note.doc.slash.aiImage.label",
     descKey: "web.note.doc.slash.aiImage.desc",
     icon: "generate",
@@ -433,7 +407,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "compare",
     type: "compare",
     family: "media",
-    category: "data",
     labelKey: "web.note.doc.slash.compare.label",
     descKey: "web.note.doc.slash.compare.desc",
     icon: "diff",
@@ -443,7 +416,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "baseEmbed",
     type: "baseEmbed",
     family: "entity",
-    category: "data",
     labelKey: "web.note.doc.slash.baseEmbed.label",
     descKey: "web.note.doc.slash.baseEmbed.desc",
     icon: "catalog",
@@ -453,7 +425,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "reviewTable",
     type: "baseEmbed",
     family: "entity",
-    category: "data",
     labelKey: "web.note.doc.slash.reviewTable.label",
     descKey: "web.note.doc.slash.reviewTable.desc",
     icon: "diff",
@@ -463,7 +434,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "issueCard",
     type: "issueCard",
     family: "entity",
-    category: "data",
     labelKey: "web.note.doc.slash.issueCard.label",
     descKey: "web.note.doc.slash.issueCard.desc",
     icon: "issues",
@@ -473,7 +443,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     key: "issueList",
     type: "issueList",
     family: "entity",
-    category: "data",
     labelKey: "web.note.doc.slash.issueList.label",
     descKey: "web.note.doc.slash.issueList.desc",
     icon: "filter",
@@ -678,14 +647,20 @@ export function createDefaultBlock(
   }
 }
 
-function slashCategoryLabel(category: SlashCategory): string {
-  switch (category) {
-    case "basic":
-      return t("web.note.doc.slashCat.basic");
-    case "structure":
-      return t("web.note.doc.slashCat.structure");
-    case "data":
-      return t("web.note.doc.slashCat.data");
+function slashFamilyLabel(family: BlockFamily): string {
+  switch (family) {
+    case "text":
+      return t("web.note.doc.slashFamily.text");
+    case "layout":
+      return t("web.note.doc.slashFamily.layout");
+    case "link":
+      return t("web.note.doc.slashFamily.link");
+    case "render":
+      return t("web.note.doc.slashFamily.render");
+    case "media":
+      return t("web.note.doc.slashFamily.media");
+    case "entity":
+      return t("web.note.doc.slashFamily.entity");
   }
 }
 
@@ -705,14 +680,33 @@ export function filterSlashCommands(query: string): readonly SlashCommandItem[] 
   return SLASH_COMMANDS.filter((item) => matches(q, [t(item.labelKey), t(item.descKey), item.type, item.shortcut, ...item.keywords]));
 }
 
+export function partitionSlashCommands(
+  items: readonly SlashCommandItem[],
+  opts: { readonly query: string; readonly expanded: boolean },
+): { readonly visible: readonly SlashCommandItem[]; readonly hiddenCount: number } {
+  if (opts.expanded || opts.query.trim().length > 0) {
+    return { visible: items, hiddenCount: 0 };
+  }
+  const visible: SlashCommandItem[] = [];
+  let hiddenCount = 0;
+  for (const item of items) {
+    if (item.secondary === true) {
+      hiddenCount += 1;
+    } else {
+      visible.push(item);
+    }
+  }
+  return { visible, hiddenCount };
+}
+
 export function groupSlashCommands(
   items: readonly SlashCommandItem[],
-): readonly { readonly category: SlashCategory; readonly label: string; readonly items: readonly SlashCommandItem[] }[] {
-  const out: { category: SlashCategory; label: string; items: SlashCommandItem[] }[] = [];
-  for (const cat of SLASH_CATEGORIES) {
-    const matched = items.filter((item) => item.category === cat);
+): readonly { readonly family: BlockFamily; readonly label: string; readonly items: readonly SlashCommandItem[] }[] {
+  const out: { family: BlockFamily; label: string; items: SlashCommandItem[] }[] = [];
+  for (const family of SLASH_FAMILIES) {
+    const matched = items.filter((item) => item.family === family);
     if (matched.length > 0) {
-      out.push({ category: cat, label: slashCategoryLabel(cat), items: matched });
+      out.push({ family, label: slashFamilyLabel(family), items: matched });
     }
   }
   return out;

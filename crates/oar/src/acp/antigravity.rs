@@ -324,7 +324,8 @@ pub(crate) fn client_auto_allow(mode: PermissionMode, tool_kind: Option<&str>) -
 }
 
 /// Maps `PermissionMode` to a wire mode id for `agy`. Never returns `yolo` or
-/// `auto_edit`; only `plan` (if advertised) or `default` (when leaving `plan`).
+/// `auto_edit`; emits `plan` (if advertised), `accept-edits` (if advertised for
+/// `AcceptEdits`), or `default` (when leaving `plan`).
 pub(crate) fn wire_mode_for(mode: PermissionMode, available: &[String], leaving_plan: bool) -> std::result::Result<Option<String>, String> {
     let find_normalized = |targets: &[&str]| -> Option<String> {
         available
@@ -339,7 +340,8 @@ pub(crate) fn wire_mode_for(mode: PermissionMode, available: &[String], leaving_
         PermissionMode::Plan => find_normalized(&["plan", "planmode", "readonly"])
             .map(Some)
             .ok_or_else(|| format!("antigravity has no plan mode (available modes: {available:?})")),
-        PermissionMode::Ask | PermissionMode::AcceptEdits | PermissionMode::Bypass => {
+        PermissionMode::AcceptEdits => Ok(find_normalized(&["acceptedits"]).or_else(|| if leaving_plan { find_normalized(&["default", "ask"]) } else { None })),
+        PermissionMode::Ask | PermissionMode::Bypass => {
             if leaving_plan {
                 Ok(find_normalized(&["default", "ask"]))
             } else {
@@ -859,7 +861,7 @@ impl ChildActivityTracker {
     }
 }
 
-// ---- Account usage / quota probing (`agy --print /usage --output-format json`)
+// ---- Account usage / quota probing (`agy usage --json`) ---------------------
 
 #[derive(Deserialize)]
 struct WireUsageOutput {
@@ -1018,7 +1020,7 @@ fn parse_usage_json(raw: &str) -> std::result::Result<WireUsageOutput, serde_jso
     }
 }
 
-/// Parses the JSON (or auth banner text) emitted by `agy --print /usage --output-format json`.
+/// Parses the JSON (or auth banner text) emitted by `agy usage --json`.
 pub(crate) fn usage_of(raw: &str) -> Result<AccountUsage> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -1133,11 +1135,11 @@ pub(crate) fn usage_of(raw: &str) -> Result<AccountUsage> {
     })
 }
 
-/// Runs `agy --print /usage --output-format json` in a clean temp directory with
+/// Runs `agy usage --json` in a clean temp directory with
 /// auto-update disabled and a bounded async timeout + process-group reaper.
 pub(crate) async fn read_account_usage(binary: &Path) -> Result<AccountUsage> {
     let output = vibevalley_kit::process::command(binary)
-        .args(["--print", "/usage", "--output-format", "json"])
+        .args(["usage", "--json"])
         .cwd(std::env::temp_dir())
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
         .stdin_null()
@@ -1324,13 +1326,17 @@ mod tests {
 
     #[test]
     fn wire_mode_never_emits_yolo_or_auto_edit() {
-        let modes = vec!["default".into(), "plan".into(), "yolo".into(), "auto_edit".into()];
-        assert_eq!(wire_mode_for(PermissionMode::Bypass, &modes, false), Ok(None));
-        assert_eq!(wire_mode_for(PermissionMode::AcceptEdits, &modes, false), Ok(None));
-        assert_eq!(wire_mode_for(PermissionMode::Ask, &modes, false), Ok(None));
-        assert_eq!(wire_mode_for(PermissionMode::Plan, &modes, false), Ok(Some("plan".into())));
-        assert_eq!(wire_mode_for(PermissionMode::Ask, &modes, true), Ok(Some("default".into())));
+        let legacy = vec!["default".into(), "plan".into(), "yolo".into(), "auto_edit".into()];
+        assert_eq!(wire_mode_for(PermissionMode::Bypass, &legacy, false), Ok(None));
+        assert_eq!(wire_mode_for(PermissionMode::AcceptEdits, &legacy, false), Ok(None));
+        assert_eq!(wire_mode_for(PermissionMode::Ask, &legacy, false), Ok(None));
+        assert_eq!(wire_mode_for(PermissionMode::Plan, &legacy, false), Ok(Some("plan".into())));
+        assert_eq!(wire_mode_for(PermissionMode::Ask, &legacy, true), Ok(Some("default".into())));
         assert!(wire_mode_for(PermissionMode::Plan, &["default".into()], false).is_err());
+
+        let modern = vec!["default".into(), "accept-edits".into(), "auto".into(), "plan".into()];
+        assert_eq!(wire_mode_for(PermissionMode::AcceptEdits, &modern, false), Ok(Some("accept-edits".into())));
+        assert_eq!(wire_mode_for(PermissionMode::Bypass, &modern, false), Ok(None));
     }
 
     #[test]

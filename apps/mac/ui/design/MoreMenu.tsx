@@ -37,14 +37,14 @@ export function MoreMenu(props: {
       align="end"
       offset={4}
       popupClass={`min-w-44 max-w-72 max-h-80 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
-      popupStartingClass={popupTransition("opacity-0")}
-      popupEndingClass={popupTransition("opacity-0")}
+      popupStartingClass={popupTransition("opacity-0 scale-95")}
+      popupEndingClass={popupTransition("opacity-0 scale-95")}
       trigger={
         <View
           testID={props.testid}
           accessibilityLabel={props.label}
           tooltip={<Bubble text={props.label} />}
-          class={`size-7 shrink-0 items-center justify-center rounded-md ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus`}
+          class={`size-7 shrink-0 items-center justify-center rounded-md ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:scale-95 aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus`}
         >
           <Icon name={props.icon ?? "more"} size={16} tone="muted" />
         </View>

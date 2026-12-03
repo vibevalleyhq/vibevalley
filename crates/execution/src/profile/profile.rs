@@ -609,6 +609,56 @@ fn profile_of(item: &AgentTemplate, id: String, code: String, name: String) -> A
             template: item.id.clone(),
             version: item.version,
         }),
+        default_runtime: None,
+    }
+}
+
+/// Deterministic id for the built-in default profile of a coding runtime.
+pub fn default_runtime_profile_id(runtime: &str) -> String {
+    let bare = runtime.strip_prefix("acp:").unwrap_or(runtime);
+    format!("runtime-{bare}")
+}
+
+fn default_runtime_profile(runtime_id: &str, beside: &[Agent]) -> Agent {
+    let preset = super::preset::preset_of(runtime_id);
+    let id = default_runtime_profile_id(runtime_id);
+    let code = next_free_code(AgentRole::Worker, beside);
+    Agent {
+        id,
+        code,
+        name: preset.label,
+        role: AgentRole::Worker,
+        mode: AgentExecutionMode::Managed,
+        duty: preset.blurb,
+        enabled: true,
+        runtime: runtime_id.to_string(),
+        machine_id: None,
+        model: String::new(),
+        effort: String::new(),
+        persona: String::new(),
+        persona_mode: PersonaMode::Append,
+        skills: vec![],
+        toolsets: Toolset::defaults_for(AgentRole::Worker),
+        mcp_servers: vec![],
+        disallowed_tools: vec![],
+        env: BTreeMap::new(),
+        workdir: String::new(),
+        tags: vec![],
+        look: Look {
+            species: None,
+            outfit: None,
+            orchestrator: None,
+            build: Build::Biped,
+            head: Head::Rounded,
+            body: String::new(),
+            trim: String::new(),
+            hat: String::new(),
+            eye: String::new(),
+            avatar: None,
+        },
+        voice: None,
+        from: None,
+        default_runtime: Some(runtime_id.to_string()),
     }
 }
 
@@ -730,6 +780,21 @@ impl ProfileStore {
             let item = built_in.iter().find(|x| x.id == DEFAULT_ORCHESTRATOR).expect("the built-in orchestrator");
             let made = installed(item, &s.agents, Some(DEFAULT_ORCHESTRATOR));
             s.agents.insert(0, made);
+        }
+        // Every built-in coding runtime has a default profile that can be edited but never deleted.
+        for runtime_id in super::preset::runtime_ids() {
+            let expected_id = default_runtime_profile_id(&runtime_id);
+            if let Some(existing) = s
+                .agents
+                .iter_mut()
+                .find(|a| a.id == expected_id || a.default_runtime.as_deref() == Some(runtime_id.as_str()))
+            {
+                existing.runtime = runtime_id.clone();
+                existing.default_runtime = Some(runtime_id);
+            } else {
+                let made = default_runtime_profile(&runtime_id, &s.agents);
+                s.agents.push(made);
+            }
         }
         s.agents = s.agents.into_iter().map(with_cast).collect();
         ensure_agent_codes(&mut s.agents);
@@ -862,12 +927,21 @@ impl ProfileStore {
         }
         let saved = self
             .change(|s| {
-                let raw_code = match s.agents.iter().find(|existing| existing.id == a.id) {
+                let existing = s.agents.iter().find(|existing| existing.id == a.id);
+                let default_runtime = if let Some(rt) = existing.and_then(|e| e.default_runtime.as_deref()) {
+                    if a.runtime != rt {
+                        return Err(refused(t("server.agent.runtimeDefaultRuntimePinned", &[("runtime", rt.to_string().into())])));
+                    }
+                    Some(rt.to_string())
+                } else {
+                    None
+                };
+                let raw_code = match existing {
                     Some(existing) if existing.role != a.role && a.code.trim() == existing.code => "",
                     _ => a.code.as_str(),
                 };
                 let code = resolve_agent_code(raw_code, a.role, &s.agents, Some(&a.id))?;
-                let cast = with_cast(Agent { code, ..a });
+                let cast = with_cast(Agent { code, default_runtime, ..a });
                 s.agents = upsert(&s.agents, cast.clone(), |x| &x.id);
                 Ok(cast)
             })
@@ -889,6 +963,7 @@ impl ProfileStore {
                 let created = with_cast(Agent {
                     id: format!("agent-{n}"),
                     code,
+                    default_runtime: None,
                     ..draft
                 });
                 s.agents.push(created.clone());
@@ -985,6 +1060,7 @@ impl ProfileStore {
                     },
                     voice: None,
                     from: None,
+                    default_runtime: None,
                 });
                 s.agents.push(created.clone());
                 Ok(created)
@@ -993,12 +1069,32 @@ impl ProfileStore {
         self.saved(saved)
     }
 
+    /// Returns the built-in default profile for `runtime` (e.g. `"antigravity"` or `"acp:antigravity"`).
+    pub fn default_profile_for_runtime(&self, runtime: &str) -> Option<Agent> {
+        let bare = runtime.strip_prefix("acp:").unwrap_or(runtime).trim();
+        if bare.is_empty() {
+            return None;
+        }
+        let expected_id = default_runtime_profile_id(bare);
+        self.stored
+            .load()
+            .agents
+            .iter()
+            .find(|a| a.default_runtime.as_deref() == Some(bare) || a.id == expected_id)
+            .cloned()
+    }
+
     fn deletable_agent(&self, id: &str) -> Result<Agent, ApiError> {
         if id == DEFAULT_ORCHESTRATOR {
             return Err(refused(t("server.agent.orchestratorStays", &[])));
         }
-        self.agent(id)
-            .ok_or_else(|| missing(t("server.agent.noAgent", &[("id", id.into())]), LookIn::Agent))
+        let agent = self
+            .agent(id)
+            .ok_or_else(|| missing(t("server.agent.noAgent", &[("id", id.into())]), LookIn::Agent))?;
+        if let Some(rt) = &agent.default_runtime {
+            return Err(refused(t("server.agent.runtimeDefaultStays", &[("runtime", rt.clone().into())])));
+        }
+        Ok(agent)
     }
 
     pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
