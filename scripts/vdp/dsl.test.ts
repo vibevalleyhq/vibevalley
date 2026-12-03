@@ -302,7 +302,8 @@ describe("scenario memory", () => {
       const { transport, driver } = createFakeHarness(outDir);
       let footprintMB = 300;
       let heapMB = 100;
-      const memory = () => ({ footprintMB: (footprintMB += 10.4), heapMB: (heapMB += 4) });
+      let gpuMB = 90;
+      const memory = () => ({ footprintMB: (footprintMB += 10.4), heapMB: (heapMB += 4), gpuMB: (gpuMB += 6) });
       const scenario = (id: string) =>
         defineScenario({
           id,
@@ -315,23 +316,29 @@ describe("scenario memory", () => {
 
       const plain = await runScenarios([scenario("a"), scenario("b")], { ...runOpts, transport, driver, outDir, memory });
       // Initial baseline sample (310.4), end of "a" (320.8), end of "b" (331.2).
-      expect(plain.scenarios.map((s) => ({ start: s.memoryStartMB, end: s.memoryEndMB, delta: s.memoryDeltaMB, heapDelta: s.heapDeltaMB }))).toEqual([
-        { start: 310, end: 321, delta: 11, heapDelta: 4 },
-        { start: 321, end: 331, delta: 10, heapDelta: 4 },
+      expect(
+        plain.scenarios.map((s) => ({ start: s.memoryStartMB, end: s.memoryEndMB, delta: s.memoryDeltaMB, heapDelta: s.heapDeltaMB, gpuDelta: s.gpuDeltaMB })),
+      ).toEqual([
+        { start: 310, end: 321, delta: 11, heapDelta: 4, gpuDelta: 6 },
+        { start: 321, end: 331, delta: 10, heapDelta: 4, gpuDelta: 6 },
       ]);
       expect(plain.scenarios[0]?.memoryTrace).toBeUndefined();
 
       footprintMB = 300;
       heapMB = 100;
+      gpuMB = 90;
       const traced = await runScenarios([scenario("a")], { ...runOpts, transport, driver, outDir, memory, memoryTrace: true });
       // Initial sample (310.4), nav:/issues (320.8), shot:a-shot (331.2), scenario end (341.6).
       expect(traced.scenarios[0]?.memoryTrace).toEqual([
-        { step: "nav:/issues", footprintMB: 321, heapMB: 108 },
-        { step: "shot:a-shot", footprintMB: 331, heapMB: 112 },
+        { step: "nav:/issues", footprintMB: 321, heapMB: 108, gpuMB: 102 },
+        { step: "shot:a-shot", footprintMB: 331, heapMB: 112, gpuMB: 108 },
       ]);
       expect(traced.scenarios[0]?.memoryStartMB).toBe(310);
       expect(traced.scenarios[0]?.memoryEndMB).toBe(342);
       expect(traced.scenarios[0]?.memoryDeltaMB).toBe(32);
+      expect(traced.scenarios[0]?.gpuStartMB).toBe(96);
+      expect(traced.scenarios[0]?.gpuEndMB).toBe(114);
+      expect(traced.scenarios[0]?.gpuDeltaMB).toBe(18);
 
       const attached = await runScenarios([scenario("a")], { ...runOpts, transport, driver, outDir, memoryTrace: true });
       expect(attached.scenarios[0]?.memoryStartMB).toBeUndefined();

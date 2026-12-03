@@ -37,10 +37,10 @@ describe("ScenarioManifestSchema memory fields", () => {
     expect(parsed.scenarios[0]?.memoryTrace).toBeUndefined();
   });
 
-  it("keeps per-scenario start/end/delta footprint & heap, leak records, leakSummary, and trace points", () => {
+  it("keeps per-scenario start/end/delta footprint, heap & GPU, leak records, leakSummary, and trace points", () => {
     const trace = [
-      { step: "nav:/issues", footprintMB: 310, heapMB: 200 },
-      { step: "shot:issues", footprintMB: 350, heapMB: 225 },
+      { step: "nav:/issues", footprintMB: 310, heapMB: 200, gpuMB: 95 },
+      { step: "shot:issues", footprintMB: 350, heapMB: 225, gpuMB: 130 },
     ];
     const enrichedLeak = { ...leak, startFootprintMB: 420, endFootprintMB: 445, footprintMbPerVisit: 2.5 };
     const leakSummary = summarizeLeakRun([enrichedLeak]);
@@ -63,6 +63,9 @@ describe("ScenarioManifestSchema memory fields", () => {
           heapStartMB: 210,
           heapEndMB: 280,
           heapDeltaMB: 70,
+          gpuStartMB: 90,
+          gpuEndMB: 130,
+          gpuDeltaMB: 40,
           leaks: [enrichedLeak],
           leakSummary,
           memoryTrace: trace,
@@ -76,6 +79,9 @@ describe("ScenarioManifestSchema memory fields", () => {
     expect(parsed.scenarios[0]?.heapStartMB).toBe(210);
     expect(parsed.scenarios[0]?.heapEndMB).toBe(280);
     expect(parsed.scenarios[0]?.heapDeltaMB).toBe(70);
+    expect(parsed.scenarios[0]?.gpuStartMB).toBe(90);
+    expect(parsed.scenarios[0]?.gpuEndMB).toBe(130);
+    expect(parsed.scenarios[0]?.gpuDeltaMB).toBe(40);
     expect(parsed.scenarios[0]?.leaks).toEqual([enrichedLeak]);
     expect(parsed.scenarios[0]?.leakSummary).toEqual(leakSummary);
     expect(parsed.scenarios[0]?.memoryTrace).toEqual(trace);
@@ -83,8 +89,10 @@ describe("ScenarioManifestSchema memory fields", () => {
 
     const html = renderScenarioGalleryHtml(parsed);
     expect(html).toContain("400 → 512 MB (+112 MB)");
+    expect(html).toContain("90 → 130 MB (+40 MB)");
     expect(html).toContain("+2.50 MB/visit (420 → 445 MB)");
     expect(html).toContain("shot:issues");
+    expect(html).toContain("130 MB (+35 MB)");
   });
 
   it("allows negative growth but rejects a leak record without a verdict or with zero visits", () => {
