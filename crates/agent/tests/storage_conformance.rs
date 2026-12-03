@@ -1,4 +1,4 @@
-//! Cross-backend storage conformance tests for `SeaOrmStorage` (SQLite + PostgreSQL),
+//! Cross-backend storage conformance tests for `SqlStorage` (SQLite + PostgreSQL),
 //! `JsonlStorage` (including crash repair, torn lines, read-only snapshots,
 //! and full agent harness workflows), and custom external backends.
 
@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
-use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use tempfile::tempdir;
+use vibevalley_kit::db::engine::DbBackendKind;
+use vibevalley_kit::db::qb::exec_raw_sql;
 use vibevalley_agent::core::engine::{BrainProvider, KIND as GENERATION_KIND, Request};
 use vibevalley_agent::core::tool::{Tool, ToolOutput};
 use vibevalley_agent::durable::conformance::{run_reopen_conformance, run_storage_conformance};
@@ -30,20 +31,20 @@ use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 const WAIT: Duration = Duration::from_secs(10);
 
 #[tokio::test]
-async fn sea_orm_sqlite_storage_passes_conformance() -> DurableResult<()> {
+async fn sql_sqlite_storage_passes_conformance() -> DurableResult<()> {
     run_storage_conformance(Store::sqlite_memory).await?;
     let dir = tempdir().unwrap();
-    let db = dir.path().join("seaorm.db");
+    let db = dir.path().join("sql.db");
     run_reopen_conformance(|| Store::open(&db)).await?;
 
-    // Verify Tx::transaction() / Tx::db_tx() runs in the same atomic transaction on SeaOrmStorage.
+    // Verify Tx::sql_tx() / Tx::db_tx() runs in the same atomic transaction on SqlStorage.
     let store = Store::open(&db).await?;
     let res: DurableResult<()> = store
         .write(|tx| {
             Box::pin(async move {
-                let db_tx = tx.transaction();
-                assert_eq!(db_tx.get_database_backend(), sea_orm::DbBackend::Sqlite);
-                tx.put_document("global", "seaorm-tx", "pi.aborted", &json!({"ok": false})).await?;
+                assert_eq!(tx.db_tx().unwrap().backend(), DbBackendKind::Sqlite);
+                exec_raw_sql(&mut *tx.sql_tx().await, "SELECT 1").await?;
+                tx.put_document("global", "sql-tx", "pi.aborted", &json!({"ok": false})).await?;
                 Err(vibevalley_agent::durable::Error::Invalid("rollback".into()))
             })
         })
@@ -51,10 +52,11 @@ async fn sea_orm_sqlite_storage_passes_conformance() -> DurableResult<()> {
     assert!(res.is_err());
     assert!(
         store
-            .read(|r| Box::pin(async move { r.document("global", "seaorm-tx", "pi.aborted").await }))
+            .read(|r| Box::pin(async move { r.document("global", "sql-tx", "pi.aborted").await }))
             .await?
             .is_none()
     );
+    verify_async_store_tx(&store, DbBackendKind::Sqlite).await?;
     store.close().await?;
     Ok(())
 }
@@ -140,12 +142,16 @@ impl EphemeralPostgres {
     }
 
     async fn create_database(&self, db_name: &str) {
-        use sea_orm::{ConnectionTrait, Database};
-        let db = Database::connect(&self.admin_url()).await.expect("connect postgres admin db");
-        db.execute_unprepared(&format!("CREATE DATABASE \"{db_name}\""))
+        let cfg = vibevalley_kit::db::engine::PostgresPoolConfig::new(self.admin_url()).expect("postgres admin config");
+        let pool = vibevalley_kit::db::engine::SqlPool::Postgres(
+            vibevalley_kit::db::engine::connect_postgres_pool(&cfg)
+                .await
+                .expect("connect postgres admin db"),
+        );
+        exec_raw_sql(&pool, &format!("CREATE DATABASE \"{db_name}\""))
             .await
             .expect("create test database");
-        db.close().await.expect("close admin db");
+        pool.close().await;
     }
 }
 
@@ -162,9 +168,9 @@ impl Drop for EphemeralPostgres {
 
 #[cfg(feature = "postgres")]
 #[tokio::test]
-async fn sea_orm_postgres_storage_passes_conformance() -> DurableResult<()> {
+async fn sql_postgres_storage_passes_conformance() -> DurableResult<()> {
     let Some(pg) = EphemeralPostgres::start() else {
-        eprintln!("skipping sea_orm_postgres_storage_passes_conformance: Homebrew initdb/pg_ctl not found");
+        eprintln!("skipping sql_postgres_storage_passes_conformance: Homebrew initdb/pg_ctl not found");
         return Ok(());
     };
 
@@ -186,14 +192,14 @@ async fn sea_orm_postgres_storage_passes_conformance() -> DurableResult<()> {
     let reopen_url = pg.db_url("durable_reopen");
     run_reopen_conformance(|| Store::connect(&reopen_url)).await?;
 
-    // Verify Tx::transaction() executes inside the same PostgreSQL transaction as durable ops,
-    // including native async `write_async` / `read_async` + savepoint recovery (`25P02`) + rollback.
+    // Verify Tx::sql_tx() executes inside the same PostgreSQL transaction as durable ops,
+    // including native async `write` / `read` + savepoint recovery (`25P02`) + rollback.
     let store = Store::connect(&reopen_url).await?;
     let err: DurableResult<()> = store
         .write(|tx| {
             Box::pin(async move {
-                let db_tx = tx.transaction();
-                assert_eq!(db_tx.get_database_backend(), sea_orm::DbBackend::Postgres);
+                assert_eq!(tx.db_tx().unwrap().backend(), DbBackendKind::Postgres);
+                exec_raw_sql(&mut *tx.sql_tx().await, "SELECT 1").await?;
                 tx.put_document("global", "pg-tx", "pi.aborted", &json!({"ok": false})).await?;
                 Err(vibevalley_agent::durable::Error::Invalid("rollback".into()))
             })
@@ -207,18 +213,17 @@ async fn sea_orm_postgres_storage_passes_conformance() -> DurableResult<()> {
             .is_none()
     );
 
-    verify_async_store_tx(&store, sea_orm::DbBackend::Postgres).await?;
+    verify_async_store_tx(&store, DbBackendKind::Postgres).await?;
     store.close().await?;
     Ok(())
 }
 
-async fn verify_async_store_tx(store: &Store, expected_backend: sea_orm::DbBackend) -> DurableResult<()> {
+async fn verify_async_store_tx(store: &Store, expected_backend: DbBackendKind) -> DurableResult<()> {
     let err: DurableResult<()> = store
         .write(|tx| {
             Box::pin(async move {
-                let db_tx = tx.transaction();
-                assert_eq!(db_tx.get_database_backend(), expected_backend);
-                sea_orm::ConnectionTrait::execute_unprepared(db_tx, "SELECT 1").await?;
+                assert_eq!(tx.db_tx().unwrap().backend(), expected_backend);
+                exec_raw_sql(&mut *tx.sql_tx().await, "SELECT 1").await?;
                 tx.create_conversation("async-conv-aborted", "deepseek-flash").await?;
                 tx.put_document("global", "async-tx", "pi.aborted", &json!({"ok": false})).await?;
                 Err(vibevalley_agent::durable::Error::Invalid("async rollback".into()))
@@ -923,6 +928,6 @@ async fn sqlite_and_memory_and_jsonl_write_async_and_telemetry_flush_parity() ->
         assert_eq!(events.len(), 3, "{label} expected entry + submit + settle telemetry events");
     }
 
-    verify_async_store_tx(&stores[0].1, sea_orm::DbBackend::Sqlite).await?;
+    verify_async_store_tx(&stores[0].1, DbBackendKind::Sqlite).await?;
     Ok(())
 }

@@ -7,10 +7,12 @@ use std::sync::Arc;
 use vibevalley_kit::sync::RwLock;
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{MutexGuard, mpsc};
+use vibevalley_kit::db::engine::SqlPool;
+use vibevalley_kit::db::qb::SqlTx;
 
 use super::storage::{
-    BoxFuture, CursorPage, DbTx, JsonlOptions, JsonlStorage, MemoryStorage, PruneReport, QuerySpec, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead,
+    BoxFuture, CursorPage, DbTx, JsonlOptions, JsonlStorage, MemoryStorage, PruneReport, QuerySpec, ReadAsyncOp, SqlStorage, StorageBackend, StorageRead,
     StorageWrite, WriteAsyncOp, WriteOutcome,
 };
 use super::telemetry::{NoopTelemetrySink, TelemetryEvent, TelemetrySink};
@@ -52,27 +54,27 @@ impl Store {
     }
 
     pub async fn connect(url: &str) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::connect(url).await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::connect(url).await?)))
     }
 
     pub async fn connect_with_clock(url: &str, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::connect_with_clock(url, clock).await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::connect_with_clock(url, clock).await?)))
     }
 
-    pub async fn from_sea_orm_conns(
-        write: sea_orm::DatabaseConnection,
-        read: Option<sea_orm::DatabaseConnection>,
+    pub async fn from_sql_pools(
+        write: SqlPool,
+        read: Option<SqlPool>,
         clock: impl Fn() -> i64 + Send + Sync + 'static,
     ) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::from_sea_orm_conns(write, read, clock).await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::from_sql_pools(write, read, clock).await?)))
     }
 
     pub async fn open(path: &Path) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::open_sqlite(path).await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::open_sqlite(path).await?)))
     }
 
     pub async fn open_read_only(path: &Path) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::open_sqlite_read_only(path).await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::open_sqlite_read_only(path).await?)))
     }
 
     pub async fn open_any_read_only(path: &Path) -> Result<Self> {
@@ -84,7 +86,7 @@ impl Store {
     }
 
     pub async fn open_with_clock(path: Option<&Path>, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::open_sqlite_with_clock(path, clock).await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::open_sqlite_with_clock(path, clock).await?)))
     }
 
     pub fn memory() -> Self {
@@ -96,7 +98,7 @@ impl Store {
     }
 
     pub async fn sqlite_memory() -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(SeaOrmStorage::sqlite_memory().await?)))
+        Ok(Self::from_backend(Arc::new(SqlStorage::sqlite_memory().await?)))
     }
 
     pub fn jsonl(dir: &Path) -> Result<Self> {
@@ -406,15 +408,19 @@ impl<'a> Tx<'a> {
         self.telemetry_events.push(event);
     }
 
-    /// Returns the active SeaORM transaction when running on `SeaOrmStorage`.
+    /// Returns the active SQL transaction handle when running on `SqlStorage`.
     pub fn db_tx(&self) -> Option<&DbTx<'a>> {
         self.db_tx
     }
 
-    /// Domain writes through this view join the current SeaORM operation transaction.
-    /// Panics if the `Store` is not backed by `SeaOrmStorage`.
-    pub fn transaction(&self) -> &'a sea_orm::DatabaseTransaction {
-        self.db_tx.expect("Tx::transaction() requires a SeaOrmStorage-backed Store").inner()
+    /// Acquires mutable access to the active [`SqlTx`] for same-transaction domain writes.
+    ///
+    /// Drop the returned guard before calling durable `Tx` methods (such as `put_document` or `settle`)
+    /// to avoid re-locking the same transaction.
+    ///
+    /// Panics if the `Store` is not backed by `SqlStorage`.
+    pub async fn sql_tx(&self) -> MutexGuard<'a, SqlTx> {
+        self.db_tx.expect("Tx::sql_tx() requires a SqlStorage-backed Store").lock().await
     }
 
     pub async fn put_document(&mut self, scope: &str, id: &str, kind: &str, state: &Value) -> Result<Document> {

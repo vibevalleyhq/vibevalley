@@ -19,7 +19,7 @@ pub use rows::*;
 pub use scheduler::*;
 pub use storage::{
     BoxFuture, CursorPage, DbTx, FilterExpr, FilterOp, FilterValue, JsonlOptions, JsonlStorage, MemoryStorage, OrderSpec, PruneReport, QuerySpec, ReadAsyncOp,
-    SeaOrmStorage, SortDir, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
+    SortDir, SqlStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
 };
 pub use store::{Read, Store, Tx};
 pub use telemetry::{JsonlTelemetrySink, MemoryTelemetrySink, NoopTelemetrySink, TelemetryEvent, TelemetrySink, read_telemetry_jsonl};
@@ -32,7 +32,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Db(#[from] sea_orm::DbErr),
+    Qb(#[from] vibevalley_kit::db::QbError),
     #[error(transparent)]
     Sql(#[from] sqlx::Error),
     #[error(transparent)]
