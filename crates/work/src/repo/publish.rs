@@ -126,11 +126,11 @@ impl Network for Git {
 }
 
 async fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    let repo = Repo::discover_async(cwd)
+    let repo = Repo::discover(cwd)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "not a git repository".to_string())?;
-    let out = repo.run_async(args).await.map_err(|e| e.to_string())?;
+    let out = repo.run(args).await.map_err(|e| e.to_string())?;
     if out.ok() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -645,7 +645,7 @@ struct Remote {
 }
 
 async fn verify_unchanged(repo: &Repo, branch_want: &str, sha_want: &str) -> Result<(), ApiError> {
-    let status = repo.status_async().await.map_err(|_| refused("git failed; checkout retained"))?;
+    let status = repo.status().await.map_err(|_| refused("git failed; checkout retained"))?;
     if status.branch.as_deref() != Some(branch_want) || status.head.as_deref() != Some(sha_want) || !status.entries.is_empty() {
         return Err(refused("checkout changed or dirty"));
     }
@@ -654,7 +654,7 @@ async fn verify_unchanged(repo: &Repo, branch_want: &str, sha_want: &str) -> Res
 
 async fn read_destination(repo: &Repo) -> Result<Remote, ApiError> {
     let out = repo
-        .run_async(&["config", "--null", "--list"])
+        .run(&["config", "--null", "--list"])
         .await
         .ok()
         .filter(|o| o.ok())
@@ -751,7 +751,7 @@ impl Publisher {
             return Err(refused("cwd / sha / title"));
         }
         let cwd = tokio::fs::canonicalize(&req.cwd).await.map_err(|_| refused("cwd"))?;
-        let Some(repo) = Repo::discover_async(&cwd).await.map_err(|_| refused("git failed; checkout retained"))? else {
+        let Some(repo) = Repo::discover(&cwd).await.map_err(|_| refused("git failed; checkout retained"))? else {
             return Err(refused("git failed; checkout retained"));
         };
         if repo.root() != cwd {
@@ -777,8 +777,8 @@ impl Publisher {
 
     async fn publish(&self, repo: &Repo, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
         let cwd = repo.root();
-        let branch_ok = repo.check_ref_format_async(&format!("refs/heads/{}", req.branch)).await.unwrap_or(false);
-        let base_ok = repo.check_ref_format_async(&format!("refs/heads/{}", req.base)).await.unwrap_or(false);
+        let branch_ok = repo.check_ref_format(&format!("refs/heads/{}", req.branch)).await.unwrap_or(false);
+        let base_ok = repo.check_ref_format(&format!("refs/heads/{}", req.base)).await.unwrap_or(false);
         if !branch_ok || !base_ok || req.branch.starts_with('-') || req.base.starts_with('-') {
             return Err(refused("branch / base"));
         }
@@ -808,7 +808,7 @@ impl Publisher {
         let net = |_: String| refused("git failed; checkout retained");
         let base_sha = self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)?;
         self.network.fetch(cwd, &remote.read, &req.base).await.map_err(net)?;
-        match repo.merge_check_between_async(&base_sha, &req.sha).await {
+        match repo.merge_check_between(&base_sha, &req.sha).await {
             Ok(MergeCheck::Clean | MergeCheck::UpToDate) => {}
             Ok(MergeCheck::Conflicts(_)) => {
                 return Err(refuse(BizCode::RepoRefused, t("server.repo.conflict", &[("base", req.base.clone().into())])));

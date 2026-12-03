@@ -223,11 +223,7 @@ impl Runtime for VibeValleyRuntime {
                     return Err(AgentError::Rejected(format!("session_not_found: {id}")));
                 }
                 let conv = worker_conversation(id);
-                match shared
-                    .store()
-                    .read_async(move |tx| Box::pin(async move { tx.conversation_async(&conv).await }))
-                    .await
-                {
+                match shared.store().read(move |tx| Box::pin(async move { tx.conversation(&conv).await })).await {
                     Err(crate::durable::Error::Missing(_)) => {
                         return Err(AgentError::Rejected(format!("session_not_found: {id}")));
                     }

@@ -46,10 +46,10 @@ impl RuntimeInboxObserver {
     pub async fn start(store: &durable::Store, ctx: &Context) -> durable::Result<()> {
         let mut events = store.subscribe_documents()?;
         let initial = store
-            .read_async(|tx| {
+            .read(|tx| {
                 Box::pin(async move {
-                    let mut docs = tx.documents_by_kind_async("conversation", "pi.inbox").await?;
-                    docs.extend(tx.documents_by_kind_async("global", "pi.inbox").await?);
+                    let mut docs = tx.documents_by_kind("conversation", "pi.inbox").await?;
+                    docs.extend(tx.documents_by_kind("global", "pi.inbox").await?);
                     Ok(docs)
                 })
             })

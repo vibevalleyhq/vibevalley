@@ -36,8 +36,8 @@ impl SidebarTopics {
 
 /// Resolves the main git repository root to mount for a Workspace directory, or `None` when not a git repo.
 fn git_repo_mount_root(path: &Path) -> Option<PathBuf> {
-    let repo = Repo::discover(path).ok()??;
-    if let Ok(worktrees) = repo.worktrees()
+    let repo = Repo::discover_blocking(path).ok()??;
+    if let Ok(worktrees) = repo.worktrees_blocking()
         && let Some(main) = worktrees.into_iter().find(|w| w.is_main)
     {
         return Some(main.path);
@@ -50,7 +50,7 @@ pub(super) fn first_workspace_repo(work_root: &Path) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
     dirs.iter()
-        .find(|p| Repo::discover(p).ok().flatten().is_some())
+        .find(|p| Repo::discover_blocking(p).ok().flatten().is_some())
         .cloned()
         .or_else(|| dirs.into_iter().next())
 }

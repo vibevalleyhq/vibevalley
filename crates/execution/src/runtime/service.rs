@@ -62,9 +62,7 @@ pub async fn reopen_sessions(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSe
             let conv = vibevalley_agent::harness::worker_conversation(vendor);
             let req = format!("work:{run_id}");
             if durable
-                .read_with_async((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
-                    Box::pin(tx.submission_by_request_async(conv, req))
-                })
+                .read_with((conv.as_str(), req.as_str()), |tx, &(conv, req)| Box::pin(tx.submission_by_request(conv, req)))
                 .await?
                 .is_some()
             {

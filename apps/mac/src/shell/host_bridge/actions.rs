@@ -72,18 +72,18 @@ impl Shell {
             ),
             Action::Stage { paths } => {
                 let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-                self.git_op(move |r| r.stage(&paths), cx);
+                self.git_op(move |r| r.stage_blocking(&paths), cx);
             }
             Action::Unstage { paths } => {
                 let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-                self.git_op(move |r| r.unstage(&paths), cx);
+                self.git_op(move |r| r.unstage_blocking(&paths), cx);
             }
             Action::Discard { paths } => {
                 let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-                self.git_op(move |r| r.discard(&paths), cx);
+                self.git_op(move |r| r.discard_blocking(&paths), cx);
             }
-            Action::Commit { message } => self.git_op(move |r| r.commit(&message).map(|_| ()), cx),
-            Action::Checkout { branch } => self.git_op(move |r| r.checkout(&branch), cx),
+            Action::Commit { message } => self.git_op(move |r| r.commit_blocking(&message).map(|_| ()), cx),
+            Action::Checkout { branch } => self.git_op(move |r| r.checkout_blocking(&branch), cx),
             Action::AddWorktree { branch } => self.add_worktree(branch, window, cx),
             Action::RemoveWorktree { path, force } => self.remove_worktree(PathBuf::from(path), force, window, cx),
             Action::RefreshGit => {

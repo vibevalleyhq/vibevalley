@@ -154,7 +154,7 @@ impl<'a> Cmd<'a> {
     }
 
     /// Runs git asynchronously and returns whatever it exited with.
-    pub async fn output_async(self) -> Result<Output> {
+    pub async fn output(self) -> Result<Output> {
         let label = self.label();
         let cwd = self.cwd;
         let mut cmd = command("git")
@@ -222,9 +222,9 @@ impl<'a> Cmd<'a> {
     }
 
     /// Runs git asynchronously and fails unless it exits with 0.
-    pub async fn run_async(self) -> Result<Output> {
+    pub async fn run(self) -> Result<Output> {
         let label = self.label();
-        let out = self.output_async().await?;
+        let out = self.output().await?;
         if out.ok() { Ok(out) } else { Err(failure(&label, &out)) }
     }
 }
@@ -274,7 +274,7 @@ mod tests {
         let err = Cmd::new(dir.path(), "-c")
             .args(["alias.slow=!sleep 5", "slow"])
             .timeout(Duration::from_millis(80))
-            .output_async()
+            .output()
             .await
             .err()
             .expect("slow git command must time out");
@@ -293,7 +293,7 @@ mod tests {
             let path = dir.path().to_path_buf();
             let peak = std::sync::Arc::clone(&peak);
             set.spawn(async move {
-                let out = Cmd::new(&path, "--version").output_async().await.unwrap();
+                let out = Cmd::new(&path, "--version").output().await.unwrap();
                 let current = active_git_subprocesses();
                 peak.fetch_max(current, Ordering::Relaxed);
                 assert!(out.ok());

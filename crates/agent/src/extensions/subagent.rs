@@ -85,7 +85,7 @@ impl SubagentExtension {
 }
 
 async fn last_assistant_answer(tx: &Read<'_>, conv: &str) -> durable::Result<String> {
-    let entries = tx.visible_entries_async(conv).await?;
+    let entries = tx.visible_entries(conv).await?;
     let tr = Transcript {
         conversation_id: conv.to_owned(),
         provider_affinity: String::new(),
@@ -168,13 +168,13 @@ impl SubagentExtension {
         let request_id_read = request_id.clone();
         let existing = engine
             .store()
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
-                    let provider = tx.conversation_async(&parent_conv_read).await?.provider_affinity;
+                    let provider = tx.conversation(&parent_conv_read).await?.provider_affinity;
                     let owned = tx.conversations_by_owner_task(&tool_task_read).await?;
                     let existing_conv = owned.into_iter().find(|c| c.id == child_conv_read).map(|c| c.id);
                     let sub = match existing_conv {
-                        Some(ref cid) => tx.submission_by_request_async(cid, &request_id_read).await?,
+                        Some(ref cid) => tx.submission_by_request(cid, &request_id_read).await?,
                         None => None,
                     };
                     let answer = match &sub {
@@ -182,7 +182,7 @@ impl SubagentExtension {
                         _ => None,
                     };
                     let child_task_id = tx
-                        .tasks_by_conversation_async(&child_conv_read)
+                        .tasks_by_conversation(&child_conv_read)
                         .await
                         .ok()
                         .and_then(|tasks| tasks.into_iter().find(|t| t.kind == GENERATION_KIND).map(|t| t.id));

@@ -39,11 +39,11 @@ async fn sea_orm_sqlite_storage_passes_conformance() -> DurableResult<()> {
     // Verify Tx::transaction() / Tx::db_tx() runs in the same atomic transaction on SeaOrmStorage.
     let store = Store::open(&db).await?;
     let res: DurableResult<()> = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
                 let db_tx = tx.transaction();
                 assert_eq!(db_tx.get_database_backend(), sea_orm::DbBackend::Sqlite);
-                tx.put_document_async("global", "seaorm-tx", "pi.aborted", &json!({"ok": false})).await?;
+                tx.put_document("global", "seaorm-tx", "pi.aborted", &json!({"ok": false})).await?;
                 Err(vibevalley_agent::durable::Error::Invalid("rollback".into()))
             })
         })
@@ -51,7 +51,7 @@ async fn sea_orm_sqlite_storage_passes_conformance() -> DurableResult<()> {
     assert!(res.is_err());
     assert!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("global", "seaorm-tx", "pi.aborted").await }))
+            .read(|r| Box::pin(async move { r.document("global", "seaorm-tx", "pi.aborted").await }))
             .await?
             .is_none()
     );
@@ -190,11 +190,11 @@ async fn sea_orm_postgres_storage_passes_conformance() -> DurableResult<()> {
     // including native async `write_async` / `read_async` + savepoint recovery (`25P02`) + rollback.
     let store = Store::connect(&reopen_url).await?;
     let err: DurableResult<()> = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
                 let db_tx = tx.transaction();
                 assert_eq!(db_tx.get_database_backend(), sea_orm::DbBackend::Postgres);
-                tx.put_document_async("global", "pg-tx", "pi.aborted", &json!({"ok": false})).await?;
+                tx.put_document("global", "pg-tx", "pi.aborted", &json!({"ok": false})).await?;
                 Err(vibevalley_agent::durable::Error::Invalid("rollback".into()))
             })
         })
@@ -202,7 +202,7 @@ async fn sea_orm_postgres_storage_passes_conformance() -> DurableResult<()> {
     assert!(err.is_err());
     assert!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("global", "pg-tx", "pi.aborted").await }))
+            .read(|r| Box::pin(async move { r.document("global", "pg-tx", "pi.aborted").await }))
             .await?
             .is_none()
     );
@@ -214,45 +214,40 @@ async fn sea_orm_postgres_storage_passes_conformance() -> DurableResult<()> {
 
 async fn verify_async_store_tx(store: &Store, expected_backend: sea_orm::DbBackend) -> DurableResult<()> {
     let err: DurableResult<()> = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
                 let db_tx = tx.transaction();
                 assert_eq!(db_tx.get_database_backend(), expected_backend);
                 sea_orm::ConnectionTrait::execute_unprepared(db_tx, "SELECT 1").await?;
-                tx.create_conversation_async("async-conv-aborted", "deepseek-flash").await?;
-                tx.put_document_async("global", "async-tx", "pi.aborted", &json!({"ok": false})).await?;
+                tx.create_conversation("async-conv-aborted", "deepseek-flash").await?;
+                tx.put_document("global", "async-tx", "pi.aborted", &json!({"ok": false})).await?;
                 Err(vibevalley_agent::durable::Error::Invalid("async rollback".into()))
             })
         })
         .await;
     assert!(err.is_err());
-    assert!(
-        store
-            .read_async(|r| Box::pin(r.document_async("global", "async-tx", "pi.aborted")))
-            .await?
-            .is_none()
-    );
+    assert!(store.read(|r| Box::pin(r.document("global", "async-tx", "pi.aborted"))).await?.is_none());
 
     // Trigger duplicate conversation constraint inside `write_async` and verify outer tx commits via savepoint (`25P02`).
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("async-conv-1", "deepseek-flash").await?;
-                let dup = tx.create_conversation_async("async-conv-1", "deepseek-flash").await;
+                tx.create_conversation("async-conv-1", "deepseek-flash").await?;
+                let dup = tx.create_conversation("async-conv-1", "deepseek-flash").await;
                 assert!(dup.is_err());
-                let entry = tx.append_entry_async("async-conv-1", "pi.user", &json!({"text": "after-savepoint"})).await?;
+                let entry = tx.append_entry("async-conv-1", "pi.user", &json!({"text": "after-savepoint"})).await?;
                 assert_eq!(entry.seq, 1);
-                tx.put_document_async("global", "async-tx", "pi.committed", &json!({"ok": true})).await?;
+                tx.put_document("global", "async-tx", "pi.committed", &json!({"ok": true})).await?;
                 Ok(())
             })
         })
         .await?;
 
     let saved = store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                let entries = r.entries_async("async-conv-1", 1).await?;
-                let doc = r.document_async("global", "async-tx", "pi.committed").await?;
+                let entries = r.entries("async-conv-1", 1).await?;
+                let doc = r.document("global", "async-tx", "pi.committed").await?;
                 Ok((entries, doc))
             })
         })
@@ -290,11 +285,11 @@ async fn jsonl_crash_repair_truncates_torn_lines_and_discards_uncommitted_sideca
     let dir = tempdir().unwrap();
     let store = Store::jsonl(dir.path())?;
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("worker:vv-1", "deepseek-flash").await?;
-                tx.append_entry_async("worker:vv-1", "pi.user", &json!({"text": "committed"})).await?;
-                tx.put_document_async("conversation", "worker:vv-1", "pi.state", &json!({"ok": true})).await?;
+                tx.create_conversation("worker:vv-1", "deepseek-flash").await?;
+                tx.append_entry("worker:vv-1", "pi.user", &json!({"text": "committed"})).await?;
+                tx.put_document("conversation", "worker:vv-1", "pi.state", &json!({"ok": true})).await?;
                 Ok(())
             })
         })
@@ -331,14 +326,11 @@ async fn jsonl_crash_repair_truncates_torn_lines_and_discards_uncommitted_sideca
     // Opening writable repairs torn lines and strips uncommitted records cleanly.
     let recovered = Store::jsonl(dir.path())?;
     recovered
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.entries_async("worker:vv-1", 1).await?.len(), 1);
-                assert_eq!(
-                    r.document_async("conversation", "worker:vv-1", "pi.state").await?.unwrap().state,
-                    json!({"ok": true})
-                );
-                assert!(r.document_async("conversation", "worker:vv-1", "pi.uncommitted").await?.is_none());
+                assert_eq!(r.entries("worker:vv-1", 1).await?.len(), 1);
+                assert_eq!(r.document("conversation", "worker:vv-1", "pi.state").await?.unwrap().state, json!({"ok": true}));
+                assert!(r.document("conversation", "worker:vv-1", "pi.uncommitted").await?.is_none());
                 Ok(())
             })
         })
@@ -346,20 +338,20 @@ async fn jsonl_crash_repair_truncates_torn_lines_and_discards_uncommitted_sideca
 
     // Writing a new transaction after repair works and preserves special conversation IDs.
     recovered
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("subagent:gen-1/step:2", "deepseek-flash").await?;
-                let e = tx.append_entry_async("worker:vv-1", "pi.assistant", &json!({"text": "resumed"})).await?;
+                tx.create_conversation("subagent:gen-1/step:2", "deepseek-flash").await?;
+                let e = tx.append_entry("worker:vv-1", "pi.assistant", &json!({"text": "resumed"})).await?;
                 assert_eq!(e.seq, 2);
                 Ok(())
             })
         })
         .await?;
     recovered
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.entries_async("worker:vv-1", 1).await?.len(), 2);
-                assert_eq!(r.conversation_async("subagent:gen-1/step:2").await?.provider_affinity, "deepseek-flash");
+                assert_eq!(r.entries("worker:vv-1", 1).await?.len(), 2);
+                assert_eq!(r.conversation("subagent:gen-1/step:2").await?.provider_affinity, "deepseek-flash");
                 Ok(())
             })
         })
@@ -387,10 +379,10 @@ async fn jsonl_read_only_tracks_committed_snapshots_without_mutating_files_and_l
     assert!(Store::jsonl(dir.path()).is_err());
 
     writer
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("c1", "deepseek-flash").await?;
-                tx.append_entry_async("c1", "pi.user", &json!({"text": "one"})).await?;
+                tx.create_conversation("c1", "deepseek-flash").await?;
+                tx.append_entry("c1", "pi.user", &json!({"text": "one"})).await?;
                 Ok(())
             })
         })
@@ -399,24 +391,24 @@ async fn jsonl_read_only_tracks_committed_snapshots_without_mutating_files_and_l
     // Concurrent read-only reader sees committed state.
     let reader = Store::jsonl_read_only(dir.path())?;
     assert!(reader.is_read_only());
-    assert_eq!(reader.read_async(|r| Box::pin(async move { r.entries_async("c1", 1).await })).await?.len(), 1);
+    assert_eq!(reader.read(|r| Box::pin(async move { r.entries("c1", 1).await })).await?.len(), 1);
     assert!(
         reader
-            .write_async(|tx| Box::pin(async move { tx.put_document_async("global", "g", "pi.x", &json!(1)).await }))
+            .write(|tx| Box::pin(async move { tx.put_document("global", "g", "pi.x", &json!(1)).await }))
             .await
             .is_err()
     );
 
     // Writer commits another transaction; read-only viewer picks it up on next read.
     writer
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.append_entry_async("c1", "pi.assistant", &json!({"text": "two"})).await?;
+                tx.append_entry("c1", "pi.assistant", &json!({"text": "two"})).await?;
                 Ok(())
             })
         })
         .await?;
-    assert_eq!(reader.read_async(|r| Box::pin(async move { r.entries_async("c1", 1).await })).await?.len(), 2);
+    assert_eq!(reader.read(|r| Box::pin(async move { r.entries("c1", 1).await })).await?.len(), 2);
 
     // Even if an uncommitted sidecar op or torn commit line appears on disk, read-only does NOT mutate disk and ignores uncommitted ops.
     OpenOptions::new()
@@ -437,10 +429,10 @@ async fn jsonl_read_only_tracks_committed_snapshots_without_mutating_files_and_l
         .unwrap();
     let raw_commits_before = fs::read(dir.path().join("commits.jsonl")).unwrap();
     reader
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert!(r.document_async("global", "g", "pi.ghost").await?.is_none());
-                assert_eq!(r.entries_async("c1", 1).await?.len(), 2);
+                assert!(r.document("global", "g", "pi.ghost").await?.is_none());
+                assert_eq!(r.entries("c1", 1).await?.len(), 2);
                 Ok(())
             })
         })
@@ -452,7 +444,7 @@ async fn jsonl_read_only_tracks_committed_snapshots_without_mutating_files_and_l
 
     // Once writer closes and releases `.lock`, a new writer can open cleanly.
     let writer2 = Store::jsonl(dir.path())?;
-    assert_eq!(writer2.read_async(|r| Box::pin(async move { r.entries_async("c1", 1).await })).await?.len(), 2);
+    assert_eq!(writer2.read(|r| Box::pin(async move { r.entries("c1", 1).await })).await?.len(), 2);
     writer2.close().await?;
     Ok(())
 }
@@ -603,11 +595,11 @@ async fn full_agent_harness_runs_end_to_end_on_memory_and_jsonl_with_crash_recov
     assert_eq!(h1.store().backend_kind(), "jsonl");
     let gen_id = h1
         .store()
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("jsonl-conv", "deepseek-flash").await?;
-                tx.append_entry_async("jsonl-conv", "pi.user", &json!({"text": "run unsafe"})).await?;
-                tx.append_entry_async(
+                tx.create_conversation("jsonl-conv", "deepseek-flash").await?;
+                tx.append_entry("jsonl-conv", "pi.user", &json!({"text": "run unsafe"})).await?;
+                tx.append_entry(
                     "jsonl-conv",
                     "pi.assistant",
                     &json!({
@@ -616,9 +608,7 @@ async fn full_agent_harness_runs_end_to_end_on_memory_and_jsonl_with_crash_recov
                     }),
                 )
                 .await?;
-                let (sub, _) = tx
-                    .submit_async("jsonl-conv", "req-crash", "prompt", &json!({"text": "run unsafe"}), None)
-                    .await?;
+                let (sub, _) = tx.submit("jsonl-conv", "req-crash", "prompt", &json!({"text": "run unsafe"}), None).await?;
 
                 let mut child = vibevalley_agent::durable::Task::new("pi.tool", "run");
                 child.id = "tool-crashed".into();
@@ -636,7 +626,7 @@ async fn full_agent_harness_runs_end_to_end_on_memory_and_jsonl_with_crash_recov
                     "requestId": "req-crash",
                     "iteration": 0
                 });
-                tx.create_task_async(child).await?;
+                tx.create_task(child).await?;
 
                 let mut parent = vibevalley_agent::durable::Task::new(GENERATION_KIND, "tool_join");
                 parent.id = "gen-crashed".into();
@@ -654,7 +644,7 @@ async fn full_agent_harness_runs_end_to_end_on_memory_and_jsonl_with_crash_recov
                     "batchCalls": ["tool-crashed"],
                     "step": 1
                 });
-                let (p, _) = tx.create_task_async(parent).await?;
+                let (p, _) = tx.create_task(parent).await?;
                 Ok(p.id)
             })
         })
@@ -746,18 +736,18 @@ async fn custom_third_party_storage_backend_passes_conformance() -> DurableResul
 
 async fn seed_all_journal_ops(store: &Store) -> DurableResult<()> {
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("conv-1", "deepseek-flash").await?;
-                tx.append_entry_async("conv-1", "pi.user", &json!({"text": "seed"})).await?;
-                tx.put_document_async("conversation", "conv-1", "pi.state", &json!({"v": 1})).await?;
-                tx.submit_async("conv-1", "req-seed", "prompt", &json!({"k": 1}), None).await?;
+                tx.create_conversation("conv-1", "deepseek-flash").await?;
+                tx.append_entry("conv-1", "pi.user", &json!({"text": "seed"})).await?;
+                tx.put_document("conversation", "conv-1", "pi.state", &json!({"v": 1})).await?;
+                tx.submit("conv-1", "req-seed", "prompt", &json!({"k": 1}), None).await?;
                 let mut task = vibevalley_agent::durable::Task::new("seed", "init");
                 task.id = "task-seed".into();
                 task.conversation_id = "conv-1".into();
                 task.dedup_key = "dk-seed".into();
-                tx.create_task_async(task).await?;
-                tx.send_signal_async("task-seed", "sig", Some("k1"), &json!({"n": 1})).await?;
+                tx.create_task(task).await?;
+                tx.send_signal("task-seed", "sig", Some("k1"), &json!({"n": 1})).await?;
                 Ok(())
             })
         })
@@ -767,20 +757,20 @@ async fn seed_all_journal_ops(store: &Store) -> DurableResult<()> {
 async fn assert_seed_state_intact(store: &Store, label: &str) -> DurableResult<()> {
     let label = label.to_owned();
     store
-        .read_async(move |r| {
+        .read(move |r| {
             Box::pin(async move {
-                assert_eq!(r.conversation_async("conv-1").await?.provider_affinity, "deepseek-flash", "{label}");
-                assert_eq!(r.entries_async("conv-1", 1).await?.len(), 1, "{label}");
+                assert_eq!(r.conversation("conv-1").await?.provider_affinity, "deepseek-flash", "{label}");
+                assert_eq!(r.entries("conv-1", 1).await?.len(), 1, "{label}");
                 assert_eq!(
-                    r.document_async("conversation", "conv-1", "pi.state").await?.unwrap().state,
+                    r.document("conversation", "conv-1", "pi.state").await?.unwrap().state,
                     json!({"v": 1}),
                     "{label}"
                 );
-                assert!(r.document_async("conversation", "conv-1", "pi.temp").await?.is_none(), "{label}");
-                assert_eq!(r.submissions_async("conv-1").await?.len(), 1, "{label}");
+                assert!(r.document("conversation", "conv-1", "pi.temp").await?.is_none(), "{label}");
+                assert_eq!(r.submissions("conv-1").await?.len(), 1, "{label}");
                 assert!(r.task_by_dedup("", "dk-seed").await?.is_some(), "{label}");
                 assert!(r.task_by_dedup("", "dk-aborted").await?.is_none(), "{label}");
-                assert!(r.conversation_async("conv-aborted").await.is_err(), "{label}");
+                assert!(r.conversation("conv-aborted").await.is_err(), "{label}");
                 let pending = r.signals("task-seed", false).await?;
                 assert_eq!(pending.len(), 1, "{label}");
                 assert_eq!(pending[0].payload, json!({"n": 1}), "{label}");
@@ -791,18 +781,18 @@ async fn assert_seed_state_intact(store: &Store, label: &str) -> DurableResult<(
 }
 
 async fn apply_uncommitted_mutations(tx: &mut vibevalley_agent::durable::Tx<'_>) -> DurableResult<()> {
-    tx.create_conversation_async("conv-aborted", "deepseek-pro").await?;
-    tx.append_entry_async("conv-1", "pi.assistant", &json!({"text": "rolled back"})).await?;
-    tx.put_document_async("conversation", "conv-1", "pi.state", &json!({"v": 99})).await?;
-    tx.put_document_async("conversation", "conv-1", "pi.temp", &json!({"temp": true})).await?;
-    tx.submit_async("conv-1", "req-aborted", "prompt", &json!({"k": 2}), None).await?;
+    tx.create_conversation("conv-aborted", "deepseek-pro").await?;
+    tx.append_entry("conv-1", "pi.assistant", &json!({"text": "rolled back"})).await?;
+    tx.put_document("conversation", "conv-1", "pi.state", &json!({"v": 99})).await?;
+    tx.put_document("conversation", "conv-1", "pi.temp", &json!({"temp": true})).await?;
+    tx.submit("conv-1", "req-aborted", "prompt", &json!({"k": 2}), None).await?;
     let mut task = vibevalley_agent::durable::Task::new("aborted", "init");
     task.id = "task-aborted".into();
     task.conversation_id = "conv-1".into();
     task.dedup_key = "dk-aborted".into();
-    tx.create_task_async(task).await?;
-    assert!(tx.consume_first_signal_async("task-seed", "sig").await?.is_some());
-    tx.send_signal_async("task-seed", "sig", Some("k-aborted"), &json!({"n": 2})).await?;
+    tx.create_task(task).await?;
+    assert!(tx.consume_first_signal("task-seed", "sig").await?.is_some());
+    tx.send_signal("task-seed", "sig", Some("k-aborted"), &json!({"n": 2})).await?;
     Ok(())
 }
 
@@ -828,7 +818,7 @@ async fn memory_and_jsonl_undo_rollback_preserves_state_and_indices_on_error_and
         assert_seed_state_intact(store, label).await?;
 
         let err = store
-            .write_async(|tx| {
+            .write(|tx| {
                 Box::pin(async move {
                     apply_uncommitted_mutations(tx).await?;
                     Err::<(), _>(vibevalley_agent::durable::Error::Invalid("intentional abort".into()))
@@ -838,7 +828,7 @@ async fn memory_and_jsonl_undo_rollback_preserves_state_and_indices_on_error_and
         assert!(err.is_err(), "{label}");
         assert_seed_state_intact(store, label).await?;
 
-        let panicked = std::panic::AssertUnwindSafe(store.write_async::<(), _>(|tx| {
+        let panicked = std::panic::AssertUnwindSafe(store.write::<(), _>(|tx| {
             Box::pin(async move {
                 apply_uncommitted_mutations(tx).await?;
                 panic!("boom");
@@ -851,16 +841,16 @@ async fn memory_and_jsonl_undo_rollback_preserves_state_and_indices_on_error_and
 
         // Signals inserted and consumed after rollbacks still follow strict FIFO order.
         store
-            .write_async(|tx| {
+            .write(|tx| {
                 Box::pin(async move {
                     for i in 0..200 {
-                        tx.send_signal_async("task-seed", "fifo", None, &json!({ "i": i })).await?;
+                        tx.send_signal("task-seed", "fifo", None, &json!({ "i": i })).await?;
                     }
                     for i in 0..200 {
-                        let sig = tx.consume_first_signal_async("task-seed", "fifo").await?.expect("pending fifo signal");
+                        let sig = tx.consume_first_signal("task-seed", "fifo").await?.expect("pending fifo signal");
                         assert_eq!(sig.payload, json!({ "i": i }));
                     }
-                    assert!(tx.consume_first_signal_async("task-seed", "fifo").await?.is_none());
+                    assert!(tx.consume_first_signal("task-seed", "fifo").await?.is_none());
                     Ok(())
                 })
             })
@@ -901,11 +891,11 @@ async fn sqlite_and_memory_and_jsonl_write_async_and_telemetry_flush_parity() ->
         store.set_telemetry(sink.clone());
 
         let err: DurableResult<()> = store
-            .write_async(|tx| {
+            .write(|tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("c-async", "deepseek-flash").await?;
-                    tx.append_entry_async("c-async", "pi.user", &json!({"text": "rolled-back"})).await?;
-                    tx.submit_async("c-async", "req-abort", "prompt", &json!({}), None).await?;
+                    tx.create_conversation("c-async", "deepseek-flash").await?;
+                    tx.append_entry("c-async", "pi.user", &json!({"text": "rolled-back"})).await?;
+                    tx.submit("c-async", "req-abort", "prompt", &json!({}), None).await?;
                     Err(vibevalley_agent::durable::Error::Invalid("abort".into()))
                 })
             })
@@ -914,19 +904,19 @@ async fn sqlite_and_memory_and_jsonl_write_async_and_telemetry_flush_parity() ->
         assert!(sink.0.lock().unwrap().is_empty(), "{label} telemetry must not flush on rollback");
 
         store
-            .write_async(|tx| {
+            .write(|tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("c-async", "deepseek-flash").await?;
-                    tx.append_entry_async("c-async", "pi.user", &json!({"text": "ok"})).await?;
-                    let (sub, _) = tx.submit_async("c-async", "req-1", "prompt", &json!({}), None).await?;
-                    tx.settle_async(&sub.id, vibevalley_agent::durable::SubmissionStatus::Done, &json!({"done": true}))
+                    tx.create_conversation("c-async", "deepseek-flash").await?;
+                    tx.append_entry("c-async", "pi.user", &json!({"text": "ok"})).await?;
+                    let (sub, _) = tx.submit("c-async", "req-1", "prompt", &json!({}), None).await?;
+                    tx.settle(&sub.id, vibevalley_agent::durable::SubmissionStatus::Done, &json!({"done": true}))
                         .await?;
                     Ok(())
                 })
             })
             .await?;
 
-        let entries = store.read_async(|r| Box::pin(r.entries_async("c-async", 1))).await?;
+        let entries = store.read(|r| Box::pin(r.entries("c-async", 1))).await?;
         assert_eq!(entries.len(), 1, "{label}");
 
         let events = sink.0.lock().unwrap();

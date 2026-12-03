@@ -33,7 +33,7 @@ impl Transcript {
     pub async fn load(store: &Store, conv: &str) -> Result<Self> {
         let conv_owned = conv.to_owned();
         let (conversation, entries) = store
-            .read_async(move |tx| Box::pin(async move { Ok((tx.conversation_async(&conv_owned).await?, tx.visible_entries_async(&conv_owned).await?)) }))
+            .read(move |tx| Box::pin(async move { Ok((tx.conversation(&conv_owned).await?, tx.visible_entries(&conv_owned).await?)) }))
             .await?;
         Ok(Self {
             conversation_id: conv.into(),
@@ -122,7 +122,7 @@ pub async fn system_delta(store: &Store, conversation: &str, text: &str, tools: 
     let conversation = conversation.to_owned();
     let payload = json!({"text": text, "delta": true, "tools": tools});
     store
-        .write_async(move |tx| Box::pin(async move { tx.append_entry_async(&conversation, "pi.system", &payload).await }))
+        .write(move |tx| Box::pin(async move { tx.append_entry(&conversation, "pi.system", &payload).await }))
         .await
 }
 

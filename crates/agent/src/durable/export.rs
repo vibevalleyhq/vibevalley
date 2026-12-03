@@ -55,7 +55,7 @@ impl Store {
     {
         let conv_id_owned = conv_id.to_owned();
         let bundle = self
-            .read_async(move |r| Box::pin(async move { collect_bundle(r, &conv_id_owned, opts, transform_doc).await }))
+            .read(move |r| Box::pin(async move { collect_bundle(r, &conv_id_owned, opts, transform_doc).await }))
             .await?;
 
         let manifest = ExportManifest {
@@ -69,7 +69,7 @@ impl Store {
             submissions_exported: bundle.submissions.len(),
         };
 
-        dest.write_async(move |tx| {
+        dest.write(move |tx| {
             Box::pin(async move {
                 for conv in &bundle.conversations {
                     tx.write.insert_conversation_async(conv).await?;
@@ -134,7 +134,7 @@ async fn collect_bundle<F>(r: &Read<'_>, conv_id: &str, opts: ExportOptions, mut
 where
     F: FnMut(Document, bool) -> Result<Option<Document>>,
 {
-    let root = r.conversation_async(conv_id).await?;
+    let root = r.conversation(conv_id).await?;
     if let Some(cut) = opts.at_seq
         && (cut < 0 || cut >= root.next_seq)
     {
@@ -164,7 +164,7 @@ where
             return Err(Error::Invalid("conversation fork cycle".into()));
         }
         limit = limit.min(cur.fork_entry_seq);
-        let parent = r.conversation_async(&cur.parent_id).await?;
+        let parent = r.conversation(&cur.parent_id).await?;
         let capped_max = (parent.next_seq - 1).min(limit).max(0);
         ancestor_chain.push((parent.clone(), capped_max));
         cur = parent;
@@ -226,7 +226,7 @@ where
                 continue;
             }
             conv_map.insert(cid.clone(), c);
-            for e in r.entries_async(&cid, 1).await? {
+            for e in r.entries(&cid, 1).await? {
                 if entry_keys.insert((e.conversation_id.clone(), e.seq)) {
                     entries.push(e);
                 }
@@ -239,12 +239,12 @@ where
                     documents.push(doc);
                 }
             }
-            for sub in r.submissions_async(&cid).await? {
+            for sub in r.submissions(&cid).await? {
                 sub_map.insert(sub.id.clone(), sub);
             }
 
             let mut task_queue = VecDeque::new();
-            for t in r.tasks_by_conversation_async(&cid).await? {
+            for t in r.tasks_by_conversation(&cid).await? {
                 let tid = t.id.clone();
                 if !task_map.contains_key(&tid) {
                     task_queue.push_back(t);

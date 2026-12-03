@@ -149,9 +149,9 @@ async fn telemetry_emits_pi_durable_schema_without_raw_payloads_and_skips_rolled
 
     let count_before_rollback = mem_sink.events().len();
     let err = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.append_entry_async(conv, "pi.user", &json!({ "text": "rolled back" })).await?;
+                tx.append_entry(conv, "pi.user", &json!({ "text": "rolled back" })).await?;
                 Err::<(), _>(vibevalley_agent::durable::Error::Invalid("boom".into()))
             })
         })
@@ -266,20 +266,20 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
     assert!(reader.is_read_only());
     assert!(
         reader
-            .write_async(|tx| Box::pin(async move { tx.create_conversation_async("nope", "m").await }))
+            .write(|tx| Box::pin(async move { tx.create_conversation("nope", "m").await }))
             .await
             .is_err()
     );
 
     writer
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("anc", "deepseek-flash").await?;
-                tx.append_entry_async("anc", "pi.user", &json!({ "text": "ancestor turn" })).await?;
-                tx.append_entry_async("anc", "pi.assistant", &json!({ "text": "ancestor reply" })).await?;
+                tx.create_conversation("anc", "deepseek-flash").await?;
+                tx.append_entry("anc", "pi.user", &json!({ "text": "ancestor turn" })).await?;
+                tx.append_entry("anc", "pi.assistant", &json!({ "text": "ancestor reply" })).await?;
                 tx.fork_conversation("anc", "leaf", "", "deepseek-flash", 2).await?;
-                tx.append_entry_async("leaf", "pi.user", &json!({ "text": "leaf ask" })).await?;
-                tx.append_entry_async("leaf", "pi.assistant", &json!({ "text": "leaf answer" })).await?;
+                tx.append_entry("leaf", "pi.user", &json!({ "text": "leaf ask" })).await?;
+                tx.append_entry("leaf", "pi.assistant", &json!({ "text": "leaf answer" })).await?;
                 tx.compact(
                     "leaf",
                     Compaction {
@@ -292,8 +292,7 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
                     },
                 )
                 .await?;
-                tx.put_document_async(CONVERSATION_SCOPE, "leaf", "pi.verdict", &json!({ "satisfied": true }))
-                    .await?;
+                tx.put_document(CONVERSATION_SCOPE, "leaf", "pi.verdict", &json!({ "satisfied": true })).await?;
                 let mut gov = GovernanceState::default();
                 gov.pending_permissions.insert(
                     "call-1".into(),
@@ -314,30 +313,29 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
                 });
                 write_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, "leaf", &gov).await?;
 
-                let (sub, _) = tx.submit_async("leaf", "req-export", "prompt", &json!({ "text": "leaf ask" }), None).await?;
-                tx.settle_async(&sub.id, SubmissionStatus::Done, &json!({ "output": "leaf answer" })).await?;
+                let (sub, _) = tx.submit("leaf", "req-export", "prompt", &json!({ "text": "leaf ask" }), None).await?;
+                tx.settle(&sub.id, SubmissionStatus::Done, &json!({ "output": "leaf answer" })).await?;
 
                 let mut root_task = Task::new("pi.generation", "follow_up_check");
                 root_task.id = "t-root".into();
                 root_task.conversation_id = "leaf".into();
                 root_task.status = TaskStatus::Terminal;
                 root_task.terminal_reason = "completed".into();
-                tx.create_task_async(root_task).await?;
+                tx.create_task(root_task).await?;
 
-                let (sig1, _) = tx.send_signal_async("t-root", "wake", Some("k1"), &json!(1)).await?;
-                let _ = tx.consume_first_signal_async("t-root", "wake").await?;
-                let (sig2, _) = tx.send_signal_async("t-root", "wake", Some("k2"), &json!(2)).await?;
+                let (sig1, _) = tx.send_signal("t-root", "wake", Some("k1"), &json!(1)).await?;
+                let _ = tx.consume_first_signal("t-root", "wake").await?;
+                let (sig2, _) = tx.send_signal("t-root", "wake", Some("k2"), &json!(2)).await?;
                 let _ = (sig1, sig2);
 
-                tx.create_owned_conversation_async("subagent:child-1", "deepseek-flash", "t-root").await?;
-                tx.append_entry_async("subagent:child-1", "pi.assistant", &json!({ "text": "child hi" }))
-                    .await?;
+                tx.create_owned_conversation("subagent:child-1", "deepseek-flash", "t-root").await?;
+                tx.append_entry("subagent:child-1", "pi.assistant", &json!({ "text": "child hi" })).await?;
                 Ok(())
             })
         })
         .await?;
 
-    let expected_visible: Vec<_> = reader.read_async(|r| Box::pin(async move { r.visible_entries_async("leaf").await })).await?;
+    let expected_visible: Vec<_> = reader.read(|r| Box::pin(async move { r.visible_entries("leaf").await })).await?;
 
     // Full closure export from read-only SQLite -> JSONL.
     let manifest = reader.export_conversation_jsonl("leaf", &full_dir, ExportOptions::default()).await?;
@@ -345,17 +343,15 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
     assert_eq!(manifest.conversations_exported, 3);
 
     let full_store = Store::jsonl_read_only(&full_dir)?;
-    let actual_visible = full_store
-        .read_async(|r| Box::pin(async move { r.visible_entries_async("leaf").await }))
-        .await?;
+    let actual_visible = full_store.read(|r| Box::pin(async move { r.visible_entries("leaf").await })).await?;
     assert_eq!(
         actual_visible.iter().map(|e| (&e.conversation_id, e.seq, &e.kind)).collect::<Vec<_>>(),
         expected_visible.iter().map(|e| (&e.conversation_id, e.seq, &e.kind)).collect::<Vec<_>>()
     );
     full_store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                let subs = r.submissions_async("leaf").await?;
+                let subs = r.submissions("leaf").await?;
                 assert_eq!(subs.len(), 1);
                 assert_eq!(subs[0].status, SubmissionStatus::Done);
                 assert_eq!(subs[0].result, json!({ "output": "leaf answer" }));
@@ -364,7 +360,7 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
                 assert_eq!(all_sigs.len(), 2);
                 assert!(all_sigs[0].consumed);
                 assert!(!all_sigs[1].consumed);
-                assert_eq!(r.entries_async("subagent:child-1", 1).await?.len(), 1);
+                assert_eq!(r.entries("subagent:child-1", 1).await?.len(), 1);
                 Ok(())
             })
         })
@@ -388,17 +384,17 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
 
     let slice_store = Store::jsonl_read_only(&slice_dir)?;
     slice_store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                let leaf = r.conversation_async("leaf").await?;
+                let leaf = r.conversation("leaf").await?;
                 assert_eq!(leaf.next_seq, 4);
-                assert!(r.entries_async("leaf", 1).await?.iter().all(|e| e.seq <= 3));
-                assert!(r.document_async(CONVERSATION_SCOPE, "leaf", "pi.verdict").await?.is_none());
+                assert!(r.entries("leaf", 1).await?.iter().all(|e| e.seq <= 3));
+                assert!(r.document(CONVERSATION_SCOPE, "leaf", "pi.verdict").await?.is_none());
                 let gov: GovernanceState = read_doc::<GovernanceDoc>(r, CONVERSATION_SCOPE, "leaf").await?;
                 assert!(gov.pending_permissions.is_empty());
                 assert!(gov.last_rubric_verdict.is_none());
-                assert!(r.tasks_by_conversation_async("leaf").await?.is_empty());
-                assert!(r.conversation_async("subagent:child-1").await.is_err());
+                assert!(r.tasks_by_conversation("leaf").await?.is_empty());
+                assert!(r.conversation("subagent:child-1").await.is_err());
                 Ok(())
             })
         })
@@ -415,12 +411,12 @@ async fn trace_metrics_detects_tool_errors_repeated_loops_compactions_and_render
     let dir = tempdir().unwrap();
     let store = Store::jsonl(dir.path())?;
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("trace-conv", "deepseek-flash").await?;
-                tx.append_entry_async("trace-conv", "pi.user", &json!({ "text": "inspect <script>alert(1)</script>" }))
+                tx.create_conversation("trace-conv", "deepseek-flash").await?;
+                tx.append_entry("trace-conv", "pi.user", &json!({ "text": "inspect <script>alert(1)</script>" }))
                     .await?;
-                tx.append_entry_async(
+                tx.append_entry(
                     "trace-conv",
                     "pi.assistant",
                     &json!({
@@ -429,13 +425,13 @@ async fn trace_metrics_detects_tool_errors_repeated_loops_compactions_and_render
                     }),
                 )
                 .await?;
-                tx.append_entry_async(
+                tx.append_entry(
                     "trace-conv",
                     "pi.tool_result",
                     &json!({ "toolCallId": "c1", "toolName": "read", "ok": true, "output": "ok" }),
                 )
                 .await?;
-                tx.append_entry_async(
+                tx.append_entry(
                     "trace-conv",
                     "pi.assistant",
                     &json!({
@@ -444,7 +440,7 @@ async fn trace_metrics_detects_tool_errors_repeated_loops_compactions_and_render
                     }),
                 )
                 .await?;
-                tx.append_entry_async(
+                tx.append_entry(
                     "trace-conv",
                     "pi.tool_result",
                     &json!({ "toolCallId": "c2", "toolName": "read", "ok": false, "error": "missing" }),
@@ -462,7 +458,7 @@ async fn trace_metrics_detects_tool_errors_repeated_loops_compactions_and_render
                     },
                 )
                 .await?;
-                tx.append_entry_async("trace-conv", "pi.assistant", &json!({ "text": "done" })).await?;
+                tx.append_entry("trace-conv", "pi.assistant", &json!({ "text": "done" })).await?;
 
                 UsageTotals {
                     input_tokens: 1000,
@@ -519,14 +515,14 @@ async fn l2_jsonl_slice_replay_branches_without_mutating_source_fixture() -> Dur
     fs::write(src_ws_dir.join("seed.txt"), "initial\n").unwrap();
 
     let src = Store::jsonl(&src_store_dir)?;
-    src.write_async(|tx| {
+    src.write(|tx| {
         Box::pin(async move {
-            tx.create_conversation_async("replay-conv", "deepseek-flash").await?;
-            tx.append_entry_async("replay-conv", "pi.system", &json!({ "text": "sys" })).await?;
-            tx.append_entry_async("replay-conv", "pi.user", &json!({ "text": "step 1" })).await?;
-            tx.append_entry_async("replay-conv", "pi.assistant", &json!({ "text": "bad draft before slice" }))
+            tx.create_conversation("replay-conv", "deepseek-flash").await?;
+            tx.append_entry("replay-conv", "pi.system", &json!({ "text": "sys" })).await?;
+            tx.append_entry("replay-conv", "pi.user", &json!({ "text": "step 1" })).await?;
+            tx.append_entry("replay-conv", "pi.assistant", &json!({ "text": "bad draft before slice" }))
                 .await?;
-            tx.append_entry_async("replay-conv", "pi.user", &json!({ "text": "stale follow-up" })).await?;
+            tx.append_entry("replay-conv", "pi.user", &json!({ "text": "stale follow-up" })).await?;
             Ok(())
         })
     })
@@ -573,10 +569,10 @@ async fn l2_jsonl_slice_replay_branches_without_mutating_source_fixture() -> Dur
     assert_eq!(fs::read_to_string(src_ws_dir.join("seed.txt")).unwrap(), "initial\n");
     let src_ro = Store::jsonl_read_only(&src_store_dir)?;
     src_ro
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.entries_async("replay-conv", 1).await?.len(), 4);
-                assert_eq!(r.conversation_async("replay-conv").await?.next_seq, 5);
+                assert_eq!(r.entries("replay-conv", 1).await?.len(), 4);
+                assert_eq!(r.conversation("replay-conv").await?.next_seq, 5);
                 Ok(())
             })
         })

@@ -18,9 +18,9 @@ impl SessionEngine {
         Ok(self
             .0
             .durable
-            .read_with_async((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
+            .read_with((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
                 Box::pin(async move {
-                    let sub = tx.submission_by_request_async(conv, req).await?;
+                    let sub = tx.submission_by_request(conv, req).await?;
                     Ok(sub
                         .filter(|s| s.status == SubmissionStatus::Done && s.result["rubricVerdict"]["satisfied"] == true)
                         .and_then(|s| s.result["output"].as_str().map(str::to_owned)))

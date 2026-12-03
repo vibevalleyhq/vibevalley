@@ -755,12 +755,12 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
     let (Deliverable::PullRequest, Some(cwd)) = (issue.deliver, me.cwd.clone()) else {
         return Err(t("server.issue.prSubmitUnavailable", &[]));
     };
-    let repo = vibevalley_git::Repo::discover_async(std::path::Path::new(&cwd))
+    let repo = vibevalley_git::Repo::discover(std::path::Path::new(&cwd))
         .await
         .str_err()?
         .ok_or_else(|| "not a git repository".to_string())?;
-    let branch = repo.head_async().await.str_err()?.ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
-    let sha = repo.commit_id_async("HEAD").await.str_err()?;
+    let branch = repo.head().await.str_err()?.ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
+    let sha = repo.commit_id("HEAD").await.str_err()?;
     let written = match vibevalley_git::read::git_path(repo.root(), std::path::Path::new("vibevalley-pr.md")) {
         Ok(p) => tokio::fs::read_to_string(&p).await.ok().and_then(|text| pull_request_text(&text)),
         Err(_) => None,

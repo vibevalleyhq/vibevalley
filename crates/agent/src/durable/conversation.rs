@@ -6,7 +6,7 @@ use super::telemetry::TelemetryEvent;
 use super::{Compaction, Conversation, Entry, Error, Read, Result, Submission, SubmissionStatus, Tx, id};
 
 impl Read<'_> {
-    pub async fn conversation_async(&self, id: &str) -> Result<Conversation> {
+    pub async fn conversation(&self, id: &str) -> Result<Conversation> {
         self.ops.conversation_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
@@ -18,12 +18,12 @@ impl Read<'_> {
         self.ops.conversations_by_owner_task(id).await
     }
 
-    pub async fn entries_async(&self, id: &str, from: i64) -> Result<Vec<Entry>> {
+    pub async fn entries(&self, id: &str, from: i64) -> Result<Vec<Entry>> {
         self.ops.entries_from_async(id, from.max(1)).await
     }
 
-    pub async fn visible_entries_async(&self, id: &str) -> Result<Vec<Entry>> {
-        let mut current = self.conversation_async(id).await?;
+    pub async fn visible_entries(&self, id: &str) -> Result<Vec<Entry>> {
+        let mut current = self.conversation(id).await?;
         let mut limit = current.next_seq - 1;
         let head = current.head_seq;
         let mut chain = vec![];
@@ -38,7 +38,7 @@ impl Read<'_> {
                 break;
             }
             limit = limit.min(current.fork_entry_seq);
-            current = self.conversation_async(&current.parent_id).await?;
+            current = self.conversation(&current.parent_id).await?;
         }
         finalize_visible_entries(chain)
     }
@@ -47,11 +47,11 @@ impl Read<'_> {
         self.ops.submission(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
-    pub async fn submission_by_request_async(&self, conv: &str, request: &str) -> Result<Option<Submission>> {
+    pub async fn submission_by_request(&self, conv: &str, request: &str) -> Result<Option<Submission>> {
         self.ops.submission_by_request_async(conv, request).await
     }
 
-    pub async fn submissions_async(&self, conv: &str) -> Result<Vec<Submission>> {
+    pub async fn submissions(&self, conv: &str) -> Result<Vec<Submission>> {
         self.ops.submissions_async(conv).await
     }
 }
@@ -73,11 +73,11 @@ fn finalize_visible_entries(chain: Vec<Vec<Entry>>) -> Result<Vec<Entry>> {
 }
 
 impl Tx<'_> {
-    pub async fn create_conversation_async(&mut self, conv: &str, provider: &str) -> Result<Conversation> {
-        self.create_owned_conversation_async(conv, provider, "").await
+    pub async fn create_conversation(&mut self, conv: &str, provider: &str) -> Result<Conversation> {
+        self.create_owned_conversation(conv, provider, "").await
     }
 
-    pub async fn create_owned_conversation_async(&mut self, conv: &str, provider: &str, owner_task_id: &str) -> Result<Conversation> {
+    pub async fn create_owned_conversation(&mut self, conv: &str, provider: &str, owner_task_id: &str) -> Result<Conversation> {
         let id = if conv.is_empty() { id() } else { conv.to_owned() };
         let record = Conversation {
             id: id.clone(),
@@ -92,11 +92,11 @@ impl Tx<'_> {
             updated_at_ms: self.now_ms,
         };
         self.write.insert_conversation_async(&record).await?;
-        self.conversation_async(&id).await
+        self.conversation(&id).await
     }
 
     pub async fn fork_conversation(&mut self, parent: &str, child: &str, owner: &str, provider: &str, seq: i64) -> Result<Conversation> {
-        let p = self.conversation_async(parent).await?;
+        let p = self.conversation(parent).await?;
         if seq < 0 || seq >= p.next_seq {
             return Err(Error::Invalid(format!("fork sequence {seq} outside conversation {parent}")));
         }
@@ -116,10 +116,10 @@ impl Tx<'_> {
             updated_at_ms: self.now_ms,
         };
         self.write.insert_conversation_async(&record).await?;
-        self.conversation_async(&child_id).await
+        self.conversation(&child_id).await
     }
 
-    pub async fn append_entry_async(&mut self, conv: &str, kind: &str, payload: &Value) -> Result<Entry> {
+    pub async fn append_entry(&mut self, conv: &str, kind: &str, payload: &Value) -> Result<Entry> {
         if kind.is_empty() {
             return Err(Error::Invalid("empty entry kind".into()));
         }
@@ -155,7 +155,7 @@ impl Tx<'_> {
             summary,
             token_count,
         } = request;
-        let c = self.conversation_async(conv).await?;
+        let c = self.conversation(conv).await?;
         if cut < 1 || cut >= c.next_seq {
             return Err(Error::Invalid(format!("compaction cut {cut} outside conversation {conv}")));
         }
@@ -163,7 +163,7 @@ impl Tx<'_> {
             return Ok(None);
         }
         let e = self
-            .append_entry_async(
+            .append_entry(
                 conv,
                 "pi.compaction",
                 &json!({"level":level,"baseHeadSeq":base_head,"fromSeq":from,"cutSeq":cut,"summary":summary,"tokenCount":token_count}),
@@ -174,16 +174,16 @@ impl Tx<'_> {
     }
 
     pub async fn reset(&mut self, conv: &str, payload: &Value) -> Result<Entry> {
-        let e = self.append_entry_async(conv, "pi.reset", payload).await?;
+        let e = self.append_entry(conv, "pi.reset", payload).await?;
         self.write.reset_head_async(conv).await?;
         Ok(e)
     }
 
-    pub async fn submit_async(&mut self, conv: &str, request: &str, kind: &str, payload: &Value, notify: Option<&str>) -> Result<(Submission, bool)> {
+    pub async fn submit(&mut self, conv: &str, request: &str, kind: &str, payload: &Value, notify: Option<&str>) -> Result<(Submission, bool)> {
         if conv.is_empty() || request.is_empty() {
             return Err(Error::Invalid("submission needs a conversation and request ID".into()));
         }
-        if let Some(previous) = self.submission_by_request_async(conv, request).await? {
+        if let Some(previous) = self.submission_by_request(conv, request).await? {
             return Ok((previous, true));
         }
         let id = id();
@@ -210,12 +210,12 @@ impl Tx<'_> {
         Ok((saved, false))
     }
 
-    pub async fn set_submission_status_async(&mut self, id: &str, status: SubmissionStatus) -> Result<Submission> {
+    pub async fn set_submission_status(&mut self, id: &str, status: SubmissionStatus) -> Result<Submission> {
         self.write.set_submission_status_async(id, status, self.now_ms).await?;
         self.submission(id).await
     }
 
-    pub async fn settle_async(&mut self, id: &str, status: SubmissionStatus, result: &Value) -> Result<Submission> {
+    pub async fn settle(&mut self, id: &str, status: SubmissionStatus, result: &Value) -> Result<Submission> {
         if !matches!(status, SubmissionStatus::Done | SubmissionStatus::Unanswered) {
             return Err(Error::Invalid("settlement requires done or unanswered".into()));
         }
@@ -232,7 +232,7 @@ impl Tx<'_> {
             at_ms: self.now_ms,
         });
         if !sub.notify_task_id.is_empty() {
-            self.send_signal_async(
+            self.send_signal(
                 &sub.notify_task_id,
                 "pi.submission_settled",
                 Some(id),

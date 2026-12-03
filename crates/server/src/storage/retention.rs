@@ -448,7 +448,7 @@ impl Housekeeper {
         let durable_store = self.ctx.service.durable().await.map_internal()?;
         let mut durable_pruned = DurablePruneReport::default();
         for _ in 0..max_batches {
-            let step = durable_store.prune_expired_batch_async(durable_cutoff, batch).await.map_internal()?;
+            let step = durable_store.prune_expired_batch(durable_cutoff, batch).await.map_internal()?;
             durable_pruned.add_assign(step);
             if step.total() == 0 {
                 break;
@@ -1705,11 +1705,11 @@ mod tests {
         //    plus an active conversation with a document & pending task (must survive).
         let durable = ctx.service.durable().await.unwrap();
         durable
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("conv-stale", "").await?;
-                    tx.append_entry_async("conv-stale", "message", &serde_json::json!({"text":"old"})).await?;
-                    tx.create_task_async(Task {
+                    tx.create_conversation("conv-stale", "").await?;
+                    tx.append_entry("conv-stale", "message", &serde_json::json!({"text":"old"})).await?;
+                    tx.create_task(Task {
                         id: "task-done".into(),
                         conversation_id: "conv-stale".into(),
                         owner_task_id: String::new(),
@@ -1733,16 +1733,16 @@ mod tests {
                         updated_at_ms: t0,
                     })
                     .await?;
-                    let (sub, _) = tx.submit_async("conv-stale", "req-1", "prompt", &serde_json::json!({}), None).await?;
-                    tx.settle_async(&sub.id, SubmissionStatus::Done, &serde_json::json!({})).await?;
-                    tx.send_signal_async("task-done", "ping", None, &serde_json::json!({})).await?;
-                    tx.consume_first_signal_async("task-done", "ping").await?;
+                    let (sub, _) = tx.submit("conv-stale", "req-1", "prompt", &serde_json::json!({}), None).await?;
+                    tx.settle(&sub.id, SubmissionStatus::Done, &serde_json::json!({})).await?;
+                    tx.send_signal("task-done", "ping", None, &serde_json::json!({})).await?;
+                    tx.consume_first_signal("task-done", "ping").await?;
 
                     // Protected active conversation with document + pending task.
-                    tx.create_conversation_async("conv-active", "").await?;
-                    tx.put_document_async("conversation", "conv-active", "pi.route", &serde_json::json!({"ok":true}))
+                    tx.create_conversation("conv-active", "").await?;
+                    tx.put_document("conversation", "conv-active", "pi.route", &serde_json::json!({"ok":true}))
                         .await?;
-                    tx.create_task_async(Task {
+                    tx.create_task(Task {
                         id: "task-active".into(),
                         conversation_id: "conv-active".into(),
                         owner_task_id: String::new(),
@@ -1801,7 +1801,7 @@ mod tests {
 
         // Verify protected active durable rows survived.
         let (active_conv, active_task) = durable
-            .read_async(|r| Box::pin(async move { Ok((r.conversation_async("conv-active").await?, r.task_async("task-active").await?)) }))
+            .read(|r| Box::pin(async move { Ok((r.conversation("conv-active").await?, r.task("task-active").await?)) }))
             .await
             .unwrap();
         assert_eq!(active_conv.id, "conv-active");

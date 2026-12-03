@@ -714,9 +714,7 @@ impl SessionEngine {
         let sub = self
             .0
             .durable
-            .read_with_async((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
-                Box::pin(tx.submission_by_request_async(conv, req))
-            })
+            .read_with((conv.as_str(), req.as_str()), |tx, &(conv, req)| Box::pin(tx.submission_by_request(conv, req)))
             .await?
             .ok_or_else(|| RuntimeError::Other(format!("missing generation for {run}")))?;
         let is_remote = session.machine.is_some();

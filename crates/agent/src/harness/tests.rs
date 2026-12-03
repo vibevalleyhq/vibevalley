@@ -125,7 +125,7 @@ async fn harness_worker_prompt_fork_and_standin_recovery() -> crate::durable::Re
     let fork_seq = entries.last().unwrap().seq;
     let conv_clone = conv.clone();
     store
-        .write_async(move |tx| Box::pin(async move { tx.fork_conversation(&conv_clone, "worker:s1-fork", "mock", "", fork_seq).await }))
+        .write(move |tx| Box::pin(async move { tx.fork_conversation(&conv_clone, "worker:s1-fork", "mock", "", fork_seq).await }))
         .await?;
     assert_eq!(harness.entries("worker:s1-fork").await?.len(), entries.len());
     harness.close().await;
@@ -168,7 +168,7 @@ async fn harness_worker_prompt_fork_and_standin_recovery() -> crate::durable::Re
 
     let conv_clone2 = conv.clone();
     let stub_recovery = store
-        .read_async(move |r| Box::pin(async move { StandIn::reconcile(r, &conv_clone2, &[], &[]).await }))
+        .read(move |r| Box::pin(async move { StandIn::reconcile(r, &conv_clone2, &[], &[]).await }))
         .await?;
     assert_eq!(stub_recovery.stub_tools.len(), 1);
     let stub_out = stub_recovery.stub_tools[0].execute(&json!({})).await;
@@ -263,7 +263,7 @@ async fn harness_abort_cancels_active_generation_and_settles_unanswered() -> cra
     assert_eq!(terminal.terminal_reason, "aborted");
     let sub_id = sub.id.clone();
     assert_eq!(
-        store.read_async(move |r| Box::pin(async move { r.submission(&sub_id).await })).await?.status,
+        store.read(move |r| Box::pin(async move { r.submission(&sub_id).await })).await?.status,
         crate::durable::SubmissionStatus::Unanswered
     );
     Ok(())

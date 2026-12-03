@@ -3,7 +3,7 @@ use serde_json::Value;
 use super::{Error, Read, Result, Signal, Task, TaskStatus, Tx, id};
 
 impl Read<'_> {
-    pub async fn task_async(&self, id: &str) -> Result<Task> {
+    pub async fn task(&self, id: &str) -> Result<Task> {
         self.ops.task_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
@@ -11,7 +11,7 @@ impl Read<'_> {
         self.ops.task_by_dedup(owner, key).await
     }
 
-    pub async fn tasks_by_conversation_async(&self, id: &str) -> Result<Vec<Task>> {
+    pub async fn tasks_by_conversation(&self, id: &str) -> Result<Vec<Task>> {
         self.ops.tasks_by_conversation_async(id).await
     }
 
@@ -33,7 +33,7 @@ impl Read<'_> {
 }
 
 impl Tx<'_> {
-    pub async fn create_task_async(&mut self, mut t: Task) -> Result<(Task, bool)> {
+    pub async fn create_task(&mut self, mut t: Task) -> Result<(Task, bool)> {
         if t.kind.is_empty() {
             return Err(Error::Invalid("task kind is empty".into()));
         }
@@ -62,10 +62,10 @@ impl Tx<'_> {
             return Err(Error::Missing(t.id.clone()));
         }
         self.tasks_changed = true;
-        self.task_async(&t.id).await
+        self.task(&t.id).await
     }
 
-    pub async fn send_signal_async(&mut self, task: &str, name: &str, key: Option<&str>, payload: &Value) -> Result<(Signal, bool)> {
+    pub async fn send_signal(&mut self, task: &str, name: &str, key: Option<&str>, payload: &Value) -> Result<(Signal, bool)> {
         if task.is_empty() || name.is_empty() {
             return Err(Error::Invalid("signal task and name required".into()));
         }
@@ -90,7 +90,7 @@ impl Tx<'_> {
         Ok((inserted, false))
     }
 
-    pub async fn consume_first_signal_async(&mut self, task: &str, name: &str) -> Result<Option<Signal>> {
+    pub async fn consume_first_signal(&mut self, task: &str, name: &str) -> Result<Option<Signal>> {
         self.write.consume_first_signal_async(task, name, self.now_ms).await
     }
 }

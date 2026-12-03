@@ -13,7 +13,7 @@ pub use cmd::{MAX_CONCURRENT_GIT_SUBPROCESSES, active_git_subprocesses};
 mod diff;
 pub mod read;
 mod repo;
-pub use repo::{RawOutput, clone_async, init_async};
+pub use repo::{RawOutput, clone, init};
 mod status;
 #[cfg(test)]
 mod tests;
@@ -191,7 +191,7 @@ pub struct Repo {
     root: PathBuf,
 }
 
-/// A working-tree snapshot made by [`Repo::snapshot_async`].
+/// A working-tree snapshot made by [`Repo::snapshot`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     /// The snapshot commit.

@@ -477,11 +477,11 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
 
     // 13. durable store sharing the same Database backend
     let durable = vibevalley_kit::rt::block_on(started.test_internals().service.durable()).unwrap();
-    vibevalley_kit::rt::block_on(durable.write_async(|tx| {
+    vibevalley_kit::rt::block_on(durable.write(|tx| {
         Box::pin(async move {
-            tx.create_conversation_async("dual-conv", "deepseek-flash").await?;
-            tx.append_entry_async("dual-conv", "pi.user", &json!({ "msg": "dual-db" })).await?;
-            tx.put_document_async("dual", "e2e", "state", &json!({ "ok": true })).await?;
+            tx.create_conversation("dual-conv", "deepseek-flash").await?;
+            tx.append_entry("dual-conv", "pi.user", &json!({ "msg": "dual-db" })).await?;
+            tx.put_document("dual", "e2e", "state", &json!({ "ok": true })).await?;
             Ok(())
         })
     }))
@@ -710,11 +710,11 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     );
 
     let durable2 = vibevalley_kit::rt::block_on(reopened.test_internals().service.durable()).unwrap();
-    let doc = vibevalley_kit::rt::block_on(durable2.read_async(|rd| Box::pin(rd.document_async("dual", "e2e", "state"))))
+    let doc = vibevalley_kit::rt::block_on(durable2.read(|rd| Box::pin(rd.document("dual", "e2e", "state"))))
         .unwrap()
         .unwrap();
     assert_eq!(doc.state, json!({ "ok": true }));
-    let entries2 = vibevalley_kit::rt::block_on(durable2.read_async(|rd| Box::pin(rd.entries_async("dual-conv", 0)))).unwrap();
+    let entries2 = vibevalley_kit::rt::block_on(durable2.read(|rd| Box::pin(rd.entries("dual-conv", 0)))).unwrap();
     assert_eq!(entries2.len(), 1);
     drop(durable2);
 

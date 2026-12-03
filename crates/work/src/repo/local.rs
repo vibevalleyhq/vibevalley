@@ -42,14 +42,14 @@ pub fn repo_problem(req: &NewRepo) -> String {
 }
 
 async fn open_repo(cwd: &Path) -> Option<vibevalley_git::Repo> {
-    vibevalley_git::Repo::discover_async(cwd).await.ok().flatten()
+    vibevalley_git::Repo::discover(cwd).await.ok().flatten()
 }
 
 async fn git_raw(cwd: &Path, args: &[&str]) -> Result<vibevalley_git::RawOutput, ApiError> {
     let repo = open_repo(cwd)
         .await
         .ok_or_else(|| refused(format!("{} is not a git repository", cwd.display())))?;
-    repo.run_async(args).await.map_err(|e| refused(e.to_string()))
+    repo.run(args).await.map_err(|e| refused(e.to_string()))
 }
 
 /// Git trimmed output, or `""` on failure.
@@ -348,10 +348,10 @@ impl Repo {
     /// Discovers the git root (or main worktree root) for `dir` and returns the matching managed/mounted repo name, if any.
     pub async fn infer_name_for_dir(&self, dir: &Path) -> Option<String> {
         let dir_real = tokio::fs::canonicalize(dir).await.ok()?;
-        let git_root_real = match vibevalley_git::Repo::discover_async(dir).await.ok().flatten() {
+        let git_root_real = match vibevalley_git::Repo::discover(dir).await.ok().flatten() {
             Some(repo) => {
                 let main_root = repo
-                    .worktrees_async()
+                    .worktrees()
                     .await
                     .ok()
                     .and_then(|ws| ws.into_iter().find(|w| w.is_main).map(|w| w.path))
@@ -371,13 +371,13 @@ impl Repo {
 
     /// Inspects working-tree and recent committed diffs for a local directory (used by `issue.diff.get`).
     pub async fn diff_dir(&self, repo_label: &str, dir: &Path) -> Result<vibevalley_protocol::Changes, ApiError> {
-        let Some(repo) = vibevalley_git::Repo::discover_async(dir).await.ok().flatten() else {
+        let Some(repo) = vibevalley_git::Repo::discover(dir).await.ok().flatten() else {
             return Ok(vibevalley_protocol::Changes {
                 repo: repo_label.to_string(),
                 ..Default::default()
             });
         };
-        let status = repo.status_async().await.map_err(|e| refused(e.to_string()))?;
+        let status = repo.status().await.map_err(|e| refused(e.to_string()))?;
         let change_code = |change: vibevalley_git::Change| -> &'static str {
             match change {
                 vibevalley_git::Change::Added | vibevalley_git::Change::Untracked => "A",
@@ -405,9 +405,9 @@ impl Repo {
             })
             .collect();
 
-        let default_base = if repo.branch_exists_async("main").await.unwrap_or(false) {
+        let default_base = if repo.branch_exists("main").await.unwrap_or(false) {
             Some("main".to_string())
-        } else if repo.branch_exists_async("master").await.unwrap_or(false) {
+        } else if repo.branch_exists("master").await.unwrap_or(false) {
             Some("master".to_string())
         } else {
             None
@@ -419,7 +419,7 @@ impl Repo {
         let (base_label, committed_diffs, git_commits) = if on_feature_branch {
             let base = default_base.as_deref().unwrap_or("main");
             let from = repo
-                .run_async(&["merge-base", base, "HEAD"])
+                .run(&["merge-base", base, "HEAD"])
                 .await
                 .ok()
                 .filter(|o| o.ok())
@@ -427,19 +427,17 @@ impl Repo {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| base.to_string());
             let diffs = repo
-                .diff_async(&vibevalley_git::DiffTarget::Range { from, to: "HEAD".into() }, None)
+                .diff(&vibevalley_git::DiffTarget::Range { from, to: "HEAD".into() }, None)
                 .await
                 .unwrap_or_default();
-            let commits = repo.log_async(Some(&format!("{base}..HEAD")), 0, 50).await.unwrap_or_default();
+            let commits = repo.log(Some(&format!("{base}..HEAD")), 0, 50).await.unwrap_or_default();
             (base.to_string(), diffs, commits)
         } else {
-            let has_parent = repo.commit_id_async("HEAD~1").await.is_ok();
+            let has_parent = repo.commit_id("HEAD~1").await.is_ok();
             let (diffs, commits) = if has_parent {
                 (
-                    repo.diff_async(&vibevalley_git::DiffTarget::Commit("HEAD".into()), None)
-                        .await
-                        .unwrap_or_default(),
-                    repo.log_async(Some("HEAD"), 0, 1).await.unwrap_or_default(),
+                    repo.diff(&vibevalley_git::DiffTarget::Commit("HEAD".into()), None).await.unwrap_or_default(),
+                    repo.log(Some("HEAD"), 0, 1).await.unwrap_or_default(),
                 )
             } else {
                 (Vec::new(), Vec::new())
@@ -448,7 +446,7 @@ impl Repo {
         };
 
         let uncommitted_diffs = if !status.entries.is_empty() {
-            repo.diff_async(&vibevalley_git::DiffTarget::Uncommitted, None).await.unwrap_or_default()
+            repo.diff(&vibevalley_git::DiffTarget::Uncommitted, None).await.unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -638,7 +636,7 @@ impl Repo {
                     Err(refused(t("server.repo.cloneFailedGh", &[])))
                 }
             } else {
-                vibevalley_git::clone_async(&url, &path)
+                vibevalley_git::clone(&url, &path)
                     .await
                     .map(|_| ())
                     .map_err(|_| refused(t("server.repo.cloneFailed", &[])))
@@ -855,10 +853,8 @@ impl Repo {
 
 async fn init_external_git(canon: &Path) -> Result<(), ApiError> {
     let initial_short = t("server.repo.commit.initialShort", &[]);
-    let repo = vibevalley_git::init_async(canon, Some("main"))
-        .await
-        .map_err(|e| refused(reason(&e.to_string())))?;
-    if repo.head_async().await.ok().flatten().is_none() {
+    let repo = vibevalley_git::init(canon, Some("main")).await.map_err(|e| refused(reason(&e.to_string())))?;
+    if repo.head().await.ok().flatten().is_none() {
         let _ = git_raw(canon, &["add", "-A"]).await;
         commit(canon, &initial_short).await?;
     }
@@ -927,9 +923,7 @@ async fn ensure_under(repos_root: &Path, name: &str) -> Result<PathBuf, ApiError
         return Err(refused(t("server.repo.outside", &[])));
     }
     if !tokio::fs::try_exists(path.join(".git")).await.unwrap_or(false) {
-        vibevalley_git::init_async(&path, Some("main"))
-            .await
-            .map_err(|e| refused(reason(&e.to_string())))?;
+        vibevalley_git::init(&path, Some("main")).await.map_err(|e| refused(reason(&e.to_string())))?;
         if !tokio::fs::try_exists(path.join(".gitignore")).await.unwrap_or(false) {
             tokio::fs::write(path.join(".gitignore"), GITIGNORE).await.map_err(|e| refused(e.to_string()))?;
         }
@@ -952,7 +946,7 @@ async fn ensure_under(repos_root: &Path, name: &str) -> Result<PathBuf, ApiError
     } else {
         let initial_short = t("server.repo.commit.initialShort", &[]);
         let has_head = match open_repo(&path).await {
-            Some(repo) => repo.head_async().await.ok().flatten().is_some(),
+            Some(repo) => repo.head().await.ok().flatten().is_some(),
             None => false,
         };
         if !has_head {

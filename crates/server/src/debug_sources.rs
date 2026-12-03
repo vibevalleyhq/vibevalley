@@ -202,10 +202,10 @@ impl DebugDataSource for ServerDebugSources {
             }
 
             let found = store
-                .read_async(move |r| {
+                .read(move |r| {
                     Box::pin(async move {
                         for id in candidates {
-                            if r.conversation_async(&id).await.is_ok() {
+                            if r.conversation(&id).await.is_ok() {
                                 return Ok(Some(id));
                             }
                         }

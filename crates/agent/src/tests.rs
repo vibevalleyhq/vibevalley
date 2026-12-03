@@ -250,16 +250,15 @@ async fn seed_crashed_mid_tool(db: &std::path::Path, conv: &str) -> String {
     let store = Store::open(db).await.unwrap();
     let conv = conv.to_owned();
     let gen_id = store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.create_conversation_async(&conv, "deepseek-flash").await?;
-                tx.append_entry_async(&conv, "pi.system", &json!({ "text": "You are a test.", "delta": false }))
+                tx.create_conversation(&conv, "deepseek-flash").await?;
+                tx.append_entry(&conv, "pi.system", &json!({ "text": "You are a test.", "delta": false }))
                     .await?;
-                tx.append_entry_async(&conv, "pi.user", &json!({ "text": "count it", "source": "user" }))
-                    .await?;
+                tx.append_entry(&conv, "pi.user", &json!({ "text": "count it", "source": "user" })).await?;
                 let call_msg = call("c1", "count", json!({})).message;
-                let (sub, _) = tx.submit_async(&conv, "r1", "prompt", &json!({ "text": "count it" }), None).await?;
-                let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                let (sub, _) = tx.submit(&conv, "r1", "prompt", &json!({ "text": "count it" }), None).await?;
+                let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
 
                 let mut gen_task = Task::new(GENERATION_KIND, crate::core::engine::PHASE_TOOL_JOIN);
                 gen_task.id = format!("gen-{}", sub.id);
@@ -280,7 +279,7 @@ async fn seed_crashed_mid_tool(db: &std::path::Path, conv: &str) -> String {
                     "requestId": "r1",
                     "iteration": 0,
                 });
-                let (child, _) = tx.create_task_async(child).await?;
+                let (child, _) = tx.create_task(child).await?;
 
                 gen_task.status = TaskStatus::Waiting;
                 gen_task.wait_mode = Some(crate::durable::WaitMode::AllSettled);
@@ -294,8 +293,8 @@ async fn seed_crashed_mid_tool(db: &std::path::Path, conv: &str) -> String {
                     "index": 0,
                     "batchCalls": [child.id],
                 });
-                tx.create_task_async(gen_task.clone()).await?;
-                tx.append_entry_async(
+                tx.create_task(gen_task.clone()).await?;
+                tx.append_entry(
                     &conv,
                     "pi.assistant",
                     &json!({
@@ -425,9 +424,9 @@ async fn governance_extension_allows_readonly_tools_and_parks_on_unsafe_tool() {
     let conv = worker_conversation("gov");
     let conv_seed = conv.clone();
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.create_conversation_async(&conv_seed, "deepseek-flash").await?;
+                tx.create_conversation(&conv_seed, "deepseek-flash").await?;
                 write_doc::<OarSessionDoc>(
                     tx,
                     CONVERSATION_SCOPE,
@@ -509,7 +508,7 @@ async fn governance_extension_allows_readonly_tools_and_parks_on_unsafe_tool() {
 
     let conv_read = conv.clone();
     let gov = store
-        .read_async(move |tx| Box::pin(async move { read_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
+        .read(move |tx| Box::pin(async move { read_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
         .await
         .unwrap();
     assert!(gov.pending_permissions.contains_key(&parked_task));
@@ -586,7 +585,7 @@ async fn grader_extension_uses_json_object_and_strips_fenced_verdict() {
     }
 
     let gov = store
-        .read_async(move |tx| Box::pin(async move { read_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, conv).await }))
+        .read(move |tx| Box::pin(async move { read_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, conv).await }))
         .await
         .unwrap();
     assert_eq!(gov.rubric_history.len(), 2);
@@ -668,7 +667,7 @@ async fn todo_extension_persists_graph_to_todo_doc_across_reopen() {
         let conv_read = conv.clone();
         let doc = h1
             .store()
-            .read_async(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
             .await
             .unwrap();
         assert_eq!(doc.items.len(), 1);
@@ -711,7 +710,7 @@ async fn standin_and_durable_follow_up_work_through_harness() {
         .unwrap();
     let conv_fu = conv.clone();
     store
-        .write_async(move |tx| Box::pin(async move { crate::core::inbox::submit_follow_up(tx, &conv_fu, "fu-1", "next thing", None).await }))
+        .write(move |tx| Box::pin(async move { crate::core::inbox::submit_follow_up(tx, &conv_fu, "fu-1", "next thing", None).await }))
         .await
         .unwrap();
     let done = harness.scheduler().wait(&task.id, Duration::from_secs(10)).await.unwrap();
@@ -721,7 +720,7 @@ async fn standin_and_durable_follow_up_work_through_harness() {
     let conv_save = conv.clone();
     let sections_save = sections.clone();
     store
-        .write_async(move |tx| Box::pin(async move { StandIn::save(tx, &conv_save, &sections_save, &[]).await }))
+        .write(move |tx| Box::pin(async move { StandIn::save(tx, &conv_save, &sections_save, &[]).await }))
         .await
         .unwrap();
     assert_eq!(harness.reconcile_sections(&conv).await.unwrap(), sections);

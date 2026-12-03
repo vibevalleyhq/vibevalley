@@ -35,9 +35,9 @@ impl Shell {
                 roots
                     .into_iter()
                     .filter_map(|(id, root)| {
-                        let repo = Repo::discover(&root).ok()??;
-                        let branch = repo.status().ok().and_then(|s| s.branch);
-                        let worktrees = repo.worktrees().unwrap_or_default();
+                        let repo = Repo::discover_blocking(&root).ok()??;
+                        let branch = repo.status_blocking().ok().and_then(|s| s.branch);
+                        let worktrees = repo.worktrees_blocking().unwrap_or_default();
                         Some((id, GitSummary { branch, worktrees }))
                     })
                     .collect::<Vec<_>>()
@@ -64,14 +64,14 @@ impl Shell {
         Self::bg(
             cx,
             move || -> Result<Option<GitSnapshot>, String> {
-                let Some(repo) = Repo::discover(&root).map_err(|e| e.to_string())? else {
+                let Some(repo) = Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
                     return Ok(None);
                 };
-                let status = repo.status().map_err(|e| e.to_string())?;
-                let branches = repo.branches().unwrap_or_default();
-                let worktrees = repo.worktrees().unwrap_or_default();
-                let log = repo.log(None, 0, 50).unwrap_or_default();
-                let lines = repo.line_changes().ok();
+                let status = repo.status_blocking().map_err(|e| e.to_string())?;
+                let branches = repo.branches_blocking().unwrap_or_default();
+                let worktrees = repo.worktrees_blocking().unwrap_or_default();
+                let log = repo.log_blocking(None, 0, 50).unwrap_or_default();
+                let lines = repo.line_changes_blocking().ok();
                 let mut worktree_activity = HashMap::new();
                 if worktrees.len() > 1 {
                     const MAX_WORKTREE_GIT_CONCURRENCY: usize = 4;
@@ -104,9 +104,9 @@ impl Shell {
                                 .iter()
                                 .map(|path| {
                                     scope.spawn(move || {
-                                        let act = if let Ok(Some(wrepo)) = Repo::discover(path) {
-                                            let wstatus = wrepo.status().ok();
-                                            let wlog = wrepo.log(None, 0, 1).unwrap_or_default();
+                                        let act = if let Ok(Some(wrepo)) = Repo::discover_blocking(path) {
+                                            let wstatus = wrepo.status_blocking().ok();
+                                            let wlog = wrepo.log_blocking(None, 0, 1).unwrap_or_default();
                                             let (changed, conflicts, ahead, behind) = match wstatus {
                                                 Some(st) => {
                                                     let conflicts = st
@@ -285,10 +285,10 @@ impl Shell {
                     if let Some(parent) = target_dir.parent() {
                         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                     }
-                    let Some(repo) = Repo::discover(&main_root).map_err(|e| e.to_string())? else {
+                    let Some(repo) = Repo::discover_blocking(&main_root).map_err(|e| e.to_string())? else {
                         return Err("not a git repository".into());
                     };
-                    let created = repo.worktree_add(&target_dir, &branch, None).map_err(|e| e.to_string())?;
+                    let created = repo.worktree_add_blocking(&target_dir, &branch, None).map_err(|e| e.to_string())?;
                     Ok::<PathBuf, String>(created.root().to_path_buf())
                 })
                 .await;
@@ -345,10 +345,10 @@ impl Shell {
         Self::bg(
             cx,
             move || -> Result<(), String> {
-                let Some(repo) = Repo::discover(&main_root).map_err(|e| e.to_string())? else {
+                let Some(repo) = Repo::discover_blocking(&main_root).map_err(|e| e.to_string())? else {
                     return Err("not a git repository".into());
                 };
-                repo.worktree_remove(&path, force).map_err(|e| e.to_string())
+                repo.worktree_remove_blocking(&path, force).map_err(|e| e.to_string())
             },
             move |s, result, cx| {
                 if let Err(e) = result {
@@ -375,7 +375,7 @@ impl Shell {
         Self::bg(
             cx,
             move || -> Result<(), String> {
-                let repo = Repo::discover(&root).map_err(|e| e.to_string())?.ok_or("not a repository")?;
+                let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a repository")?;
                 op(&repo).map_err(|e| e.to_string())
             },
             move |s, result, cx| {

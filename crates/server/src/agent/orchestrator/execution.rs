@@ -57,8 +57,8 @@ impl BrainProvider for Bound {
             let o = self.orchestrator.get().and_then(Weak::upgrade).ok_or(Error::Closed)?;
             let route = self
                 .store
-                .read_with_async(conv.to_owned(), |tx, conv| {
-                    Box::pin(async move { Ok(tx.document_async("conversation", conv, "pi.route").await?.map(|d| d.state)) })
+                .read_with(conv.to_owned(), |tx, conv| {
+                    Box::pin(async move { Ok(tx.document("conversation", conv, "pi.route").await?.map(|d| d.state)) })
                 })
                 .await?;
             let route: Route = route.map(serde_json::from_value).transpose()?.unwrap_or_else(|| Route {
@@ -279,17 +279,17 @@ impl Execution {
         }
         let conv = conversation.map(str::to_owned);
         self.store()
-            .read_with_async(conv, |tx, conv| {
+            .read_with(conv, |tx, conv| {
                 Box::pin(async move {
                     let documents = match conv {
-                        Some(id) => tx.document_async(governance::SCOPE, id, governance::GOVERNANCE).await?.into_iter().collect(),
-                        None => tx.documents_by_kind_async(governance::SCOPE, governance::GOVERNANCE).await?,
+                        Some(id) => tx.document(governance::SCOPE, id, governance::GOVERNANCE).await?.into_iter().collect(),
+                        None => tx.documents_by_kind(governance::SCOPE, governance::GOVERNANCE).await?,
                     };
                     let mut approvals = vec![];
                     for document in documents {
                         let pending: Governance = serde_json::from_value(document.state)?;
                         for (task_id, approval) in pending.pending_permissions {
-                            let task = tx.task_async(&task_id).await?;
+                            let task = tx.task(&task_id).await?;
                             if !matches!(task.status, TaskStatus::Sleeping | TaskStatus::Waiting) || task.conversation_id != document.scope_id {
                                 continue;
                             }
@@ -340,16 +340,16 @@ impl Execution {
         let inbox = format!("inbox:{profile}");
         let payload = serde_json::to_value(input)?;
         self.store()
-            .write_with_async((inbox, request, payload), |tx, (inbox, request, payload)| {
+            .write_with((inbox, request, payload), |tx, (inbox, request, payload)| {
                 Box::pin(async move {
-                    match tx.conversation_async(inbox).await {
+                    match tx.conversation(inbox).await {
                         Err(Error::Missing(_)) => {
-                            tx.create_conversation_async(inbox, "").await?;
+                            tx.create_conversation(inbox, "").await?;
                         }
                         Err(e) => return Err(e),
                         Ok(_) => (),
                     }
-                    tx.submit_async(inbox, request, "input", payload, None).await?;
+                    tx.submit(inbox, request, "input", payload, None).await?;
                     Ok(())
                 })
             })
@@ -359,10 +359,10 @@ impl Execution {
     pub(super) async fn has_inputs(&self, id: &str) -> Result<bool> {
         let inbox = format!("inbox:{id}");
         self.store()
-            .read_with_async(inbox, |tx, inbox| {
+            .read_with(inbox, |tx, inbox| {
                 Box::pin(async move {
                     Ok(tx
-                        .submissions_async(inbox)
+                        .submissions(inbox)
                         .await?
                         .iter()
                         .any(|s| matches!(s.status, SubmissionStatus::Queued | SubmissionStatus::Placed)))
@@ -374,9 +374,9 @@ impl Execution {
     pub(super) async fn batch(&self, profile: &str) -> Result<Vec<(String, Input)>> {
         let inbox = format!("inbox:{profile}");
         self.store()
-            .read_with_async(inbox, |tx, inbox| {
+            .read_with(inbox, |tx, inbox| {
                 Box::pin(async move {
-                    let subs = tx.submissions_async(inbox).await?;
+                    let subs = tx.submissions(inbox).await?;
                     // A batch that already owns a task must be delivered before newer inputs.
                     let status = if subs.iter().any(|s| s.status == SubmissionStatus::Placed) {
                         SubmissionStatus::Placed
@@ -394,20 +394,17 @@ impl Execution {
 
     pub(super) async fn stop(&self, profile: &str) -> Result<()> {
         let conv = profile.to_owned();
-        let tasks = self
-            .store()
-            .read_with_async(conv, |tx, conv| Box::pin(tx.tasks_by_conversation_async(conv)))
-            .await?;
+        let tasks = self.store().read_with(conv, |tx, conv| Box::pin(tx.tasks_by_conversation(conv))).await?;
         for t in tasks.into_iter().filter(|t| t.kind == generation_kind() && t.status != TaskStatus::Terminal) {
             self.scheduler.abort(&t.id).await?;
         }
         let inbox = format!("inbox:{profile}");
         let ids = self
             .store()
-            .read_with_async(inbox, |tx, inbox| {
+            .read_with(inbox, |tx, inbox| {
                 Box::pin(async move {
                     Ok(tx
-                        .submissions_async(inbox)
+                        .submissions(inbox)
                         .await?
                         .into_iter()
                         .filter(|s| s.status == SubmissionStatus::Queued)
@@ -424,10 +421,10 @@ impl Execution {
         let ids = ids.to_vec();
         let result = result.clone();
         self.store()
-            .write_with_async((ids, result), |tx, (ids, result)| {
+            .write_with((ids, result), |tx, (ids, result)| {
                 Box::pin(async move {
                     for id in ids {
-                        tx.settle_async(id, if ok { SubmissionStatus::Done } else { SubmissionStatus::Unanswered }, result)
+                        tx.settle(id, if ok { SubmissionStatus::Done } else { SubmissionStatus::Unanswered }, result)
                             .await?;
                     }
                     Ok(())
@@ -474,9 +471,9 @@ impl Execution {
                 move |tx, _| {
                     Box::pin(async move {
                         for id in &requests {
-                            tx.set_submission_status_async(id, SubmissionStatus::Placed).await?;
+                            tx.set_submission_status(id, SubmissionStatus::Placed).await?;
                         }
-                        tx.put_document_async("conversation", &conv_owned, "pi.route", &route_val).await?;
+                        tx.put_document("conversation", &conv_owned, "pi.route", &route_val).await?;
                         Ok(())
                     })
                 },
@@ -491,7 +488,7 @@ impl Execution {
                 run.on(e).await;
             }
             let tid = task.id.clone();
-            let current = self.store().read_with_async(tid, |tx, tid| Box::pin(tx.task_async(tid))).await?;
+            let current = self.store().read_with(tid, |tx, tid| Box::pin(tx.task(tid))).await?;
             if current.status == TaskStatus::Terminal {
                 break current;
             }
@@ -521,9 +518,7 @@ impl Execution {
             let sub_id = sub.id.clone();
             let p = payload.clone();
             self.store()
-                .write_with_async((sub_id, p), |tx, (sub_id, p)| {
-                    Box::pin(tx.settle_async(sub_id, SubmissionStatus::Unanswered, p))
-                })
+                .write_with((sub_id, p), |tx, (sub_id, p)| Box::pin(tx.settle(sub_id, SubmissionStatus::Unanswered, p)))
                 .await?;
         }
         self.publish(run, &task).await?;
@@ -542,10 +537,10 @@ impl Execution {
         let task_id = task.id.clone();
         let replies = self
             .store()
-            .read_with_async((conv, task_id), |tx, (conv, task_id)| {
+            .read_with((conv, task_id), |tx, (conv, task_id)| {
                 Box::pin(async move {
                     let mut matched = Vec::new();
-                    for e in tx.entries_async(conv, 1).await? {
+                    for e in tx.entries(conv, 1).await? {
                         if e.kind != "pi.assistant" {
                             continue;
                         }
@@ -580,10 +575,10 @@ impl Execution {
     pub(super) async fn entries(&self, profile: &str) -> Result<Vec<EvalEntry>> {
         let conv = profile.to_owned();
         self.store()
-            .read_with_async(conv, |tx, conv| {
+            .read_with(conv, |tx, conv| {
                 Box::pin(async move {
                     let mut out = vec![];
-                    for e in tx.entries_async(conv, 1).await? {
+                    for e in tx.entries(conv, 1).await? {
                         match e.kind.as_str() {
                             "pi.user" => {
                                 let payload = serde_json::from_value::<UserEntryPayload>(e.payload).map_err(|err| {
@@ -620,9 +615,9 @@ impl Execution {
     pub(super) async fn latest_compaction(&self, conv: &str) -> Result<Option<(i64, String)>> {
         let conv = conv.to_owned();
         self.store()
-            .read_with_async(conv, |tx, conv| {
+            .read_with(conv, |tx, conv| {
                 Box::pin(async move {
-                    let found = tx.visible_entries_async(conv).await?.into_iter().rev().find(|e| e.kind == "pi.compaction");
+                    let found = tx.visible_entries(conv).await?.into_iter().rev().find(|e| e.kind == "pi.compaction");
                     found
                         .map(|e| {
                             let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).map_err(|err| {

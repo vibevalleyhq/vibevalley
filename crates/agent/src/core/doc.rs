@@ -20,7 +20,7 @@ pub trait DocSpec {
 }
 
 pub async fn read_doc_opt<D: DocSpec>(tx: &Read<'_>, scope: &str, scope_id: &str) -> durable::Result<Option<D::State>> {
-    tx.document_async(scope, scope_id, D::KIND)
+    tx.document(scope, scope_id, D::KIND)
         .await?
         .map(|doc| serde_json::from_value(doc.state).map_err(Into::into))
         .transpose()
@@ -32,7 +32,7 @@ pub async fn read_doc<D: DocSpec>(tx: &Read<'_>, scope: &str, scope_id: &str) ->
 
 pub async fn write_doc<D: DocSpec>(tx: &mut Tx<'_>, scope: &str, scope_id: &str, state: &D::State) -> durable::Result<Document> {
     let value = serde_json::to_value(state)?;
-    tx.put_document_async(scope, scope_id, D::KIND, &value).await
+    tx.put_document(scope, scope_id, D::KIND, &value).await
 }
 
 pub async fn update_doc<D: DocSpec>(

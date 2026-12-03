@@ -112,7 +112,7 @@ async fn interrupted_tool_recovers_without_repeating_completed_sibling_or_sleep(
     assert_eq!(r.replayed_sleeps, 1);
     assert_eq!(completed.load(Ordering::Relaxed), 1);
     let tid = t.id.clone();
-    assert_eq!(fresh.read_async(move |r| Box::pin(async move { r.children(&tid).await })).await?.len(), 2);
+    assert_eq!(fresh.read(move |r| Box::pin(async move { r.children(&tid).await })).await?.len(), 2);
     Ok(())
 }
 

@@ -259,7 +259,7 @@ async fn read_todos(fallback: &Mutex<Vec<Todo>>, ctx: &ToolContext) -> Result<Ve
     {
         let conv = ctx.conversation_id.clone();
         return store
-            .read_async(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await }))
             .await
             .map(|doc| doc.items)
             .map_err(|e| e.to_string());
@@ -277,7 +277,7 @@ async fn mutate_todos<R: Send + 'static>(
     {
         let conv = ctx.conversation_id.clone();
         return store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut doc = read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await?;
                     let res = f(&mut doc.items).map_err(crate::durable::Error::Invalid)?;

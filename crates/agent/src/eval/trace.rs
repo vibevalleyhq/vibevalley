@@ -43,10 +43,10 @@ pub struct TraceMetrics {
 pub async fn resolve_root_conversation(store: &Store, conv_id: Option<&str>) -> Result<String> {
     let conv_id = conv_id.map(str::to_owned);
     store
-        .read_async(move |r| {
+        .read(move |r| {
             Box::pin(async move {
                 if let Some(id) = conv_id {
-                    r.conversation_async(&id).await?;
+                    r.conversation(&id).await?;
                     return Ok(id);
                 }
                 let convs = r.conversations().await?;
@@ -104,7 +104,7 @@ pub async fn analyze_store(store: &Store, conv_id: &str, telemetry: &[TelemetryE
     let task_ids_read = task_ids.clone();
     let conv_id_read = conv_id.to_owned();
     let (usage, gov) = store
-        .read_async(move |r| {
+        .read(move |r| {
             Box::pin(async move {
                 let mut total = UsageTotals::default();
                 for cid in &conv_ids_read {
@@ -441,9 +441,9 @@ fn push_card(html: &mut String, label: &str, value: &str) {
 async fn collect_full_entries(store: &Store, conv_id: &str) -> Result<Vec<Entry>> {
     let conv_id = conv_id.to_owned();
     store
-        .read_async(move |r| {
+        .read(move |r| {
             Box::pin(async move {
-                let mut current = r.conversation_async(&conv_id).await?;
+                let mut current = r.conversation(&conv_id).await?;
                 let mut limit = current.next_seq - 1;
                 let mut segments = Vec::new();
                 let mut seen = HashSet::new();
@@ -461,7 +461,7 @@ async fn collect_full_entries(store: &Store, conv_id: &str) -> Result<Vec<Entry>
                         break;
                     }
                     limit = limit.min(current.fork_entry_seq);
-                    current = r.conversation_async(&current.parent_id).await?;
+                    current = r.conversation(&current.parent_id).await?;
                 }
                 Ok(segments.into_iter().rev().flatten().collect())
             })

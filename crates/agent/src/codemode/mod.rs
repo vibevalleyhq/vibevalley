@@ -119,7 +119,7 @@ async fn exec(tc: TaskContext) -> Result<Transition> {
         }
     }
     let tid = tc.task.id.clone();
-    for child in tc.store.read_async(move |r| Box::pin(async move { r.children(&tid).await })).await? {
+    for child in tc.store.read(move |r| Box::pin(async move { r.children(&tid).await })).await? {
         if child.kind != TOOL || child.status != TaskStatus::Terminal || records.contains_key(&child.dedup_key) {
             continue;
         }

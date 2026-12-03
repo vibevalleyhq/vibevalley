@@ -1404,7 +1404,7 @@ pub(crate) async fn export_bundle(
             let ro = Store::open_any_read_only(&dest_dir).await.internal_ctx("verify exported store")?;
             let target_conv = durable.conversation_id.clone();
             let seq = ro
-                .read_async(move |r| Box::pin(async move { Ok(r.conversation_async(&target_conv).await.map(|c| (c.next_seq - 1).max(0)).unwrap_or(0)) }))
+                .read(move |r| Box::pin(async move { Ok(r.conversation(&target_conv).await.map(|c| (c.next_seq - 1).max(0)).unwrap_or(0)) }))
                 .await
                 .unwrap_or(0);
             let _ = ro.close().await;
@@ -1421,35 +1421,35 @@ pub(crate) async fn export_bundle(
             let root_conv = safe_id.clone();
             let detail_clone = detail.clone();
             let (entries_exported, tasks_exported, conversations_exported, at_seq) = store
-                .write_with_async((root_conv.clone(), detail_clone), |tx, (conv_id, detail)| {
+                .write_with((root_conv.clone(), detail_clone), |tx, (conv_id, detail)| {
                     Box::pin(async move {
-                        tx.create_conversation_async(conv_id, &detail.summary.runtime).await?;
+                        tx.create_conversation(conv_id, &detail.summary.runtime).await?;
                         let mut convs = 1u32;
                         let mut entries = 0u32;
                         let mut tasks = 0u32;
                         if let Some(sys) = &detail.system_prompt
                             && !sys.trim().is_empty()
                         {
-                            tx.append_entry_async(conv_id, "pi.system", &json!({ "text": sys })).await?;
+                            tx.append_entry(conv_id, "pi.system", &json!({ "text": sys })).await?;
                             entries += 1;
                         }
                         for turn in &detail.turns {
                             if let Some(prompt) = &turn.prompt
                                 && !prompt.trim().is_empty()
                             {
-                                tx.append_entry_async(conv_id, "pi.user", &json!({ "text": prompt })).await?;
+                                tx.append_entry(conv_id, "pi.user", &json!({ "text": prompt })).await?;
                                 entries += 1;
                             }
                             if !turn.events.is_empty() {
                                 for ev in &turn.events {
                                     match ev.event_type() {
                                         SessionEventType::AssistantMessage => {
-                                            tx.append_entry_async(conv_id, "pi.assistant", &json!({ "text": ev.text() })).await?;
+                                            tx.append_entry(conv_id, "pi.assistant", &json!({ "text": ev.text() })).await?;
                                             entries += 1;
                                         }
                                         SessionEventType::ToolCall => {
                                             let tool_name = ev.tool().unwrap_or("tool");
-                                            tx.append_entry_async(
+                                            tx.append_entry(
                                                 conv_id,
                                                 "pi.assistant",
                                                 &json!({
@@ -1466,7 +1466,7 @@ pub(crate) async fn export_bundle(
                                         }
                                         SessionEventType::ToolResult => {
                                             let tool_name = ev.tool().unwrap_or("tool");
-                                            tx.append_entry_async(
+                                            tx.append_entry(
                                                 conv_id,
                                                 "pi.tool_result",
                                                 &json!({
@@ -1480,7 +1480,7 @@ pub(crate) async fn export_bundle(
                                             entries += 1;
                                         }
                                         SessionEventType::RunError => {
-                                            tx.append_entry_async(conv_id, "pi.error", &json!({ "text": ev.text() })).await?;
+                                            tx.append_entry(conv_id, "pi.error", &json!({ "text": ev.text() })).await?;
                                             entries += 1;
                                         }
                                         _ => {}
@@ -1488,7 +1488,7 @@ pub(crate) async fn export_bundle(
                                 }
                             } else if !turn.raw_entries.is_empty() {
                                 for raw in &turn.raw_entries {
-                                    tx.append_entry_async(
+                                    tx.append_entry(
                                         conv_id,
                                         "pi.assistant",
                                         &json!({
@@ -1516,10 +1516,10 @@ pub(crate) async fn export_bundle(
                                 "path": node.path,
                                 "label": node.label,
                             });
-                            tx.create_task_async(task).await?;
+                            tx.create_task(task).await?;
                             tasks += 1;
-                            tx.create_owned_conversation_async(&child_conv, &detail.summary.runtime, &task_id).await?;
-                            tx.append_entry_async(
+                            tx.create_owned_conversation(&child_conv, &detail.summary.runtime, &task_id).await?;
+                            tx.append_entry(
                                 &child_conv,
                                 "pi.assistant",
                                 &json!({
@@ -1532,7 +1532,7 @@ pub(crate) async fn export_bundle(
                             convs += 1;
                             entries += 1;
                         }
-                        let head = tx.conversation_async(conv_id).await.map(|c| (c.next_seq - 1).max(0)).unwrap_or(0);
+                        let head = tx.conversation(conv_id).await.map(|c| (c.next_seq - 1).max(0)).unwrap_or(0);
                         Ok((entries, tasks, convs, head))
                     })
                 })

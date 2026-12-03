@@ -271,7 +271,7 @@ impl Shell {
                 let mut projects = prune_missing_projects(&store, loaded).await;
                 if projects.is_empty() {
                     let initial = vibevalley_kit::task::blocking(move || {
-                        cwd.filter(|dir| dir != Path::new("/") && vibevalley_git::Repo::discover(dir).ok().flatten().is_some())
+                        cwd.filter(|dir| dir != Path::new("/") && vibevalley_git::Repo::discover_blocking(dir).ok().flatten().is_some())
                             .or_else(|| projects::first_workspace_repo(&work_root))
                     })
                     .await;

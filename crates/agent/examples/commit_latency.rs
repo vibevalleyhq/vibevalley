@@ -27,10 +27,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     let before = Instant::now();
                     let k = key.clone();
                     let (enter, leave) = store
-                        .write_async(move |tx| {
+                        .write(move |tx| {
                             Box::pin(async move {
                                 let enter = Instant::now();
-                                tx.put_document_async("repo", &k, "bench", &json!({ "step": step })).await?;
+                                tx.put_document("repo", &k, "bench", &json!({ "step": step })).await?;
                                 Ok((enter, Instant::now()))
                             })
                         })

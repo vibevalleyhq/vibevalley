@@ -623,11 +623,11 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     // Emit a durable pi.inbox budget_reached alert and verify it lands immediately in InboxSlice & slice_snapshot.
     let conv = first.id.clone();
     let task_id = first.task_id.clone();
-    vibevalley_kit::rt::block_on(started.test_internals().agent.orchestrator.execution.store().write_async(|tx| {
+    vibevalley_kit::rt::block_on(started.test_internals().agent.orchestrator.execution.store().write(|tx| {
         let conv = conv.clone();
         let task_id = task_id.clone();
         Box::pin(async move {
-            tx.alert_async(
+            tx.alert(
                 Some(&conv),
                 &json!({
                     "kind": "budget_reached",

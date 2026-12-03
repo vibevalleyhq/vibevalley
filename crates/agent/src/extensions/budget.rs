@@ -22,7 +22,7 @@ pub async fn tree_spend(tx: &Read<'_>, conv: &str) -> Result<i64> {
         }
         let conv_usage = read_doc::<UsageDoc>(tx, CONVERSATION_SCOPE, &id).await?;
         total = total.saturating_add(conv_usage.cost_micros.unwrap_or_default());
-        let mut tasks = tx.tasks_by_conversation_async(&id).await?;
+        let mut tasks = tx.tasks_by_conversation(&id).await?;
         while let Some(task) = tasks.pop() {
             if !seen_tasks.insert(task.id.clone()) {
                 continue;
@@ -49,11 +49,11 @@ pub async fn set_budget(store: &Store, _scheduler: &Scheduler, conv: &str, task:
     let conv = conv.to_owned();
     let task = task.map(str::to_owned);
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.conversation_async(&conv).await?;
+                tx.conversation(&conv).await?;
                 if let Some(id) = &task
-                    && tx.task_async(id).await?.conversation_id != conv
+                    && tx.task(id).await?.conversation_id != conv
                 {
                     return Err(Error::Invalid("budget update belongs to another conversation".into()));
                 }
@@ -66,10 +66,10 @@ pub async fn set_budget(store: &Store, _scheduler: &Scheduler, conv: &str, task:
                 let rev = if prev != gov {
                     write_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv, &gov).await?.rev
                 } else {
-                    tx.document_async(CONVERSATION_SCOPE, &conv, GovernanceDoc::KIND).await?.map_or(0, |d| d.rev)
+                    tx.document(CONVERSATION_SCOPE, &conv, GovernanceDoc::KIND).await?.map_or(0, |d| d.rev)
                 };
                 if let Some(id) = &task {
-                    tx.send_signal_async(id, BUDGET_SIGNAL, Some(&format!("budget:{rev}")), &json!(snap)).await?;
+                    tx.send_signal(id, BUDGET_SIGNAL, Some(&format!("budget:{rev}")), &json!(snap)).await?;
                 }
                 Ok(snap)
             })
@@ -88,7 +88,7 @@ pub async fn check_budget(tx: &mut Tx<'_>, conv: &str, task: &str) -> Result<Bud
     let snap = budget_snapshot(tx, conv, max).await?;
     let next_status = if snap.reached { "budget_reached" } else { "active" };
     if snap.reached && (gov.status != "budget_reached" || gov.budget_snapshot != Some(snap)) {
-        tx.alert_async(
+        tx.alert(
             Some(conv),
             &json!({
                 "kind": "budget_reached",
@@ -114,7 +114,7 @@ pub async fn check_budget(tx: &mut Tx<'_>, conv: &str, task: &str) -> Result<Bud
 pub(crate) async fn check_budget_if_configured(store: &Store, conv: &str, task: &str) -> Result<Budget> {
     let conv_read = conv.to_owned();
     let configured = store
-        .read_async(move |tx| {
+        .read(move |tx| {
             Box::pin(async move {
                 Ok(read_doc_opt::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv_read)
                     .await?
@@ -129,7 +129,7 @@ pub(crate) async fn check_budget_if_configured(store: &Store, conv: &str, task: 
     let conv_write = conv.to_owned();
     let task_write = task.to_owned();
     store
-        .write_async(move |tx| Box::pin(async move { check_budget(tx, &conv_write, &task_write).await }))
+        .write(move |tx| Box::pin(async move { check_budget(tx, &conv_write, &task_write).await }))
         .await
 }
 

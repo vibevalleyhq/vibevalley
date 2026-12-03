@@ -390,7 +390,7 @@ async fn contributions_for_dirs(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<v
             let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
             let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]).await;
             let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
-            let top = vibevalley_git::Repo::discover_async(&dir).await.ok().flatten().map(|r| r.root().to_path_buf());
+            let top = vibevalley_git::Repo::discover(&dir).await.ok().flatten().map(|r| r.root().to_path_buf());
             let repo = vibevalley_protocol::Repo {
                 path: top.unwrap_or(dir).display().to_string(),
                 commits,
