@@ -1,30 +1,18 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline,
-    scan_single_line_comment, scan_title, scan_whitespace, scan_yaml_block, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_hidden, scan_keyword,
+    scan_newline, scan_title, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    ShowInfo,
-    Info,
-    AccDescr,
-    AccTitle,
-    Title,
-    Newline,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::ShowInfo => "showInfo",
-        Tok::Info => "info",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::Title => "TITLE",
-        Tok::Newline => "NEWLINE",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    ShowInfo => "showInfo",
+    Info => "info",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    Newline => "NEWLINE",
+});
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InfoAst {
@@ -34,9 +22,7 @@ pub struct InfoAst {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = false;
     let mut dead_yaml = false;
@@ -48,87 +34,34 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
 
     while p < n {
         let b = bytes[p];
-        if b == b's'
-            && let Some(end) = scan_keyword(src, p, "showInfo")
-        {
-            kinds.push(Some(Tok::ShowInfo));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b's' && tb.try_push(Tok::ShowInfo, scan_keyword(src, p, "showInfo"), &mut p) {
             continue;
         }
-        if b == b'i'
-            && let Some(end) = scan_keyword(src, p, "info")
-        {
-            kinds.push(Some(Tok::Info));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b'i' && tb.try_push(Tok::Info, scan_keyword(src, p, "info"), &mut p) {
             continue;
         }
         if matches!(b, b'\t' | b' ' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b'\t' | b' ' | b't')
-            && let Some(end) = scan_title(src, p)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'\r' | b'\n')
-            && let Some(end) = scan_newline(src, p)
-        {
-            kinds.push(Some(Tok::Newline));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'\t' | b' ')
-            && let Some(end) = scan_whitespace(src, p)
-        {
+        if let Some(end) = scan_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
             p = end;
             continue;
-        }
-        if b == b'-'
-            && let Some(end) = scan_yaml_block(src, p, &mut dead_yaml)
-        {
-            p = end;
-            continue;
-        }
-        if matches!(b, b'\t' | b' ' | b'%') {
-            if let Some(end) = scan_directive(src, p, &mut dead_dir) {
-                p = end;
-                continue;
-            }
-            if let Some(end) = scan_single_line_comment(src, p) {
-                p = end;
-                continue;
-            }
         }
         return Err(syntax_error(DiagramType::Info, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 pub fn parse_info(src: &str, origin: Option<&SourceMap<'_>>) -> Result<InfoAst, PeleError> {

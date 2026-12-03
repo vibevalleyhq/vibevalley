@@ -1,6 +1,6 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline,
     scan_single_line_comment, scan_string, scan_whitespace, scan_yaml_block, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
@@ -161,9 +161,7 @@ fn match_word_longer(src: &str, at: usize, word: &str, kind: GitToken) -> Option
 }
 
 fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<TokenStream<'a, GitToken>, PeleError> {
-    let mut kinds: Vec<Option<GitToken>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, GitToken> = TokenBuilder::new(src);
     let mut unclosed_descr = false;
     let mut yaml_dead = false;
     let mut dir_dead = false;
@@ -172,12 +170,6 @@ fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
     let n = bytes.len();
     let mut p = 0usize;
 
-    let push_tok = |kinds: &mut Vec<Option<GitToken>>, starts: &mut Vec<usize>, ends: &mut Vec<usize>, kind: GitToken, s: usize, e: usize| {
-        kinds.push(Some(kind));
-        starts.push(s);
-        ends.push(e);
-    };
-
     while p < n {
         let b = bytes[p];
 
@@ -185,19 +177,19 @@ fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
         if b == b'c'
             && let Some((k, e)) = match_word_longer(src, p, "cherry-pick", GitToken::CherryPick)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'g' && src[p..].starts_with("gitGraph:") {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::GitGraphColon, p, p + 9);
+            tb.push(GitToken::GitGraphColon, p, p + 9);
             p += 9;
             continue;
         }
         if b == b'H'
             && let Some((k, e)) = match_word_longer(src, p, "HIGHLIGHT", GitToken::Highlight)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
@@ -207,10 +199,10 @@ fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
             if let Some(ref_end) = scan_reference(src, p)
                 && ref_end > end
             {
-                push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Reference, p, ref_end);
+                tb.push(GitToken::Reference, p, ref_end);
                 p = ref_end;
             } else {
-                push_tok(&mut kinds, &mut starts, &mut ends, GitToken::GitGraph, p, end);
+                tb.push(GitToken::GitGraph, p, end);
                 p = end;
             }
             continue;
@@ -218,116 +210,116 @@ fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
         if b == b'c'
             && let Some((k, e)) = match_word_longer(src, p, "checkout", GitToken::Checkout)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'R'
             && let Some((k, e)) = match_word_longer(src, p, "REVERSE", GitToken::Reverse)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'p' && src[p..].starts_with("parent:") {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Parent, p, p + 7);
+            tb.push(GitToken::Parent, p, p + 7);
             p += 7;
             continue;
         }
         if b == b'c'
             && let Some((k, e)) = match_word_longer(src, p, "commit", GitToken::Commit)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'N'
             && let Some((k, e)) = match_word_longer(src, p, "NORMAL", GitToken::Normal)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'b'
             && let Some((k, e)) = match_word_longer(src, p, "branch", GitToken::Branch)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'o' && src[p..].starts_with("order:") {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Order, p, p + 6);
+            tb.push(GitToken::Order, p, p + 6);
             p += 6;
             continue;
         }
         if b == b's'
             && let Some((k, e)) = match_word_longer(src, p, "switch", GitToken::Switch)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b't' && src[p..].starts_with("type:") {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Type, p, p + 5);
+            tb.push(GitToken::Type, p, p + 5);
             p += 5;
             continue;
         }
         if b == b'm' {
             if let Some((k, e)) = match_word_longer(src, p, "merge", GitToken::Merge) {
-                push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+                tb.push(k, p, e);
                 p = e;
                 continue;
             }
             if src[p..].starts_with("msg:") {
-                push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Msg, p, p + 4);
+                tb.push(GitToken::Msg, p, p + 4);
                 p += 4;
                 continue;
             }
         }
         if b == b't' && src[p..].starts_with("tag:") {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Tag, p, p + 4);
+            tb.push(GitToken::Tag, p, p + 4);
             p += 4;
             continue;
         }
         if b == b'i' && src[p..].starts_with("id:") {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Id, p, p + 3);
+            tb.push(GitToken::Id, p, p + 3);
             p += 3;
             continue;
         }
         if b == b'L'
             && let Some((k, e)) = match_word_longer(src, p, "LR", GitToken::Lr)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'T'
             && let Some((k, e)) = match_word_longer(src, p, "TB", GitToken::Tb)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b'B'
             && let Some((k, e)) = match_word_longer(src, p, "BT", GitToken::Bt)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, k, p, e);
+            tb.push(k, p, e);
             p = e;
             continue;
         }
         if b == b':' {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Colon, p, p + 1);
+            tb.push(GitToken::Colon, p, p + 1);
             p += 1;
             continue;
         }
         if matches!(b, b' ' | b'\t' | b'a') {
             if let Some(e) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                push_tok(&mut kinds, &mut starts, &mut ends, GitToken::AccDescr, p, e);
+                tb.push(GitToken::AccDescr, p, e);
                 p = e;
                 continue;
             }
             if let Some(e) = scan_acc_title(src, p) {
-                push_tok(&mut kinds, &mut starts, &mut ends, GitToken::AccTitle, p, e);
+                tb.push(GitToken::AccTitle, p, e);
                 p = e;
                 continue;
             }
@@ -335,28 +327,28 @@ fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
         if matches!(b, b' ' | b'\t' | b't')
             && let Some(e) = scan_git_title(src, p)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Title, p, e);
+            tb.push(GitToken::Title, p, e);
             p = e;
             continue;
         }
         if b.is_ascii_digit()
             && let Some(e) = scan_int(src, p)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Int, p, e);
+            tb.push(GitToken::Int, p, e);
             p = e;
             continue;
         }
         if matches!(b, b'"' | b'\'')
             && let Some(e) = scan_string(src, p)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::String, p, e);
+            tb.push(GitToken::String, p, e);
             p = e;
             continue;
         }
         if matches!(b, b'\r' | b'\n')
             && let Some(e) = scan_newline(src, p)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Newline, p, e);
+            tb.push(GitToken::Newline, p, e);
             p = e;
             continue;
         }
@@ -383,17 +375,14 @@ fn tokenize_git<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
             }
         }
         if let Some(e) = scan_reference(src, p) {
-            push_tok(&mut kinds, &mut starts, &mut ends, GitToken::Reference, p, e);
+            tb.push(GitToken::Reference, p, e);
             p = e;
             continue;
         }
         return Err(syntax_error(DiagramType::GitGraph, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::time::Instant;
 
 use regex::Regex;
 use roxmltree::Document;
@@ -7,7 +6,10 @@ use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::diagram::journey::{JourneyModel, lexer::tokenize};
 use vibevalley_pele::{METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, TextMeasurer, TextStyle, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    Mutator, PAYLOADS, assert_inert_resolved, assert_resvg_parses, assert_timed_cases, check_both_modes, css_options, dark_options, load_fixture,
+    resolved_options,
+};
 
 const DAY: &str = "journey\n  title My working day\n  section Go to work\n    Make tea: 5: Me\n    Go upstairs: 3: Me\n    Do work: 1: Me, Cat\n  section Go home\n    Go downstairs: 5: Me\n    Sit down: 5: Me\n";
 
@@ -43,21 +45,6 @@ fn rects_of(svg: &str) -> Vec<(f64, f64, f64, f64)> {
             )
         })
         .collect()
-}
-
-fn check_both_modes(src: &str, extra_css: &RenderOptions<'_>, extra_res: &RenderOptions<'_>) -> bool {
-    let css = match render(src, extra_css) {
-        Ok(r) => r.svg,
-        Err(_) => return false,
-    };
-    let ctx: String = src.chars().take(160).collect();
-    assert_inert(&css, &ctx);
-    assert!(!css.contains("NaN") && !css.contains("Infinity"), "non-finite coord in {ctx}");
-
-    let resolved = render(src, extra_res).expect("resolved render should succeed when css succeeded");
-    assert_inert_resolved(&resolved.svg, &ctx);
-    assert_resvg_parses(&resolved.svg, &ctx);
-    true
 }
 
 #[test]
@@ -547,10 +534,5 @@ fn journey_stress_worst_cases() {
             }),
         ),
     ];
-    for (name, run) in cases {
-        let start = Instant::now();
-        run();
-        let elapsed = start.elapsed().as_millis();
-        assert!(elapsed < 3000, "journey stress '{name}' took {elapsed}ms");
-    }
+    assert_timed_cases(&cases, 3000);
 }

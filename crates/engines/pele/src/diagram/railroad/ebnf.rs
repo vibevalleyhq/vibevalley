@@ -1,5 +1,7 @@
 use crate::detect::DiagramType;
-use crate::diagram::common::{TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_keyword, scan_string, scan_yaml_block, title_value};
+use crate::diagram::common::{
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, scan_string, scan_yaml_block, title_value,
+};
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::is_space_char;
 
@@ -9,58 +11,30 @@ use super::common::{
 };
 use super::types::{RailroadNode, RailroadRule};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    Keyword,
-    Defines,
-    Equals,
-    Semicolon,
-    Bar,
-    Comma,
-    Group,
-    GroupEnd,
-    Option,
-    OptionEnd,
-    Repeat,
-    RepeatEnd,
-    Question,
-    Star,
-    Plus,
-    Minus,
-    Title,
-    AccTitle,
-    AccDescr,
-    Id,
-    String,
-    Special,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::Keyword => "railroad-ebnf-beta",
-        Tok::Defines => "::=",
-        Tok::Equals => "=",
-        Tok::Semicolon => ";",
-        Tok::Bar => "|",
-        Tok::Comma => ",",
-        Tok::Group => "(",
-        Tok::GroupEnd => ")",
-        Tok::Option => "[",
-        Tok::OptionEnd => "]",
-        Tok::Repeat => "{",
-        Tok::RepeatEnd => "}",
-        Tok::Question => "?",
-        Tok::Star => "*",
-        Tok::Plus => "+",
-        Tok::Minus => "-",
-        Tok::Title => "TITLE",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::Id => "EBNF_ID",
-        Tok::String => "EBNF_STRING",
-        Tok::Special => "EBNF_SPECIAL_SEQUENCE",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    Keyword => "railroad-ebnf-beta",
+    Defines => "::=",
+    Equals => "=",
+    Semicolon => ";",
+    Bar => "|",
+    Comma => ",",
+    Group => "(",
+    GroupEnd => ")",
+    Option => "[",
+    OptionEnd => "]",
+    Repeat => "{",
+    RepeatEnd => "}",
+    Question => "?",
+    Star => "*",
+    Plus => "+",
+    Minus => "-",
+    Title => "TITLE",
+    AccTitle => "ACC_TITLE",
+    AccDescr => "ACC_DESCR",
+    Id => "EBNF_ID",
+    String => "EBNF_STRING",
+    Special => "EBNF_SPECIAL_SEQUENCE",
+});
 
 /// Scans `? ... ?` containing at least one non-space char and no `?` or `;`.
 fn scan_special_sequence(src: &str, at: usize) -> Option<usize> {
@@ -99,9 +73,7 @@ fn scan_iso_comment(src: &str, at: usize, dead: &mut bool) -> Option<usize> {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = usize::MAX;
     let mut dead_yaml = false;
@@ -120,16 +92,12 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         {
             let id_end = scan_rr_id(src, p).unwrap_or(0);
             let (tok, end) = if id_end > kw_end { (Tok::Id, id_end) } else { (Tok::Keyword, kw_end) };
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(end);
+            tb.push(tok, p, end);
             p = end;
             continue;
         }
         if b == b':' && src[p..].starts_with("::=") {
-            kinds.push(Some(Tok::Defines));
-            starts.push(p);
-            ends.push(p + 3);
+            tb.push(Tok::Defines, p, p + 3);
             p += 3;
             continue;
         }
@@ -140,9 +108,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = end;
                 continue;
             }
-            kinds.push(Some(Tok::Group));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Group, p, p + 1);
             p += 1;
             continue;
         }
@@ -150,15 +116,11 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             if let Some(end) = scan_special_sequence(src, p)
                 && end > p + 1
             {
-                kinds.push(Some(Tok::Special));
-                starts.push(p);
-                ends.push(end);
+                tb.push(Tok::Special, p, end);
                 p = end;
                 continue;
             }
-            kinds.push(Some(Tok::Question));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Question, p, p + 1);
             p += 1;
             continue;
         }
@@ -169,9 +131,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = end;
                 continue;
             }
-            kinds.push(Some(Tok::Minus));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Minus, p, p + 1);
             p += 1;
             continue;
         }
@@ -190,53 +150,25 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             _ => None,
         };
         if let Some(tok) = single {
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(tok, p, p + 1);
             p += 1;
             continue;
         }
-        if b == b't'
-            && let Some(end) = scan_rr_title(src, p, true)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b't' && tb.try_push(Tok::Title, scan_rr_title(src, p, true), &mut p) {
             continue;
         }
         if b == b'a' {
-            if let Some(end) = scan_rr_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_rr_acc_title(src, p), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_rr_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_rr_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
         }
-        if (b.is_ascii_alphabetic() || b == b'_')
-            && let Some(end) = scan_rr_id(src, p)
-        {
-            kinds.push(Some(Tok::Id));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if (b.is_ascii_alphabetic() || b == b'_') && tb.try_push(Tok::Id, scan_rr_id(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_string(src, p)
-        {
-            kinds.push(Some(Tok::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
             continue;
         }
         if let Some(end) = scan_rr_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
@@ -252,10 +184,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         return Err(syntax_error(DiagramType::Railroad, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -7,24 +7,16 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::RequirementDb;
 pub use render::render_requirement;
 
-pub struct RequirementDiagram;
-
-impl DiagramSpec for RequirementDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Requirement
-    }
-
-    fn supports_math(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    RequirementDiagram,
+    DiagramType::Requirement,
+    supports_math = true,
+    parse = |src, ctx| {
         let mut db = RequirementDb::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -34,4 +26,4 @@ impl DiagramSpec for RequirementDiagram {
         parser::parse_requirement(src, &mut db, ctx.origin)?;
         Ok(ParsedModel::Requirement(db))
     }
-}
+);

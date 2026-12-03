@@ -1,4 +1,9 @@
-use crate::util::chars::{is_space_char, is_word};
+use crate::util::chars::is_word;
+
+pub(super) use crate::diagram::common::{
+    find_line_end, is_space_at, match_acc_header, match_dir, match_empty_call, match_kw_space, match_nodir, next_char, replace_nl_spaces, skip_hspaces,
+    skip_spaces,
+};
 
 use super::super::tokens::FlowToken;
 use super::FlowTokens;
@@ -36,123 +41,6 @@ const NODE_CHAR: [bool; 128] = {
     t
 };
 
-#[inline]
-pub(super) fn next_char(src: &str, p: usize) -> Option<(char, usize)> {
-    let ch = src[p..].chars().next()?;
-    Some((ch, ch.len_utf8()))
-}
-
-#[inline]
-pub(super) fn is_space_at(src: &str, p: usize) -> bool {
-    let bytes = src.as_bytes();
-    if p >= bytes.len() {
-        return false;
-    }
-    let b = bytes[p];
-    if b < 128 {
-        matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-    } else {
-        next_char(src, p).is_some_and(|(ch, _)| is_space_char(ch))
-    }
-}
-
-pub(super) fn skip_spaces(src: &str, mut p: usize) -> usize {
-    let bytes = src.as_bytes();
-    let n = bytes.len();
-    while p < n {
-        let b = bytes[p];
-        if b < 128 {
-            if matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
-                p += 1;
-            } else {
-                break;
-            }
-        } else if let Some((ch, len)) = next_char(src, p)
-            && is_space_char(ch)
-        {
-            p += len;
-        } else {
-            break;
-        }
-    }
-    p
-}
-
-pub(super) fn skip_hspaces(src: &str, mut p: usize) -> usize {
-    let bytes = src.as_bytes();
-    let n = bytes.len();
-    while p < n {
-        let b = bytes[p];
-        if b < 128 {
-            if matches!(b, b' ' | b'\t' | 0x0b | 0x0c) {
-                p += 1;
-            } else {
-                break;
-            }
-        } else if let Some((ch, len)) = next_char(src, p)
-            && is_space_char(ch)
-            && ch != '\n'
-            && ch != '\r'
-        {
-            p += len;
-        } else {
-            break;
-        }
-    }
-    p
-}
-
-pub(super) fn match_acc_header(src: &str, p: usize, kw: &str, delim: u8) -> Option<usize> {
-    if !src[p..].starts_with(kw) {
-        return None;
-    }
-    let q = skip_spaces(src, p + kw.len());
-    if src.as_bytes().get(q) != Some(&delim) {
-        return None;
-    }
-    Some(skip_spaces(src, q + 1))
-}
-
-pub(super) fn match_kw_space(src: &str, p: usize, kw: &str) -> Option<usize> {
-    if !src[p..].starts_with(kw) {
-        return None;
-    }
-    let after = p + kw.len();
-    let end = skip_spaces(src, after);
-    (end > after).then_some(end)
-}
-
-pub(super) fn match_nodir(src: &str, p: usize) -> Option<usize> {
-    let end = skip_spaces(src, p);
-    let last_nl = src[p..end].rfind('\n')?;
-    Some(p + last_nl + 1)
-}
-
-pub(super) fn match_dir(src: &str, p: usize) -> Option<usize> {
-    let q = skip_spaces(src, p);
-    let bytes = src.as_bytes();
-    for code in ["LR", "RL", "TB", "BT", "TD", "BR"] {
-        if src[q..].starts_with(code) {
-            let after = q + 2;
-            let next_word = bytes.get(after).is_some_and(|&b| is_word(b as u32));
-            if !next_word {
-                return Some(after);
-            }
-        }
-    }
-    if matches!(bytes.get(q), Some(b'<' | b'>' | b'^')) {
-        return Some(q + 1);
-    }
-    if bytes.get(q) == Some(&b'v') {
-        let after = q + 1;
-        let next_word = bytes.get(after).is_some_and(|&b| is_word(b as u32));
-        if !next_word {
-            return Some(after);
-        }
-    }
-    None
-}
-
 pub(super) fn match_newline(src: &str, p: usize) -> Option<usize> {
     let bytes = src.as_bytes();
     let mut q = p;
@@ -166,31 +54,6 @@ pub(super) fn match_newline(src: &str, p: usize) -> Option<usize> {
         }
     }
     (q > p).then_some(q)
-}
-
-pub(super) fn match_empty_call(src: &str, p: usize) -> Option<usize> {
-    let bytes = src.as_bytes();
-    if bytes.get(p) != Some(&b'(') {
-        return None;
-    }
-    let q = skip_spaces(src, p + 1);
-    if bytes.get(q) == Some(&b')') { Some(q + 1) } else { None }
-}
-
-pub(super) fn find_line_end(src: &str, p: usize) -> usize {
-    let bytes = src.as_bytes();
-    let mut q = p;
-    while q < bytes.len() {
-        let b = bytes[q];
-        if b == b'\n' || b == b'\r' {
-            return q;
-        }
-        if b == 0xe2 && bytes.get(q + 1) == Some(&0x80) && matches!(bytes.get(q + 2), Some(0xa8 | 0xa9)) {
-            return q;
-        }
-        q += 1;
-    }
-    bytes.len()
 }
 
 pub(super) fn match_direction_stmt(src: &str, p: usize, line_end: usize) -> Option<(FlowToken, usize)> {
@@ -215,25 +78,6 @@ pub(super) fn match_direction_stmt(src: &str, p: usize, line_end: usize) -> Opti
         }
     }
     None
-}
-
-pub(super) fn replace_nl_spaces(s: &str) -> String {
-    if !s.contains('\n') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < s.len() {
-        if s.as_bytes()[i] == b'\n' {
-            out.push_str("<br/>");
-            i = skip_spaces(s, i + 1);
-        } else {
-            let (ch, len) = next_char(s, i).unwrap();
-            out.push(ch);
-            i += len;
-        }
-    }
-    out
 }
 
 pub(super) struct Lexer<'a> {

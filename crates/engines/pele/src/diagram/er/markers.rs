@@ -1,3 +1,4 @@
+use crate::svg::builder::circle_box;
 use crate::svg::builder::num;
 
 use super::types::Cardinality;
@@ -18,10 +19,8 @@ pub fn er_marker(kind: Cardinality, x: f64, y: f64, dx: f64, dy: f64, hollow_fil
     let foot = || -> String { format!("M{}L{}L{}", at(0.0, -FOOT), at(FOOT_LENGTH, 0.0), at(0.0, FOOT)) };
     let ring = |back: f64| -> String {
         format!(
-            r#"<circle class="pele-marker" cx="{}" cy="{}" r="{}" fill="{hollow_fill}"/>"#,
-            num(x - dx * back),
-            num(y - dy * back),
-            num(RING),
+            r#"<circle class="pele-marker" {} fill="{hollow_fill}"/>"#,
+            circle_box(x - dx * back, y - dy * back, RING)
         )
     };
     let path = |d: String| -> String { format!(r#"<path class="pele-marker" d="{d}"/>"#) };

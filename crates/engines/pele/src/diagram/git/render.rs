@@ -6,8 +6,7 @@ use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{plain_label, turn_to_fit};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box, translate_attr};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::{Label, layout_label};
 use crate::util::yaml::YamlValue;
@@ -49,11 +48,8 @@ fn symbol_svg(commit_type: CommitType, x: f64, y: f64, color: &str, theme: &SvgT
     let at = format!(r#"cx="{}" cy="{}""#, num(x), num(y));
     match commit_type {
         CommitType::Highlight => format!(
-            r#"<rect x="{}" y="{}" width="{}" height="{}" rx="2" fill="{color}"/>"#,
-            num(x - DOT - 1.0),
-            num(y - DOT - 1.0),
-            num(2.0 * DOT + 2.0),
-            num(2.0 * DOT + 2.0),
+            r#"<rect {} rx="2" fill="{color}"/>"#,
+            rect_box(x - DOT - 1.0, y - DOT - 1.0, 2.0 * DOT + 2.0, 2.0 * DOT + 2.0)
         ),
         CommitType::Merge => format!(
             r#"<circle {at} r="{}" fill="{}" stroke="{color}" stroke-width="2"/><circle {at} r="2.5" fill="{color}"/>"#,
@@ -303,12 +299,9 @@ fn draw(model: &GitModel, ctx: &RenderContext<'_>, direction: GitDirection) -> R
                 let ink = ctx.palette.series_ink_fill(i, ctx.theme);
                 let label_attrs = format!(r#" class="pele-label"{}"#, if ink.is_empty() { &default_on_color } else { &ink });
                 branches_svg.push_str(&format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{color}"{rounded}/>{}"#,
-                    num(cx - w / 2.0),
-                    num(cy - h / 2.0),
-                    num(w),
-                    num(h),
-                    label_svg(name, cx, cy, &label_attrs, ctx.theme, None),
+                    r#"<rect {} fill="{color}"{rounded}/>{}"#,
+                    rect_box(cx - w / 2.0, cy - h / 2.0, w, h),
+                    label_svg(name, cx, cy, &label_attrs, ctx.theme, None)
                 ));
             }
             branches_svg.push_str("</g>");
@@ -448,12 +441,9 @@ fn draw(model: &GitModel, ctx: &RenderContext<'_>, direction: GitDirection) -> R
             let h = label.height;
             let back = |cx: f64, cy: f64| -> String {
                 format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="{}"/>"#,
-                    num(cx - w / 2.0 - 2.0),
-                    num(cy - h / 2.0 + 2.0),
-                    num(w + 4.0),
-                    num(h - 4.0),
-                    ctx.theme.bg(),
+                    r#"<rect {} rx="3" fill="{}"/>"#,
+                    rect_box(cx - w / 2.0 - 2.0, cy - h / 2.0 + 2.0, w + 4.0, h - 4.0),
+                    ctx.theme.bg()
                 )
             };
             if rotate {
@@ -568,30 +558,15 @@ fn draw(model: &GitModel, ctx: &RenderContext<'_>, direction: GitDirection) -> R
     }
 
     let content = format!(
-        r#"{}<g transform="translate({},{})">{inner_groups}</g>"#,
+        r#"{}<g {}>{inner_groups}</g>"#,
         label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
-        num(dx),
-        num(dy),
+        translate_attr(dx, dy)
     );
-    let svg = svg_document(
+    ctx.finish(
         "gitGraph",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

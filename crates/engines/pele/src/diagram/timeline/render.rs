@@ -2,9 +2,8 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{fit_label, plain_label, turn_to_fit};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box};
 use crate::svg::edges::{ARROW, marker};
-use crate::svg::root::{Accessible, svg_document};
 use crate::text::label::Label;
 use crate::util::yaml::YamlValue;
 
@@ -190,16 +189,7 @@ fn draw(model: &TimelineModel, ctx: &RenderContext<'_>, vertical: bool) -> Rende
     let left = pad + (width - body_w) / 2.0;
     let top = pad + title_h;
 
-    let box_svg = |x: f64, y: f64, w: f64, h: f64, attrs: &str| -> String {
-        format!(
-            r#"<rect x="{}" y="{}" width="{}" height="{}"{}/>"#,
-            num(x),
-            num(y),
-            num(w),
-            num(h),
-            ctx.theme.rounded(attrs),
-        )
-    };
+    let box_svg = |x: f64, y: f64, w: f64, h: f64, attrs: &str| -> String { format!(r#"<rect {}{}/>"#, rect_box(x, y, w, h), ctx.theme.rounded(attrs)) };
     let section_label = |group: &Group, w: f64| -> Label {
         fit_label(
             Some(&model.sections[group.section as usize]),
@@ -403,25 +393,11 @@ fn draw(model: &TimelineModel, ctx: &RenderContext<'_>, vertical: bool) -> Rende
         "{}{body}",
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
     );
-    let svg = svg_document(
+    ctx.finish(
         "timeline",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

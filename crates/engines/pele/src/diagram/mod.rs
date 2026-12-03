@@ -67,6 +67,39 @@ pub struct RenderContext<'a> {
     pub math: Option<&'a MathResolver<'a>>,
 }
 
+impl RenderContext<'_> {
+    pub fn svg_doc(&self, kind: &str, dims: (f64, f64, f64), acc: (Option<&str>, Option<&str>), content: &str) -> String {
+        crate::svg::root::svg_document(
+            kind,
+            dims.0,
+            dims.1,
+            dims.2,
+            self.options,
+            self.responsive,
+            self.theme,
+            self.palette,
+            crate::svg::root::Accessible {
+                acc_title: acc.0,
+                acc_descr: acc.1,
+            },
+            content,
+        )
+    }
+
+    pub fn finish(&self, kind: &str, dims: (f64, f64, f64), acc: (Option<&str>, Option<&str>), content: &str, links: Vec<crate::LinkInfo>) -> crate::Rendered {
+        crate::Rendered {
+            svg: self.svg_doc(kind, dims, acc, content),
+            width: dims.0,
+            height: dims.1,
+            links,
+        }
+    }
+
+    pub fn finish_plain(&self, kind: &str, dims: (f64, f64, f64), acc: (Option<&str>, Option<&str>), content: &str) -> crate::Rendered {
+        self.finish(kind, dims, acc, content, Vec::new())
+    }
+}
+
 /// Strongly typed parsed diagram models for all registered built-in diagram families.
 #[derive(Debug, Clone)]
 pub enum ParsedModel {
@@ -123,3 +156,28 @@ pub trait DiagramSpec: Send + Sync {
 
     fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError>;
 }
+
+macro_rules! impl_diagram_spec {
+    (
+        $name:ident, $ty:expr
+        $(, section = $sec:expr)?
+        $(, keep_comments = $kc:expr)?
+        $(, supports_math = $sm:expr)?
+        , parse = |$src:ident, $ctx:ident| $body:expr
+    ) => {
+        pub struct $name;
+
+        impl crate::diagram::DiagramSpec for $name {
+            fn diagram_type(&self) -> crate::detect::DiagramType {
+                $ty
+            }
+            $(fn section_name(&self) -> Option<&'static str> { Some($sec) })?
+            $(fn keep_comments(&self) -> bool { $kc })?
+            $(fn supports_math(&self) -> bool { $sm })?
+            fn parse_model(&self, $src: &str, $ctx: &crate::diagram::ParseContext<'_>) -> Result<crate::diagram::ParsedModel, crate::error::PeleError> {
+                $body
+            }
+        }
+    };
+}
+pub(crate) use impl_diagram_spec;

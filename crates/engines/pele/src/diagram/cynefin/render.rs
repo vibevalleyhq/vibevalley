@@ -4,9 +4,8 @@ use crate::Rendered;
 use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{esc_text, label_svg, num, push_group, rect_box};
 use crate::svg::edges::{marker, marker_trim};
-use crate::svg::root::{Accessible, svg_document};
 use crate::text::label::{Label, layout_label};
 use crate::util::yaml::YamlValue;
 
@@ -60,11 +59,7 @@ struct Block {
 }
 
 fn setting(config: &DiagramConfig, key: &str, fallback: f64, min: f64, max: f64) -> f64 {
-    let val = config.section("cynefin").and_then(|s| s.get(key)).and_then(YamlValue::as_f64);
-    match val {
-        Some(v) if v.is_finite() && v >= min && v <= max => v,
-        _ => fallback,
-    }
+    config.section_f64_in("cynefin", key, fallback, min, max)
 }
 
 pub fn render_cynefin(model: &CynefinModel, ctx: &RenderContext<'_>) -> Rendered {
@@ -310,14 +305,11 @@ pub fn render_cynefin(model: &CynefinModel, ctx: &RenderContext<'_>) -> Rendered
             };
             let item_attrs = format!(r#" class="pele-label" font-size="{}"{fill_attr}"#, num(item_size));
             out.push_str(&format!(
-                r#"<g class="{cls}"{data_id}><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{dash}{rounded}/>{}</g>"#,
-                num(b.cx - item.w / 2.0),
-                num(y),
-                num(item.w),
-                num(item.h),
+                r#"<g class="{cls}"{data_id}><rect {} fill="{}" stroke="{}"{dash}{rounded}/>{}</g>"#,
+                rect_box(b.cx - item.w / 2.0, y, item.w, item.h),
                 ctx.theme.bg(),
                 ctx.theme.border(),
-                label_svg(&item.label, b.cx, y + item.h / 2.0, &item_attrs, ctx.theme, ctx.icons),
+                label_svg(&item.label, b.cx, y + item.h / 2.0, &item_attrs, ctx.theme, ctx.icons)
             ));
             y += item.h;
         }
@@ -484,29 +476,13 @@ pub fn render_cynefin(model: &CynefinModel, ctx: &RenderContext<'_>) -> Rendered
     content.push_str(&boundaries);
     content.push_str(&ellipse);
     content.push_str(&domains_svg);
-    if !edges_svg.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-edges">{edges_svg}</g>"#));
-    }
+    push_group(&mut content, "pele-edges", &edges_svg);
 
-    let svg = svg_document(
+    ctx.finish(
         "cynefin",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

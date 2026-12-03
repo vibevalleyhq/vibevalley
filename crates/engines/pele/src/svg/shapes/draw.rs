@@ -1,3 +1,5 @@
+use crate::svg::builder::rect_box;
+use crate::svg::builder::xy_attrs;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use crate::svg::builder::num;
@@ -25,13 +27,7 @@ fn poly_el(points: &[f64], a: &str) -> String {
 }
 
 fn rect_el(w: f64, h: f64, a: &str, rx: &str) -> String {
-    format!(
-        r#"<rect x="{}" y="{}" width="{}" height="{}"{rx}{a}/>"#,
-        num(-w / 2.0),
-        num(-h / 2.0),
-        num(w),
-        num(h)
-    )
+    format!(r#"<rect {}{rx}{a}/>"#, rect_box(-w / 2.0, -h / 2.0, w, h))
 }
 
 fn brace(x: f64, h: f64, dir: f64, line: &str) -> String {
@@ -315,13 +311,7 @@ pub fn draw_shape(shape: ShapeKind, w: f64, h: f64, a: &str, line: &str, theme: 
             for i in 0..3 {
                 let x = -w / 2.0 + (2 - i) as f64 * 4.0;
                 let y = -h / 2.0 + i as f64 * 4.0;
-                out.push_str(&format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}"{rounded}/>"#,
-                    num(x),
-                    num(y),
-                    num(bw),
-                    num(bh)
-                ));
+                out.push_str(&format!(r#"<rect {}{rounded}/>"#, rect_box(x, y, bw, bh)));
             }
             out
         }
@@ -443,11 +433,8 @@ pub fn draw_shape(shape: ShapeKind, w: f64, h: f64, a: &str, line: &str, theme: 
         ShapeKind::Person => {
             let top = -h / 2.0;
             format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}" rx="12"{a}/><circle cy="{}" r="13"{a}/>"#,
-                num(-w / 2.0),
-                num(top + 26.0),
-                num(w),
-                num(h - 26.0),
+                r#"<rect {} rx="12"{a}/><circle cy="{}" r="13"{a}/>"#,
+                rect_box(-w / 2.0, top + 26.0, w, h - 26.0),
                 num(top + 14.0)
             )
         }
@@ -630,13 +617,9 @@ pub fn draw_shape(shape: ShapeKind, w: f64, h: f64, a: &str, line: &str, theme: 
         ShapeKind::CollapsedGroup => {
             let rounded = theme.rounded(a);
             format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}"{rounded}/><rect x="{}" y="{}" width="{}" height="{}"{rounded}/>"#,
-                num(-w / 2.0 + 6.0),
-                num(-h / 2.0 + 8.0),
-                num(w - 12.0),
-                num(h - 8.0),
-                num(-w / 2.0),
-                num(-h / 2.0),
+                r#"<rect {}{rounded}/><rect {} width="{}" height="{}"{rounded}/>"#,
+                rect_box(-w / 2.0 + 6.0, -h / 2.0 + 8.0, w - 12.0, h - 8.0),
+                xy_attrs(-w / 2.0, -h / 2.0),
                 num(w),
                 num(h - 4.0)
             )

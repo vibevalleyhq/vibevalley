@@ -20,8 +20,8 @@ use vibevalley_pele::{
 };
 
 use crate::support::{
-    Lcg, Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture,
-    resolved_options,
+    Lcg, Mutator, PAYLOADS, assert_close_msg as assert_close, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options,
+    dark_options, load_fixture, resolved_options,
 };
 
 fn parse_class(src: &str) -> ClassDb {
@@ -77,10 +77,6 @@ fn translate(svg: &str, id: &str) -> (f64, f64) {
     let re = Regex::new(r#"transform="translate\(([-\d.]+),([-\d.]+)\)""#).unwrap();
     let cap = re.captures(&g).unwrap_or_else(|| panic!("no translate on group {id}: {g}"));
     (cap[1].parse().unwrap(), cap[2].parse().unwrap())
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, ctx: &str) {
-    assert!((a - b).abs() <= tol, "{ctx}: {a} vs {b} (tol={tol})");
 }
 
 fn trim_js(s: &str) -> &str {

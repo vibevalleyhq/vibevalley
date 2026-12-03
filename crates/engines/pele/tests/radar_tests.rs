@@ -7,7 +7,10 @@ use vibevalley_pele::diagram::radar::parser::parse_radar;
 use vibevalley_pele::diagram::radar::render::{Point, closed_round_curve, relative_radius};
 use vibevalley_pele::{ErrorCode, ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert, assert_inert_resolved, assert_render_fast, assert_resvg_parses, check_both, check_corpus, css_options, dark_options, fuzz_mutated,
+    load_fixture, resolved_options,
+};
 
 const BASIC: &str = "radar-beta\n  axis A, B, C, D\n  curve one[\"First\"]{1,2,3,4}\n  curve two{4,3,2,1}";
 
@@ -257,21 +260,7 @@ fn radar_parser_compat_unit_helpers_and_degenerate_inputs() {
 fn radar_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
     let corpus = load_fixture("radar-corpus.json");
     assert_eq!(corpus.len(), 23);
-    let mut rendered_corpus = 0usize;
-    for src in &corpus {
-        if let Ok(r) = render(src, &css_options()) {
-            assert_inert(&r.svg, src);
-            rendered_corpus += 1;
-        }
-        if let Ok(r) = render(src, &resolved_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-        if let Ok(r) = render(src, &dark_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-    }
+    let rendered_corpus = check_corpus(&corpus, true);
     assert!(rendered_corpus >= 10, "rendered_corpus={rendered_corpus}");
 
     let mut rendered_hostile = 0usize;
@@ -285,16 +274,7 @@ fn radar_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
             format!("radar-beta\n accDescr {{\n {p}\n }}\n axis a, b\n curve x{{1,2}}"),
             format!("---\ntitle: \"{p}\"\nconfig:\n  radar:\n    width: \"{p}\"\n    curveTension: \"{p}\"\n---\nradar-beta\n axis a, b\n curve x{{1,2}}"),
         ];
-        for src in templates {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-                rendered_hostile += 1;
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-                assert_resvg_parses(&r.svg, &src);
-            }
-        }
+        rendered_hostile += templates.iter().filter(|src| check_both(src)).count();
         let opts = RenderOptions {
             id_prefix: Some(p.to_string()),
             font_family: Some(p.to_string()),
@@ -304,35 +284,29 @@ fn radar_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
     }
     assert!(rendered_hostile > 120, "rendered_hostile={rendered_hostile}");
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&[
-        "\"",
-        "'",
-        "[",
-        "]",
-        "{",
-        "}",
-        ":",
-        ",",
-        "\n",
-        "title ",
-        "axis ",
-        "curve c{1,2}",
-        "max 3",
-        "graticule polygon",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-            }
-        }
-    }
+    fuzz_mutated(
+        &corpus,
+        &[
+            "\"",
+            "'",
+            "[",
+            "]",
+            "{",
+            "}",
+            ":",
+            ",",
+            "\n",
+            "title ",
+            "axis ",
+            "curve c{1,2}",
+            "max 3",
+            "graticule polygon",
+        ],
+        3,
+        1000,
+        Some(4000),
+        true,
+    );
 }
 
 #[test]
@@ -368,11 +342,7 @@ fn radar_worst_cases_stay_linear() {
         format!("radar-beta\naxis a\ncurve c{{1}}\nmax {}", "9".repeat(n)),
         format!("radar-beta\ntitle {}", "x".repeat(n)),
     ];
-    for src in &render_cases {
-        let started = Instant::now();
-        let _ = render(src, &big);
-        assert!(started.elapsed().as_millis() < 2000);
-    }
+    assert_render_fast(&render_cases, &big, 2000);
     let over = render(&format!("radar-beta\n{}", "axis a\n".repeat(10000)), &css_options()).unwrap_err();
     assert_eq!(over.code, ErrorCode::Limit);
 }

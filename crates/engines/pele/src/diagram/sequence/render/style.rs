@@ -4,7 +4,7 @@ use crate::MonospacePart;
 use crate::config::MessageAlign;
 use crate::diagram::RenderContext;
 use crate::measure::{MonoMeasurer, TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, num};
+use crate::svg::builder::{esc, num, rect_box, xy_attrs};
 use crate::svg::edges::{ARROW, marker};
 use crate::svg::ink::ink;
 use crate::svg::theme::{SvgTheme, resolve_style};
@@ -409,18 +409,14 @@ impl Metrics {
     pub(super) fn badge_svg(&self, ctx: &RenderContext<'_>, index_val: f64, cx: f64, cy: f64, w: f64) -> String {
         let idx_str = format_seq_num(index_val);
         format!(
-            r#"<g class="pele-sequence-number"><rect x="{}" y="{}" width="{}" height="{}" rx="{}" fill="{}" stroke="none"/><text x="{}" y="{}" text-anchor="middle" font-size="{}" fill="{}" stroke="none">{}</text></g>"#,
-            num(cx - w / 2.0),
-            num(cy - BADGE_H / 2.0),
-            num(w),
-            num(BADGE_H),
+            r#"<g class="pele-sequence-number"><rect {} rx="{}" fill="{}" stroke="none"/><text {} text-anchor="middle" font-size="{}" fill="{}" stroke="none">{}</text></g>"#,
+            rect_box(cx - w / 2.0, cy - BADGE_H / 2.0, w, BADGE_H),
             num(BADGE_H / 2.0),
             ctx.theme.line(),
-            num(cx),
-            num(cy + self.tiny * 0.35),
+            xy_attrs(cx, cy + self.tiny * 0.35),
             num(self.tiny),
             ctx.theme.bg(),
-            esc(&idx_str),
+            esc(&idx_str)
         )
     }
 }

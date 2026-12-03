@@ -6,7 +6,10 @@ use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::diagram::packet::parser::parse_packet;
 use vibevalley_pele::{ErrorCode, ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert_resolved, assert_resvg_parses, check_both_with_opts as check_both, css_options, dark_options, fuzz_with, load_fixture,
+    resolved_options,
+};
 
 const TCP: &str = "packet\n0-15: \"Source Port\"\n16-31: \"Destination Port\"\n32-63: \"Sequence Number\"\n64: \"URG\"";
 
@@ -31,31 +34,6 @@ fn boxes(svg: &str) -> HashMap<String, f64> {
         }
     }
     out
-}
-
-fn check_both(src: &str, id_prefix: Option<&str>, font_family: Option<&str>) -> bool {
-    let opts_css = RenderOptions {
-        id_prefix: id_prefix.map(str::to_string),
-        font_family: font_family.map(str::to_string),
-        ..css_options()
-    };
-    let opts_res = RenderOptions {
-        id_prefix: id_prefix.map(str::to_string),
-        font_family: font_family.map(str::to_string),
-        ..resolved_options()
-    };
-    let ok = match render(src, &opts_css) {
-        Ok(r) => {
-            assert_inert(&r.svg, src);
-            true
-        }
-        Err(_) => false,
-    };
-    if let Ok(r) = render(src, &opts_res) {
-        assert_inert_resolved(&r.svg, src);
-        assert_resvg_parses(&r.svg, src);
-    }
-    ok
 }
 
 #[test]
@@ -289,15 +267,14 @@ fn packet_is_inert_for_corpus_hostile_and_mutated_inputs() {
     let esc_svg = render("packet\n0-31: \"<b>&amp;</b> <script>x</script>\"", &css_options()).unwrap().svg;
     assert!(esc_svg.contains("&lt;b&gt;&amp;&lt;/b&gt; &lt;script&gt;x&lt;/script&gt;"));
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&["\"", "'", ":", "-", "+", "\n", "title ", "0-7: \"", "+8: \""]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..2000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            check_both(&src, None, None);
-        }
-    }
+    fuzz_with(
+        &corpus,
+        &["\"", "'", ":", "-", "+", "\n", "title ", "0-7: \"", "+8: \""],
+        3,
+        2000,
+        Some(4000),
+        |src| check_both(src, None, None),
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use vibevalley_pele::svg::theme::{SvgTheme, ThemeMode, ThemePalette, resolve_sty
 use vibevalley_pele::text::label::layout_label;
 use vibevalley_pele::{METRICS_MEASURER, MathSvg, RenderOptions, TextMeasurer, TextStyle, render};
 
-use crate::support::{assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, resolved_options};
+use crate::support::{assert_close, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, resolved_options};
 
 const ON_LIGHT: &str = "var(--pele-fg-on-light,#1f1f1f)";
 const ON_DARK: &str = "var(--pele-fg-on-dark,#fff)";
@@ -371,10 +371,6 @@ fn curve_nums(route: &[f64], curve: Option<&str>, st: f64, et: f64, sr: Option<f
     let after_c = &d[d.find('C').unwrap() + 1..];
     let body = after_c.split('L').next().unwrap();
     body.split([' ', ',']).map(|s| s.parse::<f64>().unwrap()).collect()
-}
-
-fn assert_close(a: f64, b: f64, tol: f64) {
-    assert!((a - b).abs() <= tol, "expected {a} ≈ {b} (tol={tol})");
 }
 
 #[test]

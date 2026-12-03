@@ -391,3 +391,19 @@ pub fn linked(body: &str, url: &str, id: &str, links: &mut Vec<LinkInfo>, option
     });
     format!(r#"<a href="{}"{}{}>{body}</a>"#, esc(href), attrs, rel_attr(options))
 }
+
+pub fn linked_internal(body: &str, name: &str, id: &str, links: &mut Vec<LinkInfo>, options: &RenderOptions<'_>) -> String {
+    let safe = internal_link(name, options);
+    let target = esc(name);
+    let href_attr = if safe {
+        format!(r#" href="{target}"{}"#, rel_attr(options))
+    } else {
+        String::new()
+    };
+    links.push(LinkInfo {
+        id: id.to_string(),
+        href: name.to_string(),
+        internal: true,
+    });
+    format!(r#"<a class="internal-link"{href_attr} data-href="{target}">{body}</a>"#)
+}

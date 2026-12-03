@@ -2,7 +2,6 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::measure::TextStyle;
 use crate::svg::builder::label_svg;
-use crate::svg::root::{Accessible, svg_document};
 use crate::text::label::layout_label;
 
 use super::model::InfoModel;
@@ -28,25 +27,11 @@ pub fn render_info(model: &InfoModel, ctx: &RenderContext<'_>) -> Rendered {
         label_svg(&text, width / 2.0, pad + title_height + text.height / 2.0, &ver_attrs, ctx.theme, ctx.icons),
     );
 
-    let svg = svg_document(
+    ctx.finish(
         "info",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

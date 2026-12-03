@@ -2,8 +2,7 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{icon_svg, title_room, turn_to_fit};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box, translate_attr};
 use crate::svg::shapes::{ShapeKind, draw_shape, shape_inset, shape_size};
 use crate::svg::theme::class_names;
 use crate::svg::title::title_label;
@@ -324,14 +323,7 @@ fn draw(model: &MindmapModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
                 draw_shape(sk, w[i], h[i], &root_shape_attrs, &root_line_attrs, ctx.theme)
             }
         } else if pill {
-            format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{}"{tint}/>"#,
-                num(-w[i] / 2.0),
-                num(-h[i] / 2.0),
-                num(w[i]),
-                num(h[i]),
-                num(h[i] / 2.0),
-            )
+            format!(r#"<rect {} rx="{}"{tint}/>"#, rect_box(-w[i] / 2.0, -h[i] / 2.0, w[i], h[i]), num(h[i] / 2.0))
         } else {
             String::new()
         };
@@ -353,10 +345,9 @@ fn draw(model: &MindmapModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
             label_svg(label, shift, dy[i], r#" class="pele-label""#, ctx.theme, ctx.icons)
         };
         let group = format!(
-            r#"<g class="pele-node pele-shape-{shape_cls}{root_cls}{extra_cls}" data-id="{}" transform="translate({},{})">{inner}{lbl_svg}</g>"#,
+            r#"<g class="pele-node pele-shape-{shape_cls}{root_cls}{extra_cls}" data-id="{}" {}>{inner}{lbl_svg}</g>"#,
             esc_text(&node.node_id),
-            num(cx),
-            num(top + h[i] / 2.0),
+            translate_attr(cx, top + h[i] / 2.0)
         );
         if i > 0 {
             body.push_str(&group);
@@ -372,28 +363,10 @@ fn draw(model: &MindmapModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
     let total_height = (max_y - min_y + title_height + 2.0 * pad).ceil();
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let content = format!(
-        r#"{}<g transform="translate({},{})">{out}</g>"#,
+        r#"{}<g {}>{out}</g>"#,
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons),
-        num(pad - min_x + (width - max_x + min_x) / 2.0),
-        num(pad + title_height - min_y),
+        translate_attr(pad - min_x + (width - max_x + min_x) / 2.0, pad + title_height - min_y)
     );
 
-    let svg = svg_document(
-        "mindmap",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible::default(),
-        &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+    ctx.finish("mindmap", (total_width, total_height, size), (None, None), &content, Vec::new())
 }

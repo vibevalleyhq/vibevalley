@@ -1,4 +1,5 @@
-use crate::util::chars::{is_line_end, is_space, is_word};
+use crate::diagram::common::find_line_end;
+use crate::util::chars::{is_space, is_word};
 use crate::util::mirror::mirror_enum;
 use crate::util::unicode::is_unicode_letter;
 
@@ -47,15 +48,6 @@ mirror_enum!(
         LexState::ClassBody | LexState::NamespaceBody => Tok::EofInStruct,
     }
 );
-
-fn find_line_end(src: &str, from: usize) -> usize {
-    for (rel, ch) in src[from..].char_indices() {
-        if is_line_end(ch as u32) {
-            return from + rel;
-        }
-    }
-    src.len()
-}
 
 struct Lexer<'a> {
     src: &'a str,

@@ -5,20 +5,15 @@ pub mod parser;
 pub mod render;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::{SankeyLink, SankeyModel, SankeyNode};
 pub use layout::{Alignment, LayoutOptions, PlacedLink, PlacedNode, SankeyLayout, layout_sankey};
 
-pub struct SankeyDiagram;
-
-impl DiagramSpec for SankeyDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Sankey
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    SankeyDiagram,
+    DiagramType::Sankey,
+    parse = |src, ctx| {
         let mut model = SankeyModel::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -29,4 +24,4 @@ impl DiagramSpec for SankeyDiagram {
         parser::parse_sankey(&prepared, &mut model, Some(src), ctx.origin)?;
         Ok(ParsedModel::Sankey(model))
     }
-}
+);

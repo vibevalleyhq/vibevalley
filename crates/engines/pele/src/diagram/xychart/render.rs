@@ -6,8 +6,7 @@ use crate::diagram::RenderContext;
 use crate::diagram::common::cap_width;
 use crate::error::{ErrorCode, PeleError};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box, xy_attrs};
 use crate::text::label::{Label, layout_label};
 use crate::util::yaml::YamlValue;
 
@@ -49,9 +48,8 @@ fn aligned(label: &Label, x: f64, y: f64, anchor: &str, ctx: &RenderContext<'_>)
         let only = &label.lines[0][0];
         if only.icon.is_none() && only.math.is_none() && only.style.is_empty() {
             return format!(
-                r#"<text x="{}" y="{}" text-anchor="{anchor}">{}</text>"#,
-                num(x),
-                num(y + label.size * 0.35),
+                r#"<text {} text-anchor="{anchor}">{}</text>"#,
+                xy_attrs(x, y + label.size * 0.35),
                 esc(&only.text)
             );
         }
@@ -462,11 +460,7 @@ pub fn render_xychart(model: &XyChartModel, ctx: &RenderContext<'_>) -> Result<R
                         }
                         ty = (if out > 0.0 { by } else { by + bh }) - out * (tiny_height / 2.0 + 2.0);
                     }
-                    outside.push_str(&format!(
-                        r#"<text x="{}" y="{}" text-anchor="{anchor}">{label}</text>"#,
-                        num(tx),
-                        num(ty + tiny * 0.35)
-                    ));
+                    outside.push_str(&format!(r#"<text {} text-anchor="{anchor}">{label}</text>"#, xy_attrs(tx, ty + tiny * 0.35)));
                 }
                 series.push_str(&format!(r#"<g class="pele-series pele-bars"{id_attr} fill="{color}">{rects}</g>"#));
             }
@@ -578,13 +572,7 @@ pub fn render_xychart(model: &XyChartModel, ctx: &RenderContext<'_>) -> Result<R
         legend_out.push_str(&format!(r#"<g class="pele-legend-item" data-id="{}">"#, esc_text(&plots[index].title)));
         match plots[index].kind {
             PlotKind::Bar => {
-                legend_out.push_str(&format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" rx="2" fill="{color}"/>"#,
-                    num(lx),
-                    num(y - SWATCH / 2.0),
-                    num(SWATCH),
-                    num(SWATCH),
-                ));
+                legend_out.push_str(&format!(r#"<rect {} rx="2" fill="{color}"/>"#, rect_box(lx, y - SWATCH / 2.0, SWATCH, SWATCH)));
             }
             PlotKind::Line => {
                 legend_out.push_str(&format!(
@@ -630,19 +618,10 @@ pub fn render_xychart(model: &XyChartModel, ctx: &RenderContext<'_>) -> Result<R
         content.push_str(&format!(r#"<g class="pele-legend" font-size="{}">{legend_out}</g>"#, num(small)));
     }
 
-    let svg = svg_document(
+    let svg = ctx.svg_doc(
         "xychart",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
     );
     Ok(Rendered {

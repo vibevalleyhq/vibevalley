@@ -1,5 +1,7 @@
 use crate::detect::DiagramType;
-use crate::diagram::common::{TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_keyword, scan_string, title_value};
+use crate::diagram::common::{
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, scan_string, title_value,
+};
 use crate::error::{PeleError, SourceMap, syntax_error};
 
 use super::common::{
@@ -8,53 +10,28 @@ use super::common::{
 };
 use super::types::{RailroadNode, RailroadRule};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    Keyword,
-    Arrow,
-    Semicolon,
-    Slash,
-    And,
-    Not,
-    Question,
-    Star,
-    Plus,
-    Group,
-    GroupEnd,
-    Dot,
-    Title,
-    AccTitle,
-    AccDescr,
-    Id,
-    String,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::Keyword => "railroad-peg-beta",
-        Tok::Arrow => "<-",
-        Tok::Semicolon => ";",
-        Tok::Slash => "/",
-        Tok::And => "&",
-        Tok::Not => "!",
-        Tok::Question => "?",
-        Tok::Star => "*",
-        Tok::Plus => "+",
-        Tok::Group => "(",
-        Tok::GroupEnd => ")",
-        Tok::Dot => ".",
-        Tok::Title => "TITLE",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::Id => "PEG_ID",
-        Tok::String => "PEG_STRING",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    Keyword => "railroad-peg-beta",
+    Arrow => "<-",
+    Semicolon => ";",
+    Slash => "/",
+    And => "&",
+    Not => "!",
+    Question => "?",
+    Star => "*",
+    Plus => "+",
+    Group => "(",
+    GroupEnd => ")",
+    Dot => ".",
+    Title => "TITLE",
+    AccTitle => "ACC_TITLE",
+    AccDescr => "ACC_DESCR",
+    Id => "PEG_ID",
+    String => "PEG_STRING",
+});
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = usize::MAX;
     let mut dead_yaml = false;
@@ -71,16 +48,12 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         {
             let id_end = scan_rr_id(src, p).unwrap_or(0);
             let (tok, end) = if id_end > kw_end { (Tok::Id, id_end) } else { (Tok::Keyword, kw_end) };
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(end);
+            tb.push(tok, p, end);
             p = end;
             continue;
         }
         if b == b'<' && bytes.get(p + 1) == Some(&b'-') {
-            kinds.push(Some(Tok::Arrow));
-            starts.push(p);
-            ends.push(p + 2);
+            tb.push(Tok::Arrow, p, p + 2);
             p += 2;
             continue;
         }
@@ -98,53 +71,25 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             _ => None,
         };
         if let Some(tok) = single {
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(tok, p, p + 1);
             p += 1;
             continue;
         }
-        if b == b't'
-            && let Some(end) = scan_rr_title(src, p, true)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b't' && tb.try_push(Tok::Title, scan_rr_title(src, p, true), &mut p) {
             continue;
         }
         if b == b'a' {
-            if let Some(end) = scan_rr_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_rr_acc_title(src, p), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_rr_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_rr_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
         }
-        if (b.is_ascii_alphabetic() || b == b'_')
-            && let Some(end) = scan_rr_id(src, p)
-        {
-            kinds.push(Some(Tok::Id));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if (b.is_ascii_alphabetic() || b == b'_') && tb.try_push(Tok::Id, scan_rr_id(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_string(src, p)
-        {
-            kinds.push(Some(Tok::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
             continue;
         }
         if let Some(end) = scan_rr_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
@@ -161,10 +106,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         return Err(syntax_error(DiagramType::Railroad, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 fn predicate_label(node: &RailroadNode) -> String {

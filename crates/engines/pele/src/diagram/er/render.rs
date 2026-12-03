@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use indexmap::IndexMap;
 
@@ -8,18 +8,16 @@ use crate::diagram::common::{icon_svg, parse_generic_types, runs_across, turn_to
 use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, shift_layout};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num, shared_style, span_style, text_style};
+use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box, shared_style, span_style, text_style, translate_attr, xy_attrs};
 use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings};
 use crate::svg::edges::{Fill, FillRelation, casing, casings_svg, edge_label_svg, fill_under, route_path};
 use crate::svg::ink::{InkTone, extract_css_prop, ink, ink_fill, ink_tone, paints};
-use crate::svg::root::{Accessible, svg_document};
-use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_style, sets_fill};
+use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, sets_fill};
 use crate::svg::title::title_label;
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, Span, layout_label};
 use crate::util::chars::is_space_char;
-use crate::util::url::{internal_link, rel_attr};
-use crate::util::yaml::YamlValue;
+use crate::util::url::linked_internal;
 use crate::{IconResolver, LinkInfo, MonospacePart, Rendered};
 
 use super::db::ErDb;
@@ -45,10 +43,7 @@ const PORT_GAP: f64 = 18.0;
 const PORT_MARGIN: f64 = 14.0;
 
 fn number_option(config: &DiagramConfig, key: &str, fallback: f64) -> f64 {
-    match config.section("er").and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
-        Some(v) if v > 0.0 => v.min(2000.0),
-        _ => fallback,
-    }
+    config.section_f64_pos("er", key, fallback, 2000.0)
 }
 
 struct Row {
@@ -94,13 +89,7 @@ fn text_left(label: &Label, x: f64, y: f64, attrs: &str, theme: &SvgTheme, icons
         let only = &lines[0][0];
         // The short form collapses repeated spaces in monospace text.
         if only.icon.is_none() && only.math.is_none() && only.style == mono && !(mono != TextStyle::NONE && only.text.contains("  ")) {
-            return format!(
-                r#"<text{} x="{}" y="{}">{}</text>"#,
-                text_style(attrs, mono, theme),
-                num(x),
-                num(y),
-                esc(&only.text),
-            );
+            return format!(r#"<text{} {}>{}</text>"#, text_style(attrs, mono, theme), xy_attrs(x, y), esc(&only.text));
         }
     }
     let shared = shared_style(label);
@@ -247,20 +236,8 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
     let node_horizontal: Vec<bool> = (0..node_count).map(horizontal).collect();
 
     for (i, node) in graph.nodes.into_iter().enumerate() {
-        let style = if node.css_styles.is_empty() {
-            resolve_style(&node.css_compiled_styles)
-        } else {
-            let mut combined = node.css_compiled_styles.clone();
-            combined.extend(node.css_styles.iter().cloned());
-            resolve_style(&combined)
-        };
-        let mut base = TextStyle::NONE;
-        if style.bold {
-            base |= TextStyle::BOLD;
-        }
-        if style.italic {
-            base |= TextStyle::ITALIC;
-        }
+        let style = resolve_combined_style(&node.css_compiled_styles, &node.css_styles);
+        let base = style.text_style();
         let has_font_family = style.text.contains(r#""font-family:"#) || style.text.contains(";font-family:");
         let mono = if monospaced && !has_font_family { TextStyle::MONO } else { TextStyle::NONE };
         let name_size = style.font_size.unwrap_or(size);
@@ -487,17 +464,14 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
                 view.style.text,
             );
             clusters.push_str(&format!(
-                r#"<g class="pele-cluster{classes}" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"{} stroke="{}"{}/>{}</g>"#,
+                r#"<g class="pele-cluster{classes}" data-id="{}"><rect {} fill="{}"{} stroke="{}"{}/>{}</g>"#,
                 esc_text(&node.id),
-                num(x),
-                num(y),
-                num(c.w),
-                num(c.h),
+                rect_box(x, y, c.w, c.h),
                 ctx.theme.surface_alt(),
                 if sets_fill(&view.style.shape) { "" } else { r#" fill-opacity="0.5""# },
                 ctx.theme.border(),
                 ctx.theme.rounded(&view.style.shape),
-                label_svg(&view.label, title_x, y + 8.0 + view.label.height / 2.0, &title_attrs, ctx.theme, ctx.icons),
+                label_svg(&view.label, title_x, y + 8.0 + view.label.height / 2.0, &title_attrs, ctx.theme, ctx.icons)
             ));
             continue;
         }
@@ -522,19 +496,7 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
         let is_internal_link = classes.split(' ').any(|cls| cls == "internal-link");
         if is_internal_link && !name.is_empty() && ctx.options.links {
             // The name ends up in an href, so it gets the same check as a URL.
-            let safe = internal_link(&display, ctx.options);
-            let target = esc(&display);
-            let href_attr = if safe {
-                format!(r#" href="{target}"{}"#, rel_attr(ctx.options))
-            } else {
-                String::new()
-            };
-            name = format!(r#"<a class="internal-link"{href_attr} data-href="{target}">{name}</a>"#);
-            links.push(LinkInfo {
-                id: node.label.clone(),
-                href: display,
-                internal: true,
-            });
+            name = linked_internal(&name, &display, node.label.clone().as_str(), &mut links, ctx.options);
         }
 
         let body = if view.rows.is_empty() {
@@ -630,10 +592,9 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
             )
         };
         nodes_out.push_str(&format!(
-            r#"<g class="pele-node pele-entity{classes}" data-id="{}" transform="translate({},{})">{body}</g>"#,
+            r#"<g class="pele-node pele-entity{classes}" data-id="{}" {}>{body}</g>"#,
             esc_text(&node.label),
-            num(c.x),
-            num(c.y),
+            translate_attr(c.x, c.y)
         ));
     }
 
@@ -796,21 +757,7 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
         },
     );
 
-    let svg = svg_document(
-        "er",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
-        &content,
-    );
+    let svg = ctx.svg_doc("er", (width, height, size), (db.acc_title.as_deref(), db.acc_descr.as_deref()), &content);
 
     Rendered { svg, width, height, links }
 }
@@ -836,59 +783,21 @@ fn straighten(route: &[f64]) -> Vec<f64> {
     out
 }
 
-struct End {
-    edge_idx: usize,
-    at: usize,
-    toward: f64,
-}
-
 /// Spaces out edges meeting one side of a box so their cardinality markers do not overlap.
 fn spread_ends(cedges: &mut [CEdge], cnodes: &[CNode], views: &[NodeView]) {
-    let mut sides: BTreeMap<usize, Vec<End>> = BTreeMap::new();
-    let mut add = |node: usize, edge_idx: usize, route: &[f64], at: usize, next: usize| {
-        let c = &cnodes[node];
-        let dx = route[at] - c.x;
-        let dy = route[at + 1] - c.y;
-        let side = if (dy.abs() - c.h / 2.0).abs() < 0.5 {
-            if dy < 0.0 { 0usize } else { 2usize }
-        } else if (dx.abs() - c.w / 2.0).abs() < 0.5 {
-            if dx < 0.0 { 3usize } else { 1usize }
-        } else {
-            return;
-        };
-        let key = node * 4 + side;
-        let toward = route[next + (side & 1)];
-        sides.entry(key).or_default().push(End { edge_idx, at, toward });
-    };
-    for (edge_idx, e) in cedges.iter().enumerate() {
-        if e.src == e.dst || e.route.len() < 6 {
-            continue;
-        }
-        let last = e.route.len() - 3;
-        add(e.src, edge_idx, &e.route, 0, 3);
-        add(e.dst, edge_idx, &e.route, last, last - 3);
-    }
-    for (key, mut ends) in sides {
-        if ends.len() < 2 {
-            continue;
-        }
-        let node = key >> 2;
-        let vertical = (key & 1) == 1;
-        let length = if cnodes[node].is_group {
-            if vertical { cnodes[node].h } else { cnodes[node].w }
-        } else if vertical {
-            views[node].h
-        } else {
-            views[node].w
-        };
-        let step = PORT_GAP.min((length - 2.0 * PORT_MARGIN) / (ends.len() - 1) as f64).max(0.0);
-        let center = if vertical { cnodes[node].y } else { cnodes[node].x };
-        ends.sort_by(|a, b| a.toward.total_cmp(&b.toward));
-        let axis = usize::from(vertical);
-        for (i, end) in ends.iter().enumerate() {
-            cedges[end.edge_idx].route[end.at + axis] = center + (i as f64 - (ends.len() - 1) as f64 / 2.0) * step;
-        }
-    }
+    crate::svg::edges::spread_route_ends(
+        cnodes,
+        cedges,
+        |i| {
+            if cnodes[i].is_group {
+                (cnodes[i].w, cnodes[i].h)
+            } else {
+                (views[i].w, views[i].h)
+            }
+        },
+        PORT_MARGIN,
+        PORT_GAP,
+    );
 }
 
 #[inline]

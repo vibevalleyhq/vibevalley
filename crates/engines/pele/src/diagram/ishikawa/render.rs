@@ -2,9 +2,8 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{title_room, turn_to_fit};
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box};
 use crate::svg::edges::{ARROW, marker};
-use crate::svg::root::{Accessible, svg_document};
 use crate::text::label::{Label, layout_label};
 use crate::text::literal::break_label;
 
@@ -252,18 +251,7 @@ fn draw(model: &IshikawaModel, ctx: &RenderContext<'_>, down: bool) -> Rendered 
             min_y = min_y.min(box_y - cat.box_h / 2.0);
             max_y = max_y.max(box_y + cat.box_h / 2.0);
 
-            groups.push_str(&format!(
-                r#"<g class="pele-ishikawa-category" data-id="{}"><path class="pele-ishikawa-bones" d="{d}" fill="none" stroke="{line_color}"/>{}<rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{rounded}/>{}"#,
-                esc_text(&cat.node.text),
-                marker("arrow_point", ax, 0.0, SLANT / length, -sign / length, line_color, ""),
-                num(end_x - cat.box_w / 2.0),
-                num(box_y - cat.box_h / 2.0),
-                num(cat.box_w),
-                num(cat.box_h),
-                ctx.theme.surface(),
-                ctx.theme.border(),
-                label_svg(&cat.label, end_x, box_y, r#" class="pele-label""#, ctx.theme, ctx.icons),
-            ));
+            groups.push_str(&format!(r#"<g class="pele-ishikawa-category" data-id="{}"><path class="pele-ishikawa-bones" d="{d}" fill="none" stroke="{line_color}"/>{}<rect {} fill="{}" stroke="{}"{rounded}/>{}"#, esc_text(&cat.node.text), marker("arrow_point", ax, 0.0, SLANT / length, -sign / length, line_color, ""), rect_box(end_x - cat.box_w / 2.0, box_y - cat.box_h / 2.0, cat.box_w, cat.box_h), ctx.theme.surface(), ctx.theme.border(), label_svg(&cat.label, end_x, box_y, r#" class="pele-label""#, ctx.theme, ctx.icons)));
             if !texts.is_empty() {
                 groups.push_str(&format!(r#"<g class="pele-ishikawa-causes" font-size="{}">{texts}</g>"#, num(small)));
             }
@@ -301,24 +289,7 @@ fn draw(model: &IshikawaModel, ctx: &RenderContext<'_>, down: bool) -> Rendered 
     if !body.is_empty() {
         content.push_str(&format!(r#"<g transform="translate({},{})">{body}</g>"#, num(ox), num(oy)));
     }
-    let svg = svg_document(
-        "ishikawa",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible::default(),
-        &content,
-    );
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+    ctx.finish("ishikawa", (width, height, size), (None, None), &content, Vec::new())
 }
 
 fn vertical_causes(model: &IshikawaModel, ctx: &RenderContext<'_>) -> Rendered {
@@ -410,13 +381,10 @@ fn vertical_causes(model: &IshikawaModel, ctx: &RenderContext<'_>) -> Rendered {
         if depth < 2 {
             let rx = if depth == 0 { 12 } else { 4 };
             nodes_svg.push_str(&format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{rx}" fill="{}" stroke="{}"/>"#,
-                num(x),
-                num(cur_y),
-                num(w),
-                num(h),
+                r#"<rect {} rx="{rx}" fill="{}" stroke="{}"/>"#,
+                rect_box(x, cur_y, w, h),
                 ctx.theme.surface(),
-                ctx.theme.border(),
+                ctx.theme.border()
             ));
         }
         let mut lbl_attrs = String::from(r#" class="pele-label""#);
@@ -450,22 +418,5 @@ fn vertical_causes(model: &IshikawaModel, ctx: &RenderContext<'_>) -> Rendered {
         "{}{edges_svg}{nodes_svg}",
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons),
     );
-    let svg = svg_document(
-        "ishikawa",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible::default(),
-        &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+    ctx.finish("ishikawa", (total_width, total_height, size), (None, None), &content, Vec::new())
 }

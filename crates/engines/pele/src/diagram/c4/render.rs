@@ -4,10 +4,9 @@ use crate::diagram::RenderContext;
 use crate::diagram::common::{tighten, title_room};
 use crate::error::PeleError;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr};
 use crate::svg::edges::{ARROW, EdgePath, Fill, OverFill, casings_svg, edge_casing, marker, marker_trim, over_fills};
 use crate::svg::ink::{ink_fill, paints};
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::shapes::draw_shape;
 use crate::svg::theme::{ResolvedStyle, resolve_style};
 use crate::text::label::layout_label;
@@ -349,14 +348,11 @@ fn draw(db: &C4Db, ctx: &RenderContext<'_>, tight: bool, gap: f64) -> (Rendered,
             label_svg(&techn, cx, top + label.height + techn.height / 2.0, &techn_attrs, ctx.theme, None),
         );
         labels_out.push_str(&format!(
-            r#"<g class="pele-edge-label" data-id="{}">{tip}<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="{}"/>{}</g>"#,
+            r#"<g class="pele-edge-label" data-id="{}">{tip}<rect {} rx="3" fill="{}"/>{}</g>"#,
             esc_text(&id),
-            num(cx - lw / 2.0),
-            num(top),
-            num(lw),
-            num(lh),
+            rect_box(cx - lw / 2.0, top, lw, lh),
             ctx.theme.bg(),
-            wrap_link(&inner, rel.link.as_deref(), &id, &mut links, ctx.options),
+            wrap_link(&inner, rel.link.as_deref(), &id, &mut links, ctx.options)
         ));
     }
 
@@ -401,15 +397,12 @@ fn draw(db: &C4Db, ctx: &RenderContext<'_>, tight: bool, gap: f64) -> (Rendered,
             let kind_cls = if boundary.node_type.is_some() { "node" } else { "boundary" };
             let dash = if boundary.node_type.is_some() { "" } else { r#" stroke-dasharray="6 4""# };
             clusters.push_str(&format!(
-                r#"<g class="pele-cluster pele-c4-{kind_cls}" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="{}"{dash}{}/>{}</g>"#,
+                r#"<g class="pele-cluster pele-c4-{kind_cls}" data-id="{}"><rect {} fill="none" stroke="{}"{dash}{}/>{}</g>"#,
                 esc_text(&boundary.el.alias),
-                num(group.box_rect.x),
-                num(group.box_rect.y),
-                num(group.box_rect.w),
-                num(group.box_rect.h),
+                rect_box(group.box_rect.x, group.box_rect.y, group.box_rect.w, group.box_rect.h),
                 ctx.theme.border(),
                 ctx.theme.rounded(&style.shape),
-                wrap_link(&text, boundary.el.link.as_deref(), &boundary.el.alias, &mut links, ctx.options),
+                wrap_link(&text, boundary.el.link.as_deref(), &boundary.el.alias, &mut links, ctx.options)
             ));
         }
         for node in &group.nodes {
@@ -472,13 +465,12 @@ fn draw(db: &C4Db, ctx: &RenderContext<'_>, tight: bool, gap: f64) -> (Rendered,
             let inner = format!("{}{text}", draw_shape(b.form.shape_kind(), b.w, b.h, &shape_attrs, &line_attrs, ctx.theme));
             let ext_cls = if external { " pele-c4-external" } else { "" };
             nodes_out.push_str(&format!(
-                r#"<g class="pele-node pele-shape-{} pele-c4-{}{ext_cls}" data-id="{}" transform="translate({},{})">{}</g>"#,
+                r#"<g class="pele-node pele-shape-{} pele-c4-{}{ext_cls}" data-id="{}" {}>{}</g>"#,
                 b.form.as_str(),
                 shape.kind,
                 esc_text(&shape.el.alias),
-                num(b.x + b.w / 2.0),
-                num(b.y + b.h / 2.0),
-                wrap_link(&inner, shape.el.link.as_deref(), &shape.el.alias, &mut links, ctx.options),
+                translate_attr(b.x + b.w / 2.0, b.y + b.h / 2.0),
+                wrap_link(&inner, shape.el.link.as_deref(), &shape.el.alias, &mut links, ctx.options)
             ));
         }
     }
@@ -502,9 +494,7 @@ fn draw(db: &C4Db, ctx: &RenderContext<'_>, tight: bool, gap: f64) -> (Rendered,
 
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut inner_svg = String::new();
-    if !clusters.is_empty() {
-        inner_svg.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
+    push_group(&mut inner_svg, "pele-clusters", &clusters);
     inner_svg.push_str(&casings_svg(&casings, ctx.theme));
     if !edges_out.is_empty() {
         inner_svg.push_str(&format!(
@@ -512,32 +502,15 @@ fn draw(db: &C4Db, ctx: &RenderContext<'_>, tight: bool, gap: f64) -> (Rendered,
             ctx.theme.line(),
         ));
     }
-    if !nodes_out.is_empty() {
-        inner_svg.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
-    }
+    push_group(&mut inner_svg, "pele-nodes", &nodes_out);
     if !labels_out.is_empty() {
         inner_svg.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small)));
     }
     let content = format!(
-        r#"{}<g transform="translate({},{})">{inner_svg}</g>"#,
+        r#"{}<g {}>{inner_svg}</g>"#,
         label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
-        num(ox),
-        num(oy),
+        translate_attr(ox, oy)
     );
-    let svg = svg_document(
-        "c4",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
-        &content,
-    );
+    let svg = ctx.svg_doc("c4", (width, height, size), (db.acc_title.as_deref(), db.acc_descr.as_deref()), &content);
     (Rendered { svg, width, height, links }, lanes.squeezed)
 }

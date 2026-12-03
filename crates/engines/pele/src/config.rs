@@ -266,6 +266,27 @@ impl DiagramConfig {
     pub fn section(&self, name: &str) -> Option<&IndexMap<String, YamlValue>> {
         self.sections.get(name)
     }
+
+    pub fn section_f64_pos(&self, section: &str, key: &str, fallback: f64, max: f64) -> f64 {
+        match self.section(section).and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
+            Some(v) if v > 0.0 => v.min(max),
+            _ => fallback,
+        }
+    }
+
+    pub fn section_f64_in(&self, section: &str, key: &str, fallback: f64, min: f64, max: f64) -> f64 {
+        match self.section(section).and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
+            Some(v) if v.is_finite() && v >= min && v <= max => v,
+            _ => fallback,
+        }
+    }
+
+    pub fn section_f64_clamped(&self, section: &str, key: &str, fallback: f64, min: f64, max: f64) -> f64 {
+        match self.section(section).and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
+            Some(v) if v.is_finite() => v.clamp(min, max),
+            _ => fallback,
+        }
+    }
 }
 
 fn merge_opt<T: Clone>(target: &mut Option<T>, src: &Option<T>) {

@@ -10,25 +10,17 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::{AgentflowDb, AgentflowDbOptions, is_tool_definition};
 pub use graph::{AgentGraph, GraphEdge, GraphNode, build_agent_graph};
 pub use render::{PALETTE, render_agentflow};
 
-pub struct AgentflowDiagram;
-
-impl DiagramSpec for AgentflowDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Agentflow
-    }
-
-    fn keep_comments(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    AgentflowDiagram,
+    DiagramType::Agentflow,
+    keep_comments = true,
+    parse = |src, ctx| {
         let mut db = AgentflowDb::new(AgentflowDbOptions {
             max_edges: Some(ctx.max_edges),
             inherit_dir: ctx.config.flowchart.inherit_dir,
@@ -45,4 +37,4 @@ impl DiagramSpec for AgentflowDiagram {
         db.cached_graph = Some(graph);
         Ok(ParsedModel::Agentflow(Box::new(db)))
     }
-}
+);

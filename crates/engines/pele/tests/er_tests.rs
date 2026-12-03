@@ -11,36 +11,14 @@ use vibevalley_pele::diagram::er::{Cardinality, DocItem, ErDb, Identification, R
 use vibevalley_pele::{ErrorCode, LinkInfo, MathSvg, MonospacePart, ParseOptions, ParsedModel, RenderOptions, detect_type, parse, render, supports};
 
 use crate::support::{
-    Lcg, Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture,
-    resolved_options,
+    Lcg, Mutator, PAYLOADS, assert_close_msg as assert_close, assert_inert, assert_inert_resolved, assert_render_fast, assert_resvg_parses, assert_well_formed,
+    check_hostile_payloads, css_options, dark_options, load_fixture, resolved_options, svg_of, try_render_css, try_render_resolved,
 };
 
 fn parse_er_db(src: &str) -> ErDb {
     let mut db = ErDb::new();
     parse_er(src, &mut db, None).unwrap_or_else(|e| panic!("failed to parse ER:\n{src}\nerror: {e}"));
     db
-}
-
-fn try_render_css(src: &str) -> Option<String> {
-    match render(src, &css_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn try_render_resolved(src: &str) -> Option<String> {
-    match render(src, &resolved_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn svg_of(src: &str) -> String {
-    render(src, &css_options()).unwrap().svg
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, msg: &str) {
-    assert!((a - b).abs() <= tol, "{msg}: {a} vs {b} (tol={tol})");
 }
 
 struct EntityBox {
@@ -1369,20 +1347,7 @@ fn er_security_hostile_payloads_options_and_mutated_fuzz() {
         Box::new(|p| format!("erDiagram\n  %% {p}\n  A")),
     ];
 
-    let mut rendered = 0usize;
-    for tmpl in &templates {
-        for &payload in PAYLOADS {
-            let src = tmpl(payload);
-            if let Some(svg) = try_render_css(&src) {
-                assert_inert(&svg, &src);
-                rendered += 1;
-            }
-            if let Some(svg) = try_render_resolved(&src) {
-                assert_inert_resolved(&svg, &src);
-                assert_resvg_parses(&svg, &src);
-            }
-        }
-    }
+    let rendered = check_hostile_payloads(|p| templates.iter().map(|t| t(p)).collect());
     assert!(rendered > 450, "expected >450 rendered security templates, got {rendered}");
 
     // Escapes what it shows.
@@ -1646,11 +1611,7 @@ fn er_stress_worst_cases_and_default_limit() {
         ),
         ("alias repeated 10,000 times", format!("erDiagram\n{}", "a[\"Some Alias\"]\n".repeat(10_000))),
     ];
-    for (name, src) in &render_cases {
-        let started = Instant::now();
-        let _ = render(src, &big_render);
-        assert!(started.elapsed().as_millis() < 5000, "{name} took {:?}", started.elapsed());
-    }
+    assert_render_fast(render_cases.iter().map(|(_, s)| s), &big_render, 5000);
 
     // Default limit refusal.
     let err = render(&format!("erDiagram\n{}", "A ||--o{ B : r\n".repeat(5000)), &css_options()).unwrap_err();

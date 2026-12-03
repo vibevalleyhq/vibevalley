@@ -11,7 +11,8 @@ use vibevalley_pele::svg::theme::{SvgTheme, ThemeMode};
 use vibevalley_pele::{DiagramConfig, DiagramType, METRICS_MEASURER, ParseOptions, RenderOptions, parse, render, supports};
 
 use crate::support::{
-    Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture, resolved_options,
+    PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, fuzz_with, load_fixture,
+    resolved_options,
 };
 
 const BASIC: &str = "requirementDiagram\n\nrequirement test_req {\nid: 1\ntext: the test text.\nrisk: high\nverifymethod: test\n}\n\nelement test_entity {\ntype: simulation\ndocRef: reqs/test_entity\n}\n\ntest_entity - satisfies -> test_req\n";
@@ -561,31 +562,31 @@ fn requirement_security_hostile_payloads_direct_db_and_mutated_fuzz() {
 
     // Mutated fuzzing (1,000 samples).
     let corpus = load_fixture("requirement-corpus.json");
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend([
-        "\"",
-        "{",
-        "}",
-        ":",
-        ":::",
-        "\n",
-        "style a fill:",
-        "classDef c ",
-        "class a ",
-        " - contains -> ",
-        "accTitle: ",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    let mut fuzz_rendered = 0usize;
-    for i in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000
-            && let Ok(res) = render(&src, &resolved_options())
-        {
-            assert_inert_resolved(&res.svg, &format!("req fuzz #{i}"));
-            fuzz_rendered += 1;
-        }
-    }
+    let fuzz_rendered = fuzz_with(
+        &corpus,
+        &[
+            "\"",
+            "{",
+            "}",
+            ":",
+            ":::",
+            "\n",
+            "style a fill:",
+            "classDef c ",
+            "class a ",
+            " - contains -> ",
+            "accTitle: ",
+        ],
+        3,
+        1000,
+        Some(4000),
+        |src| {
+            render(src, &resolved_options()).is_ok_and(|r| {
+                assert_inert_resolved(&r.svg, src);
+                true
+            })
+        },
+    );
     assert!(fuzz_rendered > 50, "only rendered {fuzz_rendered}");
 
     // __proto__ / constructor as ids.

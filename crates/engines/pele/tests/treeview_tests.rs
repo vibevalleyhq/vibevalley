@@ -1,29 +1,16 @@
 use std::cell::RefCell;
-use std::time::Instant;
 
 use regex::Regex;
 use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::diagram::treeview::NodeType;
 use vibevalley_pele::{MonospacePart, ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert_resolved, assert_render_fast, assert_resvg_parses, check_both, css_options, dark_options, fuzz_mutated, load_fixture,
+    resolved_options,
+};
 
 const TREE: &str = "treeView-beta\n    my-project/\n        src/\n            index.js\n        package.json\n    README.md\n";
-
-fn check_both(src: &str) -> bool {
-    let ok = match render(src, &css_options()) {
-        Ok(r) => {
-            assert_inert(&r.svg, src);
-            true
-        }
-        Err(_) => false,
-    };
-    if let Ok(r) = render(src, &resolved_options()) {
-        assert_inert_resolved(&r.svg, src);
-        assert_resvg_parses(&r.svg, src);
-    }
-    ok
-}
 
 #[test]
 fn treeview_renders_hierarchy_box_drawing_errors_icons_and_monospace() {
@@ -274,16 +261,7 @@ fn treeview_is_inert_for_corpus_hostile_and_mutated_inputs() {
     }
     assert!(rendered > PAYLOADS.len() * 8, "rendered={rendered}");
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&[" :::", " icon(", " ## ", "\"", "'", "\n", "    ", "├── ", "/"]);
-    let mut mutator = Mutator::new(&corpus, frags, 11);
-    let mut fuzz_ok = 0usize;
-    for _ in 0..2000 {
-        let src = mutator.next_sample();
-        if check_both(&src) {
-            fuzz_ok += 1;
-        }
-    }
+    let fuzz_ok = fuzz_mutated(&corpus, &[" :::", " icon(", " ## ", "\"", "'", "\n", "    ", "├── ", "/"], 11, 2000, None, true);
     assert!(fuzz_ok > 300, "fuzz_ok={fuzz_ok}");
 }
 
@@ -313,11 +291,7 @@ fn treeview_stays_fast_on_stress_inputs() {
         format!("{head}{}", "│   │   │\n".repeat(N / 10)),
         format!("{head}{}", "a ─ b\n".repeat(N / 6)),
     ];
-    for (i, src) in cases.iter().enumerate() {
-        let started = Instant::now();
-        let _ = render(src, &big);
-        assert!(started.elapsed().as_millis() < 2000, "slow treeview stress case #{i}: {:?}", started.elapsed());
-    }
+    assert_render_fast(&cases, &big, 2000);
     let over = render(&format!("{head}{}", "a\n".repeat(30_000)), &css_options()).unwrap_err();
     assert!(over.message.contains("limit of 50000"));
 }

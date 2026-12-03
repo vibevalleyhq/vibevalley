@@ -7,18 +7,16 @@ use crate::diagram::common::{runs_across, turn_to_fit};
 use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group};
 use crate::svg::cluster::Crossings;
 use crate::svg::edges::{EdgePath, Fill, OverFill, SideReach, casings_svg, edge_casing, edge_label_svg, marker, marker_trim, over_fills, route_path};
 use crate::svg::ink::{ink_fill, paints};
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::shapes::end_side;
-use crate::svg::theme::{ResolvedStyle, class_names, resolve_style, sets_fill};
+use crate::svg::theme::{ResolvedStyle, class_names, resolve_combined_style, sets_fill};
 use crate::svg::title::with_title;
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, layout_label};
 use crate::util::url::{linked, safe_url};
-use crate::util::yaml::YamlValue;
 use crate::{LinkInfo, Rendered};
 
 use super::db::StateDb;
@@ -87,10 +85,7 @@ struct View<'a> {
 }
 
 fn number_option(config: &DiagramConfig, key: &str, fallback: f64) -> f64 {
-    match config.section("state").and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
-        Some(v) if v > 0.0 => v.min(2000.0),
-        Some(_) | None => fallback,
-    }
+    config.section_f64_pos("state", key, fallback, 2000.0)
 }
 
 /// Mermaid keeps the quotes of a click statement's strings and strips them when it draws.
@@ -318,20 +313,8 @@ fn draw(db: &StateDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
 
     for i in 0..states {
         let node = views[i].node.expect("state view has node");
-        let style = if node.css_styles.is_empty() {
-            resolve_style(&node.css_compiled_styles)
-        } else {
-            let mut combined = node.css_compiled_styles.clone();
-            combined.extend(node.css_styles.iter().cloned());
-            resolve_style(&combined)
-        };
-        let mut text_style = TextStyle::NONE;
-        if style.bold {
-            text_style |= TextStyle::BOLD;
-        }
-        if style.italic {
-            text_style |= TextStyle::ITALIC;
-        }
+        let style = resolve_combined_style(&node.css_compiled_styles, &node.css_styles);
+        let text_style = style.text_style();
         let font_size = style.font_size.unwrap_or(size);
         let is_across = across(i, &logical, &views);
         let kind = views[i].kind;
@@ -1021,9 +1004,7 @@ fn draw(db: &StateDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
     }
 
     let mut content = String::new();
-    if !clusters.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
+    push_group(&mut content, "pele-clusters", &clusters);
     if !dividers.is_empty() {
         content.push_str(&format!(r#"<g class="pele-dividers" stroke-dasharray="4 4"{rule_attrs}>{dividers}</g>"#));
     }
@@ -1040,28 +1021,13 @@ fn draw(db: &StateDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}{notes_out}</g>"#));
 
     let titled = with_title(db.title.as_deref(), ctx.measurer, size, pad, width, height, content, ctx.theme);
-    let svg = svg_document(
+    ctx.finish(
         "state",
-        titled.width,
-        titled.height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
+        (titled.width, titled.height, size),
+        (db.acc_title.as_deref(), db.acc_descr.as_deref()),
         &titled.content,
-    );
-
-    Rendered {
-        svg,
-        width: titled.width,
-        height: titled.height,
         links,
-    }
+    )
 }
 
 /// Picks where a composite's title sits in its title bar so edges entering from above do not cross it.

@@ -3,9 +3,8 @@ use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{cap_width, fit_text, title_room};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box, xy_attrs};
 use crate::svg::ink::ink_fill;
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::{SvgTheme, class_names, resolve_style, sets_fill};
 use crate::text::entities::decode_entities;
 use crate::text::label::layout_label;
@@ -145,21 +144,9 @@ pub fn render_treemap(model: &TreemapModel, ctx: &RenderContext<'_>) -> Rendered
             }
         };
 
-        let rect_prefix = format!(
-            r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{color}""#,
-            num(x),
-            num(y),
-            num(b.w),
-            num(b.h),
-        );
+        let rect_prefix = format!(r#"<rect {} fill="{color}""#, rect_box(x, y, b.w, b.h));
         let fixed = style.font_size;
-        let mut text_style = TextStyle::NONE;
-        if style.bold {
-            text_style |= TextStyle::BOLD;
-        }
-        if style.italic {
-            text_style |= TextStyle::ITALIC;
-        }
+        let text_style = style.text_style();
         let ink = if sets_fill(&style.shape) {
             ink_fill(&style.shape, &style.text, ctx.theme, None)
         } else {
@@ -195,12 +182,11 @@ pub fn render_treemap(model: &TreemapModel, ctx: &RenderContext<'_>) -> Rendered
                         String::new()
                     };
                     text.push_str(&format!(
-                        r#"<text x="{}" y="{}" font-weight="{}"{fs_attr}{ink}{}>{}</text>"#,
-                        num(x + SIDE + 2.0),
-                        num(baseline + label_size * 0.35),
+                        r#"<text {} font-weight="{}"{fs_attr}{ink}{}>{}</text>"#,
+                        xy_attrs(x + SIDE + 2.0, baseline + label_size * 0.35),
                         ctx.theme.heading_weight(),
                         style.text,
-                        esc(&lbl.text),
+                        esc(&lbl.text)
                     ));
                     drawn = Some(lbl.text);
                 }
@@ -211,12 +197,11 @@ pub fn render_treemap(model: &TreemapModel, ctx: &RenderContext<'_>) -> Rendered
                         ink.clone()
                     };
                     text.push_str(&format!(
-                        r#"<text class="pele-value" x="{}" y="{}" font-size="{}" text-anchor="end"{val_fill}{}>{}</text>"#,
-                        num(x + b.w - SIDE - 2.0),
-                        num(baseline + value_size * 0.35),
+                        r#"<text class="pele-value" {} font-size="{}" text-anchor="end"{val_fill}{}>{}</text>"#,
+                        xy_attrs(x + b.w - SIDE - 2.0, baseline + value_size * 0.35),
                         num(tiny),
                         style.text,
-                        esc(&value),
+                        esc(&value)
                     ));
                 }
             }
@@ -225,13 +210,7 @@ pub fn render_treemap(model: &TreemapModel, ctx: &RenderContext<'_>) -> Rendered
                 let raw_attrs = format!(r#"{tint} stroke="{color}"{}"#, style.shape);
                 format!("{rect_prefix}{}/>", corners(&raw_attrs, b, ctx.theme))
             } else {
-                format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" fill="none"/>"#,
-                    num(x),
-                    num(y),
-                    num(b.w),
-                    num(b.h),
-                )
+                format!(r#"<rect {} fill="none"/>"#, rect_box(x, y, b.w, b.h))
             };
             sections_svg.push_str(&format!(
                 r#"<g class="pele-node pele-section{extra_cls}" {group_id}{}{shape}{text}</g>"#,
@@ -304,25 +283,11 @@ pub fn render_treemap(model: &TreemapModel, ctx: &RenderContext<'_>) -> Rendered
         ));
     }
 
-    let svg = svg_document(
+    ctx.finish(
         "treemap",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

@@ -8,9 +8,8 @@ use crate::diagram::RenderContext;
 use crate::diagram::common::fit_width;
 use crate::diagram::xychart::db::js_number_string;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num, shared_style, span_style, text_style};
+use crate::svg::builder::{circle_box, esc, esc_text, label_svg, num, rect_box, shared_style, span_style, text_style, xy_attrs};
 use crate::svg::edges::{marker, marker_trim};
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::{Label, layout_label};
 use crate::util::yaml::YamlValue;
@@ -266,12 +265,9 @@ fn draw<'a>(
             top + 4.0 * R,
         );
         pipelines.push_str(&format!(
-            r#"<g class="pele-wardley-pipeline" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{surface}" stroke="{border}"{rounded}/>"#,
+            r#"<g class="pele-wardley-pipeline" data-id="{}"><rect {} fill="{surface}" stroke="{border}"{rounded}/>"#,
             esc_text(&pipeline.node_id),
-            num(left - PIPELINE_PAD),
-            num(top),
-            num(right - left + 2.0 * PIPELINE_PAD),
-            num(4.0 * R),
+            rect_box(left - PIPELINE_PAD, top, right - left + 2.0 * PIPELINE_PAD, 4.0 * R)
         ));
         if xs.len() > 1 {
             pipelines.push_str(&format!(
@@ -425,11 +421,9 @@ fn draw<'a>(
         }
         grow(&mut min_x, &mut min_y, &mut max_x, &mut max_y, tx - R, ty - R, tx + R, ty + R);
         trends.push_str(&format!(
-            r#"<g class="pele-wardley-trend" data-id="{}">{arrow}<circle cx="{}" cy="{}" r="{}" fill="{bg}" stroke="{accent}"/></g>"#,
+            r#"<g class="pele-wardley-trend" data-id="{}">{arrow}<circle {} fill="{bg}" stroke="{accent}"/></g>"#,
             esc_text(&trend.node_id),
-            num(tx),
-            num(ty),
-            num(R),
+            circle_box(tx, ty, R)
         ));
     }
 
@@ -451,11 +445,9 @@ fn draw<'a>(
                 SourceStrategy::Market => bg,
             };
             shape.push_str(&format!(
-                r#"<circle class="pele-wardley-{}" cx="{}" cy="{}" r="{}" fill="{fill}" stroke="{line_color}"/>"#,
+                r#"<circle class="pele-wardley-{}" {} fill="{fill}" stroke="{line_color}"/>"#,
                 strat.as_str(),
-                num(x),
-                num(y),
-                num(2.0 * R),
+                circle_box(x, y, 2.0 * R)
             ));
         }
         if strategy == Some(SourceStrategy::Market) {
@@ -470,36 +462,22 @@ fn draw<'a>(
                 num(x + bx),
             ));
             for (cx, cy) in [(x, y - tri), (x - bx, by), (x + bx, by)] {
-                shape.push_str(&format!(
-                    r#"<circle cx="{}" cy="{}" r="{}" fill="{bg}" stroke="{line_color}"/>"#,
-                    num(cx),
-                    num(cy),
-                    num(dot),
-                ));
+                shape.push_str(&format!(r#"<circle {} fill="{bg}" stroke="{line_color}"/>"#, circle_box(cx, cy, dot)));
             }
         } else if node.is_pipeline_parent {
             shape.push_str(&format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{bg}" stroke="{line_color}"/>"#,
-                num(x - SQUARE / 2.0),
-                num(y - SQUARE / 2.0),
-                num(SQUARE),
-                num(SQUARE),
+                r#"<rect {} fill="{bg}" stroke="{line_color}"/>"#,
+                rect_box(x - SQUARE / 2.0, y - SQUARE / 2.0, SQUARE, SQUARE)
             ));
         } else if !anchor {
-            shape.push_str(&format!(
-                r#"<circle cx="{}" cy="{}" r="{}" fill="{bg}" stroke="{line_color}"/>"#,
-                num(x),
-                num(y),
-                num(R),
-            ));
+            shape.push_str(&format!(r#"<circle {} fill="{bg}" stroke="{line_color}"/>"#, circle_box(x, y, R)));
         }
         if node.inertia == Some(true) {
             let offset = (if node.is_pipeline_parent { SQUARE / 2.0 } else { R }) + 10.0 + if strategy.is_some() { R + 4.0 } else { 0.0 };
             shape.push_str(&format!(
-                r#"<rect class="pele-wardley-inertia" x="{}" y="{}" width="4" height="{}" fill="{line_color}"/>"#,
-                num(x + offset),
-                num(y - R),
-                num(2.0 * R),
+                r#"<rect class="pele-wardley-inertia" {} width="4" height="{}" fill="{line_color}"/>"#,
+                xy_attrs(x + offset, y - R),
+                num(2.0 * R)
             ));
         }
 
@@ -621,10 +599,8 @@ fn draw<'a>(
             let r = 10.0f64.max(label.width / 2.0 + 4.0);
             grow(&mut min_x, &mut min_y, &mut max_x, &mut max_y, x - r, y - r, x + r, y + r);
             marks.push_str(&format!(
-                r#"<circle cx="{}" cy="{}" r="{}" fill="{bg}" stroke="{line_color}"/>{}"#,
-                num(x),
-                num(y),
-                num(r),
+                r#"<circle {} fill="{bg}" stroke="{line_color}"/>{}"#,
+                circle_box(x, y, r),
                 label_svg(&label, x, y, &mark_attrs, ctx.theme, ctx.icons)
             ));
         }
@@ -671,11 +647,8 @@ fn draw<'a>(
             y += line.height;
         }
         annotations.push_str(&format!(
-            r#"<g class="pele-wardley-annotations"><rect x="{}" y="{}" width="{}" height="{}" fill="{bg}" stroke="{border}"{rounded}/>{rows}</g>"#,
-            num(bx),
-            num(by),
-            num(width),
-            num(height),
+            r#"<g class="pele-wardley-annotations"><rect {} fill="{bg}" stroke="{border}"{rounded}/>{rows}</g>"#,
+            rect_box(bx, by, width, height)
         ));
     }
 
@@ -798,25 +771,11 @@ fn draw<'a>(
     content.push_str(&forces);
     content.push_str("</g>");
 
-    let svg = svg_document(
+    ctx.finish(
         "wardley",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

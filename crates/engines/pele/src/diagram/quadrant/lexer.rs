@@ -1,4 +1,4 @@
-use crate::diagram::common::word_at;
+use crate::diagram::common::{is_space_at, word_at};
 use crate::util::chars::{is_digit, is_letter, is_line_end, is_space, is_word};
 
 use super::tokens::QuadrantToken;
@@ -92,19 +92,6 @@ fn run_spaces(src: &str, mut q: usize) -> usize {
         }
     }
     q
-}
-
-fn is_space_at(src: &str, at: usize) -> bool {
-    let bytes = src.as_bytes();
-    if at >= bytes.len() {
-        return false;
-    }
-    let b = bytes[at];
-    if b < 128 {
-        is_space(b as u32)
-    } else {
-        src[at..].chars().next().is_some_and(|ch| is_space(ch as u32))
-    }
 }
 
 /// Mermaid's `(1)|(0(.\d+)?)`, where the dot is any character within a line.

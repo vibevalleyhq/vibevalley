@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
 
 use regex::Regex;
 use roxmltree::Document;
@@ -10,7 +9,10 @@ use vibevalley_pele::diagram::gantt::db::{GanttDb, parse_duration};
 use vibevalley_pele::diagram::gantt::lexer::tokenize;
 use vibevalley_pele::{ErrorCode, LinkInfo, ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert_resolved, assert_resvg_parses, assert_timed_cases, check_both_modes, css_options, dark_options, fuzz_with, load_fixture,
+    resolved_options,
+};
 
 fn dt(y: i64, m: i64, d: i64) -> i64 {
     make_date(y, m, d, 0, 0, 0, 0).unwrap()
@@ -68,21 +70,6 @@ fn bars_of(svg: &str) -> HashMap<String, (f64, f64)> {
         out.insert(cap[1].to_string(), (cap[2].parse().unwrap(), cap[3].parse().unwrap()));
     }
     out
-}
-
-fn check_both_modes(src: &str, extra_css: &RenderOptions<'_>, extra_res: &RenderOptions<'_>) -> bool {
-    let css = match render(src, extra_css) {
-        Ok(r) => r.svg,
-        Err(_) => return false,
-    };
-    let ctx: String = src.chars().take(160).collect();
-    assert_inert(&css, &ctx);
-    assert!(!css.contains("NaN") && !css.contains("Infinity"), "non-finite coord in {ctx}");
-
-    let resolved = render(src, extra_res).expect("resolved render should succeed when css succeeded");
-    assert_inert_resolved(&resolved.svg, &ctx);
-    assert_resvg_parses(&resolved.svg, &ctx);
-    true
 }
 
 #[test]
@@ -888,46 +875,45 @@ fn gantt_security_corpus_payloads_hostile_times_and_mutated_fuzz() {
     }
 
     // Mutated inputs fuzzing
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend([
-        "\"",
-        ":",
-        ",",
-        ";",
-        "#",
-        "\n",
-        "%",
-        " :a, 2014-01-01, 3d\n",
-        "click a1 href \"",
-        "click a1 call ",
-        "todayMarker ",
-        "axisFormat ",
-        "dateFormat ",
-        "excludes ",
-        "section ",
-        "title ",
-        "after ",
-        "until ",
-        "milestone, ",
-        "vert, ",
-        "crit, ",
-        "99999999d",
-        "0001-01-01",
-        "275760-09-13",
-        "-1",
-        "1e400",
-        "tickInterval 1millisecond\n",
-        "topAxis\n",
-        "x",
-        "X",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..800 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            check_both_modes(&src, &css, &res);
-        }
-    }
+    fuzz_with(
+        &corpus,
+        &[
+            "\"",
+            ":",
+            ",",
+            ";",
+            "#",
+            "\n",
+            "%",
+            " :a, 2014-01-01, 3d\n",
+            "click a1 href \"",
+            "click a1 call ",
+            "todayMarker ",
+            "axisFormat ",
+            "dateFormat ",
+            "excludes ",
+            "section ",
+            "title ",
+            "after ",
+            "until ",
+            "milestone, ",
+            "vert, ",
+            "crit, ",
+            "99999999d",
+            "0001-01-01",
+            "275760-09-13",
+            "-1",
+            "1e400",
+            "tickInterval 1millisecond\n",
+            "topAxis\n",
+            "x",
+            "X",
+        ],
+        3,
+        800,
+        Some(4000),
+        |src| check_both_modes(src, &css, &res),
+    );
 }
 
 #[test]
@@ -1047,12 +1033,7 @@ fn gantt_stress_worst_cases_and_work_limit() {
             }),
         ),
     ];
-    for (name, run) in cases {
-        let start = Instant::now();
-        run();
-        let elapsed = start.elapsed().as_millis();
-        assert!(elapsed < 5000, "gantt stress '{name}' took {elapsed}ms");
-    }
+    assert_timed_cases(&cases, 5000);
 
     // Refuses a schedule that would take too long, as ErrorCode::Limit
     let limit_src = format!("{head}excludes weekends\n{}", "T :2024-01-01, 10950d\n".repeat(400));

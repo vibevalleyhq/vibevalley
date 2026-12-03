@@ -1,95 +1,51 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_newline, scan_single_line_comment,
-    scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_directive,
+    scan_id_hyphen as scan_id, scan_newline, scan_single_line_comment, scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::{is_digit, is_space, is_word};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WardleyToken {
-    LBracket,
-    Comma,
-    RBracket,
-    At,
-    Slash,
-    LParen,
-    RParen,
-    Minus,
-    LBrace,
-    RBrace,
-    Number,
-    Arrow,
-    LinkPort,
-    LinkArrow,
-    LinkLabel,
-    Strategy,
-    Wardley,
-    Size,
-    Evolution,
-    Anchor,
-    Component,
-    Label,
-    Inertia,
-    Evolve,
-    Pipeline,
-    Note,
-    Annotations,
-    Annotation,
-    Accelerator,
-    Deaccelerator,
-    Name,
-    AccDescr,
-    AccTitle,
-    Title,
-    Int,
-    String,
-    Id,
-    Newline,
-}
-
-fn token_name(k: WardleyToken) -> &'static str {
-    match k {
-        WardleyToken::LBracket => "[",
-        WardleyToken::Comma => ",",
-        WardleyToken::RBracket => "]",
-        WardleyToken::At => "@",
-        WardleyToken::Slash => "/",
-        WardleyToken::LParen => "(",
-        WardleyToken::RParen => ")",
-        WardleyToken::Minus => "-",
-        WardleyToken::LBrace => "{",
-        WardleyToken::RBrace => "}",
-        WardleyToken::Number => "WARDLEY_NUMBER",
-        WardleyToken::Arrow => "ARROW",
-        WardleyToken::LinkPort => "LINK_PORT",
-        WardleyToken::LinkArrow => "LINK_ARROW",
-        WardleyToken::LinkLabel => "LINK_LABEL",
-        WardleyToken::Strategy => "STRATEGY",
-        WardleyToken::Wardley => "KW_WARDLEY",
-        WardleyToken::Size => "KW_SIZE",
-        WardleyToken::Evolution => "KW_EVOLUTION",
-        WardleyToken::Anchor => "KW_ANCHOR",
-        WardleyToken::Component => "KW_COMPONENT",
-        WardleyToken::Label => "KW_LABEL",
-        WardleyToken::Inertia => "KW_INERTIA",
-        WardleyToken::Evolve => "KW_EVOLVE",
-        WardleyToken::Pipeline => "KW_PIPELINE",
-        WardleyToken::Note => "KW_NOTE",
-        WardleyToken::Annotations => "KW_ANNOTATIONS",
-        WardleyToken::Annotation => "KW_ANNOTATION",
-        WardleyToken::Accelerator => "KW_ACCELERATOR",
-        WardleyToken::Deaccelerator => "KW_DEACCELERATOR",
-        WardleyToken::Name => "NAME_WITH_SPACES",
-        WardleyToken::AccDescr => "ACC_DESCR",
-        WardleyToken::AccTitle => "ACC_TITLE",
-        WardleyToken::Title => "TITLE",
-        WardleyToken::Int => "INT",
-        WardleyToken::String => "STRING",
-        WardleyToken::Id => "ID",
-        WardleyToken::Newline => "NEWLINE",
-    }
-}
+define_tok_enum!(enum WardleyToken, token_name {
+    LBracket => "[",
+    Comma => ",",
+    RBracket => "]",
+    At => "@",
+    Slash => "/",
+    LParen => "(",
+    RParen => ")",
+    Minus => "-",
+    LBrace => "{",
+    RBrace => "}",
+    Number => "WARDLEY_NUMBER",
+    Arrow => "ARROW",
+    LinkPort => "LINK_PORT",
+    LinkArrow => "LINK_ARROW",
+    LinkLabel => "LINK_LABEL",
+    Strategy => "STRATEGY",
+    Wardley => "KW_WARDLEY",
+    Size => "KW_SIZE",
+    Evolution => "KW_EVOLUTION",
+    Anchor => "KW_ANCHOR",
+    Component => "KW_COMPONENT",
+    Label => "KW_LABEL",
+    Inertia => "KW_INERTIA",
+    Evolve => "KW_EVOLVE",
+    Pipeline => "KW_PIPELINE",
+    Note => "KW_NOTE",
+    Annotations => "KW_ANNOTATIONS",
+    Annotation => "KW_ANNOTATION",
+    Accelerator => "KW_ACCELERATOR",
+    Deaccelerator => "KW_DEACCELERATOR",
+    Name => "NAME_WITH_SPACES",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    Int => "INT",
+    String => "STRING",
+    Id => "ID",
+    Newline => "NEWLINE",
+});
 
 struct DigitRunCache {
     from: usize,
@@ -216,26 +172,8 @@ fn scan_name_with_spaces(src: &str, p: usize) -> Option<usize> {
     }
 }
 
-fn scan_id(src: &str, at: usize) -> Option<usize> {
-    let bytes = src.as_bytes();
-    if !is_word(*bytes.get(at)? as u32) {
-        return None;
-    }
-    let mut p = at + 1;
-    let mut last_word = p;
-    while p < bytes.len() && (is_word(bytes[p] as u32) || bytes[p] == b'-') {
-        if is_word(bytes[p] as u32) {
-            last_word = p + 1;
-        }
-        p += 1;
-    }
-    Some(last_word)
-}
-
 fn tokenize_wardley<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<TokenStream<'a, WardleyToken>, PeleError> {
-    let mut kinds: Vec<Option<WardleyToken>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, WardleyToken> = TokenBuilder::new(src);
     let mut digits = DigitRunCache::new();
     let mut last_single_quote: Option<Option<usize>> = None;
     let mut unclosed_descr = false;
@@ -247,9 +185,7 @@ fn tokenize_wardley<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<
 
     macro_rules! push_tok {
         ($kind:expr, $end:expr) => {{
-            kinds.push(Some($kind));
-            starts.push(p);
-            ends.push($end);
+            tb.push($kind, p, $end);
             p = $end;
         }};
     }
@@ -443,10 +379,7 @@ fn tokenize_wardley<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<
         return Err(syntax_error(DiagramType::Wardley, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 #[derive(Debug, Clone)]

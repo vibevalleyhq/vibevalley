@@ -4,8 +4,7 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::cap_width;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{circle_box, esc_text, label_svg, num, rect_box};
 use crate::svg::theme::{class_names, resolve_style};
 use crate::text::label::{Label, layout_label};
 use crate::util::yaml::YamlValue;
@@ -150,12 +149,9 @@ pub fn render_quadrant(model: &QuadrantModel, ctx: &RenderContext<'_>) -> Render
         let cy = if has_points { y + text_top + text.height / 2.0 } else { y + tile_h / 2.0 };
         taken.extend_from_slice(&[cx - text.width / 2.0, cy - text.height / 2.0, cx + text.width / 2.0, cy + text.height / 2.0]);
         quadrants.push_str(&format!(
-            r#"<g class="pele-quadrant" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}"{rounded}/>{}</g>"#,
+            r#"<g class="pele-quadrant" data-id="{}"><rect {}{rounded}/>{}</g>"#,
             k + 1,
-            num(x),
-            num(y),
-            num(tile_w),
-            num(tile_h),
+            rect_box(x, y, tile_w, tile_h),
             label_svg(&text, cx, cy, &quad_label_attrs, ctx.theme, ctx.icons)
         ));
     }
@@ -243,12 +239,10 @@ pub fn render_quadrant(model: &QuadrantModel, ctx: &RenderContext<'_>) -> Render
             String::new()
         };
         circles.push(format!(
-            r#"<circle class="pele-point{}" data-id="{}" cx="{}" cy="{}" r="{}"{stroke_attr}{}/>"#,
+            r#"<circle class="pele-point{}" data-id="{}" {}{stroke_attr}{}/>"#,
             class_names(&point.class_name),
             esc_text(&point.text.text),
-            num(cx),
-            num(cy),
-            num(r),
+            circle_box(cx, cy, r),
             resolve_style(&styles).shape
         ));
     }
@@ -350,25 +344,11 @@ pub fn render_quadrant(model: &QuadrantModel, ctx: &RenderContext<'_>) -> Render
         content.push_str(&format!(r#"<g class="pele-point-labels" font-size="{}">{labels}</g>"#, num(point_size)));
     }
 
-    let svg = svg_document(
+    ctx.finish(
         "quadrantChart",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

@@ -4,21 +4,10 @@ use regex::Regex;
 use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::{ErrorCode, METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, TextMeasurer, TextStyle, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, load_fixture, resolved_options};
-
-fn try_render_css(src: &str) -> Option<String> {
-    match render(src, &css_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn try_render_resolved(src: &str) -> Option<String> {
-    match render(src, &resolved_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
+use crate::support::{
+    Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, load_fixture, resolved_options, try_render_css,
+    try_render_resolved,
+};
 
 #[test]
 fn pie_draws_slices_percentages_and_legend() {

@@ -8,20 +8,15 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::GanttDb;
 pub use types::{GanttRaw, GanttTask};
 
-pub struct GanttDiagram;
-
-impl DiagramSpec for GanttDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Gantt
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    GanttDiagram,
+    DiagramType::Gantt,
+    parse = |src, ctx| {
         let mut db = GanttDb::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -34,4 +29,4 @@ impl DiagramSpec for GanttDiagram {
         parser::parse_gantt(src, &mut db, ctx.origin)?;
         Ok(ParsedModel::Gantt(db))
     }
-}
+);

@@ -16,14 +16,12 @@ use vibevalley_pele::diagram::agentflow::types::{DiagnosticId, DiagnosticSeverit
 use vibevalley_pele::util::yaml::YamlValue;
 use vibevalley_pele::{ErrorCode, LinkInfo, METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, ThemeMode, detect_type, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options, svg_of,
+};
 
 fn preview(s: &str) -> String {
     s.chars().take(120).collect()
-}
-
-fn svg_of(src: &str) -> String {
-    render(src, &css_options()).unwrap().svg
 }
 
 fn model_of(src: &str) -> Box<AgentflowDb> {

@@ -1,11 +1,12 @@
-use std::time::Instant;
-
 use regex::Regex;
 use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::diagram::wardley::builder::{Flow, SourceStrategy, WardleyBuilder, WardleyNode, WardleyNodeClass};
 use vibevalley_pele::{ErrorCode, ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert_resolved, assert_render_fast, assert_resvg_parses, check_both, check_corpus, css_options, dark_options, fuzz_mutated, load_fixture,
+    resolved_options,
+};
 
 const TEA: &str = "wardley-beta
 title Tea Shop
@@ -244,21 +245,7 @@ foo-bar->foo--bar",
 fn wardley_corpus_hostile_extreme_and_fuzz_are_inert_and_resvg_safe() {
     let corpus = load_fixture("wardley-corpus.json");
     assert_eq!(corpus.len(), 39);
-    let mut rendered_corpus = 0usize;
-    for src in &corpus {
-        if let Ok(r) = render(src, &css_options()) {
-            assert_inert(&r.svg, src);
-            rendered_corpus += 1;
-        }
-        if let Ok(r) = render(src, &resolved_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-        if let Ok(r) = render(src, &dark_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-    }
+    let rendered_corpus = check_corpus(&corpus, true);
     assert!(rendered_corpus >= 15, "rendered_corpus={rendered_corpus}");
 
     let mut rendered_hostile = 0usize;
@@ -277,16 +264,7 @@ fn wardley_corpus_hostile_extreme_and_fuzz_are_inert_and_resvg_safe() {
             format!("wardley-beta\ntitle {p}\ncomponent A [0.5, 0.5]"),
             format!("wardley-beta\naccTitle: {p}\naccDescr: {p}\ncomponent A [0.5, 0.5]"),
         ];
-        for src in templates {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-                rendered_hostile += 1;
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-                assert_resvg_parses(&r.svg, &src);
-            }
-        }
+        rendered_hostile += templates.iter().filter(|src| check_both(src)).count();
     }
     assert!(rendered_hostile > PAYLOADS.len() * 6, "rendered_hostile={rendered_hostile}");
 
@@ -305,20 +283,14 @@ fn wardley_corpus_hostile_extreme_and_fuzz_are_inert_and_resvg_safe() {
         assert_resvg_parses(&r.svg, &src);
     }
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&["\"", "'", "\n", " -> ", "; ", "+'", "component ", " [0.5, 0.5]", "note ", "(buy)"]);
-    let mut mutator = Mutator::new(&corpus, frags, 17);
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-            }
-        }
-    }
+    fuzz_mutated(
+        &corpus,
+        &["\"", "'", "\n", " -> ", "; ", "+'", "component ", " [0.5, 0.5]", "note ", "(buy)"],
+        17,
+        1000,
+        Some(4000),
+        true,
+    );
 }
 
 #[test]
@@ -344,11 +316,7 @@ fn wardley_worst_cases_stay_linear() {
         format!("wardley-beta\n{}", "---\n".repeat(n / 4)),
         format!("wardley-beta\n{}", format!("{}. ", "1".repeat(98)).repeat(n / 100)),
     ];
-    for src in &cases {
-        let started = Instant::now();
-        let _ = render(src, &big);
-        assert!(started.elapsed().as_millis() < 2000);
-    }
+    assert_render_fast(&cases, &big, 2000);
     let over = render(&format!("wardley-beta\n{}", "component A [0.5, 0.5]\n".repeat(3000)), &css_options()).unwrap_err();
     assert_eq!(over.code, ErrorCode::Limit);
 }

@@ -2,12 +2,11 @@ use crate::detect::DiagramType;
 use crate::diagram::flowchart::graph::{FlowGraph, GraphNode};
 use crate::diagram::flowchart::types::LabelType;
 use crate::diagram::flowchart::{self, FlowDb, FlowDbOptions, FlowVariant, render_flowchart};
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel, RenderContext};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, RenderContext, impl_diagram_spec};
 use crate::layout::compound::{CEdge, CNode, CompoundResult, Dir};
 use crate::layout::lanes::lane_layout;
 use crate::layout::layered::LayeredOptions;
-use crate::svg::builder::{label_svg, num};
+use crate::svg::builder::{label_svg, num, rect_box, xy_attrs};
 use crate::svg::ink::ink_fill;
 use crate::svg::theme::{ResolvedStyle, SvgTheme};
 use crate::text::label::Label;
@@ -94,19 +93,15 @@ impl FlowVariant for SwimlaneVariant {
         let band_w = if sideways { c.pad_top } else { c.w };
         let band_h = if sideways { c.h } else { c.pad_top };
         Some(format!(
-            r#"<g class="pele-cluster pele-lane{classes}" data-id="{id}"><rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="{}"/><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{}/>{title_part}</g>"#,
-            num(left),
-            num(top),
-            num(c.w),
-            num(c.h),
+            r#"<g class="pele-cluster pele-lane{classes}" data-id="{id}"><rect {} fill="none" stroke="{}"/><rect {} width="{}" height="{}" fill="{}" stroke="{}"{}/>{title_part}</g>"#,
+            rect_box(left, top, c.w, c.h),
             theme.border(),
-            num(left),
-            num(top),
+            xy_attrs(left, top),
             num(band_w),
             num(band_h),
             theme.surface_alt(),
             theme.border(),
-            style.shape,
+            style.shape
         ))
     }
 
@@ -125,18 +120,11 @@ pub fn render_swimlane(db: &FlowDb, ctx: &RenderContext<'_>) -> Rendered {
     render_flowchart(db, ctx, Some(&SwimlaneVariant))
 }
 
-pub struct SwimlaneDiagram;
-
-impl DiagramSpec for SwimlaneDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Swimlane
-    }
-
-    fn supports_math(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    SwimlaneDiagram,
+    DiagramType::Swimlane,
+    supports_math = true,
+    parse = |src, ctx| {
         let mut db = FlowDb::new(FlowDbOptions {
             max_edges: Some(ctx.max_edges),
             inherit_dir: ctx.config.flowchart.inherit_dir,
@@ -150,4 +138,4 @@ impl DiagramSpec for SwimlaneDiagram {
         flowchart::parser::parse_flowchart(src, &mut db, ctx.origin).map_err(|e| e.with_diagram_type(DiagramType::Swimlane))?;
         Ok(ParsedModel::Swimlane(db))
     }
-}
+);
