@@ -5,14 +5,16 @@ use serde::Deserialize;
 use serde_json::Value;
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    EntityKind, EntityLinkListRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest,
+    EntityKind, EntityLinkListRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
+    NoteCanvasDrawFlowchartRequest,
     NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileEncoding, NoteFileWriteItem, NoteGetInput,
     NotePresenceUpdateRequest, NoteType, RelationKind,
 };
 
 use super::note::{
     tool_base_create, tool_base_row_mutate, tool_base_run_agent_column, tool_base_schema_mutate, tool_base_upsert_row, tool_base_view, tool_base_view_mutate,
-    tool_canvas_add_sticky, tool_canvas_allocate_frame, tool_canvas_draw_flowchart, tool_canvas_pin_image, tool_canvas_presence, tool_doc_append_block,
+    tool_canvas_add_sticky, tool_canvas_allocate_frame, tool_canvas_apply_template, tool_canvas_draw_flowchart, tool_canvas_pin_image, tool_canvas_presence,
+    tool_doc_append_block,
     tool_doc_view, tool_entity_link_create, tool_entity_link_delete, tool_entity_link_list, tool_note_asset_import, tool_note_cover_set, tool_note_create,
     tool_note_get, tool_note_list, tool_note_patch, tool_note_read, tool_note_suggest, tool_note_tree_move, tool_note_write,
 };
@@ -230,6 +232,7 @@ pub(super) fn tool_definitions() -> Vec<ExternalTool> {
         "vv_canvas_draw_flowchart", "note.canvas.drawFlowchart", NoteCanvasDrawFlowchartRequest => tool_canvas_draw_flowchart: "Draw an auto-laid-out flowchart (nodes + labeled arrows) inside a Frame in one atomic CRDT commit.";
         "vv_canvas_add_sticky", "note.canvas.addSticky", NoteCanvasAddStickyRequest => tool_canvas_add_sticky: "Post a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to an element.";
         "vv_canvas_pin_image", "note.canvas.pinImage", NoteCanvasPinImageRequest => tool_canvas_pin_image: "Pin a generated or local image card into a Frame or next to an element on a `canvas` whiteboard.";
+        "vv_canvas_apply_template", "note.canvas.applyTemplate", NoteCanvasApplyTemplateRequest => tool_canvas_apply_template: "Apply a curated 4-zone meeting template (`apply`) or organize existing board elements into it (`organize`).";
         "vv_canvas_presence", "note.presence.update", NotePresenceUpdateRequest => tool_canvas_presence: "Broadcast or clear live agent presence (cursor, active region highlight, status) on a whiteboard.";
         "vv_base_create", "note.base.create", BaseCreateRequest => tool_base_create: "Create a `base` structured note from a template or custom sheets.";
         "vv_base_view", "note.base.view", BaseViewRequest => tool_base_view: "Project a `base` note's sheet, columns, rows, views, and summaries.";

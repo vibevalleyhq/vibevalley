@@ -4,16 +4,16 @@
 use serde_json::Value;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
-    ApiError, CanvasAgentPresence, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest,
-    NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind,
-    NotePresenceUpdateRequest, NoteType,
+    ApiError, CanvasAgentPresence, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
+    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest,
+    NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind, NotePresenceUpdateRequest, NoteType, WhiteboardTemplateMode,
 };
 
 use super::collab_ops::{commit_meta_for_maker, upsert_file_for_write};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
-    BOARD_FILE_PATH, CanvasDocument, Rect, add_sticky, allocate_frame, draw_flowchart, extract_deduped_todo_items, pin_image,
+    BOARD_FILE_PATH, CanvasDocument, Rect, add_sticky, allocate_frame, apply_meeting_template, draw_flowchart, extract_deduped_todo_items, pin_image,
     render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc,
 };
 use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
@@ -354,6 +354,58 @@ impl NoteManager {
             frame_id,
             created_ids,
             bounds: bounds.to_wire(),
+        })
+    }
+
+    /// Applies a curated 4-zone meeting template (`apply`) or reorganizes an existing
+    /// freeform whiteboard into the template's semantic zones (`organize`).
+    pub async fn canvas_apply_template(&self, maker: &Maker, req: &NoteCanvasApplyTemplateRequest) -> Result<NoteCanvasApplyTemplateResult, ApiError> {
+        let mode = req.mode.unwrap_or_default();
+        let default_summary = match mode {
+            WhiteboardTemplateMode::Apply => format!("Apply `{}` whiteboard meeting template", req.template.as_str()),
+            WhiteboardTemplateMode::Organize => format!("Organize whiteboard into `{}` template", req.template.as_str()),
+        };
+        let (seq, applied) = self
+            .commit_canvas_mutation(
+                &req.id,
+                maker,
+                req.origin.as_deref(),
+                req.summary.as_deref(),
+                &default_summary,
+                |board| {
+                    let applied = apply_meeting_template(board, req)?;
+                    let changed = applied.changed.clone();
+                    Ok((applied, changed))
+                },
+            )
+            .await?;
+
+        if let Some(target_id) = applied.frame_ids.first() {
+            let default_status = match mode {
+                WhiteboardTemplateMode::Apply => "铺设会议模板…",
+                WhiteboardTemplateMode::Organize => "按模板整理画布…",
+            };
+            self.broadcast_canvas_agent_presence(CanvasPresenceBroadcast {
+                note_id: &req.id,
+                maker,
+                origin: req.origin.as_deref(),
+                agent: req.agent.as_ref(),
+                target_id,
+                bounds: applied.bounds,
+                default_status,
+            })
+            .await;
+        }
+
+        Ok(NoteCanvasApplyTemplateResult {
+            note_id: req.id.clone(),
+            seq,
+            template: applied.template,
+            mode: applied.mode,
+            frame_ids: applied.frame_ids,
+            created_ids: applied.created_ids,
+            moved_ids: applied.moved_ids,
+            bounds: applied.bounds.to_wire(),
         })
     }
 

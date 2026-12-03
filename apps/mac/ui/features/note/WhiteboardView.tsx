@@ -1,14 +1,23 @@
-import { colorScheme, computed, effect, Scroll, signal, Text, untracked, View, type Accessor } from "nsh";
+import { colorScheme, computed, effect, Scroll, signal, Text, untracked, View, type Accessor, type ViewRef } from "nsh";
 
 import { currentLocale, t } from "@vibevalley/i18n";
-import { LOCAL_USER_PARTICIPANT, type Note, type NoteId, type NotePresenceKind, type ViewportRect } from "@vibevalley/protocol";
+import {
+  LOCAL_USER_PARTICIPANT,
+  type Note,
+  type NoteId,
+  type NotePresenceKind,
+  type ViewportRect,
+  type WhiteboardMeetingTemplateId,
+} from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { TextInput } from "../../design/Field";
 import { IconButton } from "../../design/IconButton";
+import { Dot } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { tone } from "../../design/tone";
 import { createAct } from "../../infra/act";
+import { api } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
@@ -20,11 +29,11 @@ import {
   type VvWhiteboardSelectionEvent,
   type VvWhiteboardViewportEvent,
 } from "../../infra/rich";
-import { isVdpEnabled, VdpAnchor } from "../../infra/vdpProbe";
+import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveBase64File, saveTextFile, useNoteDirectory } from "./views/noteFiles";
-import { type MeetingViewportContext, WhiteboardMeetingBar } from "./WhiteboardMeetingBar";
+import { MEETING_TEMPLATES, type MeetingViewportContext, templateCopy, WhiteboardMeetingBar } from "./WhiteboardMeetingBar";
 
 const BOARD_FILE_PATH = "structure/board.json";
 
@@ -447,7 +456,32 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const nativeMountKey = computed(() => `${props.note.id}:${colorScheme()}`);
     const badgePeers = computed(() => filterRemotePresences(presences(), LOCAL_USER_PARTICIPANT));
     const elementIds = computed(() => Object.keys(boardDoc().elements));
+    const isBlankBoard = computed(() => {
+      const ids = elementIds();
+      if (ids.length === 0) return true;
+      if (ids.length === 1) {
+        const firstId = ids[0];
+        const only = firstId !== undefined ? boardDoc().elements[firstId] : undefined;
+        return only !== undefined && jsonStr(only, "type") === "text" && jsonStr(only, "variant") === "title";
+      }
+      return false;
+    });
     const activeCamera = computed(() => liveCam() ?? computeFittedCamera(boardDoc(), stageSize().w, stageSize().h));
+    let emptyStarterRef: ViewRef | undefined;
+    useVdpNode({
+      testId: "wb-empty-starter",
+      role: "region",
+      getRef: () => emptyStarterRef,
+    });
+
+    const runQuickStarter = (template: WhiteboardMeetingTemplateId) => {
+      if (props.version !== undefined || act.busy()) return;
+      void act.run(async () => {
+        const res = await api.note.canvas.applyTemplate({ id: props.note.id, template, mode: "apply" });
+        const copy = templateCopy(template);
+        toast(t("web.note.whiteboard.meeting.templates.appliedToast", { name: copy.name, n: res.frameIds.length }), "info");
+      });
+    };
 
     return (
       <View
@@ -503,6 +537,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             title={props.note.title}
             active={meetingActive()}
             readOnly={props.version !== undefined}
+            elementCount={elementIds().length}
             peers={badgePeers()}
             selectedIds={selectedIds()}
             selectedLabels={selectedLabels()}
@@ -512,6 +547,34 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             onViewportContextSync={props.onViewportContextSync}
           />
         </View>
+        <If when={boardReady() && props.version === undefined && isBlankBoard()}>
+          <View class="pointer-events-none absolute right-4 bottom-18 left-4 z-20 items-center">
+            <View
+              ref={(el) => {
+                emptyStarterRef = el;
+              }}
+              testID="wb-empty-starter"
+              class="pointer-events-auto max-w-2xl gap-2 rounded-xl border border-line bg-elevated px-3.5 py-2.5 shadow-float"
+            >
+              <View class="flex-row items-center justify-between gap-3">
+                <Text class="text-xs font-semibold text-ink">{t("web.note.whiteboard.meeting.templates.emptyStarterTitle")}</Text>
+                <Text class="text-2xs text-muted">{t("web.note.whiteboard.meeting.templates.emptyStarterHint")}</Text>
+              </View>
+              <View class="flex-row flex-wrap items-center gap-1.5">
+                <Each of={MEETING_TEMPLATES} key={(item) => item.id}>
+                  {(item) => (
+                    <Button size="compact" tone="plain" testID={`wb-empty-tpl-${item().id}`} disabled={act.busy()} onPress={() => runQuickStarter(item().id)}>
+                      <View class="flex-row items-center gap-1.5">
+                        <Dot tone={item().dot} size={6} ring={false} />
+                        <Text class="text-xs text-ink">{templateCopy(item().id).name}</Text>
+                      </View>
+                    </Button>
+                  )}
+                </Each>
+              </View>
+            </View>
+          </View>
+        </If>
         <If when={isVdpEnabled()}>
           <Each of={elementIds()} key={(id) => id}>
             {(id) => <VdpAnchor testId={`wb-el-${id()}`} role="graphics-object" />}
@@ -722,6 +785,7 @@ function WhiteboardHeadlessFallback(props: HeadlessProps) {
           title={props.title}
           active={props.meetingActive()}
           readOnly={props.readOnly}
+          elementCount={elements().length}
           peers={filterRemotePresences(props.presences(), LOCAL_USER_PARTICIPANT)}
           selectedIds={props.selectedIds()}
           selectedLabels={props.selectedLabels()}
@@ -729,6 +793,7 @@ function WhiteboardHeadlessFallback(props: HeadlessProps) {
           onToggle={() => props.meetingActive.set(!untracked(props.meetingActive))}
           onOpenNote={props.onOpenNote}
           onViewportContextSync={props.onViewportContextSync}
+          onTemplateApplied={() => props.onRefresh?.()}
         />
       </View>
 

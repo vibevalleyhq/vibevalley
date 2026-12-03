@@ -256,6 +256,8 @@ export interface Handlers {
   readonly "note.canvas.addSticky": (a: T.NoteCanvasAddStickyRequest) => Promise<T.NoteCanvasMutationResult>;
   /** Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard. */
   readonly "note.canvas.pinImage": (a: T.NoteCanvasPinImageRequest) => Promise<T.NoteCanvasMutationResult>;
+  /** Applies a curated 4-zone meeting template (`apply`) or reorganizes existing board elements into it (`organize`). */
+  readonly "note.canvas.applyTemplate": (a: T.NoteCanvasApplyTemplateRequest) => Promise<T.NoteCanvasApplyTemplateResult>;
   /** Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies. */
   readonly "note.canvas.meetingWrapUp": (a: T.NoteCanvasMeetingWrapUpRequest) => Promise<T.NoteCanvasMeetingWrapUpResult>;
   /** Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. */
@@ -526,6 +528,7 @@ export interface OpTypes {
   readonly "note.canvas.drawFlowchart": { readonly input: T.NoteCanvasDrawFlowchartRequest; readonly result: T.NoteCanvasMutationResult };
   readonly "note.canvas.addSticky": { readonly input: T.NoteCanvasAddStickyRequest; readonly result: T.NoteCanvasMutationResult };
   readonly "note.canvas.pinImage": { readonly input: T.NoteCanvasPinImageRequest; readonly result: T.NoteCanvasMutationResult };
+  readonly "note.canvas.applyTemplate": { readonly input: T.NoteCanvasApplyTemplateRequest; readonly result: T.NoteCanvasApplyTemplateResult };
   readonly "note.canvas.meetingWrapUp": { readonly input: T.NoteCanvasMeetingWrapUpRequest; readonly result: T.NoteCanvasMeetingWrapUpResult };
   readonly "note.base.view": { readonly input: T.BaseViewRequest; readonly result: T.BaseViewSnapshot };
   readonly "note.base.upsertRow": { readonly input: T.BaseUpsertRowRequest; readonly result: T.BaseViewSnapshot };
@@ -815,6 +818,7 @@ export const endpoints: readonly Endpoint[] = [
   { op: "note.canvas.drawFlowchart", about: ["id"], input: S.NoteCanvasDrawFlowchartRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.canvas.addSticky", about: ["id"], input: S.NoteCanvasAddStickyRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.canvas.pinImage", about: ["id"], input: S.NoteCanvasPinImageRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.canvas.applyTemplate", about: ["id"], input: S.NoteCanvasApplyTemplateRequest, result: S.NoteCanvasApplyTemplateResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.canvas.meetingWrapUp", about: ["id"], input: S.NoteCanvasMeetingWrapUpRequest, result: S.NoteCanvasMeetingWrapUpResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.view", about: ["id"], input: S.BaseViewRequest, result: S.BaseViewSnapshot, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.upsertRow", about: ["id"], input: S.BaseUpsertRowRequest, result: S.BaseViewSnapshot, can: ["user", "remote", "orchestrator", "session"] },

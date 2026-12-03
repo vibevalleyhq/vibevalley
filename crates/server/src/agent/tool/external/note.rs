@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest,
+    NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest,
+    NoteCanvasPinImageRequest,
     NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest,
     NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NotePresenceUpdateRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput,
     NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
@@ -22,7 +23,7 @@ use super::util::{
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
     DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate, base_run_agent_column,
-    base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_draw_flowchart, canvas_pin_image, create_base_with_links,
+    base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template, canvas_draw_flowchart, canvas_pin_image, create_base_with_links,
     create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset, issue_ref, list_entity_links, list_notes, non_empty_trimmed,
     paginate_vec, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
 };
@@ -537,6 +538,15 @@ pub(super) async fn tool_canvas_add_sticky(tools: &ToolRegistry, _home: Option<&
 
 pub(super) async fn tool_canvas_pin_image(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCanvasPinImageRequest) -> ToolResult {
     ok_json(&canvas_pin_image(tools, &ToolCaller::external(None), tool_name, req).await?)
+}
+
+pub(super) async fn tool_canvas_apply_template(
+    tools: &ToolRegistry,
+    _home: Option<&Path>,
+    tool_name: &'static str,
+    req: NoteCanvasApplyTemplateRequest,
+) -> ToolResult {
+    ok_json(&canvas_apply_template(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
 pub(super) async fn tool_canvas_presence(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: NotePresenceUpdateRequest) -> ToolResult {

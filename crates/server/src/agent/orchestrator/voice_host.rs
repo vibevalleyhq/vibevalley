@@ -19,6 +19,7 @@ use vibevalley_note::canvas::format_canvas_snapshot_for_voice;
 use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{
     CanvasAgentPresence, CanvasFramePlacement, CanvasStickyCategory, DEFAULT_ORCHESTRATOR, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
+    NoteCanvasApplyTemplateRequest, WhiteboardMeetingTemplateId, WhiteboardTemplateMode,
 };
 
 use super::state::Orchestrator;
@@ -33,6 +34,8 @@ pub const TOOL_GET_WORKSPACE_STATUS: &str = "get_workspace_status";
 pub const TOOL_WHITEBOARD_SNAPSHOT: &str = "whiteboard_snapshot";
 /// Fast tool name: instantly posts a categorized sticky note onto a whiteboard.
 pub const TOOL_WHITEBOARD_ADD_STICKY: &str = "whiteboard_add_sticky";
+/// Fast tool name: applies a 4-zone meeting template (`apply`) or reorganizes an existing board into it (`organize`).
+pub const TOOL_WHITEBOARD_APPLY_TEMPLATE: &str = "whiteboard_apply_template";
 /// Async dispatch tool name: delegates a question or multi-step task to the durable orchestrator.
 pub const TOOL_ASK_ORCHESTRATOR: &str = "ask_orchestrator";
 /// Async dispatch tool name: allocates a non-overlapping Frame and dispatches a local agent to draw flowcharts or pin images.
@@ -121,6 +124,16 @@ struct WhiteboardAddStickyArgs {
     frame_id: Option<String>,
     #[serde(alias = "near_element_id")]
     near_element_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WhiteboardApplyTemplateArgs {
+    #[serde(alias = "note_id")]
+    note_id: Option<String>,
+    template: WhiteboardMeetingTemplateId,
+    #[serde(default)]
+    mode: WhiteboardTemplateMode,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +260,30 @@ impl VoiceToolHost for VoiceAgentHost {
                         }
                     },
                     "required": ["title"]
+                }),
+            ),
+            VoiceToolSpec::fast(
+                TOOL_WHITEBOARD_APPLY_TEMPLATE,
+                "Lay out a curated 4-zone meeting template (`apply`) or organize an existing freeform whiteboard into semantic template zones (`organize`) without blocking voice audio.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "noteId": {
+                            "type": "string",
+                            "description": "Optional canvas note ID; defaults to the active whiteboard."
+                        },
+                        "template": {
+                            "type": "string",
+                            "enum": ["architecture", "kickoff", "brainstorm", "retro"],
+                            "description": "Meeting template ID."
+                        },
+                        "mode": {
+                            "type": "string",
+                            "enum": ["apply", "organize"],
+                            "description": "Use `apply` before a meeting to lay out starter zones, or `organize` to reflow existing elements into the template."
+                        }
+                    },
+                    "required": ["template"]
                 }),
             ),
             VoiceToolSpec::async_dispatch(
@@ -408,6 +445,51 @@ impl VoiceToolHost for VoiceAgentHost {
                                 "seq": res.seq,
                                 "frameId": res.frame_id,
                                 "createdIds": res.created_ids,
+                                "bounds": res.bounds,
+                            })
+                            .to_string(),
+                        ),
+                        Err(e) => VoiceToolResult::err(e.message),
+                    }
+                }
+                TOOL_WHITEBOARD_APPLY_TEMPLATE => {
+                    let args: WhiteboardApplyTemplateArgs = match call.parse_arguments() {
+                        Ok(parsed) => parsed,
+                        Err(e) => return VoiceToolResult::err(format!("invalid `{TOOL_WHITEBOARD_APPLY_TEMPLATE}` arguments: {e}")),
+                    };
+                    let note_id = match self.resolve_whiteboard_id(args.note_id.as_deref()) {
+                        Ok(id) => id,
+                        Err(e) => return VoiceToolResult::err(e),
+                    };
+                    let status = match args.mode {
+                        WhiteboardTemplateMode::Apply => "铺设会议模板…",
+                        WhiteboardTemplateMode::Organize => "按模板整理画布…",
+                    };
+                    let req = NoteCanvasApplyTemplateRequest {
+                        id: note_id,
+                        template: args.template,
+                        mode: Some(args.mode),
+                        agent: Some(CanvasAgentPresence {
+                            id: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
+                            name: Some("MOSS Live".to_owned()),
+                            avatar: None,
+                            color: Some("water".to_owned()),
+                            status: Some(status.to_owned()),
+                        }),
+                        origin: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
+                        summary: Some(format!("Voice {} whiteboard template `{}`", args.mode.as_str(), args.template.as_str())),
+                    };
+                    let maker = voice_maker();
+                    match self.orchestrator.note.canvas_apply_template(&maker, &req).await {
+                        Ok(res) => VoiceToolResult::ok(
+                            json!({
+                                "noteId": res.note_id,
+                                "seq": res.seq,
+                                "template": res.template,
+                                "mode": res.mode,
+                                "frameIds": res.frame_ids,
+                                "createdIds": res.created_ids,
+                                "movedIds": res.moved_ids,
                                 "bounds": res.bounds,
                             })
                             .to_string(),

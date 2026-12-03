@@ -63,6 +63,7 @@ async function mountWhiteboardNote(locale: "en" | "zh" = "zh") {
   });
 
   const wrapUpCalls: unknown[] = [];
+  const templateCalls: unknown[] = [];
   fake.respond("note.get", (p: { id: string }) => {
     if (p.id === MINUTES_ID) {
       return {
@@ -116,6 +117,19 @@ async function mountWhiteboardNote(locale: "en" | "zh" = "zh") {
       createdIssues: [{ id: "iss-wb-1" as IssueId, number: 401, title: "Ship Phase 3 wrap-up" }],
     };
   });
+  fake.respond("note.canvas.applyTemplate", (p: { id: NoteId; template: string; mode?: string }) => {
+    templateCalls.push(p);
+    return {
+      noteId: p.id,
+      seq: 3,
+      template: p.template,
+      mode: p.mode ?? "apply",
+      frameIds: ["tpl_z1", "tpl_z2", "tpl_z3", "tpl_z4"],
+      createdIds: ["tpl_z1", "tpl_z2", "tpl_z3", "tpl_z4"],
+      movedIds: p.mode === "organize" ? ["stk_todo_1"] : [],
+      bounds: { x: 48, y: 48, w: 1724, h: 944 },
+    };
+  });
 
   const app = await open("../../app/main.tsx", {
     width: 1200,
@@ -126,7 +140,7 @@ async function mountWhiteboardNote(locale: "en" | "zh" = "zh") {
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:wb-meeting-toggle") === 1);
-  return { app, fake, wrapUpCalls };
+  return { app, fake, wrapUpCalls, templateCalls };
 }
 
 test("buildMeetingViewportContext maps selected elements, viewport, and active agents", () => {
@@ -168,4 +182,31 @@ test("Whiteboard Meeting Mode toggles floating bar, tracks selection sync, and r
   await app.press("id:wb-meeting-exit");
   await fake.pumpUntil(app, () => app.count("id:wb-meeting-toggle") === 1);
   expect(app.count("id:wb-meeting-bar")).toBe(0);
+});
+
+test("Whiteboard Template Picker supports apply and organize modes", async () => {
+  const { app, fake, templateCalls } = await mountWhiteboardNote("zh");
+
+  // Open template picker in Meeting Mode.
+  await app.press("id:wb-meeting-toggle");
+  await fake.pumpUntil(app, () => app.count("id:wb-meeting-templates-trigger") === 1);
+  await app.press("id:wb-meeting-templates-trigger");
+  await fake.pumpUntil(app, () => app.count("id:wb-meeting-templates-menu") === 1);
+
+  expect(app.count("id:wb-tpl-card-architecture")).toBe(1);
+  expect(app.count("id:wb-tpl-card-kickoff")).toBe(1);
+  expect(app.count("id:wb-tpl-card-brainstorm")).toBe(1);
+  expect(app.count("id:wb-tpl-card-retro")).toBe(1);
+
+  // Trigger apply mode on kickoff template.
+  await app.press("id:wb-tpl-apply-kickoff");
+  await fake.pumpUntil(app, () => templateCalls.length === 1);
+  expect(templateCalls[0]).toEqual({ id: BOARD_ID, template: "kickoff", mode: "apply" });
+
+  // Re-open template picker and trigger organize mode on architecture template.
+  await app.press("id:wb-meeting-templates-trigger");
+  await fake.pumpUntil(app, () => app.count("id:wb-tpl-organize-architecture") === 1);
+  await app.press("id:wb-tpl-organize-architecture");
+  await fake.pumpUntil(app, () => templateCalls.length === 2);
+  expect(templateCalls[1]).toEqual({ id: BOARD_ID, template: "architecture", mode: "organize" });
 });

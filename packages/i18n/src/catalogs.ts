@@ -3167,6 +3167,22 @@ export const catalogs = {
           wrapUpDone: "已生成纪要「{title}」",
           wrapUpDoneWithIssues: "已生成纪要「{title}」并创建 {n} 条工单",
           openMinutes: "打开纪要",
+          templates: {
+            button: "模板",
+            title: "会议模板",
+            subtitle: "开会前一键铺设分区，或散会后按模板自动归类整理",
+            apply: "铺模板",
+            organize: "按模板整理",
+            applying: "处理中…",
+            appliedToast: "已铺设「{name}」模板（{n} 个分区）",
+            organizedToast: "已按「{name}」整理 {n} 个元素",
+            emptyStarterTitle: "从会议模板开始",
+            emptyStarterHint: "选一个结构化模板铺设分区，或在自由讨论后一键按模板整理",
+            architecture: { name: "技术架构作战室", desc: "目标边界 · 系统架构 · 风险权衡 · 行动项" },
+            kickoff: { name: "产品方案对齐", desc: "痛点目标 · 用户旅程 · 视觉参考 · 拍板排期" },
+            brainstorm: { name: "脑暴与聚类", desc: "灵感发散 · 方案聚类 · 争议约束 · 精选落地" },
+            retro: { name: "迭代复盘·帆船", desc: "顺风亮点 · 锚点卡点 · 暗礁风险 · 下轮改进" },
+          },
         },
       },
       standalone: { missing: "这篇笔记已经删掉了，或者没有这篇笔记。", version: "第 {version} 稿", live: "最新" },
@@ -8074,6 +8090,22 @@ export const catalogs = {
           wrapUpDone: "Archived minutes “{title}”",
           wrapUpDoneWithIssues: "Archived “{title}” and created {n} issues",
           openMinutes: "Open minutes",
+          templates: {
+            button: "Templates",
+            title: "Meeting templates",
+            subtitle: "Lay out structured zones before a call, or organize a freeform board after",
+            apply: "Apply",
+            organize: "Organize",
+            applying: "Applying…",
+            appliedToast: "Applied “{name}” template ({n} zones)",
+            organizedToast: "Organized {n} elements into “{name}”",
+            emptyStarterTitle: "Start with a meeting template",
+            emptyStarterHint: "Lay out four structured zones right away, or organize scattered notes anytime",
+            architecture: { name: "Architecture War Room", desc: "Goals & Scope · System Flow · Risks & Trade-offs · Actions" },
+            kickoff: { name: "Product Kickoff", desc: "Pain & Goals · User Journey · Visuals · Decisions & Plan" },
+            brainstorm: { name: "Brainstorm & Cluster", desc: "Ideas · Clusters · Constraints · Shortlist" },
+            retro: { name: "Sailboat Retro", desc: "Wind (Wins) · Anchor (Blockers) · Reefs (Risks) · Next" },
+          },
         },
       },
       standalone: { missing: "This note was deleted, or there is no such note.", version: "v{version}", live: "Live" },
@@ -13132,6 +13164,24 @@ export interface Messages {
   "web.note.whiteboard.meeting.statusMuted": undefined;
   "web.note.whiteboard.meeting.statusReady": undefined;
   "web.note.whiteboard.meeting.statusSpeaking": undefined;
+  "web.note.whiteboard.meeting.templates.appliedToast": { readonly n: string | number; readonly name: string | number };
+  "web.note.whiteboard.meeting.templates.apply": undefined;
+  "web.note.whiteboard.meeting.templates.applying": undefined;
+  "web.note.whiteboard.meeting.templates.architecture.desc": undefined;
+  "web.note.whiteboard.meeting.templates.architecture.name": undefined;
+  "web.note.whiteboard.meeting.templates.brainstorm.desc": undefined;
+  "web.note.whiteboard.meeting.templates.brainstorm.name": undefined;
+  "web.note.whiteboard.meeting.templates.button": undefined;
+  "web.note.whiteboard.meeting.templates.emptyStarterHint": undefined;
+  "web.note.whiteboard.meeting.templates.emptyStarterTitle": undefined;
+  "web.note.whiteboard.meeting.templates.kickoff.desc": undefined;
+  "web.note.whiteboard.meeting.templates.kickoff.name": undefined;
+  "web.note.whiteboard.meeting.templates.organize": undefined;
+  "web.note.whiteboard.meeting.templates.organizedToast": { readonly n: string | number; readonly name: string | number };
+  "web.note.whiteboard.meeting.templates.retro.desc": undefined;
+  "web.note.whiteboard.meeting.templates.retro.name": undefined;
+  "web.note.whiteboard.meeting.templates.subtitle": undefined;
+  "web.note.whiteboard.meeting.templates.title": undefined;
   "web.note.whiteboard.meeting.toggle": undefined;
   "web.note.whiteboard.meeting.viewportSynced": undefined;
   "web.note.whiteboard.meeting.wrapUp": undefined;
