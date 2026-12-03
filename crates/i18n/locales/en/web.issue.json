@@ -534,7 +534,8 @@
     "filterComments": "Comments",
     "folded": "{n} status and system events · Show",
     "title": "Activity",
-    "empty": "Discussion, milestones, and run steps appear here"
+    "empty": "Discussion, property changes, and milestones appear here",
+    "emptyComments": "No comments yet. Post the first comment below"
   },
   "attachments": {
     "title": "Attachments",

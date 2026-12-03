@@ -1357,3 +1357,103 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
     board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
+
+#[tokio::test]
+async fn issue_property_and_status_changes_persist_in_timeline() {
+    use vibevalley_protocol::{ActorRef, IssueRelation, IssueRelationKind, IssueStatus, IssueUpdate, MilestoneKind, Priority};
+
+    let dir = tempfile::tempdir().unwrap();
+    let service = Service::open(dir.path()).await.unwrap();
+    let outbox = Arc::new(Outbox::new(service.clone()));
+    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
+    let ctx = Arc::new(Context::new(
+        service,
+        TaskGroup::new(),
+        Arc::new(LiveState::new()),
+        outbox,
+        Arc::new(StateFeed::new()),
+        vibevalley_kit::core::time::system_clock(),
+        http.clone(),
+        http,
+    ));
+    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
+        .await
+        .unwrap();
+
+    let parent = board
+        .create(NewIssue {
+            title: "Parent epic".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let blocker = board
+        .create(NewIssue {
+            title: "Prerequisite".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let related = board
+        .create(NewIssue {
+            title: "Related ticket".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let target = board
+        .create(NewIssue {
+            title: "Track activities".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    board
+        .edit_async(
+            &target.id,
+            &IssueUpdate {
+                priority: Some(Priority::High),
+                start_at: Some(vibevalley_protocol::JsNumber(1_760_000_000_000.0)),
+                due_at: Some(vibevalley_protocol::JsNumber(1_760_500_000_000.0)),
+                agent: Some("laozhou".into()),
+                owner: Some(ActorRef::Agent { id: "laozhou".into() }),
+                tags: Some(vec!["activity".into(), "ui".into()]),
+                parent: Some(parent.id.clone()),
+                blocked_by: Some(vec![blocker.id.clone()]),
+                relations: Some(vec![IssueRelation {
+                    kind: IssueRelationKind::Related,
+                    issue: related.id.clone(),
+                }]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    board.move_to_async(&target.id, IssueStatus::Todo, None).await.unwrap();
+    board.move_to_async(&target.id, IssueStatus::InProgress, None).await.unwrap();
+
+    let timeline = board.issue_timeline(&target.id).await.unwrap();
+    let kinds: Vec<MilestoneKind> = timeline.milestones.iter().map(|m| m.kind).collect();
+    assert!(kinds.contains(&MilestoneKind::Opened));
+    assert!(kinds.contains(&MilestoneKind::DatesChanged));
+    assert!(kinds.contains(&MilestoneKind::AssigneeChanged));
+    assert!(kinds.contains(&MilestoneKind::OwnerChanged));
+    assert!(kinds.contains(&MilestoneKind::PriorityChanged));
+    assert!(kinds.contains(&MilestoneKind::TagsChanged));
+    assert!(kinds.contains(&MilestoneKind::ParentChanged));
+    assert!(kinds.contains(&MilestoneKind::DependenciesChanged));
+    assert!(kinds.contains(&MilestoneKind::RelationsChanged));
+    assert_eq!(
+        kinds.iter().filter(|k| **k == MilestoneKind::StatusChanged).count(),
+        2,
+        "backlog -> todo and todo -> in_progress must both persist as StatusChanged"
+    );
+    assert!(timeline.milestones.iter().any(|m| m.kind == MilestoneKind::ParentChanged && m.text.contains("#1")));
+    assert!(timeline.milestones.iter().any(|m| m.kind == MilestoneKind::DependenciesChanged && m.text.contains("#2")));
+    assert!(timeline.milestones.iter().any(|m| m.kind == MilestoneKind::RelationsChanged && m.text.contains("#3")));
+
+    board.close().await;
+    let _ = ctx.shutdown(Duration::from_secs(1)).await;
+}

@@ -1779,7 +1779,8 @@ export const catalogs = {
         filterComments: "评论",
         folded: "{n} 条状态与系统事件 · 展开",
         title: "动态记录",
-        empty: "需求讨论、进展节点与执行步骤会汇总在这里",
+        empty: "需求讨论、属性变更与执行里程碑会汇总在这里",
+        emptyComments: "暂无评论，在下方输入框发表第一条评论",
       },
       attachments: {
         title: "附件",
@@ -6548,7 +6549,8 @@ export const catalogs = {
         filterComments: "Comments",
         folded: "{n} status and system events · Show",
         title: "Activity",
-        empty: "Discussion, milestones, and run steps appear here",
+        empty: "Discussion, property changes, and milestones appear here",
+        emptyComments: "No comments yet. Post the first comment below",
       },
       attachments: {
         title: "Attachments",
@@ -10938,6 +10940,7 @@ export interface Messages {
   "web.issue.activity.date": { readonly d: string | number; readonly m: string | number };
   "web.issue.activity.dateYear": { readonly d: string | number; readonly m: string | number; readonly y: string | number };
   "web.issue.activity.empty": undefined;
+  "web.issue.activity.emptyComments": undefined;
   "web.issue.activity.filterAll": undefined;
   "web.issue.activity.filterComments": undefined;
   "web.issue.activity.folded": { readonly n: string | number };

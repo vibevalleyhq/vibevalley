@@ -50,6 +50,7 @@ fn expected_server_entity_schema() -> Vec<ExpectedTable> {
         entity_table!(cron),
         entity_table!(entity_link),
         entity_table!(issue),
+        entity_table!(issue_activity),
         entity_table!(issue_comment),
         entity_table!(media_input),
         entity_table!(media_input_pin),
@@ -221,8 +222,8 @@ mod tests {
 
         assert_eq!(
             entity_files.len(),
-            29,
-            "expected 29 business entity files (incl. issue_comment; outbox_item & seq_counter retired to kit; channel_member/read_cursor/seen consolidated into channel_participant)"
+            30,
+            "expected 30 business entity files (incl. issue_activity & issue_comment; outbox_item & seq_counter retired to kit; channel_member/read_cursor/seen consolidated into channel_participant)"
         );
         assert_eq!(
             expected_entity_names, entity_files,

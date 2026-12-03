@@ -71,6 +71,7 @@ pub const fn retention_strategy(target: RetentionTarget) -> RetentionStrategy {
             SchemaTable::Cron => RetentionStrategy::Permanent,
             SchemaTable::EntityLink => RetentionStrategy::FollowParent,
             SchemaTable::Issue => RetentionStrategy::Permanent,
+            SchemaTable::IssueActivity => RetentionStrategy::FollowParent,
             SchemaTable::IssueComment => RetentionStrategy::FollowParent,
             SchemaTable::MediaInput => RetentionStrategy::DedicatedSweeper,
             SchemaTable::MediaInputPin => RetentionStrategy::FollowParent,

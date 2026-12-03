@@ -10,6 +10,7 @@ import { dismissLayersScenario } from "./dismiss-layers.ts";
 import { docEditorScenario } from "./doc-editor.ts";
 import { docInteractionScenario } from "./doc-interaction.ts";
 import { docTreeScenario } from "./doc-tree.ts";
+import { issueActivityScenario } from "./issue-activity.ts";
 import { issuesScenario } from "./issues.ts";
 import { leaksScenario } from "./leaks.ts";
 import { libraryScenario } from "./library.ts";
@@ -25,6 +26,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [baseInteractionScenario.id]: baseInteractionScenario,
   [dismissLayersScenario.id]: dismissLayersScenario,
   [issuesScenario.id]: issuesScenario,
+  [issueActivityScenario.id]: issueActivityScenario,
   [acceptanceScenario.id]: acceptanceScenario,
   [chatScenario.id]: chatScenario,
   [chatSessionScenario.id]: chatSessionScenario,

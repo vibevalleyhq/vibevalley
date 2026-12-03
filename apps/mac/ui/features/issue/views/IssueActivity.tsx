@@ -17,9 +17,9 @@ import { Button } from "../../../design/Button";
 import { UserAvatar } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import type { IconName } from "../../../design/icons";
 import { Banner } from "../../../design/layout";
 import { Markdown } from "../../../design/Markdown";
-import { Dot } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
@@ -43,8 +43,40 @@ import { IssueChromeContext } from "./Sheet";
 const commentsEndpoint = defineEndpointQuery("issue.comment.list", retryRead);
 const commentsQuery = (id: string) => commentsEndpoint({ id });
 
+const MILESTONE_ICON: Record<Milestone["kind"], IconName> = {
+  opened: "add",
+  refined: "edit",
+  started: "play",
+  reported: "check",
+  asked: "chat",
+  failed: "warn",
+  stopped: "stop",
+  rejected: "undo",
+  accepted: "ticked",
+  closed: "check",
+  status_changed: "partly",
+  dates_changed: "calendar",
+  assignee_changed: "agents",
+  owner_changed: "agents",
+  priority_changed: "bolt",
+  tags_changed: "filter",
+  parent_changed: "indent",
+  dependencies_changed: "lock",
+  relations_changed: "link",
+  title_changed: "edit",
+  repo_changed: "repos",
+};
+
 const milestoneTone = (kind: Milestone["kind"]) =>
-  kind === "failed" || kind === "rejected" ? "berry" : kind === "asked" ? "wheat" : kind === "closed" || kind === "accepted" ? "leaf" : "muted";
+  kind === "failed" || kind === "rejected"
+    ? "berry"
+    : kind === "asked"
+      ? "wheat"
+      : kind === "closed" || kind === "accepted"
+        ? "leaf"
+        : kind === "status_changed" || kind === "priority_changed" || kind === "started" || kind === "reported"
+          ? "muted"
+          : "faint";
 
 function runMeta(run: Run, now: number): string {
   const parts = [tookText((run.endedAt ?? now) - run.startedAt)];
@@ -65,16 +97,19 @@ function MilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }
 
   return (
     <View testID="milestone" class="flex-row items-stretch gap-2.5">
-      <View class="w-4 shrink-0 items-center">
-        <View class="mt-1.5">
-          <Dot tone={milestoneTone(m().kind)} size={6} ring={false} />
+      <View class="w-5 shrink-0 items-center">
+        <View class="h-5 w-5 items-center justify-center rounded-full bg-side">
+          <Icon name={MILESTONE_ICON[m().kind]} size={11} tone={milestoneTone(m().kind)} />
         </View>
         <If when={props.hasNext}>
           <View class="mt-1 w-px flex-1 bg-line" />
         </If>
       </View>
-      <View class={`min-w-0 flex-1 ${props.hasNext ? "pb-2" : "pb-0.5"}`}>
-        <View class="flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <View class={`min-w-0 flex-1 ${props.hasNext ? "pb-3" : "pb-0.5"}`}>
+        <View class="min-h-5 flex-row flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <If when={m().who}>
+            <Text class="min-w-0 truncate text-xs font-medium text-ink">{m().who}</Text>
+          </If>
           <Text
             class={[
               "min-w-0 shrink text-xs leading-snug",
@@ -84,9 +119,6 @@ function MilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }
           >
             {plainText(m().text)}
           </Text>
-          <If when={m().who}>
-            <Text class="min-w-0 truncate text-2xs font-medium text-muted">{m().who}</Text>
-          </If>
           <If when={props.item.attachRunSteps ? props.item.run : undefined}>
             {(run) => <Text class="shrink-0 text-2xs text-faint tabular-nums">{runMeta(run(), props.now)}</Text>}
           </If>
@@ -96,7 +128,7 @@ function MilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }
         </View>
         <If when={saidInfo()}>
           {(info) => (
-            <View testID="milestone-said" class="mt-0.5 gap-0.5">
+            <View testID="milestone-said" class="mt-1 gap-0.5 rounded-md bg-side px-2.5 py-1.5">
               <Text class="text-xs leading-snug text-muted">{info().text}</Text>
               <If when={info().settingsHref}>
                 {(href) => (
@@ -163,51 +195,53 @@ function CommentRow(props: {
   const agentId = () => (props.comment.author.kind === "agent" ? props.comment.author.id : undefined);
   return (
     <View testID={`issue-comment-${props.comment.id}`} class="group min-w-0 flex-row items-stretch gap-2.5">
-      <View class="w-4 shrink-0 items-center">
-        <View class="mt-0.5">
-          <If when={agentId()} else={<UserAvatar size={16} rounded="full" />}>
-            {(id) => <AgentFaceOf agent={id()} size={16} />}
+      <View class="w-5 shrink-0 items-center">
+        <View class="mt-1">
+          <If when={agentId()} else={<UserAvatar size={20} rounded="full" />}>
+            {(id) => <AgentFaceOf agent={id()} size={20} />}
           </If>
         </View>
         <If when={props.hasNext}>
-          <View class="mt-1 w-px flex-1 bg-line" />
+          <View class="mt-1.5 w-px flex-1 bg-line" />
         </If>
       </View>
-      <View class={`min-w-0 flex-1 gap-0.5 ${props.hasNext ? "pb-2.5" : "pb-0.5"}`}>
-        <View class="relative flex-row items-center gap-2">
-          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.authorName}</Text>
-          <View tooltip={<Bubble text={momentText(props.comment.createdAt)} />} class="ml-auto shrink-0">
-            <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.comment.createdAt, props.now)}</Text>
+      <View class={`min-w-0 flex-1 ${props.hasNext ? "pb-3" : "pb-0.5"}`}>
+        <View class="min-w-0 gap-1.5 rounded-lg border border-line bg-side px-3 py-2">
+          <View class="relative flex-row items-center gap-2">
+            <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.authorName}</Text>
+            <View tooltip={<Bubble text={momentText(props.comment.createdAt)} />} class="ml-auto shrink-0">
+              <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.comment.createdAt, props.now)}</Text>
+            </View>
+            <If when={props.canDelete}>
+              <View class="absolute top-0 right-0 rounded-sm bg-side opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
+                <IconButton
+                  icon="delete"
+                  size={12}
+                  label={verb("delete")}
+                  testid={`issue-comment-delete-${props.comment.id}`}
+                  disabled={props.deleting}
+                  onClick={() => props.onDelete(props.comment.id)}
+                />
+              </View>
+            </If>
           </View>
-          <If when={props.canDelete}>
-            <View class="absolute top-0 right-0 rounded-sm bg-page/95 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
-              <IconButton
-                icon="delete"
-                size={12}
-                label={verb("delete")}
-                testid={`issue-comment-delete-${props.comment.id}`}
-                disabled={props.deleting}
-                onClick={() => props.onDelete(props.comment.id)}
-              />
+          <If when={props.comment.body.trim() !== "" || props.comment.attachments.length === 0}>
+            <View testID="issue-message-body" class="min-w-0">
+              <Markdown size="sm" text={resolved().markdown} />
+              <NoteLinkPills links={resolved().links} />
+            </View>
+          </If>
+          <If when={remainingMessageAttachments({ text: props.comment.body, attachments: props.comment.attachments })}>
+            {(files) => <Attachments files={files()} />}
+          </If>
+          <If when={images().length > 0}>
+            <View class="flex-row flex-wrap gap-1">
+              <Each of={images()} key={(a) => a.id}>
+                {(a) => <BeforeShotPicker issue={props.issue} attachmentId={a().id} />}
+              </Each>
             </View>
           </If>
         </View>
-        <If when={props.comment.body.trim() !== "" || props.comment.attachments.length === 0}>
-          <View testID="issue-message-body" class="min-w-0">
-            <Markdown size="sm" text={resolved().markdown} />
-            <NoteLinkPills links={resolved().links} />
-          </View>
-        </If>
-        <If when={remainingMessageAttachments({ text: props.comment.body, attachments: props.comment.attachments })}>
-          {(files) => <Attachments files={files()} />}
-        </If>
-        <If when={images().length > 0}>
-          <View class="flex-row flex-wrap gap-1">
-            <Each of={images()} key={(a) => a.id}>
-              {(a) => <BeforeShotPicker issue={props.issue} attachmentId={a().id} />}
-            </Each>
-          </View>
-        </If>
       </View>
     </View>
   );
@@ -217,19 +251,19 @@ function QuietMilestoneRow(props: { item: Extract<ActivityItem, { kind: "milesto
   const m = () => props.item.milestone;
   return (
     <View testID="milestone" class="flex-row items-stretch gap-2.5">
-      <View class="w-4 shrink-0 items-center">
-        <View class="mt-1.5">
-          <Dot tone={milestoneTone(m().kind)} size={4} ring={false} />
+      <View class="w-5 shrink-0 items-center">
+        <View class="h-5 w-5 items-center justify-center rounded-full bg-side">
+          <Icon name={MILESTONE_ICON[m().kind]} size={11} tone={milestoneTone(m().kind)} />
         </View>
         <If when={props.hasNext}>
-          <View class="mt-1 w-px flex-1 bg-line" />
+          <View class="mt-0.5 w-px flex-1 bg-line" />
         </If>
       </View>
-      <View class={`min-w-0 flex-1 flex-row items-baseline gap-2 ${props.hasNext ? "pb-1.5" : "pb-0.5"}`}>
-        <Text class="min-w-0 shrink truncate text-xs text-muted">
-          {m().who ? `${m().who} · ` : ""}
-          {plainText(m().text)}
-        </Text>
+      <View class={`min-h-5 min-w-0 flex-1 flex-row flex-wrap items-center gap-x-1.5 gap-y-0.5 ${props.hasNext ? "pb-2" : "pb-0.5"}`}>
+        <If when={m().who}>
+          <Text class="shrink-0 text-xs font-medium text-ink">{m().who}</Text>
+        </If>
+        <Text class="min-w-0 shrink text-xs text-muted">{plainText(m().text)}</Text>
         <View tooltip={<Bubble text={momentText(m().at)} />} class="ml-auto shrink-0">
           <Text class="text-2xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>
         </View>
@@ -342,14 +376,14 @@ export function IssueActivity(props: {
     <View testID="issue-activity" accessibilityLabel={t("web.issue.activity.title")} class="mt-7 border-t border-line pt-5">
       <View class="mb-3 min-h-6 flex-row items-center gap-2">
         <Text class="text-xs font-semibold text-muted">{t("web.issue.activity.title")}</Text>
-        <View class="ml-auto flex-row items-center gap-0.5">
+        <View class="ml-auto flex-row items-center gap-0.5 rounded-lg bg-side p-0.5">
           <Each of={["all", "comments"] as const} key={(f) => f}>
             {(f) => (
               <View
                 role="button"
                 testID={`issue-activity-filter-${f()}`}
                 onPress={() => filter.set(f())}
-                class={`h-6 flex-row items-center gap-1 rounded-md px-2 ${filter() === f() ? "bg-selected" : "hover:bg-hover"}`}
+                class={`h-6 flex-row items-center gap-1 rounded-md px-2 ${filter() === f() ? "bg-page" : "hover:bg-hover"}`}
               >
                 <Text class={`text-2xs ${filter() === f() ? "font-medium text-ink" : "text-muted"}`}>
                   {f() === "all" ? t("web.issue.activity.filterAll") : t("web.issue.activity.filterComments")}
@@ -362,11 +396,17 @@ export function IssueActivity(props: {
       </View>
       <If when={commentsError()}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
       <If
-        when={items().length > 0}
+        when={rows().length > 0}
         else={
-          <View class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3.5 py-2.5">
+          <View testID="issue-activity-empty" class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3.5 py-2.5">
             <Icon name="chat" size={14} tone="faint" />
-            <Text class="min-w-0 flex-1 text-xs text-muted">{timelineLoading() ? t("web.issue.reading") : t("web.issue.activity.empty")}</Text>
+            <Text class="min-w-0 flex-1 text-xs text-muted">
+              {filter() === "comments" && items().length > 0
+                ? t("web.issue.activity.emptyComments")
+                : timelineLoading()
+                  ? t("web.issue.reading")
+                  : t("web.issue.activity.empty")}
+            </Text>
           </View>
         }
       >
@@ -379,7 +419,9 @@ export function IssueActivity(props: {
                   <If
                     when={asFoldRow(entry().row)}
                     else={
-                      <If when={asDayRow(entry().row)}>{(d) => <Text class="pt-2 pb-1 text-2xs font-medium text-faint">{dayLabel(d().at, now())}</Text>}</If>
+                      <If when={asDayRow(entry().row)}>
+                        {(d) => <Text class="pt-2.5 pb-1.5 text-2xs font-medium text-faint">{dayLabel(d().at, now())}</Text>}
+                      </If>
                     }
                   >
                     {(f) => (
@@ -389,17 +431,17 @@ export function IssueActivity(props: {
                         onPress={() => expandedFolds.set(new Set([...untracked(expandedFolds), f().key]))}
                         class="flex-row items-stretch gap-2.5 rounded-md hover:bg-hover"
                       >
-                        <View class="w-4 shrink-0 items-center">
-                          <View class="mt-1">
+                        <View class="w-5 shrink-0 items-center">
+                          <View class="h-5 w-5 items-center justify-center rounded-full bg-side">
                             <Icon name="more" size={11} tone="faint" />
                           </View>
                           <If when={entry().hasNext}>
                             <View class="mt-0.5 w-px flex-1 bg-line" />
                           </If>
                         </View>
-                        <Text class={`text-2xs text-faint ${entry().hasNext ? "pb-1.5" : "pb-0.5"}`}>
-                          {t("web.issue.activity.folded", { n: f().items.length })}
-                        </Text>
+                        <View class={`min-h-5 flex-1 justify-center ${entry().hasNext ? "pb-2" : "pb-0.5"}`}>
+                          <Text class="text-2xs text-faint">{t("web.issue.activity.folded", { n: f().items.length })}</Text>
+                        </View>
                       </View>
                     )}
                   </If>

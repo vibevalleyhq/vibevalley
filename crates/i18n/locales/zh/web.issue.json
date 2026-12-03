@@ -534,7 +534,8 @@
     "filterComments": "评论",
     "folded": "{n} 条状态与系统事件 · 展开",
     "title": "动态记录",
-    "empty": "需求讨论、进展节点与执行步骤会汇总在这里"
+    "empty": "需求讨论、属性变更与执行里程碑会汇总在这里",
+    "emptyComments": "暂无评论，在下方输入框发表第一条评论"
   },
   "attachments": {
     "title": "附件",

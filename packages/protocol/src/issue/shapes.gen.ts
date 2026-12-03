@@ -307,7 +307,7 @@ lead?: IssueAct, acts: Array<IssueAction>,
  */
 prompt?: IssuePromptKind, };
 
-export const MilestoneKindValues = ["opened", "refined", "started", "reported", "asked", "failed", "stopped", "rejected", "accepted", "closed"] as const;
+export const MilestoneKindValues = ["opened", "refined", "started", "reported", "asked", "failed", "stopped", "rejected", "accepted", "closed", "status_changed", "dates_changed", "assignee_changed", "owner_changed", "priority_changed", "tags_changed", "parent_changed", "dependencies_changed", "relations_changed", "title_changed", "repo_changed"] as const;
 export type MilestoneKind = (typeof MilestoneKindValues)[number];
 
 export type Milestone = { at: number, kind: MilestoneKind,

@@ -1,7 +1,7 @@
 use vibevalley_core::{IssueEvent, Move, status_move};
 use vibevalley_protocol::{
-    ActorRef, Assignment, Deliverable, DeliveryReceipt, Issue, IssueCanceled, IssueStageKind as StageKind, IssueStatus, Landing, PullRequestState,
-    RunTriggerKind, SessionClose,
+    ActorRef, Assignment, Deliverable, DeliveryReceipt, Issue, IssueActivityPayload, IssueActivityRecord, IssueCanceled, IssueStageKind as StageKind,
+    IssueStatus, Landing, PullRequestState, RunTriggerKind, SessionClose,
 };
 
 use super::super::store::{BoardError, IssueChange, Result, find_issue};
@@ -9,25 +9,52 @@ use super::helpers::{clean_tags, default_words, effective_assignee, normalize_ow
 use super::{Board, NewIssue};
 
 impl Board {
+    pub(in crate::issue) async fn record_issue_activities(&self, was: &Issue, now: &Issue, actor: ActorRef, at: i64) {
+        let records = vibevalley_core::brief::diff_issue_activities(was, now, actor, at, || format!("ia_{}", uuid::Uuid::now_v7()));
+        if !records.is_empty()
+            && let Err(err) = self.ctx.service.issue.append_activities(&records).await
+        {
+            tracing::warn!(issue_id = %now.id, error = %err, "issue.activity failed to persist property changes");
+        }
+    }
+
+    pub(in crate::issue) async fn record_status_activity(&self, issue_id: &str, from: IssueStatus, to: IssueStatus, actor: ActorRef, at: i64) {
+        if from == to {
+            return;
+        }
+        let record = IssueActivityRecord {
+            id: format!("ia_{}", uuid::Uuid::now_v7()),
+            issue_id: issue_id.into(),
+            actor,
+            payload: IssueActivityPayload::StatusChanged { from, to },
+            created_at: at,
+        };
+        if let Err(err) = self.ctx.service.issue.append_activities(&[record]).await {
+            tracing::warn!(issue_id = %issue_id, error = %err, "issue.activity failed to persist status change");
+        }
+    }
+
     pub(in crate::issue) fn change_async<'a>(
         &'a self,
         id: &'a str,
         change: IssueChange,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
         Box::pin(async move {
-            let prev_status = self.state.issue(id).await.ok().flatten().map(|i| i.status);
+            let prev = self.state.issue(id).await.ok().flatten();
             let updated = self.state.change(id, change).await?;
-            if let Some(from) = prev_status
-                && from != updated.status
-            {
-                self.emit_event(IssueEvent::StatusChanged {
-                    issue_id: updated.id.clone(),
-                    issue_number: updated.number,
-                    from,
-                    to: updated.status,
-                    assignee: effective_assignee(&updated),
-                    at: self.ctx.now(),
-                });
+            if let Some(was) = prev {
+                let at = self.ctx.now();
+                self.record_issue_activities(&was, &updated, ActorRef::self_user(), at).await;
+                if was.status != updated.status {
+                    self.emit_event(IssueEvent::StatusChanged {
+                        issue_id: updated.id.clone(),
+                        issue_number: updated.number,
+                        from: was.status,
+                        to: updated.status,
+                        assignee: effective_assignee(&updated),
+                        at,
+                    });
+                }
             }
             Ok(updated)
         })
@@ -287,10 +314,13 @@ impl Board {
                         }
                         if issue.status != IssueStatus::Backlog {
                             let mut unqueued = self.stored(&issue.id).await?;
+                            let prev_status = unqueued.status;
                             unqueued.status = IssueStatus::Backlog;
                             unqueued.queued_at = None;
                             unqueued.reviewed_at = None;
                             self.state.put_issues(&[unqueued]).await?;
+                            self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), self.ctx.now())
+                                .await;
                         }
                     }
                     Move::Round | Move::Reopen => {
@@ -313,13 +343,16 @@ impl Board {
                         let assignee = effective_assignee(&revived);
                         self.state.put_issues(&[revived]).await?;
                         if prev_status != IssueStatus::Backlog {
+                            let at = self.ctx.now();
+                            self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), at)
+                                .await;
                             self.emit_event(IssueEvent::StatusChanged {
                                 issue_id: issue.id.clone(),
                                 issue_number: issue.number,
                                 from: prev_status,
                                 to: IssueStatus::Backlog,
                                 assignee,
-                                at: self.ctx.now(),
+                                at,
                             });
                         }
                     }
@@ -352,13 +385,15 @@ impl Board {
                     let assignee = effective_assignee(&tracked);
                     self.state.put_issues(&[tracked]).await?;
                     if prev_status != to {
+                        let at = self.ctx.now();
+                        self.record_status_activity(&issue.id, prev_status, to, ActorRef::self_user(), at).await;
                         self.emit_event(IssueEvent::StatusChanged {
                             issue_id: issue.id.clone(),
                             issue_number: issue.number,
                             from: prev_status,
                             to,
                             assignee,
-                            at: self.ctx.now(),
+                            at,
                         });
                     }
                 }

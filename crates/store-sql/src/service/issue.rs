@@ -10,8 +10,8 @@ use vibevalley_kit::db::{FromSqlRow, IntoExec, RawQuery, RowSetter, SqlRow, SqlT
 use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
-    AcceptanceProgress, ActorRef, Attachment, DeliveryEvidence, EntityKind, Issue, IssueComment, IssueRefining, JsNumber, NotePreview, NoteType,
-    PublishPlatform, PullRequest, PullRequestState, RelationKind,
+    AcceptanceProgress, ActorRef, Attachment, DeliveryEvidence, EntityKind, Issue, IssueActivityRecord, IssueComment, IssueRefining, JsNumber, NotePreview,
+    NoteType, PublishPlatform, PullRequest, PullRequestState, RelationKind,
 };
 
 use super::sql::ReborrowExec;
@@ -19,7 +19,7 @@ use super::{MAX_SQL_BIND_PARAMS, with_write_tx};
 use crate::db::column::DbJson;
 use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
 pub use crate::db::entity::pull::KnownPullEvent;
-use crate::db::entity::{issue, issue_comment, note, pull};
+use crate::db::entity::{issue, issue_activity, issue_comment, note, pull};
 use crate::db::enums::{
     DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbNoteType, DbPriority, DbPublishPlatform, DbPullRequestState,
 };
@@ -1169,6 +1169,62 @@ impl IssueService {
             .await?;
         Ok(u64::try_from(count).unwrap_or(0))
     }
+
+    /// Lists persisted property/status activity records for `issue_id` ordered oldest-first by `(created_at, id)`.
+    pub async fn list_activities(&self, issue_id: &str) -> DbResult<Vec<IssueActivityRecord>> {
+        use issue_activity::cols as c;
+        let rows = table(issue_activity::TABLE)
+            .where_eq(c::issue_id, issue_id)
+            .order_asc(c::created_at)
+            .order_asc(c::id)
+            .get(self.db.read_pool())
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| IssueActivityRecord {
+                id: r.id,
+                issue_id: r.issue_id,
+                actor: r.actor.0,
+                payload: r.payload.0,
+                created_at: r.created_at,
+            })
+            .collect())
+    }
+
+    /// Persists a batch of structured activity records in one write transaction.
+    pub async fn append_activities(&self, records: &[IssueActivityRecord]) -> DbResult<()> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        with_write_tx(&self.db, async |tx| {
+            use issue_activity::cols as c;
+            let mut guard = tx.lock().await;
+            for record in records {
+                let kind = record.payload.milestone_kind().as_str();
+                table(issue_activity::TABLE)
+                    .insert(|s| {
+                        s.set(c::id, record.id.as_str())
+                            .set(c::issue_id, record.issue_id.as_str())
+                            .set(c::kind, kind)
+                            .set(c::actor, DbJson(record.actor.clone()))
+                            .set(c::payload, DbJson(record.payload.clone()))
+                            .set(c::created_at, record.created_at)
+                    })
+                    .exec(&mut *guard)
+                    .await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Deletes every persisted activity record attached to `issue_id` (parent cascade cleanup).
+    pub async fn delete_activities_for_issue(&self, issue_id: &str) -> DbResult<u64> {
+        Ok(table(issue_activity::TABLE)
+            .where_eq(issue_activity::cols::issue_id, issue_id)
+            .delete(self.db.write_pool())
+            .await?)
+    }
 }
 
 impl super::Service {
@@ -1395,6 +1451,66 @@ mod tests {
         assert_eq!(svc.issue.delete_comments_for_issue("i1").await.unwrap(), 2);
         assert_eq!(svc.issue.count_comments("i1").await.unwrap(), 0);
         assert_eq!(svc.issue.count_comments("i2").await.unwrap(), 1);
+
+        svc.close().await;
+    }
+
+    #[tokio::test]
+    async fn issue_activity_append_list_and_cascade() {
+        use vibevalley_protocol::{IssueActivityPayload, IssueStatus, Priority};
+
+        let dir = tempfile::tempdir().unwrap();
+        let svc = Service::open(dir.path()).await.unwrap();
+
+        let records = vec![
+            IssueActivityRecord {
+                id: "act_2".into(),
+                issue_id: "i1".into(),
+                actor: ActorRef::self_user(),
+                payload: IssueActivityPayload::PriorityChanged {
+                    from: Priority::Medium,
+                    to: Priority::High,
+                },
+                created_at: 200,
+            },
+            IssueActivityRecord {
+                id: "act_1".into(),
+                issue_id: "i1".into(),
+                actor: ActorRef::self_user(),
+                payload: IssueActivityPayload::StatusChanged {
+                    from: IssueStatus::Backlog,
+                    to: IssueStatus::Todo,
+                },
+                created_at: 100,
+            },
+            IssueActivityRecord {
+                id: "act_other".into(),
+                issue_id: "i2".into(),
+                actor: ActorRef::self_user(),
+                payload: IssueActivityPayload::DueAtChanged {
+                    from: None,
+                    to: Some(5000),
+                },
+                created_at: 150,
+            },
+        ];
+        svc.issue.append_activities(&records).await.unwrap();
+
+        let listed = svc.issue.list_activities("i1").await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].id, "act_1");
+        assert_eq!(listed[1].id, "act_2");
+        assert_eq!(
+            listed[0].payload,
+            IssueActivityPayload::StatusChanged {
+                from: IssueStatus::Backlog,
+                to: IssueStatus::Todo,
+            }
+        );
+
+        assert_eq!(svc.issue.delete_activities_for_issue("i1").await.unwrap(), 2);
+        assert!(svc.issue.list_activities("i1").await.unwrap().is_empty());
+        assert_eq!(svc.issue.list_activities("i2").await.unwrap().len(), 1);
 
         svc.close().await;
     }
