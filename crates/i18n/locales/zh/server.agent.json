@@ -16,6 +16,8 @@
   "notSaved": "没存下来：{file} 写不进去（{why}）",
   "builtInSkill": "「{name}」是 VibeValley 自带的技能，跟着 VibeValley 更新，不能在这里改或删；要换一种做法，新建一个你自己的技能",
   "orchestratorStays": "默认主助手删不了：至少要有一个主助手",
+  "runtimeDefaultStays": "{runtime} 的默认档案不可删除，只能修改其配置",
+  "runtimeDefaultRuntimePinned": "{runtime} 的默认档案不能更换绑定的引擎",
   "defaultStaysOrchestrator": "默认主助手只能是主助手：至少要有一个主助手",
   "noAgent": "没有 {id} 这个角色",
   "noSkill": "没有 {id} 这个技能",

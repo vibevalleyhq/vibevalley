@@ -188,11 +188,13 @@ function Creator(props: { saved?: Agent | undefined; start: Agent; all: readonly
                   void talking.run(async () => router.navigate(`/chat/${await api.channel.direct.create({ agent })}`));
                 }}
               />
-              <MoreMenu
-                label={t("web.note.page.more")}
-                testid="agent-more"
-                items={[{ key: "delete", label: t("web.agent.remove"), icon: "delete", danger: true, onSelect: () => asking.set(true) }]}
-              />
+              <If when={!saved().defaultRuntime}>
+                <MoreMenu
+                  label={t("web.note.page.more")}
+                  testid="agent-more"
+                  items={[{ key: "delete", label: t("web.agent.remove"), icon: "delete", danger: true, onSelect: () => asking.set(true) }]}
+                />
+              </If>
               <If when={dirty()}>
                 <Button tone="quiet" testID="discard" onPress={() => draft.set(saved())}>
                   {t("web.agent.discard")}

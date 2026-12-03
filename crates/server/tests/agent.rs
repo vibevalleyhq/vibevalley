@@ -65,6 +65,7 @@ fn draft() -> Agent {
         },
         voice: None,
         from: None,
+        default_runtime: None,
     }
 }
 
@@ -248,11 +249,23 @@ fn roles() {
 fn a_new_farm_has_the_orchestrator_and_the_starters() {
     let home = tempfile::tempdir().unwrap();
     let s = vibevalley_kit::rt::block_on(ProfileStore::open(home.path(), &[])).unwrap();
-    let all: Vec<(String, Option<String>)> = s.all().into_iter().map(|a| (a.id, a.from.map(|f| f.template))).collect();
-    assert_eq!(all, vec![(DEFAULT_ORCHESTRATOR.into(), Some(DEFAULT_ORCHESTRATOR.into()))]);
+    let non_default_runtime: Vec<(String, Option<String>)> = s
+        .all()
+        .into_iter()
+        .filter(|a| a.default_runtime.is_none())
+        .map(|a| (a.id, a.from.map(|f| f.template)))
+        .collect();
+    assert_eq!(non_default_runtime, vec![(DEFAULT_ORCHESTRATOR.into(), Some(DEFAULT_ORCHESTRATOR.into()))]);
+    let agy_default = s.default_profile_for_runtime("antigravity").expect("antigravity default profile seeded");
+    assert_eq!(agy_default.id, "runtime-antigravity");
+    assert_eq!(agy_default.default_runtime.as_deref(), Some("antigravity"));
+    assert_eq!(
+        vibevalley_kit::rt::block_on(s.remove(&agy_default.id)).unwrap_err().biz_code,
+        BizCode::AgentRefused
+    );
     let home = tempfile::tempdir().unwrap();
     let named = vibevalley_kit::rt::block_on(ProfileStore::open(home.path(), &["docs".into(), "nobody".into(), "architect".into()])).unwrap();
-    let ids: Vec<String> = named.all().into_iter().map(|a| a.id).collect();
+    let ids: Vec<String> = named.all().into_iter().filter(|a| a.default_runtime.is_none()).map(|a| a.id).collect();
     assert_eq!(ids, vec![DEFAULT_ORCHESTRATOR, "docs", "architect"]);
 }
 

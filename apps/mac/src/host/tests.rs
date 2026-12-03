@@ -44,23 +44,23 @@ fn regression_hosted_views_use_the_same_directory_as_the_host_store() {
     let isolated = Storage::for_channel(Some(root.path().join("state.db").as_os_str()), ReleaseChannel::Dev);
     assert_eq!(isolated.views, root.path().join("nsh"));
     let empty_override = Storage::for_channel(Some(OsStr::new("")), ReleaseChannel::Alpha);
-    assert!(empty_override.database.ends_with("Library/Application Support/VibeValley-alpha/state.db"));
-    assert!(empty_override.views.ends_with("Library/Application Support/VibeValley-alpha/nsh"));
+    assert!(empty_override.database.ends_with(".vibevalley-alpha/shell/state.db"));
+    assert!(empty_override.views.ends_with(".vibevalley-alpha/shell/nsh"));
 
     for (channel, dir_name) in [
-        (ReleaseChannel::Release, "VibeValley"),
-        (ReleaseChannel::Beta, "VibeValley-beta"),
-        (ReleaseChannel::Alpha, "VibeValley-alpha"),
-        (ReleaseChannel::Dev, "VibeValley-dev"),
+        (ReleaseChannel::Release, ".vibevalley"),
+        (ReleaseChannel::Beta, ".vibevalley-beta"),
+        (ReleaseChannel::Alpha, ".vibevalley-alpha"),
+        (ReleaseChannel::Dev, ".vibevalley-dev"),
     ] {
         let storage = Storage::for_channel(None, channel);
         assert!(
-            storage.database.ends_with(format!("Library/Application Support/{dir_name}/state.db")),
+            storage.database.ends_with(format!("{dir_name}/shell/state.db")),
             "unexpected db path for {channel:?}: {}",
             storage.database.display()
         );
         assert!(
-            storage.views.ends_with(format!("Library/Application Support/{dir_name}/nsh")),
+            storage.views.ends_with(format!("{dir_name}/shell/nsh")),
             "unexpected views path for {channel:?}: {}",
             storage.views.display()
         );

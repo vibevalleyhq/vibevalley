@@ -152,7 +152,7 @@ test("IssuesPage wraps toolbar into two non-overlapping rows at 560px and 720px 
   const wide = await mountIssuesAt(1280, 820, "zh");
   expect(wide.app.count("id:issue-filter-bar")).toBe(0);
   expect(wide.app.count("id:issue-filter-popover")).toBe(1);
-  expect(wide.app.count("id:issue-scope")).toBe(1);
+  expect(wide.app.count("id:issue-scope")).toBe(0);
 });
 
 test("IssueList ParentBadge shows only #N and sits left of the fixed tag column at every width", async () => {

@@ -23,7 +23,7 @@ impl Storage {
         let database = override_path
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| vibevalley_workspace::Store::default_path_for(channel.app_support_dir_name()));
+            .unwrap_or_else(|| vibevalley_workspace::Store::default_path_for(channel.home_dir_name()));
         let views = if database.file_name() == Some(std::ffi::OsStr::new("state.db")) {
             database.with_file_name("nsh")
         } else {

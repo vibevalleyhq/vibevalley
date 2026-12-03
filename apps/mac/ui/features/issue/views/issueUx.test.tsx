@@ -456,10 +456,11 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 3);
 
   // Tags, parent badge, refresh button, and scope/filter popover controls exist.
-  expect(app.count("id:issue-scope")).toBe(1);
+  expect(app.count("id:issue-scope")).toBe(0);
   expect(app.count("id:issue-filter-popover")).toBe(1);
   await app.press("id:issue-filter-popover");
   await fake.pumpUntil(app, () => app.count("id:issue-filter-popover-menu") === 1);
+  expect(app.count("id:issue-scope")).toBe(1);
   expect(app.count("id:filter-tag")).toBe(1);
   await app.keyboard.press("escape");
   await fake.pumpUntil(app, () => app.count("id:issue-filter-popover-menu") === 0);
@@ -473,7 +474,9 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   expect(app.count("id:issue-syncing")).toBe(1);
   await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "issue.history.list").length > historyCallsBefore);
 
-  // Scope toggle filters to Backlog (2), Active (2: every open status, backlog included) and Closed (1: the canceled one).
+  // Scope toggle inside filter popover filters to Backlog (2), Active (2: every open status, backlog included) and Closed (1: the canceled one).
+  await app.press("id:issue-filter-popover");
+  await fake.pumpUntil(app, () => app.count("id:issue-filter-popover-menu") === 1);
   await app.press("id:issue-scope-backlog");
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 2);
   await app.press("id:issue-scope-active");
@@ -482,6 +485,8 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
   await app.press("id:issue-scope-all");
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 3);
+  await app.keyboard.press("escape");
+  await fake.pumpUntil(app, () => app.count("id:issue-filter-popover-menu") === 0);
 
   // Open child draft directly to verify TodoDetail inspector controls, EpochDatePicker, status picker, and trimmed triage actions.
   await app.host.send("route", `/issues/${childIssue.id}`);

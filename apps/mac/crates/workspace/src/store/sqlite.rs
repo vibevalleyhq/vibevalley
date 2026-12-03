@@ -64,15 +64,15 @@ impl Store {
         Ok(())
     }
 
-    /// `~/Library/Application Support/<app_dir_name>/state.db` on macOS.
-    pub fn default_path_for(app_dir_name: &str) -> PathBuf {
+    /// `~/<home_dir_name>/shell/state.db`.
+    pub fn default_path_for(home_dir_name: &str) -> PathBuf {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-        home.join("Library/Application Support").join(app_dir_name).join("state.db")
+        home.join(home_dir_name).join("shell").join("state.db")
     }
 
-    /// `~/Library/Application Support/VibeValley/state.db` on macOS.
+    /// `~/.vibevalley/shell/state.db`.
     pub fn default_path() -> PathBuf {
-        Self::default_path_for("VibeValley")
+        Self::default_path_for(".vibevalley")
     }
 
     /// The schema version this build migrates databases to.

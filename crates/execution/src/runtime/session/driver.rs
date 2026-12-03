@@ -131,6 +131,11 @@ pub trait SessionDriver: Send + Sync {
     /// What a direct workspace session opens on, named by runtime id.
     fn drive_runtime<'a>(&'a self, runtime: &'a str, model: Option<&'a str>, effort: Option<&'a str>) -> BoxFuture<'a, Result<Drive>>;
 
+    /// What a workspace session opens on when bound to an agent profile id, with optional model/effort overrides.
+    fn drive_profile<'a>(&'a self, profile: &'a str, model: Option<&'a str>, effort: Option<&'a str>) -> BoxFuture<'a, Result<Drive>> {
+        self.drive_runtime(profile, model, effort)
+    }
+
     /// Who drafts `issue` (`refine`); the board assigns it when nobody is.
     fn drafter<'a>(&'a self, issue: &'a Issue) -> BoxFuture<'a, Result<Drive>> {
         self.drive(issue.assigned_agent(), issue)

@@ -555,15 +555,22 @@ impl SessionEngine {
     }
 
     async fn create_workspace(&self, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
-        let runtime_id = input.runtime.trim();
-        if runtime_id.is_empty() {
-            return Err(invalid_input(t("server.session.workspace.runtimeRequired", &[])));
-        }
-        let drive = self
-            .0
-            .drivers
-            .drive_runtime(runtime_id, input.model.as_deref(), input.effort.as_deref())
-            .await?;
+        let profile_id = input.profile.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(String::from);
+        let drive = if let Some(pid) = profile_id.as_deref() {
+            self.0
+                .drivers
+                .drive_profile(pid, input.model.as_deref(), input.effort.as_deref())
+                .await?
+        } else {
+            let runtime_id = input.runtime.trim();
+            if runtime_id.is_empty() {
+                return Err(invalid_input(t("server.session.workspace.runtimeRequired", &[])));
+            }
+            self.0
+                .drivers
+                .drive_runtime(runtime_id, input.model.as_deref(), input.effort.as_deref())
+                .await?
+        };
         if drive.is_local && !cwd.is_empty() && !Path::new(&cwd).is_dir() {
             return Err(invalid_input(t("server.session.workspace.badCwd", &[("cwd", cwd.into())])));
         }
@@ -600,6 +607,7 @@ impl SessionEngine {
             policy,
             self.0.host.now(),
         );
+        session.profile = profile_id;
         session.machine = (!drive.is_local).then(|| drive.machine_id.clone());
         session.brief = title.clone().unwrap_or_default();
         session.cwd = (!cwd.is_empty()).then(|| cwd.clone());
@@ -623,11 +631,22 @@ impl SessionEngine {
             PathBuf::new()
         };
         let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let system_prompt = match &drive.persona {
+            Some(super::driver::Persona::Replace(persona)) => Some(persona.clone()),
+            _ => None,
+        };
+        let append_system_prompt = match &drive.persona {
+            Some(super::driver::Persona::System(persona)) => Some(persona.clone()),
+            _ => None,
+        };
         let opts = SessionOptions {
             cwd: spawn_cwd,
             model: drive.model.clone(),
             resume: None,
             permission_mode: to_oar_permission(permission_mode),
+            system_prompt,
+            append_system_prompt,
+            disallowed_tools: drive.disallowed_tools.clone(),
             env,
             record_to: Some(self.record_path(&id)),
             effort: effective_effort,

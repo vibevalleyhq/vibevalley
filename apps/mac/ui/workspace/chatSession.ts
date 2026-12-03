@@ -1,5 +1,6 @@
 import {
   type ActivitySummary,
+  type Agent as ProtocolAgent,
   type BoardTextToken,
   type ChatFeedItem,
   type RuntimeInfo as ProtocolRuntimeInfo,
@@ -105,6 +106,99 @@ export interface WorkspaceRuntimeOption {
   readonly supportsConfig: boolean;
 }
 
+export interface WorkspaceAgentOption {
+  /** Profile id when backed by an `Agent` profile, or `runtime:<id>` when synthesized from a bare runtime. */
+  readonly id: string;
+  readonly profileId?: string | undefined;
+  readonly name: string;
+  readonly runtime: string;
+  readonly runtimeName: string;
+  readonly model?: string | undefined;
+  readonly effort?: ThoughtLevel | undefined;
+  readonly isDefaultRuntime: boolean;
+  readonly available: boolean;
+}
+
+export interface OrchestratorModelItem {
+  readonly model: RuntimeModelOption;
+  /** Short variant label (e.g. `Neon`, `Carbon`, `Argon`) extracted from `Orchestrator (Neon)`. */
+  readonly variantLabel: string;
+}
+
+export interface GroupedRuntimeModels {
+  readonly direct: readonly RuntimeModelOption[];
+  readonly orchestrators: readonly OrchestratorModelItem[];
+}
+
+const ORCHESTRATOR_LABEL_RE = /^orchestrator\s*\(([^)]+)\)\s*$/iu;
+
+export function groupRuntimeModels(models: readonly RuntimeModelOption[]): GroupedRuntimeModels {
+  const direct: RuntimeModelOption[] = [];
+  const orchestrators: OrchestratorModelItem[] = [];
+  for (const m of models) {
+    const match = ORCHESTRATOR_LABEL_RE.exec(m.label.trim());
+    if (match?.[1]) {
+      orchestrators.push({ model: m, variantLabel: match[1].trim() });
+    } else if (m.id.toLowerCase().includes("orchestrator")) {
+      orchestrators.push({ model: m, variantLabel: m.label });
+    } else {
+      direct.push(m);
+    }
+  }
+  return { direct, orchestrators };
+}
+
+export function toWorkspaceAgents(agents: readonly ProtocolAgent[], runtimes: readonly WorkspaceRuntimeOption[]): readonly WorkspaceAgentOption[] {
+  const rtById = new Map(runtimes.map((r) => [r.id, r]));
+  const items: WorkspaceAgentOption[] = [];
+  for (const a of agents) {
+    if (!a.enabled || a.mode === "external" || a.role === "orchestrator") continue;
+    const bareRt = a.runtime.startsWith("acp:") ? a.runtime.slice(4) : a.runtime;
+    const rt = rtById.get(bareRt) ?? rtById.get(a.runtime);
+    items.push({
+      id: a.id,
+      profileId: a.id,
+      name: a.name || rt?.name || bareRt,
+      runtime: rt?.id ?? bareRt,
+      runtimeName: rt?.name ?? bareRt,
+      model: a.model.trim() || undefined,
+      effort: asThoughtLevel(a.effort),
+      isDefaultRuntime: a.defaultRuntime !== undefined && a.defaultRuntime !== "",
+      available: rt?.available ?? false,
+    });
+  }
+  if (items.length === 0) {
+    for (const rt of runtimes) {
+      items.push({
+        id: `runtime-${rt.id}`,
+        profileId: undefined,
+        name: rt.name,
+        runtime: rt.id,
+        runtimeName: rt.name,
+        model: rt.defaultModel,
+        effort: undefined,
+        isDefaultRuntime: true,
+        available: rt.available,
+      });
+    }
+  }
+  return items.toSorted((a, b) => {
+    if (a.available !== b.available) return a.available ? -1 : 1;
+    if (a.isDefaultRuntime !== b.isDefaultRuntime) return a.isDefaultRuntime ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export async function fetchWorkspaceAgents(runtimes: readonly WorkspaceRuntimeOption[]): Promise<readonly WorkspaceAgentOption[]> {
+  try {
+    const list = await api.agent.list();
+    return toWorkspaceAgents(list, runtimes);
+  } catch (err) {
+    reportIgnored("chatSession.fetchWorkspaceAgents", err);
+    return toWorkspaceAgents([], runtimes);
+  }
+}
+
 export function asThoughtLevel(value: string | undefined): ThoughtLevel | undefined {
   return EffortLevelValues.find((level) => level === value);
 }
@@ -192,6 +286,7 @@ export interface OpenWorkspaceParams {
   readonly cwd?: string | undefined;
   readonly repo?: string | undefined;
   readonly runtime: string;
+  readonly profile?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: ThoughtLevel | undefined;
   readonly permissionMode?: SessionPermissionMode | undefined;
@@ -201,6 +296,7 @@ export interface OpenWorkspaceParams {
 export async function openWorkspaceSession(params: OpenWorkspaceParams): Promise<Outcome<{ workspace: SessionWorkspace }>> {
   const input: SessionOpenWorkspaceInput = {
     runtime: params.runtime,
+    ...(params.profile ? { profile: params.profile } : {}),
     ...(params.cwd ? { cwd: params.cwd } : {}),
     ...(params.sessionId ? { sessionId: params.sessionId } : {}),
     ...(params.repo ? { repo: params.repo } : {}),

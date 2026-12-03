@@ -33,6 +33,7 @@ import {
   closeWorkspaceSession,
   compactWorkspaceSession,
   defaultThoughtLevelFor,
+  fetchWorkspaceAgents,
   fetchWorkspaceRuntimes,
   keepPastedImage,
   openWorkspaceSession,
@@ -56,6 +57,7 @@ import {
   type SessionSwarmState,
   type SessionWatchEvent,
   type ThoughtLevel,
+  type WorkspaceAgentOption,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
 import { ShellIconButton } from "./chrome";
@@ -84,8 +86,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const gitFrame = frame("git");
 
   const runtimes = signal<readonly WorkspaceRuntimeOption[]>([]);
+  const agents = signal<readonly WorkspaceAgentOption[]>([]);
   const sessionId = signal<string>(initialSessionId);
   const runtime = signal<string>(initialRuntime);
+  const agentId = signal<string>("");
   const model = signal<string>("");
   const thoughtLevel = signal<ThoughtLevel | undefined>(undefined);
   /** The session's mode as the server reports it; before a session, the one it opens with. */
@@ -141,10 +145,27 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const hasDraft = computed(() => draft().trim().length > 0);
   const canSend = computed(() => !sending() && (hasDraft() || attachedFiles().length > 0));
   const currentRuntime = computed(() => runtimes().find((r) => r.id === runtime()));
-  const currentRuntimeLabel = computed(() => currentRuntime()?.name || runtime());
+  const currentAgent = computed(() => {
+    const id = agentId();
+    const list = agents();
+    if (id) {
+      const exact = list.find((a) => a.id === id);
+      if (exact) return exact;
+    }
+    const rt = runtime();
+    return list.find((a) => a.runtime === rt && a.isDefaultRuntime) ?? list.find((a) => a.runtime === rt);
+  });
+  const currentRuntimeLabel = computed(() => currentAgent()?.name ?? currentRuntime()?.name ?? runtime());
   const currentModels = computed(() => currentRuntime()?.models ?? []);
   const currentModelInfo = computed(() => currentModels().find((m) => m.id === model()));
-  const modelTriggerLabel = computed(() => currentModelInfo()?.label ?? currentRuntimeLabel());
+  const modelTriggerLabel = computed(() => {
+    const agent = currentAgent();
+    const m = currentModelInfo();
+    if (agent && m) {
+      return `${agent.name} · ${m.label}`;
+    }
+    return m?.label ?? currentRuntimeLabel();
+  });
   const effortOptions = computed((): readonly ThoughtLevel[] => currentModelInfo()?.effortLevels ?? []);
   const effectiveThoughtLevel = computed((): ThoughtLevel | undefined => clampThoughtLevel(currentModelInfo(), thoughtLevel()));
   const hasAttention = computed(() => pendingInteractions().length > 0 || pendingPermissions().length > 0);
@@ -204,13 +225,23 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     runtimesFailed = undefined;
     const list = res.ok ? res.runtimes : [];
     runtimes.set(list);
+    const agentList = await fetchWorkspaceAgents(list);
+    agents.set(agentList);
+    if (untracked(agentId) === "") {
+      const rt = untracked(runtime);
+      const matched =
+        agentList.find((a) => a.runtime === rt && a.isDefaultRuntime) ?? agentList.find((a) => a.runtime === rt) ?? agentList.find((a) => a.available);
+      if (matched) agentId.set(matched.id);
+    }
     const active = list.find((r) => r.id === untracked(runtime));
+    const activeAgent = agentList.find((a) => a.id === untracked(agentId));
     const curModel = untracked(model);
     if (curModel === "") {
-      const chosen = preferredModelFor(active);
+      const agentPreferred = activeAgent?.model ? active?.models.find((m) => m.id === activeAgent.model) : undefined;
+      const chosen = agentPreferred ?? preferredModelFor(active);
       if (chosen !== undefined) {
         model.set(chosen.id);
-        thoughtLevel.set(defaultThoughtLevelFor(chosen));
+        thoughtLevel.set(clampThoughtLevel(chosen, activeAgent?.effort ?? defaultThoughtLevelFor(chosen)));
       }
     } else {
       const chosen = active?.models.find((m) => m.id === curModel);
@@ -239,6 +270,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     switch (ev.kind) {
       case "state": {
         phase.set(phaseFromSessionTag(ev.session.phase._tag));
+        if (ev.session.profile) agentId.set(ev.session.profile);
         if (ev.model !== undefined) model.set(ev.model);
         const activeModelId = ev.model ?? untracked(model);
         const info = untracked(currentModels).find((m) => m.id === activeModelId);
@@ -354,10 +386,12 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     if (existing) return existing;
     phase.set("starting");
     const effort = untracked(effectiveThoughtLevel);
+    const profileId = untracked(currentAgent)?.profileId;
     const res = await openWorkspaceSession({
       ...(cwd ? { cwd } : {}),
       repo,
       runtime: untracked(runtime),
+      ...(profileId ? { profile: profileId } : {}),
       model: untracked(model) || undefined,
       ...(effort !== undefined ? { effort } : {}),
       permissionMode: untracked(permissionMode),
@@ -552,7 +586,24 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
   };
 
+  const selectAgent = (nextAgentId: string) => {
+    const target = agents().find((a) => a.id === nextAgentId);
+    if (!target || !target.available) return;
+    agentId.set(target.id);
+    runtime.set(target.runtime);
+    const found = runtimes().find((r) => r.id === target.runtime);
+    const agentPreferred = target.model ? found?.models.find((m) => m.id === target.model) : undefined;
+    const nextModel = agentPreferred ?? preferredModelFor(found);
+    model.set(nextModel?.id ?? "");
+    thoughtLevel.set(clampThoughtLevel(nextModel, target.effort ?? defaultThoughtLevelFor(nextModel)));
+    if (host.available() && tabId > 0) {
+      act({ type: "bind_chat_session", tab_id: tabId, session_id: untracked(sessionId), runtime: target.runtime });
+    }
+  };
+
   const selectRuntime = (nextRt: string) => {
+    const matched = agents().find((a) => a.runtime === nextRt && a.isDefaultRuntime) ?? agents().find((a) => a.runtime === nextRt);
+    if (matched) agentId.set(matched.id);
     runtime.set(nextRt);
     const found = runtimes().find((r) => r.id === nextRt);
     const nextModel = preferredModelFor(found);
@@ -788,6 +839,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         sessionId={sessionId()}
         runtime={runtime()}
         runtimes={runtimes()}
+        agents={agents()}
+        currentAgent={currentAgent()}
         currentRuntime={currentRuntime()}
         currentRuntimeLabel={currentRuntimeLabel()}
         model={model()}
@@ -795,6 +848,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         modelTriggerLabel={modelTriggerLabel()}
         effortOptions={effortOptions()}
         effectiveThoughtLevel={effectiveThoughtLevel()}
+        onSelectAgent={selectAgent}
         onSelectRuntime={selectRuntime}
         onSelectModel={selectModel}
         onSelectEffort={selectEffort}

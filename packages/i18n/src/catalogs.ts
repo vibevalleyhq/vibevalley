@@ -4412,6 +4412,10 @@ export const catalogs = {
         runtime: "编码环境",
         model: "模型",
         thoughtLevel: "思考深度",
+        agent: "Agent",
+        orchestrator: "编排模型",
+        notInstalled: "未安装",
+        defaultProfile: "默认",
         thoughtMinimal: "最少",
         thoughtLow: "低",
         thoughtMedium: "中",
@@ -9251,6 +9255,10 @@ export const catalogs = {
         runtime: "Environment",
         model: "Model",
         thoughtLevel: "Thinking",
+        agent: "Agent",
+        orchestrator: "Orchestrator",
+        notInstalled: "Not installed",
+        defaultProfile: "Default",
         thoughtMinimal: "Min",
         thoughtLow: "Low",
         thoughtMedium: "Med",
@@ -13917,6 +13925,7 @@ export interface Messages {
   "web.shell.chat.activitySearch": { readonly n: string | number };
   "web.shell.chat.activitySteps": { readonly n: string | number };
   "web.shell.chat.activityThinking": { readonly n: string | number };
+  "web.shell.chat.agent": undefined;
   "web.shell.chat.attachFile": undefined;
   "web.shell.chat.branchClean": undefined;
   "web.shell.chat.branchLastCommit": { readonly ago: string | number };
@@ -13933,6 +13942,7 @@ export interface Messages {
   "web.shell.chat.copied": undefined;
   "web.shell.chat.copy": undefined;
   "web.shell.chat.copyMarkdown": undefined;
+  "web.shell.chat.defaultProfile": undefined;
   "web.shell.chat.editMessage": undefined;
   "web.shell.chat.emptyExample1": undefined;
   "web.shell.chat.emptyExample2": undefined;
@@ -13966,6 +13976,8 @@ export interface Messages {
   "web.shell.chat.modePlanHint": undefined;
   "web.shell.chat.model": undefined;
   "web.shell.chat.nonImageDropped": { readonly name: string | number };
+  "web.shell.chat.notInstalled": undefined;
+  "web.shell.chat.orchestrator": undefined;
   "web.shell.chat.pasteFailed": { readonly why: string | number };
   "web.shell.chat.pastedImage": undefined;
   "web.shell.chat.permissionAllowOnce": undefined;

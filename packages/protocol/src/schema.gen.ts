@@ -84,6 +84,7 @@ export const Agent = z.object({
   look: Look,
   voice: z.exactOptional(z.string()),
   from: z.exactOptional(AgentFrom),
+  defaultRuntime: z.exactOptional(z.string()),
 }) satisfies Codec<T.Agent>;
 export const AgentTemplateSource = z.enum(T.AgentTemplateSourceValues) satisfies Codec<T.AgentTemplateSource>;
 export const TemplateCategory = z.enum(T.TemplateCategoryValues) satisfies Codec<T.TemplateCategory>;
@@ -6384,6 +6385,7 @@ export const SessionContextFile = z.object({
 export const SessionOpenWorkspaceInput = z.object({
   sessionId: z.exactOptional(z.string()),
   runtime: z.string(),
+  profile: z.exactOptional(z.string()),
   cwd: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
   model: z.exactOptional(z.string()),

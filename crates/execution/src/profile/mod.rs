@@ -152,6 +152,46 @@ impl Profile {
         self.store.preview_remove(id)
     }
 
+    /// Returns the built-in default profile for `runtime` (e.g. `"antigravity"`).
+    pub fn default_profile_for_runtime(&self, runtime: &str) -> Option<Agent> {
+        self.store.default_profile_for_runtime(runtime)
+    }
+
+    /// Maps a local terminal/MCP caller hint (profile id, runtime id, CLI alias like `agy`, or User-Agent)
+    /// to the corresponding [`Agent`] profile.
+    pub fn resolve_external_caller(&self, hint: Option<&str>) -> Option<Agent> {
+        let raw = hint?.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        if let Some(exact) = self.store.agent(raw) {
+            return Some(exact);
+        }
+        let lower = raw.to_ascii_lowercase();
+        let runtime = if lower == "agy" || lower.contains("antigravity") {
+            Some("antigravity")
+        } else if lower.contains("claude") {
+            Some("claude")
+        } else if lower.contains("codex") {
+            Some("codex")
+        } else if lower.contains("opencode") {
+            Some("opencode")
+        } else if lower.contains("qwen") {
+            Some("qwen")
+        } else if lower.contains("qoder") {
+            Some("qoder")
+        } else if lower.contains("codebuddy") {
+            Some("codebuddy")
+        } else if lower.contains("grok") {
+            Some("grok")
+        } else if lower.contains("kimi") {
+            Some("kimi")
+        } else {
+            None
+        };
+        runtime.and_then(|rt| self.store.default_profile_for_runtime(rt))
+    }
+
     pub async fn agent_template_install(&self, id: &str, runtime: Option<&str>) -> Result<Agent, ApiError> {
         let override_cfg = self
             .store

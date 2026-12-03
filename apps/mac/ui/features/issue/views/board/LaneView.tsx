@@ -99,7 +99,7 @@ const emptyLaneGuide: Record<Lane, EmptyLaneGuide> = {
 
 export function LaneHeader(props: { lane: Lane; count: number; showNew: boolean; newButtonTestId: string; onNew: () => void }) {
   return (
-    <View class="group relative h-7 shrink-0 flex-row items-center gap-1.5 px-1">
+    <View class="group relative h-[22px] shrink-0 flex-row items-center gap-1.5 px-1">
       <View class="min-w-0 flex-row items-center gap-1.5" tooltip={<Bubble text={emptyText[props.lane]} />}>
         <StatusMark status={laneStatus[props.lane]} size={14} />
         <Text role="header" class="shrink-0 text-xs font-semibold text-ink">
@@ -112,7 +112,7 @@ export function LaneHeader(props: { lane: Lane; count: number; showNew: boolean;
         </Text>
       </View>
       <If when={props.showNew}>
-        <View testID={`lane-new-${props.lane}`} class="absolute top-0.5 right-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+        <View testID={`lane-new-${props.lane}`} class="absolute inset-y-0 right-0 justify-center opacity-0 group-hover:opacity-100 focus-within:opacity-100">
           <IconButton testid={props.newButtonTestId} icon="add" size={14} label={t("web.issue.new.title")} onClick={() => props.onNew()} />
         </View>
       </If>

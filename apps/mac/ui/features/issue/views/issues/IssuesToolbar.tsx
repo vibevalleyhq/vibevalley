@@ -83,7 +83,7 @@ export function IssuesToolbar(props: {
       ...[...others].map(([value, label]) => ({ value, label })).toSorted((a, b) => a.label.localeCompare(b.label)),
     ];
   });
-  const popoverFilterCount = createMemo(() => facetFilterCount() + Number(!wideScope() && props.filter.scope !== "all"));
+  const popoverFilterCount = createMemo(() => facetFilterCount() + Number(props.filter.scope !== "all"));
 
   const filterPopover = () => (
     <Popover
@@ -110,19 +110,17 @@ export function IssuesToolbar(props: {
       }
     >
       <View testID="issue-filter-popover-menu" accessibilityLabel={t("web.issue.page.filter")} class="gap-2.5">
-        <If when={!wideScope()}>
-          <View class="gap-1">
-            <Text class="text-xs font-medium text-muted">{t("web.issue.scope.label")}</Text>
-            <Segmented
-              label={t("web.issue.scope.label")}
-              testid="issue-scope"
-              block
-              value={props.filter.scope}
-              onChange={(scope) => props.onFilter({ ...props.filter, scope })}
-              options={scopeOptions()}
-            />
-          </View>
-        </If>
+        <View class="gap-1">
+          <Text class="text-xs font-medium text-muted">{t("web.issue.scope.label")}</Text>
+          <Segmented
+            label={t("web.issue.scope.label")}
+            testid="issue-scope"
+            block
+            value={props.filter.scope}
+            onChange={(scope) => props.onFilter({ ...props.filter, scope })}
+            options={scopeOptions()}
+          />
+        </View>
         <View class="gap-1">
           <Text class="text-xs font-medium text-muted">{t("web.issue.page.byRepo")}</Text>
           <Select
@@ -306,15 +304,6 @@ export function IssuesToolbar(props: {
           </>
         }
       >
-        <If when={wideScope()}>
-          <Segmented
-            label={t("web.issue.scope.label")}
-            testid="issue-scope"
-            value={props.filter.scope}
-            onChange={(scope) => props.onFilter({ ...props.filter, scope })}
-            options={scopeOptions()}
-          />
-        </If>
         <SearchField
           testid="issue-search"
           clearTestid="issue-search-clear"

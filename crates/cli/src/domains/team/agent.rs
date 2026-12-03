@@ -130,6 +130,7 @@ pub async fn run(client: &Client, cmd: AgentCmd) -> Done {
                 look: default_look(role),
                 voice: None,
                 from: None,
+                default_runtime: None,
             };
             mutate_op::<ops::AgentCreate>(client, "agent create", &profile, agent_line).await
         }

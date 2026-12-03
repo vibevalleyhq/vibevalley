@@ -1918,6 +1918,7 @@ pub struct SessionContextFile {
 pub struct SessionOpenWorkspaceInput {
     pub session_id: Option<String>,
     pub runtime: String,
+    pub profile: Option<String>,
     #[serde(default)]
     pub cwd: Option<String>,
     pub repo: Option<String>,

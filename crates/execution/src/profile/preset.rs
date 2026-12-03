@@ -658,6 +658,7 @@ mod tests {
             },
             voice: None,
             from: None,
+            default_runtime: None,
         };
 
         // Inherited runtime default effort is cleared for models with no effort levels.
@@ -785,6 +786,7 @@ mod tests {
             },
             voice: None,
             from: None,
+            default_runtime: None,
         };
 
         // 1. Regression: single-group runtime exhaustion still triggers money_stop.
@@ -946,6 +948,7 @@ mod tests {
             machine_id: None,
             voice: None,
             from: None,
+            default_runtime: None,
             look: Look {
                 species: None,
                 outfit: None,

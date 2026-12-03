@@ -607,13 +607,14 @@ export function BaseCellControl(props: BaseCellContext) {
               </If>
             </Scroll>
             <If when={textVal()}>
+              <View class="my-0.5 h-px bg-line" />
               <Pressable
                 testID={`base-cell-select-clear-${props.rowId}-${props.col.id}`}
                 onPress={() => {
                   props.onCommitCell(props.col.id, { _tag: "text", value: "" });
                   popoverOpen.set(false);
                 }}
-                class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 hover:bg-hover"
+                class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
               >
                 <Icon name="close" size={12} tone="faint" />
                 <Text class="text-xs text-muted">{t("web.note.base.clearValue")}</Text>
@@ -698,6 +699,7 @@ export function BaseCellControl(props: BaseCellContext) {
               </If>
             </Scroll>
             <If when={cellItems().length > 0}>
+              <View class="my-0.5 h-px bg-line" />
               <View
                 role="button"
                 testID={`base-cell-multi-clear-${props.rowId}-${props.col.id}`}
@@ -705,7 +707,7 @@ export function BaseCellControl(props: BaseCellContext) {
                   props.onCommitCell(props.col.id, { _tag: "strings", items: [] });
                   popoverOpen.set(false);
                 }}
-                class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 hover:bg-hover"
+                class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
               >
                 <Icon name="close" size={12} tone="faint" />
                 <Text class="text-xs text-muted">{t("web.note.base.clearValue")}</Text>

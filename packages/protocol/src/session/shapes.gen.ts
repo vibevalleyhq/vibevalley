@@ -490,7 +490,7 @@ export type SessionBindingInput = { id: string, binding: ContextRef, };
 
 export type SessionContextFile = { path: string, startLine?: number, endLine?: number, };
 
-export type SessionOpenWorkspaceInput = { sessionId?: string, runtime: string, cwd?: string, repo?: string, model?: string, effort?: string, permissionMode?: SessionPermissionMode, title?: string, };
+export type SessionOpenWorkspaceInput = { sessionId?: string, runtime: string, profile?: string, cwd?: string, repo?: string, model?: string, effort?: string, permissionMode?: SessionPermissionMode, title?: string, };
 
 export type SessionCloseWorkspaceInput = { id: string, };
 

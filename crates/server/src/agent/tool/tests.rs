@@ -122,6 +122,7 @@ fn every_tool_maps_to_a_toolset_and_respects_role_can_narrowing() {
         },
         voice: None,
         from: None,
+        default_runtime: None,
     };
 
     assert!(allows(Some(&profile), "issue.list", "issue_list", Role::Helper));

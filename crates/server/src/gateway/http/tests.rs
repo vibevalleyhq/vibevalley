@@ -1187,6 +1187,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
                     protocol_version: None,
                     meta: Default::default(),
                     bearer_token: (!token.is_empty()).then_some(token),
+                    caller_hint: None,
                 };
                 dispatch_json(self.as_ref(), &ctx, &message_json).await.ok().flatten()
             })

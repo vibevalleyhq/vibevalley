@@ -1183,6 +1183,7 @@
     }
   ],
   "issue.conversation.get": null,
+  "issue.comment.list": [],
   "session.event.list": {
     "events": [
       {

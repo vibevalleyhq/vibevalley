@@ -214,8 +214,31 @@ pub fn resolve_target(
     }
 }
 
+fn detect_terminal_runtime() -> Option<&'static str> {
+    if vibevalley_protocol::env::var_trimmed("ANTIGRAVITY_CLI").is_some()
+        || vibevalley_protocol::env::var_trimmed("AGY_SESSION_ID").is_some()
+    {
+        return Some("antigravity");
+    }
+    if vibevalley_protocol::env::var_trimmed("CLAUDECODE").is_some() {
+        return Some("claude");
+    }
+    if vibevalley_protocol::env::var_trimmed("CODEX_THREAD_ID").is_some() {
+        return Some("codex");
+    }
+    None
+}
+
 fn attach_headers(req: kit_http::RequestBuilder, token: Option<&Secret>) -> kit_http::RequestBuilder {
-    req.header("x-vibevalley-client", "cli").bearer(token.map(Secret::expose))
+    let mut req = req.header("x-vibevalley-client", "cli").bearer(token.map(Secret::expose));
+    if let Some(agent) = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_AGENT") {
+        req = req.header("x-vibevalley-agent", agent);
+    } else if let Some(runtime) = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_RUNTIME") {
+        req = req.header("x-vibevalley-runtime", runtime);
+    } else if let Some(runtime) = detect_terminal_runtime() {
+        req = req.header("x-vibevalley-runtime", runtime);
+    }
+    req
 }
 
 /// Pooled HTTP client shared across a single CLI invocation.

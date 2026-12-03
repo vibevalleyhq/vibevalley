@@ -225,15 +225,6 @@ impl ReleaseChannel {
             Self::Dev => ".vibevalley-dev",
         }
     }
-
-    pub const fn app_support_dir_name(self) -> &'static str {
-        match self {
-            Self::Release => "VibeValley",
-            Self::Beta => "VibeValley-beta",
-            Self::Alpha => "VibeValley-alpha",
-            Self::Dev => "VibeValley-dev",
-        }
-    }
 }
 
 fn bundle_root(exe: &Path) -> Option<PathBuf> {
@@ -724,17 +715,16 @@ mod tests {
     #[test]
     fn channel_table_maps_ports_and_directories() {
         let cases = [
-            (ReleaseChannel::Release, "release", 8787, ".vibevalley", "VibeValley"),
-            (ReleaseChannel::Beta, "beta", 8788, ".vibevalley-beta", "VibeValley-beta"),
-            (ReleaseChannel::Alpha, "alpha", 8789, ".vibevalley-alpha", "VibeValley-alpha"),
-            (ReleaseChannel::Dev, "dev", 8790, ".vibevalley-dev", "VibeValley-dev"),
+            (ReleaseChannel::Release, "release", 8787, ".vibevalley"),
+            (ReleaseChannel::Beta, "beta", 8788, ".vibevalley-beta"),
+            (ReleaseChannel::Alpha, "alpha", 8789, ".vibevalley-alpha"),
+            (ReleaseChannel::Dev, "dev", 8790, ".vibevalley-dev"),
         ];
-        for (channel, name, port, home_dir, support_dir) in cases {
+        for (channel, name, port, home_dir) in cases {
             assert_eq!(channel.as_str(), name);
             assert_eq!(ReleaseChannel::parse(name), Some(channel));
             assert_eq!(channel.default_port(), port);
             assert_eq!(channel.home_dir_name(), home_dir);
-            assert_eq!(channel.app_support_dir_name(), support_dir);
         }
         assert_eq!(ReleaseChannel::parse("FINAL"), Some(ReleaseChannel::Release));
         assert_eq!(ReleaseChannel::parse(" Stable "), Some(ReleaseChannel::Release));
