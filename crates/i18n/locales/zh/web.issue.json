@@ -3,7 +3,6 @@
     "children": "子工单",
     "parent": "父工单",
     "noParent": "无父工单",
-    "clearParent": "清除父工单",
     "subProgress": "{done} / {total} 已完成",
     "compactProgress": "{done}/{total}",
     "dagTitle": "依赖关系图",
@@ -24,7 +23,6 @@
     "anyone": "任何人",
     "selfNamed": "{name}（本人）",
     "unassigned": "未指定负责人",
-    "clear": "清除负责人",
     "peopleGroup": "人员",
     "expertsGroup": "队友"
   },

@@ -500,10 +500,10 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           </If>
         </View>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={d().owner} size={15} />} inset trailing>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={d().owner} size={15} />} inset>
         <OwnerPicker owner={d().owner} allIssues={allIssues()} disabled={closed()} testid="issue-owner" onChange={(owner) => edit({ owner })} />
       </Property>
-      <Property align="start" label={t("web.issue.task.repo")} icon={<Icon name="folder" size={13} tone="muted" />} inset trailing>
+      <Property align="start" label={t("web.issue.task.repo")} icon={<Icon name="folder" size={13} tone="muted" />} inset>
         <View class="gap-1">
           <View class="flex-row items-center gap-1">
             <View class="min-w-0 flex-1">
@@ -652,7 +652,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           options={deliverOptions()}
         />
       </Property>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
         <ParentPicker issueId={props.item.id} parentId={d().parent} allIssues={allIssues()} disabled={closed()} onChange={(parent) => edit({ parent })} />
       </Property>
       <Property align="start" label={t("web.issue.deps.blockedBy")} icon={<Icon name="lock" size={13} tone="muted" />} inset>
@@ -679,7 +679,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
         <TagEditor tags={d().tags} disabled={closed()} onChange={(tags) => edit({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={d().startAt}
@@ -689,7 +689,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           onCommit={(ms) => edit({ startAt: ms > 0 ? ms : undefined })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={d().dueAt}
@@ -701,7 +701,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       </Property>
       <More>
         <Property label={t("web.issue.task.written")}>
-          <Text class="text-sm text-ink tabular-nums">{shortMomentText(props.item.createdAt)}</Text>
+          <Text class="text-sm text-muted tabular-nums">{shortMomentText(props.item.createdAt)}</Text>
         </Property>
       </More>
       <If when={queued()}>

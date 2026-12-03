@@ -530,13 +530,6 @@ export function IssueDetail(props: {
     </>
   );
 
-  // Close is destructive and sits in the top bar's more menu; an asking issue offers only the stop.
-  const sideActs = createMemo(() => {
-    const all = s()
-      .stage.acts.map((a) => a.act)
-      .filter((a) => a !== "close");
-    return s().ask ? all.filter((a) => a === "stop") : all;
-  });
   useIssueDanger(() =>
     s().stage.acts.some((a) => a.act === "close")
       ? { label: t("web.issue.detail.discardIssue"), testid: "issue-discard", disabled: acts.disabled("close"), run: () => go("close") }
@@ -659,7 +652,7 @@ export function IssueDetail(props: {
       >
         <ReadOnlyValue>{s().whoLine}</ReadOnlyValue>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset trailing>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
         <OwnerPicker
           owner={live().owner}
           allIssues={issues()}
@@ -680,7 +673,7 @@ export function IssueDetail(props: {
           </Property>
         )}
       </If>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
         <ParentPicker
           issueId={props.issue.id}
           parentId={live().parent ?? ""}
@@ -716,7 +709,7 @@ export function IssueDetail(props: {
         <TagEditor tags={live().tags ?? []} disabled={busy() || !s().open} onChange={(tags) => setLabel({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={live().startAt}
@@ -726,7 +719,7 @@ export function IssueDetail(props: {
           onCommit={(startAt) => setLabel({ startAt })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={live().dueAt}
@@ -737,29 +730,29 @@ export function IssueDetail(props: {
         />
       </Property>
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{dateClockText(props.issue.createdAt, now())}</Text>
+        <Text class="text-sm text-muted tabular-nums">{dateClockText(props.issue.createdAt, now())}</Text>
       </Property>
       <Property label={t("web.issue.detail.started")} icon={<Icon name="play" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{dateClockText((props.sessions[0] ?? head()).hiredAt, now())}</Text>
+        <Text class="text-sm text-muted tabular-nums">{dateClockText((props.sessions[0] ?? head()).hiredAt, now())}</Text>
       </Property>
       <If when={s().ask && s().stage.since}>
         {(at) => (
           <Property label={t("web.issue.detail.waiting")} icon={<Icon name="wait" size={13} tone="muted" />}>
-            <Text class="text-sm text-ink tabular-nums">{t("web.issue.detail.since", { clock: shortMomentText(at(), now()) })}</Text>
+            <Text class="text-sm text-muted tabular-nums">{t("web.issue.detail.since", { clock: shortMomentText(at(), now()) })}</Text>
           </Property>
         )}
       </If>
       <If when={live().deliveryEvidence?.reviews.at(-1)}>
         {(review) => (
           <Property label={t("web.issue.changes.reviewVersion")} icon={<Icon name="diff" size={13} tone="muted" />}>
-            <Text class="font-mono text-xs text-ink">{`${review().revision.baseCommit.slice(0, 8)} → ${review().revision.tree.slice(0, 12)}`}</Text>
+            <Text class="font-mono text-xs text-muted">{`${review().revision.baseCommit.slice(0, 8)} → ${review().revision.tree.slice(0, 12)}`}</Text>
           </Property>
         )}
       </If>
       <If when={!failedCheck() ? live().deliveryEvidence?.check : undefined}>
         {(check) => (
           <Property label={t("web.issue.changes.projectCheck")} icon={<Icon name="check" size={13} tone="muted" />}>
-            {`${t(`web.issue.changes.check.${check().status}`)} · ${check().candidateCommit.slice(0, 12)}`}
+            <Text class="text-sm text-muted">{`${t(`web.issue.changes.check.${check().status}`)} · ${check().candidateCommit.slice(0, 12)}`}</Text>
           </Property>
         )}
       </If>
@@ -775,7 +768,7 @@ export function IssueDetail(props: {
       <If when={live().deliveryEvidence?.mergedCommit}>
         {(commit) => (
           <Property label={t("web.issue.changes.mergedCommit")} icon={<Icon name="branch" size={13} tone="muted" />}>
-            <Text class="font-mono text-xs text-ink">{commit().slice(0, 12)}</Text>
+            <Text class="font-mono text-xs text-muted">{commit().slice(0, 12)}</Text>
           </Property>
         )}
       </If>
@@ -789,27 +782,35 @@ export function IssueDetail(props: {
       <If when={props.issue.closedAt}>
         {(at) => (
           <Property label={t("web.issue.detail.closedAt")} icon={<Icon name="clock" size={13} tone="muted" />}>
-            <Text class="text-sm text-ink tabular-nums">{shortMomentText(at(), now())}</Text>
+            <Text class="text-sm text-muted tabular-nums">{shortMomentText(at(), now())}</Text>
           </Property>
         )}
       </If>
       <More>
         <If when={s().crewLine}>
-          <Property label={t("web.issue.detail.crew")}>{s().crewLine}</Property>
+          <Property label={t("web.issue.detail.crew")}>
+            <Text class="text-sm text-muted">{s().crewLine}</Text>
+          </Property>
         </If>
-        <If when={distinctProfile()}>{(profile) => <Property label={t("web.issue.detail.profile")}>{profile()}</Property>}</If>
+        <If when={distinctProfile()}>
+          {(profile) => (
+            <Property label={t("web.issue.detail.profile")}>
+              <Text class="text-sm text-muted">{profile()}</Text>
+            </Property>
+          )}
+        </If>
         <If when={head().cwd}>
           {(cwd) => (
             <Property align="start" label={t("web.issue.detail.cwd")}>
               <View class="flex-row items-start gap-1">
-                <Text class="min-w-0 flex-1 pt-1 font-mono text-xs text-ink select-text">{cwd()}</Text>
+                <Text class="min-w-0 flex-1 pt-1 font-mono text-xs text-muted select-text">{cwd()}</Text>
                 <IconButton icon="copy" size={14} label={t("web.issue.detail.copyPath")} onClick={() => copyText(cwd())} />
               </View>
             </Property>
           )}
         </If>
         <Property label={t("web.issue.detail.took")}>
-          <Text class="text-sm text-ink tabular-nums">{s().usedLine([], now())}</Text>
+          <Text class="text-sm text-muted tabular-nums">{s().usedLine([], now())}</Text>
         </Property>
         <If when={s().resolvedFindings.length > 0}>
           <Property align="start" label={t("web.issue.detail.resolved")}>
@@ -821,13 +822,12 @@ export function IssueDetail(props: {
           </Property>
         </If>
       </More>
-      <If when={sideActs().length > 0 || head().cwd}>
-        <View testID="issue-side-actions" class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Each of={sideActs()} key={(a) => a}>
-            {(a) => <ActButton act={a()} lead={!s().ask && a() === s().lead} />}
-          </Each>
-          <If when={head().cwd}>{(cwd) => <OpenTerminal cwd={cwd()} title={`#${props.issue.number}`} testid="issue-open-workspace" />}</If>
-        </View>
+      <If when={head().cwd}>
+        {(cwd) => (
+          <View testID="issue-side-actions" class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
+            <OpenTerminal cwd={cwd()} title={`#${props.issue.number}`} testid="issue-open-workspace" />
+          </View>
+        )}
       </If>
     </>
   );

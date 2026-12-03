@@ -19,7 +19,6 @@ import { AgentCodeBadge, AgentModeBadge, UserAvatar } from "../../../design/doma
 import { initialOf, runtimeName } from "../../../design/domain/RuntimeBadge";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
-import { IconButton } from "../../../design/IconButton";
 import { motionDuration, motionOff } from "../../../design/motion";
 import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
@@ -237,7 +236,7 @@ export function TagEditor(props: {
   );
 }
 
-/** Cycle-safe parent issue selector + clear button for right inspector and new-issue dialog. */
+/** Cycle-safe parent issue selector for right inspector and new-issue dialog. */
 export function ParentPicker(props: {
   issueId: string;
   parentId: string;
@@ -249,28 +248,20 @@ export function ParentPicker(props: {
 }) {
   const options = computed(() => eligibleParentOptions(props.issueId, props.allIssues));
   const testid = () => props.testid ?? "issue-parent-picker";
-  const clearTestid = () => (props.testid ? `${props.testid}-clear` : "issue-parent-clear");
   return (
-    <View class="min-w-0 flex-row items-center gap-1">
-      <View class="min-w-0 flex-1">
-        <Pick
-          label={t("web.issue.family.parent")}
-          testid={testid()}
-          value={props.parentId}
-          placeholder={t("web.issue.family.noParent")}
-          disabled={props.disabled}
-          state={props.state}
-          options={options()}
-          searchable
-          searchPlaceholder={t("web.shell.palette.mode.search")}
-          emptyText={t("web.issue.list.emptyFiltered")}
-          onChange={props.onChange}
-        />
-      </View>
-      <If when={props.parentId !== "" && props.disabled !== true} else={<View class="size-7 shrink-0" />}>
-        <IconButton testid={clearTestid()} icon="close" size={12} label={t("web.issue.family.clearParent")} onClick={() => props.onChange("")} />
-      </If>
-    </View>
+    <Pick
+      label={t("web.issue.family.parent")}
+      testid={testid()}
+      value={props.parentId}
+      placeholder={t("web.issue.family.noParent")}
+      disabled={props.disabled}
+      state={props.state}
+      options={options()}
+      searchable
+      searchPlaceholder={t("web.shell.palette.mode.search")}
+      emptyText={t("web.issue.list.emptyFiltered")}
+      onChange={props.onChange}
+    />
   );
 }
 
@@ -466,37 +457,32 @@ export function RelationsPicker(props: {
     <If
       when={props.disabled === true}
       else={
-        // The kind sits beside the picker on the label's line; a second line would carry no label.
-        <View class="min-w-0 flex-row items-center gap-1">
-          <View class="w-auto shrink-0">
-            <Select
-              label={t("web.issue.relations.title")}
-              testid={`${testid()}-kind`}
-              size="control"
-              quiet
-              value={activeKind()}
-              options={kindOptions()}
-              onChange={(next) => activeKind.set(next)}
-            />
-          </View>
-          <View class="min-w-0 flex-1">
-            <Combobox
-              multiple
-              clearable
-              quiet
-              size="control"
-              label={t("web.issue.relations.title")}
-              testid={testid()}
-              value={selectedForKind()}
-              placeholder={t("web.issue.relations.pick")}
-              emptyText={t("web.issue.list.emptyFiltered")}
-              clearLabel={t("web.issue.relations.clear")}
-              state={props.state}
-              options={options()}
-              onChange={setForKind}
-              onClear={() => props.onChange([])}
-            />
-          </View>
+        <View class="min-w-0 flex-col gap-1">
+          <Select
+            label={t("web.issue.relations.title")}
+            testid={`${testid()}-kind`}
+            size="control"
+            quiet
+            value={activeKind()}
+            options={kindOptions()}
+            onChange={(next) => activeKind.set(next)}
+          />
+          <Combobox
+            multiple
+            clearable
+            quiet
+            size="control"
+            label={t("web.issue.relations.title")}
+            testid={testid()}
+            value={selectedForKind()}
+            placeholder={t("web.issue.relations.pick")}
+            emptyText={t("web.issue.list.emptyFiltered")}
+            clearLabel={t("web.issue.relations.clear")}
+            state={props.state}
+            options={options()}
+            onChange={setForKind}
+            onClear={() => props.onChange([])}
+          />
         </View>
       }
     >
@@ -523,30 +509,23 @@ export function DatePropertyEditor(props: {
   onCommit: (ms: number) => void;
 }) {
   return (
-    <View class="min-w-0 flex-row items-center">
-      <View class="min-w-0 flex-1">
-        <EpochDatePicker
-          label={props.label}
-          value={props.value}
-          disabled={props.disabled}
-          testid={props.testid}
-          placeholder={props.placeholder}
-          size="control"
-          quiet={props.quiet ?? true}
-          showIcon={props.showIcon ?? props.quiet === false}
-          minMs={props.minMs}
-          maxMs={props.maxMs}
-          onChange={(ms) => {
-            const current = props.value ?? 0;
-            if (ms !== current) props.onCommit(ms);
-          }}
-        />
-      </View>
-      {/* The picker only draws its clear button for a set date; hold the slot so rows stay aligned. */}
-      <If when={props.value === undefined || props.value === 0}>
-        <View class="size-7 shrink-0" />
-      </If>
-    </View>
+    <EpochDatePicker
+      label={props.label}
+      value={props.value}
+      disabled={props.disabled}
+      cleanable={false}
+      testid={props.testid}
+      placeholder={props.placeholder}
+      size="control"
+      quiet={props.quiet ?? true}
+      showIcon={props.showIcon ?? props.quiet === false}
+      minMs={props.minMs}
+      maxMs={props.maxMs}
+      onChange={(ms) => {
+        const current = props.value ?? 0;
+        if (ms !== current) props.onCommit(ms);
+      }}
+    />
   );
 }
 
@@ -719,7 +698,6 @@ export function OwnerPicker(props: {
   const agents = useAgents();
   const runtimes = useRuntimes();
   const testid = () => props.testid ?? "issue-owner-picker";
-  const clearTestid = () => `${testid()}-clear`;
   const showLeadingMark = () => props.showLeadingMark ?? props.quiet === false;
   const encodedValue = computed(() => (isSelfOwner(props.owner) ? "user:self" : encodeActorRef(props.owner)));
   const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));
@@ -784,21 +762,13 @@ export function OwnerPicker(props: {
             />
           }
         >
-          {/* Same box as the picker's trigger, the lock where its arrow is: a closed issue keeps its rows where they were. */}
           <View testID={testid()} accessibilityLabel={t("web.issue.owner.label")} class="h-7 min-w-0 flex-row items-center gap-1.5 px-2">
             <If when={showLeadingMark() ? props.owner : undefined}>{(o) => <OwnerMark owner={o()} size={14} />}</If>
             <If when={selectedAgent()}>{(a) => <AgentCodeBadge code={a().code} external={a().mode === "external"} compact />}</If>
             <Text class={`min-w-0 flex-1 truncate text-sm ${props.owner ? "text-muted" : "text-faint"}`}>{shownLabel()}</Text>
-            <Icon name="lock" size={11} tone="faint" />
           </View>
         </If>
       </View>
-      <If
-        when={props.clearable !== false && props.owner !== undefined && props.disabled !== true}
-        else={<If when={props.clearable !== false}>{<View class="size-7 shrink-0" />}</If>}
-      >
-        <IconButton testid={clearTestid()} icon="close" size={12} label={t("web.issue.owner.clear")} onClick={() => props.onChange(undefined)} />
-      </If>
     </View>
   );
 }

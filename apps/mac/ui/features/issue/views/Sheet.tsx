@@ -264,25 +264,20 @@ export function IssueSheet(props: { heading: JSX.Element; main: JSX.Element; sid
   );
 }
 
-/** Every row ends in a 28px slot so value controls line up: rows whose control already ends in a clear/add button (`trailing`) fill it themselves, the rest get an empty spacer. */
-export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; trailing?: boolean; children: JSX.Element }) {
+/** Fixed-width leading-icon field column aligned cleanly with the right-hand value column. */
+export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; children: JSX.Element }) {
   const start = () => props.align === "start";
   return (
     <View class={`min-h-8 flex-row gap-2 py-0.5 ${start() ? "items-start" : "items-center"}`}>
-      <View class={`w-18 shrink-0 justify-center ${start() ? "h-7" : ""}`}>
-        <Text class="truncate text-xs text-muted">{props.label}</Text>
-      </View>
-      <View class={`min-w-0 flex-1 flex-row gap-1 ${start() ? "items-start" : "items-center"}`}>
-        <If when={props.icon}>
-          <View class={`w-4 shrink-0 items-center justify-center ${start() ? "h-7" : ""}`}>{props.icon}</View>
-        </If>
-        <View class={`min-w-0 flex-1 ${props.inset === true ? "" : "px-2"}`}>
-          <Say>{props.children}</Say>
+      <View testID="property-field" class={`w-26 shrink-0 flex-row items-center gap-1.5 ${start() ? "h-7" : ""}`}>
+        <View class="w-4 shrink-0 items-center justify-center">
+          <If when={props.icon}>{props.icon}</If>
         </View>
+        <Text class="min-w-0 flex-1 truncate text-xs text-muted">{props.label}</Text>
       </View>
-      <If when={props.trailing !== true}>
-        <View class="w-6 shrink-0" />
-      </If>
+      <View testID="property-value" class={`min-w-0 flex-1 ${props.inset === true ? "" : "px-2"}`}>
+        <Say>{props.children}</Say>
+      </View>
     </View>
   );
 }
@@ -483,9 +478,8 @@ export function Pick<V extends string>(props: {
 
 export function ReadOnlyValue(props: { children: string; empty?: boolean | undefined }) {
   return (
-    <View testID="readonly-value" class="min-h-7 min-w-0 flex-1 flex-row items-center gap-1">
+    <View testID="readonly-value" class="min-h-7 min-w-0 flex-1 flex-row items-center">
       <Text class={`min-w-0 flex-1 truncate text-sm ${props.empty === true ? "text-faint" : "text-muted"}`}>{props.children}</Text>
-      <Icon name="lock" size={11} tone="faint" />
     </View>
   );
 }

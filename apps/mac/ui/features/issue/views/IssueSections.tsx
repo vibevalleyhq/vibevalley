@@ -358,8 +358,6 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
     </>
   );
 
-  // Putting the answer away is destructive: it sits in the top bar's more menu behind a confirm, not among the panel's acts.
-  const panelActs = computed(() => props.issue.stage.acts.filter((a) => a.act !== "close"));
   useIssueDanger(() => {
     const close = props.issue.stage.acts.find((a) => a.act === "close");
     return close
@@ -379,37 +377,26 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
         <ReadOnlyValue>{tagText(props.issue)}</ReadOnlyValue>
       </Property>
       <Property label={t("web.issue.detail.who")} icon={<Icon name="agents" size={13} tone="muted" />}>
-        {t("web.issue.orchestrator")}
+        <ReadOnlyValue>{t("web.issue.orchestrator")}</ReadOnlyValue>
       </Property>
       <If when={props.issue.cron}>
         <Property align="start" label={t("web.issue.detail.from")} icon={<Icon name="clock" size={13} tone="muted" />}>
-          {t("web.issue.detail.fromCron")}
+          <ReadOnlyValue>{t("web.issue.detail.fromCron")}</ReadOnlyValue>
         </Property>
       </If>
       <Property label={t("web.issue.detail.answer")} icon={<Icon name="chat" size={13} tone="muted" />}>
-        {t("web.issue.detail.answered")}
+        <ReadOnlyValue>{t("web.issue.detail.answered")}</ReadOnlyValue>
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{shortMomentText(props.issue.createdAt, now())}</Text>
+        <Text class="text-sm text-muted tabular-nums">{shortMomentText(props.issue.createdAt, now())}</Text>
       </Property>
       <If when={props.issue.closedAt}>
         {(at) => (
           <Property label={t("web.issue.detail.closedAt")} icon={<Icon name="clock" size={13} tone="muted" />}>
-            <Text class="text-sm text-ink tabular-nums">{shortMomentText(at(), now())}</Text>
+            <Text class="text-sm text-muted tabular-nums">{shortMomentText(at(), now())}</Text>
           </Property>
         )}
-      </If>
-      <If when={panelActs().length > 0}>
-        <View class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Each of={panelActs()} key={(a) => a.act}>
-            {(a) => (
-              <Button tone={a().act === props.issue.stage.lead ? "primary" : "plain"} disabled={busy()} onPress={() => go(a())}>
-                {t(`shared.act.${a().act}`)}
-              </Button>
-            )}
-          </Each>
-        </View>
       </If>
     </>
   );
