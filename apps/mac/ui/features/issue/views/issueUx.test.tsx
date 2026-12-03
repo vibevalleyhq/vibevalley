@@ -1788,3 +1788,80 @@ test("orchestrator detail shows its status once and puts discarding in the more 
   await fake.pumpUntil(app, () => app.shows(`text:${t("web.issue.detail.discardQuestion", { n: 77 })}`));
   expect(fake.calls.some((c) => c.op === "issue.status.update")).toBe(false);
 });
+
+test("regression: issue inspector aligns fixed-width leading-icon fields, hides inline clear buttons, and omits bottom act bar", async () => {
+  setLocale("zh");
+  const parent = makeIssueFixture({
+    id: "i-insp-parent",
+    number: 206,
+    title: "UI 走查总单",
+    status: "in_progress",
+  });
+  const related = makeIssueFixture({
+    id: "i-insp-rel",
+    number: 243,
+    title: "性能架构总纲",
+    status: "todo",
+  });
+  const family = makeIssueFixture({
+    id: "i-insp-family",
+    number: 234,
+    title: "内存归因父工单",
+    repo: "vibevalley",
+    status: "in_review",
+    parent: parent.id,
+    owner: { kind: "user", id: "self" },
+    relations: [{ kind: "related", issue: related.id }],
+    stage: {
+      state: "reviewing",
+      acts: [
+        { act: "complete", does: "move", status: "done", words: "none" },
+        { act: "tell", does: "say" },
+        { act: "close", does: "move", status: "canceled", words: "none" },
+      ],
+      lead: "complete",
+    },
+  });
+  const child = makeIssueFixture({
+    id: "i-insp-child",
+    number: 235,
+    title: "子工单",
+    parent: family.id,
+    status: "todo",
+  });
+  const state: SliceBundle = {
+    ...scenarios.typical.state,
+    board: sampleBoardSlice([parent, related, family, child], 10),
+  };
+  const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${family.id}`, locale: "zh" });
+  const app = await open("../../../app/main.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:issue-family") === 1 && app.count("id:issue-inspector >> id:property-field") >= 8);
+
+  const fieldCount = app.count("id:issue-inspector >> id:property-field");
+  const firstField = app.layout("id:issue-inspector >> id:property-field >> nth=0")!;
+  const firstValue = app.layout("id:issue-inspector >> id:property-value >> nth=0")!;
+  expect(firstField.width).toBe(104);
+  expect(firstValue.x).toBeGreaterThanOrEqual(firstField.x + firstField.width);
+  for (let i = 1; i < fieldCount; i++) {
+    const fieldBox = app.layout(`id:issue-inspector >> id:property-field >> nth=${i}`)!;
+    const valueBox = app.layout(`id:issue-inspector >> id:property-value >> nth=${i}`)!;
+    expect(fieldBox.x).toBe(firstField.x);
+    expect(fieldBox.width).toBe(firstField.width);
+    expect(valueBox.x).toBe(firstValue.x);
+  }
+
+  expect(app.count("id:issue-owner-clear")).toBe(0);
+  expect(app.count("id:issue-parent-clear")).toBe(0);
+  expect(app.count("id:issue-start-at-clear")).toBe(0);
+  expect(app.count("id:issue-due-at-clear")).toBe(0);
+  expect(app.count("id:issue-inspector >> id:readonly-value")).toBeGreaterThanOrEqual(2);
+  expect(app.count("id:issue-inspector >> id:act-complete")).toBe(0);
+  expect(app.count("id:issue-inspector >> id:act-tell")).toBe(0);
+});

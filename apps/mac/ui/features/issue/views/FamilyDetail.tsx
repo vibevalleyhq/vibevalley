@@ -447,8 +447,6 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     </>
   );
 
-  // Close is destructive and sits in the top bar's more menu, not among the panel's acts.
-  const panelActs = computed(() => props.issue.stage.acts.filter((action) => action.act !== "close"));
   useIssueDanger(() =>
     props.issue.stage.acts.some((action) => action.act === "close")
       ? { label: t("web.issue.detail.discardIssue"), testid: "issue-discard", disabled: acts.disabled("close"), run: () => acts.go("close") }
@@ -468,9 +466,9 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         )}
       </If>
       <Property label={t("web.issue.family.children")} icon={<Icon name="issues" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{String(children().length)}</Text>
+        <Text class="text-sm text-muted tabular-nums">{String(children().length)}</Text>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset trailing>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
         <OwnerPicker
           owner={live().owner}
           allIssues={allIssues()}
@@ -484,7 +482,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           }}
         />
       </Property>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
         <ParentPicker
           issueId={live().id}
           parentId={live().parent ?? ""}
@@ -520,7 +518,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         <TagEditor tags={live().tags ?? []} disabled={!open()} onChange={(tags) => setLabel({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={live().startAt}
@@ -530,7 +528,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           onCommit={(startAt) => setLabel({ startAt })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={live().dueAt}
@@ -541,25 +539,14 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         />
       </Property>
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{dateClockText(props.issue.createdAt)}</Text>
+        <Text class="text-sm text-muted tabular-nums">{dateClockText(props.issue.createdAt)}</Text>
       </Property>
       <If when={props.issue.closedAt}>
         {(at) => (
           <Property label={t("web.issue.detail.closedAt")} icon={<Icon name="clock" size={13} tone="muted" />}>
-            <Text class="text-sm text-ink tabular-nums">{dateClockText(at())}</Text>
+            <Text class="text-sm text-muted tabular-nums">{dateClockText(at())}</Text>
           </Property>
         )}
-      </If>
-      <If when={panelActs().length > 0}>
-        <View class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Each of={panelActs()} key={(action) => action.act}>
-            {(action) => (
-              <Button testID={`act-${action().act}`} disabled={acts.disabled(action().act)} tone="plain" onPress={() => acts.go(action().act)}>
-                {acts.label(action().act)}
-              </Button>
-            )}
-          </Each>
-        </View>
       </If>
     </>
   );

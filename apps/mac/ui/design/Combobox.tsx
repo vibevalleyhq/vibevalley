@@ -129,15 +129,15 @@ export function Combobox<V extends string = string>(props: ComboboxProps<V>) {
         }
         prefix={
           <If when={isMulti() && selectedChips().length > 0} else={props.prefix}>
-            <View class="flex-row flex-wrap items-center gap-1">
+            <View class="min-w-0 max-w-full flex-row flex-wrap items-center gap-1">
               {props.prefix}
               <Each of={selectedChips()} key={(chip) => chip.value}>
                 {(chip) => (
                   <View
                     testID={props.testid ? `${props.testid}-chip-${chip().value}` : undefined}
-                    class="h-6 flex-row items-center gap-1 rounded-sm bg-hover pr-0.5 pl-1.5"
+                    class="h-6 max-w-full flex-row items-center gap-1 rounded-sm bg-hover pr-0.5 pl-1.5"
                   >
-                    <Text class="max-w-36 truncate text-xs font-medium text-ink">{chip().label}</Text>
+                    <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{chip().label}</Text>
                     <If when={!disabled()}>
                       <View
                         role="button"
