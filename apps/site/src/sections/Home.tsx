@@ -58,7 +58,7 @@ export default function Home(props: { copy: Copy }) {
         <Features
           copy={{ features: props.copy.features, runtimes: props.copy.runtimes }}
           tallies={FACTS.map((fact) => tallyArt(fact.art))}
-          runtimes={[...RUNTIMES, { name: props.copy.runtimes.own, logo: engineArt("vivian") }]}
+          runtimes={[...RUNTIMES, { name: props.copy.runtimes.own, logo: engineArt("vibevalley") }]}
         />
         <Devices copy={props.copy.devices} mac={screenshotOf("native-farm")} />
         <Screens copy={props.copy.screens} shots={props.copy.screens.items.map((shot) => ({ ...screenshotOf(shot.image), caption: shot.caption }))} />
