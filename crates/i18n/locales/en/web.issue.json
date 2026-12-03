@@ -3,7 +3,6 @@
     "children": "Child issues",
     "parent": "Parent issue",
     "noParent": "No parent",
-    "clearParent": "Clear parent",
     "subProgress": "{done} / {total} done",
     "compactProgress": "{done}/{total}",
     "dagTitle": "Dependency DAG",
@@ -24,7 +23,6 @@
     "anyone": "Anyone",
     "selfNamed": "{name} (Me)",
     "unassigned": "Unassigned",
-    "clear": "Clear assignee",
     "peopleGroup": "People",
     "expertsGroup": "Teammates"
   },

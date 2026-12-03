@@ -1340,7 +1340,6 @@ export const catalogs = {
         children: "子工单",
         parent: "父工单",
         noParent: "无父工单",
-        clearParent: "清除父工单",
         subProgress: "{done} / {total} 已完成",
         compactProgress: "{done}/{total}",
         dagTitle: "依赖关系图",
@@ -1361,7 +1360,6 @@ export const catalogs = {
         anyone: "任何人",
         selfNamed: "{name}（本人）",
         unassigned: "未指定负责人",
-        clear: "清除负责人",
         peopleGroup: "人员",
         expertsGroup: "队友",
       },
@@ -6099,7 +6097,6 @@ export const catalogs = {
         children: "Child issues",
         parent: "Parent issue",
         noParent: "No parent",
-        clearParent: "Clear parent",
         subProgress: "{done} / {total} done",
         compactProgress: "{done}/{total}",
         dagTitle: "Dependency DAG",
@@ -6120,7 +6117,6 @@ export const catalogs = {
         anyone: "Anyone",
         selfNamed: "{name} (Me)",
         unassigned: "Unassigned",
-        clear: "Clear assignee",
         peopleGroup: "People",
         expertsGroup: "Teammates",
       },
@@ -11184,7 +11180,6 @@ export interface Messages {
   "web.issue.family.addChildAction": undefined;
   "web.issue.family.addChildPlaceholder": undefined;
   "web.issue.family.children": undefined;
-  "web.issue.family.clearParent": undefined;
   "web.issue.family.compactProgress": { readonly done: string | number; readonly total: string | number };
   "web.issue.family.dagTitle": undefined;
   "web.issue.family.filterAll": undefined;
@@ -11293,7 +11288,6 @@ export interface Messages {
   "web.issue.noHelper": undefined;
   "web.issue.orchestrator": undefined;
   "web.issue.owner.anyone": undefined;
-  "web.issue.owner.clear": undefined;
   "web.issue.owner.expertsGroup": undefined;
   "web.issue.owner.label": undefined;
   "web.issue.owner.mine": undefined;
