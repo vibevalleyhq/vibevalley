@@ -94,6 +94,34 @@ pub(super) fn pill_text_btn(tid: &str, label: &str, active: bool, danger: bool, 
         )
 }
 
+pub(super) fn pill_icon_text_btn(tid: &str, label: &str, icon_svg: &'static str, active: bool, on_press: impl Fn() + 'static) -> View {
+    let fg = if active { AdaptiveUi::INK } else { AdaptiveUi::MUTED };
+    view()
+        .test_id(tid)
+        .role(AccessibilityRole::Button)
+        .accessibility_state(AccessibilityState {
+            selected: active,
+            ..AccessibilityState::default()
+        })
+        .flex_row()
+        .items_center()
+        .gap(px(4.0))
+        .rounded(px(7.0))
+        .px(px(8.0))
+        .py(px(4.0))
+        .bg(if active { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
+        .cursor_pointer()
+        .hover(|s| s.bg(AdaptiveUi::HOVER))
+        .on_press(move |_: &PressEvent| on_press())
+        .child(svg(ImageSrc::svg_markup(icon_svg)).size(px(13.0)).text_color(fg))
+        .child(
+            text(label.to_owned())
+                .text_size(px(11.5))
+                .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                .text_color(fg),
+        )
+}
+
 pub(super) fn pill_icon_btn(tid: &str, label: &str, icon_svg: &'static str, active: bool, disabled: bool, on_press: impl Fn() + 'static) -> View {
     let fg = if disabled {
         AdaptiveUi::FAINT
@@ -157,3 +185,4 @@ pub(super) const ICON_ERASER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" 
 pub(super) const ICON_STICKER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 14.5c1 1.8 6 1.8 7 0"/></svg>"#;
 pub(super) const ICON_UNDO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>"#;
 pub(super) const ICON_REDO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>"#;
+pub(super) const ICON_SKETCH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c2.5-3.5 5-3.5 6.5 0s4 3.5 6.5 0"/><path d="M14.5 5.5l4 4L10 18H6v-4z"/></svg>"#;

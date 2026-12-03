@@ -60,6 +60,7 @@ pub(super) struct WhiteboardUiSnapshot {
     pub(super) can_undo: bool,
     pub(super) can_redo: bool,
     pub(super) grid: GridStyle,
+    pub(super) sketch_mode: bool,
     pub(super) selection: Vec<ElementId>,
     pub(super) selection_kind: SelectionSummary,
     pub(super) presences: Vec<Presence>,
@@ -515,6 +516,7 @@ impl WbState {
                 }
                 ControllerEffect::ToolChanged(_)
                 | ControllerEffect::GridChanged(_)
+                | ControllerEffect::SketchModeChanged(_)
                 | ControllerEffect::HistoryChanged { .. }
                 | ControllerEffect::FollowChanged(_) => {
                     rebuild_ui = true;
@@ -860,6 +862,7 @@ fn build_ui_snapshot(ctrl: &WhiteboardController) -> WhiteboardUiSnapshot {
         can_undo: ctrl.history.can_undo(),
         can_redo: ctrl.history.can_redo(),
         grid: ctrl.doc.meta.grid,
+        sketch_mode: ctrl.sketch_mode,
         selection: ctrl.selection.clone(),
         selection_kind,
         presences: ctrl.doc.presences.clone(),
@@ -943,6 +946,7 @@ fn is_mutating_action(action: &BoardAction) -> bool {
             | BoardAction::AskOrchestrator
             | BoardAction::Export(_)
             | BoardAction::CopySelection
+            | BoardAction::SetSketchMode(_)
     )
 }
 

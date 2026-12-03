@@ -173,6 +173,7 @@ pub enum ControllerEffect {
     OpenChatWithSelection(Vec<ElementId>),
     RequestExport(ExportFormat),
     GridChanged(GridStyle),
+    SketchModeChanged(bool),
     HistoryChanged {
         can_undo: bool,
         can_redo: bool,
@@ -202,6 +203,7 @@ pub enum BoardAction {
     ResetZoom,
     ZoomBy(f64),
     SetGrid(GridStyle),
+    SetSketchMode(bool),
     SetFillSelection(WbFill),
     SetShapeSelection(ShapeKind),
     SetArrowCurveSelection(ArrowCurve),

@@ -285,6 +285,12 @@ impl WhiteboardController {
                 self.camera.set_zoom_centered(self.viewport_size.0, self.viewport_size.1, next);
                 effects.push(ControllerEffect::ViewportChanged { zoom: self.camera.zoom });
             }
+            BoardAction::SetSketchMode(enabled) => {
+                if self.sketch_mode != enabled {
+                    self.sketch_mode = enabled;
+                    effects.push(ControllerEffect::SketchModeChanged(enabled));
+                }
+            }
             BoardAction::SetGrid(grid) => {
                 let mut meta = self.doc.meta.clone();
                 meta.grid = grid;

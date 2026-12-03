@@ -1270,3 +1270,129 @@ fn whiteboard_badge_semantic_colors_and_orphan_wrap() {
         assert!(last.chars().count() > 1, "wrap_text must not leave a 1-char orphan line: {lines:?}");
     }
 }
+
+#[test]
+fn whiteboard_sketch_mode_toggles_cleanly_is_deterministic_and_supports_reveal_t() {
+    use vibevalley_rich::engine::whiteboard::{
+        ArrowCurve, ArrowEndpoint, ArrowHead, ControllerEffect, ElementAppearState, Point2, StrokeStyle,
+    };
+
+    let mut doc = BoardDoc::default();
+    doc.elements.push(ElementRecord::new(
+        "frame-1",
+        ElementKind::Container {
+            x: 20.0,
+            y: 20.0,
+            w: 440.0,
+            h: 260.0,
+            title: "Architecture".to_owned(),
+            fill: WbFill::Water,
+            stroke: None,
+            collapsed: false,
+        },
+    ));
+    for (id, x, shape, fill, title) in [
+        ("rect-1", 40.0, ShapeKind::Rect, WbFill::Sun, "API"),
+        ("diamond-1", 160.0, ShapeKind::Diamond, WbFill::Peach, "Gate"),
+        ("ellipse-1", 280.0, ShapeKind::Ellipse, WbFill::Leaf, "DB"),
+        ("sticky-1", 40.0, ShapeKind::Sticky, WbFill::Sun, "Note"),
+    ] {
+        let y = if id == "sticky-1" { 150.0 } else { 55.0 };
+        doc.elements.push(ElementRecord::new(
+            id,
+            ElementKind::Shape {
+                x,
+                y,
+                w: 96.0,
+                h: 64.0,
+                shape,
+                title: title.to_owned(),
+                body: String::new(),
+                fill,
+                stroke: None,
+                stroke_style: StrokeStyle::Solid,
+                corner_radius: None,
+                sticker: None,
+                sticker_svg: None,
+                badge: None,
+                align: TextAlign::Center,
+            },
+        ));
+    }
+    doc.elements.push(ElementRecord::new(
+        "arrow-1",
+        ElementKind::Arrow {
+            from: ArrowEndpoint::Free(Point2::new(136.0, 87.0)),
+            to: ArrowEndpoint::Free(Point2::new(280.0, 87.0)),
+            bends: Vec::new(),
+            curve: ArrowCurve::Straight,
+            style: StrokeStyle::Solid,
+            start_head: ArrowHead::None,
+            end_head: ArrowHead::Arrow,
+            stroke: None,
+            stroke_width: 2.0,
+            label: Some("sync".to_owned()),
+        },
+    ));
+
+    let mut ctrl = WhiteboardController::new(doc);
+    ctrl.set_viewport_size(900.0, 600.0);
+    assert!(!ctrl.sketch_mode, "Crisp mode must be default");
+
+    let hidden = BTreeSet::new();
+    let dismissed = BTreeSet::new();
+    let render = |c: &WhiteboardController| {
+        paint_board_frame(&FramePaintInput {
+            controller: c,
+            viewport_size: (900.0, 600.0),
+            editing_id: None,
+            editing_milestone: None,
+            dark: false,
+            anim_hidden_ids: &hidden,
+            dismissed_notes: &dismissed,
+            fast_shadows: false,
+        })
+    };
+
+    let crisp_frame = render(&ctrl);
+    let crisp_beziers = crisp_frame.ops.iter().filter(|op| matches!(op, CanvasOp::Path(PathOp::CubicTo(_)))).count();
+
+    let effs = ctrl.run_action(BoardAction::SetSketchMode(true));
+    assert!(ctrl.sketch_mode);
+    assert_eq!(effs, vec![ControllerEffect::SketchModeChanged(true)]);
+
+    let sketch_a = render(&ctrl);
+    let sketch_b = render(&ctrl);
+    assert_eq!(sketch_a.ops, sketch_b.ops, "Sketch mode strokes must be deterministic across frames");
+
+    let sketch_beziers = sketch_a.ops.iter().filter(|op| matches!(op, CanvasOp::Path(PathOp::CubicTo(_)))).count();
+    assert!(
+        sketch_beziers > crisp_beziers + 20,
+        "Sketch mode should emit rough Bezier strokes and hachure fills (sketch={sketch_beziers}, crisp={crisp_beziers})"
+    );
+
+    // Progressive drawing animation (`reveal_t < 1.0`) in Sketch mode renders partial arrow stroke cleanly.
+    let arrow_id = ElementId::new("arrow-1");
+    ctrl.element_appear.insert(
+        arrow_id.clone(),
+        ElementAppearState {
+            delay_secs: 0.0,
+            progress: 0.4,
+            duration_secs: 0.35,
+        },
+    );
+    let mid_sketch = render(&ctrl);
+    let mid_beziers = mid_sketch.ops.iter().filter(|op| matches!(op, CanvasOp::Path(PathOp::CubicTo(_)))).count();
+    assert!(
+        mid_beziers < sketch_beziers,
+        "partial reveal_t in Sketch mode should omit end arrowhead / label pill until settled (mid={mid_beziers}, full={sketch_beziers})"
+    );
+
+    // Flipping back to Crisp restores exact Crisp output.
+    ctrl.element_appear.clear();
+    let effs_off = ctrl.run_action(BoardAction::SetSketchMode(false));
+    assert!(!ctrl.sketch_mode);
+    assert_eq!(effs_off, vec![ControllerEffect::SketchModeChanged(false)]);
+    let crisp_again = render(&ctrl);
+    assert_eq!(crisp_frame.ops, crisp_again.ops, "Crisp mode must remain 100% unchanged");
+}
