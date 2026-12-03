@@ -91,6 +91,7 @@ interface PresenceWire {
   readonly h?: number | undefined;
   readonly status?: string | undefined;
   readonly selector?: string | undefined;
+  readonly selectedIds?: string[] | undefined;
   readonly viewport?: ViewportRect | undefined;
   readonly updatedAt?: number | undefined;
   readonly hideLabel?: boolean | undefined;
@@ -147,8 +148,9 @@ export function boardPeerCursorPosition(
   const y = el?.y ?? peer.y ?? 120;
   const w = el?.w ?? peer.w ?? 200;
   const h = el?.h ?? peer.h ?? 100;
-  const wx = x + w * 0.58;
-  const wy = y + h - 10;
+  const isContainer = el?.type === "container" || el?.type === "frame";
+  const wx = isContainer ? x + Math.min(w - 24, Math.max(120, w * 0.72)) : x + w * 0.58;
+  const wy = isContainer ? y + 20 : y + h - 10;
   const sx = wx * cam.zoom + cam.panX;
   const sy = wy * cam.zoom + cam.panY;
   const top = Math.round(Math.max(52, Math.min(stage.h - 76, sy)));
@@ -237,6 +239,8 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
 
     for (const peer of presence.peers()) {
       if (peer.id === LOCAL_USER_PARTICIPANT) continue;
+      const targetId = peer.selector ?? peer.nodeId;
+      const hasRegionBox = peer.w !== undefined && peer.h !== undefined && peer.w > 1 && peer.h > 1;
       out.push({
         id: peer.id,
         name: peer.name,
@@ -248,7 +252,8 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
         w: peer.w,
         h: peer.h,
         status: peer.status,
-        selector: peer.selector ?? peer.nodeId,
+        selector: targetId,
+        ...(!hasRegionBox && targetId !== undefined ? { selectedIds: [targetId] } : {}),
         viewport: peer.viewport,
         updatedAt: peer.updatedAt,
         hideLabel: true,

@@ -847,10 +847,10 @@ impl PresenceColor {
     pub fn from_wire(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
             "teal" => Self::Teal,
-            "blue" => Self::Blue,
+            "blue" | "water" => Self::Blue,
             "leaf" | "green" => Self::Leaf,
-            "wheat" | "amber" => Self::Wheat,
-            "lavender" | "purple" => Self::Lavender,
+            "wheat" | "amber" | "sun" => Self::Wheat,
+            "lavender" | "purple" | "accent" => Self::Lavender,
             _ => Self::Coral,
         }
     }

@@ -248,6 +248,14 @@ export interface Handlers {
   readonly "note.doc.appendBlock": (a: T.NoteDocAppendBlockRequest) => Promise<T.DocView>;
   /** Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT. */
   readonly "note.doc.applyOps": (a: T.NoteDocApplyOpsRequest) => Promise<T.DocView>;
+  /** Allocates a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcasts live agent presence. */
+  readonly "note.canvas.allocateFrame": (a: T.NoteCanvasAllocateFrameRequest) => Promise<T.NoteCanvasFrameResult>;
+  /** Draws an auto-laid-out flowchart (nodes + labeled arrows) inside a target Frame in one atomic CRDT commit. */
+  readonly "note.canvas.drawFlowchart": (a: T.NoteCanvasDrawFlowchartRequest) => Promise<T.NoteCanvasMutationResult>;
+  /** Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to a target element. */
+  readonly "note.canvas.addSticky": (a: T.NoteCanvasAddStickyRequest) => Promise<T.NoteCanvasMutationResult>;
+  /** Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard. */
+  readonly "note.canvas.pinImage": (a: T.NoteCanvasPinImageRequest) => Promise<T.NoteCanvasMutationResult>;
   /** Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. */
   readonly "note.base.view": (a: T.BaseViewRequest) => Promise<T.BaseViewSnapshot>;
   /** Inserts or updates a row in a `base` note sheet. */
@@ -512,6 +520,10 @@ export interface OpTypes {
   readonly "note.doc.view": { readonly input: T.NoteDocViewRequest; readonly result: T.DocView };
   readonly "note.doc.appendBlock": { readonly input: T.NoteDocAppendBlockRequest; readonly result: T.DocView };
   readonly "note.doc.applyOps": { readonly input: T.NoteDocApplyOpsRequest; readonly result: T.DocView };
+  readonly "note.canvas.allocateFrame": { readonly input: T.NoteCanvasAllocateFrameRequest; readonly result: T.NoteCanvasFrameResult };
+  readonly "note.canvas.drawFlowchart": { readonly input: T.NoteCanvasDrawFlowchartRequest; readonly result: T.NoteCanvasMutationResult };
+  readonly "note.canvas.addSticky": { readonly input: T.NoteCanvasAddStickyRequest; readonly result: T.NoteCanvasMutationResult };
+  readonly "note.canvas.pinImage": { readonly input: T.NoteCanvasPinImageRequest; readonly result: T.NoteCanvasMutationResult };
   readonly "note.base.view": { readonly input: T.BaseViewRequest; readonly result: T.BaseViewSnapshot };
   readonly "note.base.upsertRow": { readonly input: T.BaseUpsertRowRequest; readonly result: T.BaseViewSnapshot };
   readonly "note.base.create": { readonly input: T.BaseCreateRequest; readonly result: T.BaseCreateResult };
@@ -796,6 +808,10 @@ export const endpoints: readonly Endpoint[] = [
   { op: "note.doc.view", about: ["id"], input: S.NoteDocViewRequest, result: S.DocView, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.doc.appendBlock", about: ["id"], input: S.NoteDocAppendBlockRequest, result: S.DocView, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.doc.applyOps", about: ["id"], input: S.NoteDocApplyOpsRequest, result: S.DocView, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.canvas.allocateFrame", about: ["id"], input: S.NoteCanvasAllocateFrameRequest, result: S.NoteCanvasFrameResult, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.canvas.drawFlowchart", about: ["id"], input: S.NoteCanvasDrawFlowchartRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.canvas.addSticky", about: ["id"], input: S.NoteCanvasAddStickyRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.canvas.pinImage", about: ["id"], input: S.NoteCanvasPinImageRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.view", about: ["id"], input: S.BaseViewRequest, result: S.BaseViewSnapshot, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.upsertRow", about: ["id"], input: S.BaseUpsertRowRequest, result: S.BaseViewSnapshot, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.create", about: [], input: S.BaseCreateRequest, result: S.BaseCreateResult, can: ["user", "remote", "orchestrator", "session"] },
