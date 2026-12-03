@@ -1,17 +1,14 @@
 //! Dual-backend persistence for channel rooms, threads, direct messages,
 //! unreads, and room metadata updates.
 
-use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, OnConflict, Order, Query};
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Update,
-};
+use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, table};
 
 use super::{ChannelRow, ChannelService, NewThread, UnreadRow, limit_u64};
-use crate::db::entity::{channel, channel_delivery, channel_mention, channel_message, channel_participant, entity_link};
-use crate::db::{DbError, DbResult, Tx};
+use crate::db::entity::channel::{self, cols};
+use crate::db::entity::channel_message::{self, cols as msg_cols};
+use crate::db::{Database, DbError, DbResult, Tx};
 
-fn channel_row_from_model(r: channel::Model) -> ChannelRow {
+fn channel_row_from_model(r: channel::Row) -> ChannelRow {
     ChannelRow {
         id: r.id,
         r#type: r.channel_type,
@@ -33,37 +30,17 @@ fn channel_row_from_model(r: channel::Model) -> ChannelRow {
     }
 }
 
-#[derive(FromQueryResult)]
-struct UnreadQueryRow {
-    channel_type: String,
-    root_number: Option<i64>,
-    channel_name: String,
-    unread: i64,
-    mentions_you: i64,
-    latest_sender_name: Option<String>,
+async fn default_id_on<'a>(db: impl IntoExec<'a>) -> DbResult<Option<String>> {
+    Ok(table(channel::TABLE).where_eq(cols::is_default, true).value(cols::id, db).await?)
 }
 
-fn unread_row_from_query(r: UnreadQueryRow) -> UnreadRow {
-    UnreadRow {
-        r#type: r.channel_type,
-        root_number: r.root_number,
-        channel_name: r.channel_name,
-        unread: r.unread,
-        mentions_you: r.mentions_you != 0,
-        latest_sender_name: r.latest_sender_name,
-    }
+pub(super) async fn default_id_impl(tx: &Tx) -> DbResult<Option<String>> {
+    let mut guard = tx.lock().await;
+    default_id_on(&mut *guard).await
 }
 
-pub(super) async fn default_id_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Option<String>> {
-    Ok(channel::Entity::find()
-        .filter(channel::Column::IsDefault.eq(true))
-        .one(conn)
-        .await?
-        .map(|r| r.id))
-}
-
-pub(super) async fn create_channel_impl<C: ConnectionTrait>(
-    conn: &C,
+async fn create_channel_on<'a>(
+    db: impl IntoExec<'a>,
     id: &str,
     is_default: bool,
     name: &str,
@@ -71,343 +48,323 @@ pub(super) async fn create_channel_impl<C: ConnectionTrait>(
     repo: Option<&str>,
     at: i64,
 ) -> DbResult<()> {
-    channel::ActiveModel {
-        id: Set(id.to_owned()),
-        channel_type: Set("channel".to_owned()),
-        is_default: Set(is_default),
-        root_id: Set(None),
-        root_number: Set(None),
-        last_number: Set(None),
-        reply_count: Set(0),
-        created_at: Set(at),
-        name: Set(Some(name.to_owned())),
-        description: Set(description.map(str::to_owned)),
-        repo: Set(repo.map(str::to_owned)),
-        parent_id: Set(None),
-        revision: Set(0),
-        category: Set(None),
-        position: Set(None),
-        archived_at: Set(None),
-        notify: Set("all".to_owned()),
-    }
-    .insert(conn)
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> DbResult<()> {
-    let model = channel::ActiveModel {
-        id: Set(id.to_owned()),
-        channel_type: Set("direct".to_owned()),
-        is_default: Set(false),
-        root_id: Set(None),
-        root_number: Set(None),
-        last_number: Set(None),
-        reply_count: Set(0),
-        created_at: Set(at),
-        name: Set(None),
-        description: Set(None),
-        repo: Set(None),
-        parent_id: Set(None),
-        revision: Set(0),
-        category: Set(None),
-        position: Set(None),
-        archived_at: Set(None),
-        notify: Set("all".to_owned()),
-    };
-    channel::Entity::insert(model)
-        .on_conflict(OnConflict::column(channel::Column::Id).do_nothing().to_owned())
-        .exec_without_returning(conn)
+    table(channel::TABLE)
+        .insert(|s| {
+            s.set(cols::id, id)
+                .set(cols::channel_type, "channel")
+                .set(cols::is_default, is_default)
+                .set(cols::root_id, Option::<String>::None)
+                .set(cols::root_number, Option::<i64>::None)
+                .set(cols::last_number, Option::<i64>::None)
+                .set(cols::reply_count, 0i64)
+                .set(cols::created_at, at)
+                .set(cols::name, Some(name))
+                .set(cols::description, description)
+                .set(cols::repo, repo)
+                .set(cols::parent_id, Option::<String>::None)
+                .set(cols::revision, 0i64)
+                .set(cols::category, Option::<String>::None)
+                .set(cols::position, Option::<i64>::None)
+                .set(cols::archived_at, Option::<i64>::None)
+                .set(cols::notify, "all")
+        })
+        .exec(db)
         .await?;
     Ok(())
 }
 
-pub(super) async fn clear_default_impl<C: ConnectionTrait>(conn: &C) -> DbResult<()> {
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::IsDefault, Expr::value(false))
-        .filter(channel::Column::IsDefault.eq(true))
-        .exec(conn)
+pub(super) async fn create_channel_impl(
+    tx: &Tx,
+    id: &str,
+    is_default: bool,
+    name: &str,
+    description: Option<&str>,
+    repo: Option<&str>,
+    at: i64,
+) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    create_channel_on(&mut *guard, id, is_default, name, description, repo, at).await
+}
+
+pub(super) async fn create_direct_impl(tx: &Tx, id: &str, at: i64) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .upsert(
+            &[cols::id.name()],
+            |s| {
+                s.set(cols::id, id)
+                    .set(cols::channel_type, "direct")
+                    .set(cols::is_default, false)
+                    .set(cols::root_id, Option::<String>::None)
+                    .set(cols::root_number, Option::<i64>::None)
+                    .set(cols::last_number, Option::<i64>::None)
+                    .set(cols::reply_count, 0i64)
+                    .set(cols::created_at, at)
+                    .set(cols::name, Option::<String>::None)
+                    .set(cols::description, Option::<String>::None)
+                    .set(cols::repo, Option::<String>::None)
+                    .set(cols::parent_id, Option::<String>::None)
+                    .set(cols::revision, 0i64)
+                    .set(cols::category, Option::<String>::None)
+                    .set(cols::position, Option::<i64>::None)
+                    .set(cols::archived_at, Option::<i64>::None)
+                    .set(cols::notify, "all")
+            },
+            |spec| spec,
+        )
+        .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-pub(super) async fn make_default_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<()> {
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::IsDefault, Expr::value(true))
-        .filter(channel::Column::Id.eq(id))
-        .filter(channel::Column::ChannelType.eq("channel"))
-        .exec(conn)
+pub(super) async fn clear_default_impl(tx: &Tx) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .where_eq(cols::is_default, true)
+        .update(|s| s.set(cols::is_default, false))
+        .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-pub(super) async fn update_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, description: Option<&str>, repo: Option<&str>) -> DbResult<()> {
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::Description, Expr::value(description.map(str::to_owned)))
-        .col_expr(channel::Column::Repo, Expr::value(repo.map(str::to_owned)))
-        .filter(channel::Column::Id.eq(id))
-        .filter(channel::Column::ChannelType.eq("channel"))
-        .exec(conn)
+pub(super) async fn make_default_impl(tx: &Tx, id: &str) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .where_eq(cols::channel_type, "channel")
+        .update(|s| s.set(cols::is_default, true))
+        .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-pub(super) async fn create_thread_impl<C: ConnectionTrait>(conn: &C, thread: &NewThread<'_>) -> DbResult<()> {
-    channel::ActiveModel {
-        id: Set(thread.id.to_owned()),
-        channel_type: Set("thread".to_owned()),
-        is_default: Set(false),
-        root_id: Set(Some(thread.root_id.to_owned())),
-        root_number: Set(Some(thread.root_number)),
-        last_number: Set(None),
-        reply_count: Set(0),
-        created_at: Set(thread.at),
-        name: Set(None),
-        description: Set(None),
-        repo: Set(None),
-        parent_id: Set(Some(thread.parent_id.to_owned())),
-        revision: Set(0),
-        category: Set(None),
-        position: Set(None),
-        archived_at: Set(None),
-        notify: Set("all".to_owned()),
-    }
-    .insert(conn)
-    .await?;
+pub(super) async fn update_channel_impl(tx: &Tx, id: &str, description: Option<&str>, repo: Option<&str>) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .where_eq(cols::channel_type, "channel")
+        .update(|s| s.set(cols::description, description).set(cols::repo, repo))
+        .exec(&mut *guard)
+        .await?;
     Ok(())
 }
 
-async fn all_channels_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<ChannelRow>> {
-    Ok(channel::Entity::find()
-        .order_by_asc(channel::Column::Id)
-        .all(conn)
+pub(super) async fn create_thread_impl(tx: &Tx, thread: &NewThread<'_>) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .insert(|s| {
+            s.set(cols::id, thread.id)
+                .set(cols::channel_type, "thread")
+                .set(cols::is_default, false)
+                .set(cols::root_id, Some(thread.root_id))
+                .set(cols::root_number, Some(thread.root_number))
+                .set(cols::last_number, Option::<i64>::None)
+                .set(cols::reply_count, 0i64)
+                .set(cols::created_at, thread.at)
+                .set(cols::name, Option::<String>::None)
+                .set(cols::description, Option::<String>::None)
+                .set(cols::repo, Option::<String>::None)
+                .set(cols::parent_id, Some(thread.parent_id))
+                .set(cols::revision, 0i64)
+                .set(cols::category, Option::<String>::None)
+                .set(cols::position, Option::<i64>::None)
+                .set(cols::archived_at, Option::<i64>::None)
+                .set(cols::notify, "all")
+        })
+        .exec(&mut *guard)
+        .await?;
+    Ok(())
+}
+
+async fn all_channels_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<ChannelRow>> {
+    Ok(table(channel::TABLE)
+        .order_asc(cols::id)
+        .get(db)
         .await?
         .into_iter()
         .map(channel_row_from_model)
         .collect())
 }
 
-async fn recent_channels_impl<C: ConnectionTrait>(conn: &C, n: i64) -> DbResult<Vec<ChannelRow>> {
-    let last_or_zero = Func::coalesce([Expr::col(channel::Column::LastNumber), Expr::val(0i64)]);
-    Ok(channel::Entity::find()
-        .order_by(last_or_zero, Order::Desc)
-        .order_by_desc(channel::Column::Id)
-        .limit(limit_u64(n))
-        .all(conn)
+async fn recent_channels_impl(db: &Database, n: i64) -> DbResult<Vec<ChannelRow>> {
+    let mut q = RawQuery::new(db.backend());
+    q.sql("SELECT * FROM \"channel\" ORDER BY COALESCE(\"last_number\", 0) DESC, \"id\" DESC LIMIT ")
+        .sql(&limit_u64(n).to_string());
+    let rows: Vec<channel::Row> = q.fetch_all(db.read_pool()).await?;
+    Ok(rows.into_iter().map(channel_row_from_model).collect())
+}
+
+pub(super) async fn touch_channel_impl(tx: &Tx, id: &str, number: i64) -> DbResult<()> {
+    let mut q = RawQuery::new(tx.backend());
+    q.sql("UPDATE \"channel\" SET \"last_number\" = CASE WHEN COALESCE(\"last_number\", 0) >= ")
+        .bind(SqlVal::Int(number))
+        .sql(" THEN COALESCE(\"last_number\", 0) ELSE ")
+        .bind(SqlVal::Int(number))
+        .sql(" END, \"reply_count\" = \"reply_count\" + CASE WHEN \"type\" = 'thread' THEN 1 ELSE 0 END WHERE \"id\" = ")
+        .bind(SqlVal::Text(id.to_owned()));
+    let mut guard = tx.lock().await;
+    q.exec(&mut *guard).await?;
+    Ok(())
+}
+
+async fn unread_of_impl(db: &Database, participant: &str, channel_id: &str) -> DbResult<Vec<UnreadRow>> {
+    let mut q = RawQuery::new(db.backend());
+    q.sql(
+        "SELECT \
+            u.\"channel_type\" AS \"channel_type\", \
+            u.\"root_number\" AS \"root_number\", \
+            u.\"channel_name\" AS \"channel_name\", \
+            u.\"unread\" AS \"unread\", \
+            u.\"mentions_you\" AS \"mentions_you\", \
+            lm.\"sender_name\" AS \"latest_sender_name\" \
+         FROM ( \
+            SELECT \
+                c.\"id\" AS \"id\", \
+                c.\"type\" AS \"channel_type\", \
+                c.\"root_number\" AS \"root_number\", \
+                COALESCE(ch.\"name\", c.\"name\", '') AS \"channel_name\", \
+                COUNT(m.\"id\") AS \"unread\", \
+                CAST(COALESCE(MAX(CASE WHEN EXISTS ( \
+                    SELECT 1 FROM \"channel_mention\" x \
+                    WHERE x.\"message_id\" = m.\"id\" AND x.\"target_id\" = ",
+    )
+    .bind(SqlVal::Text(participant.to_owned()))
+    .sql(
+        ") THEN 1 ELSE 0 END), 0) AS BIGINT) AS \"mentions_you\", \
+                COALESCE(MAX(m.\"number\"), 0) AS \"latest\" \
+            FROM \"channel\" c \
+            LEFT JOIN \"channel\" ch ON ch.\"id\" = c.\"parent_id\" \
+            INNER JOIN \"channel_message\" m ON m.\"channel_id\" = c.\"id\" \
+            LEFT JOIN \"channel_participant\" cp \
+                ON cp.\"channel_id\" = c.\"id\" AND cp.\"participant_id\" = ",
+    )
+    .bind(SqlVal::Text(participant.to_owned()))
+    .sql(" WHERE m.\"sender_id\" <> ")
+    .bind(SqlVal::Text(participant.to_owned()))
+    .sql(" AND m.\"kind\" <> 'notice' AND (c.\"id\" = ")
+    .bind(SqlVal::Text(channel_id.to_owned()))
+    .sql(
+        " OR (cp.\"from_number\" IS NOT NULL AND cp.\"left_at\" IS NULL)) \
+              AND m.\"number\" > CASE \
+                  WHEN COALESCE(cp.\"read_number\", 0) >= COALESCE(cp.\"from_number\", 0) \
+                  THEN COALESCE(cp.\"read_number\", 0) \
+                  ELSE COALESCE(cp.\"from_number\", 0) \
+              END \
+            GROUP BY c.\"id\", c.\"type\", c.\"root_number\", c.\"name\", ch.\"name\" \
+         ) u \
+         LEFT JOIN \"channel_message\" lm \
+             ON lm.\"channel_id\" = u.\"id\" AND lm.\"number\" = u.\"latest\" \
+         ORDER BY u.\"latest\" DESC \
+         LIMIT 20",
+    );
+
+    let rows = q.query_all(db.read_pool()).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mentions_you: i64 = row.get("mentions_you")?;
+        out.push(UnreadRow {
+            r#type: row.get("channel_type")?,
+            root_number: row.get("root_number")?,
+            channel_name: row.get("channel_name")?,
+            unread: row.get("unread")?,
+            mentions_you: mentions_you != 0,
+            latest_sender_name: row.get("latest_sender_name")?,
+        });
+    }
+    Ok(out)
+}
+
+pub(super) async fn bump_revision_impl(tx: &Tx, id: &str) -> DbResult<i64> {
+    let mut guard = tx.lock().await;
+    let row = table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .update(|s| s.increment(cols::revision, 1))
+        .returning_one(&mut *guard)
         .await?
-        .into_iter()
-        .map(channel_row_from_model)
-        .collect())
+        .ok_or_else(|| DbError::not_found(format!("channel {id} not found")))?;
+    Ok(row.revision)
 }
 
-pub(super) async fn touch_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, number: i64) -> DbResult<()> {
-    let current = Func::coalesce([Expr::col(channel::Column::LastNumber), Expr::val(0i64)]);
-    let next_last = Expr::case(Expr::expr(current.clone()).gte(number), current).finally(number);
-    let reply_inc = Expr::case(Expr::col(channel::Column::ChannelType).eq("thread"), 1i64).finally(0i64);
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::LastNumber, Expr::expr(next_last))
-        .col_expr(channel::Column::ReplyCount, Expr::col(channel::Column::ReplyCount).add(reply_inc))
-        .filter(channel::Column::Id.eq(id))
-        .exec(conn)
+pub(super) async fn rename_channel_impl(tx: &Tx, id: &str, name: Option<&str>) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .where_ne(cols::channel_type, "direct")
+        .update(|s| s.set(cols::name, name))
+        .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel_id: &str) -> DbResult<Vec<UnreadRow>> {
-    let c = Alias::new("c");
-    let ch = Alias::new("ch");
-    let m = Alias::new("m");
-    let cp = Alias::new("cp");
-    let x = Alias::new("x");
-    let u = Alias::new("u");
-    let lm = Alias::new("lm");
-
-    let mention_exists = Query::select()
-        .expr(Expr::val(1i64))
-        .from_as(channel_mention::Entity, x.clone())
-        .and_where(Expr::col((x.clone(), channel_mention::Column::MessageId)).equals((m.clone(), channel_message::Column::Id)))
-        .and_where(Expr::col((x, channel_mention::Column::TargetId)).eq(participant))
-        .to_owned();
-
-    let rc_num = Func::coalesce([Expr::col((cp.clone(), channel_participant::Column::ReadNumber)), Expr::val(0i64)]);
-    let f_num = Func::coalesce([Expr::col((cp.clone(), channel_participant::Column::FromNumber)), Expr::val(0i64)]);
-    let floor_expr = Expr::case(Expr::expr(rc_num.clone()).gte(f_num.clone()), rc_num).finally(f_num);
-
-    let mention_flag = Expr::case(Expr::exists(mention_exists), 1i64).finally(0i64);
-
-    let unread_subquery = Query::select()
-        .expr_as(Expr::col((c.clone(), channel::Column::Id)), "id")
-        .expr_as(Expr::col((c.clone(), channel::Column::ChannelType)), "channel_type")
-        .expr_as(Expr::col((c.clone(), channel::Column::RootNumber)), "root_number")
-        .expr_as(
-            Func::coalesce([
-                Expr::col((ch.clone(), channel::Column::Name)),
-                Expr::col((c.clone(), channel::Column::Name)),
-                Expr::val(""),
-            ]),
-            "channel_name",
-        )
-        .expr_as(Expr::col((m.clone(), channel_message::Column::Id)).count(), "unread")
-        .expr_as(Func::coalesce([mention_flag.max(), Expr::val(0i64)]), "mentions_you")
-        .expr_as(
-            Func::coalesce([Expr::col((m.clone(), channel_message::Column::Number)).max(), Expr::val(0i64)]),
-            "latest",
-        )
-        .from_as(channel::Entity, c.clone())
-        .join_as(
-            JoinType::LeftJoin,
-            channel::Entity,
-            ch.clone(),
-            Expr::col((ch.clone(), channel::Column::Id)).equals((c.clone(), channel::Column::ParentId)),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            channel_message::Entity,
-            m.clone(),
-            Expr::col((m.clone(), channel_message::Column::ChannelId)).equals((c.clone(), channel::Column::Id)),
-        )
-        .join_as(
-            JoinType::LeftJoin,
-            channel_participant::Entity,
-            cp.clone(),
-            Condition::all()
-                .add(Expr::col((cp.clone(), channel_participant::Column::ChannelId)).equals((c.clone(), channel::Column::Id)))
-                .add(Expr::col((cp.clone(), channel_participant::Column::ParticipantId)).eq(participant)),
-        )
-        .and_where(Expr::col((m.clone(), channel_message::Column::SenderId)).ne(participant))
-        .and_where(Expr::col((m.clone(), channel_message::Column::Kind)).ne("notice"))
-        .cond_where(
-            Condition::any().add(Expr::col((c.clone(), channel::Column::Id)).eq(channel_id)).add(
-                Condition::all()
-                    .add(Expr::col((cp.clone(), channel_participant::Column::FromNumber)).is_not_null())
-                    .add(Expr::col((cp, channel_participant::Column::LeftAt)).is_null()),
-            ),
-        )
-        .and_where(Expr::col((m.clone(), channel_message::Column::Number)).gt(floor_expr))
-        .group_by_columns([
-            (c.clone(), channel::Column::Id),
-            (c.clone(), channel::Column::ChannelType),
-            (c.clone(), channel::Column::RootNumber),
-            (c.clone(), channel::Column::Name),
-            (ch.clone(), channel::Column::Name),
-        ])
-        .to_owned();
-
-    let stmt = Query::select()
-        .expr_as(Expr::col((u.clone(), Alias::new("channel_type"))), "channel_type")
-        .expr_as(Expr::col((u.clone(), Alias::new("root_number"))), "root_number")
-        .expr_as(Expr::col((u.clone(), Alias::new("channel_name"))), "channel_name")
-        .expr_as(Expr::col((u.clone(), Alias::new("unread"))), "unread")
-        .expr_as(Expr::col((u.clone(), Alias::new("mentions_you"))), "mentions_you")
-        .expr_as(Expr::col((lm.clone(), channel_message::Column::SenderName)), "latest_sender_name")
-        .from_subquery(unread_subquery, u.clone())
-        .join_as(
-            JoinType::LeftJoin,
-            channel_message::Entity,
-            lm.clone(),
-            Condition::all()
-                .add(Expr::col((lm.clone(), channel_message::Column::ChannelId)).equals((u.clone(), Alias::new("id"))))
-                .add(Expr::col((lm.clone(), channel_message::Column::Number)).equals((u.clone(), Alias::new("latest")))),
-        )
-        .order_by((u, Alias::new("latest")), Order::Desc)
-        .limit(20)
-        .to_owned();
-
-    let rows = UnreadQueryRow::find_by_statement(conn.get_database_backend().build(&stmt)).all(conn).await?;
-    Ok(rows.into_iter().map(unread_row_from_query).collect())
-}
-
-pub(super) async fn bump_revision_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<i64> {
-    let rows = Update::many(channel::Entity)
-        .col_expr(channel::Column::Revision, Expr::col(channel::Column::Revision).add(1))
-        .filter(channel::Column::Id.eq(id))
-        .exec_with_returning(conn)
-        .await?;
-    rows.into_iter()
-        .next()
-        .map(|r| r.revision)
-        .ok_or_else(|| DbError::not_found(format!("channel {id} not found")))
-}
-
-pub(super) async fn rename_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, name: Option<&str>) -> DbResult<()> {
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::Name, Expr::value(name.map(str::to_owned)))
-        .filter(channel::Column::Id.eq(id))
-        .filter(channel::Column::ChannelType.ne("direct"))
-        .exec(conn)
+pub(super) async fn set_category_impl(tx: &Tx, id: &str, category: Option<&str>) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .where_eq(cols::channel_type, "channel")
+        .update(|s| s.set(cols::category, category))
+        .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-pub(super) async fn set_category_impl<C: ConnectionTrait>(conn: &C, id: &str, category: Option<&str>) -> DbResult<()> {
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::Category, Expr::value(category.map(str::to_owned)))
-        .filter(channel::Column::Id.eq(id))
-        .filter(channel::Column::ChannelType.eq("channel"))
-        .exec(conn)
+pub(super) async fn place_channel_impl(tx: &Tx, id: &str, position: i64) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    super::super::update_col_by_id(&mut *guard, channel::TABLE, cols::id, id, cols::position, Some(position)).await
+}
+
+pub(super) async fn set_archived_impl(tx: &Tx, id: &str, at: Option<i64>) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .where_eq(cols::is_default, false)
+        .update(|s| s.set(cols::archived_at, at))
+        .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-pub(super) async fn place_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, position: i64) -> DbResult<()> {
-    super::super::update_col_by_id::<channel::Entity, _, _>(conn, channel::Column::Id, id, channel::Column::Position, Some(position)).await
+pub(super) async fn set_notify_impl(tx: &Tx, id: &str, notify: &str) -> DbResult<()> {
+    let mut guard = tx.lock().await;
+    super::super::update_col_by_id(&mut *guard, channel::TABLE, cols::id, id, cols::notify, notify).await
 }
 
-pub(super) async fn set_archived_impl<C: ConnectionTrait>(conn: &C, id: &str, at: Option<i64>) -> DbResult<()> {
-    Update::many(channel::Entity)
-        .col_expr(channel::Column::ArchivedAt, Expr::value(at))
-        .filter(channel::Column::Id.eq(id))
-        .filter(channel::Column::IsDefault.eq(false))
-        .exec(conn)
-        .await?;
-    Ok(())
-}
+pub(super) async fn delete_channel_impl(tx: &Tx, id: &str) -> DbResult<()> {
+    let backend = tx.backend();
+    let mut guard = tx.lock().await;
 
-pub(super) async fn set_notify_impl<C: ConnectionTrait>(conn: &C, id: &str, notify: &str) -> DbResult<()> {
-    super::super::update_col_by_id::<channel::Entity, _, _>(conn, channel::Column::Id, id, channel::Column::Notify, notify.to_owned()).await
-}
+    let mut q_deliv = RawQuery::new(backend);
+    q_deliv
+        .sql("DELETE FROM \"channel_delivery\" WHERE \"channel_id\" = ")
+        .bind(SqlVal::Text(id.to_owned()))
+        .sql(" OR \"channel_id\" IN (SELECT \"id\" FROM \"channel\" WHERE \"parent_id\" = ")
+        .bind(SqlVal::Text(id.to_owned()))
+        .sql(")");
+    q_deliv.exec(&mut *guard).await?;
 
-pub(super) async fn delete_channel_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<()> {
-    let thread_ids_subquery = Query::select()
-        .column(channel::Column::Id)
-        .from(channel::Entity)
-        .and_where(channel::Column::ParentId.eq(id))
-        .to_owned();
+    let mut q_thread_msgs = RawQuery::new(backend);
+    q_thread_msgs
+        .sql("DELETE FROM \"channel_message\" WHERE \"channel_id\" IN (SELECT \"id\" FROM \"channel\" WHERE \"parent_id\" = ")
+        .bind(SqlVal::Text(id.to_owned()))
+        .sql(")");
+    q_thread_msgs.exec(&mut *guard).await?;
 
-    channel_delivery::Entity::delete_many()
-        .filter(
-            Condition::any()
-                .add(channel_delivery::Column::ChannelId.eq(id))
-                .add(channel_delivery::Column::ChannelId.in_subquery(thread_ids_subquery.clone())),
-        )
-        .exec(conn)
-        .await?;
+    let mut q_part = RawQuery::new(backend);
+    q_part
+        .sql("DELETE FROM \"channel_participant\" WHERE \"channel_id\" = ")
+        .bind(SqlVal::Text(id.to_owned()))
+        .sql(" OR \"channel_id\" IN (SELECT \"id\" FROM \"channel\" WHERE \"parent_id\" = ")
+        .bind(SqlVal::Text(id.to_owned()))
+        .sql(")");
+    q_part.exec(&mut *guard).await?;
 
-    channel_message::Entity::delete_many()
-        .filter(channel_message::Column::ChannelId.in_subquery(thread_ids_subquery.clone()))
-        .exec(conn)
-        .await?;
+    table(channel::TABLE).where_eq(cols::parent_id, Some(id)).delete(&mut *guard).await?;
 
-    channel_participant::Entity::delete_many()
-        .filter(
-            Condition::any()
-                .add(channel_participant::Column::ChannelId.eq(id))
-                .add(channel_participant::Column::ChannelId.in_subquery(thread_ids_subquery)),
-        )
-        .exec(conn)
-        .await?;
+    table(channel_message::TABLE).where_eq(msg_cols::channel_id, id).delete(&mut *guard).await?;
 
-    channel::Entity::delete_many().filter(channel::Column::ParentId.eq(id)).exec(conn).await?;
-
-    channel_message::Entity::delete_many()
-        .filter(channel_message::Column::ChannelId.eq(id))
-        .exec(conn)
-        .await?;
-
-    channel::Entity::delete_many()
-        .filter(channel::Column::Id.eq(id))
-        .filter(channel::Column::IsDefault.eq(false))
-        .exec(conn)
+    table(channel::TABLE)
+        .where_eq(cols::id, id)
+        .where_eq(cols::is_default, false)
+        .delete(&mut *guard)
         .await?;
 
     Ok(())
@@ -415,23 +372,23 @@ pub(super) async fn delete_channel_impl<C: ConnectionTrait>(conn: &C, id: &str) 
 
 impl ChannelService {
     pub async fn default_id(&self) -> DbResult<Option<String>> {
-        default_id_impl(self.db.read_conn()).await
+        default_id_on(self.db.read_pool()).await
     }
 
     pub async fn create_channel(&self, id: &str, is_default: bool, name: &str, description: Option<&str>, repo: Option<&str>, at: i64) -> DbResult<()> {
-        create_channel_impl(self.db.write_conn(), id, is_default, name, description, repo, at).await
+        create_channel_on(self.db.write_pool(), id, is_default, name, description, repo, at).await
     }
 
     pub async fn all_channels(&self) -> DbResult<Vec<ChannelRow>> {
-        all_channels_impl(self.db.read_conn()).await
+        all_channels_impl(self.db.read_pool()).await
     }
 
     pub async fn recent_channels(&self, n: i64) -> DbResult<Vec<ChannelRow>> {
-        recent_channels_impl(self.db.read_conn(), n).await
+        recent_channels_impl(&self.db, n).await
     }
 
     pub async fn unread_of(&self, participant: &str, channel_id: &str) -> DbResult<Vec<UnreadRow>> {
-        unread_of_impl(self.db.read_conn(), participant, channel_id).await
+        unread_of_impl(&self.db, participant, channel_id).await
     }
 
     pub async fn bump_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<i64> {
@@ -439,18 +396,15 @@ impl ChannelService {
     }
 
     pub async fn topic_threads_in(&self, id: &str) -> DbResult<i64> {
-        let links_subquery = Query::select()
-            .column(entity_link::Column::TargetId)
-            .from(entity_link::Entity)
-            .and_where(entity_link::Column::SourceKind.eq("issue"))
-            .and_where(entity_link::Column::TargetKind.eq("channel"))
-            .and_where(entity_link::Column::Kind.eq("primary_thread"))
-            .to_owned();
-        let count = channel::Entity::find()
-            .filter(channel::Column::ParentId.eq(id))
-            .filter(channel::Column::Id.in_subquery(links_subquery))
-            .count(self.db.read_conn())
-            .await?;
-        Ok(count as i64)
+        let mut q = RawQuery::new(self.db.backend());
+        q.sql("SELECT COUNT(*) FROM \"channel\" WHERE \"parent_id\" = ")
+            .bind(SqlVal::Text(id.to_owned()))
+            .sql(
+                " AND \"id\" IN ( \
+                    SELECT \"target_id\" FROM \"entity_link\" \
+                    WHERE \"source_kind\" = 'issue' AND \"target_kind\" = 'channel' AND \"kind\" = 'primary_thread' \
+                )",
+            );
+        Ok(q.query_scalar::<i64>(self.db.read_pool()).await?.unwrap_or(0))
     }
 }

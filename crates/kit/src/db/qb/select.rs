@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use crate::db::engine::DbBackendKind;
-use crate::db::query::{Col, OrderSpec, QueryBuildError, escape_like};
+use crate::db::query::{Col, CursorPage, OrderSpec, QueryBuildError, escape_like};
 use crate::db::schema::MAX_SQL_BIND_PARAMS;
 
 use super::exec::{IntoExec, QbError, run_exec, run_fetch_all, run_fetch_optional};
@@ -18,6 +18,9 @@ pub(crate) enum WhereClause {
     IsNull { col: &'static str },
     IsNotNull { col: &'static str },
     Like { col: &'static str, pattern: String, escape: bool },
+    And(Vec<WhereClause>),
+    Or(Vec<WhereClause>),
+    Not(Box<WhereClause>),
 }
 
 /// Validates a compile-time SQL identifier (`[A-Za-z0-9_]+`).
@@ -38,6 +41,88 @@ pub(crate) fn push_placeholder(sql: &mut String, backend: DbBackendKind, index_1
     }
 }
 
+fn render_clause(sql: &mut String, params: &mut Vec<SqlVal>, backend: DbBackendKind, clause: &WhereClause) -> Result<(), QbError> {
+    match clause {
+        WhereClause::Compare { col, op, val } => {
+            validate_ident(col)?;
+            params.push(val.clone());
+            let _ = write!(sql, "\"{col}\" {op} ");
+            push_placeholder(sql, backend, params.len());
+        }
+        WhereClause::In { col, vals } => {
+            validate_ident(col)?;
+            if vals.is_empty() {
+                sql.push_str("1 = 0");
+            } else {
+                let _ = write!(sql, "\"{col}\" IN (");
+                for (vi, val) in vals.iter().enumerate() {
+                    if vi > 0 {
+                        sql.push_str(", ");
+                    }
+                    params.push(val.clone());
+                    push_placeholder(sql, backend, params.len());
+                }
+                sql.push(')');
+            }
+        }
+        WhereClause::IsNull { col } => {
+            validate_ident(col)?;
+            let _ = write!(sql, "\"{col}\" IS NULL");
+        }
+        WhereClause::IsNotNull { col } => {
+            validate_ident(col)?;
+            let _ = write!(sql, "\"{col}\" IS NOT NULL");
+        }
+        WhereClause::Like { col, pattern, escape } => {
+            validate_ident(col)?;
+            params.push(SqlVal::Text(pattern.clone()));
+            let _ = write!(sql, "\"{col}\" LIKE ");
+            push_placeholder(sql, backend, params.len());
+            if *escape {
+                sql.push_str(" ESCAPE '\\'");
+            }
+        }
+        WhereClause::And(items) => {
+            if items.is_empty() {
+                sql.push_str("1 = 1");
+            } else if items.len() == 1 {
+                render_clause(sql, params, backend, &items[0])?;
+            } else {
+                sql.push('(');
+                for (idx, item) in items.iter().enumerate() {
+                    if idx > 0 {
+                        sql.push_str(" AND ");
+                    }
+                    render_clause(sql, params, backend, item)?;
+                }
+                sql.push(')');
+            }
+        }
+        WhereClause::Or(items) => {
+            if items.is_empty() {
+                sql.push_str("1 = 0");
+            } else if items.len() == 1 {
+                render_clause(sql, params, backend, &items[0])?;
+            } else {
+                sql.push('(');
+                for (idx, item) in items.iter().enumerate() {
+                    if idx > 0 {
+                        sql.push_str(" OR ");
+                    }
+                    render_clause(sql, params, backend, item)?;
+                }
+                sql.push(')');
+            }
+        }
+        WhereClause::Not(inner) => {
+            sql.push_str("NOT (");
+            render_clause(sql, params, backend, inner)?;
+            sql.push(')');
+        }
+    }
+    Ok(())
+}
+
 /// Renders `WHERE ...` from `clauses`, pushing bound parameters into `params`.
 pub(crate) fn render_where(sql: &mut String, params: &mut Vec<SqlVal>, backend: DbBackendKind, clauses: &[WhereClause]) -> Result<(), QbError> {
     if clauses.is_empty() {
@@ -48,47 +133,7 @@ pub(crate) fn render_where(sql: &mut String, params: &mut Vec<SqlVal>, backend: 
         if idx > 0 {
             sql.push_str(" AND ");
         }
-        match clause {
-            WhereClause::Compare { col, op, val } => {
-                validate_ident(col)?;
-                params.push(val.clone());
-                let _ = write!(sql, "\"{col}\" {op} ");
-                push_placeholder(sql, backend, params.len());
-            }
-            WhereClause::In { col, vals } => {
-                validate_ident(col)?;
-                if vals.is_empty() {
-                    sql.push_str("1 = 0");
-                } else {
-                    let _ = write!(sql, "\"{col}\" IN (");
-                    for (vi, val) in vals.iter().enumerate() {
-                        if vi > 0 {
-                            sql.push_str(", ");
-                        }
-                        params.push(val.clone());
-                        push_placeholder(sql, backend, params.len());
-                    }
-                    sql.push(')');
-                }
-            }
-            WhereClause::IsNull { col } => {
-                validate_ident(col)?;
-                let _ = write!(sql, "\"{col}\" IS NULL");
-            }
-            WhereClause::IsNotNull { col } => {
-                validate_ident(col)?;
-                let _ = write!(sql, "\"{col}\" IS NOT NULL");
-            }
-            WhereClause::Like { col, pattern, escape } => {
-                validate_ident(col)?;
-                params.push(SqlVal::Text(pattern.clone()));
-                let _ = write!(sql, "\"{col}\" LIKE ");
-                push_placeholder(sql, backend, params.len());
-                if *escape {
-                    sql.push_str(" ESCAPE '\\'");
-                }
-            }
-        }
+        render_clause(sql, params, backend, clause)?;
     }
     if params.len() > MAX_SQL_BIND_PARAMS {
         return Err(QbError::Build(QueryBuildError::TooManyBindParams {
@@ -103,6 +148,7 @@ pub(crate) fn render_where(sql: &mut String, params: &mut Vec<SqlVal>, backend: 
 pub fn table<R: FromSqlRow>(def: TableDef<R>) -> TableQuery<R> {
     TableQuery {
         def,
+        distinct: false,
         wheres: Vec::new(),
         orders: Vec::new(),
         limit: None,
@@ -114,6 +160,7 @@ pub fn table<R: FromSqlRow>(def: TableDef<R>) -> TableQuery<R> {
 /// Fluent Laravel-style typed query builder bound to a [`TableDef<R>`].
 pub struct TableQuery<R> {
     pub(crate) def: TableDef<R>,
+    pub(crate) distinct: bool,
     pub(crate) wheres: Vec<WhereClause>,
     pub(crate) orders: Vec<OrderSpec>,
     pub(crate) limit: Option<usize>,
@@ -211,6 +258,53 @@ impl<R: FromSqlRow> TableQuery<R> {
         self
     }
 
+    /// Groups sub-clauses with logical `OR`: `(a OR b OR ...)`.
+    pub fn where_any(mut self, f: impl FnOnce(Self) -> Self) -> Self {
+        let sub = f(table(self.def));
+        if self.deferred_err.is_none() && sub.deferred_err.is_some() {
+            self.deferred_err = sub.deferred_err;
+        }
+        if !sub.wheres.is_empty() {
+            self.wheres.push(WhereClause::Or(sub.wheres));
+        }
+        self
+    }
+
+    /// Groups sub-clauses with logical `AND`: `(a AND b AND ...)`.
+    pub fn where_all(mut self, f: impl FnOnce(Self) -> Self) -> Self {
+        let sub = f(table(self.def));
+        if self.deferred_err.is_none() && sub.deferred_err.is_some() {
+            self.deferred_err = sub.deferred_err;
+        }
+        if !sub.wheres.is_empty() {
+            self.wheres.push(WhereClause::And(sub.wheres));
+        }
+        self
+    }
+
+    /// Negates a group of sub-clauses: `NOT (...)`.
+    pub fn where_not(mut self, f: impl FnOnce(Self) -> Self) -> Self {
+        let sub = f(table(self.def));
+        if self.deferred_err.is_none() && sub.deferred_err.is_some() {
+            self.deferred_err = sub.deferred_err;
+        }
+        if !sub.wheres.is_empty() {
+            let inner = if sub.wheres.len() == 1 {
+                sub.wheres.into_iter().next().unwrap()
+            } else {
+                WhereClause::And(sub.wheres)
+            };
+            self.wheres.push(WhereClause::Not(Box::new(inner)));
+        }
+        self
+    }
+
+    /// Emits `SELECT DISTINCT` for read terminals (`get`, `first`, `pluck`, `value`).
+    pub fn distinct(mut self) -> Self {
+        self.distinct = true;
+        self
+    }
+
     /// Conditionally applies `f` when `cond` is `true` (Laravel-style fluent branching).
     pub fn when(self, cond: bool, f: impl FnOnce(Self) -> Self) -> Self {
         if cond { f(self) } else { self }
@@ -257,7 +351,7 @@ impl<R: FromSqlRow> TableQuery<R> {
             return Err(QbError::Build(QueryBuildError::EmptySelectColumns));
         }
         validate_ident(self.def.name)?;
-        let mut sql = String::from("SELECT ");
+        let mut sql = String::from(if self.distinct { "SELECT DISTINCT " } else { "SELECT " });
         for (idx, col) in cols.iter().enumerate() {
             validate_ident(col)?;
             if idx > 0 {
@@ -294,6 +388,18 @@ impl<R: FromSqlRow> TableQuery<R> {
         let (sql, params) = self.build_select(exec.backend(), self.def.columns)?;
         let rows = run_fetch_all(exec, &sql, &params).await?;
         rows.iter().map(R::from_sql_row).collect()
+    }
+
+    /// Fetches up to `limit` rows using `limit + 1` overfetching and wraps them in a [`CursorPage<R>`].
+    pub async fn fetch_cursor_page<'a>(
+        mut self,
+        limit: usize,
+        cursor_of: impl FnOnce(&R) -> String,
+        db: impl IntoExec<'a>,
+    ) -> Result<CursorPage<R>, QbError> {
+        self.limit = Some(limit.saturating_add(1));
+        let rows = self.get(db).await?;
+        Ok(CursorPage::from_overfetched(rows, limit, cursor_of))
     }
 
     /// Fetches the first matching row (`LIMIT 1`), if any.
@@ -400,6 +506,18 @@ impl<R: FromSqlRow> TableQuery<R> {
         db: impl IntoExec<'a>,
     ) -> Result<u64, QbError> {
         super::write::exec_insert_all(self.def, items, build, db).await
+    }
+
+    /// Batch-upserts all `items` with `ON CONFLICT`, automatically chunking rows to respect [`MAX_SQL_BIND_PARAMS`] (`900`).
+    pub async fn insert_all_on_conflict<'a, T>(
+        self,
+        items: &[T],
+        conflict_cols: &[&'static str],
+        build_row: impl Fn(RowSetter, &T) -> RowSetter,
+        build_conflict: impl FnOnce(UpsertSpec) -> UpsertSpec,
+        db: impl IntoExec<'a>,
+    ) -> Result<u64, QbError> {
+        super::write::exec_insert_all_on_conflict(self.def, items, conflict_cols, build_row, build_conflict, db).await
     }
 
     /// Starts an `INSERT ... ON CONFLICT (...) DO UPDATE SET ...` statement.

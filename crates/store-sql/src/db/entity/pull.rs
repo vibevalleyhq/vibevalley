@@ -1,4 +1,3 @@
-use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::db::column::DbJson;
@@ -14,28 +13,23 @@ pub struct KnownPullEvent {
     pub bot_round: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "pull")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub id: String,
-    pub platform: DbPublishPlatform,
-    pub repo: String,
-    pub number: i64,
-    pub url: String,
-    pub branch: String,
-    pub base: String,
-    pub state: DbPullRequestState,
-    pub issue_id: Option<String>,
-    pub check_fingerprint: String,
-    pub check_revision: i64,
-    #[sea_orm(column_type = "Text")]
-    pub known_events: DbJson<Vec<KnownPullEvent>>,
-    pub created_at: i64,
-    pub updated_at: i64,
+vibevalley_kit::sql_table! {
+    pub cols ("pull") -> Row {
+        pub id: String,
+        pub platform: DbPublishPlatform,
+        pub repo: String,
+        pub number: i64,
+        pub url: String,
+        pub branch: String,
+        pub base: String,
+        pub state: DbPullRequestState,
+        pub issue_id: Option<String>,
+        pub check_fingerprint: String,
+        pub check_revision: i64,
+        pub known_events: DbJson<Vec<KnownPullEvent>>,
+        pub created_at: i64,
+        pub updated_at: i64,
+    }
 }
 
-#[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-pub enum Relation {}
-
-impl ActiveModelBehavior for ActiveModel {}
+pub use cols::TABLE;

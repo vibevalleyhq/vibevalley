@@ -37,9 +37,9 @@ pub use outbox::OutboxService;
 pub use remote::RemoteService;
 pub use session::SessionService;
 use sql::{
-    DEFAULT_CAS_ATTEMPTS, MAX_SQL_BIND_PARAMS, batch_chunk_rows, delegate_async_port, delete_by_id, delete_by_ids_chunked, delete_by_parent_and_ids_chunked,
-    escape_like, exec_cas_update, fts5_trigram_phrase, prune_by_cutoff_batch, prune_excess_per_parent_batch, query_chunked, query_chunked_with,
-    update_col_by_id, with_write_tx,
+    DEFAULT_CAS_ATTEMPTS, MAX_SQL_BIND_PARAMS, batch_chunk_rows, delegate_async_port, delete_by_id, delete_by_ids_chunked,
+    delete_by_parent_and_ids_chunked, escape_like, exec_cas_update, fts5_trigram_phrase, prune_by_cutoff_batch, prune_excess_per_parent_batch,
+    query_chunked, query_chunked_with, update_col_by_id, with_write_tx,
 };
 pub use storage::StorageService;
 
@@ -372,60 +372,59 @@ mod batch_tests {
 
     #[tokio::test]
     async fn corrupt_enum_and_json_rows_return_error_not_default() {
-        use sea_orm::{ConnectionTrait, Statement};
+        use vibevalley_kit::db::exec_raw_sql;
 
         let dir = tempfile::tempdir().unwrap();
         let svc = Service::open(dir.path()).await.unwrap();
-        let conn = svc.database.write_conn();
-        let backend = conn.get_database_backend();
+        let pool = svc.database.write_pool();
 
         // 1. Corrupt enum column on remote_device (`platform`).
-        conn.execute_raw(Statement::from_string(
-            backend,
+        exec_raw_sql(
+            pool,
             "INSERT INTO remote_device (id, name, platform, token_hash, scope, created_at) VALUES ('rd-bad', 'Bad', 'bogus_platform', 'hash-bad', 'all', 1)",
-        ))
+        )
         .await
         .unwrap();
         assert!(svc.remote.list_devices().await.is_err(), "corrupt remote_device.platform must fail loudly");
 
         // 2. Corrupt enum column on memory (`kind`).
-        conn.execute_raw(Statement::from_string(
-            backend,
+        exec_raw_sql(
+            pool,
             "INSERT INTO memory (id, agent, kind, scope, body, author, importance, created_at, updated_at, recalled) VALUES ('mem-bad', 'a1', 'bogus_kind', 'agent', 'hi', 'user', 1, 1, 1, 0)",
-        ))
+        )
         .await
         .unwrap();
         assert!(svc.memory.get("mem-bad").await.is_err(), "corrupt memory.kind must fail loudly");
 
         // 3. Corrupt JSON column on note (`human_touched_paths`).
-        conn.execute_raw(Statement::from_string(
-            backend,
+        exec_raw_sql(
+            pool,
             "INSERT INTO note (id, title, note_type, sort_order, in_tree, by_id, by_name, version, seq, human_touched_paths, created_at, updated_at) VALUES ('note-bad', 'Bad', 'doc', 0, 1, 'user:self', 'User', 1, 1, '{not-json', 1, 1)",
-        ))
+        )
         .await
         .unwrap();
         assert!(svc.note.get("note-bad").await.is_err(), "corrupt note.human_touched_paths must fail loudly");
 
         // 4. Corrupt JSON column on issue (`auto_review`).
-        conn.execute_raw(Statement::from_string(
-            backend,
+        exec_raw_sql(
+            pool,
             "INSERT INTO note (id, title, note_type, sort_order, in_tree, by_id, by_name, version, seq, human_touched_paths, created_at, updated_at) VALUES ('note-for-bad-issue', 'Body', 'doc', 0, 0, 'user:self', 'User', 1, 1, '[]', 1, 1)",
-        ))
+        )
         .await
         .unwrap();
-        conn.execute_raw(Statement::from_string(
-            backend,
+        exec_raw_sql(
+            pool,
             "INSERT INTO issue (id, number, title, priority, status, deliver, created_at, mandate, blocked_by, findings, questions, assignments, attachments, tags_json, body_note_id, auto_review) VALUES ('iss-bad', 999, 'Bad', 'medium', 'todo', 'change', 1, '{\"strength\":\"explicit\",\"maxBotReviewRounds\":3,\"autoSubmitPr\":false}', '[]', '[]', '[]', '[]', '[]', '[]', 'note-for-bad-issue', '{not-json')",
-        ))
+        )
         .await
         .unwrap();
         assert!(svc.issue.get("iss-bad").await.is_err(), "corrupt issue.auto_review must fail loudly");
 
         // 5. Corrupt JSON column on session_event (`payload`).
-        conn.execute_raw(Statement::from_string(
-            backend,
+        exec_raw_sql(
+            pool,
             "INSERT INTO session_event (session_id, seq, run_id, event_type, payload) VALUES ('sess-bad', 1, 'run-1', 'run/start', '{not-json')",
-        ))
+        )
         .await
         .unwrap();
         assert!(

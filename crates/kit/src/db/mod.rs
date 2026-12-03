@@ -7,6 +7,7 @@
 //! - [`telemetry`]: lock-free [`QueryMetrics`] counters/histograms and redacted slow-SQL logging.
 
 pub mod engine;
+pub mod migrate;
 pub mod qb;
 pub mod query;
 pub mod schema;
@@ -21,9 +22,11 @@ pub use engine::{
     DEFAULT_POSTGRES_MIN_CONNECTIONS, DatabaseConfig, DbBackendKind, DbEngineError, PostgresPoolConfig, SqlPool, SqlitePoolConfig, SqliteSplitPools,
     connect_sqlite_pool, connect_sqlite_split_pools, connect_sqlite_url, parse_sqlite_url, redact_db_url, sqlite_file_url,
 };
+pub use migrate::{SqlMigration, has_pending_migrations, pending_migrations, run_migrations};
 pub use qb::{
-    ExecRef, FromSqlCell, FromSqlRow, InsertBuilder, IntoExec, IntoSqlVal, Json, QbError, RowSetter, SqlRow, SqlTx, SqlVal, TableDef, TableQuery,
-    UpdateBuilder, UpdateCasBuilder, UpsertBuilder, UpsertSpec, exec_raw_sql, query_scalar, table,
+    ExecRef, FromSqlCell, FromSqlRow, FromSqlValue, InsertBuilder, IntoExec, IntoSqlVal, Json, QbError, RawQuery, RowSetter, SqlNullKind,
+    SqlNullType, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, UpdateBuilder, UpdateCasBuilder, UpsertBuilder, UpsertSpec, exec_raw_sql, exec_sql,
+    fetch_all_sql, fetch_built_sql, fetch_optional_sql, query_all, query_optional, query_scalar, query_scalar_params, table,
 };
 pub use query::{
     BuiltSql, Col, ColListValue, ColValue, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QueryBuildError, QuerySpec, QueryValue, SortDir,

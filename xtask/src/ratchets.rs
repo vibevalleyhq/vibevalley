@@ -1536,11 +1536,16 @@ fn extract_in_flight_db_enums(enums_src: &str) -> BTreeSet<String> {
     enums
 }
 
-fn extract_sea_orm_table_name(entity_src: &str) -> Option<String> {
-    let marker = "table_name = \"";
-    let start = entity_src.find(marker)? + marker.len();
-    let end = entity_src[start..].find('"')? + start;
-    Some(entity_src[start..end].to_owned())
+fn extract_sql_table_name(entity_src: &str) -> Option<String> {
+    let start = entity_src.find("sql_table!")? + "sql_table!".len();
+    let after_macro = entity_src[start..].trim_start();
+    let body = after_macro.strip_prefix('{').or_else(|| after_macro.strip_prefix('('))?;
+    let paren_open = body.find('(')?;
+    let paren_close = body[paren_open + 1..].find(')')?;
+    let inner = body[paren_open + 1..paren_open + 1 + paren_close].trim();
+    let after_quote = inner.strip_prefix('"')?;
+    let end_quote = after_quote.find('"')?;
+    Some(after_quote[..end_quote].to_owned())
 }
 
 fn extract_registered_reconcile_tables(reconcile_src: &str) -> BTreeSet<String> {
@@ -1579,7 +1584,7 @@ fn check_queue_lease_and_reconcile(files: &[SourceFile]) -> Vec<RatchetViolation
         if !uses_in_flight_enum {
             continue;
         }
-        let Some(table_name) = extract_sea_orm_table_name(&file.text) else {
+        let Some(table_name) = extract_sql_table_name(&file.text) else {
             continue;
         };
         in_flight_tables.insert(table_name.clone(), file.path.clone());
@@ -2226,11 +2231,11 @@ pub struct Sample {
     fn queue_lease_and_reconcile_ratchet_enforces_locked_until_and_registry() {
         let enums = sf(
             "crates/store-sql/src/db/enums.rs",
-            "db_active_enum! { pub(crate) enum DbJobState { Pending = \"pending\", Claimed = \"claimed\", Done = \"done\", } }\n",
+            "sql_enum! { pub(crate) enum DbJobState { Pending = \"pending\", Claimed = \"claimed\", Done = \"done\", } }\n",
         );
         let bad_entity = sf(
             "crates/store-sql/src/db/entity/job_queue.rs",
-            "#[sea_orm(table_name = \"job_queue\")]\npub struct Model { pub id: i64, pub state: DbJobState }\n",
+            "vibevalley_kit::sql_table! { pub cols (\"job_queue\") -> Row { pub id: i64, pub state: DbJobState } }\n",
         );
         let empty_reconcile = sf("crates/server/src/reconcile.rs", "pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[];\n");
         let violations = audit_rust_ratchets(&[enums.clone(), bad_entity, empty_reconcile], None);
@@ -2239,7 +2244,7 @@ pub struct Sample {
 
         let good_entity = sf(
             "crates/store-sql/src/db/entity/job_queue.rs",
-            "#[sea_orm(table_name = \"job_queue\")]\npub struct Model { pub id: i64, pub state: DbJobState, pub locked_until: Option<i64> }\n",
+            "vibevalley_kit::sql_table! { pub cols (\"job_queue\") -> Row { pub id: i64, pub state: DbJobState, pub locked_until: Option<i64> } }\n",
         );
         let good_reconcile = sf(
             "crates/server/src/reconcile.rs",

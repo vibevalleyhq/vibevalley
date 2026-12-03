@@ -2,9 +2,10 @@
 
 use crate::core::fault::{ErrorClass, Reportable};
 use crate::db::engine::{DbBackendKind, SqlPool};
-use crate::db::query::QueryBuildError;
+use crate::db::query::{BuiltSql, QueryBuildError};
 
-use super::row::{FromSqlCell, SqlRow};
+use super::row::{FromSqlCell, FromSqlRow, SqlRow};
+use super::select::push_placeholder;
 use super::value::{SqlVal, bind_sqlite};
 #[cfg(feature = "postgres")]
 use super::value::bind_postgres;
@@ -71,6 +72,56 @@ impl SqlTx {
                 Ok(Self {
                     inner: SqlTxInner::Postgres(tx),
                 })
+            }
+        }
+    }
+
+    /// Begins a read-only snapshot transaction (`BEGIN` deferred on SQLite, `BEGIN TRANSACTION READ ONLY` on PostgreSQL).
+    pub async fn begin_read(pool: &SqlPool) -> Result<Self, QbError> {
+        match pool {
+            SqlPool::Sqlite(p) => {
+                let tx = p.begin().await?;
+                Ok(Self {
+                    inner: SqlTxInner::Sqlite(tx),
+                })
+            }
+            #[cfg(feature = "postgres")]
+            SqlPool::Postgres(p) => {
+                let tx = p.begin_with("BEGIN TRANSACTION READ ONLY").await?;
+                Ok(Self {
+                    inner: SqlTxInner::Postgres(tx),
+                })
+            }
+        }
+    }
+
+    /// Runs `f` inside a named savepoint on PostgreSQL (releasing on `Ok`, rolling back + releasing on `Err`),
+    /// or directly on SQLite where statement-level errors do not abort the enclosing transaction.
+    pub async fn with_savepoint<T, E, F>(&mut self, name: &str, f: F) -> Result<T, E>
+    where
+        E: From<QbError>,
+        F: AsyncFnOnce(&mut SqlTx) -> Result<T, E>,
+    {
+        if !matches!(self.backend(), DbBackendKind::Postgres) {
+            return f(self).await;
+        }
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(QbError::Codec(format!("invalid savepoint name: `{name}`")).into());
+        }
+        let save_sql = format!("SAVEPOINT \"{name}\"");
+        exec_raw_sql(&mut *self, &save_sql).await?;
+        match f(self).await {
+            Ok(val) => {
+                let release_sql = format!("RELEASE SAVEPOINT \"{name}\"");
+                exec_raw_sql(&mut *self, &release_sql).await?;
+                Ok(val)
+            }
+            Err(err) => {
+                let rollback_sql = format!("ROLLBACK TO SAVEPOINT \"{name}\"");
+                let _ = exec_raw_sql(&mut *self, &rollback_sql).await;
+                let release_sql = format!("RELEASE SAVEPOINT \"{name}\"");
+                let _ = exec_raw_sql(&mut *self, &release_sql).await;
+                Err(err)
             }
         }
     }
@@ -254,4 +305,124 @@ pub async fn exec_raw_sql<'a>(db: impl IntoExec<'a>, sql: &str) -> Result<(), Qb
 pub async fn query_scalar<'a, T: FromSqlCell>(db: impl IntoExec<'a>, sql: &str) -> Result<Option<T>, QbError> {
     let row = run_fetch_optional(db.into_exec(), sql, &[]).await?;
     row.map(|r| r.get_index::<T>(0)).transpose()
+}
+
+/// Executes a parameterized SQL statement and returns `rows_affected`.
+pub async fn exec_sql<'a>(db: impl IntoExec<'a>, sql: &str, params: &[SqlVal]) -> Result<u64, QbError> {
+    run_exec(db.into_exec(), sql, params).await
+}
+
+/// Executes a parameterized SQL query and returns all raw [`SqlRow`] rows.
+pub async fn query_all<'a>(db: impl IntoExec<'a>, sql: &str, params: &[SqlVal]) -> Result<Vec<SqlRow>, QbError> {
+    run_fetch_all(db.into_exec(), sql, params).await
+}
+
+/// Executes a parameterized SQL query and returns at most one raw [`SqlRow`].
+pub async fn query_optional<'a>(db: impl IntoExec<'a>, sql: &str, params: &[SqlVal]) -> Result<Option<SqlRow>, QbError> {
+    run_fetch_optional(db.into_exec(), sql, params).await
+}
+
+/// Executes a parameterized SQL query and decodes all rows into `Vec<R>`.
+pub async fn fetch_all_sql<'a, R: FromSqlRow>(db: impl IntoExec<'a>, sql: &str, params: &[SqlVal]) -> Result<Vec<R>, QbError> {
+    let rows = run_fetch_all(db.into_exec(), sql, params).await?;
+    rows.iter().map(R::from_sql_row).collect()
+}
+
+/// Executes a parameterized SQL query and decodes at most one row into `Option<R>`.
+pub async fn fetch_optional_sql<'a, R: FromSqlRow>(db: impl IntoExec<'a>, sql: &str, params: &[SqlVal]) -> Result<Option<R>, QbError> {
+    let row = run_fetch_optional(db.into_exec(), sql, params).await?;
+    row.as_ref().map(R::from_sql_row).transpose()
+}
+
+/// Executes a [`BuiltSql`] produced by [`crate::db::SqlQueryBuilder`] and decodes all rows into `Vec<R>`.
+pub async fn fetch_built_sql<'a, R: FromSqlRow>(db: impl IntoExec<'a>, built: &BuiltSql) -> Result<Vec<R>, QbError> {
+    let mut params = Vec::with_capacity(built.params.len());
+    for val in &built.params {
+        params.push(SqlVal::try_from_query_value(val.clone())?);
+    }
+    fetch_all_sql(db, &built.sql, &params).await
+}
+
+/// Executes a parameterized SQL query and decodes the first column of the first row into `Option<T>`.
+pub async fn query_scalar_params<'a, T: FromSqlCell>(db: impl IntoExec<'a>, sql: &str, params: &[SqlVal]) -> Result<Option<T>, QbError> {
+    let row = run_fetch_optional(db.into_exec(), sql, params).await?;
+    row.map(|r| r.get_index::<T>(0)).transpose()
+}
+
+/// Lightweight dialect-aware parameterized raw SQL builder (`?` on SQLite, `$1..$N` on PostgreSQL).
+#[derive(Debug, Clone)]
+pub struct RawQuery {
+    backend: DbBackendKind,
+    sql: String,
+    params: Vec<SqlVal>,
+}
+
+impl RawQuery {
+    pub fn new(backend: DbBackendKind) -> Self {
+        Self {
+            backend,
+            sql: String::new(),
+            params: Vec::new(),
+        }
+    }
+
+    /// Appends raw SQL text verbatim.
+    pub fn sql(&mut self, fragment: &str) -> &mut Self {
+        self.sql.push_str(fragment);
+        self
+    }
+
+    /// Appends a single bind parameter and its dialect placeholder (`?` or `$N`).
+    pub fn bind(&mut self, val: SqlVal) -> &mut Self {
+        self.params.push(val);
+        push_placeholder(&mut self.sql, self.backend, self.params.len());
+        self
+    }
+
+    /// Appends comma-separated bind placeholders for `vals` (caller supplies surrounding `(...)`).
+    pub fn bind_in(&mut self, vals: &[SqlVal]) -> &mut Self {
+        for (idx, val) in vals.iter().enumerate() {
+            if idx > 0 {
+                self.sql.push_str(", ");
+            }
+            self.bind(val.clone());
+        }
+        self
+    }
+
+    pub fn as_sql(&self) -> &str {
+        &self.sql
+    }
+
+    pub fn params(&self) -> &[SqlVal] {
+        &self.params
+    }
+
+    pub fn finish(self) -> (String, Vec<SqlVal>) {
+        (self.sql, self.params)
+    }
+
+    pub async fn exec<'a>(&self, db: impl IntoExec<'a>) -> Result<u64, QbError> {
+        run_exec(db.into_exec(), &self.sql, &self.params).await
+    }
+
+    pub async fn query_all<'a>(&self, db: impl IntoExec<'a>) -> Result<Vec<SqlRow>, QbError> {
+        run_fetch_all(db.into_exec(), &self.sql, &self.params).await
+    }
+
+    pub async fn query_optional<'a>(&self, db: impl IntoExec<'a>) -> Result<Option<SqlRow>, QbError> {
+        run_fetch_optional(db.into_exec(), &self.sql, &self.params).await
+    }
+
+    pub async fn fetch_all<'a, R: FromSqlRow>(&self, db: impl IntoExec<'a>) -> Result<Vec<R>, QbError> {
+        fetch_all_sql(db, &self.sql, &self.params).await
+    }
+
+    pub async fn fetch_optional<'a, R: FromSqlRow>(&self, db: impl IntoExec<'a>) -> Result<Option<R>, QbError> {
+        fetch_optional_sql(db, &self.sql, &self.params).await
+    }
+
+    pub async fn query_scalar<'a, T: FromSqlCell>(&self, db: impl IntoExec<'a>) -> Result<Option<T>, QbError> {
+        query_scalar_params(db, &self.sql, &self.params).await
+    }
 }

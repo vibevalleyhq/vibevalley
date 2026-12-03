@@ -80,7 +80,6 @@ vibevalley-work = { workspace = true, features = ["service"] }
 zip = { workspace = true }
 
 [dev-dependencies]
-sea-orm = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
 vibevalley-server = { workspace = true, features = ["fake"] }

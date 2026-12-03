@@ -1,16 +1,11 @@
-//! Shared SeaORM/SeaQuery operations for `StorageRead` and `StorageWrite`.
+//! Shared SQL query-builder operations for `StorageRead` and `StorageWrite`.
 //!
-//! Written once against `sea_orm::ConnectionTrait` for `SeaOrmStorage` (SQLite + PostgreSQL).
+//! Written once against `vibevalley_kit::db::qb` (`SqlTx` + `table` + `RawQuery`) for `SqlStorage` (SQLite + PostgreSQL).
 
 use std::collections::{HashMap, HashSet};
 
-use sea_orm::sea_query::{Condition, Expr, Func, OnConflict, Order, Query, SubQueryStatement};
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
-    Statement, Update,
-};
 use serde_json::{Value, json};
-use vibevalley_kit::db::engine::DbBackendKind;
+use vibevalley_kit::db::qb::{FromSqlRow, RawQuery, SqlTx, SqlVal, fetch_built_sql, table};
 use vibevalley_kit::db::query::{CursorPage, QuerySpec, QueryValue};
 
 use super::PruneReport;
@@ -21,10 +16,10 @@ use super::query::{
 use crate::durable::entities::{durable_conversation, durable_document, durable_entry, durable_signal, durable_submission, durable_task};
 use crate::durable::{Conversation, Document, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, WaitMode};
 
-impl TryFrom<durable_document::Model> for Document {
+impl TryFrom<durable_document::Row> for Document {
     type Error = Error;
 
-    fn try_from(row: durable_document::Model) -> Result<Self> {
+    fn try_from(row: durable_document::Row) -> Result<Self> {
         Ok(Self {
             scope_kind: row.scope_kind,
             scope_id: row.scope_id,
@@ -36,10 +31,10 @@ impl TryFrom<durable_document::Model> for Document {
     }
 }
 
-impl TryFrom<durable_conversation::Model> for Conversation {
+impl TryFrom<durable_conversation::Row> for Conversation {
     type Error = Error;
 
-    fn try_from(r: durable_conversation::Model) -> Result<Self> {
+    fn try_from(r: durable_conversation::Row) -> Result<Self> {
         Ok(Self {
             id: r.id,
             owner_task_id: r.owner_task_id,
@@ -55,10 +50,10 @@ impl TryFrom<durable_conversation::Model> for Conversation {
     }
 }
 
-impl TryFrom<durable_entry::Model> for Entry {
+impl TryFrom<durable_entry::Row> for Entry {
     type Error = Error;
 
-    fn try_from(r: durable_entry::Model) -> Result<Self> {
+    fn try_from(r: durable_entry::Row) -> Result<Self> {
         Ok(Self {
             conversation_id: r.conversation_id,
             seq: r.seq,
@@ -69,10 +64,10 @@ impl TryFrom<durable_entry::Model> for Entry {
     }
 }
 
-impl TryFrom<durable_submission::Model> for Submission {
+impl TryFrom<durable_submission::Row> for Submission {
     type Error = Error;
 
-    fn try_from(r: durable_submission::Model) -> Result<Self> {
+    fn try_from(r: durable_submission::Row) -> Result<Self> {
         Ok(Self {
             id: r.id,
             conversation_id: r.conversation_id,
@@ -88,10 +83,10 @@ impl TryFrom<durable_submission::Model> for Submission {
     }
 }
 
-impl TryFrom<durable_task::Model> for Task {
+impl TryFrom<durable_task::Row> for Task {
     type Error = Error;
 
-    fn try_from(r: durable_task::Model) -> Result<Self> {
+    fn try_from(r: durable_task::Row) -> Result<Self> {
         Ok(Self {
             id: r.id,
             conversation_id: r.conversation_id,
@@ -118,10 +113,10 @@ impl TryFrom<durable_task::Model> for Task {
     }
 }
 
-impl TryFrom<durable_signal::Model> for Signal {
+impl TryFrom<durable_signal::Row> for Signal {
     type Error = Error;
 
-    fn try_from(r: durable_signal::Model) -> Result<Self> {
+    fn try_from(r: durable_signal::Row) -> Result<Self> {
         Ok(Self {
             id: r.id,
             task_id: r.task_id,
@@ -135,73 +130,56 @@ impl TryFrom<durable_signal::Model> for Signal {
     }
 }
 
-fn backend_kind(db_backend: DbBackend) -> Result<DbBackendKind> {
-    match db_backend {
-        DbBackend::Sqlite => Ok(DbBackendKind::Sqlite),
-        DbBackend::Postgres => Ok(DbBackendKind::Postgres),
-        other => Err(Error::Invalid(format!("unsupported SQL backend for durable query: {other:?}"))),
-    }
-}
-
-fn query_value_to_sea_orm(param: QueryValue) -> sea_orm::Value {
-    match param {
-        QueryValue::Text(s) => sea_orm::Value::from(s),
-        QueryValue::Int(i) => sea_orm::Value::from(i),
-        QueryValue::Bool(b) => sea_orm::Value::from(b),
-        QueryValue::Null => sea_orm::Value::String(None),
-        QueryValue::TextList(_) | QueryValue::IntList(_) => unreachable!("BuiltSql.params contains only validated scalars"),
-    }
-}
-
-async fn exec_sql_query<C, M, T, Conv, Lookup>(db: &C, schema: &EntityQuerySchema, spec: &QuerySpec, convert: Conv, lookup: Lookup) -> Result<CursorPage<T>>
+async fn exec_sql_query<R, T, Conv, Lookup>(
+    db: &mut SqlTx,
+    schema: &EntityQuerySchema,
+    spec: &QuerySpec,
+    convert: Conv,
+    lookup: Lookup,
+) -> Result<CursorPage<T>>
 where
-    C: ConnectionTrait,
-    M: FromQueryResult,
-    Conv: Fn(M) -> Result<T>,
+    R: FromSqlRow,
+    Conv: Fn(R) -> Result<T>,
     Lookup: Fn(&T, &'static str) -> QueryValue,
 {
     let prepared = query::prepare_query(schema, spec)?;
-    let db_backend = db.get_database_backend();
-    let (built, needs_post_cursor_filter) = query::build_sql_query(schema, &prepared, backend_kind(db_backend)?)?;
-    let values: Vec<sea_orm::Value> = built.params.into_iter().map(query_value_to_sea_orm).collect();
-    let stmt = Statement::from_sql_and_values(db_backend, built.sql, values);
-    let raw_rows = db.query_all_raw(stmt).await?;
-    let mut items = Vec::with_capacity(raw_rows.len());
-    for row in raw_rows {
-        let model = M::from_query_result(&row, "")?;
-        items.push(convert(model)?);
+    let (built, needs_post_cursor_filter) = query::build_sql_query(schema, &prepared, db.backend())?;
+    let rows = fetch_built_sql::<R>(db, &built).await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(convert(row)?);
     }
     query::paginate_sql_rows(items, &prepared, lookup, needs_post_cursor_filter)
 }
 
-pub(crate) async fn query_documents<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Document>> {
-    exec_sql_query::<_, durable_document::Model, _, _, _>(db, &DOCUMENT_SCHEMA, spec, TryInto::try_into, document_field).await
+pub(crate) async fn query_documents(db: &mut SqlTx, spec: &QuerySpec) -> Result<CursorPage<Document>> {
+    exec_sql_query::<durable_document::Row, _, _, _>(db, &DOCUMENT_SCHEMA, spec, TryInto::try_into, document_field).await
 }
 
-pub(crate) async fn query_conversations<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Conversation>> {
-    exec_sql_query::<_, durable_conversation::Model, _, _, _>(db, &CONVERSATION_SCHEMA, spec, TryInto::try_into, conversation_field).await
+pub(crate) async fn query_conversations(db: &mut SqlTx, spec: &QuerySpec) -> Result<CursorPage<Conversation>> {
+    exec_sql_query::<durable_conversation::Row, _, _, _>(db, &CONVERSATION_SCHEMA, spec, TryInto::try_into, conversation_field).await
 }
 
-pub(crate) async fn query_entries<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Entry>> {
-    exec_sql_query::<_, durable_entry::Model, _, _, _>(db, &ENTRY_SCHEMA, spec, TryInto::try_into, entry_field).await
+pub(crate) async fn query_entries(db: &mut SqlTx, spec: &QuerySpec) -> Result<CursorPage<Entry>> {
+    exec_sql_query::<durable_entry::Row, _, _, _>(db, &ENTRY_SCHEMA, spec, TryInto::try_into, entry_field).await
 }
 
-pub(crate) async fn query_submissions<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Submission>> {
-    exec_sql_query::<_, durable_submission::Model, _, _, _>(db, &SUBMISSION_SCHEMA, spec, TryInto::try_into, submission_field).await
+pub(crate) async fn query_submissions(db: &mut SqlTx, spec: &QuerySpec) -> Result<CursorPage<Submission>> {
+    exec_sql_query::<durable_submission::Row, _, _, _>(db, &SUBMISSION_SCHEMA, spec, TryInto::try_into, submission_field).await
 }
 
-pub(crate) async fn query_tasks<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Task>> {
-    exec_sql_query::<_, durable_task::Model, _, _, _>(db, &TASK_SCHEMA, spec, TryInto::try_into, task_field).await
+pub(crate) async fn query_tasks(db: &mut SqlTx, spec: &QuerySpec) -> Result<CursorPage<Task>> {
+    exec_sql_query::<durable_task::Row, _, _, _>(db, &TASK_SCHEMA, spec, TryInto::try_into, task_field).await
 }
 
-pub(crate) async fn query_signals<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Signal>> {
-    let page = exec_sql_query::<_, durable_signal::Model, _, _, _>(
+pub(crate) async fn query_signals(db: &mut SqlTx, spec: &QuerySpec) -> Result<CursorPage<Signal>> {
+    let page = exec_sql_query::<durable_signal::Row, _, _, _>(
         db,
         &SIGNAL_SCHEMA,
         spec,
-        |model| {
-            let insert_seq = u64::try_from(model.insert_seq).unwrap_or(0);
-            let sig: Signal = model.try_into()?;
+        |row| {
+            let insert_seq = u64::try_from(row.insert_seq).unwrap_or(0);
+            let sig: Signal = row.try_into()?;
             Ok((insert_seq, sig))
         },
         signal_field,
@@ -210,557 +188,536 @@ pub(crate) async fn query_signals<C: ConnectionTrait>(db: &C, spec: &QuerySpec) 
     Ok(page.map(|(_, s)| s))
 }
 
-pub(crate) async fn document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {
-    durable_document::Entity::find_by_id((scope.to_owned(), id.to_owned(), kind.to_owned()))
-        .one(db)
+pub(crate) async fn document(db: &mut SqlTx, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {
+    table(durable_document::TABLE)
+        .where_eq(durable_document::scope_kind, scope)
+        .where_eq(durable_document::scope_id, id)
+        .where_eq(durable_document::doc_kind, kind)
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn documents_by_kind<C: ConnectionTrait>(db: &C, scope: &str, kind: &str) -> Result<Vec<Document>> {
+pub(crate) async fn documents_by_kind(db: &mut SqlTx, scope: &str, kind: &str) -> Result<Vec<Document>> {
     Ok(query_documents(db, &query::spec_documents_by_kind(scope, kind)).await?.items)
 }
 
-pub(crate) async fn documents_by_scope<C: ConnectionTrait>(db: &C, scope: &str, id: &str) -> Result<Vec<Document>> {
+pub(crate) async fn documents_by_scope(db: &mut SqlTx, scope: &str, id: &str) -> Result<Vec<Document>> {
     Ok(query_documents(db, &query::spec_documents_by_scope(scope, id)).await?.items)
 }
 
-pub(crate) async fn put_document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, kind: &str, state: &Value, now_ms: i64) -> Result<i64> {
-    let model = durable_document::ActiveModel {
-        scope_kind: Set(scope.to_owned()),
-        scope_id: Set(id.to_owned()),
-        doc_kind: Set(kind.to_owned()),
-        rev: Set(1),
-        state_json: Set(state.to_string()),
-        updated_at_ms: Set(now_ms),
-    };
-    let on_conflict = OnConflict::columns([
-        durable_document::Column::ScopeKind,
-        durable_document::Column::ScopeId,
-        durable_document::Column::DocKind,
-    ])
-    .value(
-        durable_document::Column::Rev,
-        Expr::col((durable_document::Entity, durable_document::Column::Rev)).add(1),
-    )
-    .update_columns([durable_document::Column::StateJson, durable_document::Column::UpdatedAtMs])
-    .to_owned();
-    let saved = durable_document::Entity::insert(model).on_conflict(on_conflict).exec_with_returning(db).await?;
+pub(crate) async fn put_document(db: &mut SqlTx, scope: &str, id: &str, kind: &str, state: &Value, now_ms: i64) -> Result<i64> {
+    let saved = table(durable_document::TABLE)
+        .upsert(
+            &["scope_kind", "scope_id", "doc_kind"],
+            |r| {
+                r.set(durable_document::scope_kind, scope)
+                    .set(durable_document::scope_id, id)
+                    .set(durable_document::doc_kind, kind)
+                    .set(durable_document::rev, 1i64)
+                    .set(durable_document::state_json, state.to_string())
+                    .set(durable_document::updated_at_ms, now_ms)
+            },
+            |c| {
+                c.increment(durable_document::rev, 1)
+                    .update_col(durable_document::state_json)
+                    .update_col(durable_document::updated_at_ms)
+            },
+        )
+        .returning_one(db)
+        .await?;
     Ok(saved.rev)
 }
 
-pub(crate) async fn delete_document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, kind: &str) -> Result<()> {
-    durable_document::Entity::delete_by_id((scope.to_owned(), id.to_owned(), kind.to_owned()))
-        .exec(db)
+pub(crate) async fn delete_document(db: &mut SqlTx, scope: &str, id: &str, kind: &str) -> Result<()> {
+    table(durable_document::TABLE)
+        .where_eq(durable_document::scope_kind, scope)
+        .where_eq(durable_document::scope_id, id)
+        .where_eq(durable_document::doc_kind, kind)
+        .delete(db)
         .await?;
     Ok(())
 }
 
-pub(crate) async fn conversation<C: ConnectionTrait>(db: &C, id: &str) -> Result<Option<Conversation>> {
-    durable_conversation::Entity::find_by_id(id.to_owned())
-        .one(db)
+pub(crate) async fn conversation(db: &mut SqlTx, id: &str) -> Result<Option<Conversation>> {
+    table(durable_conversation::TABLE)
+        .where_eq(durable_conversation::id, id)
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn conversations<C: ConnectionTrait>(db: &C) -> Result<Vec<Conversation>> {
+pub(crate) async fn conversations(db: &mut SqlTx) -> Result<Vec<Conversation>> {
     Ok(query_conversations(db, &query::spec_conversations()).await?.items)
 }
 
-pub(crate) async fn conversations_by_owner_task<C: ConnectionTrait>(db: &C, owner_task_id: &str) -> Result<Vec<Conversation>> {
+pub(crate) async fn conversations_by_owner_task(db: &mut SqlTx, owner_task_id: &str) -> Result<Vec<Conversation>> {
     Ok(query_conversations(db, &query::spec_conversations_by_owner_task(owner_task_id)).await?.items)
 }
 
-pub(crate) async fn entries_from<C: ConnectionTrait>(db: &C, conv: &str, from_seq: i64) -> Result<Vec<Entry>> {
+pub(crate) async fn entries_from(db: &mut SqlTx, conv: &str, from_seq: i64) -> Result<Vec<Entry>> {
     Ok(query_entries(db, &query::spec_entries_from(conv, from_seq)).await?.items)
 }
 
-pub(crate) async fn entries_within<C: ConnectionTrait>(db: &C, conv: &str, first_seq: i64, last_seq: i64) -> Result<Vec<Entry>> {
+pub(crate) async fn entries_within(db: &mut SqlTx, conv: &str, first_seq: i64, last_seq: i64) -> Result<Vec<Entry>> {
     if last_seq < first_seq {
         return Ok(Vec::new());
     }
     Ok(query_entries(db, &query::spec_entries_within(conv, first_seq, last_seq)).await?.items)
 }
 
-pub(crate) async fn insert_conversation<C: ConnectionTrait>(db: &C, conv: &Conversation) -> Result<()> {
-    durable_conversation::ActiveModel {
-        id: Set(conv.id.clone()),
-        owner_task_id: Set(conv.owner_task_id.clone()),
-        parent_id: Set(conv.parent_id.clone()),
-        fork_entry_seq: Set(conv.fork_entry_seq),
-        head_seq: Set(conv.head_seq),
-        next_seq: Set(conv.next_seq),
-        provider_affinity: Set(conv.provider_affinity.clone()),
-        metadata_json: Set(conv.metadata.to_string()),
-        created_at_ms: Set(conv.created_at_ms),
-        updated_at_ms: Set(conv.updated_at_ms),
-    }
-    .insert(db)
-    .await?;
-    Ok(())
-}
-
-pub(crate) async fn advance_sequence<C: ConnectionTrait>(db: &C, conv: &str, now_ms: i64) -> Result<Option<i64>> {
-    let rows = Update::many(durable_conversation::Entity)
-        .col_expr(durable_conversation::Column::NextSeq, Expr::col(durable_conversation::Column::NextSeq).add(1))
-        .col_expr(durable_conversation::Column::UpdatedAtMs, Expr::value(now_ms))
-        .filter(durable_conversation::Column::Id.eq(conv))
-        .exec_with_returning(db)
-        .await?;
-    Ok(rows.into_iter().next().map(|row| row.next_seq))
-}
-
-pub(crate) async fn insert_entry<C: ConnectionTrait>(db: &C, entry: &Entry) -> Result<()> {
-    durable_entry::ActiveModel {
-        conversation_id: Set(entry.conversation_id.clone()),
-        seq: Set(entry.seq),
-        kind: Set(entry.kind.clone()),
-        payload_json: Set(entry.payload.to_string()),
-        created_at_ms: Set(entry.created_at_ms),
-    }
-    .insert(db)
-    .await?;
-    Ok(())
-}
-
-pub(crate) async fn set_head<C: ConnectionTrait>(db: &C, conv: &str, head_seq: i64) -> Result<()> {
-    Update::many(durable_conversation::Entity)
-        .col_expr(durable_conversation::Column::HeadSeq, Expr::value(head_seq))
-        .filter(durable_conversation::Column::Id.eq(conv))
+pub(crate) async fn insert_conversation(db: &mut SqlTx, conv: &Conversation) -> Result<()> {
+    table(durable_conversation::TABLE)
+        .insert(|r| {
+            r.set(durable_conversation::id, conv.id.as_str())
+                .set(durable_conversation::owner_task_id, conv.owner_task_id.as_str())
+                .set(durable_conversation::parent_id, conv.parent_id.as_str())
+                .set(durable_conversation::fork_entry_seq, conv.fork_entry_seq)
+                .set(durable_conversation::head_seq, conv.head_seq)
+                .set(durable_conversation::next_seq, conv.next_seq)
+                .set(durable_conversation::provider_affinity, conv.provider_affinity.as_str())
+                .set(durable_conversation::metadata_json, conv.metadata.to_string())
+                .set(durable_conversation::created_at_ms, conv.created_at_ms)
+                .set(durable_conversation::updated_at_ms, conv.updated_at_ms)
+        })
         .exec(db)
         .await?;
     Ok(())
 }
 
-pub(crate) async fn reset_head<C: ConnectionTrait>(db: &C, conv: &str) -> Result<()> {
-    Update::many(durable_conversation::Entity)
-        .col_expr(durable_conversation::Column::HeadSeq, Expr::col(durable_conversation::Column::NextSeq))
-        .filter(durable_conversation::Column::Id.eq(conv))
+pub(crate) async fn advance_sequence(db: &mut SqlTx, conv: &str, now_ms: i64) -> Result<Option<i64>> {
+    let row = table(durable_conversation::TABLE)
+        .where_eq(durable_conversation::id, conv)
+        .update(|r| {
+            r.increment(durable_conversation::next_seq, 1)
+                .set(durable_conversation::updated_at_ms, now_ms)
+        })
+        .returning_one(db)
+        .await?;
+    Ok(row.map(|r| r.next_seq))
+}
+
+pub(crate) async fn insert_entry(db: &mut SqlTx, entry: &Entry) -> Result<()> {
+    table(durable_entry::TABLE)
+        .insert(|r| {
+            r.set(durable_entry::conversation_id, entry.conversation_id.as_str())
+                .set(durable_entry::seq, entry.seq)
+                .set(durable_entry::kind, entry.kind.as_str())
+                .set(durable_entry::payload_json, entry.payload.to_string())
+                .set(durable_entry::created_at_ms, entry.created_at_ms)
+        })
         .exec(db)
         .await?;
     Ok(())
 }
 
-pub(crate) async fn submission<C: ConnectionTrait>(db: &C, id: &str) -> Result<Option<Submission>> {
-    durable_submission::Entity::find_by_id(id.to_owned())
-        .one(db)
+pub(crate) async fn set_head(db: &mut SqlTx, conv: &str, head_seq: i64) -> Result<()> {
+    table(durable_conversation::TABLE)
+        .where_eq(durable_conversation::id, conv)
+        .update(|r| r.set(durable_conversation::head_seq, head_seq))
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn reset_head(db: &mut SqlTx, conv: &str) -> Result<()> {
+    table(durable_conversation::TABLE)
+        .where_eq(durable_conversation::id, conv)
+        .update(|r| r.set_col(durable_conversation::head_seq, durable_conversation::next_seq))
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn submission(db: &mut SqlTx, id: &str) -> Result<Option<Submission>> {
+    table(durable_submission::TABLE)
+        .where_eq(durable_submission::id, id)
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn submission_by_request<C: ConnectionTrait>(db: &C, conv: &str, request_id: &str) -> Result<Option<Submission>> {
-    durable_submission::Entity::find()
-        .filter(durable_submission::Column::ConversationId.eq(conv))
-        .filter(durable_submission::Column::RequestId.eq(request_id))
-        .one(db)
+pub(crate) async fn submission_by_request(db: &mut SqlTx, conv: &str, request_id: &str) -> Result<Option<Submission>> {
+    table(durable_submission::TABLE)
+        .where_eq(durable_submission::conversation_id, conv)
+        .where_eq(durable_submission::request_id, request_id)
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn submissions<C: ConnectionTrait>(db: &C, conv: &str) -> Result<Vec<Submission>> {
+pub(crate) async fn submissions(db: &mut SqlTx, conv: &str) -> Result<Vec<Submission>> {
     Ok(query_submissions(db, &query::spec_submissions(conv)).await?.items)
 }
 
-pub(crate) async fn insert_submission<C: ConnectionTrait>(db: &C, sub: &Submission) -> Result<()> {
-    durable_submission::ActiveModel {
-        id: Set(sub.id.clone()),
-        conversation_id: Set(sub.conversation_id.clone()),
-        request_id: Set(sub.request_id.clone()),
-        kind: Set(sub.kind.clone()),
-        status: Set(SubmissionStatus::Queued.as_str().to_owned()),
-        payload_json: Set(sub.payload.to_string()),
-        notify_task_id: Set(sub.notify_task_id.clone()),
-        result_json: Set(sub.result.to_string()),
-        created_at_ms: Set(sub.created_at_ms),
-        updated_at_ms: Set(sub.created_at_ms),
-    }
-    .insert(db)
-    .await?;
-    Ok(())
-}
-
-pub(crate) async fn set_submission_status<C: ConnectionTrait>(db: &C, id: &str, status: SubmissionStatus, now_ms: i64) -> Result<()> {
-    Update::many(durable_submission::Entity)
-        .col_expr(durable_submission::Column::Status, Expr::value(status.as_str()))
-        .col_expr(durable_submission::Column::UpdatedAtMs, Expr::value(now_ms))
-        .filter(durable_submission::Column::Id.eq(id))
+pub(crate) async fn insert_submission(db: &mut SqlTx, sub: &Submission) -> Result<()> {
+    table(durable_submission::TABLE)
+        .insert(|r| {
+            r.set(durable_submission::id, sub.id.as_str())
+                .set(durable_submission::conversation_id, sub.conversation_id.as_str())
+                .set(durable_submission::request_id, sub.request_id.as_str())
+                .set(durable_submission::kind, sub.kind.as_str())
+                .set(durable_submission::status, SubmissionStatus::Queued.as_str())
+                .set(durable_submission::payload_json, sub.payload.to_string())
+                .set(durable_submission::notify_task_id, sub.notify_task_id.as_str())
+                .set(durable_submission::result_json, sub.result.to_string())
+                .set(durable_submission::created_at_ms, sub.created_at_ms)
+                .set(durable_submission::updated_at_ms, sub.created_at_ms)
+        })
         .exec(db)
         .await?;
     Ok(())
 }
 
-pub(crate) async fn settle_submission<C: ConnectionTrait>(db: &C, id: &str, status: SubmissionStatus, result: &Value, now_ms: i64) -> Result<()> {
-    Update::many(durable_submission::Entity)
-        .col_expr(durable_submission::Column::Status, Expr::value(status.as_str()))
-        .col_expr(durable_submission::Column::ResultJson, Expr::value(result.to_string()))
-        .col_expr(durable_submission::Column::UpdatedAtMs, Expr::value(now_ms))
-        .filter(durable_submission::Column::Id.eq(id))
+pub(crate) async fn set_submission_status(db: &mut SqlTx, id: &str, status: SubmissionStatus, now_ms: i64) -> Result<()> {
+    table(durable_submission::TABLE)
+        .where_eq(durable_submission::id, id)
+        .update(|r| {
+            r.set(durable_submission::status, status.as_str())
+                .set(durable_submission::updated_at_ms, now_ms)
+        })
         .exec(db)
         .await?;
     Ok(())
 }
 
-pub(crate) async fn task<C: ConnectionTrait>(db: &C, id: &str) -> Result<Option<Task>> {
-    durable_task::Entity::find_by_id(id.to_owned())
-        .one(db)
+pub(crate) async fn settle_submission(db: &mut SqlTx, id: &str, status: SubmissionStatus, result: &Value, now_ms: i64) -> Result<()> {
+    table(durable_submission::TABLE)
+        .where_eq(durable_submission::id, id)
+        .update(|r| {
+            r.set(durable_submission::status, status.as_str())
+                .set(durable_submission::result_json, result.to_string())
+                .set(durable_submission::updated_at_ms, now_ms)
+        })
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn task(db: &mut SqlTx, id: &str) -> Result<Option<Task>> {
+    table(durable_task::TABLE)
+        .where_eq(durable_task::id, id)
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn task_by_dedup<C: ConnectionTrait>(db: &C, owner: &str, key: &str) -> Result<Option<Task>> {
+pub(crate) async fn task_by_dedup(db: &mut SqlTx, owner: &str, key: &str) -> Result<Option<Task>> {
     if key.is_empty() {
         return Ok(None);
     }
-    durable_task::Entity::find()
-        .filter(durable_task::Column::OwnerTaskId.eq(owner))
-        .filter(durable_task::Column::DedupKey.eq(key))
-        .filter(durable_task::Column::DedupKey.ne(""))
-        .one(db)
+    table(durable_task::TABLE)
+        .where_eq(durable_task::owner_task_id, owner)
+        .where_eq(durable_task::dedup_key, key)
+        .where_ne(durable_task::dedup_key, "")
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn tasks_by_conversation<C: ConnectionTrait>(db: &C, conv: &str) -> Result<Vec<Task>> {
+pub(crate) async fn tasks_by_conversation(db: &mut SqlTx, conv: &str) -> Result<Vec<Task>> {
     Ok(query_tasks(db, &query::spec_tasks_by_conversation(conv)).await?.items)
 }
 
-pub(crate) async fn children<C: ConnectionTrait>(db: &C, owner: &str) -> Result<Vec<Task>> {
+pub(crate) async fn children(db: &mut SqlTx, owner: &str) -> Result<Vec<Task>> {
     Ok(query_tasks(db, &query::spec_children(owner)).await?.items)
 }
 
-pub(crate) async fn tasks_by_status<C: ConnectionTrait>(db: &C, status: TaskStatus) -> Result<Vec<Task>> {
+pub(crate) async fn tasks_by_status(db: &mut SqlTx, status: TaskStatus) -> Result<Vec<Task>> {
     Ok(query_tasks(db, &query::spec_tasks_by_status(status)).await?.items)
 }
 
-pub(crate) async fn active_tasks<C: ConnectionTrait>(db: &C) -> Result<Vec<Task>> {
+pub(crate) async fn active_tasks(db: &mut SqlTx) -> Result<Vec<Task>> {
     Ok(query_tasks(db, &query::spec_active_tasks()).await?.items)
 }
 
-pub(crate) async fn insert_task<C: ConnectionTrait>(db: &C, t: &Task) -> Result<()> {
+pub(crate) async fn insert_task(db: &mut SqlTx, t: &Task) -> Result<()> {
     let restart_count = i32::try_from(t.restart_count).map_err(|_| Error::Invalid("restart_count out of range".into()))?;
     let restart_limit = i32::try_from(t.restart_limit).map_err(|_| Error::Invalid("restart_limit out of range".into()))?;
-    durable_task::ActiveModel {
-        id: Set(t.id.clone()),
-        conversation_id: Set(t.conversation_id.clone()),
-        owner_task_id: Set(t.owner_task_id.clone()),
-        dedup_key: Set(t.dedup_key.clone()),
-        kind: Set(t.kind.clone()),
-        is_model_task: Set(t.is_model_task),
-        status: Set(t.status.as_str().to_owned()),
-        terminal_reason: Set(t.terminal_reason.clone()),
-        restart_count: Set(restart_count),
-        restart_limit: Set(restart_limit),
-        phase_name: Set(t.phase_name.clone()),
-        checkpoint_json: Set(t.checkpoint.to_string()),
-        wake_until_ms: Set(t.wake_until_ms),
-        wait_mode: Set(t.wait_mode.map_or("", WaitMode::as_str).to_owned()),
-        wait_task_ids_json: Set(json!(t.wait_task_ids).to_string()),
-        wait_signal_name: Set(t.wait_signal_name.clone()),
-        memo_json: Set(t.memo.to_string()),
-        result_json: Set(t.result.to_string()),
-        error_text: Set(t.error_text.clone()),
-        created_at_ms: Set(t.created_at_ms),
-        updated_at_ms: Set(t.updated_at_ms),
-    }
-    .insert(db)
-    .await?;
+    table(durable_task::TABLE)
+        .insert(|r| {
+            r.set(durable_task::id, t.id.as_str())
+                .set(durable_task::conversation_id, t.conversation_id.as_str())
+                .set(durable_task::owner_task_id, t.owner_task_id.as_str())
+                .set(durable_task::dedup_key, t.dedup_key.as_str())
+                .set(durable_task::kind, t.kind.as_str())
+                .set(durable_task::is_model_task, t.is_model_task)
+                .set(durable_task::status, t.status.as_str())
+                .set(durable_task::terminal_reason, t.terminal_reason.as_str())
+                .set(durable_task::restart_count, restart_count)
+                .set(durable_task::restart_limit, restart_limit)
+                .set(durable_task::phase_name, t.phase_name.as_str())
+                .set(durable_task::checkpoint_json, t.checkpoint.to_string())
+                .set(durable_task::wake_until_ms, t.wake_until_ms)
+                .set(durable_task::wait_mode, t.wait_mode.map_or("", WaitMode::as_str))
+                .set(durable_task::wait_task_ids_json, json!(t.wait_task_ids).to_string())
+                .set(durable_task::wait_signal_name, t.wait_signal_name.as_str())
+                .set(durable_task::memo_json, t.memo.to_string())
+                .set(durable_task::result_json, t.result.to_string())
+                .set(durable_task::error_text, t.error_text.as_str())
+                .set(durable_task::created_at_ms, t.created_at_ms)
+                .set(durable_task::updated_at_ms, t.updated_at_ms)
+        })
+        .exec(db)
+        .await?;
     Ok(())
 }
 
-pub(crate) async fn update_task<C: ConnectionTrait>(db: &C, t: &Task, now_ms: i64) -> Result<bool> {
+pub(crate) async fn update_task(db: &mut SqlTx, t: &Task, now_ms: i64) -> Result<bool> {
     let restart_count = i32::try_from(t.restart_count).map_err(|_| Error::Invalid("restart_count out of range".into()))?;
     let restart_limit = i32::try_from(t.restart_limit).map_err(|_| Error::Invalid("restart_limit out of range".into()))?;
-    let res = Update::many(durable_task::Entity)
-        .col_expr(durable_task::Column::Status, Expr::value(t.status.as_str()))
-        .col_expr(durable_task::Column::TerminalReason, Expr::value(&t.terminal_reason))
-        .col_expr(durable_task::Column::RestartCount, Expr::value(restart_count))
-        .col_expr(durable_task::Column::RestartLimit, Expr::value(restart_limit))
-        .col_expr(durable_task::Column::PhaseName, Expr::value(&t.phase_name))
-        .col_expr(durable_task::Column::CheckpointJson, Expr::value(t.checkpoint.to_string()))
-        .col_expr(durable_task::Column::WakeUntilMs, Expr::value(t.wake_until_ms))
-        .col_expr(durable_task::Column::WaitMode, Expr::value(t.wait_mode.map_or("", WaitMode::as_str)))
-        .col_expr(durable_task::Column::WaitTaskIdsJson, Expr::value(json!(t.wait_task_ids).to_string()))
-        .col_expr(durable_task::Column::WaitSignalName, Expr::value(&t.wait_signal_name))
-        .col_expr(durable_task::Column::MemoJson, Expr::value(t.memo.to_string()))
-        .col_expr(durable_task::Column::ResultJson, Expr::value(t.result.to_string()))
-        .col_expr(durable_task::Column::ErrorText, Expr::value(&t.error_text))
-        .col_expr(durable_task::Column::UpdatedAtMs, Expr::value(now_ms))
-        .filter(durable_task::Column::Id.eq(&t.id))
+    let affected = table(durable_task::TABLE)
+        .where_eq(durable_task::id, t.id.as_str())
+        .update(|r| {
+            r.set(durable_task::status, t.status.as_str())
+                .set(durable_task::terminal_reason, t.terminal_reason.as_str())
+                .set(durable_task::restart_count, restart_count)
+                .set(durable_task::restart_limit, restart_limit)
+                .set(durable_task::phase_name, t.phase_name.as_str())
+                .set(durable_task::checkpoint_json, t.checkpoint.to_string())
+                .set(durable_task::wake_until_ms, t.wake_until_ms)
+                .set(durable_task::wait_mode, t.wait_mode.map_or("", WaitMode::as_str))
+                .set(durable_task::wait_task_ids_json, json!(t.wait_task_ids).to_string())
+                .set(durable_task::wait_signal_name, t.wait_signal_name.as_str())
+                .set(durable_task::memo_json, t.memo.to_string())
+                .set(durable_task::result_json, t.result.to_string())
+                .set(durable_task::error_text, t.error_text.as_str())
+                .set(durable_task::updated_at_ms, now_ms)
+        })
         .exec(db)
         .await?;
-    Ok(res.rows_affected > 0)
+    Ok(affected > 0)
 }
 
-pub(crate) async fn signals<C: ConnectionTrait>(db: &C, task_id: &str, include_consumed: bool) -> Result<Vec<Signal>> {
+pub(crate) async fn signals(db: &mut SqlTx, task_id: &str, include_consumed: bool) -> Result<Vec<Signal>> {
     Ok(query_signals(db, &query::spec_signals(task_id, include_consumed)).await?.items)
 }
 
-pub(crate) async fn signal_by_key<C: ConnectionTrait>(db: &C, task_id: &str, name: &str, key: &str) -> Result<Option<Signal>> {
+pub(crate) async fn signal_by_key(db: &mut SqlTx, task_id: &str, name: &str, key: &str) -> Result<Option<Signal>> {
     if key.is_empty() {
         return Ok(None);
     }
-    durable_signal::Entity::find()
-        .filter(durable_signal::Column::TaskId.eq(task_id))
-        .filter(durable_signal::Column::SignalName.eq(name))
-        .filter(durable_signal::Column::SignalKey.eq(key))
-        .one(db)
+    table(durable_signal::TABLE)
+        .where_eq(durable_signal::task_id, task_id)
+        .where_eq(durable_signal::signal_name, name)
+        .where_eq(durable_signal::signal_key, key)
+        .first(db)
         .await?
         .map(TryInto::try_into)
         .transpose()
 }
 
-pub(crate) async fn insert_signal<C: ConnectionTrait>(db: &C, signal: &Signal) -> Result<Signal> {
-    let next_seq_subquery = Query::select()
-        .expr(Expr::expr(Func::coalesce([Expr::col(durable_signal::Column::InsertSeq).max(), Expr::val(0i64)])).add(1))
-        .from(durable_signal::Entity)
-        .to_owned();
-    let stmt = Query::insert()
-        .into_table(durable_signal::Entity)
-        .columns([
-            durable_signal::Column::Id,
-            durable_signal::Column::TaskId,
-            durable_signal::Column::SignalName,
-            durable_signal::Column::SignalKey,
-            durable_signal::Column::PayloadJson,
-            durable_signal::Column::InsertSeq,
-            durable_signal::Column::Consumed,
-            durable_signal::Column::ConsumedAtMs,
-            durable_signal::Column::CreatedAtMs,
-        ])
-        .values_panic([
-            Expr::val(signal.id.clone()),
-            Expr::val(signal.task_id.clone()),
-            Expr::val(signal.signal_name.clone()),
-            Expr::val(signal.signal_key.clone()),
-            Expr::val(signal.payload.to_string()),
-            Expr::from(SubQueryStatement::SelectStatement(next_seq_subquery)),
-            Expr::val(false),
-            Expr::val(0i64),
-            Expr::val(signal.created_at_ms),
-        ])
-        .returning_all()
-        .to_owned();
-    let row = db
-        .query_one(&stmt)
+pub(crate) async fn insert_signal(db: &mut SqlTx, signal: &Signal) -> Result<Signal> {
+    let mut q = RawQuery::new(db.backend());
+    q.sql(
+        r#"INSERT INTO "durable_signal" ("id", "task_id", "signal_name", "signal_key", "payload_json", "insert_seq", "consumed", "consumed_at_ms", "created_at_ms") VALUES ("#,
+    )
+    .bind(SqlVal::Text(signal.id.clone()))
+    .sql(", ")
+    .bind(SqlVal::Text(signal.task_id.clone()))
+    .sql(", ")
+    .bind(SqlVal::Text(signal.signal_name.clone()))
+    .sql(", ")
+    .bind(SqlVal::Text(signal.signal_key.clone()))
+    .sql(", ")
+    .bind(SqlVal::Text(signal.payload.to_string()))
+    .sql(r#", (SELECT COALESCE(MAX("insert_seq"), 0) + 1 FROM "durable_signal"), "#)
+    .bind(SqlVal::Bool(false))
+    .sql(", ")
+    .bind(SqlVal::Int(0))
+    .sql(", ")
+    .bind(SqlVal::Int(signal.created_at_ms))
+    .sql(
+        r#") RETURNING "id", "insert_seq", "task_id", "signal_name", "signal_key", "payload_json", "consumed", "consumed_at_ms", "created_at_ms""#,
+    );
+    let row = q
+        .fetch_optional::<durable_signal::Row>(db)
         .await?
         .ok_or_else(|| Error::Commit("insert_signal returned no row".into()))?;
-    let model = durable_signal::Model::from_query_result(&row, "")?;
-    model.try_into()
+    row.try_into()
 }
 
-pub(crate) async fn consume_first_signal<C: ConnectionTrait>(db: &C, task_id: &str, name: &str, now_ms: i64) -> Result<Option<Signal>> {
-    let next_id_subquery = Query::select()
-        .column(durable_signal::Column::Id)
-        .from(durable_signal::Entity)
-        .and_where(durable_signal::Column::TaskId.eq(task_id))
-        .and_where(durable_signal::Column::SignalName.eq(name))
-        .and_where(durable_signal::Column::Consumed.eq(false))
-        .order_by(durable_signal::Column::InsertSeq, Order::Asc)
-        .limit(1)
-        .to_owned();
-    let rows = Update::many(durable_signal::Entity)
-        .col_expr(durable_signal::Column::Consumed, Expr::value(true))
-        .col_expr(durable_signal::Column::ConsumedAtMs, Expr::value(now_ms))
-        .filter(durable_signal::Column::Id.in_subquery(next_id_subquery))
-        .exec_with_returning(db)
-        .await?;
-    rows.into_iter().next().map(TryInto::try_into).transpose()
+pub(crate) async fn consume_first_signal(db: &mut SqlTx, task_id: &str, name: &str, now_ms: i64) -> Result<Option<Signal>> {
+    let mut q = RawQuery::new(db.backend());
+    q.sql(r#"UPDATE "durable_signal" SET "consumed" = "#)
+        .bind(SqlVal::Bool(true))
+        .sql(r#", "consumed_at_ms" = "#)
+        .bind(SqlVal::Int(now_ms))
+        .sql(r#" WHERE "id" IN (SELECT "id" FROM "durable_signal" WHERE "task_id" = "#)
+        .bind(SqlVal::Text(task_id.to_owned()))
+        .sql(r#" AND "signal_name" = "#)
+        .bind(SqlVal::Text(name.to_owned()))
+        .sql(r#" AND "consumed" = "#)
+        .bind(SqlVal::Bool(false))
+        .sql(
+            r#" ORDER BY "insert_seq" ASC LIMIT 1) RETURNING "id", "insert_seq", "task_id", "signal_name", "signal_key", "payload_json", "consumed", "consumed_at_ms", "created_at_ms""#,
+        );
+    q.fetch_optional::<durable_signal::Row>(db)
+        .await?
+        .map(TryInto::try_into)
+        .transpose()
 }
 
 const MAX_IN_PARAMS: usize = 500;
 
 /// Deletes up to `limit` expired rows per durable table (`durable_signal`, `durable_submission`,
 /// `durable_task`, `durable_entry`, and unreferenced stale `durable_conversation`).
-pub(crate) async fn prune_expired_batch<C: ConnectionTrait>(db: &C, before_ms: i64, limit: u64) -> Result<PruneReport> {
+pub(crate) async fn prune_expired_batch(db: &mut SqlTx, before_ms: i64, limit: u64) -> Result<PruneReport> {
     if limit == 0 {
         return Ok(PruneReport::default());
     }
+    let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
     let mut report = PruneReport::default();
 
     // 1. Consumed signals older than `before_ms`.
-    let expired_signals: Vec<String> = durable_signal::Entity::find()
-        .select_only()
-        .column(durable_signal::Column::Id)
-        .filter(durable_signal::Column::Consumed.eq(true))
-        .filter(
-            Condition::any()
-                .add(
-                    Condition::all()
-                        .add(durable_signal::Column::ConsumedAtMs.gt(0))
-                        .add(durable_signal::Column::ConsumedAtMs.lt(before_ms)),
-                )
-                .add(
-                    Condition::all()
-                        .add(durable_signal::Column::ConsumedAtMs.eq(0))
-                        .add(durable_signal::Column::CreatedAtMs.lt(before_ms)),
-                ),
-        )
-        .order_by_asc(durable_signal::Column::InsertSeq)
-        .limit(limit)
-        .into_tuple()
-        .all(db)
+    let expired_signals: Vec<String> = table(durable_signal::TABLE)
+        .where_eq(durable_signal::consumed, true)
+        .where_any(|q| {
+            q.where_all(|a| {
+                a.where_gt(durable_signal::consumed_at_ms, 0)
+                    .where_lt(durable_signal::consumed_at_ms, before_ms)
+            })
+            .where_all(|a| {
+                a.where_eq(durable_signal::consumed_at_ms, 0)
+                    .where_lt(durable_signal::created_at_ms, before_ms)
+            })
+        })
+        .order_asc(durable_signal::insert_seq)
+        .limit(limit_usize)
+        .pluck(durable_signal::id, &mut *db)
         .await?;
     for chunk in expired_signals.chunks(MAX_IN_PARAMS) {
-        let res = durable_signal::Entity::delete_many()
-            .filter(durable_signal::Column::Id.is_in(chunk.iter().cloned()))
-            .exec(db)
+        let deleted = table(durable_signal::TABLE)
+            .where_in(durable_signal::id, chunk.iter().map(String::as_str))
+            .delete(&mut *db)
             .await?;
-        report.signals = report.signals.saturating_add(res.rows_affected);
+        report.signals = report.signals.saturating_add(deleted);
     }
 
     // 2. Settled submissions (`done` or `unanswered`) older than `before_ms`.
-    let expired_subs: Vec<String> = durable_submission::Entity::find()
-        .select_only()
-        .column(durable_submission::Column::Id)
-        .filter(durable_submission::Column::Status.is_in([SubmissionStatus::Done.as_str(), SubmissionStatus::Unanswered.as_str()]))
-        .filter(durable_submission::Column::UpdatedAtMs.lt(before_ms))
-        .order_by_asc(durable_submission::Column::UpdatedAtMs)
-        .limit(limit)
-        .into_tuple()
-        .all(db)
+    let expired_subs: Vec<String> = table(durable_submission::TABLE)
+        .where_in(
+            durable_submission::status,
+            [SubmissionStatus::Done.as_str(), SubmissionStatus::Unanswered.as_str()],
+        )
+        .where_lt(durable_submission::updated_at_ms, before_ms)
+        .order_asc(durable_submission::updated_at_ms)
+        .limit(limit_usize)
+        .pluck(durable_submission::id, &mut *db)
         .await?;
     for chunk in expired_subs.chunks(MAX_IN_PARAMS) {
-        let res = durable_submission::Entity::delete_many()
-            .filter(durable_submission::Column::Id.is_in(chunk.iter().cloned()))
-            .exec(db)
+        let deleted = table(durable_submission::TABLE)
+            .where_in(durable_submission::id, chunk.iter().map(String::as_str))
+            .delete(&mut *db)
             .await?;
-        report.submissions = report.submissions.saturating_add(res.rows_affected);
+        report.submissions = report.submissions.saturating_add(deleted);
     }
 
     // 3. Terminal tasks older than `before_ms` that are not owners of any still-active task.
-    let active_owners: HashSet<String> = durable_task::Entity::find()
-        .select_only()
-        .column(durable_task::Column::OwnerTaskId)
-        .filter(durable_task::Column::Status.ne(TaskStatus::Terminal.as_str()))
-        .filter(durable_task::Column::OwnerTaskId.ne(""))
-        .into_tuple::<String>()
-        .all(db)
+    let active_owners: HashSet<String> = table(durable_task::TABLE)
+        .where_ne(durable_task::status, TaskStatus::Terminal.as_str())
+        .where_ne(durable_task::owner_task_id, "")
+        .pluck(durable_task::owner_task_id, &mut *db)
         .await?
         .into_iter()
         .collect();
-    let candidate_tasks: Vec<String> = durable_task::Entity::find()
-        .select_only()
-        .column(durable_task::Column::Id)
-        .filter(durable_task::Column::Status.eq(TaskStatus::Terminal.as_str()))
-        .filter(durable_task::Column::UpdatedAtMs.lt(before_ms))
-        .order_by_asc(durable_task::Column::UpdatedAtMs)
-        .limit(limit.saturating_add(active_owners.len() as u64))
-        .into_tuple()
-        .all(db)
+    let candidate_tasks: Vec<String> = table(durable_task::TABLE)
+        .where_eq(durable_task::status, TaskStatus::Terminal.as_str())
+        .where_lt(durable_task::updated_at_ms, before_ms)
+        .order_asc(durable_task::updated_at_ms)
+        .limit(limit_usize.saturating_add(active_owners.len()))
+        .pluck(durable_task::id, &mut *db)
         .await?;
     let prunable_tasks: Vec<String> = candidate_tasks
         .into_iter()
         .filter(|id| !active_owners.contains(id))
-        .take(usize::try_from(limit).unwrap_or(usize::MAX))
+        .take(limit_usize)
         .collect();
     for chunk in prunable_tasks.chunks(MAX_IN_PARAMS) {
-        let res = durable_task::Entity::delete_many()
-            .filter(durable_task::Column::Id.is_in(chunk.iter().cloned()))
-            .exec(db)
+        let deleted = table(durable_task::TABLE)
+            .where_in(durable_task::id, chunk.iter().map(String::as_str))
+            .delete(&mut *db)
             .await?;
-        report.tasks = report.tasks.saturating_add(res.rows_affected);
+        report.tasks = report.tasks.saturating_add(deleted);
     }
 
     // 4. Compacted entries (`seq < head_seq`) older than `before_ms` not referenced by any child fork.
-    let convs: Vec<(String, String, i64, i64, i64)> = durable_conversation::Entity::find()
-        .select_only()
-        .columns([
-            durable_conversation::Column::Id,
-            durable_conversation::Column::ParentId,
-            durable_conversation::Column::ForkEntrySeq,
-            durable_conversation::Column::HeadSeq,
-            durable_conversation::Column::UpdatedAtMs,
-        ])
-        .into_tuple()
-        .all(db)
-        .await?;
+    let convs = table(durable_conversation::TABLE).get(&mut *db).await?;
     let mut min_child_fork: HashMap<&str, i64> = HashMap::new();
     let mut parent_has_children: HashSet<&str> = HashSet::new();
-    for (_, parent_id, fork_seq, _, _) in &convs {
-        if !parent_id.is_empty() {
-            parent_has_children.insert(parent_id.as_str());
+    for conv in &convs {
+        if !conv.parent_id.is_empty() {
+            parent_has_children.insert(conv.parent_id.as_str());
             min_child_fork
-                .entry(parent_id.as_str())
-                .and_modify(|prev| *prev = Ord::min(*prev, *fork_seq))
-                .or_insert(*fork_seq);
+                .entry(conv.parent_id.as_str())
+                .and_modify(|prev| *prev = Ord::min(*prev, conv.fork_entry_seq))
+                .or_insert(conv.fork_entry_seq);
         }
     }
 
-    let mut entries_remaining = usize::try_from(limit).unwrap_or(usize::MAX);
-    for (conv_id, _, _, head_seq, _) in &convs {
+    let mut entries_remaining = limit_usize;
+    for conv in &convs {
         if entries_remaining == 0 {
             break;
         }
-        let safe_before_seq = match min_child_fork.get(conv_id.as_str()) {
-            Some(&fork_seq) => Ord::min(*head_seq, fork_seq),
-            None => *head_seq,
+        let safe_before_seq = match min_child_fork.get(conv.id.as_str()) {
+            Some(&fork_seq) => Ord::min(conv.head_seq, fork_seq),
+            None => conv.head_seq,
         };
         if safe_before_seq <= 1 {
             continue;
         }
-        let seqs: Vec<i64> = durable_entry::Entity::find()
-            .select_only()
-            .column(durable_entry::Column::Seq)
-            .filter(durable_entry::Column::ConversationId.eq(conv_id))
-            .filter(durable_entry::Column::Seq.lt(safe_before_seq))
-            .filter(durable_entry::Column::CreatedAtMs.lt(before_ms))
-            .order_by_asc(durable_entry::Column::Seq)
-            .limit(entries_remaining as u64)
-            .into_tuple()
-            .all(db)
+        let seqs: Vec<i64> = table(durable_entry::TABLE)
+            .where_eq(durable_entry::conversation_id, conv.id.as_str())
+            .where_lt(durable_entry::seq, safe_before_seq)
+            .where_lt(durable_entry::created_at_ms, before_ms)
+            .order_asc(durable_entry::seq)
+            .limit(entries_remaining)
+            .pluck(durable_entry::seq, &mut *db)
             .await?;
         if seqs.is_empty() {
             continue;
         }
         entries_remaining = entries_remaining.saturating_sub(seqs.len());
         for chunk in seqs.chunks(MAX_IN_PARAMS) {
-            let res = durable_entry::Entity::delete_many()
-                .filter(durable_entry::Column::ConversationId.eq(conv_id))
-                .filter(durable_entry::Column::Seq.is_in(chunk.iter().copied()))
-                .exec(db)
+            let deleted = table(durable_entry::TABLE)
+                .where_eq(durable_entry::conversation_id, conv.id.as_str())
+                .where_in(durable_entry::seq, chunk.iter().copied())
+                .delete(&mut *db)
                 .await?;
-            report.entries = report.entries.saturating_add(res.rows_affected);
+            report.entries = report.entries.saturating_add(deleted);
         }
     }
 
     // 5. Stale, unreferenced conversations (no tasks, no submissions, no child forks, no conversation docs).
     let stale_conv_candidates: Vec<&str> = convs
         .iter()
-        .filter(|(id, _, _, _, updated_at)| *updated_at < before_ms && !parent_has_children.contains(id.as_str()))
-        .map(|(id, _, _, _, _)| id.as_str())
+        .filter(|c| c.updated_at_ms < before_ms && !parent_has_children.contains(c.id.as_str()))
+        .map(|c| c.id.as_str())
         .collect();
     if !stale_conv_candidates.is_empty() {
-        let task_convs: HashSet<String> = durable_task::Entity::find()
-            .select_only()
-            .column(durable_task::Column::ConversationId)
+        let task_convs: HashSet<String> = table(durable_task::TABLE)
             .distinct()
-            .into_tuple()
-            .all(db)
+            .pluck(durable_task::conversation_id, &mut *db)
             .await?
             .into_iter()
             .collect();
-        let sub_convs: HashSet<String> = durable_submission::Entity::find()
-            .select_only()
-            .column(durable_submission::Column::ConversationId)
+        let sub_convs: HashSet<String> = table(durable_submission::TABLE)
             .distinct()
-            .into_tuple()
-            .all(db)
+            .pluck(durable_submission::conversation_id, &mut *db)
             .await?
             .into_iter()
             .collect();
-        let doc_convs: HashSet<String> = durable_document::Entity::find()
-            .select_only()
-            .column(durable_document::Column::ScopeId)
-            .filter(durable_document::Column::ScopeKind.eq(crate::durable::CONVERSATION_SCOPE))
+        let doc_convs: HashSet<String> = table(durable_document::TABLE)
+            .where_eq(durable_document::scope_kind, crate::durable::CONVERSATION_SCOPE)
             .distinct()
-            .into_tuple()
-            .all(db)
+            .pluck(durable_document::scope_id, &mut *db)
             .await?
             .into_iter()
             .collect();
@@ -768,20 +725,20 @@ pub(crate) async fn prune_expired_batch<C: ConnectionTrait>(db: &C, before_ms: i
         let prunable_convs: Vec<String> = stale_conv_candidates
             .into_iter()
             .filter(|id| !task_convs.contains(*id) && !sub_convs.contains(*id) && !doc_convs.contains(*id))
-            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .take(limit_usize)
             .map(str::to_owned)
             .collect();
         for chunk in prunable_convs.chunks(MAX_IN_PARAMS) {
-            let entry_res = durable_entry::Entity::delete_many()
-                .filter(durable_entry::Column::ConversationId.is_in(chunk.iter().cloned()))
-                .exec(db)
+            let deleted_entries = table(durable_entry::TABLE)
+                .where_in(durable_entry::conversation_id, chunk.iter().map(String::as_str))
+                .delete(&mut *db)
                 .await?;
-            report.entries = report.entries.saturating_add(entry_res.rows_affected);
-            let conv_res = durable_conversation::Entity::delete_many()
-                .filter(durable_conversation::Column::Id.is_in(chunk.iter().cloned()))
-                .exec(db)
+            report.entries = report.entries.saturating_add(deleted_entries);
+            let deleted_convs = table(durable_conversation::TABLE)
+                .where_in(durable_conversation::id, chunk.iter().map(String::as_str))
+                .delete(&mut *db)
                 .await?;
-            report.conversations = report.conversations.saturating_add(conv_res.rows_affected);
+            report.conversations = report.conversations.saturating_add(deleted_convs);
         }
     }
 

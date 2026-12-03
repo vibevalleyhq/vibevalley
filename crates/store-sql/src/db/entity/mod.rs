@@ -1,4 +1,4 @@
-//! Dual-backend (SQLite + PostgreSQL) SeaORM entity models (one table per file).
+//! Dual-backend (SQLite + PostgreSQL) typed SQL table descriptors (one table per file).
 
 pub mod attachment;
 pub mod channel;

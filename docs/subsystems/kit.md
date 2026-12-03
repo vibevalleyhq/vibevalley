@@ -6,7 +6,7 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| `Kit`、`Application`/`Lifecycle`、`EventBus`、`Broadcaster`、`Job`/`Outbox*`、`Schedule`/`TaskGroup`、SQL 池与 `PostCommitHooks`/CAS、`Cache`/`fs`/`process`/`storage`/`http`/`ws`/`web`/`sync`/`time`/`testing` | 业务 `Context` 与 6 路切片（[核心状态](docs/subsystems/core.md)）、SeaORM 实体（`crates/store-sql`）、契约（`crates/protocol`）、业务工作流（[自研 agent](docs/subsystems/brain.md)） |
+| `Kit`、`Application`/`Lifecycle`、`EventBus`、`Broadcaster`、`Job`/`Outbox*`、`Schedule`/`TaskGroup`、SQL 池/`qb` 与 `PostCommitHooks`/CAS、`Cache`/`fs`/`process`/`storage`/`http`/`ws`/`web`/`sync`/`time`/`testing` | 业务 `Context` 与 6 路切片（[核心状态](docs/subsystems/core.md)）、业务表实体（`crates/store-sql`）、契约（`crates/protocol`）、业务工作流（[自研 agent](docs/subsystems/brain.md)） |
 
 ## 在哪
 
@@ -25,7 +25,7 @@ flowchart LR
 
 ## 模型和不变量
 
-- **Ring 0 零业务依赖与按需特性**：`default = []`，禁止依赖业务 crate 或 SeaORM 实体（`xtask/src/boundaries.rs` 强拦）；按需开启 `db-sql`/`postgres`/`storage-*`/`net-*`。
+- **Ring 0 零业务依赖与按需特性**：`default = []`，禁止依赖业务 crate 或业务表实体（`xtask/src/boundaries.rs` 强拦）；按需开启 `db-sql`/`postgres`/`storage-*`/`net-*`。
 - **提交钩子与同键 CAS 重试**：`run_with_hooks`/`run_cas_with_hooks` 仅在事务提交成功后按 FIFO 执行 `PostCommitHooks` 并返回合并 `DirtyMask`；`retry_cas_locked` 持 `KeyLock<K>` 串行同键写者重折版本冲突。
 - **全仓原语收口**：`crates/kit` 外禁止直调裸 `reqwest`/`axum`/`parking_lot`/`arc-swap`/`tokio::spawn`/`std::sync::Mutex` 等底层原语（由 `boundaries.rs`、`sgconfig.yml` 与 `clippy.toml` 守卫）。
 

@@ -29,3 +29,7 @@ impl ChannelService {
 pub(super) fn limit_u64(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
+
+pub(super) fn limit_usize(n: i64) -> usize {
+    usize::try_from(n).unwrap_or(0)
+}

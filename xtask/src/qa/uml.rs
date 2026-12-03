@@ -340,7 +340,6 @@ pub fn default_policy(root: &Path) -> Policy {
                 "serde_json".to_owned(),
                 "tokio".to_owned(),
                 "axum".to_owned(),
-                "sea_orm".to_owned(),
                 "jiff".to_owned(),
                 "loro".to_owned(),
                 "regex".to_owned(),

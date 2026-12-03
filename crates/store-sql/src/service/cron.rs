@@ -2,20 +2,21 @@
 
 use std::sync::Arc;
 
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, QuerySelect, Update};
 use vibevalley_core::SliceMask;
 use vibevalley_core::events::{OutboxCronDue, OutboxEvent};
+use vibevalley_kit::db::{IntoExec, RowSetter, query_all, table};
 use vibevalley_kit::sync::KeyLock;
 use vibevalley_protocol::{ApiError, Cron, Millis, NoticeLevel};
 use vibevalley_work::cron::{CronBoxFuture, CronHost, DueCron};
 
+use super::sql::ReborrowExec;
 use super::{Service, internal_db, with_write_tx};
 use crate::db::column::DbJson;
-use crate::db::entity::cron;
+use crate::db::entity::cron::{self, cols};
+use crate::db::enums::DbActorKind;
 use crate::db::{Database, DbResult};
 
-fn read(r: cron::Model) -> Cron {
+fn read(r: cron::Row) -> Cron {
     Cron {
         id: r.id,
         name: r.name,
@@ -33,82 +34,83 @@ fn read(r: cron::Model) -> Cron {
     }
 }
 
-async fn list_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Cron>> {
-    Ok(cron::Entity::find()
-        .order_by_asc(cron::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(read)
-        .collect())
+async fn list_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<Cron>> {
+    Ok(table(cron::TABLE).order_asc(cols::id).get(db).await?.into_iter().map(read).collect())
 }
 
-fn cron_active_model(c: &Cron, issue_id: Option<&str>, revision: i64) -> cron::ActiveModel {
-    cron::ActiveModel {
-        id: Set(c.id.clone()),
-        name: Set(c.name.clone()),
-        body: Set(c.text.clone()),
-        channel_id: Set(c.channel.clone()),
-        agent: Set(c.agent.clone()),
-        repo: Set(c.repo.clone()),
-        issue_id: Set(issue_id.map(str::to_owned)),
-        spec: Set(DbJson(c.when.clone())),
-        tz: Set(c.tz.clone()),
-        enabled: Set(c.enabled),
-        created_at: Set(c.created),
-        last_run: Set(c.last_run),
-        set_by: Set(c.by.into()),
-        pending: Set(c.pending),
-        revision: Set(revision),
-    }
+fn set_cron_fields(s: RowSetter, c: &Cron, issue_id: Option<&str>) -> RowSetter {
+    s.set(cols::name, c.name.as_str())
+        .set(cols::body, c.text.as_str())
+        .set(cols::channel_id, c.channel.as_str())
+        .set(cols::agent, c.agent.as_deref())
+        .set(cols::repo, c.repo.as_deref())
+        .set(cols::issue_id, issue_id)
+        .set(cols::spec, DbJson(c.when.clone()))
+        .set(cols::tz, c.tz.as_str())
+        .set(cols::enabled, c.enabled)
+        .set(cols::created_at, c.created)
+        .set(cols::last_run, c.last_run)
+        .set(cols::set_by, DbActorKind::from(c.by))
+        .set(cols::pending, c.pending)
 }
 
-async fn upsert_impl<C: ConnectionTrait>(db: &C, c: &Cron, issue_id: Option<&str>) -> DbResult<()> {
-    let model = cron_active_model(c, issue_id, 1);
-    let on_conflict = OnConflict::column(cron::Column::Id)
-        .update_columns([
-            cron::Column::Name,
-            cron::Column::Body,
-            cron::Column::ChannelId,
-            cron::Column::Agent,
-            cron::Column::Repo,
-            cron::Column::IssueId,
-            cron::Column::Spec,
-            cron::Column::Tz,
-            cron::Column::Enabled,
-            cron::Column::LastRun,
-            cron::Column::SetBy,
-            cron::Column::Pending,
-        ])
-        .value(cron::Column::Revision, Expr::col((cron::Entity, cron::Column::Revision)).add(1))
-        .to_owned();
-    cron::Entity::insert(model).on_conflict(on_conflict).exec(db).await?;
+fn set_cron_insert(s: RowSetter, c: &Cron, issue_id: Option<&str>, revision: i64) -> RowSetter {
+    set_cron_fields(s.set(cols::id, c.id.as_str()), c, issue_id).set(cols::revision, revision)
+}
+
+async fn upsert_impl<'a>(db: impl IntoExec<'a>, c: &Cron, issue_id: Option<&str>) -> DbResult<()> {
+    table(cron::TABLE)
+        .upsert(
+            &[cols::id.name()],
+            |s| set_cron_insert(s, c, issue_id, 1),
+            |spec| {
+                spec.update_cols(&[
+                    cols::name.name(),
+                    cols::body.name(),
+                    cols::channel_id.name(),
+                    cols::agent.name(),
+                    cols::repo.name(),
+                    cols::issue_id.name(),
+                    cols::spec.name(),
+                    cols::tz.name(),
+                    cols::enabled.name(),
+                    cols::last_run.name(),
+                    cols::set_by.name(),
+                    cols::pending.name(),
+                ])
+                .increment(cols::revision, 1)
+            },
+        )
+        .exec(db)
+        .await?;
     Ok(())
 }
 
-async fn upsert_checked_impl<C: ConnectionTrait>(db: &C, c: &Cron, issue_id: Option<&str>, expected_revision: Option<i64>) -> DbResult<i64> {
+async fn upsert_checked_impl<'a>(db: impl IntoExec<'a>, c: &Cron, issue_id: Option<&str>, expected_revision: Option<i64>) -> DbResult<i64> {
     match expected_revision {
         None => {
-            cron::Entity::insert(cron_active_model(c, issue_id, 1)).exec(db).await?;
+            table(cron::TABLE).insert(|s| set_cron_insert(s, c, issue_id, 1)).exec(db).await?;
             Ok(1)
         }
         Some(expected) => {
-            let model = cron_active_model(c, issue_id, expected.saturating_add(1));
-            super::exec_cas_update::<cron::Entity, _>(db, "cron", cron::Column::Id, cron::Column::Revision, &c.id, expected, model).await
+            super::exec_cas_update(db, "cron", cron::TABLE, cols::id, cols::revision, &c.id, expected, |s| {
+                set_cron_fields(s, c, issue_id)
+            })
+            .await
         }
     }
 }
 
-async fn set_issue_impl<C: ConnectionTrait>(db: &C, id: &str, issue_id: Option<&str>) -> DbResult<()> {
+async fn set_issue_impl(mut db: impl ReborrowExec, id: &str, issue_id: Option<&str>) -> DbResult<()> {
     if let Some(iid) = issue_id {
-        Update::many(cron::Entity)
-            .col_expr(cron::Column::IssueId, Expr::value(Option::<String>::None))
-            .filter(cron::Column::IssueId.eq(iid))
-            .filter(cron::Column::Id.ne(id))
-            .exec(db)
+        table(cron::TABLE)
+            .where_eq(cols::issue_id, Some(iid))
+            .where_ne(cols::id, id)
+            .update(|s| s.set(cols::issue_id, Option::<String>::None))
+            .exec(db.as_exec())
             .await?;
     }
-    super::update_col_by_id::<cron::Entity, _, _>(db, cron::Column::Id, id, cron::Column::IssueId, issue_id.map(str::to_owned)).await
+    super::update_col_by_id(db.as_exec(), cron::TABLE, cols::id, id, cols::issue_id, issue_id).await
 }
 
 #[derive(Clone)]
@@ -126,12 +128,12 @@ impl CronService {
     }
 
     pub async fn list(&self) -> DbResult<Vec<Cron>> {
-        list_impl(self.db.read_conn()).await
+        list_impl(self.db.read_pool()).await
     }
 
     /// Reads a cron job alongside its optimistic-locking `revision`.
     pub async fn get_with_revision(&self, id: &str) -> DbResult<Option<(Cron, i64)>> {
-        let Some(row) = cron::Entity::find_by_id(id.to_owned()).one(self.db.read_conn()).await? else {
+        let Some(row) = table(cron::TABLE).where_eq(cols::id, id).first(self.db.read_pool()).await? else {
             return Ok(None);
         };
         let rev = row.revision;
@@ -139,44 +141,49 @@ impl CronService {
     }
 
     pub async fn issue_of_cron(&self, cron_id: &str) -> DbResult<Option<String>> {
-        let row = cron::Entity::find_by_id(cron_id.to_owned())
-            .select_only()
-            .column(cron::Column::IssueId)
-            .into_tuple::<Option<String>>()
-            .one(self.db.read_conn())
+        let row = table(cron::TABLE)
+            .where_eq(cols::id, cron_id)
+            .value(cols::issue_id, self.db.read_pool())
             .await?;
         Ok(row.flatten())
     }
 
     pub async fn cron_of_issue(&self, issue_id: &str) -> DbResult<Option<String>> {
-        Ok(cron::Entity::find()
-            .select_only()
-            .column(cron::Column::Id)
-            .filter(cron::Column::IssueId.eq(issue_id))
-            .into_tuple::<String>()
-            .one(self.db.read_conn())
+        Ok(table(cron::TABLE)
+            .where_eq(cols::issue_id, Some(issue_id))
+            .value(cols::id, self.db.read_pool())
             .await?)
     }
 
     pub async fn cron_by_issue_map(&self) -> DbResult<std::collections::HashMap<String, String>> {
-        let rows: Vec<(String, Option<String>)> = cron::Entity::find()
-            .select_only()
-            .columns([cron::Column::Id, cron::Column::IssueId])
-            .filter(cron::Column::IssueId.is_not_null())
-            .into_tuple()
-            .all(self.db.read_conn())
-            .await?;
-        Ok(rows.into_iter().filter_map(|(cron_id, issue_id)| issue_id.map(|iid| (iid, cron_id))).collect())
+        let rows = query_all(
+            self.db.read_pool(),
+            "SELECT \"id\", \"issue_id\" FROM \"cron\" WHERE \"issue_id\" IS NOT NULL",
+            &[],
+        )
+        .await?;
+        let mut out = std::collections::HashMap::with_capacity(rows.len());
+        for row in rows {
+            let cron_id: String = row.get_index(0)?;
+            if let Some(issue_id) = row.get_index::<Option<String>>(1)? {
+                out.insert(issue_id, cron_id);
+            }
+        }
+        Ok(out)
     }
 
     pub async fn upsert(&self, cron: &Cron, issue_id: Option<&str>) -> DbResult<()> {
-        upsert_impl(self.db.write_conn(), cron, issue_id).await
+        upsert_impl(self.db.write_pool(), cron, issue_id).await
     }
 
     /// Inserts (`expected_revision = None`) or updates (`expected_revision = Some(rev)`) a cron row
     /// with optimistic-locking verification, returning the new revision or [`crate::db::DbError::RevisionConflict`].
     pub async fn upsert_checked(&self, cron: &Cron, issue_id: Option<&str>, expected_revision: Option<i64>) -> DbResult<i64> {
-        with_write_tx(&self.db, async |tx| upsert_checked_impl(tx, cron, issue_id, expected_revision).await).await
+        with_write_tx(&self.db, async |tx| {
+            let mut guard = tx.lock().await;
+            upsert_checked_impl(&mut *guard, cron, issue_id, expected_revision).await
+        })
+        .await
     }
 
     /// Mutates a stored cron under sharded per-cron lock with automatic CAS conflict retry.
@@ -189,14 +196,15 @@ impl CronService {
             .execute(|tx| {
                 let f = &f;
                 async move {
-                    let Some(row) = cron::Entity::find_by_id(id.to_owned()).one(tx.conn()).await? else {
+                    let mut guard = tx.conn().lock().await;
+                    let Some(row) = table(cron::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
                         return Ok(None);
                     };
                     let rev = row.revision;
                     let issue_id = row.issue_id.clone();
                     let mut cron = read(row);
                     (f.lock())(&mut cron);
-                    upsert_checked_impl(tx.conn(), &cron, issue_id.as_deref(), Some(rev)).await?;
+                    upsert_checked_impl(&mut *guard, &cron, issue_id.as_deref(), Some(rev)).await?;
                     Ok(Some(cron))
                 }
             })
@@ -204,11 +212,15 @@ impl CronService {
     }
 
     pub async fn set_issue(&self, id: &str, issue_id: Option<&str>) -> DbResult<()> {
-        with_write_tx(&self.db, async |tx| set_issue_impl(tx, id, issue_id).await).await
+        with_write_tx(&self.db, async |tx| {
+            let mut guard = tx.lock().await;
+            set_issue_impl(&mut *guard, id, issue_id).await
+        })
+        .await
     }
 
     pub async fn remove(&self, id: &str) -> DbResult<()> {
-        super::delete_by_id::<cron::Entity, _>(self.db.write_conn(), id).await
+        super::delete_by_id(self.db.write_pool(), cron::TABLE, cols::id, id).await
     }
 }
 
@@ -294,7 +306,10 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
                     let payload = Arc::clone(&payload);
                     async move {
                         let (cron_owned, issue_owned, event) = payload.as_ref();
-                        upsert_impl(tx.conn(), cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
+                        {
+                            let mut guard = tx.conn().lock().await;
+                            upsert_impl(&mut *guard, cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
+                        }
                         service.outbox.enqueue_event_in_tx(tx.conn(), event, now_ms).await?;
                         tx.on_commit(move || env.wake_outbox());
                         Ok::<_, ApiError>(())

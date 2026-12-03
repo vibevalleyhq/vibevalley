@@ -170,7 +170,7 @@ const WELL_KNOWN_MODULES: &[&str] = &[
     "main",
     "lib",
 ];
-const NON_JSON_VALUE_PREFIXES: &[&str] = &["sea_orm", "sea_query", "sqlx", "toml", "yaml", "serde_yaml"];
+const NON_JSON_VALUE_PREFIXES: &[&str] = &["sqlx", "toml", "yaml", "serde_yaml"];
 const MAC_FORBIDDEN_JSON_FEED_TYPES: &[&str] = &["SliceBundle", "FarmFrame", "LiveEvent"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -519,93 +519,22 @@ fn parse_rust_string_literal(raw: &str) -> Option<&str> {
     None
 }
 
-fn split_top_level_commas_respecting_strings(expr: &str) -> Vec<&str> {
-    let bytes = expr.as_bytes();
-    let mut parts = Vec::new();
-    let mut depth = 0usize;
-    let mut in_str = false;
-    let mut start = 0usize;
-    let mut i = 0usize;
-
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_str {
-            if b == b'\\' {
-                i += 2;
-                continue;
-            }
-            if b == b'"' {
-                in_str = false;
-            }
-            i += 1;
-            continue;
-        }
-        match b {
-            b'"' => in_str = true,
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b',' if depth == 0 => {
-                parts.push(expr[start..i].trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-
-    let tail = expr[start..].trim();
-    if !tail.is_empty() {
-        parts.push(tail);
-    }
-    parts
-}
-
-fn extract_sea_orm_table_names(raw: &str, non_test_code: &str, index: &LineIndex) -> Vec<(usize, String)> {
-    let bytes = non_test_code.as_bytes();
-    let len = bytes.len();
+fn extract_sql_table_names(raw: &str, non_test_code: &str, index: &LineIndex) -> Vec<(usize, String)> {
     let mut found = Vec::new();
-    let mut i = 0usize;
+    let mut cursor = 0usize;
 
-    while i < len {
-        if bytes[i] == b'#' && bytes.get(i + 1) == Some(&b'[') {
-            let bracket_open = i + 1;
-            let mut depth = 0usize;
-            let mut close = None;
-            for (k, &b) in bytes.iter().enumerate().skip(bracket_open) {
-                if b == b'[' {
-                    depth += 1;
-                } else if b == b']' {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        close = Some(k);
-                        break;
-                    }
-                }
-            }
-            let Some(bracket_close) = close else {
-                break;
-            };
-            let raw_attr = strip_rust_comments_preserving_strings(&raw[bracket_open + 1..bracket_close]);
-            let trimmed = raw_attr.trim();
-            if let Some(after_name) = trimmed.strip_prefix("sea_orm") {
-                let after_ws = after_name.trim_start();
-                if let Some(inner) = after_ws.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-                    for arg in split_top_level_commas_respecting_strings(inner) {
-                        if let Some(after_key) = arg.strip_prefix("table_name") {
-                            let rest = after_key.trim_start();
-                            if let Some(after_eq) = rest.strip_prefix('=')
-                                && let Some(table_name) = parse_rust_string_literal(after_eq)
-                            {
-                                found.push((index.line_at(i), table_name.to_owned()));
-                            }
-                        }
-                    }
-                }
-            }
-            i = bracket_close + 1;
-            continue;
+    while let Some(rel_idx) = non_test_code[cursor..].find("sql_table!") {
+        let start = cursor + rel_idx;
+        cursor = start + "sql_table!".len();
+        let after_macro = strip_rust_comments_preserving_strings(&raw[cursor..]);
+        let trimmed = after_macro.trim_start();
+        if let Some(body) = trimmed.strip_prefix('{').or_else(|| trimmed.strip_prefix('('))
+            && let Some(paren_open) = body.find('(')
+            && let Some(paren_close) = body[paren_open + 1..].find(')')
+            && let Some(table_name) = parse_rust_string_literal(&body[paren_open + 1..paren_open + 1 + paren_close])
+        {
+            found.push((index.line_at(start), table_name.to_owned()));
         }
-        i += 1;
     }
 
     found
@@ -619,7 +548,7 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
         return;
     }
     let stem = entity_rel.strip_suffix(".rs").expect("checked .rs suffix");
-    let found = extract_sea_orm_table_names(&file.text, non_test_code, index);
+    let found = extract_sql_table_names(&file.text, non_test_code, index);
 
     match found.as_slice() {
         [] => {
@@ -627,8 +556,8 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
                 rule: ArchAuditRule::OneTableOneEntityFile,
                 file: file.path.clone(),
                 line: 1,
-                message: format!("entity file `{}` declares no `#[sea_orm(table_name = \"{stem}\")]` attribute", file.path),
-                fix: format!("Declare exactly one `#[sea_orm(table_name = \"{stem}\")]` model in `{}`.", file.path),
+                message: format!("entity file `{}` declares no `sql_table!` table `{stem}`", file.path),
+                fix: format!("Declare exactly one `sql_table! {{ pub cols (\"{stem}\") -> Row {{ ... }} }}` in `{}`.", file.path),
                 see: MODULE_DESIGN_DOC,
                 details: Vec::new(),
             });
@@ -641,9 +570,9 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
                 rule: ArchAuditRule::OneTableOneEntityFile,
                 file: file.path.clone(),
                 line: *line,
-                message: format!("`#[sea_orm(table_name = \"{actual}\")]` does not match entity file stem `{stem}`"),
+                message: format!("`sql_table!` table `\"{actual}\"` does not match entity file stem `{stem}`"),
                 fix: format!(
-                    "Rename the file to `crates/server/src/db/entity/{actual}.rs` or fix `table_name` to `\"{stem}\"` so each file maps 1:1 to its table."
+                    "Rename the file to `crates/store-sql/src/db/entity/{actual}.rs` or fix the `sql_table!` table name to `\"{stem}\"` so each file maps 1:1 to its table."
                 ),
                 see: MODULE_DESIGN_DOC,
                 details: Vec::new(),
@@ -653,19 +582,19 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
             let names: Vec<String> = many.iter().map(|(_, n)| format!("\"{n}\"")).collect();
             let details: Vec<String> = many
                 .iter()
-                .map(|(ln, n)| format!("{}:{ln}: #[sea_orm(table_name = \"{n}\")]", file.path))
+                .map(|(ln, n)| format!("{}:{ln}: sql_table!(\"{n}\")", file.path))
                 .collect();
             out.push(ArchViolation {
                 rule: ArchAuditRule::OneTableOneEntityFile,
                 file: file.path.clone(),
                 line: many[1].0,
                 message: format!(
-                    "entity file `{}` declares {} tables ({}); expected exactly one `#[sea_orm(table_name = \"{stem}\")]`",
+                    "entity file `{}` declares {} tables ({}); expected exactly one `sql_table!` for `\"{stem}\"`",
                     file.path,
                     many.len(),
                     names.join(", ")
                 ),
-                fix: "Split each SeaORM entity into its own `crates/server/src/db/entity/<table_name>.rs` file matching `table_name` 1:1.".to_owned(),
+                fix: "Split each `sql_table!` entity into its own `crates/store-sql/src/db/entity/<table_name>.rs` file matching its table name 1:1.".to_owned(),
                 see: MODULE_DESIGN_DOC,
                 details,
             });
@@ -2558,20 +2487,20 @@ mod tests {
         dir.write("crates/server/src/db/entity/mod.rs", "pub mod issue;\n");
         dir.write(
             "crates/server/src/db/entity/issue.rs",
-            "// #[sea_orm(table_name = \"wrong\")]\n#[derive(Clone)]\n#[sea_orm(schema_name = \"main\", table_name = \"issue\")]\npub struct Model {\n    #[sea_orm(primary_key)]\n    pub id: String,\n}\n#[cfg(test)]\nmod tests {\n    #[sea_orm(table_name = \"extra_in_test\")]\n    struct T;\n}\n",
+            "// vibevalley_kit::sql_table! { pub cols (\"wrong\") -> Row { pub id: String } }\nvibevalley_kit::sql_table! {\n    pub cols (\"issue\") -> Row {\n        pub id: String,\n    }\n}\n#[cfg(test)]\nmod tests {\n    vibevalley_kit::sql_table! { pub cols (\"extra_in_test\") -> Row { pub id: String } }\n}\n",
         );
 
         let clean = audit_server_architecture_strict(&dir.0).unwrap();
         assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
 
-        dir.write("crates/server/src/db/entity/missing.rs", "pub struct Model { pub id: String }\n");
+        dir.write("crates/server/src/db/entity/missing.rs", "pub struct Row { pub id: String }\n");
         dir.write(
             "crates/server/src/db/entity/wrong_name.rs",
-            "#[derive(Clone)]\n#[sea_orm(table_name = \"other_table\")]\npub struct Model;\n",
+            "// header\nvibevalley_kit::sql_table! { pub cols (\"other_table\") -> Row { pub id: String } }\n",
         );
         dir.write(
             "crates/server/src/db/entity/multi.rs",
-            "#[sea_orm(table_name = \"multi\")]\npub struct ModelA;\n#[sea_orm(table_name = \"second\")]\npub struct ModelB;\n",
+            "vibevalley_kit::sql_table! { pub cols (\"multi\") -> Row { pub id: String } }\n// gap\nvibevalley_kit::sql_table! { pub cols (\"second\") -> Row { pub id: String } }\n",
         );
 
         let dirty = audit_server_architecture_strict(&dir.0).unwrap();
@@ -2811,7 +2740,7 @@ mod tests {
         );
         dir.write(
             "crates/server/src/service/db_helper.rs",
-            "pub fn sea_val(v: sea_orm::Value) -> sea_orm::Value { v }\n",
+            "pub fn toml_val(v: toml::Value) -> toml::Value { v }\n",
         );
 
         let clean = audit_server_architecture_strict(&dir.0).unwrap();

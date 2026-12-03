@@ -1,16 +1,9 @@
-use sea_orm::entity::prelude::*;
-
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "note_collab")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub note_id: String,
-    #[sea_orm(column_type = "Blob")]
-    pub snapshot: Vec<u8>,
-    pub updated_at: i64,
+vibevalley_kit::sql_table! {
+    pub cols ("note_collab") -> Row {
+        pub note_id: String,
+        pub snapshot: Vec<u8>,
+        pub updated_at: i64,
+    }
 }
 
-#[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-pub enum Relation {}
-
-impl ActiveModelBehavior for ActiveModel {}
+pub use cols::TABLE;

@@ -2,14 +2,42 @@
 
 use std::future::Future;
 
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PrimaryKeyTrait, QueryFilter, QueryOrder, QuerySelect, Select, Update};
 pub(super) use vibevalley_kit::db::query::escape_like;
 pub(super) use vibevalley_kit::db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
+use vibevalley_kit::db::{Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RowSetter, SqlPool, SqlTx, TableDef, TableQuery, table};
 
 use crate::db::{Database, DbError, DbResult, Tx, begin_write_tx, commit_tx, rollback_tx};
 
 pub(super) const DEFAULT_CAS_ATTEMPTS: usize = 5;
+
+/// Execution target that can be reborrowed across multiple sequential statements (e.g. chunked deletes).
+pub(super) trait ReborrowExec {
+    fn as_exec(&mut self) -> ExecRef<'_>;
+}
+
+impl ReborrowExec for SqlPool {
+    fn as_exec(&mut self) -> ExecRef<'_> {
+        (&*self).into_exec()
+    }
+}
+
+impl ReborrowExec for &SqlPool {
+    fn as_exec(&mut self) -> ExecRef<'_> {
+        (*self).into_exec()
+    }
+}
+
+impl ReborrowExec for SqlTx {
+    fn as_exec(&mut self) -> ExecRef<'_> {
+        self.into_exec()
+    }
+}
+
+impl<T: ReborrowExec + ?Sized> ReborrowExec for &mut T {
+    fn as_exec(&mut self) -> ExecRef<'_> {
+        (**self).as_exec()
+    }
+}
 
 /// Formats a search string as a quoted SQLite FTS5 trigram phrase when it has at least
 /// 3 Unicode scalar characters (the minimum length supported by FTS5's `trigram` tokenizer).
@@ -21,64 +49,61 @@ pub(super) fn fts5_trigram_phrase(raw: &str) -> Option<String> {
     Some(format!("\"{}\"", trimmed.replace('"', "\"\"")))
 }
 
-pub(super) async fn update_col_by_id<E, C, V>(db: &C, id_col: E::Column, id: &str, col: E::Column, val: V) -> DbResult<()>
+pub(super) async fn update_col_by_id<'a, R, T, V>(
+    db: impl IntoExec<'a>,
+    def: TableDef<R>,
+    id_col: Col<String>,
+    id: &str,
+    col: Col<T>,
+    val: V,
+) -> DbResult<()>
 where
-    E: EntityTrait + Default,
-    E::Column: ColumnTrait,
-    V: Into<sea_orm::Value>,
-    C: ConnectionTrait,
+    R: FromSqlRow,
+    V: IntoSqlVal<T>,
 {
-    Update::many(E::default())
-        .col_expr(col, Expr::value(val))
-        .filter(id_col.eq(id))
-        .exec(db)
-        .await?;
+    table(def).where_eq(id_col, id).update(|s| s.set(col, val)).exec(db).await?;
     Ok(())
 }
 
-pub(super) async fn delete_by_id<E, C>(db: &C, id: &str) -> DbResult<()>
+pub(super) async fn delete_by_id<'a, R>(db: impl IntoExec<'a>, def: TableDef<R>, id_col: Col<String>, id: &str) -> DbResult<()>
 where
-    E: EntityTrait,
-    C: ConnectionTrait,
-    <E::PrimaryKey as PrimaryKeyTrait>::ValueType: From<String>,
+    R: FromSqlRow,
 {
-    E::delete_by_id(id.to_owned()).exec(db).await?;
+    table(def).where_eq(id_col, id).delete(db).await?;
     Ok(())
 }
 
-/// Executes an optimistic-locking row update guarded by `rev_col == expected_revision`,
-/// returning `expected_revision + 1` or [`DbError::RevisionConflict`] with the stored revision.
-pub(super) async fn exec_cas_update<E, C>(
-    db: &C,
+/// Executes an optimistic-locking row update guarded by `id_col == id AND rev_col == expected_revision`,
+/// setting `rev_col = expected_revision + 1` along with `build`, returning `expected_revision + 1`
+/// or [`DbError::RevisionConflict`] with the stored revision.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn exec_cas_update<'a, R>(
+    db: impl IntoExec<'a>,
     entity_name: &'static str,
-    id_col: E::Column,
-    rev_col: E::Column,
+    def: TableDef<R>,
+    id_col: Col<String>,
+    rev_col: Col<i64>,
     id: &str,
     expected_revision: i64,
-    model: E::ActiveModel,
+    build: impl FnOnce(RowSetter) -> RowSetter,
 ) -> DbResult<i64>
 where
-    E: EntityTrait,
-    E::Column: ColumnTrait,
-    <E::PrimaryKey as PrimaryKeyTrait>::ValueType: From<String>,
-    C: ConnectionTrait,
+    R: FromSqlRow,
 {
-    let res = E::update_many()
-        .set(model)
-        .filter(id_col.eq(id))
-        .filter(rev_col.eq(expected_revision))
+    table(def)
+        .where_eq(id_col, id)
+        .update_cas(rev_col, expected_revision, build)
         .exec(db)
-        .await?;
-    if res.rows_affected == 0 {
-        let actual: Option<i64> = E::find_by_id(id.to_owned()).select_only().column(rev_col).into_tuple().one(db).await?;
-        return Err(DbError::RevisionConflict {
-            entity: entity_name,
-            id: id.to_owned(),
-            expected: expected_revision,
-            actual,
-        });
-    }
-    Ok(expected_revision.saturating_add(1))
+        .await
+        .map_err(|err| match err {
+            QbError::RevisionConflict { expected, actual, .. } => DbError::RevisionConflict {
+                entity: entity_name,
+                id: id.to_owned(),
+                expected,
+                actual,
+            },
+            other => DbError::from(other),
+        })
 }
 
 impl vibevalley_kit::db::TxBackend for super::Service {
@@ -107,7 +132,7 @@ pub(super) async fn with_write_tx<T, E>(db: &Database, f: impl AsyncFnOnce(&Tx) 
 where
     E: From<DbError>,
 {
-    let tx = begin_write_tx(db.write_conn()).await.map_err(E::from)?;
+    let tx = begin_write_tx(db.write_pool()).await.map_err(E::from)?;
     match f(&tx).await {
         Ok(val) => {
             commit_tx(tx).await.map_err(E::from)?;
@@ -148,96 +173,89 @@ where
     query_chunked_with(items, MAX_SQL_BIND_PARAMS, fetch).await
 }
 
-/// Deletes all rows in `E` matching `id_col IN ids`, chunked by `MAX_SQL_BIND_PARAMS`.
-pub(super) async fn delete_by_ids_chunked<E, C, V>(db: &C, id_col: E::Column, ids: &[V]) -> DbResult<u64>
+/// Deletes all rows in `def` matching `id_col IN ids`, chunked by `MAX_SQL_BIND_PARAMS`.
+pub(super) async fn delete_by_ids_chunked<R, T, V>(mut db: impl ReborrowExec, def: TableDef<R>, id_col: Col<T>, ids: &[V]) -> DbResult<u64>
 where
-    E: EntityTrait,
-    E::Column: ColumnTrait,
-    C: ConnectionTrait,
-    V: Clone + Into<sea_orm::Value>,
+    R: FromSqlRow,
+    V: Clone + IntoSqlVal<T>,
 {
     if ids.is_empty() {
         return Ok(0);
     }
     let mut deleted = 0u64;
     for chunk in ids.chunks(MAX_SQL_BIND_PARAMS) {
-        let res = E::delete_many().filter(id_col.is_in(chunk.iter().cloned())).exec(db).await?;
-        deleted += res.rows_affected;
+        deleted += table(def).where_in(id_col, chunk.iter().cloned()).delete(db.as_exec()).await?;
     }
     Ok(deleted)
 }
 
-/// Deletes all rows in `E` matching `parent_col == parent_id AND child_col IN child_ids`,
+/// Deletes all rows in `def` matching `parent_col == parent_id AND child_col IN child_ids`,
 /// chunked by `MAX_SQL_BIND_PARAMS - 1`.
-pub(super) async fn delete_by_parent_and_ids_chunked<E, C, P, V>(
-    db: &C,
-    parent_col: E::Column,
+pub(super) async fn delete_by_parent_and_ids_chunked<R, PT, P, CT, V>(
+    mut db: impl ReborrowExec,
+    def: TableDef<R>,
+    parent_col: Col<PT>,
     parent_id: P,
-    child_col: E::Column,
+    child_col: Col<CT>,
     child_ids: &[V],
 ) -> DbResult<u64>
 where
-    E: EntityTrait,
-    E::Column: ColumnTrait,
-    C: ConnectionTrait,
-    P: Clone + Into<sea_orm::Value>,
-    V: Clone + Into<sea_orm::Value>,
+    R: FromSqlRow,
+    P: Clone + IntoSqlVal<PT>,
+    V: Clone + IntoSqlVal<CT>,
 {
     if child_ids.is_empty() {
         return Ok(0);
     }
     let mut deleted = 0u64;
     for chunk in child_ids.chunks(MAX_SQL_BIND_PARAMS.saturating_sub(1).max(1)) {
-        let res = E::delete_many()
-            .filter(parent_col.eq(parent_id.clone()))
-            .filter(child_col.is_in(chunk.iter().cloned()))
-            .exec(db)
+        deleted += table(def)
+            .where_eq(parent_col, parent_id.clone())
+            .where_in(child_col, chunk.iter().cloned())
+            .delete(db.as_exec())
             .await?;
-        deleted += res.rows_affected;
     }
     Ok(deleted)
 }
 
-/// Deletes up to `limit` rows from `E` matching `filter`, ordered ascending by `id_col`.
-pub(super) async fn prune_by_cutoff_batch<E, F>(db: &Database, id_col: E::Column, limit: u64, filter: F) -> DbResult<u64>
+/// Deletes up to `limit` rows from `def` matching `filter`, ordered ascending by `id_col`.
+pub(super) async fn prune_by_cutoff_batch<R, F>(db: &Database, def: TableDef<R>, id_col: Col<i64>, limit: u64, filter: F) -> DbResult<u64>
 where
-    E: EntityTrait,
-    E::Column: ColumnTrait,
-    F: FnOnce(Select<E>) -> Select<E>,
+    R: FromSqlRow,
+    F: FnOnce(TableQuery<R>) -> TableQuery<R>,
 {
     if limit == 0 {
         return Ok(0);
     }
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     with_write_tx(db, async |tx| {
-        let ids: Vec<i64> = filter(E::find().select_only().column(id_col))
-            .order_by_asc(id_col)
-            .limit(limit)
-            .into_tuple()
-            .all(tx)
-            .await?;
-        delete_by_ids_chunked::<E, _, _>(tx, id_col, &ids).await
+        let mut guard = tx.lock().await;
+        let ids: Vec<i64> = filter(table(def)).order_asc(id_col).limit(limit).pluck(id_col, &mut *guard).await?;
+        delete_by_ids_chunked(&mut *guard, def, id_col, &ids).await
     })
     .await
 }
 
 /// Deletes up to `limit` oldest rows exceeding `keep_per_parent` per distinct `parent_col`,
 /// returning `(total_deleted, pruned_parent_ids)`.
-pub(super) async fn prune_excess_per_parent_batch<E>(
+pub(super) async fn prune_excess_per_parent_batch<R>(
     db: &Database,
-    parent_col: E::Column,
-    seq_col: E::Column,
+    def: TableDef<R>,
+    parent_col: Col<String>,
+    seq_col: Col<i64>,
     keep_per_parent: u64,
     limit: u64,
 ) -> DbResult<(u64, Vec<String>)>
 where
-    E: EntityTrait,
-    E::Column: ColumnTrait,
+    R: FromSqlRow,
 {
     if keep_per_parent == 0 || limit == 0 {
         return Ok((0, Vec::new()));
     }
+    let keep_offset = usize::try_from(keep_per_parent).unwrap_or(usize::MAX);
     with_write_tx(db, async |tx| {
-        let parent_ids: Vec<String> = E::find().select_only().column(parent_col).distinct().into_tuple().all(tx).await?;
+        let mut guard = tx.lock().await;
+        let parent_ids: Vec<String> = table(def).distinct().pluck(parent_col, &mut *guard).await?;
         if parent_ids.is_empty() {
             return Ok((0, Vec::new()));
         }
@@ -248,21 +266,18 @@ where
             if remaining == 0 {
                 break;
             }
-            let excess_seqs: Vec<i64> = E::find()
-                .select_only()
-                .column(seq_col)
-                .filter(parent_col.eq(&parent_id))
-                .order_by_desc(seq_col)
-                .offset(keep_per_parent)
-                .limit(remaining as u64)
-                .into_tuple()
-                .all(tx)
+            let excess_seqs: Vec<i64> = table(def)
+                .where_eq(parent_col, &parent_id)
+                .order_desc(seq_col)
+                .offset(keep_offset)
+                .limit(remaining)
+                .pluck(seq_col, &mut *guard)
                 .await?;
             if excess_seqs.is_empty() {
                 continue;
             }
             remaining = remaining.saturating_sub(excess_seqs.len());
-            let parent_deleted = delete_by_parent_and_ids_chunked::<E, _, _, _>(tx, parent_col, parent_id.clone(), seq_col, &excess_seqs).await?;
+            let parent_deleted = delete_by_parent_and_ids_chunked(&mut *guard, def, parent_col, parent_id.as_str(), seq_col, &excess_seqs).await?;
             if parent_deleted > 0 {
                 deleted += parent_deleted;
                 pruned_parents.push(parent_id);

@@ -14,7 +14,7 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/agent/src/ai/`、`crates/agent/src/core/` | 三协议族模型路由（`RoutedModelClient`）与六阶段状态机（`engine.rs`、`inbox.rs`） |
-| `crates/agent/src/durable/`、`crates/agent/src/compaction/` | `SeaOrmStorage` 持久引擎、任务图恢复与上下文压缩 |
+| `crates/agent/src/durable/`、`crates/agent/src/compaction/` | `SqlStorage` 持久引擎、任务图恢复与上下文压缩 |
 | `crates/agent/src/tools/`、`crates/agent/src/extensions/`、`crates/agent/src/codemode/` | 编码/只读/联网工具、权限/预算/验收/子代理/OAR 扩展与 QuickJS 沙箱 |
 | `crates/agent/src/resources/`、`crates/agent/src/eval/` | 技能扫描、上下文文件、`MCP` 客户端与 L2/L3 评测套件 |
 

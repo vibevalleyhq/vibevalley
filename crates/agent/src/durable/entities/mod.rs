@@ -1,4 +1,4 @@
-//! SeaORM entity models for the dual-backend (SQLite + PostgreSQL) durable store.
+//! Typed SQL table definitions for the dual-backend (SQLite + PostgreSQL) durable store.
 
 pub mod durable_conversation;
 pub mod durable_document;

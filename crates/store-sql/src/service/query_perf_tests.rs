@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
+use vibevalley_kit::db::qb::{exec_raw_sql, query_all};
 use vibevalley_protocol::{
     ActorKind, AgentRole, EntityKind, EntityLinkListRequest, EntityRef, ExecutionPolicy, Issue, LibraryListRequest, LibraryOrigin, MemoryKind, NoteLinkRef,
     Phase, PhaseResting, RelationKind, Session, SessionController, SessionEvent, SessionEventType,
@@ -15,14 +15,11 @@ use super::memory::NewMemory;
 use vibevalley_work::channel::ChannelWriteTx as _;
 
 async fn sqlite_explain_lines(svc: &Service, sql: &str) -> Vec<String> {
-    let rows = svc
-        .database()
-        .read_conn()
-        .query_all_raw(Statement::from_string(DatabaseBackend::Sqlite, format!("EXPLAIN QUERY PLAN {sql}")))
+    let rows = query_all(svc.database().read_pool(), &format!("EXPLAIN QUERY PLAN {sql}"), &[])
         .await
         .expect("EXPLAIN QUERY PLAN failed");
     rows.into_iter()
-        .map(|row| row.try_get::<String>("", "detail").expect("detail column"))
+        .map(|row| row.get::<String>("detail").expect("detail column"))
         .collect()
 }
 
@@ -136,7 +133,7 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
         svc.channel.insert_message_in_tx(&tx, &msg).await.unwrap();
     }
     svc.commit_tx(tx).await.unwrap();
-    svc.database().write_conn().execute_unprepared("ANALYZE;").await.unwrap();
+    exec_raw_sql(svc.database().write_pool(), "ANALYZE;").await.unwrap();
 
     // 1. channel_message: has_file / has_image / has_link filters use partial indexes (no full table scan).
     for (flag, label) in [
@@ -551,17 +548,15 @@ async fn postgres_scale_queries_and_trigram_search_stay_fast() {
     run_scale_and_search_suite(&svc, 2_000, 4_000).await;
 
     // Verify PostgreSQL `EXPLAIN` uses our trigram / partial indexes after ANALYZE.
-    svc.database().write_conn().execute_unprepared("ANALYZE;").await.unwrap();
-    let rows = svc
-        .database()
-        .read_conn()
-        .query_all_raw(Statement::from_string(
-            DatabaseBackend::Postgres,
-            "EXPLAIN SELECT payload FROM session_event WHERE session_id = 'sess-bench' AND event_type IN ('llm/usage', 'llm/retry', 'run/error') ORDER BY seq ASC".to_owned(),
-        ))
-        .await
-        .unwrap();
-    let plan: Vec<String> = rows.into_iter().map(|r| r.try_get_by_index::<String>(0).unwrap()).collect();
+    exec_raw_sql(svc.database().write_pool(), "ANALYZE;").await.unwrap();
+    let rows = query_all(
+        svc.database().read_pool(),
+        "EXPLAIN SELECT payload FROM session_event WHERE session_id = 'sess-bench' AND event_type IN ('llm/usage', 'llm/retry', 'run/error') ORDER BY seq ASC",
+        &[],
+    )
+    .await
+    .unwrap();
+    let plan: Vec<String> = rows.into_iter().map(|r| r.get_index::<String>(0).unwrap()).collect();
     let joined = plan.join(" | ");
     assert!(
         joined.contains("Index") || joined.contains("Bitmap"),

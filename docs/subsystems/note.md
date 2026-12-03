@@ -16,7 +16,7 @@ Note（`Note`）是 VibeValley 的知识、块级文档与多维数据子系统�
 | 位置 | 职责 |
 |---|---|
 | `crates/protocol/src/contract/note.rs` | `NoteType`、块/Base 契约与 `note.*` / `entity.link.*` 端点（清单见 [capabilities.md](docs/reference/capabilities.md)） |
-| `crates/note/`、`crates/core/src/rules/link.rs` | 纯领域内核（`Doc`/`Base`/验收表/标注/公式/Loro `CollabDoc`/`PresenceHub`）与 `NoteManager`（零 `SeaORM`） |
+| `crates/note/`、`crates/core/src/rules/link.rs` | 纯领域内核（`Doc`/`Base`/验收表/标注/公式/Loro `CollabDoc`/`PresenceHub`）与 `NoteManager`（零 SQL 实体） |
 | `crates/server/src/note/`、`crates/server/src/orchestration/note.rs` | `ServerNoteHost`、HTML 导出、嵌入技能与跨域编排（`Base` 派工、频道 `NoteCard`） |
 | `crates/store-sql/src/service/`、`apps/mac/ui/features/note/` | 持久化服务（`ctx.service.note` / `ctx.service.link`）；工作台 `/notes`、`/library` 与编辑器 |
 

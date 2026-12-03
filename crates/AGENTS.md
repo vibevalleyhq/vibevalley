@@ -2,7 +2,7 @@
 
 本文件只放 `crates/` 专属规矩；全局红线见根目录 [AGENTS.md](AGENTS.md)，模块边界与分层见 [架构](docs/architecture.md)。
 
-- **持久化边界**：持久化只经 `crates/store-sql/src/service/`（`Context::service`）；`crates/store-sql/src/db/entity/` 严格一表一文件且包内 `pub(crate)` 私有，`crates/store-sql` 之外禁止导入 `sea_orm::` 或 `db::entity`，`service/` 禁止直接引用 `durable::entities`；外部投递同事务写 `Outbox`。
+- **持久化边界**：持久化只经 `crates/store-sql/src/service/`（`Context::service`）；`crates/store-sql/src/db/entity/` 严格一表一文件（`sql_table!`）且包内 `pub(crate)` 私有，`crates/store-sql` 之外禁止导入 `db::entity`，`service/` 禁止直接引用 `durable::entities`；外部投递同事务写 `Outbox`。
 - **服务端分层与迁移**：`crates/server` 按业务概念平铺单数模块；`gateway/`、`router.rs` 只做鉴权与分发，规则留在领域模块。首次公开发布前数据库压扁进单一基线（用 `just db-reset` 重置开发库），发布后改走严格前向增量迁移（见 [数据库迁移策略](docs/subsystems/core.md#数据库迁移策略)）。
 - **契约与生成物**：形状、端点与订阅改 `crates/protocol/src/contract`，改完跑 `just gen-protocol`（全量 `just gen`），不手改 TS 生成物；`vibevalley-core` 的 golden 变更跑 `just gen-goldens`。
 - **异步与并发**：共用单一 `vibevalley_kit::rt`，异步函数与 `Drop` 禁止 `rt::block_on`（用 `close_async`）；测试用 `start_paused` + `ManualClock`，原子内核走 `just rust-loom`；`crates/rich` 重计算离线程卸载（见 [Rust 异步并发规范](docs/style/rust-async-concurrency.md)）。

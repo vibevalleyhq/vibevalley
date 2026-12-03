@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use sea_orm::{ConnectionTrait, Database};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use vibevalley_agent::durable::now_ms;
+use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
+use vibevalley_kit::db::qb::exec_raw_sql;
 use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::extract::Query;
@@ -97,11 +98,21 @@ impl EphemeralPostgres {
         let admin_url = format!("postgres://postgres@127.0.0.1:{}/postgres", self.port);
         let name = db_name.to_owned();
         vibevalley_kit::rt::block_on(async move {
-            let db = Database::connect(&admin_url).await.expect("connect postgres admin db");
-            db.execute_unprepared(&format!("CREATE DATABASE \"{name}\""))
+            let cfg = PostgresPoolConfig {
+                url: admin_url,
+                max_connections: 2,
+                min_connections: 1,
+                acquire_timeout: Duration::from_secs(5),
+                idle_timeout: Duration::from_secs(30),
+                max_lifetime: Duration::from_secs(60),
+                slow_query_threshold: None,
+            };
+            let pg_pool = connect_postgres_pool(&cfg).await.expect("connect postgres admin db");
+            let pool = SqlPool::Postgres(pg_pool);
+            exec_raw_sql(&pool, &format!("CREATE DATABASE \"{name}\""))
                 .await
                 .expect("create test database");
-            db.close().await.expect("close admin db");
+            pool.close().await;
         });
     }
 
@@ -225,7 +236,7 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
 }
 
 fn ok(started: &vibevalley_server::App, op: &str, payload: Value) -> Value {
-    let env = vibevalley_kit::rt::block_on(started.router().call_as_sync(Caller::User, op, payload));
+    let env = vibevalley_kit::rt::block_on(started.router().call_as(Caller::User, op, payload));
     assert_eq!(env.biz_code, 0, "{op} failed (biz={}): {}", env.biz_code, env.message);
     env.data.unwrap_or(Value::Null)
 }
@@ -238,7 +249,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let started = start_server(home, database_url.clone(), &wx.base_url);
 
     // Install a scripted agent profile for memory / session exercises.
-    let mut reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     reviewer.runtime = "scripted".into();
     let reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(reviewer)).unwrap();
 
@@ -301,14 +312,14 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let eng_channel = ok(&started, "channel.create", json!({ "name": "dual-eng", "description": "Dual DB channel" }));
     let eng_id = eng_channel.as_str().unwrap().to_string();
 
-    vibevalley_kit::rt::block_on(started.test_internals().channel.notice_async(Noticing {
+    vibevalley_kit::rt::block_on(started.test_internals().channel.notice(Noticing {
         channel: eng_id.clone(),
         text: "Welcome to dual-eng".into(),
         code: "dual_welcome".into(),
         send_key: "dual-welcome-1".into(),
         until_user_speaks: true,
     }));
-    vibevalley_kit::rt::block_on(started.test_internals().channel.notice_async(Noticing {
+    vibevalley_kit::rt::block_on(started.test_internals().channel.notice(Noticing {
         channel: eng_id.clone(),
         text: "Welcome to dual-eng".into(),
         code: "dual_welcome".into(),
@@ -383,7 +394,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             .test_internals()
             .storage
             .media_input
-            .upload_async(&media_id, Box::new(std::io::Cursor::new(media_bytes.to_vec()))),
+            .upload(&media_id, Box::new(std::io::Cursor::new(media_bytes.to_vec()))),
     )
     .unwrap();
     let media_listed = ok(&started, "media.input.list", Value::Null);
@@ -555,7 +566,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             "target": { "kind": "issue", "id": issue_id }
         }),
     );
-    let agent_up = vibevalley_kit::rt::block_on(started.router().call_as_sync(
+    let agent_up = vibevalley_kit::rt::block_on(started.router().call_as(
         Caller::Orchestrator,
         "entity.link.upsert",
         json!({
