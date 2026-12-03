@@ -1,6 +1,6 @@
 # The checks a pull request must pass before it merges into main (docs/development.md#分支提交和-pr).
-# They run on Linux: TS/docs/site plus non-GPUI Rust crates (clippy, tests, boundaries, ratchets, gen-check).
-# macOS/GPUI targets (apps/mac, apps/mobile, nsh views) are verified locally on macOS via `just pr`.
+# They run on Linux (TS, docs, and site). The Rust workspace and native views are verified locally on macOS via
+# `just pr`: a Linux Rust build or macOS runner is too slow for every pull request.
 name: ci
 
 on:
@@ -92,69 +92,6 @@ jobs:
         with:
           path: node_modules/.vite/task-cache
           key: ${{ steps.vite-task-cache.outputs.cache-primary-key }}
-
-  rust:
-    name: rust (non-GPUI)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CARGO_TERM_COLOR: always
-      RUST_BACKTRACE: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - name: Install Rust toolchain from rust-toolchain.toml
-        run: |
-          rustup show active-toolchain
-          cargo --version
-          rustc --version
-      - name: Restore Cargo cache
-        id: cargo-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-
-      - name: Rust formatting
-        run: cargo fmt --all -- --check
-      - name: Rust clippy (non-GPUI crates)
-        run: >
-          cargo clippy --workspace
-          --exclude vibevalley-mac
-          --exclude vibevalley-diorama
-          --exclude vibevalley-terminal
-          --exclude vibevalley-workspace
-          --exclude vibevalley-rich
-          --all-targets -- -D warnings
-      - name: Rust tests & goldens (non-GPUI crates)
-        run: >
-          cargo test --workspace
-          --exclude vibevalley-mac
-          --exclude vibevalley-diorama
-          --exclude vibevalley-terminal
-          --exclude vibevalley-workspace
-          --exclude vibevalley-rich
-          --no-fail-fast
-      - name: Rust boundaries & ratchets
-        run: |
-          cargo xtask boundaries
-          cargo xtask ratchets
-      - name: Save Cargo cache
-        if: success()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   site:
     name: site

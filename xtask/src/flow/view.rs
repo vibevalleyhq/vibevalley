@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use clap::ValueEnum;
 
-use super::step::{ALL, Lane, Stage, StepId};
+use super::step::{ALL, Lane, Resource, Stage, StepId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum View {
@@ -16,7 +16,7 @@ pub enum View {
     /// Full release gate: every gate step unscoped, full `cargo test`, doctests, sandbox and all audits.
     #[value(name = "release-check")]
     Release,
-    /// What CI runs on Linux: non-GPUI Rust checks/tests/audits, TS checks, and docs (no native pages).
+    /// What CI runs on Linux: no Rust compile and no native pages.
     Ci,
     /// Every generator writes its files.
     Gen,
@@ -49,13 +49,12 @@ impl View {
             View::Ci => {
                 gate && !id.needs_nsh()
                     && match spec.lane {
-                        Lane::Mac | Lane::Mobile => false,
-                        Lane::Rust => matches!(id, StepId::RustFmt | StepId::RustClippy | StepId::RustTests),
-                        Lane::Audit => matches!(id, StepId::AuditContract | StepId::AuditBoundaries | StepId::AuditRatchets),
-                        Lane::Gen => true,
+                        Lane::Rust | Lane::Mac | Lane::Mobile => false,
+                        // The Rust audits run the xtask binary; the contract audit is TS.
+                        Lane::Audit => id == StepId::AuditContract,
                         // The sandbox needs the Rust binaries that CI does not build.
                         Lane::Ts if id == StepId::VerifyServerTest => false,
-                        _ => true,
+                        _ => spec.resource != Resource::Cargo,
                     }
             }
             View::Gen => is_writer(id),
@@ -148,21 +147,15 @@ mod tests {
     }
 
     #[test]
-    fn ci_runs_rust_checks_and_no_native_pages() {
-        let ci = View::Ci.steps();
-        for id in &ci {
+    fn ci_runs_no_cargo_and_no_native_pages() {
+        for id in View::Ci.steps() {
             let spec = id.spec();
-            assert!(!matches!(spec.lane, Lane::Mac | Lane::Mobile), "{id:?}");
+            assert_ne!(spec.resource, Resource::Cargo, "{id:?}");
+            assert!(!matches!(spec.lane, Lane::Rust | Lane::Mac | Lane::Mobile), "{id:?}");
             assert!(!id.needs_nsh(), "{id:?}");
         }
-        assert!(ci.contains(&StepId::RustFmt));
-        assert!(ci.contains(&StepId::RustClippy));
-        assert!(ci.contains(&StepId::RustTests));
-        assert!(ci.contains(&StepId::AuditBoundaries));
-        assert!(ci.contains(&StepId::AuditRatchets));
-        assert!(ci.contains(&StepId::AuditContract));
-        assert!(ci.contains(&StepId::GenProtocolCheck));
-        assert!(!ci.contains(&StepId::BuildServerFake));
+        assert!(View::Ci.steps().contains(&StepId::AuditContract));
+        assert!(!View::Ci.steps().contains(&StepId::BuildServerFake));
         assert!(!View::Check.steps().contains(&StepId::VerifyServerTest));
         assert!(!View::Pr.steps().contains(&StepId::VerifyServerTest));
         assert!(View::Release.steps().contains(&StepId::VerifyServerTest));
