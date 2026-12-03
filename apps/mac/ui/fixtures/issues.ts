@@ -52,6 +52,8 @@ export const responses: FixtureResponses = {
   "issue.timeline.get": { milestones, spent: { tokens: 182_400, cny: 0.42 } },
   "issue.run.list": runs,
   "issue.conversation.get": null,
+  "issue.comment.list": [],
+  "issue.comment.delete": undefined,
   // The same login-expiry session's log as the typical scenario's: a finished run and one still working, with the
   // trajectory the server projects for it.
   "session.event.list": SessionEventPageSchema.parse(typicalTrajectory),

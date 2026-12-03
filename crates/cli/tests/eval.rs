@@ -40,11 +40,11 @@ fn eval_export_and_inspect_work_end_to_end_on_sqlite_and_jsonl() {
     vibevalley_kit::rt::block_on(async {
         let store = vibevalley_agent::durable::Store::open(&db_path).await.unwrap();
         store
-            .write_async(|tx| {
+            .write(|tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("conv-cli", "deepseek-flash").await?;
-                    tx.append_entry_async("conv-cli", "pi.user", &json!({ "text": "hello" })).await?;
-                    tx.append_entry_async(
+                    tx.create_conversation("conv-cli", "deepseek-flash").await?;
+                    tx.append_entry("conv-cli", "pi.user", &json!({ "text": "hello" })).await?;
+                    tx.append_entry(
                         "conv-cli",
                         "pi.assistant",
                         &json!({
@@ -53,13 +53,13 @@ fn eval_export_and_inspect_work_end_to_end_on_sqlite_and_jsonl() {
                         }),
                     )
                     .await?;
-                    tx.append_entry_async(
+                    tx.append_entry(
                         "conv-cli",
                         "pi.tool_result",
                         &json!({ "toolCallId": "c1", "toolName": "read", "ok": true, "output": "ok" }),
                     )
                     .await?;
-                    tx.append_entry_async("conv-cli", "pi.assistant", &json!({ "text": "all good" })).await?;
+                    tx.append_entry("conv-cli", "pi.assistant", &json!({ "text": "all good" })).await?;
                     Ok(())
                 })
             })

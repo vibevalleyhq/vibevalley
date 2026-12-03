@@ -233,10 +233,7 @@ async fn row1_generate_crash_before_commit_retries_and_crash_after_next_phase_sk
     {
         let store = Store::open(&db).await.unwrap();
         let conv_r = conv.clone();
-        let entries_mid = store
-            .read_async(move |r| Box::pin(async move { r.visible_entries_async(&conv_r).await }))
-            .await
-            .unwrap();
+        let entries_mid = store.read(move |r| Box::pin(async move { r.visible_entries(&conv_r).await })).await.unwrap();
         assert!(!entries_mid.iter().any(|e| e.kind == "pi.assistant"));
 
         let harness = build_harness(store.clone(), None).await;
@@ -260,19 +257,19 @@ async fn row1_generate_crash_before_commit_retries_and_crash_after_next_phase_sk
         let store = Store::open(&db2).await.unwrap();
         let conv2_w = conv2.clone();
         let tid = store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async(&conv2_w, "deepseek-flash").await?;
-                    tx.append_entry_async(&conv2_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
-                    tx.append_entry_async(&conv2_w, "pi.user", &json!({"text": "hi", "source": "user"})).await?;
-                    tx.append_entry_async(
+                    tx.create_conversation(&conv2_w, "deepseek-flash").await?;
+                    tx.append_entry(&conv2_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
+                    tx.append_entry(&conv2_w, "pi.user", &json!({"text": "hi", "source": "user"})).await?;
+                    tx.append_entry(
                         &conv2_w,
                         "pi.assistant",
                         &json!({"text": "committed reply", "toolCalls": [], "generationTask": "gen-committed"}),
                     )
                     .await?;
-                    let (sub, _) = tx.submit_async(&conv2_w, "req-2", "prompt", &json!({"text": "hi"}), None).await?;
-                    let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                    let (sub, _) = tx.submit(&conv2_w, "req-2", "prompt", &json!({"text": "hi"}), None).await?;
+                    let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
                     let mut t = Task::new(GENERATION_KIND, PHASE_GENERATE);
                     t.id = format!("gen-{}", sub.id);
                     t.is_model_task = true;
@@ -285,7 +282,7 @@ async fn row1_generate_crash_before_commit_retries_and_crash_after_next_phase_sk
                         "step": 1,
                         "nextPhase": PHASE_YIELD_CHECK,
                     });
-                    tx.create_task_async(t.clone()).await?;
+                    tx.create_task(t.clone()).await?;
                     Ok(t.id)
                 })
             })
@@ -423,15 +420,12 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
         let done = harness.scheduler().wait(&root_id, WAIT).await.unwrap();
         assert_eq!(done.terminal_reason, "completed");
         let root_q = root_id.clone();
-        let children = store
-            .read_async(move |tx| Box::pin(async move { tx.children_async(&root_q).await }))
-            .await
-            .unwrap();
+        let children = store.read(move |tx| Box::pin(async move { tx.children(&root_q).await })).await.unwrap();
         assert_eq!(children.len(), 1);
         assert_eq!(children[0].terminal_reason, "restart_limit");
         let conv_b_q = conv_b.clone();
         let inbox = store
-            .read_async(move |tx| Box::pin(async move { read_doc::<InboxDoc>(tx, CONVERSATION_SCOPE, &conv_b_q).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<InboxDoc>(tx, CONVERSATION_SCOPE, &conv_b_q).await }))
             .await
             .unwrap();
         assert!(inbox.items.iter().any(|item| item["kind"] == "restart_limit"), "{inbox:?}");
@@ -446,13 +440,13 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
         let store = Store::open(&db_c).await.unwrap();
         let conv_c_w = conv_c.clone();
         let gid = store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async(&conv_c_w, "deepseek-flash").await?;
-                    tx.append_entry_async(&conv_c_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
-                    tx.append_entry_async(&conv_c_w, "pi.user", &json!({"text": "memo", "source": "user"})).await?;
-                    let (sub, _) = tx.submit_async(&conv_c_w, "req-c", "prompt", &json!({"text": "memo"}), None).await?;
-                    let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                    tx.create_conversation(&conv_c_w, "deepseek-flash").await?;
+                    tx.append_entry(&conv_c_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
+                    tx.append_entry(&conv_c_w, "pi.user", &json!({"text": "memo", "source": "user"})).await?;
+                    let (sub, _) = tx.submit(&conv_c_w, "req-c", "prompt", &json!({"text": "memo"}), None).await?;
+                    let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
                     let mut gen_task = Task::new(GENERATION_KIND, PHASE_TOOL_JOIN);
                     gen_task.id = format!("gen-{}", sub.id);
                     gen_task.is_model_task = true;
@@ -483,7 +477,7 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
                         "requestId": "req-c",
                         "iteration": 0,
                     });
-                    let (child, _) = tx.create_task_async(child).await?;
+                    let (child, _) = tx.create_task(child).await?;
 
                     gen_task.status = TaskStatus::Waiting;
                     gen_task.wait_mode = Some(WaitMode::AllSettled);
@@ -497,8 +491,8 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
                         "index": 0,
                         "batchCalls": [child.id],
                     });
-                    tx.create_task_async(gen_task.clone()).await?;
-                    tx.append_entry_async(
+                    tx.create_task(gen_task.clone()).await?;
+                    tx.append_entry(
                         &conv_c_w,
                         "pi.assistant",
                         &json!({
@@ -665,7 +659,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
         vibevalley_kit::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
         let conv_a_s = conv_a.clone();
         store
-            .write_async(move |tx| Box::pin(async move { inbox::submit_steer(tx, &conv_a_s, "steer-1", "pivot immediately").await }))
+            .write(move |tx| Box::pin(async move { inbox::submit_steer(tx, &conv_a_s, "steer-1", "pivot immediately").await }))
             .await
             .unwrap();
         harness.close().await;
@@ -749,16 +743,12 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
     vibevalley_kit::task::timeout(WAIT, in_rx.recv()).await.unwrap().unwrap();
     let conv_b_fu = conv_b.clone();
     let (fu_sub, _) = store_b
-        .write_async(move |tx| Box::pin(async move { inbox::submit_follow_up(tx, &conv_b_fu, "fu-1", "second", None).await }))
+        .write(move |tx| Box::pin(async move { inbox::submit_follow_up(tx, &conv_b_fu, "fu-1", "second", None).await }))
         .await
         .unwrap();
     let p_id = primary_sub.id.clone();
     assert_eq!(
-        store_b
-            .read_async(move |r| Box::pin(async move { r.submission_async(&p_id).await }))
-            .await
-            .unwrap()
-            .status,
+        store_b.read(move |r| Box::pin(async move { r.submission(&p_id).await })).await.unwrap().status,
         SubmissionStatus::Placed
     );
     gate_tx.send(()).unwrap();
@@ -767,19 +757,11 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
     let p_id = primary_sub.id.clone();
     let f_id = fu_sub.id.clone();
     assert_eq!(
-        store_b
-            .read_async(move |r| Box::pin(async move { r.submission_async(&p_id).await }))
-            .await
-            .unwrap()
-            .status,
+        store_b.read(move |r| Box::pin(async move { r.submission(&p_id).await })).await.unwrap().status,
         SubmissionStatus::Done
     );
     assert_eq!(
-        store_b
-            .read_async(move |r| Box::pin(async move { r.submission_async(&f_id).await }))
-            .await
-            .unwrap()
-            .status,
+        store_b.read(move |r| Box::pin(async move { r.submission(&f_id).await })).await.unwrap().status,
         SubmissionStatus::Done
     );
     harness_b.close().await;
@@ -823,11 +805,11 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
         let store = Store::open(&db).await.unwrap();
         let pid_q = parent_task_id.clone();
         let child_convs_before = store
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
-                    let tools = tx.children_async(&pid_q).await?;
+                    let tools = tx.children(&pid_q).await?;
                     assert_eq!(tools.len(), 1);
-                    tx.conversations_by_owner_task_async(&tools[0].id).await
+                    tx.conversations_by_owner_task(&tools[0].id).await
                 })
             })
             .await
@@ -853,18 +835,15 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
         assert_eq!(child_runs_p2.load(Ordering::SeqCst), 1);
 
         let conv_sp = conv.clone();
-        let spent = store
-            .read_async(move |tx| Box::pin(async move { tree_spend(tx, &conv_sp).await }))
-            .await
-            .unwrap();
+        let spent = store.read(move |tx| Box::pin(async move { tree_spend(tx, &conv_sp).await })).await.unwrap();
         assert!(spent > 0, "expected tree_spend to include parent & child spend, got {spent}");
 
         let pid_q2 = parent_task_id.clone();
         let child_convs_after = store
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
-                    let tools = tx.children_async(&pid_q2).await?;
-                    tx.conversations_by_owner_task_async(&tools[0].id).await
+                    let tools = tx.children(&pid_q2).await?;
+                    tx.conversations_by_owner_task(&tools[0].id).await
                 })
             })
             .await
@@ -906,16 +885,16 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
     assert_eq!(done_abort.terminal_reason, "aborted");
     let tab_id = task_abort.id.clone();
     let aborted_count = store_abort
-        .read_async(move |tx| {
+        .read(move |tx| {
             Box::pin(async move {
                 let mut stack = vec![tab_id];
                 let mut count = 0usize;
                 while let Some(id) = stack.pop() {
-                    let t = tx.task_async(&id).await?;
+                    let t = tx.task(&id).await?;
                     assert_eq!(t.status, TaskStatus::Terminal, "task {id} should be terminal");
                     assert_eq!(t.terminal_reason, "aborted", "task {id} should be aborted");
                     count += 1;
-                    for child in tx.children_async(&id).await? {
+                    for child in tx.children(&id).await? {
                         stack.push(child.id);
                     }
                 }
@@ -956,14 +935,13 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
     let conv_a_w = conv_a.clone();
     let repo_w = repo.clone();
     let gen_a = store_a
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.create_conversation_async(&conv_a_w, "deepseek-flash").await?;
-                tx.append_entry_async(&conv_a_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
-                tx.append_entry_async(&conv_a_w, "pi.user", &json!({"text": "run oar", "source": "user"}))
-                    .await?;
-                let (sub, _) = tx.submit_async(&conv_a_w, "req-6a", "prompt", &json!({"text": "run oar"}), None).await?;
-                let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                tx.create_conversation(&conv_a_w, "deepseek-flash").await?;
+                tx.append_entry(&conv_a_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
+                tx.append_entry(&conv_a_w, "pi.user", &json!({"text": "run oar", "source": "user"})).await?;
+                let (sub, _) = tx.submit(&conv_a_w, "req-6a", "prompt", &json!({"text": "run oar"}), None).await?;
+                let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
 
                 let mut gen_task = Task::new(GENERATION_KIND, PHASE_TOOL_JOIN);
                 gen_task.id = format!("gen-{}", sub.id);
@@ -984,7 +962,7 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
                     "requestId": "req-6a",
                     "iteration": 0,
                 });
-                let (tool_task, _) = tx.create_task_async(tool_task).await?;
+                let (tool_task, _) = tx.create_task(tool_task).await?;
 
                 let mut oar_task = Task::new(OAR_TASK_KIND, OAR_PHASE_OPEN);
                 oar_task.owner_task_id = tool_task.id.clone();
@@ -1001,7 +979,7 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
                     "permissionMode": "Plan",
                     "depth": 0,
                 });
-                let (oar_task, _) = tx.create_task_async(oar_task).await?;
+                let (oar_task, _) = tx.create_task(oar_task).await?;
                 write_doc::<OarSessionDoc>(
                     tx,
                     TASK_SCOPE,
@@ -1016,11 +994,11 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
                 )
                 .await?;
 
-                let mut tool_task = tx.task_async(&tool_task.id).await?;
+                let mut tool_task = tx.task(&tool_task.id).await?;
                 tool_task.status = TaskStatus::Waiting;
                 tool_task.wait_mode = Some(WaitMode::AllSettled);
                 tool_task.wait_task_ids = vec![oar_task.id];
-                tx.update_task_async(&tool_task).await?;
+                tx.update_task(&tool_task).await?;
 
                 gen_task.status = TaskStatus::Waiting;
                 gen_task.wait_mode = Some(WaitMode::AllSettled);
@@ -1034,8 +1012,8 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
                     "index": 0,
                     "batchCalls": [tool_task.id],
                 });
-                tx.create_task_async(gen_task.clone()).await?;
-                tx.append_entry_async(
+                tx.create_task(gen_task.clone()).await?;
+                tx.append_entry(
                     &conv_a_w,
                     "pi.assistant",
                     &json!({
@@ -1279,7 +1257,7 @@ async fn row8_llm_compaction_tracks_file_ops_and_rejects_stale_base_head() {
 
     let conv_ops = conv.clone();
     let ops: FileOps = store
-        .read_async(move |tx| Box::pin(async move { read_doc::<FileOpsDoc>(tx, CONVERSATION_SCOPE, &conv_ops).await }))
+        .read(move |tx| Box::pin(async move { read_doc::<FileOpsDoc>(tx, CONVERSATION_SCOPE, &conv_ops).await }))
         .await
         .unwrap();
     assert!(ops.read.contains("alpha.txt"), "{ops:?}");
@@ -1289,14 +1267,14 @@ async fn row8_llm_compaction_tracks_file_ops_and_rejects_stale_base_head() {
     let before_entries = harness.entries(&conv).await.unwrap();
     let conv_h = conv.clone();
     let head = store
-        .read_async(move |tx| Box::pin(async move { Ok(tx.conversation_async(&conv_h).await?.head_seq) }))
+        .read(move |tx| Box::pin(async move { Ok(tx.conversation(&conv_h).await?.head_seq) }))
         .await
         .unwrap();
     let conv_c = conv.clone();
     let stale = store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.compact_async(
+                tx.compact(
                     &conv_c,
                     vibevalley_agent::durable::Compaction {
                         level: Level::Soft.name(),
@@ -1328,16 +1306,14 @@ async fn row9_grader_reuses_persisted_verdict_and_standin_recovers_missing_exten
         let store = Store::open(&db_a).await.unwrap();
         let conv_a_w = conv_a.clone();
         let gid = store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async(&conv_a_w, "deepseek-flash").await?;
-                    tx.append_entry_async(&conv_a_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
-                    tx.append_entry_async(&conv_a_w, "pi.user", &json!({"text": "deliver", "source": "user"}))
-                        .await?;
-                    tx.append_entry_async(&conv_a_w, "pi.assistant", &json!({"text": "done", "toolCalls": []}))
-                        .await?;
-                    let (sub, _) = tx.submit_async(&conv_a_w, "req-9a", "prompt", &json!({"text": "deliver"}), None).await?;
-                    let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                    tx.create_conversation(&conv_a_w, "deepseek-flash").await?;
+                    tx.append_entry(&conv_a_w, "pi.system", &json!({"text": "sys", "delta": false})).await?;
+                    tx.append_entry(&conv_a_w, "pi.user", &json!({"text": "deliver", "source": "user"})).await?;
+                    tx.append_entry(&conv_a_w, "pi.assistant", &json!({"text": "done", "toolCalls": []})).await?;
+                    let (sub, _) = tx.submit(&conv_a_w, "req-9a", "prompt", &json!({"text": "deliver"}), None).await?;
+                    let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
                     let mut t = Task::new(GENERATION_KIND, PHASE_YIELD_CHECK);
                     t.id = format!("gen-{}", sub.id);
                     t.is_model_task = true;
@@ -1349,12 +1325,12 @@ async fn row9_grader_reuses_persisted_verdict_and_standin_recovers_missing_exten
                         "lastOutput": "done",
                         "rubric": { "markdown": "- test passes", "maxIterations": 3 },
                     });
-                    tx.create_task_async(t.clone()).await?;
+                    tx.create_task(t.clone()).await?;
 
                     let reference = format!("{}:grader:1", t.id);
-                    tx.create_owned_conversation_async(&reference, "deepseek-flash", &t.id).await?;
-                    tx.append_entry_async(&reference, "pi.system", &json!({"text": "grader"})).await?;
-                    tx.append_entry_async(&reference, "pi.user", &json!({"candidateOutput": "done"})).await?;
+                    tx.create_owned_conversation(&reference, "deepseek-flash", &t.id).await?;
+                    tx.append_entry(&reference, "pi.system", &json!({"text": "grader"})).await?;
+                    tx.append_entry(&reference, "pi.user", &json!({"candidateOutput": "done"})).await?;
                     write_doc::<AgentDoc>(
                         tx,
                         CONVERSATION_SCOPE,
@@ -1368,7 +1344,7 @@ async fn row9_grader_reuses_persisted_verdict_and_standin_recovers_missing_exten
                         },
                     )
                     .await?;
-                    tx.put_document_async(
+                    tx.put_document(
                         CONVERSATION_SCOPE,
                         &reference,
                         "pi.verdict",
@@ -1397,7 +1373,7 @@ async fn row9_grader_reuses_persisted_verdict_and_standin_recovers_missing_exten
         assert_eq!(grader_model.seen.lock().unwrap().len(), 0);
         let conv_a_g = conv_a.clone();
         let gov = store
-            .read_async(move |tx| Box::pin(async move { read_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv_a_g).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv_a_g).await }))
             .await
             .unwrap();
         assert_eq!(gov.last_rubric_verdict.unwrap().summary, "cached verdict");
@@ -1449,7 +1425,7 @@ async fn row9_grader_reuses_persisted_verdict_and_standin_recovers_missing_exten
         harness.scheduler().wait(&t1.id, WAIT).await.unwrap();
         let conv_b_r = conv_b.clone();
         let doc = store
-            .read_async(move |r| Box::pin(async move { read_doc::<StandInDoc>(r, CONVERSATION_SCOPE, &conv_b_r).await }))
+            .read(move |r| Box::pin(async move { read_doc::<StandInDoc>(r, CONVERSATION_SCOPE, &conv_b_r).await }))
             .await
             .unwrap();
         assert_eq!(doc.sections.len(), 1);
@@ -1464,7 +1440,7 @@ async fn row9_grader_reuses_persisted_verdict_and_standin_recovers_missing_exten
         assert_eq!(harness2.reconcile_sections(&conv_b).await.unwrap()[0].key, "DynRules");
         let conv_b_rec = conv_b.clone();
         let rec = store
-            .read_async(move |r| Box::pin(async move { StandIn::reconcile(r, &conv_b_rec, &[], &[]).await }))
+            .read(move |r| Box::pin(async move { StandIn::reconcile(r, &conv_b_rec, &[], &[]).await }))
             .await
             .unwrap();
         let stub = rec.stub_tools.iter().find(|t| t.spec().name == "dyn_probe").expect("dyn_probe stub");

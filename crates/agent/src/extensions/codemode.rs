@@ -81,7 +81,7 @@ impl CodeModeExtension {
         let dedup_read = dedup.clone();
         let existing_child = engine
             .store()
-            .read_async(move |r| Box::pin(async move { Ok(r.children_async(&tid).await?.into_iter().find(|c| c.dedup_key == dedup_read && c.kind == KIND)) }))
+            .read(move |r| Box::pin(async move { Ok(r.children(&tid).await?.into_iter().find(|c| c.dedup_key == dedup_read && c.kind == KIND)) }))
             .await?;
 
         if let Some(child) = existing_child {

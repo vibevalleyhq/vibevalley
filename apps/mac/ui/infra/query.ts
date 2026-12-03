@@ -1,11 +1,13 @@
-import { isRetryableError, type ProviderVoiceRequest } from "@vibevalley/protocol";
+import { isRetryableError } from "@vibevalley/protocol";
 
-import { api } from "./api";
 import type { SlicesSource } from "./frame";
-import { defineQuery, type QueryClient } from "./query/cache";
+import type { QueryClient } from "./query/cache";
+import { defineEndpointQuery } from "./query/endpoint";
 import { useQuery } from "./query/solid";
 export { defineQuery, type QueryClient } from "./query/cache";
+export { defineEndpointQuery, endpointQuery, mutateEndpoint, useEndpointMutation } from "./query/endpoint";
 export { QueryProvider, ready, useQuery, useQueryClient, type QueryResult } from "./query/solid";
+export { resourceTag } from "@vibevalley/protocol/store";
 
 export const retryRead = {
   retry: 1,
@@ -21,50 +23,16 @@ export function refetchOnRelink(source: SlicesSource, client: QueryClient) {
 }
 const METADATA_STALE_MS = 30_000;
 
-export const agentsQuery = defineQuery({
-  key: () => ["agents"],
-  fetch: (_: void, context) => api.agent.list(context),
-  staleTime: METADATA_STALE_MS,
-  ...retryRead,
-});
-const templatesQuery = defineQuery({
-  key: () => ["agent-templates"],
-  fetch: (_: void, context) => api.agent.template.list(context),
-  staleTime: METADATA_STALE_MS,
-  ...retryRead,
-});
-const reposQuery = defineQuery({
-  key: () => ["repos"],
-  fetch: (_: void, context) => api.repo.list(context),
-  staleTime: METADATA_STALE_MS,
-  ...retryRead,
-});
-export const providerVoicesQuery = defineQuery({
-  key: (input: ProviderVoiceRequest) => ["provider-voices", input.connection, input.revision, input.after ?? null],
-  fetch: (input, context) => api.provider.voice.list(input, context),
-});
+export const agentsQuery = defineEndpointQuery("agent.list", { staleTime: METADATA_STALE_MS, ...retryRead });
+const templatesQuery = defineEndpointQuery("agent.template.list", { staleTime: METADATA_STALE_MS, ...retryRead });
+const reposQuery = defineEndpointQuery("repo.list", { staleTime: METADATA_STALE_MS, ...retryRead });
+export const providerVoicesQuery = defineEndpointQuery("provider.voice.list");
+export const providerQuery = defineEndpointQuery("provider.get", { staleTime: METADATA_STALE_MS, ...retryRead });
+export const settingsQuery = defineEndpointQuery("setting.get", { staleTime: METADATA_STALE_MS, ...retryRead });
+export const runtimesQuery = defineEndpointQuery("runtime.list", { staleTime: METADATA_STALE_MS, ...retryRead });
 
-export const providerQuery = defineQuery({
-  key: () => ["providers"],
-  fetch: (_: void, context) => api.provider.get(context),
-  staleTime: METADATA_STALE_MS,
-  ...retryRead,
-});
-export const settingsQuery = defineQuery({
-  key: () => ["settings"],
-  fetch: (_: void, context) => api.setting.get(context),
-  staleTime: METADATA_STALE_MS,
-  ...retryRead,
-});
-export const runtimesQuery = defineQuery({
-  key: () => ["runtimes"],
-  fetch: (_: void, context) => api.runtime.list(context),
-  staleTime: METADATA_STALE_MS,
-  ...retryRead,
-});
-
-export const useAgents = () => useQuery(agentsQuery);
-export const useAgentTemplates = () => useQuery(templatesQuery);
-export const useRepos = () => useQuery(reposQuery, { interval: () => 30_000 });
-export const useSettings = () => useQuery(settingsQuery);
-export const useRuntimes = () => useQuery(runtimesQuery, { interval: () => 60_000 });
+export const useAgents = () => useQuery(() => agentsQuery(undefined));
+export const useAgentTemplates = () => useQuery(() => templatesQuery(undefined));
+export const useRepos = () => useQuery(() => reposQuery(undefined), { interval: () => 30_000 });
+export const useSettings = () => useQuery(() => settingsQuery(undefined));
+export const useRuntimes = () => useQuery(() => runtimesQuery(undefined), { interval: () => 60_000 });

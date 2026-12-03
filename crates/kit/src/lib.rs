@@ -4,6 +4,7 @@
 //! zero ORM entities, and zero mutable process globals:
 //! - [`prelude`]: canonical single-line imports (`use vibevalley_kit::prelude::*;`).
 //! - [`app`]: `Application::configure`, `ServiceProvider`, and phased shutdown [`app::Lifecycle`].
+//! - [`auth`]: stateless [`auth::Gate`], [`auth::Policy`], [`auth::Decision`], and [`auth::AuthDenied`].
 //! - [`events`]: in-process `TypeId`-routed domain [`events::Event`] and [`events::EventBus`].
 //! - [`broadcast`]: explicit-capacity [`broadcast::Broadcaster`], `BoundedSink`, `LagGuard`, and `DirtyMask`.
 //! - [`queue`]: typed [`queue::Job`] + [`queue::QueueWorker`], `KeyedLane`, `BatchCoalescer`, and transactional `outbox`.
@@ -20,6 +21,7 @@
 //! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup` / `map_bounded`, and tracing.
 
 pub mod app;
+pub mod auth;
 pub mod broadcast;
 pub mod cache;
 pub mod core;

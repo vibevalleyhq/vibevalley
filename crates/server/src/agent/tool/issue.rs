@@ -10,11 +10,13 @@ use vibevalley_protocol::{
 };
 
 use super::registry::{Route, RouteSource, ToolRegistry, Who};
+use super::replies::{render, replies};
 use super::schema::{
     AcceptanceCheckSchema, DeliverableSchema, DeliveryReceiptSchema, IssueAnswerSchema, IssueRelationSchema, IssueReportMemorySchema, ReportQuestionSchema,
 };
 use super::shared::{
-    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, given, issue_update_input, lenient_id, parse_priority_opt, parse_status, parse_status_opt, repo_health_str,
+    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, ToolApiExt, ToolDisplayExt, given, issue_update_input, lenient_id, parse_priority_opt, parse_status,
+    parse_status_opt, repo_health_str,
 };
 use crate::agent::profile::text;
 use crate::issue::ChildDraft;
@@ -35,7 +37,7 @@ async fn is_approved_cron(f: &ToolRegistry, route: &Route) -> bool {
     let Some(cron_id) = route.cron_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
         return false;
     };
-    f.cron.find_async(cron_id).await.is_ok_and(|c| {
+    f.cron.find(cron_id).await.is_ok_and(|c| {
         !c.pending
             && (c.enabled || (matches!(c.when, vibevalley_protocol::CronWhen::Once(_)) && c.last_run.is_some()))
             && (c.by == ActorKind::User || !matches!(c.when, vibevalley_protocol::CronWhen::Once(_)) || c.agent.is_some())
@@ -46,13 +48,14 @@ async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier)
     if route.user {
         return Ok(());
     }
+    let rep = &replies().issue;
     match tier {
-        AuthTier::Done => Err("没成：没有用户当轮明确确认，不能把工单标记为已完成或合并（后台、巡查与定时回合一律拦截）。".into()),
+        AuthTier::Done => Err(rep.auth_done_denied.clone()),
         AuthTier::CreateAndStart | AuthTier::Split | AuthTier::Update => {
             if is_approved_cron(f, route).await {
                 Ok(())
             } else {
-                Err("没成：当前属于无用户原话的后台或巡查回合（或未批准的定时触发），缺少授权；请先在频道询问用户确认。".into())
+                Err(rep.auth_background_denied.clone())
             }
         }
     }
@@ -61,7 +64,7 @@ async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier)
 async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<(), String> {
     match who {
         Who::Orchestrator(route) => authorize_orchestrator(f, route, tier).await,
-        Who::Helper(_) => Err("没成：执行会话不能直接执行该工单管理操作。".into()),
+        Who::Helper(_) => Err(replies().issue.auth_helper_denied.clone()),
     }
 }
 
@@ -86,14 +89,14 @@ pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<St
         closed: a.closed,
         wants_user: a.wants_user,
     };
-    let found = f.issue.list_async(&filter).await.map_err(|e| e.message)?;
+    let rep = &replies().issue;
+    let found = f.issue.list_async(&filter).await.tool_msg()?;
     if found.is_empty() {
         return Ok(if a.wants_user == Some(true) {
-            "没有在等用户的工单。"
+            rep.list_empty_wants_user.clone()
         } else {
-            "没有这样的工单。"
-        }
-        .into());
+            rep.list_empty.clone()
+        });
     }
     let limit = a.limit.filter(|l| *l > 0).map(|l| l as usize).unwrap_or(20);
     let at = f.ctx.now();
@@ -103,7 +106,8 @@ pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<St
     }
     let mut out = lines.join("\n");
     if found.len() > limit {
-        out += &format!("\n（还有 {} 张没列）", found.len() - limit);
+        let count = (found.len() - limit).to_string();
+        out += &render(&rep.list_more, &[("count", &count)]);
     }
     Ok(out)
 }
@@ -122,27 +126,25 @@ pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> Result<Str
         .ok()
         .map(|runs| vibevalley_core::brief::milestones_of(&item, &runs, |s| session_names.get(s).map(|n| (*n).to_string())));
     let at = f.ctx.now();
+    let rep = &replies().issue;
     let mut lines = vec![text::issue_detail(&item, &f.who_of(&item).await, timeline.as_ref(), at)];
     if !item.attachments.is_empty() {
-        lines.push("附件本地路径：".into());
+        lines.push(rep.attachments_header.clone());
         for att in &item.attachments {
-            lines.push(format!(
-                "  - {}（{}，{} bytes）：{}",
-                att.name,
-                att.r#type,
-                att.size,
-                f.storage.path_of(&att.id).display()
+            let size = att.size.to_string();
+            let path = f.storage.path_of(&att.id).display().to_string();
+            lines.push(render(
+                &rep.attachment_item,
+                &[("name", &att.name), ("kind", &att.r#type), ("size", &size), ("path", &path)],
             ));
         }
     }
     if let Some(w) = f.worker_of(&item).await {
         lines.push(text::session_line(&w, at, Some(item.number)));
-        lines.push(format!("目录：{}", w.cwd.clone().unwrap_or_default()));
+        lines.push(render(&rep.cwd_line, &[("cwd", w.cwd.as_deref().unwrap_or(""))]));
         let last = w.last_run.as_ref().map(|r| r.summary.clone()).filter(|t| !t.is_empty());
-        lines.push(format!(
-            "上一轮完整汇报（结尾部分）：\n{}",
-            last.map(|t| text::tail(&t, 2000)).unwrap_or_else(|| "还没有".into())
-        ));
+        let body = last.map(|t| text::tail(&t, 2000)).unwrap_or_else(|| rep.none_yet.clone());
+        lines.push(render(&rep.last_report, &[("body", &body)]));
     }
     Ok(lines.join("\n"))
 }
@@ -154,7 +156,7 @@ pub(super) async fn diff(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result
     };
     Ok(match f.issue.diff_async(&item.id, None).await {
         Ok(changes) => text::changes_text(&changes),
-        Err(why) => format!("看不了改动：{}", why.message),
+        Err(why) => render(&replies().issue.diff_failed, &[("msg", &why.message)]),
     })
 }
 
@@ -176,6 +178,7 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
+    let rep = &replies().issue;
     match who {
         Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update).await?,
         Who::Helper(h) => {
@@ -183,7 +186,7 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
             if f.session_mode(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview
                 || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str())
             {
-                return Err("没成：只有正在审查这个工单的只读审查会话能调用 issue_review。".into());
+                return Err(rep.review_only_reviewer.clone());
             }
         }
     }
@@ -194,13 +197,16 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
         findings: a.findings.map(OneOrMany::into_vec),
         text: a.text,
     };
-    Ok(match f.issue.review_from_input_async(input).await.map_err(|e| e.message) {
-        Ok(done) if a.pass => format!("#{} 验收过了，等用户点完成", done.number),
-        Ok(done) => format!(
-            "#{} 没过验收，{} 处要修，已经交回给帮工",
-            done.number,
-            done.findings.iter().filter(|x| !x.resolved).count()
-        ),
+    Ok(match f.issue.review_from_input_async(input).await.tool_msg() {
+        Ok(done) if a.pass => {
+            let number = done.number.to_string();
+            render(&rep.review_passed, &[("number", &number)])
+        }
+        Ok(done) => {
+            let number = done.number.to_string();
+            let count = done.findings.iter().filter(|x| !x.resolved).count().to_string();
+            render(&rep.review_rejected, &[("number", &number), ("count", &count)])
+        }
         Err(why) => why,
     })
 }
@@ -221,54 +227,57 @@ pub(super) async fn comment(f: &ToolRegistry, _: &Who, a: CommentArgs) -> Result
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
+    let rep = &replies().issue;
     Ok(match f.issue.comment_async(&item.id, &a.text).await {
         Ok(_) => match f.worker_of(&item).await {
-            Some(w) => format!("已经在 #{} 的工单串里跟 {} 说了", item.number, w.name),
+            Some(w) => {
+                let number = item.number.to_string();
+                render(&rep.comment_sent, &[("number", &number), ("worker", &w.name)])
+            }
             None => text::nobody_on(item.number),
         },
-        Err(why) => format!("没带到：{}", why.message),
+        Err(why) => render(&rep.comment_failed, &[("msg", &why.message)]),
     })
 }
 
 pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<String, String> {
+    let rep = &replies().issue;
     let Who::Orchestrator(route) = who else {
-        return Err("没成：执行会话不能叫停工单。".into());
+        return Err(rep.stop_helper_denied.clone());
     };
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
+    let number = item.number.to_string();
     let Some(w) = f.worker_of(&item).await else {
         if route.user {
             return Ok(match f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await {
-                Ok(()) => format!("#{} 已记录人工暂停，等待用户明确恢复", item.number),
+                Ok(()) => render(&rep.stop_paused, &[("number", &number)]),
                 Err(why) => why.to_string(),
             });
         }
         return Ok(text::nobody_on(item.number));
     };
     let res = if route.user {
-        f.issue
-            .stop_with_pause_async(&item.id, HumanPauseSource::UserChat)
-            .await
-            .map_err(|e| e.to_string())
+        f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await.str_err()
     } else {
-        f.runtime.stop_async(&w.id).await.map(|_| ()).map_err(|e| e.message)
+        f.runtime.stop(&w.id).await.map(|_| ()).tool_msg()
     };
     Ok(match res {
-        Ok(()) => format!("#{} 这一轮叫停了", item.number),
+        Ok(()) => render(&rep.stopped, &[("number", &number)]),
         Err(why) => why,
     })
 }
 
 pub(super) async fn sessions(f: &ToolRegistry, _: &Who, _: EmptyArgs) -> Result<String, String> {
-    let all = f.roster_async().await;
+    let all = f.roster().await;
     if all.is_empty() {
-        return Ok("现在没有在场的帮工。".into());
+        return Ok(replies().issue.no_sessions.clone());
     }
     let mut lines = Vec::with_capacity(all.len());
     for h in &all {
-        lines.push(f.session_line_async(h).await);
+        lines.push(f.session_line(h).await);
     }
     Ok(lines.join("\n"))
 }
@@ -282,10 +291,10 @@ async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, n
         Who::Orchestrator(r) if named.is_empty() => r.picked.as_str(),
         _ => "",
     };
-    match f.profile.fleet.choose_async(brief, named, picked).await {
+    match f.profile.fleet.choose(brief, named, picked).await {
         Some(a) => Ok(Some(a.id)),
         None if named.is_empty() => Err(text::NO_AGENT_TO_DISPATCH.into()),
-        None => Err(format!("没有叫 {named} 的帮工档案或 runtime")),
+        None => Err(render(&replies().issue.no_agent_or_runtime, &[("named", named)])),
     }
 }
 
@@ -337,12 +346,14 @@ pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result
         };
         upd.agent = Some(profile.id);
     }
-    Ok(
-        match f.issue.update_from_input_async(issue_update_input(item.id, upd)).await.map_err(|e| e.message) {
-            Ok(done) => format!("改好了：{}", text::slice_from(&text::issue_line(&done, &f.who_of(&done).await, f.ctx.now()), 2)),
-            Err(why) => format!("没改：{why}"),
-        },
-    )
+    let rep = &replies().issue;
+    Ok(match f.issue.update_from_input_async(issue_update_input(item.id, upd)).await.tool_msg() {
+        Ok(done) => {
+            let line = text::issue_line(&done, &f.who_of(&done).await, f.ctx.now());
+            render(&rep.updated, &[("line", &text::slice_from(&line, 2))])
+        }
+        Err(why) => render(&rep.update_failed, &[("why", &why)]),
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -378,11 +389,12 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
         delivery_receipt: a.delivery_receipt,
         request_key: None,
     };
+    let rep = &replies().issue;
     let needed = to == IssueStatus::Todo && item.status == IssueStatus::Backlog && item.assigned_agent().is_none();
     match chosen(f, who, given(&a.agent), &format!("{}\n{}", item.title, item.description), needed).await {
         Ok(Some(agent)) => req.agent = Some(agent),
         Ok(None) => {}
-        Err(why) => return Ok(format!("没挪：{why}")),
+        Err(why) => return Ok(render(&rep.status_failed, &[("why", &why)])),
     }
     if let Who::Orchestrator(route) = who
         && route.user
@@ -393,15 +405,16 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
         upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
         let _ = f.issue.set_mandate_async(&item.id, upgraded).await;
     }
-    Ok(match f.issue.status_from_input_async(&req).await.map_err(|e| e.message) {
+    Ok(match f.issue.status_from_input_async(&req).await.tool_msg() {
         Ok(done) => {
             if to == IssueStatus::Done && done.status == IssueStatus::Done {
                 format!("#{} {}", done.number, text::closed(&done))
             } else {
-                format!("挪好了：{}", text::slice_from(&text::issue_line(&done, &f.who_of(&done).await, f.ctx.now()), 2))
+                let line = text::issue_line(&done, &f.who_of(&done).await, f.ctx.now());
+                render(&rep.status_updated, &[("line", &text::slice_from(&line, 2))])
             }
         }
-        Err(why) => format!("没挪：{why}"),
+        Err(why) => render(&rep.status_failed, &[("why", &why)]),
     })
 }
 
@@ -428,17 +441,18 @@ pub(super) struct CreateArgs {
 }
 
 pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String, String> {
+    let rep = &replies().issue;
     let Who::Orchestrator(route) = who else {
-        return Err("没成：执行会话不能通过 issue_create 建单，请使用 issue_split 拆分子工单。".into());
+        return Err(rep.create_helper_denied.clone());
     };
     if a.start && a.draft {
-        return Ok("没记：起草交回来以前开不了工。要马上做就不起草；要起草就先不开工。".into());
+        return Ok(rep.create_start_and_draft_conflict.clone());
     }
     if a.start || a.draft {
         authorize_orchestrator(f, route, AuthTier::CreateAndStart).await?;
     }
     if a.auto_submit_pr == Some(true) && !route.user {
-        return Err("没记：仅在用户当轮明确授权时才允许开启自动提交 PR。".into());
+        return Err(rep.create_auto_pr_denied.clone());
     }
     let mandate = if route.user {
         IssueMandate::explicit(&route.envelope, a.auto_submit_pr == Some(true))
@@ -451,7 +465,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     if let Some(name) = given(&a.channel) {
         match f.chat.channel_by_name(name) {
             Some(c) => channel = c,
-            None => return Ok(format!("没有 {name} 这个频道：先用 channel_list 看看有哪些，或者用 channel_create 开一个。")),
+            None => return Ok(render(&rep.create_channel_not_found, &[("name", name)])),
         }
     }
     let priority = match parse_priority_opt(&a.priority) {
@@ -468,24 +482,26 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     match explicit_repo {
         Some(r) => req.repo = Some(r),
         None if !channel.repo.is_empty() => req.repo = Some(channel.repo.clone()),
-        None if a.start => return Ok(format!("没记：#{} 没有默认仓库：填上 repo。", channel.name)),
+        None if a.start => return Ok(render(&rep.create_no_default_repo, &[("channel", &channel.name)])),
         None => {}
     }
     match chosen(f, who, named_agent.as_deref(), &brief, a.start).await {
         Ok(Some(agent)) => req.agent = Some(agent),
         Ok(None) => {}
-        Err(why) => return Ok(format!("没记：{why}")),
+        Err(why) => return Ok(render(&rep.create_failed, &[("why", &why)])),
     }
-    let applied = match f.issue.create_from_request_with_mandate_async(&req, Some(mandate)).await.map_err(|e| e.message) {
+    let applied = match f.issue.create_from_request_with_mandate_async(&req, Some(mandate)).await.tool_msg() {
         Ok(i) => i,
-        Err(why) => return Ok(format!("没记下：{why}")),
+        Err(why) => return Ok(render(&rep.create_save_failed, &[("why", &why)])),
     };
     let answer = if applied.deliver == Deliverable::Answer {
-        "（只查、交结论，不改代码）"
+        rep.deliver_answer_tag.as_str()
     } else {
         ""
     };
-    let noted = format!("记下了：#{}「{}」{answer}", applied.number, vibevalley_core::rules::short_title(&applied.title));
+    let number = applied.number.to_string();
+    let title = vibevalley_core::rules::short_title(&applied.title);
+    let noted = render(&rep.created_prefix, &[("number", &number), ("title", &title), ("answer", answer)]);
     if a.draft {
         return Ok(
             match f
@@ -495,15 +511,15 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
                     ..Default::default()
                 })
                 .await
-                .map_err(|e| e.message)
+                .tool_msg()
             {
-                Ok(_) => format!("{noted}，在备选里，帮工在起草"),
-                Err(why) => format!("{noted}，在备选里；起草没开始：{why}"),
+                Ok(_) => render(&rep.created_drafting, &[("noted", &noted)]),
+                Err(why) => render(&rep.created_draft_failed, &[("noted", &noted), ("why", &why)]),
             },
         );
     }
     if !a.start {
-        return Ok(format!("{noted}，在备选里，没开工"));
+        return Ok(render(&rep.created_backlog, &[("noted", &noted)]));
     }
     if let Err(why) = f
         .issue
@@ -518,14 +534,12 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
             request_key: None,
         })
         .await
-        .map_err(|e| e.message)
+        .tool_msg()
     {
-        return Ok(format!(
-            "{noted}，在备选里；没开工：{why}。要再开工用 issue_status_update 挪到待办，不要再建一张"
-        ));
+        return Ok(render(&rep.created_start_failed, &[("noted", &noted), ("why", &why)]));
     }
     let Ok(now_item) = f.issue(&applied.id).await else {
-        return Ok(format!("{noted}，在 #{} 排进待办：有空位就开工", channel.name));
+        return Ok(render(&rep.created_queued, &[("noted", &noted), ("channel", &channel.name)]));
     };
     Ok(match f.worker_of(&now_item).await {
         Some(h) => {
@@ -533,17 +547,27 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
                 .repo
                 .as_deref()
                 .filter(|r| !r.is_empty())
-                .map(|r| format!("去 {r}"))
-                .unwrap_or_else(|| "开工".to_string());
-            format!("{noted}，已在 #{} 派 {}（{}）{where_at}", channel.name, h.name, h.id)
+                .map(|r| render(&rep.assigned_to_repo, &[("repo", r)]))
+                .unwrap_or_else(|| rep.assigned_start.clone());
+            render(
+                &rep.created_dispatched,
+                &[
+                    ("noted", &noted),
+                    ("channel", &channel.name),
+                    ("worker", &h.name),
+                    ("worker_id", &h.id),
+                    ("where_at", &where_at),
+                ],
+            )
         }
-        None => format!("{noted}，在 #{} 排进待办：有空位就开工", channel.name),
+        None => render(&rep.created_queued, &[("noted", &noted), ("channel", &channel.name)]),
     })
 }
 
 async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protocol::Session, Issue), String> {
+    let rep = &replies().issue;
     let Who::Helper(me) = who else {
-        return Err("这个工具只给帮工用".into());
+        return Err(rep.helper_only.clone());
     };
     let issue = f
         .ctx
@@ -552,7 +576,7 @@ async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protoco
         .await
         .ok()
         .flatten()
-        .ok_or("当前不是正在处理工单的帮工会话")?;
+        .ok_or_else(|| rep.not_issue_helper.clone())?;
     Ok(((**me).clone(), issue))
 }
 
@@ -592,15 +616,16 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
         authorize_orchestrator(f, route, AuthTier::Split).await?;
     }
     let (me, mut issue) = helper_issue(f, who).await?;
+    let rep = &replies().issue;
     let mode = RunMode::from_session_issue(&me, Some(&issue));
     if mode != RunMode::Execution {
-        return Err(format!("没成：当前{}模式只读，不能调用 issue_split。", mode.label_zh()));
+        return Err(render(&rep.split_read_only, &[("mode", mode.label_zh())]));
     }
     if issue.mandate.strength != MandateStrength::Explicit {
-        return Err("没成：当前工单缺少用户或已批准定时的明确授权（Inferred Mandate），不能拆分子工单。".into());
+        return Err(rep.split_inferred_mandate.clone());
     }
     if issue.mandate.is_paused() {
-        return Err("没成：工单已由人工暂停，不能拆分子工单。".into());
+        return Err(rep.split_paused.clone());
     }
     if let Some(title) = given(&a.title) {
         issue = f
@@ -613,7 +638,7 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
                 },
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .str_err()?;
     }
     let drafts: Vec<ChildDraft> = a
         .tasks
@@ -629,9 +654,11 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
             agent: given(&t.agent).map(String::from),
         })
         .collect();
-    let children = f.issue.split_async(&issue.id, drafts).await.map_err(|e| e.to_string())?;
+    let children = f.issue.split_async(&issue.id, drafts).await.str_err()?;
     let lines: Vec<String> = children.iter().map(|c| format!("- #{} {}", c.number, c.title)).collect();
-    Ok(format!("#{} 拆成了 {} 张子工单：\n{}", issue.number, children.len(), lines.join("\n")))
+    let number = issue.number.to_string();
+    let count = children.len().to_string();
+    Ok(render(&rep.split_done, &[("number", &number), ("count", &count), ("lines", &lines.join("\n"))]))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -658,15 +685,16 @@ pub(super) struct ReportArgs {
 }
 
 pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String, String> {
+    let rep = &replies().issue;
     let Ok((me, issue)) = helper_issue(f, who).await else {
-        return Ok("当前不是正在处理工单的帮工会话，不能交回。 ".into());
+        return Ok(rep.report_not_issue_helper.clone());
     };
     let mode = RunMode::from_session_issue(&me, Some(&issue));
     if mode == RunMode::Drafting {
-        return Err("没成：当前起草模式只读，不能调用 issue_report。".into());
+        return Err(rep.report_drafting_denied.clone());
     }
     if !a.checks.is_empty() && matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
-        return Err("没成：只读协同或审查会话不能回写验收表，结论写进 summary。".into());
+        return Err(rep.report_readonly_checks_denied.clone());
     }
     if !a.checks.is_empty() {
         let Some(note_id) = issue.acceptance_note_id.as_deref() else {
@@ -678,14 +706,14 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
             run: None,
         };
         f.note
-            .acceptance_apply_checks_async(&maker, note_id, &a.checks)
+            .acceptance_apply_checks(&maker, note_id, &a.checks)
             .await
-            .map_err(|e| format!("没成：{}", e.message))?;
+            .map_err(|e| render(&rep.failed, &[("msg", &e.message)]))?;
     }
     let mut delivery_receipt = a.delivery_receipt;
     if a.pr_submit {
         if mode == RunMode::ReadOnlyAnswer {
-            return Err("没成：当前只读问答模式不能提交 PR。".into());
+            return Err(rep.report_readonly_pr_denied.clone());
         }
         let submitted_receipt = submit(f, who, Some(&a.summary)).await?;
         if delivery_receipt.is_none() {
@@ -700,8 +728,8 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
         remember: a.remember,
         delivery_receipt,
     };
-    f.runtime.report_async(&me.id, &report).await.map_err(|e| e.to_string())?;
-    Ok("报告已记录；现在用简短正文说明结果。".into())
+    f.runtime.report(&me.id, &report).await.str_err()?;
+    Ok(rep.report_recorded.clone())
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -716,7 +744,7 @@ pub(super) async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<
         Some(DeliveryReceipt::PullRequest { url, .. }) => url.clone(),
         _ => String::new(),
     };
-    Ok(format!("PR 已提交：{label}"))
+    Ok(render(&replies().issue.pr_submitted, &[("label", &label)]))
 }
 
 async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Option<DeliveryReceipt>, String> {
@@ -727,16 +755,12 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
     let (Deliverable::PullRequest, Some(cwd)) = (issue.deliver, me.cwd.clone()) else {
         return Err(t("server.issue.prSubmitUnavailable", &[]));
     };
-    let repo = vibevalley_git::Repo::discover_async(std::path::Path::new(&cwd))
+    let repo = vibevalley_git::Repo::discover(std::path::Path::new(&cwd))
         .await
-        .map_err(|e| e.to_string())?
+        .str_err()?
         .ok_or_else(|| "not a git repository".to_string())?;
-    let branch = repo
-        .head_async()
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
-    let sha = repo.commit_id_async("HEAD").await.map_err(|e| e.to_string())?;
+    let branch = repo.head().await.str_err()?.ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
+    let sha = repo.commit_id("HEAD").await.str_err()?;
     let written = match vibevalley_git::read::git_path(repo.root(), std::path::Path::new("vibevalley-pr.md")) {
         Ok(p) => tokio::fs::read_to_string(&p).await.ok().and_then(|text| pull_request_text(&text)),
         Err(_) => None,
@@ -751,7 +775,7 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
         body,
         dry_run: None,
     };
-    let data = f.pull.publish_async(&req, Some(&issue.id)).await.map_err(|e| e.message)?;
+    let data = f.pull.publish_async(&req, Some(&issue.id)).await.tool_msg()?;
     let url = data.url.clone().unwrap_or_else(|| data.branch.clone());
     let receipt = DeliveryReceipt::PullRequest {
         url,
@@ -783,20 +807,32 @@ pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> R
         .issue
         .issue_digest_get_endpoint_async(&IssueDigestGetInput { window_hours: a.window_hours }, f.ctx.clock.as_ref())
         .await
-        .map_err(|e| e.message)?;
+        .tool_msg()?;
+    let rep = &replies().issue;
     let mut parts = Vec::new();
     let p = &digest.progress;
-    parts.push(format!(
-        "## 一、近期进展与待处理\n- 待回复：{} · 待验收：{} · 卡住：{} · 进行中：{} · 近期完成：{}（运行 {} 次：完成 {} / 失败 {} / 中断 {}）",
-        p.asking.len(),
-        p.reviewing.len(),
-        p.stuck.len(),
-        p.working.len(),
-        p.completed_recent.len(),
-        p.runs_total,
-        p.runs_completed,
-        p.runs_failed,
-        p.runs_interrupted,
+    let asking = p.asking.len().to_string();
+    let reviewing = p.reviewing.len().to_string();
+    let stuck = p.stuck.len().to_string();
+    let working = p.working.len().to_string();
+    let completed_recent = p.completed_recent.len().to_string();
+    let runs_total = p.runs_total.to_string();
+    let runs_completed = p.runs_completed.to_string();
+    let runs_failed = p.runs_failed.to_string();
+    let runs_interrupted = p.runs_interrupted.to_string();
+    parts.push(render(
+        &rep.digest_progress,
+        &[
+            ("asking", &asking),
+            ("reviewing", &reviewing),
+            ("stuck", &stuck),
+            ("working", &working),
+            ("completed_recent", &completed_recent),
+            ("runs_total", &runs_total),
+            ("runs_completed", &runs_completed),
+            ("runs_failed", &runs_failed),
+            ("runs_interrupted", &runs_interrupted),
+        ],
     ));
     for item in p.asking.iter().chain(p.stuck.iter()).chain(p.reviewing.iter()).take(8) {
         let detail = if item.detail.is_empty() {
@@ -807,33 +843,47 @@ pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> R
         parts.push(format!("  - #{} {}{detail}", item.number, item.title));
     }
 
-    let mut health_lines = vec!["## 二、仓库健康度".to_string()];
+    let mut health_lines = vec![rep.digest_health_header.clone()];
     if digest.repo_health.is_empty() {
-        health_lines.push("- 暂无已挂载仓库".into());
+        health_lines.push(rep.digest_health_empty.clone());
     } else {
         for h in &digest.repo_health {
-            health_lines.push(format!(
-                "- {} [{}]（进行中 {}，待验收 {}，阻塞 {}，卡住 {}，逾期 {}）",
-                h.repo,
-                repo_health_str(h.status),
-                h.in_progress_issues,
-                h.in_review_issues,
-                h.blocked_issues,
-                h.stuck_issues,
-                h.overdue_issues
+            let in_progress = h.in_progress_issues.to_string();
+            let in_review = h.in_review_issues.to_string();
+            let blocked = h.blocked_issues.to_string();
+            let stuck = h.stuck_issues.to_string();
+            let overdue = h.overdue_issues.to_string();
+            health_lines.push(render(
+                &rep.digest_health_row,
+                &[
+                    ("repo", &h.repo),
+                    ("status", repo_health_str(h.status)),
+                    ("in_progress", &in_progress),
+                    ("in_review", &in_review),
+                    ("blocked", &blocked),
+                    ("stuck", &stuck),
+                    ("overdue", &overdue),
+                ],
             ));
         }
     }
     parts.push(health_lines.join("\n"));
 
-    let mut triage_lines = vec!["## 三、备选池梳理建议（需用户在界面或明确点击确认，绝不自动覆盖）".to_string()];
+    let mut triage_lines = vec![rep.digest_triage_header.clone()];
     if digest.triage.is_empty() {
-        triage_lines.push("- 暂无待确认的备选池建议".into());
+        triage_lines.push(rep.digest_triage_empty.clone());
     } else {
         for s in &digest.triage {
-            triage_lines.push(format!(
-                "- [{}] #{} {}：{}（原因：{}）",
-                s.id, s.issue_number, s.issue_title, s.summary, s.reason
+            let number = s.issue_number.to_string();
+            triage_lines.push(render(
+                &rep.digest_triage_row,
+                &[
+                    ("id", &s.id),
+                    ("number", &number),
+                    ("title", &s.issue_title),
+                    ("summary", &s.summary),
+                    ("reason", &s.reason),
+                ],
             ));
         }
     }
@@ -858,8 +908,9 @@ pub(super) struct TriageSuggestArgs {
 }
 
 pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -> Result<String, String> {
+    let rep = &replies().issue;
     let Who::Orchestrator(_) = who else {
-        return Err("没成：只有主助手能提交备选池梳理建议。".into());
+        return Err(rep.triage_orchestrator_only.clone());
     };
     let created = f
         .issue
@@ -882,10 +933,16 @@ pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggest
             f.ctx.clock.as_ref(),
         )
         .await
-        .map_err(|e| e.message)?;
-    Ok(format!(
-        "已记下备选池建议（尚未改动工单，等待用户点击确认）：[{}] #{} {} -> {}",
-        created.id, created.issue_number, created.issue_title, created.summary
+        .tool_msg()?;
+    let number = created.issue_number.to_string();
+    Ok(render(
+        &rep.triage_created,
+        &[
+            ("id", &created.id),
+            ("number", &number),
+            ("title", &created.issue_title),
+            ("summary", &created.summary),
+        ],
     ))
 }
 

@@ -10,43 +10,14 @@ use ts_rs::TS;
 use super::*;
 use crate::wire::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AchievementCategory {
-    #[serde(rename = "starter")]
-    Starter,
-    #[serde(rename = "harvest")]
-    Harvest,
-    #[serde(rename = "craft")]
-    Craft,
-    #[serde(rename = "thrift")]
-    Thrift,
-    #[serde(rename = "team")]
-    Team,
-    #[serde(rename = "secret")]
-    Secret,
-}
-
-impl AchievementCategory {
-    pub const ALL: [AchievementCategory; 6] = [
-        AchievementCategory::Starter,
-        AchievementCategory::Harvest,
-        AchievementCategory::Craft,
-        AchievementCategory::Thrift,
-        AchievementCategory::Team,
-        AchievementCategory::Secret,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AchievementCategory::Starter => "starter",
-            AchievementCategory::Harvest => "harvest",
-            AchievementCategory::Craft => "craft",
-            AchievementCategory::Thrift => "thrift",
-            AchievementCategory::Team => "team",
-            AchievementCategory::Secret => "secret",
-        }
+crate::wire_enum! {
+    pub enum AchievementCategory {
+        Starter => "starter",
+        Harvest => "harvest",
+        Craft => "craft",
+        Thrift => "thrift",
+        Team => "team",
+        Secret => "secret",
     }
 }
 
@@ -194,24 +165,10 @@ pub struct ProgressTitle {
     pub tier: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ShopItemKind {
-    #[serde(rename = "decoration")]
-    Decoration,
-    #[serde(rename = "template")]
-    Template,
-}
-
-impl ShopItemKind {
-    pub const ALL: [ShopItemKind; 2] = [ShopItemKind::Decoration, ShopItemKind::Template];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ShopItemKind::Decoration => "decoration",
-            ShopItemKind::Template => "template",
-        }
+crate::wire_enum! {
+    pub enum ShopItemKind {
+        Decoration => "decoration",
+        Template => "template",
     }
 }
 
@@ -259,35 +216,12 @@ pub struct ShopItem {
     pub template: Option<IssueTemplate>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum DailyTaskKind {
-    #[serde(rename = "tests_passed")]
-    TestsPassed,
-    #[serde(rename = "reviews_completed")]
-    ReviewsCompleted,
-    #[serde(rename = "clean_harvest")]
-    CleanHarvest,
-    #[serde(rename = "milestone_done")]
-    MilestoneDone,
-}
-
-impl DailyTaskKind {
-    pub const ALL: [DailyTaskKind; 4] = [
-        DailyTaskKind::TestsPassed,
-        DailyTaskKind::ReviewsCompleted,
-        DailyTaskKind::CleanHarvest,
-        DailyTaskKind::MilestoneDone,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DailyTaskKind::TestsPassed => "tests_passed",
-            DailyTaskKind::ReviewsCompleted => "reviews_completed",
-            DailyTaskKind::CleanHarvest => "clean_harvest",
-            DailyTaskKind::MilestoneDone => "milestone_done",
-        }
+crate::wire_enum! {
+    pub enum DailyTaskKind {
+        TestsPassed => "tests_passed",
+        ReviewsCompleted => "reviews_completed",
+        CleanHarvest => "clean_harvest",
+        MilestoneDone => "milestone_done",
     }
 }
 
@@ -383,97 +317,30 @@ pub struct FarmLevel {
     pub need: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Crop {
-    #[serde(rename = "empty")]
-    Empty,
-    #[serde(rename = "seeded")]
-    Seeded,
-    #[serde(rename = "sprout")]
-    Sprout,
-    #[serde(rename = "leafy")]
-    Leafy,
-    #[serde(rename = "flowering")]
-    Flowering,
-    #[serde(rename = "wheat")]
-    Wheat,
-    #[serde(rename = "carrot")]
-    Carrot,
-    #[serde(rename = "withered")]
-    Withered,
-    #[serde(rename = "weeds")]
-    Weeds,
-    #[serde(rename = "dry")]
-    Dry,
-    #[serde(rename = "harvested")]
-    Harvested,
-    #[serde(rename = "locked")]
-    Locked,
-}
-
-impl Crop {
-    pub const ALL: [Crop; 12] = [
-        Crop::Empty,
-        Crop::Seeded,
-        Crop::Sprout,
-        Crop::Leafy,
-        Crop::Flowering,
-        Crop::Wheat,
-        Crop::Carrot,
-        Crop::Withered,
-        Crop::Weeds,
-        Crop::Dry,
-        Crop::Harvested,
-        Crop::Locked,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Crop::Empty => "empty",
-            Crop::Seeded => "seeded",
-            Crop::Sprout => "sprout",
-            Crop::Leafy => "leafy",
-            Crop::Flowering => "flowering",
-            Crop::Wheat => "wheat",
-            Crop::Carrot => "carrot",
-            Crop::Withered => "withered",
-            Crop::Weeds => "weeds",
-            Crop::Dry => "dry",
-            Crop::Harvested => "harvested",
-            Crop::Locked => "locked",
-        }
+crate::wire_enum! {
+    pub enum Crop {
+        Empty => "empty",
+        Seeded => "seeded",
+        Sprout => "sprout",
+        Leafy => "leafy",
+        Flowering => "flowering",
+        Wheat => "wheat",
+        Carrot => "carrot",
+        Withered => "withered",
+        Weeds => "weeds",
+        Dry => "dry",
+        Harvested => "harvested",
+        Locked => "locked",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BadgeTone {
-    #[serde(rename = "ripe")]
-    Ripe,
-    #[serde(rename = "bug")]
-    Bug,
-    #[serde(rename = "stuck")]
-    Stuck,
-    #[serde(rename = "rest")]
-    Rest,
-    #[serde(rename = "wait")]
-    Wait,
-}
-
-impl BadgeTone {
-    pub const ALL: [BadgeTone; 5] = [BadgeTone::Ripe, BadgeTone::Bug, BadgeTone::Stuck, BadgeTone::Rest, BadgeTone::Wait];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BadgeTone::Ripe => "ripe",
-            BadgeTone::Bug => "bug",
-            BadgeTone::Stuck => "stuck",
-            BadgeTone::Rest => "rest",
-            BadgeTone::Wait => "wait",
-        }
+crate::wire_enum! {
+    pub enum BadgeTone {
+        Ripe => "ripe",
+        Bug => "bug",
+        Stuck => "stuck",
+        Rest => "rest",
+        Wait => "wait",
     }
 }
 
@@ -700,35 +567,12 @@ pub struct LedgerEntryHired {
     pub agent: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum LedgerEntryMomentKind {
-    #[serde(rename = "opened")]
-    Opened,
-    #[serde(rename = "split")]
-    Split,
-    #[serde(rename = "voice")]
-    Voice,
-    #[serde(rename = "busy6")]
-    Busy6,
-}
-
-impl LedgerEntryMomentKind {
-    pub const ALL: [LedgerEntryMomentKind; 4] = [
-        LedgerEntryMomentKind::Opened,
-        LedgerEntryMomentKind::Split,
-        LedgerEntryMomentKind::Voice,
-        LedgerEntryMomentKind::Busy6,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LedgerEntryMomentKind::Opened => "opened",
-            LedgerEntryMomentKind::Split => "split",
-            LedgerEntryMomentKind::Voice => "voice",
-            LedgerEntryMomentKind::Busy6 => "busy6",
-        }
+crate::wire_enum! {
+    pub enum LedgerEntryMomentKind {
+        Opened => "opened",
+        Split => "split",
+        Voice => "voice",
+        Busy6 => "busy6",
     }
 }
 

@@ -37,7 +37,7 @@ import { workbenchClock } from "../../../infra/base/format";
 import { useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
-import { useQueryClient } from "../../../infra/query";
+import { useEndpointMutation } from "../../../infra/query";
 import { type VvGenUiActionEvent } from "../../../infra/rich";
 import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
@@ -333,30 +333,70 @@ export function Embeds(props: { embeds: readonly Embed[] }) {
   );
 }
 
+const HANDED_EMOJI = "👀";
+
+/** Separates automated agent/session `👀` acks from human emoji reactions so acks render as a subtle status line. */
+export function partitionReactions(reactions: readonly { readonly emoji: string; readonly by: readonly string[] }[]): {
+  readonly handedBy: readonly string[];
+  readonly emojis: readonly { readonly emoji: string; readonly by: readonly string[] }[];
+} {
+  const handedBy: string[] = [];
+  const emojis: { readonly emoji: string; readonly by: readonly string[] }[] = [];
+  for (const r of reactions) {
+    if (r.emoji === HANDED_EMOJI) {
+      const humans: string[] = [];
+      for (const id of r.by) {
+        if (isHumanParticipant(id)) {
+          humans.push(id);
+        } else {
+          handedBy.push(id);
+        }
+      }
+      if (humans.length > 0) {
+        emojis.push({ emoji: r.emoji, by: humans });
+      }
+    } else if (r.by.length > 0) {
+      emojis.push(r);
+    }
+  }
+  return { handedBy, emojis };
+}
+
 export function Reactions(props: { m: ChatMessage; names: (id: string) => string; hovered?: boolean }) {
   const react = useReact();
+  const split = () => partitionReactions(props.m.reactions);
   return (
-    <View class="mt-1 mb-1 flex-row flex-wrap gap-1">
-      <Each of={props.m.reactions} key={(r) => r.emoji}>
-        {(r) => {
-          const mine = () => r().by.includes(LOCAL_USER_PARTICIPANT);
-          return (
-            <View
-              role="button"
-              testID={`reaction-${r().emoji}`}
-              accessibilityState={{ selected: mine() }}
-              accessibilityLabel={`${r().emoji} ${r().by.length}`}
-              tooltip={<Bubble text={t("web.channel.messages.reactedBy", { emoji: r().emoji, names: list(r().by.map(props.names)) })} />}
-              onPress={() => react(props.m, r().emoji, !mine())}
-              class={`flex-row items-center gap-1 rounded-full border px-2 py-0.5 ${mine() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
-            >
-              <Text class="text-xs">{r().emoji}</Text>
-              <Text class="text-xs text-ink">{String(r().by.length)}</Text>
-            </View>
-          );
-        }}
-      </Each>
-      <AddReaction m={props.m} hovered={props.hovered === true} />
+    <View class="mt-1 mb-1 gap-1">
+      <If when={split().handedBy.length > 0}>
+        <View testID="message-handed-status" class="flex-row items-center gap-1">
+          <Icon name="check" size={11} tone="faint" />
+          <Text class="text-2xs text-faint">{t("web.channel.messages.handedTo", { names: list(split().handedBy.map(props.names)) })}</Text>
+        </View>
+      </If>
+      <If when={split().emojis.length > 0}>
+        <View class="flex-row flex-wrap gap-1">
+          <Each of={split().emojis} key={(r) => r.emoji}>
+            {(r) => {
+              const mine = () => r().by.includes(LOCAL_USER_PARTICIPANT);
+              return (
+                <View
+                  role="button"
+                  testID={`reaction-${r().emoji}`}
+                  accessibilityState={{ selected: mine() }}
+                  accessibilityLabel={`${r().emoji} ${r().by.length}`}
+                  tooltip={<Bubble text={t("web.channel.messages.reactedBy", { emoji: r().emoji, names: list(r().by.map(props.names)) })} />}
+                  onPress={() => react(props.m, r().emoji, !mine())}
+                  class={`flex-row items-center gap-1 rounded-full border px-2 py-0.5 ${mine() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
+                >
+                  <Text class="text-xs">{r().emoji}</Text>
+                  <Text class="text-xs text-ink">{String(r().by.length)}</Text>
+                </View>
+              );
+            }}
+          </Each>
+          <AddReaction m={props.m} hovered={props.hovered === true} />
+        </View>
+      </If>
     </View>
   );
 }
@@ -397,38 +437,38 @@ type ToolbarMenu = "closed" | "quickEmoji" | "fullEmoji" | "more" | "confirmDele
 
 function SaveAsNoteDialog(props: { m: ChatMessage; channel: Channel | undefined; onClose: () => void }) {
   const router = useRouter();
-  const queries = useQueryClient();
   const initial = untracked(() => buildPromotedNoteDraft(props.m, props.channel));
   const title = signal(initial.title);
   const noteType = signal<NoteType>("doc");
   const content = signal(initial.content);
-  const act = createAct();
+  const createNoteMut = useEndpointMutation("note.create");
 
   const typeOptions: readonly { value: NoteType; label: string }[] = NOTE_TYPES.map((type) => ({
     value: type,
     label: noteTypeLabel(type),
   }));
 
-  const canSave = () => !act.busy() && title().trim() !== "";
+  const canSave = () => !createNoteMut.pending() && title().trim() !== "";
   const save = () => {
     const cleanTitle = title().trim();
-    if (!cleanTitle || act.busy()) return;
+    if (!cleanTitle || createNoteMut.pending()) return;
     const pickedType = noteType();
     const markdown = content();
     const channelId = props.m.channel;
-    void act.run(async () => {
-      const made = await api.note.create({
+    void createNoteMut
+      .mutate({
         title: cleanTitle,
         noteType: pickedType,
         markdown,
         channel: channelId,
         note: initial.note,
+      })
+      .then((made) => {
+        if (made === undefined) return;
+        props.onClose();
+        toast(t("web.channel.promote.noteSaved", { title: made.title }));
+        router.navigate(noteHref(made.id));
       });
-      await queries.invalidate({ prefix: ["notes"] });
-      props.onClose();
-      toast(t("web.channel.promote.noteSaved", { title: made.title }));
-      router.navigate(noteHref(made.id));
-    });
   };
 
   return (

@@ -18,7 +18,7 @@ impl Shell {
         if topics.rail {
             self.publish_host_debug(cx);
         }
-        let sidebar_ready = self.chrome.sidebar.read(cx).is_ready();
+        let sidebar_ready = self.shown_sidebar().is_some_and(|view| view.read(cx).is_ready());
         let inspector_ready = self.shown_inspector().is_some_and(|slot| slot.view.read(cx).is_ready());
         if !sidebar_ready && !inspector_ready {
             return;
@@ -150,8 +150,10 @@ impl Shell {
             Some(pv) => git_frame(pv),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
-        if let Some(r) = rail {
-            self.chrome.sidebar.update(cx, |v, cx| {
+        if let Some(r) = rail
+            && let Some(view) = self.shown_sidebar()
+        {
+            view.update(cx, |v, cx| {
                 v.push::<host_frames::Rail>(&r, cx);
             });
         }

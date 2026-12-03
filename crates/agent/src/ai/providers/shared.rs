@@ -74,10 +74,7 @@ macro_rules! impl_model_client {
                 request: &'a crate::ai::types::ChatRequest,
                 on: &'a mut (dyn FnMut(crate::ai::types::Delta) + Send),
             ) -> vibevalley_oar::BoxFuture<'a, crate::Result<crate::ai::types::Completion>> {
-                Box::pin(async move {
-                    self.complete_cancellable_async(request, &crate::ai::stream::CancelToken::never(), on)
-                        .await
-                })
+                Box::pin(async move { self.complete_request(request, &crate::ai::stream::CancelToken::never(), on).await })
             }
 
             fn complete_cancellable<'a>(
@@ -86,7 +83,7 @@ macro_rules! impl_model_client {
                 cancel: &'a crate::ai::stream::CancelToken,
                 on: &'a mut (dyn FnMut(crate::ai::types::Delta) + Send),
             ) -> vibevalley_oar::BoxFuture<'a, crate::Result<crate::ai::types::Completion>> {
-                Box::pin(self.complete_cancellable_async(request, cancel, on))
+                Box::pin(self.complete_request(request, cancel, on))
             }
         }
     };

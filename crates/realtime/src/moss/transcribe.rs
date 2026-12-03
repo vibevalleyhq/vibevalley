@@ -21,7 +21,7 @@ pub enum Source {
         bytes: Vec<u8>,
         filename: String,
     },
-    /// From [`super::Moss::upload_async`] with purpose `audio`.
+    /// From [`super::Moss::upload`] with purpose `audio`.
     FileId(String),
     /// Public HTTPS audio; MOSS refuses private and loopback hosts.
     Url(String),

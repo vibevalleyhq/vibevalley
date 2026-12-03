@@ -244,8 +244,12 @@ export abstract class VibeValleyApiMethods {
     /** A session reads the code and writes the backlog issue to the issue's format (title, description, acceptance standards), then leaves. */
     refine: (a: T.IssueRefineInput, options?: { signal?: AbortSignal }): Promise<T.Issue> => this.call("issue.refine", a, options),
     comment: {
+      /** Lists standalone comments attached directly to an issue, oldest first. */
+      list: (a: T.IssueCommentListInput, options?: { signal?: AbortSignal }): Promise<T.IssueComment[]> => this.call("issue.comment.list", a, options),
       /** To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it. */
       create: (a: T.IssueCommentCreateInput, options?: { signal?: AbortSignal }): Promise<T.Applied> => this.call("issue.comment.create", a, options),
+      /** Deletes a standalone comment belonging to an issue. */
+      delete: (a: T.IssueCommentDeleteInput, options?: { signal?: AbortSignal }): Promise<void> => this.call("issue.comment.delete", a, options),
     },
     conversation: {
       get: (a: T.IssueConversationGetInput, options?: { signal?: AbortSignal }): Promise<string | null> => this.call("issue.conversation.get", a, options),

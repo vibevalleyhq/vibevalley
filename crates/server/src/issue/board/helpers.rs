@@ -82,11 +82,11 @@ pub(in crate::issue) fn normalize_owner(owner: Option<ActorRef>) -> Option<Actor
     })
 }
 
-pub(in crate::issue) fn normalize_owner_with_driver(driver: &dyn crate::runtime::SessionDriver, owner: Option<ActorRef>) -> Option<ActorRef> {
+pub(in crate::issue) fn normalize_owner_with_port(port: &dyn super::super::execution_port::IssueExecutionPort, owner: Option<ActorRef>) -> Option<ActorRef> {
     normalize_owner(owner).and_then(|o| match o {
         ActorRef::User { .. } => Some(o),
         ActorRef::Agent { id } => {
-            let resolved = driver.resolve_agent_key(&id);
+            let resolved = port.resolve_agent_key(&id);
             let trimmed = resolved.trim();
             (!trimmed.is_empty()).then(|| ActorRef::Agent { id: trimmed.to_string() })
         }

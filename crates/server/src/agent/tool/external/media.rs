@@ -57,10 +57,10 @@ async fn tool_media_image_create(tools: &ToolRegistry, _home: Option<&Path>, too
         enhance: args.enhance.unwrap_or(false),
         watermark: args.watermark.unwrap_or(true),
     };
-    api_json(tools.note.media.create_image_for_caller_async(Caller::User, req).await)
+    api_json(tools.note.media.create_image_for_caller(Caller::User, req).await)
 }
 
 async fn tool_media_job_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: RequiredIdArgs) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &args.id)?;
-    api_json(tools.note.media.get_async(&id).await)
+    api_json(tools.note.media.get(&id).await)
 }

@@ -1,4 +1,4 @@
-import { computed, keymap, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, keymap, PanResponder, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -41,6 +41,7 @@ import { reasonOf } from "../../../infra/api";
 import { createSettled } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
 import { ready, useAgents } from "../../../infra/query";
+import { nativeTimelineComponent, type VvTimelineProps } from "../../../infra/rich";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { NoteMediaProvider } from "../doc/resolveMediaSrc";
@@ -61,6 +62,7 @@ import {
 import { BaseRowDrawer } from "./BaseRowDrawer";
 import type { ColumnQuickActions } from "./BaseSchemaPopover";
 import { BaseTableGrid } from "./BaseTableGrid";
+import { buildShiftedTimelineCell, toVvTimelineProps } from "./baseTimelineAdapter";
 import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover, BaseSortPopover } from "./BaseToolbarPopovers";
 import { CompareReviewer, type CompareReviewWrites } from "./CompareReviewer";
 
@@ -108,6 +110,36 @@ interface BaseViewProps {
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
   readonly onCreatePageForRow?: ((row: BaseRow) => Promise<NoteId | undefined>) | undefined;
+  /** Optional native `VvTimeline` component override for stories/tests; defaults to `vibevalley/rich` when present. */
+  readonly timelineComponent?: ((timelineProps: VvTimelineProps) => JSX.Element) | undefined;
+}
+
+function NativeTimelineHost(props: {
+  readonly component: (p: VvTimelineProps) => JSX.Element;
+  readonly items: VvTimelineProps["items"];
+  readonly ticks: VvTimelineProps["ticks"];
+  readonly dayWidth: number;
+  readonly labelWidth: number;
+  readonly todayDay: number | null;
+  readonly readOnly: boolean;
+  readonly onSelectItem: NonNullable<VvTimelineProps["onSelectItem"]>;
+  readonly onShiftItem: NonNullable<VvTimelineProps["onShiftItem"]>;
+}) {
+  const Comp = untracked(() => props.component);
+  return (
+    <Comp
+      testID="base-timeline-native"
+      items={props.items}
+      ticks={props.ticks}
+      dayWidth={props.dayWidth}
+      labelWidth={props.labelWidth}
+      todayDay={props.todayDay}
+      readOnly={props.readOnly}
+      onSelectItem={props.onSelectItem}
+      onShiftItem={props.onShiftItem}
+      class="min-h-80 w-full flex-1 overflow-hidden rounded-lg border border-line bg-page"
+    />
+  );
 }
 
 /** The sheet's name beside the view switch; with more than one sheet it opens a list to change to another. */
@@ -467,6 +499,23 @@ export function BaseView(props: BaseViewProps) {
     const pct = ((Date.now() - tl.minMs) / span) * 100;
     return pct >= 0 && pct <= 100 ? pct : undefined;
   });
+  const nativeTimeline = computed(() => props.timelineComponent ?? nativeTimelineComponent());
+  const nativeTimelinePayload = computed(() =>
+    toVvTimelineProps(timelineData(), {
+      scale: timelineScale(),
+      barTone: timelineBarTone,
+      isSelected: isRowSelected,
+    }),
+  );
+  const handleNativeTimelineShift = (id: string, deltaDays: number) => {
+    const tl = timelineData();
+    const dateColId = tl.dateColumnId;
+    if (dateColId === undefined) return;
+    const bar = tl.bars.find((b) => b.row.id === id);
+    if (bar === undefined) return;
+    const nextCell = buildShiftedTimelineCell(bar, deltaDays, dateColId, columnsById().get(dateColId));
+    if (nextCell !== undefined) commitCell(bar.row, dateColId, nextCell);
+  };
 
   const previewCandidates = computed(() => {
     const tColId = titleColumnId();
@@ -834,13 +883,13 @@ export function BaseView(props: BaseViewProps) {
                 <Pressable
                   role="region"
                   testID="base-board-view"
-                  class="relative min-h-0 flex-1"
+                  class="relative min-h-0 min-w-0 w-full flex-1"
                   onLayout={(e) => {
                     const w = Math.floor(e.bounds.size.width);
                     if (w !== untracked(boardViewportWidth)) boardViewportWidth.set(w);
                   }}
                 >
-                  <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
+                  <Scroll horizontal testID="base-board-scroll" class="min-h-0 min-w-0 w-full flex-1" contentClass="min-h-full flex-row items-start gap-3 p-3">
                     <Each of={boardGroups()} key={(g) => g.key}>
                       {(group) => {
                         const opt = () => {
@@ -859,7 +908,8 @@ export function BaseView(props: BaseViewProps) {
                                 height: e.bounds.size.height,
                               });
                             }}
-                            class={`w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
+                            class={`w-64 min-w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
+                            style={{ width: BOARD_LANE_WIDTH, minWidth: BOARD_LANE_WIDTH }}
                           >
                             <View class="h-6 flex-row items-center gap-1.5 px-1.5">
                               <If when={groupColumn() !== undefined}>
@@ -1039,174 +1089,193 @@ export function BaseView(props: BaseViewProps) {
                   </View>
 
                   <If when={timelineData().bars.length > 0} else={<Empty icon="clock">{t("web.note.base.empty")}</Empty>}>
-                    <View class="relative overflow-hidden rounded-lg border border-line bg-page">
-                      <View class="flex-row items-center border-b border-line bg-side px-3 py-2">
-                        <View class="relative shrink-0 flex-row items-center pr-3" style={{ width: timelineTitleWidth() }}>
-                          <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
-                          <View
-                            testID="base-timeline-title-resize"
-                            {...timelineTitleResizePan.panHandlers}
-                            class="absolute top-0 right-0 bottom-0 w-1.5 hover:bg-accent"
-                          />
-                        </View>
-                        <View
-                          class="relative h-5 min-w-0 flex-1 flex-row items-center"
-                          onLayout={(e) => {
-                            const w = Math.floor(e.bounds.size.width);
-                            if (w > 40) timelineTrackWidth.set(w);
-                          }}
-                        >
-                          <Each of={timelineData().ticks} key={(tk) => tk.key}>
-                            {(tk) => (
-                              <Text class="absolute text-2xs text-faint tabular-nums" style={{ left: `${tk().leftPct}%` }}>
-                                {tk().label}
-                              </Text>
-                            )}
-                          </Each>
-                        </View>
-                      </View>
-
-                      <Each of={timelineData().bars} key={(b) => b.row.id}>
-                        {(bar) => {
-                          const selected = () => isRowSelected(bar().row.id);
-                          const activeDraft = () => {
-                            const d = timelineDraft();
-                            return d && d.rowId === bar().row.id ? d : undefined;
-                          };
-                          const barLeft = () => activeDraft()?.leftPct ?? bar().leftPct;
-                          const barWidth = () => activeDraft()?.widthPct ?? bar().widthPct;
-                          const barTone = () => timelineBarTone(bar().row);
-                          // The title goes in the bar when it fits whole; otherwise beside it, never cut on the bar.
-                          const titleFitsInBar = () => estimateLabelWidth(bar().title) + 16 <= (barWidth() / 100) * timelineTrackWidth();
-                          const labelOnLeft = () => barLeft() + barWidth() > 70;
-                          const barTip = () => `${bar().title} · ${bar().dateLabel}`;
-
-                          const makeTimelinePan = (mode: "move" | "start" | "end") =>
-                            PanResponder.create({
-                              onStartShouldSetPanResponder: () => mode !== "move" && timelineData().dateColumnId !== undefined,
-                              onMoveShouldSetPanResponder: (_, g) => timelineData().dateColumnId !== undefined && Math.abs(g.dx) > 4,
-                              onPanResponderMove: (_, g) => {
-                                const w = Math.max(100, untracked(timelineTrackWidth));
-                                const deltaPct = (g.dx / w) * 100;
-                                const b = bar();
-                                if (mode === "move") {
-                                  const leftPct = Math.max(0, Math.min(100 - b.widthPct, b.leftPct + deltaPct));
-                                  timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.widthPct });
-                                } else if (mode === "start") {
-                                  const maxLeft = b.leftPct + b.widthPct - 4;
-                                  const leftPct = Math.max(0, Math.min(maxLeft, b.leftPct + deltaPct));
-                                  timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.leftPct + b.widthPct - leftPct });
-                                } else {
-                                  const widthPct = Math.max(4, Math.min(100 - b.leftPct, b.widthPct + deltaPct));
-                                  timelineDraft.set({ rowId: b.row.id, leftPct: b.leftPct, widthPct });
-                                }
-                              },
-                              onPanResponderRelease: (_, g) => {
-                                timelineDraft.set(undefined);
-                                const dateColId = timelineData().dateColumnId;
-                                if (!dateColId) return;
-                                const tl = timelineData();
-                                const w = Math.max(100, untracked(timelineTrackWidth));
-                                const spanMs = Math.max(DAY_MS, tl.maxMs - tl.minMs);
-                                const deltaDays = Math.round((g.dx / w) * (spanMs / DAY_MS));
-                                if (deltaDays === 0) return;
-
-                                const b = bar();
-                                let nextStart = b.startMs;
-                                let nextEnd = b.endMs - DAY_MS;
-                                if (mode === "move") {
-                                  nextStart += deltaDays * DAY_MS;
-                                  nextEnd += deltaDays * DAY_MS;
-                                } else if (mode === "start") {
-                                  nextStart = Math.min(nextEnd, nextStart + deltaDays * DAY_MS);
-                                } else {
-                                  nextEnd = Math.max(nextStart, nextEnd + deltaDays * DAY_MS);
-                                }
-                                const sStr = formatUtcIsoDay(nextStart);
-                                const eStr = formatUtcIsoDay(nextEnd);
-                                const col = columnsById().get(dateColId);
-                                if (col?.constraints?.isRange === true || b.row.cells[dateColId]?._tag === "dateRange") {
-                                  commitCell(b.row, dateColId, { _tag: "dateRange", start: sStr, end: eStr });
-                                } else {
-                                  const serialized = sStr === eStr ? sStr : `${sStr} ${BASE_DATE_RANGE_SEPARATORS[0]} ${eStr}`;
-                                  commitCell(b.row, dateColId, { _tag: "text", value: serialized });
-                                }
-                              },
-                            });
-
-                          const movePan = makeTimelinePan("move");
-                          const startPan = makeTimelinePan("start");
-                          const endPan = makeTimelinePan("end");
-
-                          return (
-                            <View
-                              role="button"
-                              testID={`base-timeline-row-${bar().row.id}`}
-                              onPress={() => selectedRowId.set(bar().row.id)}
-                              class={`flex-row items-center border-t border-line px-3 py-2 ${selected() ? "bg-selected" : "bg-page hover:bg-hover"}`}
-                            >
-                              <View class="shrink-0 flex-row items-center gap-1.5 pr-3" style={{ width: timelineTitleWidth() }}>
-                                <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{bar().title}</Text>
-                                <If when={bar().row.noteId}>
-                                  <Icon name="notes" size={11} tone="accent" />
-                                </If>
-                              </View>
-                              <View class="relative h-7 min-w-0 flex-1 justify-center">
-                                <View
-                                  {...movePan.panHandlers}
-                                  testID={`base-timeline-bar-${bar().row.id}`}
-                                  tooltip={<Bubble text={barTip()} />}
-                                  class="absolute h-5 flex-row items-center overflow-hidden rounded-sm border px-2"
-                                  style={{
-                                    left: `${barLeft()}%`,
-                                    width: `${barWidth()}%`,
-                                    borderColor: selected() ? tone("accent") : barTone() === "idle" ? tone("line-strong") : mix(barTone(), 0.6),
-                                    backgroundColor: mix(barTone(), barTone() === "idle" ? 0.18 : 0.22),
-                                  }}
-                                >
-                                  <View
-                                    testID={`base-timeline-resize-start-${bar().row.id}`}
-                                    {...startPan.panHandlers}
-                                    class="absolute top-0 bottom-0 left-0 w-1.5"
-                                  />
-                                  <If when={titleFitsInBar()}>
-                                    <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{bar().title}</Text>
-                                  </If>
-                                  <View
-                                    testID={`base-timeline-resize-end-${bar().row.id}`}
-                                    {...endPan.panHandlers}
-                                    class="absolute top-0 right-0 bottom-0 w-1.5"
-                                  />
-                                </View>
-                                <If when={!titleFitsInBar() && activeDraft() === undefined}>
-                                  <Text
-                                    testID={`base-timeline-label-${bar().row.id}`}
-                                    class={`pointer-events-none absolute truncate text-2xs text-muted ${labelOnLeft() ? "pr-1.5 text-right" : "pl-1.5"}`}
-                                    style={
-                                      labelOnLeft()
-                                        ? { right: `${100 - barLeft()}%`, maxWidth: `${barLeft()}%` }
-                                        : { left: `${barLeft() + barWidth()}%`, maxWidth: `${100 - barLeft() - barWidth()}%` }
-                                    }
-                                  >
-                                    {bar().title}
-                                  </Text>
-                                </If>
-                              </View>
+                    <If
+                      when={nativeTimeline()}
+                      else={
+                        <View class="relative overflow-hidden rounded-lg border border-line bg-page">
+                          <View class="flex-row items-center border-b border-line bg-side px-3 py-2">
+                            <View class="relative shrink-0 flex-row items-center pr-3" style={{ width: timelineTitleWidth() }}>
+                              <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
+                              <View
+                                testID="base-timeline-title-resize"
+                                {...timelineTitleResizePan.panHandlers}
+                                class="absolute top-0 right-0 bottom-0 w-1.5 hover:bg-accent"
+                              />
                             </View>
-                          );
-                        }}
-                      </Each>
-                      <If when={timelineTodayPct()}>
-                        {(pct) => (
-                          <View
-                            class="pointer-events-none absolute top-0 bottom-0"
-                            style={{ left: TIMELINE_TRACK_PADDING + timelineTitleWidth(), right: TIMELINE_TRACK_RIGHT }}
-                          >
-                            <View testID="base-timeline-today" class="absolute top-0 bottom-0 w-px bg-accent" style={{ left: `${pct()}%` }} />
+                            <View
+                              class="relative h-5 min-w-0 flex-1 flex-row items-center"
+                              onLayout={(e) => {
+                                const w = Math.floor(e.bounds.size.width);
+                                if (w > 40) timelineTrackWidth.set(w);
+                              }}
+                            >
+                              <Each of={timelineData().ticks} key={(tk) => tk.key}>
+                                {(tk) => (
+                                  <Text class="absolute text-2xs text-faint tabular-nums" style={{ left: `${tk().leftPct}%` }}>
+                                    {tk().label}
+                                  </Text>
+                                )}
+                              </Each>
+                            </View>
                           </View>
-                        )}
-                      </If>
-                    </View>
+
+                          <Each of={timelineData().bars} key={(b) => b.row.id}>
+                            {(bar) => {
+                              const selected = () => isRowSelected(bar().row.id);
+                              const activeDraft = () => {
+                                const d = timelineDraft();
+                                return d && d.rowId === bar().row.id ? d : undefined;
+                              };
+                              const barLeft = () => activeDraft()?.leftPct ?? bar().leftPct;
+                              const barWidth = () => activeDraft()?.widthPct ?? bar().widthPct;
+                              const barTone = () => timelineBarTone(bar().row);
+                              // The title goes in the bar when it fits whole; otherwise beside it, never cut on the bar.
+                              const titleFitsInBar = () => estimateLabelWidth(bar().title) + 16 <= (barWidth() / 100) * timelineTrackWidth();
+                              const labelOnLeft = () => barLeft() + barWidth() > 70;
+                              const barTip = () => `${bar().title} · ${bar().dateLabel}`;
+
+                              const makeTimelinePan = (mode: "move" | "start" | "end") =>
+                                PanResponder.create({
+                                  onStartShouldSetPanResponder: () => mode !== "move" && timelineData().dateColumnId !== undefined,
+                                  onMoveShouldSetPanResponder: (_, g) => timelineData().dateColumnId !== undefined && Math.abs(g.dx) > 4,
+                                  onPanResponderMove: (_, g) => {
+                                    const w = Math.max(100, untracked(timelineTrackWidth));
+                                    const deltaPct = (g.dx / w) * 100;
+                                    const b = bar();
+                                    if (mode === "move") {
+                                      const leftPct = Math.max(0, Math.min(100 - b.widthPct, b.leftPct + deltaPct));
+                                      timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.widthPct });
+                                    } else if (mode === "start") {
+                                      const maxLeft = b.leftPct + b.widthPct - 4;
+                                      const leftPct = Math.max(0, Math.min(maxLeft, b.leftPct + deltaPct));
+                                      timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.leftPct + b.widthPct - leftPct });
+                                    } else {
+                                      const widthPct = Math.max(4, Math.min(100 - b.leftPct, b.widthPct + deltaPct));
+                                      timelineDraft.set({ rowId: b.row.id, leftPct: b.leftPct, widthPct });
+                                    }
+                                  },
+                                  onPanResponderRelease: (_, g) => {
+                                    timelineDraft.set(undefined);
+                                    const dateColId = timelineData().dateColumnId;
+                                    if (!dateColId) return;
+                                    const tl = timelineData();
+                                    const w = Math.max(100, untracked(timelineTrackWidth));
+                                    const spanMs = Math.max(DAY_MS, tl.maxMs - tl.minMs);
+                                    const deltaDays = Math.round((g.dx / w) * (spanMs / DAY_MS));
+                                    if (deltaDays === 0) return;
+
+                                    const b = bar();
+                                    let nextStart = b.startMs;
+                                    let nextEnd = b.endMs - DAY_MS;
+                                    if (mode === "move") {
+                                      nextStart += deltaDays * DAY_MS;
+                                      nextEnd += deltaDays * DAY_MS;
+                                    } else if (mode === "start") {
+                                      nextStart = Math.min(nextEnd, nextStart + deltaDays * DAY_MS);
+                                    } else {
+                                      nextEnd = Math.max(nextStart, nextEnd + deltaDays * DAY_MS);
+                                    }
+                                    const sStr = formatUtcIsoDay(nextStart);
+                                    const eStr = formatUtcIsoDay(nextEnd);
+                                    const col = columnsById().get(dateColId);
+                                    if (col?.constraints?.isRange === true || b.row.cells[dateColId]?._tag === "dateRange") {
+                                      commitCell(b.row, dateColId, { _tag: "dateRange", start: sStr, end: eStr });
+                                    } else {
+                                      const serialized = sStr === eStr ? sStr : `${sStr} ${BASE_DATE_RANGE_SEPARATORS[0]} ${eStr}`;
+                                      commitCell(b.row, dateColId, { _tag: "text", value: serialized });
+                                    }
+                                  },
+                                });
+
+                              const movePan = makeTimelinePan("move");
+                              const startPan = makeTimelinePan("start");
+                              const endPan = makeTimelinePan("end");
+
+                              return (
+                                <View
+                                  role="button"
+                                  testID={`base-timeline-row-${bar().row.id}`}
+                                  onPress={() => selectedRowId.set(bar().row.id)}
+                                  class={`flex-row items-center border-t border-line px-3 py-2 ${selected() ? "bg-selected" : "bg-page hover:bg-hover"}`}
+                                >
+                                  <View class="shrink-0 flex-row items-center gap-1.5 pr-3" style={{ width: timelineTitleWidth() }}>
+                                    <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{bar().title}</Text>
+                                    <If when={bar().row.noteId}>
+                                      <Icon name="notes" size={11} tone="accent" />
+                                    </If>
+                                  </View>
+                                  <View class="relative h-7 min-w-0 flex-1 justify-center">
+                                    <View
+                                      {...movePan.panHandlers}
+                                      testID={`base-timeline-bar-${bar().row.id}`}
+                                      tooltip={<Bubble text={barTip()} />}
+                                      class="absolute h-5 flex-row items-center overflow-hidden rounded-sm border px-2"
+                                      style={{
+                                        left: `${barLeft()}%`,
+                                        width: `${barWidth()}%`,
+                                        borderColor: selected() ? tone("accent") : barTone() === "idle" ? tone("line-strong") : mix(barTone(), 0.6),
+                                        backgroundColor: mix(barTone(), barTone() === "idle" ? 0.18 : 0.22),
+                                      }}
+                                    >
+                                      <View
+                                        testID={`base-timeline-resize-start-${bar().row.id}`}
+                                        {...startPan.panHandlers}
+                                        class="absolute top-0 bottom-0 left-0 w-1.5"
+                                      />
+                                      <If when={titleFitsInBar()}>
+                                        <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{bar().title}</Text>
+                                      </If>
+                                      <View
+                                        testID={`base-timeline-resize-end-${bar().row.id}`}
+                                        {...endPan.panHandlers}
+                                        class="absolute top-0 right-0 bottom-0 w-1.5"
+                                      />
+                                    </View>
+                                    <If when={!titleFitsInBar() && activeDraft() === undefined}>
+                                      <Text
+                                        testID={`base-timeline-label-${bar().row.id}`}
+                                        class={`pointer-events-none absolute truncate text-2xs text-muted ${labelOnLeft() ? "pr-1.5 text-right" : "pl-1.5"}`}
+                                        style={
+                                          labelOnLeft()
+                                            ? { right: `${100 - barLeft()}%`, maxWidth: `${barLeft()}%` }
+                                            : { left: `${barLeft() + barWidth()}%`, maxWidth: `${100 - barLeft() - barWidth()}%` }
+                                        }
+                                      >
+                                        {bar().title}
+                                      </Text>
+                                    </If>
+                                  </View>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                          <If when={timelineTodayPct()}>
+                            {(pct) => (
+                              <View
+                                class="pointer-events-none absolute top-0 bottom-0"
+                                style={{ left: TIMELINE_TRACK_PADDING + timelineTitleWidth(), right: TIMELINE_TRACK_RIGHT }}
+                              >
+                                <View testID="base-timeline-today" class="absolute top-0 bottom-0 w-px bg-accent" style={{ left: `${pct()}%` }} />
+                              </View>
+                            )}
+                          </If>
+                        </View>
+                      }
+                    >
+                      {(NativeTimeline) => (
+                        <NativeTimelineHost
+                          component={NativeTimeline()}
+                          items={nativeTimelinePayload().items}
+                          ticks={nativeTimelinePayload().ticks}
+                          dayWidth={nativeTimelinePayload().dayWidth}
+                          labelWidth={timelineTitleWidth()}
+                          todayDay={nativeTimelinePayload().todayDay}
+                          readOnly={timelineData().dateColumnId === undefined}
+                          onSelectItem={(ev) => selectedRowId.set(ev.id)}
+                          onShiftItem={(ev) => handleNativeTimelineShift(ev.id, ev.deltaDays)}
+                        />
+                      )}
+                    </If>
                   </If>
                 </Scroll>
               </If>

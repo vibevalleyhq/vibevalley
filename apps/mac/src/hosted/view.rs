@@ -43,6 +43,8 @@ pub struct HostedView {
     has_content: bool,
     /// The view's engine (its QuickJS VM) runs; `false` only for a [`HostedView::deferred`] view before [`HostedView::start`].
     started: bool,
+    /// In-flight route navigation timestamp measured until the next `AppView` commit (#233 P1/P4).
+    pending_nav: Option<(String, std::time::Instant)>,
     errors: Vec<String>,
     _bridge: Option<std::sync::Arc<vibevalley_server::gateway::bridge::Client>>,
 }
@@ -281,6 +283,7 @@ impl HostedView {
             ready: false,
             has_content: false,
             started: start,
+            pending_nav: None,
             errors: Vec::new(),
             _bridge: client,
         }
@@ -322,8 +325,38 @@ impl HostedView {
         self.ready
     }
 
-    /// Whether the view has drawn a frame pushed by the host (see [`HostedView::has_content`]); notifies its observers once it has.
+    /// Tracks view-layer route-switch commit latency (#233 P1/P4) and marks first host-pushed frame content.
     fn on_commit(&mut self, cx: &mut Context<Self>) {
+        if self.ready
+            && let Some((route, started_at)) = self.pending_nav.take()
+        {
+            let commit_us = started_at.elapsed().as_micros() as u64;
+            let commit_ms = commit_us as f64 / 1000.0;
+            if commit_ms >= super::SEVERE_STALL_MS {
+                tracing::warn!(
+                    target: "perf.long_task",
+                    view = %self.view,
+                    route = %route,
+                    commit_ms,
+                    "hosted view route commit stall (>300ms)"
+                );
+            }
+            if let Some(handle) = cx.try_global::<super::ShellDebugHandle>() {
+                handle.record_view_commit(&self.view, &route, commit_us);
+            }
+            if crate::vdp_bus::vdp_enabled() && crate::vdp_bus::is_vdp_log_active() && commit_us >= super::LONG_TASK_US {
+                crate::vdp_bus::emit_log_entry(
+                    vibevalley_protocol::VdpLogLevel::Warn,
+                    "perf.view_commit",
+                    format!("view={} route={} commit_ms={commit_ms:.1}", self.view, route),
+                    Some(json!({
+                        "view": self.view,
+                        "route": route,
+                        "commitMs": (commit_ms * 100.0).round() / 100.0,
+                    })),
+                );
+            }
+        }
         if self.has_content || !self.ready || self.applied.lock().is_empty() {
             return;
         }
@@ -378,7 +411,8 @@ impl HostedView {
         self.send::<host_events::ReposChanged>(&(), cx);
     }
 
-    pub fn navigate(&self, route: &str, cx: &App) {
+    pub fn navigate(&mut self, route: &str, cx: &App) {
+        self.pending_nav = Some((route.to_owned(), std::time::Instant::now()));
         self.send::<host_events::Route>(&route.to_owned(), cx);
     }
 

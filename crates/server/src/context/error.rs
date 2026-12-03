@@ -7,8 +7,39 @@ use std::future::Future;
 use tokio::sync::Mutex as AsyncMutex;
 pub use vibevalley_core::error::{ApiResultExt, LookIn, internal, internal_ctx, missing, refused, refused_t};
 use vibevalley_i18n::t;
+use vibevalley_kit::core::fault::Reportable;
 use vibevalley_kit::time::{Clock, SharedClock, system_clock};
 use vibevalley_protocol::{ApiError, BizCode};
+
+/// Maps a [`Reportable`] error into an [`ApiError`], emitting a `tracing::warn!`
+/// when [`Reportable::should_report`] indicates a server/operational fault.
+pub fn report_to_api<E: Reportable>(err: E) -> ApiError {
+    let class = err.error_class();
+    if err.should_report() {
+        tracing::warn!(error_class = ?class, error = %err, "reporting operational error");
+    }
+    let code = match class.http_status() {
+        400 => BizCode::InvalidInput,
+        401 => BizCode::Unauthorized,
+        403 => BizCode::Forbidden,
+        404 => BizCode::NotFound,
+        409 => BizCode::Refused,
+        429 | 503 => BizCode::ServiceUnavailable,
+        _ => BizCode::InternalError,
+    };
+    ApiError::new(code, err.client_message().into_owned())
+}
+
+/// Extension methods turning `Result<T, E: Reportable>` into `Result<T, ApiError>`.
+pub trait ReportResultExt<T> {
+    fn report_api(self) -> Result<T, ApiError>;
+}
+
+impl<T, E: Reportable> ReportResultExt<T> for Result<T, E> {
+    fn report_api(self) -> Result<T, ApiError> {
+        self.map_err(report_to_api)
+    }
+}
 
 const REQUEST_KEY_MAX: usize = 64;
 const REQUEST_KEYS_KEPT: usize = 500;
@@ -108,5 +139,15 @@ mod tests {
         clock.advance(std::time::Duration::from_millis((REQUEST_KEY_TTL_MS + 1) as u64));
         let after_ttl = keys.once(Some("k1"), async { Ok(calls.fetch_add(1, Ordering::SeqCst) + 1) }).await.unwrap();
         assert_eq!(after_ttl, 2);
+    }
+
+    #[test]
+    fn report_to_api_maps_error_classes() {
+        let not_found = report_to_api(crate::service::DbError::not_found("missing row"));
+        assert_eq!(not_found.biz_code, BizCode::NotFound);
+
+        let invalid: Result<(), vibevalley_kit::task::CronError> = Err(vibevalley_kit::task::CronError::WrongFieldCount);
+        let mapped = invalid.report_api().unwrap_err();
+        assert_eq!(mapped.biz_code, BizCode::InvalidInput);
     }
 }

@@ -76,30 +76,18 @@ pub enum MachineChild {
     Sessions,
 }
 
-/// Pull request snapshot section (`checks`, `reviews`, `comments`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PullSection {
-    Checks,
-    Reviews,
-    Comments,
+crate::wire_enum! {
+    /// Pull request snapshot section (`checks`, `reviews`, `comments`).
+    pub enum PullSection {
+        Checks => "checks",
+        Reviews => "reviews",
+        Comments => "comments",
+    }
 }
 
 impl PullSection {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Checks => "checks",
-            Self::Reviews => "reviews",
-            Self::Comments => "comments",
-        }
-    }
-
     pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "checks" => Some(Self::Checks),
-            "reviews" => Some(Self::Reviews),
-            "comments" => Some(Self::Comments),
-            _ => None,
-        }
+        Self::from_wire(s)
     }
 }
 
@@ -111,20 +99,12 @@ pub enum RepoChild {
     Memory(String),
 }
 
-/// Legacy absent resources (`vv://trigger/{id}`, `vv://envelope/{id}`) that parse
-/// cleanly and resolve as missing rather than invalid URI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AbsentKind {
-    Trigger,
-    Envelope,
-}
-
-impl AbsentKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Trigger => "trigger",
-            Self::Envelope => "envelope",
-        }
+crate::wire_enum! {
+    /// Legacy absent resources (`vv://trigger/{id}`, `vv://envelope/{id}`) that parse
+    /// cleanly and resolve as missing rather than invalid URI.
+    pub enum AbsentKind {
+        Trigger => "trigger",
+        Envelope => "envelope",
     }
 }
 
@@ -284,10 +264,15 @@ impl ResourceUri {
                 id: (*id).to_string(),
                 child: Some(NoteChild::View((*view).to_string())),
             }),
-            ("note", [id, "assets", rest @ ..]) if !rest.is_empty() => Ok(Self::Note {
-                id: (*id).to_string(),
-                child: Some(NoteChild::Asset(rest.join("/"))),
-            }),
+            ("note", [id, "assets" | "asset", rest @ ..]) if !rest.is_empty() => {
+                if rest.iter().any(|seg| matches!(*seg, "." | "..")) {
+                    return Err(err("path traversal segment is not allowed in note asset path"));
+                }
+                Ok(Self::Note {
+                    id: (*id).to_string(),
+                    child: Some(NoteChild::Asset(rest.join("/"))),
+                })
+            }
             ("note", [id, "versions", n]) => {
                 let ver = n.parse::<u32>().ok().filter(|&v| v > 0).ok_or_else(|| err("invalid note version"))?;
                 Ok(Self::Note {
@@ -503,6 +488,27 @@ impl ResourceUri {
                     child: Some(RepoChild::Pull { number, section: None }),
                 })
             }
+        }
+    }
+
+    /// Returns the legacy `(EntityKind, id)` pair corresponding to this resource, if any.
+    pub fn to_entity(&self) -> Option<(EntityKind, String)> {
+        match self {
+            Self::Channel {
+                id,
+                child: Some(ChannelChild::Message(number)),
+            } => Some((EntityKind::Message, format!("{id}:{number}"))),
+            Self::Channel { id, child: None } => Some((EntityKind::Channel, id.clone())),
+            Self::Issue { id, child: None } => Some((EntityKind::Issue, id.clone())),
+            Self::Repo {
+                name,
+                child: Some(RepoChild::Pull { number, section: None }),
+            } => Some((EntityKind::Pull, format!("{name}#{number}"))),
+            Self::GithubPull { repo, number, section: None } => Some((EntityKind::Pull, format!("{repo}#{number}"))),
+            Self::Repo { name, child: None } => Some((EntityKind::Project, name.clone())),
+            Self::Note { id, child: None } => Some((EntityKind::Note, id.clone())),
+            Self::Session { id, child: None } => Some((EntityKind::Session, id.clone())),
+            _ => None,
         }
     }
 
@@ -832,6 +838,7 @@ mod tests {
             "vv://note/n1/rows/r1",
             "vv://note/n1/views/v1",
             "vv://note/n1/assets/img/hero.png",
+            "vv://note/n1/asset/img/hero.png",
             "vv://note/n1/versions/3",
             "vv://note/n1/suggestions/s1",
             "vv://note/n1/links",
@@ -891,6 +898,8 @@ mod tests {
             "vv://github/demo/pulls/0/checks",
             "vv://github/demo/pulls/3/unknown",
             "vv://note/n1/versions/0",
+            "vv://note/n1/assets/../secret.png",
+            "vv://note/n1/asset/./hero.png",
             "vv://channel/c1/messages/0",
             "vv://channel/c%ZZ/messages",
             "vv://unknown/foo",
@@ -954,10 +963,20 @@ mod tests {
         let note = ResourceUri::from_entity(EntityKind::Note, "n1").unwrap();
         assert_eq!(note.to_uri(), "vv://note/n1");
         assert_eq!(note.entity_kind(), Some(EntityKind::Note));
+        assert_eq!(note.to_entity(), Some((EntityKind::Note, "n1".into())));
 
         let msg = ResourceUri::from_entity(EntityKind::Message, "general:42").unwrap();
         assert_eq!(msg.to_uri(), "vv://channel/general/messages/42");
         assert_eq!(msg.entity_kind(), Some(EntityKind::Message));
+        assert_eq!(msg.to_entity(), Some((EntityKind::Message, "general:42".into())));
+
+        let pull = ResourceUri::from_entity(EntityKind::Pull, "vibevalley#7").unwrap();
+        assert_eq!(pull.to_uri(), "vv://repo/vibevalley/pulls/7");
+        assert_eq!(pull.to_entity(), Some((EntityKind::Pull, "vibevalley#7".into())));
+
+        let asset_alias = ResourceUri::parse("vv://note/n1/asset/img/hero.png").unwrap();
+        assert_eq!(asset_alias.to_uri(), "vv://note/n1/assets/img/hero.png");
+        assert_eq!(asset_alias.to_entity(), None);
 
         let pat_issues = ResourcePattern::parse("vv://issue/*").unwrap();
         assert!(pat_issues.matches(&ResourceUri::parse("vv://issue/i1").unwrap()));

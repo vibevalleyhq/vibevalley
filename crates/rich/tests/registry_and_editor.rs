@@ -3,8 +3,9 @@ use nsh_base::editor::{EditorHighlighter, EditorTextEdit, EditorToken, editor};
 use nsh_core::element::{Registry, Root};
 use nsh_core::prelude::*;
 use vibevalley_rich::{
-    BUNDLED_GRAMMARS, ICON_NAMES, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, SPECIFIER, ShikiEditorHighlighter, highlight_code, icon_shapes, loaded_languages,
-    register_grammar_json, registry, tokenize_scopes, vv_icon,
+    BUNDLED_GRAMMARS, ICON_NAMES, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, SPECIFIER, ShikiEditorHighlighter, VvDocTableColumn, VvDocTableRow, VvTimelineItem,
+    VvTimelineTick, VvTrajectoryStep, highlight_code, icon_shapes, loaded_languages, register_grammar_json, registry, tokenize_scopes, vv_doc_table, vv_icon,
+    vv_timeline, vv_trajectory,
 };
 
 use crate::support::TestHarness;
@@ -24,10 +25,13 @@ fn registry_exports_all_components_and_documents_every_export() {
             "VvChart",
             "VvCodeBlock",
             "VvDiagram",
+            "VvDocTable",
             "VvGenUi",
             "VvIcon",
             "VvMarkdown",
             "VvSvgStage",
+            "VvTimeline",
+            "VvTrajectory",
             "VvWhiteboard",
             "VvWidget"
         ]
@@ -44,13 +48,22 @@ fn registry_exports_all_components_and_documents_every_export() {
         "export declare const VvMarkdown:",
         "export declare const VvCodeBlock:",
         "export declare const VvDiagram:",
+        "export declare const VvDocTable:",
         "export declare const VvCanvas:",
+        "onSelectCell?: (event: VvDocTableCellEvent) => void;",
+        "onResizeColumn?: (event: VvDocTableResizeEvent) => void;",
         "export declare const VvChart:",
         "export declare const VvGenUi:",
         "export declare const VvIcon:",
         "export declare const VvSvgStage:",
+        "export declare const VvTimeline:",
+        "export declare const VvTrajectory:",
         "export declare const VvWhiteboard:",
         "export declare const VvWidget:",
+        "onSelectItem?: (event: VvTimelineItemEvent) => void;",
+        "onToggleCollapse?: (event: VvTimelineToggleEvent) => void;",
+        "onSelectStep?: (event: VvTrajectoryStepEvent) => void;",
+        "onToggleExpand?: (event: VvTrajectoryStepEvent) => void;",
         "onIssuePress?: (event: VvIssuePressEvent) => void;",
         "onGenUiAction?: (event: VvGenUiActionEvent) => void;",
         "onWidgetStateChange?: (event: VvWidgetStateEvent) => void;",
@@ -85,10 +98,13 @@ fn rich_metadata_covers_every_registered_component_and_module_without_unknown_wi
             "VvChart",
             "VvCodeBlock",
             "VvDiagram",
+            "VvDocTable",
             "VvGenUi",
             "VvIcon",
             "VvMarkdown",
             "VvSvgStage",
+            "VvTimeline",
+            "VvTrajectory",
             "VvWhiteboard",
             "VvWidget",
         ]
@@ -365,4 +381,109 @@ fn regression_toned_vv_icon_repaints_from_theme_tokens_on_appearance_switch() {
     );
     harness.set_dark(false);
     assert_eq!(ops(&harness, "Toned"), ops(&harness, "Light reference"));
+}
+
+#[component]
+fn TimelineAndTrajectoryHarness() -> impl IntoElement {
+    let ticks = vec![
+        VvTimelineTick {
+            day_index: 0,
+            label: "01".into(),
+            month_label: Some("Dec".into()),
+            weekend: Some(false),
+            today: Some(true),
+        },
+        VvTimelineTick {
+            day_index: 1,
+            label: "02".into(),
+            month_label: None,
+            weekend: Some(false),
+            today: Some(false),
+        },
+    ];
+    let items = vec![VvTimelineItem {
+        id: "i251".into(),
+        title: "Native Timeline".into(),
+        subtitle: Some("#251".into()),
+        start_day: 0.0,
+        duration_days: 2.0,
+        tone: Some("leaf".into()),
+        depth: Some(0),
+        is_parent: Some(true),
+        collapsed: Some(false),
+        selected: Some(true),
+        overdue: Some(false),
+        progress: Some(0.5),
+    }];
+    let steps = vec![VvTrajectoryStep {
+        seq: 1,
+        group_id: Some("turn-1".into()),
+        group_title: Some("Turn 1".into()),
+        kind: "tool".into(),
+        title: "cargo test".into(),
+        subtitle: Some("vibevalley-rich".into()),
+        detail: Some("all tests ok".into()),
+        tone: Some("ok".into()),
+        depth: Some(0),
+        start_ms: Some(0.0),
+        duration_ms: Some(420.0),
+        duration_label: None,
+        tokens_label: Some("400 tok".into()),
+        expanded: Some(true),
+        selected: Some(true),
+        error: Some(false),
+        running: Some(false),
+    }];
+    view()
+        .flex_col()
+        .w(px(900.0))
+        .h(px(600.0))
+        .child(vv_timeline().items(items).ticks(ticks).today_day(Some(0.5)))
+        .child(vv_trajectory().steps(steps).total_duration_ms(Some(1000.0)))
+}
+
+#[test]
+fn vv_timeline_and_vv_trajectory_mount_and_render_in_core() {
+    let harness = TestHarness::mount(Root::of::<TimelineAndTrajectoryHarness>());
+    let texts = harness.all_text_strings();
+    assert!(harness.contains_text("Native Timeline"), "expected timeline item text in {texts:?}");
+    assert!(harness.contains_text("cargo test"), "expected trajectory step text in {texts:?}");
+    assert!(harness.contains_text("all tests ok"), "expected expanded trajectory detail in {texts:?}");
+}
+
+#[component]
+fn DocTableHarness() -> impl IntoElement {
+    let columns = vec![
+        VvDocTableColumn {
+            header: "Metric".into(),
+            width: Some(180.0),
+            align: Some("left".into()),
+            sort_dir: None,
+        },
+        VvDocTableColumn {
+            header: "Latency".into(),
+            width: Some(120.0),
+            align: None,
+            sort_dir: Some("asc".into()),
+        },
+    ];
+    let rows = vec![VvDocTableRow {
+        cells: vec!["Route switch".into(), "14.2".into()],
+        height: None,
+        selected: Some(true),
+    }];
+    view()
+        .w(px(640.0))
+        .h(px(320.0))
+        .child(vv_doc_table().columns(columns).rows(rows).selected_row(Some(0)).selected_col(Some(1)))
+}
+
+#[test]
+fn vv_doc_table_mounts_and_renders_headers_and_cells_in_core() {
+    let harness = TestHarness::mount(Root::of::<DocTableHarness>());
+    let texts = harness.all_text_strings();
+    assert!(harness.contains_text("Metric"), "expected header text in {texts:?}");
+    assert!(harness.contains_text("Latency ^"), "expected sorted header text in {texts:?}");
+    assert!(harness.contains_text("Route switch"), "expected cell text in {texts:?}");
+    assert!(harness.contains_text("14.2"), "expected numeric cell text in {texts:?}");
 }

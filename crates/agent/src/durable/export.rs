@@ -55,7 +55,7 @@ impl Store {
     {
         let conv_id_owned = conv_id.to_owned();
         let bundle = self
-            .read_async(move |r| Box::pin(async move { collect_bundle(r, &conv_id_owned, opts, transform_doc).await }))
+            .read(move |r| Box::pin(async move { collect_bundle(r, &conv_id_owned, opts, transform_doc).await }))
             .await?;
 
         let manifest = ExportManifest {
@@ -69,7 +69,7 @@ impl Store {
             submissions_exported: bundle.submissions.len(),
         };
 
-        dest.write_async(move |tx| {
+        dest.write(move |tx| {
             Box::pin(async move {
                 for conv in &bundle.conversations {
                     tx.write.insert_conversation_async(conv).await?;
@@ -134,7 +134,7 @@ async fn collect_bundle<F>(r: &Read<'_>, conv_id: &str, opts: ExportOptions, mut
 where
     F: FnMut(Document, bool) -> Result<Option<Document>>,
 {
-    let root = r.conversation_async(conv_id).await?;
+    let root = r.conversation(conv_id).await?;
     if let Some(cut) = opts.at_seq
         && (cut < 0 || cut >= root.next_seq)
     {
@@ -164,7 +164,7 @@ where
             return Err(Error::Invalid("conversation fork cycle".into()));
         }
         limit = limit.min(cur.fork_entry_seq);
-        let parent = r.conversation_async(&cur.parent_id).await?;
+        let parent = r.conversation(&cur.parent_id).await?;
         let capped_max = (parent.next_seq - 1).min(limit).max(0);
         ancestor_chain.push((parent.clone(), capped_max));
         cur = parent;
@@ -186,7 +186,7 @@ where
                 entries.push(e);
             }
         }
-        for doc in r.documents_by_scope_async(CONVERSATION_SCOPE, &anc_id).await? {
+        for doc in r.documents_by_scope(CONVERSATION_SCOPE, &anc_id).await? {
             let Some(doc) = transform_doc(doc, opts.at_seq.is_some())? else {
                 continue;
             };
@@ -209,7 +209,7 @@ where
                 }
             }
         }
-        for doc in r.documents_by_scope_async(CONVERSATION_SCOPE, &root.id).await? {
+        for doc in r.documents_by_scope(CONVERSATION_SCOPE, &root.id).await? {
             let Some(doc) = transform_doc(doc, true)? else {
                 continue;
             };
@@ -226,12 +226,12 @@ where
                 continue;
             }
             conv_map.insert(cid.clone(), c);
-            for e in r.entries_async(&cid, 1).await? {
+            for e in r.entries(&cid, 1).await? {
                 if entry_keys.insert((e.conversation_id.clone(), e.seq)) {
                     entries.push(e);
                 }
             }
-            for doc in r.documents_by_scope_async(CONVERSATION_SCOPE, &cid).await? {
+            for doc in r.documents_by_scope(CONVERSATION_SCOPE, &cid).await? {
                 let Some(doc) = transform_doc(doc, false)? else {
                     continue;
                 };
@@ -239,12 +239,12 @@ where
                     documents.push(doc);
                 }
             }
-            for sub in r.submissions_async(&cid).await? {
+            for sub in r.submissions(&cid).await? {
                 sub_map.insert(sub.id.clone(), sub);
             }
 
             let mut task_queue = VecDeque::new();
-            for t in r.tasks_by_conversation_async(&cid).await? {
+            for t in r.tasks_by_conversation(&cid).await? {
                 let tid = t.id.clone();
                 if !task_map.contains_key(&tid) {
                     task_queue.push_back(t);
@@ -255,19 +255,19 @@ where
                 if task_map.contains_key(&tid) {
                     continue;
                 }
-                for child in r.children_async(&tid).await? {
+                for child in r.children(&tid).await? {
                     if !task_map.contains_key(&child.id) {
                         task_queue.push_back(child);
                     }
                 }
                 if opts.include_children {
-                    for owned_conv in r.conversations_by_owner_task_async(&tid).await? {
+                    for owned_conv in r.conversations_by_owner_task(&tid).await? {
                         if !conv_map.contains_key(&owned_conv.id) {
                             conv_queue.push_back(owned_conv);
                         }
                     }
                 }
-                for doc in r.documents_by_scope_async(TASK_SCOPE, &tid).await? {
+                for doc in r.documents_by_scope(TASK_SCOPE, &tid).await? {
                     let Some(doc) = transform_doc(doc, false)? else {
                         continue;
                     };
@@ -275,7 +275,7 @@ where
                         documents.push(doc);
                     }
                 }
-                for sig in r.signals_async(&tid, true).await? {
+                for sig in r.signals(&tid, true).await? {
                     if signal_ids.insert(sig.id.clone()) {
                         signals.push(sig);
                     }

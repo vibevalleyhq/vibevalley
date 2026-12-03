@@ -185,6 +185,9 @@ test("boardLaneWidth fits all 6 lanes cleanly at 1920px and keeps >= 288px min w
   const width1280 = boardLaneWidth(avail1280, 6);
   expect(width1280).toBeGreaterThanOrEqual(288);
   expect(6 * width1280 + 5 * BOARD_LANE_GAP).toBeGreaterThan(avail1280);
+
+  expect(boardLaneWidth(0, 6)).toBeGreaterThanOrEqual(288);
+  expect(boardLaneWidth(1200, 1)).toBeGreaterThanOrEqual(288);
 });
 
 test("cross-lane drag computes exact midline insertion slot (first / middle / end) on manually ordered open lanes", () => {

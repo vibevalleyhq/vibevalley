@@ -46,7 +46,7 @@ pub(super) struct Run {
 
 const GH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn run_async(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
+async fn run(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
     let mut cmd = vibevalley_kit::process::command(program)
         .args(args)
         .envs(env.iter().copied())
@@ -124,6 +124,46 @@ impl GitHubApiError {
             Self::Network(why) => why.clone(),
             Self::Decode => "response decode".into(),
         }
+    }
+}
+
+impl std::fmt::Display for GitHubApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
+
+impl std::error::Error for GitHubApiError {}
+
+impl vibevalley_kit::core::fault::Reportable for GitHubApiError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::MissingToken | Self::Unauthorized => ErrorClass::Unauthorized,
+            Self::Forbidden => ErrorClass::from_http_status(403),
+            Self::NotFound => ErrorClass::from_http_status(404),
+            Self::Http(status, _) => ErrorClass::from_http_status(*status),
+            Self::Network(_) => ErrorClass::Unavailable,
+            Self::Decode => ErrorClass::Internal,
+        }
+    }
+}
+
+impl From<GitHubApiError> for vibevalley_protocol::ApiError {
+    fn from(err: GitHubApiError) -> Self {
+        use vibevalley_kit::core::fault::Reportable as _;
+        use vibevalley_protocol::BizCode;
+        let code = match err {
+            GitHubApiError::Network(_) => BizCode::BadGateway,
+            _ => match err.error_class().http_status() {
+                401 => BizCode::Unauthorized,
+                403 => BizCode::Forbidden,
+                404 => BizCode::NotFound,
+                429 | 503 => BizCode::ServiceUnavailable,
+                _ => BizCode::InternalError,
+            },
+        };
+        Self::new(code, err.describe())
     }
 }
 
@@ -269,7 +309,7 @@ impl std::fmt::Debug for GhProbe {
 impl GhProbe {
     pub(super) async fn run(&self, args: &[&str]) -> Run {
         match self {
-            Self::Cli => gh_async(args).await,
+            Self::Cli => gh(args).await,
             #[cfg(test)]
             Self::Custom(f) => {
                 let f = f.clone();
@@ -284,8 +324,8 @@ impl GhProbe {
     }
 }
 
-async fn gh_async(args: &[&str]) -> Run {
-    let mut r = run_async("gh", args, None, &[("GH_HOST", "github.com"), ("GH_PROMPT_DISABLED", "1")]).await;
+async fn gh(args: &[&str]) -> Run {
+    let mut r = run("gh", args, None, &[("GH_HOST", "github.com"), ("GH_PROMPT_DISABLED", "1")]).await;
     r.out = format!("{}{}", r.out, r.err);
     r
 }
@@ -339,12 +379,7 @@ fn parse_github_probe(version: Run, auth: Option<Run>) -> GitHubStatus {
     s
 }
 
-/// Probes local `gh` installation and authentication status asynchronously.
-pub async fn probe_github_async() -> GitHubStatus {
-    probe_github_with_runner_async(&GhProbe::Cli, None).await
-}
-
-pub(super) async fn probe_github_with_runner_async(gh: &GhProbe, rest: Option<&GitHubRest>) -> GitHubStatus {
+pub(super) async fn probe_github_with_runner(gh: &GhProbe, rest: Option<&GitHubRest>) -> GitHubStatus {
     let version = gh.run(&["--version"]).await;
     if let Some(rest) = rest.filter(|r| r.has_token()) {
         let (installed, ver) = gh_version_from_output(&version);
@@ -454,7 +489,7 @@ impl GitHubCache {
     }
 }
 
-pub(super) async fn probe_capabilities_for_folders_async(
+pub(super) async fn probe_capabilities_for_folders(
     folders: Vec<(String, std::path::PathBuf, bool)>,
     probed: &GitHubStatus,
     cancel: &CancellationToken,
@@ -489,7 +524,7 @@ pub(super) async fn probe_capabilities_for_folders_async(
             if cancel.is_cancelled() {
                 return None;
             }
-            let c = probe_single_capability_async(&path, git, &cancel, rest.as_ref(), &gh).await?;
+            let c = probe_single_capability(&path, git, &cancel, rest.as_ref(), &gh).await?;
             Some((name, c))
         }
     })
@@ -499,7 +534,7 @@ pub(super) async fn probe_capabilities_for_folders_async(
     .collect()
 }
 
-pub(super) async fn probe_single_capability_async(
+pub(super) async fn probe_single_capability(
     path: &Path,
     git: bool,
     cancel: &CancellationToken,

@@ -99,22 +99,15 @@ fn ok(env: vibevalley_protocol::Envelope) -> Value {
 fn multi_human_and_multi_agent_mentions_and_human_dm() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
-    .unwrap();
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
     let call = |op, p| ok(app.router().call_as(Caller::User, op, p));
 
     let alice = ParticipantId::user("alice");
     let bob = ParticipantId::user("bob");
     vibevalley_kit::rt::block_on(async {
-        chat.ensure_human_async(&alice, "Alice").await.unwrap();
-        chat.ensure_human_async(&bob, "Bob").await.unwrap();
+        chat.ensure_human(&alice, "Alice").await.unwrap();
+        chat.ensure_human(&bob, "Bob").await.unwrap();
     });
 
     // Public channel: Alice mentions Bob and the daemon orchestrator.
@@ -133,10 +126,10 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
         }),
     );
 
-    let bob_mentions = vibevalley_kit::rt::block_on(chat.user_mentions_for_async(&bob)).unwrap();
+    let bob_mentions = vibevalley_kit::rt::block_on(chat.user_mentions_for(&bob)).unwrap();
     assert_eq!(bob_mentions.len(), 1, "Bob must receive @mention notification");
     assert_eq!(bob_mentions[0].message.from, alice.to_string());
-    let alice_mentions = vibevalley_kit::rt::block_on(chat.user_mentions_for_async(&alice)).unwrap();
+    let alice_mentions = vibevalley_kit::rt::block_on(chat.user_mentions_for(&alice)).unwrap();
     assert!(alice_mentions.is_empty(), "sender Alice must not be notified for own message");
 
     // Human-to-human DM via `channel.direct.create` with canonical ParticipantId.
@@ -151,7 +144,7 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
     assert_eq!(dm_id, dm_again, "human-to-human DM must be canonical and order-independent");
 
     let mut rx = chat.subscribe_dispatches();
-    let (dm_msg, _) = vibevalley_kit::rt::block_on(chat.say_async(Saying {
+    let (dm_msg, _) = vibevalley_kit::rt::block_on(chat.say(Saying {
         channel: Some(dm_id.clone()),
         from: Some(alice.clone()),
         from_name: Some("Alice".into()),
@@ -179,18 +172,11 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
 fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
-    .unwrap();
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
     let alice = ParticipantId::user("alice");
     let orch = ParticipantId::agent(DEFAULT_ORCHESTRATOR);
-    vibevalley_kit::rt::block_on(chat.ensure_human_async(&alice, "Alice")).unwrap();
+    vibevalley_kit::rt::block_on(chat.ensure_human(&alice, "Alice")).unwrap();
 
     let room_id = ok(app
         .router()
@@ -201,7 +187,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
 
     // Seed two worker seats in the channel so Agent -> Agent mentions hit real recipients.
     vibevalley_kit::rt::block_on(async {
-        chat.seat_async(&Seat {
+        chat.seat(&Seat {
             id: "w1".into(),
             name: "WorkerOne".into(),
             agent: Some("backend".into()),
@@ -209,7 +195,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
         })
         .await
         .unwrap();
-        chat.seat_async(&Seat {
+        chat.seat(&Seat {
             id: "w2".into(),
             name: "WorkerTwo".into(),
             agent: Some("reviewer".into()),
@@ -234,7 +220,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     // 4 consecutive Agent -> Agent mentions wake; the 5th hits HOP_LIMIT (wakes == false).
     for hop in 1..=5 {
         let (from, mention) = if hop % 2 == 1 { ("w1", "@助手") } else { ("w2", "@助手") };
-        let (msg, _) = vibevalley_kit::rt::block_on(chat.post_async(Posting {
+        let (msg, _) = vibevalley_kit::rt::block_on(chat.post(Posting {
             from: from.into(),
             channel: room_id.clone(),
             text: format!("agent hop #{hop} {mention}"),
@@ -251,7 +237,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     }
 
     // Even right after HOP_LIMIT is hit, Agent -> Human @mention must NEVER be blocked!
-    let (to_human_msg, _) = vibevalley_kit::rt::block_on(chat.post_async(Posting {
+    let (to_human_msg, _) = vibevalley_kit::rt::block_on(chat.post(Posting {
         from: "w1".into(),
         channel: room_id.clone(),
         text: "请人类介入 @Alice".into(),
@@ -263,7 +249,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     assert!(alice_d.wakes, "Agent -> Human mention must never be blocked by HOP_LIMIT");
 
     // A Human message ALWAYS wakes Agent AND resets the channel's hop counter!
-    let (human_msg, _) = vibevalley_kit::rt::block_on(chat.say_async(Saying {
+    let (human_msg, _) = vibevalley_kit::rt::block_on(chat.say(Saying {
         channel: Some(room_id.clone()),
         from: Some(alice.clone()),
         from_name: Some("Alice".into()),
@@ -278,7 +264,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
         "Human -> Agent message must never be blocked by HOP_LIMIT"
     );
 
-    let (after_reset_msg, _) = vibevalley_kit::rt::block_on(chat.post_async(Posting {
+    let (after_reset_msg, _) = vibevalley_kit::rt::block_on(chat.post(Posting {
         from: "w1".into(),
         channel: room_id.clone(),
         text: "reset 后第一跳 @助手".into(),
@@ -300,14 +286,11 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let model = RecordingModel::new([say("了解，已结合旁听上下文回复。")]);
     let cfg = vibevalley_server::Config {
-        model_client: Some(model.clone()),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
         orchestrator_listens: true,
-        ..vibevalley_server::Config::under(dir.path())
+        ..vibevalley_server::Config::for_test(dir.path())
     };
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg.clone())).unwrap();
+    let overrides = vibevalley_server::app::TestOverrides::new().with_model_client(model.clone());
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides.clone())).unwrap();
 
     // 1. Verify unified Daemon AgentSession (cwd: None, controller: Daemon) and ZERO removed orchestrator.* endpoints.
     for removed in [
@@ -319,8 +302,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     ] {
         assert!(!app.router().answers(removed), "removed endpoint {removed} must not be registered");
     }
-    let daemon =
-        vibevalley_kit::rt::block_on(app.test_internals().runtime.session_async(DEFAULT_ORCHESTRATOR)).expect("daemon AgentSession must exist on boot");
+    let daemon = vibevalley_kit::rt::block_on(app.test_internals().runtime.session(DEFAULT_ORCHESTRATOR)).expect("daemon AgentSession must exist on boot");
     assert_eq!(daemon.controller, SessionController::Daemon);
     assert_eq!(daemon.runtime, ORCHESTRATOR_RUNTIME);
     assert!(daemon.cwd.is_none(), "daemon AgentSession must run directoryless (cwd: None)");
@@ -335,7 +317,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     // 2. Send a message addressed to a worker seat (not the orchestrator) in #general where the
     //    orchestrator is a member -> orchestrator receives `wakes: false` durable PassiveContext!
     let gid = app.test_internals().channel.default_channel();
-    vibevalley_kit::rt::block_on(app.test_internals().channel.seat_async(&Seat {
+    vibevalley_kit::rt::block_on(app.test_internals().channel.seat(&Seat {
         id: "w9".into(),
         name: "小蓝".into(),
         agent: Some("backend".into()),
@@ -350,7 +332,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
 
     // Wait until DeliveryRouter settles the `wakes: false` delivery into durable PassiveContext mailbox.
     crate::support::wait_until_settled(Some(app.ctx()), Duration::from_secs(10), "passive context mailbox entry", || {
-        let entries = vibevalley_kit::rt::block_on(app.test_internals().runtime.mailbox_entries_async(DEFAULT_ORCHESTRATOR)).ok()?;
+        let entries = vibevalley_kit::rt::block_on(app.test_internals().runtime.mailbox_entries(DEFAULT_ORCHESTRATOR)).ok()?;
         entries
             .into_iter()
             .find(|e| e.source == MailboxSource::PassiveContext && e.payload.contains("预算上限是 4200 元"))
@@ -360,7 +342,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     // 3. Restart the server to verify durable PassiveContext survives crash/restart and is drained
     //    on the very next `wakes: true` turn!
     vibevalley_kit::rt::block_on(app.close());
-    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
+    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
     ok(reopened.router().call_as(
         Caller::User,
         "channel.message.send",

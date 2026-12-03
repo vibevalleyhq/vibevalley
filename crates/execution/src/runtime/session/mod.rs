@@ -28,3 +28,13 @@ pub use news::News;
 pub use report::{ANSWER_ONLY, Report, ReportQuestion, ReportStatus};
 pub use run::trigger_of;
 pub use workspace::{WorkspaceMeta, WorkspaceSnapshot, apply_workspace_input_updates};
+
+vibevalley_kit::mirror_enum!(
+    pub(super) fn stop_reason_to_outcome(vibevalley_oar::StopReason) -> vibevalley_protocol::Outcome {
+        Completed,
+    }
+    extra {
+        vibevalley_oar::StopReason::Aborted => vibevalley_protocol::Outcome::Interrupted,
+        vibevalley_oar::StopReason::Error | vibevalley_oar::StopReason::MaxTurns => vibevalley_protocol::Outcome::Failed,
+    }
+);

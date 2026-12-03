@@ -8,16 +8,16 @@ use super::Board;
 impl Board {
     /// Normalizes an optional advisory repository hint to a registered repo name when matched,
     /// without requiring the path to be a local Git repository.
-    pub(in crate::issue) async fn normalize_repo_hint_async(&self, raw: &str) -> String {
+    pub(in crate::issue) async fn normalize_repo_hint(&self, raw: &str) -> String {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return String::new();
         }
         if let Some(repos) = &self.repos {
-            if let Some(name) = repos.infer_name_for_dir_async(Path::new(trimmed)).await {
+            if let Some(name) = repos.infer_name_for_dir(Path::new(trimmed)).await {
                 return name;
             }
-            if repos.resolve_dir_async(trimmed).await.is_some() {
+            if repos.resolve_dir(trimmed).await.is_some() {
                 return trimmed.to_string();
             }
         }
@@ -26,13 +26,13 @@ impl Board {
 
     /// Resolves an optional working directory for an issue session.
     /// Returns `None` for directoryless sessions (no repo hint, remote machine, or non-local path).
-    pub(in crate::issue) async fn resolve_issue_cwd_async(&self, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
+    pub(crate) async fn resolve_issue_cwd(&self, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
         if !drive_is_local {
             return None;
         }
         let hint = issue.repo.as_deref().map(str::trim).filter(|r| !r.is_empty())?;
         if let Some(repos) = &self.repos
-            && let Some(dir) = repos.resolve_dir_async(hint).await
+            && let Some(dir) = repos.resolve_dir(hint).await
         {
             return Some(dir);
         }
@@ -44,12 +44,12 @@ impl Board {
         under_repos.is_dir().then_some(under_repos)
     }
 
-    pub(in crate::issue) async fn resolve_attachments_async(&self, ids: &[String]) -> Result<Vec<Attachment>> {
+    pub(in crate::issue) async fn resolve_attachments(&self, ids: &[String]) -> Result<Vec<Attachment>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         if let Some(storage) = &self.storage {
-            return storage.of_async(ids).await.map_err(BoardError::Api);
+            return storage.of(ids).await.map_err(BoardError::Api);
         }
         let map = self.ctx.service.storage.find_attachments_map(ids).await?;
         let mut out = Vec::with_capacity(ids.len());
@@ -123,12 +123,12 @@ impl Board {
         Ok(self.ctx.service.session.runs_for_sessions(&sids).await?)
     }
 
-    pub(in crate::issue) async fn stored_async(&self, reference: &str) -> Result<Issue> {
+    pub(crate) async fn stored_async(&self, reference: &str) -> Result<Issue> {
         self.issue_async(reference).await?.ok_or_else(|| BoardError::NoIssue(reference.to_string()))
     }
 
     /// The issue's newest session, while it is on the board.
-    pub(in crate::issue) async fn on_board_async(&self, issue: &Issue) -> Option<Session> {
+    pub(crate) async fn on_board(&self, issue: &Issue) -> Option<Session> {
         let id = issue.latest_session_id()?;
         self.session_async(id).await
     }
@@ -143,7 +143,7 @@ impl Board {
     pub async fn open_issue_for_branch_async(&self, cwd: &str, branch: &str) -> Option<Issue> {
         let cwd_canon = tokio::fs::canonicalize(cwd).await.ok();
         let inferred_repo = match &self.repos {
-            Some(repos) => repos.infer_name_for_dir_async(Path::new(cwd)).await,
+            Some(repos) => repos.infer_name_for_dir(Path::new(cwd)).await,
             None => None,
         };
         let issues = self.issues_async().await.ok()?;
@@ -175,7 +175,7 @@ impl Board {
             }
             if let Some(repo) = &issue.repo
                 && let Some(repos) = &self.repos
-                && let Some(dir) = repos.resolve_dir_async(repo).await
+                && let Some(dir) = repos.resolve_dir(repo).await
                 && tokio::fs::canonicalize(&dir).await.ok() == cwd_canon
             {
                 return Some(issue);

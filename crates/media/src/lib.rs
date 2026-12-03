@@ -153,7 +153,7 @@ impl Stop {
     }
 
     /// Waits for `duration`, returning `true` early if aborted.
-    pub(crate) async fn wait_timeout_async(&self, duration: Duration) -> bool {
+    pub(crate) async fn wait_timeout(&self, duration: Duration) -> bool {
         if self.aborted() {
             return true;
         }

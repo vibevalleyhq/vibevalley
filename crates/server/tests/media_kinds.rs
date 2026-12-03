@@ -12,7 +12,7 @@ use std::{
 };
 use vibevalley_protocol::Caller;
 use vibevalley_server::context::{Fetch, FetchError, Request, Response};
-use vibevalley_server::{App, BoxFuture, Config, create_app};
+use vibevalley_server::{App, BoxFuture, Config};
 
 struct RecordedFetch {
     inner: Arc<dyn Fetch>,
@@ -79,15 +79,12 @@ impl Network {
 fn start(dir: &std::path::Path, network: &Network) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        media_network: Some((network.vendor.clone(), network.download.clone())),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_media_network(network.vendor.clone(), network.download.clone()),
+    ))
     .unwrap()
 }
 fn ok(s: &App, op: &str, p: Value) -> Value {
@@ -121,7 +118,7 @@ fn bind(s: &App, key: &str) -> i64 {
 fn input(s: &App, kind: &str, mime: &str, name: &str, bytes: Vec<u8>) -> String {
     let made = ok(s, "media.input.create", json!({"kind":kind,"mime":mime,"name":name,"size":bytes.len()}));
     let id = made["id"].as_str().unwrap().to_string();
-    vibevalley_kit::rt::block_on(s.test_internals().storage.media_input.upload_async(&id, Box::new(Cursor::new(bytes)))).unwrap();
+    vibevalley_kit::rt::block_on(s.test_internals().storage.media_input.upload(&id, Box::new(Cursor::new(bytes)))).unwrap();
     id
 }
 fn sample(s: &App) -> String {
@@ -197,7 +194,7 @@ fn a_dialogue_and_a_designed_voice_are_followed_kept_and_released() {
     let ready = wait(&s, "talk", "ready");
     assert_eq!((&ready["format"], &ready["contentType"]), (&json!("wav"), &json!("audio/wav")));
     assert_eq!(ready["metadata"]["sampleRate"].as_f64(), Some(24000.0));
-    assert!(vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap())).is_ok());
+    assert!(vibevalley_kit::rt::block_on(s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap())).is_ok());
     // The same request is the same job; another under its id is refused; nothing is asked of the vendor twice.
     assert_eq!(ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."))["phase"], "ready");
     refused(&s, "media.dialogue.create", dialogue("talk", revision, "Something else."));

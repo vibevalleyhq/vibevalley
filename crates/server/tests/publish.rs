@@ -142,7 +142,7 @@ fn hosted_origins_are_read_strictly() {
 fn a_branch_is_previewed_pushed_and_opened() {
     vibevalley_i18n::set_locale("en");
     let f = farm();
-    let preview = vibevalley_kit::rt::block_on(f.publisher.submit_async(&SubmitBranch {
+    let preview = vibevalley_kit::rt::block_on(f.publisher.submit(&SubmitBranch {
         dry_run: Some(true),
         ..request(&f)
     }))
@@ -152,7 +152,7 @@ fn a_branch_is_previewed_pushed_and_opened() {
         (BranchCheck::Preview, false, "acme/farm")
     );
 
-    let done = vibevalley_kit::rt::block_on(f.publisher.submit_async(&request(&f))).unwrap();
+    let done = vibevalley_kit::rt::block_on(f.publisher.submit(&request(&f))).unwrap();
     assert!(done.pushed);
     assert_eq!(
         (done.number, done.url.as_deref(), done.reused),
@@ -172,24 +172,24 @@ fn a_branch_is_previewed_pushed_and_opened() {
 fn refusals_say_what_is_wrong() {
     vibevalley_i18n::set_locale("en");
     let f = farm();
-    let bad = vibevalley_kit::rt::block_on(f.publisher.submit_async(&SubmitBranch {
+    let bad = vibevalley_kit::rt::block_on(f.publisher.submit(&SubmitBranch {
         sha: "nope".into(),
         ..request(&f)
     }))
     .unwrap_err();
     assert!(bad.message.contains("cwd / sha / title"), "{}", bad.message);
-    let base = vibevalley_kit::rt::block_on(f.publisher.submit_async(&SubmitBranch {
+    let base = vibevalley_kit::rt::block_on(f.publisher.submit(&SubmitBranch {
         branch: "main".into(),
         ..request(&f)
     }))
     .unwrap_err();
     assert!(base.message.contains("checkout changed or dirty"), "{}", base.message);
     std::fs::write(f.work.join("b.txt"), "dirty").unwrap();
-    let dirty = vibevalley_kit::rt::block_on(f.publisher.submit_async(&request(&f))).unwrap_err();
+    let dirty = vibevalley_kit::rt::block_on(f.publisher.submit(&request(&f))).unwrap_err();
     assert!(dirty.message.contains("checkout changed or dirty"), "{}", dirty.message);
     std::fs::remove_file(f.work.join("b.txt")).unwrap();
     git(&f.work, &["remote", "add", "other", "https://github.com/acme/other.git"]);
-    let two = vibevalley_kit::rt::block_on(f.publisher.submit_async(&request(&f))).unwrap_err();
+    let two = vibevalley_kit::rt::block_on(f.publisher.submit(&request(&f))).unwrap_err();
     assert!(two.message.contains("ambiguous remote"), "{}", two.message);
     git(&f.work, &["remote", "remove", "other"]);
 
@@ -201,7 +201,7 @@ fn refusals_say_what_is_wrong() {
     std::fs::write(other.join("a.txt"), "three\n").unwrap();
     git(&other, &["commit", "-q", "-am", "theirs"]);
     git(&other, &["push", "-q", "origin", "main"]);
-    let clash = vibevalley_kit::rt::block_on(f.publisher.submit_async(&request(&f))).unwrap_err();
+    let clash = vibevalley_kit::rt::block_on(f.publisher.submit(&request(&f))).unwrap_err();
     assert!(clash.message.contains("main"), "{}", clash.message);
     assert!(
         std::process::Command::new("git")
@@ -223,7 +223,7 @@ fn the_repos_check_runs_before_the_push() {
     std::process::Command::new("chmod").arg("+x").arg(&check).status().unwrap();
     git(&f.work, &["add", "."]);
     git(&f.work, &["commit", "-q", "-m", "check"]);
-    let failed = vibevalley_kit::rt::block_on(f.publisher.submit_async(&request(&f))).unwrap_err();
+    let failed = vibevalley_kit::rt::block_on(f.publisher.submit(&request(&f))).unwrap_err();
     assert!(
         failed.message.contains("exit status 3") && failed.message.contains("broken"),
         "{}",
@@ -232,7 +232,7 @@ fn the_repos_check_runs_before_the_push() {
     std::fs::write(&check, "#!/bin/sh\nexit 0\n").unwrap();
     git(&f.work, &["commit", "-q", "-am", "check passes"]);
     assert_eq!(
-        vibevalley_kit::rt::block_on(f.publisher.submit_async(&request(&f))).unwrap().check,
+        vibevalley_kit::rt::block_on(f.publisher.submit(&request(&f))).unwrap().check,
         BranchCheck::Passed
     );
 }
@@ -241,17 +241,8 @@ fn the_repos_check_runs_before_the_push() {
 fn only_the_user_publishes() {
     let dir = tempfile::tempdir().unwrap();
     let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        vibevalley_server::Config {
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            ..vibevalley_server::Config::under(dir.path())
-        },
-        vibevalley_server::app::Overrides {
-            publisher: Some(Arc::new(farm().publisher)),
-            ..Default::default()
-        },
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_publisher(Arc::new(farm().publisher)),
     ))
     .unwrap();
     let asked = json!({ "cwd": "/tmp", "branch": "fix", "sha": "0", "base": "main", "title": "t", "body": "" });
@@ -268,7 +259,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     use vibevalley_oar::{Registry, scripted::ScriptedRuntime};
     use vibevalley_protocol::{Landing, PullRequest, PullRequestState};
     use vibevalley_server::Config;
-    use vibevalley_server::app::{Overrides, create_app_with_overrides};
+    use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
@@ -296,19 +287,8 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     registry.register(Arc::new(ScriptedRuntime::demo()));
 
     let started = vibevalley_kit::rt::block_on(create_app_with_overrides(
-        Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            offline_media: true,
-            orchestrator_listens: false,
-            ..Config::under(&root)
-        },
-        Overrides {
-            publisher: Some(publisher),
-            ..Default::default()
-        },
+        Config::for_test(&root),
+        TestOverrides::new().with_registry(Arc::new(registry)).offline_media().with_publisher(publisher),
     ))
     .unwrap();
 
@@ -323,10 +303,10 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     git(&repo_dir, &["push", "-q", bare.to_str().unwrap(), "main"]);
     git(&repo_dir, &["remote", "add", "origin", "https://github.com/acme/farm.git"]);
 
-    let mut coder = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut coder = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     coder.runtime = "scripted".into();
     coder.name = "Coder".into();
-    let coder = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save_async(coder)).unwrap();
+    let coder = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(coder)).unwrap();
     let agent_id = coder.id.as_str();
 
     let created = started
@@ -459,7 +439,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     use vibevalley_kit::web::routing::{get, post, put};
     use vibevalley_protocol::{BizCode, PublishPlatform, PullRequestState};
     use vibevalley_server::Config;
-    use vibevalley_server::app::{Overrides, create_app_with_overrides};
+    use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 
     #[derive(Clone, Default)]
     struct MockPrState {
@@ -557,11 +537,11 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
 
     // Missing both gh and GitHub Token returns explicit missing-credentials error.
     let no_creds_publisher = Publisher::new(missing_gh.clone(), missing_glab.clone(), Arc::new(Local(f.bare.clone())));
-    let no_creds_err = no_creds_publisher.submit_async(&request(&f)).await.unwrap_err();
+    let no_creds_err = no_creds_publisher.submit(&request(&f)).await.unwrap_err();
     assert_eq!(no_creds_err.biz_code, BizCode::RepoRefused);
     assert!(no_creds_err.message.contains("GitHub Token"), "{}", no_creds_err.message);
     let repo_hosted = hosted_origin("https://github.com/acme/farm.git").unwrap();
-    let merge_no_creds = no_creds_publisher.merge_pull_async(&repo_hosted, 7, Some("squash")).await.unwrap_err();
+    let merge_no_creds = no_creds_publisher.merge_pull(&repo_hosted, 7, Some("squash")).await.unwrap_err();
     assert_eq!(merge_no_creds.biz_code, BizCode::RepoRefused);
     assert!(merge_no_creds.message.contains("GitHub Token"), "{}", merge_no_creds.message);
 
@@ -574,17 +554,8 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
         let pub_clone = publisher.clone();
         move || {
             vibevalley_kit::rt::block_on(create_app_with_overrides(
-                Config {
-                    probe_runtimes: false,
-                    tick_crons: false,
-                    link_previews: false,
-                    orchestrator_listens: false,
-                    ..Config::under(&home)
-                },
-                Overrides {
-                    publisher: Some(pub_clone),
-                    ..Default::default()
-                },
+                Config::for_test(&home),
+                TestOverrides::new().with_publisher(pub_clone),
             ))
             .unwrap()
         }

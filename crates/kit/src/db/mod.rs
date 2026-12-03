@@ -21,7 +21,8 @@ pub use engine::{
     connect_sqlite_pool, connect_sqlite_split_pools, connect_sqlite_url, parse_sqlite_url, redact_db_url, sqlite_file_url,
 };
 pub use query::{
-    BuiltSql, CursorPage, FilterExpr, FilterOp, FilterValue, OrderSpec, QueryBuildError, QuerySpec, SortDir, SqlParam, SqlQueryBuilder, with_id_tiebreaker,
+    BuiltSql, Col, ColListValue, ColValue, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QueryBuildError, QuerySpec, QueryValue, SortDir,
+    SqlQueryBuilder, escape_like, with_id_tiebreaker,
 };
 pub use schema::{
     ActualColumn, CodecError, ExpectedTable, MAX_SQL_BIND_PARAMS, SchemaMismatchReport, TableDrift, batch_chunk_rows, chunk_slice, collect_drifts, decode_json,

@@ -12,10 +12,13 @@ use vibevalley_protocol::{
     IssueUpdateInput, NoteUpdateRequest, Priority,
 };
 
-use super::util::{BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
+use super::util::{
+    BinaryReadMeta, BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
+};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    IssueFields, RequiredIdArgs, divert_issue_body_suggestion, issue_ref, issue_update_input, lenient_id, non_empty_trimmed, require_non_empty,
+    IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, issue_ref, issue_update_input, lenient_id,
+    non_empty_trimmed, paginate_vec, require_non_empty,
 };
 use crate::channel::Saying;
 
@@ -32,8 +35,8 @@ struct IssueListArgs {
     text: Option<String>,
     #[serde(default)]
     closed: Option<bool>,
-    #[serde(default)]
-    limit: Option<i64>,
+    #[serde(flatten)]
+    page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -170,11 +173,10 @@ async fn tool_issue_evidence(tools: &ToolRegistry, _home: Option<&Path>, tool_na
         source_path: non_empty_trimmed(args.source_path),
         attachment_id: non_empty_trimmed(args.attachment_id),
     };
-    api_json(tools.note.issue_evidence_attach_async(&maker, &input).await)
+    api_json(tools.note.issue_evidence_attach(&maker, &input).await)
 }
 
 async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: IssueListArgs) -> ToolResult {
-    let limit = args.limit.unwrap_or(50).clamp(1, 200);
     let agent_filter = non_empty_trimmed(args.agent);
     let filter = IssueFilter {
         tag: None,
@@ -182,15 +184,23 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         repo: non_empty_trimmed(args.repo),
         text: non_empty_trimmed(args.text),
         closed: args.closed,
-        limit: Some(if agent_filter.is_some() { 200 } else { limit }),
+        limit: Some(500),
         wants_user: None,
     };
-    let mut issues = tools.issue.list_async(&filter).await.map_err(api_err)?;
+    let mut issues = tools.issue.list_async(&filter).await.tool_api()?;
     if let Some(agent) = agent_filter.as_deref() {
         issues.retain(|issue| matches_agent(issue, agent));
     }
-    issues.truncate(limit as usize);
-    ok_json(&json!({ "count": issues.len(), "issues": issues }))
+    let (page_items, meta) = paginate_vec(issues, args.page, 50, 200);
+    ok_json(&json!({
+        "total": meta.total,
+        "count": meta.count,
+        "offset": meta.offset,
+        "limit": meta.limit,
+        "hasMore": meta.has_more,
+        "nextOffset": meta.next_offset,
+        "issues": page_items,
+    }))
 }
 
 async fn tool_issue_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: RequiredIdArgs) -> ToolResult {
@@ -201,7 +211,7 @@ async fn tool_issue_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &
 async fn tool_issue_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: IssueCreateArgs) -> ToolResult {
     let title = require_non_empty(tool_name, "title", &args.title)?;
     let request = args.fields.into_create_request(title, args.body_note_id, args.priority, args.acceptance_preset);
-    let created: AppliedIssue = tools.issue.issue_create_endpoint_async(&request).await.map_err(api_err)?;
+    let created: AppliedIssue = tools.issue.issue_create_endpoint_async(&request).await.tool_api()?;
     if let Some(target_status) = args.status
         && target_status != created.status
     {
@@ -257,16 +267,16 @@ async fn tool_issue_update(tools: &ToolRegistry, _home: Option<&Path>, tool_name
             delivery_receipt: None,
             request_key: None,
         };
-        tools.issue.issue_status_update_endpoint_async(&req).await.map_err(api_err)?
+        tools.issue.issue_status_update_endpoint_async(&req).await.tool_api()?
     } else {
-        tools.issue.issue_update_endpoint_async(issue_update_input(id, edit)).await.map_err(api_err)?
+        tools.issue.issue_update_endpoint_async(issue_update_input(id, edit)).await.tool_api()?
     };
     if let Some(new_title) = next_title
         && !new_title.trim().is_empty()
     {
         let _ = tools
             .note
-            .update_async(&NoteUpdateRequest {
+            .update(&NoteUpdateRequest {
                 id: applied.body_note_id.clone(),
                 title: Some(new_title),
                 parent_id: None,
@@ -286,7 +296,7 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
         return Err(format!("{tool_name} requires non-empty issueId and text"));
     }
     let attachments: Vec<String> = args.attachments.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
-    let item = tools.issue.get_async(&id).await.map_err(api_err)?;
+    let item = tools.issue.get_async(&id).await.tool_api()?;
     if item.status.is_closed() {
         return Err("issue is closed; reopen before commenting".into());
     }
@@ -295,21 +305,17 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
         Some(sid) => tools.issue.session_async(sid).await.and_then(|s| s.channel_id().map(str::to_string)),
         None => None,
     };
-    let thread = tools
-        .chat
-        .issue_thread_async(&item.id, &item.title, session_channel.as_deref())
-        .await
-        .map_err(api_err)?;
+    let thread = tools.chat.issue_thread(&item.id, &item.title, session_channel.as_deref()).await.tool_api()?;
     tools
         .chat
-        .say_async(Saying {
+        .say(Saying {
             text,
             channel: Some(thread.clone()),
             attachments: attachments.clone(),
             ..Saying::default()
         })
         .await
-        .map_err(api_err)?;
+        .tool_api()?;
 
     if !attachments.is_empty() {
         if existing_channel.is_none() {
@@ -336,9 +342,7 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
 
 async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: AttachmentUploadArgs) -> ToolResult {
     let file = PathBuf::from(require_non_empty(tool_name, "path", &args.path)?);
-    let bytes = tokio::fs::read(&file)
-        .await
-        .map_err(|e| format!("File: failed to read {}: {e}", file.display()))?;
+    let bytes = tokio::fs::read(&file).await.tool_ctx(format_args!("File: failed to read {}", file.display()))?;
     let name = non_empty_trimmed(args.name)
         .or_else(|| file.file_name().and_then(|n| n.to_str()).map(ToString::to_string))
         .unwrap_or_else(|| "attachment".into());
@@ -346,7 +350,7 @@ async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool
     api_json(
         tools
             .storage
-            .attach_async(AttachmentUpload {
+            .attach(AttachmentUpload {
                 name,
                 r#type: mime,
                 data: base64::engine::general_purpose::STANDARD.encode(&bytes),
@@ -355,15 +359,15 @@ async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool
     )
 }
 
-async fn tool_attachment_read(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: AttachmentReadArgs) -> ToolResult {
+async fn tool_attachment_read(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: AttachmentReadArgs) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &args.id)?;
     let att = tools
         .storage
-        .by_id_async(&id)
+        .by_id(&id)
         .await
-        .map_err(api_err)?
+        .tool_api()?
         .ok_or_else(|| format!("attachment not found: {id}"))?;
-    let (mime, bytes) = tools.storage.read_attachment_bytes(&id).await.map_err(api_err)?;
+    let (mime, bytes) = tools.storage.read_attachment_bytes(&id).await.tool_api()?;
     let is_image = is_multimodal_image_mime(&mime);
     let b64 =
         (is_image && args.mode != Some(ReadMode::Text) && args.export_to_path.is_none()).then(|| base64::engine::general_purpose::STANDARD.encode(&bytes));
@@ -375,8 +379,22 @@ async fn tool_attachment_read(tools: &ToolRegistry, _home: Option<&Path>, tool_n
         raw_bytes: Some(&bytes),
         image_b64: b64,
         mode: args.mode,
+        export_root: home,
         export_to_path: args.export_to_path,
-        base_meta: json!({ "id": att.id, "name": att.name, "mime": mime, "size": bytes.len() }),
+        base_meta: BinaryReadMeta {
+            id: att.id.clone(),
+            mime: mime.clone(),
+            size: bytes.len() as u64,
+            name: Some(att.name.clone()),
+            path: None,
+            hash: None,
+            exported_path: None,
+            width: None,
+            height: None,
+            note_type: None,
+            seq: None,
+            version: None,
+        },
         image_extra_meta: None,
     })
     .await?

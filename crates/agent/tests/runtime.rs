@@ -251,15 +251,14 @@ async fn a_turn_cut_off_by_a_crash_finishes_when_the_session_is_resumed() {
     let store = Store::open(&dir.path().join("execution.db")).await.unwrap();
     let conv = worker_conversation("vv-crashed");
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.create_conversation_async(&conv, "deepseek-flash").await?;
-                tx.append_entry_async(&conv, "pi.system", &json!({"text": "You are helpful.", "delta": false}))
+                tx.create_conversation(&conv, "deepseek-flash").await?;
+                tx.append_entry(&conv, "pi.system", &json!({"text": "You are helpful.", "delta": false}))
                     .await?;
-                tx.append_entry_async(&conv, "pi.user", &json!({"text": "finish me", "source": "agent"}))
-                    .await?;
-                let (sub, _) = tx.submit_async(&conv, "req-crash", "prompt", &json!({"text": "finish me"}), None).await?;
-                let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                tx.append_entry(&conv, "pi.user", &json!({"text": "finish me", "source": "agent"})).await?;
+                let (sub, _) = tx.submit(&conv, "req-crash", "prompt", &json!({"text": "finish me"}), None).await?;
+                let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
                 let mut task = Task::new(GENERATION_KIND, PHASE_PREPARE);
                 task.id = format!("gen-{}", sub.id);
                 task.conversation_id = conv.clone();
@@ -268,7 +267,7 @@ async fn a_turn_cut_off_by_a_crash_finishes_when_the_session_is_resumed() {
                     "submission": sub.id,
                     "requestId": "req-crash",
                 });
-                tx.create_task_async(task).await?;
+                tx.create_task(task).await?;
                 Ok(())
             })
         })

@@ -99,7 +99,7 @@ impl Compactor {
         let conv_read = conv.to_owned();
         let (current, entries) = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok((tx.conversation_async(&conv_read).await?, tx.visible_entries_async(&conv_read).await?)) }))
+            .read(move |tx| Box::pin(async move { Ok((tx.conversation(&conv_read).await?, tx.visible_entries(&conv_read).await?)) }))
             .await?;
         let keep = if level == Level::Overflow {
             self.keep_recent.min(1)
@@ -128,10 +128,10 @@ impl Compactor {
         let conv_write = conv.to_owned();
         let base_head = current.head_seq;
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let committed = tx
-                        .compact_async(
+                        .compact(
                             &conv_write,
                             durable::Compaction {
                                 level: level.name(),
@@ -144,7 +144,7 @@ impl Compactor {
                         )
                         .await?;
                     if committed.is_some() {
-                        tx.put_document_async("conversation", &conv_write, "pi.file_ops", &json!(ops)).await?;
+                        tx.put_document("conversation", &conv_write, "pi.file_ops", &json!(ops)).await?;
                     }
                     Ok(committed)
                 })
@@ -156,7 +156,7 @@ impl Compactor {
         let conv_read = conv.to_owned();
         let tokens = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(estimate_tokens(&tx.visible_entries_async(&conv_read).await?)) }))
+            .read(move |tx| Box::pin(async move { Ok(estimate_tokens(&tx.visible_entries(&conv_read).await?)) }))
             .await?;
         if tokens >= self.hard_tokens {
             self.compact(conv, Level::Hard, None).await?;

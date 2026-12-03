@@ -31,6 +31,18 @@ impl fmt::Display for DollyError {
 
 impl std::error::Error for DollyError {}
 
+impl vibevalley_kit::core::fault::Reportable for DollyError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        vibevalley_kit::core::fault::ErrorClass::InvalidInput
+    }
+}
+
+impl From<DollyError> for vibevalley_protocol::ApiError {
+    fn from(err: DollyError) -> Self {
+        Self::new(vibevalley_protocol::BizCode::InvalidInput, err.to_string())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DollySourceKind {
     Json(Box<DollySceneSpec>),

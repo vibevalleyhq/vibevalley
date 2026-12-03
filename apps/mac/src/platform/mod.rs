@@ -6,6 +6,7 @@
 
 pub mod audio_ffi;
 pub mod capture_ffi;
+pub mod memory_ffi;
 pub mod objc_app;
 pub mod oslog_ffi;
 pub mod remote_layer_ffi;

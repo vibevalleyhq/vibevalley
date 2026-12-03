@@ -14,43 +14,14 @@ pub type VoiceId = String;
 
 pub type SpeakerId = String;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaAudioFormat {
-    #[serde(rename = "wav")]
-    Wav,
-    #[serde(rename = "mp3")]
-    Mp3,
-    #[serde(rename = "flac")]
-    Flac,
-    #[serde(rename = "aac")]
-    Aac,
-    #[serde(rename = "opus")]
-    Opus,
-    #[serde(rename = "pcm")]
-    Pcm,
-}
-
-impl MediaAudioFormat {
-    pub const ALL: [MediaAudioFormat; 6] = [
-        MediaAudioFormat::Wav,
-        MediaAudioFormat::Mp3,
-        MediaAudioFormat::Flac,
-        MediaAudioFormat::Aac,
-        MediaAudioFormat::Opus,
-        MediaAudioFormat::Pcm,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaAudioFormat::Wav => "wav",
-            MediaAudioFormat::Mp3 => "mp3",
-            MediaAudioFormat::Flac => "flac",
-            MediaAudioFormat::Aac => "aac",
-            MediaAudioFormat::Opus => "opus",
-            MediaAudioFormat::Pcm => "pcm",
-        }
+crate::wire_enum! {
+    pub enum MediaAudioFormat {
+        Wav => "wav",
+        Mp3 => "mp3",
+        Flac => "flac",
+        Aac => "aac",
+        Opus => "opus",
+        Pcm => "pcm",
     }
 }
 
@@ -236,72 +207,23 @@ pub enum MediaSource {
     Orchestrator { agent: String, channel: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaPhase {
-    #[serde(rename = "queued")]
-    Queued,
-    #[serde(rename = "generating")]
-    Generating,
-    #[serde(rename = "downloading")]
-    Downloading,
-    #[serde(rename = "ready")]
-    Ready,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "unknown")]
-    Unknown,
-    #[serde(rename = "canceled")]
-    Canceled,
-    #[serde(rename = "download_failed")]
-    DownloadFailed,
-}
-
-impl MediaPhase {
-    pub const ALL: [MediaPhase; 8] = [
-        MediaPhase::Queued,
-        MediaPhase::Generating,
-        MediaPhase::Downloading,
-        MediaPhase::Ready,
-        MediaPhase::Failed,
-        MediaPhase::Unknown,
-        MediaPhase::Canceled,
-        MediaPhase::DownloadFailed,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaPhase::Queued => "queued",
-            MediaPhase::Generating => "generating",
-            MediaPhase::Downloading => "downloading",
-            MediaPhase::Ready => "ready",
-            MediaPhase::Failed => "failed",
-            MediaPhase::Unknown => "unknown",
-            MediaPhase::Canceled => "canceled",
-            MediaPhase::DownloadFailed => "download_failed",
-        }
+crate::wire_enum! {
+    pub enum MediaPhase {
+        Queued => "queued",
+        Generating => "generating",
+        Downloading => "downloading",
+        Ready => "ready",
+        Failed => "failed",
+        Unknown => "unknown",
+        Canceled => "canceled",
+        DownloadFailed => "download_failed",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaAudioMetadataSource {
-    #[serde(rename = "file")]
-    File,
-    #[serde(rename = "provider")]
-    Provider,
-}
-
-impl MediaAudioMetadataSource {
-    pub const ALL: [MediaAudioMetadataSource; 2] = [MediaAudioMetadataSource::File, MediaAudioMetadataSource::Provider];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaAudioMetadataSource::File => "file",
-            MediaAudioMetadataSource::Provider => "provider",
-        }
+crate::wire_enum! {
+    pub enum MediaAudioMetadataSource {
+        File => "file",
+        Provider => "provider",
     }
 }
 
@@ -331,28 +253,12 @@ pub struct MediaAudioUsage {
     pub input_audio_seconds: Option<JsNumber>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum MediaInputKind {
-    #[serde(rename = "image")]
-    Image,
-    #[serde(rename = "video")]
-    Video,
-    #[serde(rename = "audio")]
-    Audio,
-}
-
-impl MediaInputKind {
-    pub const ALL: [MediaInputKind; 3] = [MediaInputKind::Image, MediaInputKind::Video, MediaInputKind::Audio];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaInputKind::Image => "image",
-            MediaInputKind::Video => "video",
-            MediaInputKind::Audio => "audio",
-        }
+crate::wire_enum! {
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum MediaInputKind {
+        Image => "image",
+        Video => "video",
+        Audio => "audio",
     }
 }
 
@@ -556,39 +462,13 @@ pub struct MediaInputRequest {
     pub size: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaInputPhase {
-    #[serde(rename = "reserved")]
-    Reserved,
-    #[serde(rename = "uploading")]
-    Uploading,
-    #[serde(rename = "ready")]
-    Ready,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "deleting")]
-    Deleting,
-}
-
-impl MediaInputPhase {
-    pub const ALL: [MediaInputPhase; 5] = [
-        MediaInputPhase::Reserved,
-        MediaInputPhase::Uploading,
-        MediaInputPhase::Ready,
-        MediaInputPhase::Failed,
-        MediaInputPhase::Deleting,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaInputPhase::Reserved => "reserved",
-            MediaInputPhase::Uploading => "uploading",
-            MediaInputPhase::Ready => "ready",
-            MediaInputPhase::Failed => "failed",
-            MediaInputPhase::Deleting => "deleting",
-        }
+crate::wire_enum! {
+    pub enum MediaInputPhase {
+        Reserved => "reserved",
+        Uploading => "uploading",
+        Ready => "ready",
+        Failed => "failed",
+        Deleting => "deleting",
     }
 }
 
@@ -612,24 +492,11 @@ pub struct MediaInput {
     pub can_delete: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaImageFormat {
-    #[serde(rename = "text")]
-    Text,
-    #[serde(rename = "layout")]
-    Layout,
-}
-
-impl MediaImageFormat {
-    pub const ALL: [MediaImageFormat; 2] = [MediaImageFormat::Text, MediaImageFormat::Layout];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaImageFormat::Text => "text",
-            MediaImageFormat::Layout => "layout",
-        }
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum MediaImageFormat {
+        Text => "text",
+        Layout => "layout",
     }
 }
 
@@ -663,21 +530,9 @@ pub struct MediaImageUsage {
     pub height: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaImageJobKind {
-    #[serde(rename = "image")]
-    Image,
-}
-
-impl MediaImageJobKind {
-    pub const ALL: [MediaImageJobKind; 1] = [MediaImageJobKind::Image];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaImageJobKind::Image => "image",
-        }
+crate::wire_enum! {
+    pub enum MediaImageJobKind {
+        Image => "image",
     }
 }
 
@@ -748,42 +603,16 @@ pub struct MediaUnderstandingAuthorization {
 
 pub type Tokens = i64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaUnderstandingStatus {
-    #[serde(rename = "completed")]
-    Completed,
-    #[serde(rename = "incomplete")]
-    Incomplete,
-}
-
-impl MediaUnderstandingStatus {
-    pub const ALL: [MediaUnderstandingStatus; 2] = [MediaUnderstandingStatus::Completed, MediaUnderstandingStatus::Incomplete];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaUnderstandingStatus::Completed => "completed",
-            MediaUnderstandingStatus::Incomplete => "incomplete",
-        }
+crate::wire_enum! {
+    pub enum MediaUnderstandingStatus {
+        Completed => "completed",
+        Incomplete => "incomplete",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaUnderstandingResultIncompleteReason {
-    #[serde(rename = "max_output_tokens")]
-    MaxOutputTokens,
-}
-
-impl MediaUnderstandingResultIncompleteReason {
-    pub const ALL: [MediaUnderstandingResultIncompleteReason; 1] = [MediaUnderstandingResultIncompleteReason::MaxOutputTokens];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaUnderstandingResultIncompleteReason::MaxOutputTokens => "max_output_tokens",
-        }
+crate::wire_enum! {
+    pub enum MediaUnderstandingResultIncompleteReason {
+        MaxOutputTokens => "max_output_tokens",
     }
 }
 
@@ -813,109 +642,33 @@ pub struct MediaUnderstandingResult {
     pub usage: MediaUnderstandingResultUsage,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaUnderstandingJobKind {
-    #[serde(rename = "understanding")]
-    Understanding,
-}
-
-impl MediaUnderstandingJobKind {
-    pub const ALL: [MediaUnderstandingJobKind; 1] = [MediaUnderstandingJobKind::Understanding];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaUnderstandingJobKind::Understanding => "understanding",
-        }
+crate::wire_enum! {
+    pub enum MediaUnderstandingJobKind {
+        Understanding => "understanding",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaUnderstandingPhase {
-    #[serde(rename = "authorized")]
-    Authorized,
-    #[serde(rename = "queued")]
-    Queued,
-    #[serde(rename = "uploading")]
-    Uploading,
-    #[serde(rename = "generating")]
-    Generating,
-    #[serde(rename = "ready")]
-    Ready,
-    #[serde(rename = "incomplete")]
-    Incomplete,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "unknown")]
-    Unknown,
-    #[serde(rename = "canceled")]
-    Canceled,
-}
-
-impl MediaUnderstandingPhase {
-    pub const ALL: [MediaUnderstandingPhase; 9] = [
-        MediaUnderstandingPhase::Authorized,
-        MediaUnderstandingPhase::Queued,
-        MediaUnderstandingPhase::Uploading,
-        MediaUnderstandingPhase::Generating,
-        MediaUnderstandingPhase::Ready,
-        MediaUnderstandingPhase::Incomplete,
-        MediaUnderstandingPhase::Failed,
-        MediaUnderstandingPhase::Unknown,
-        MediaUnderstandingPhase::Canceled,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaUnderstandingPhase::Authorized => "authorized",
-            MediaUnderstandingPhase::Queued => "queued",
-            MediaUnderstandingPhase::Uploading => "uploading",
-            MediaUnderstandingPhase::Generating => "generating",
-            MediaUnderstandingPhase::Ready => "ready",
-            MediaUnderstandingPhase::Incomplete => "incomplete",
-            MediaUnderstandingPhase::Failed => "failed",
-            MediaUnderstandingPhase::Unknown => "unknown",
-            MediaUnderstandingPhase::Canceled => "canceled",
-        }
+crate::wire_enum! {
+    pub enum MediaUnderstandingPhase {
+        Authorized => "authorized",
+        Queued => "queued",
+        Uploading => "uploading",
+        Generating => "generating",
+        Ready => "ready",
+        Incomplete => "incomplete",
+        Failed => "failed",
+        Unknown => "unknown",
+        Canceled => "canceled",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaCleanup {
-    #[serde(rename = "pending")]
-    Pending,
-    #[serde(rename = "running")]
-    Running,
-    #[serde(rename = "done")]
-    Done,
-    #[serde(rename = "blocked")]
-    Blocked,
-    #[serde(rename = "unknown")]
-    Unknown,
-}
-
-impl MediaCleanup {
-    pub const ALL: [MediaCleanup; 5] = [
-        MediaCleanup::Pending,
-        MediaCleanup::Running,
-        MediaCleanup::Done,
-        MediaCleanup::Blocked,
-        MediaCleanup::Unknown,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaCleanup::Pending => "pending",
-            MediaCleanup::Running => "running",
-            MediaCleanup::Done => "done",
-            MediaCleanup::Blocked => "blocked",
-            MediaCleanup::Unknown => "unknown",
-        }
+crate::wire_enum! {
+    pub enum MediaCleanup {
+        Pending => "pending",
+        Running => "running",
+        Done => "done",
+        Blocked => "blocked",
+        Unknown => "unknown",
     }
 }
 
@@ -989,21 +742,9 @@ pub struct MediaSpeechRequest {
     pub revision: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaSpeechJobKind {
-    #[serde(rename = "speech")]
-    Speech,
-}
-
-impl MediaSpeechJobKind {
-    pub const ALL: [MediaSpeechJobKind; 1] = [MediaSpeechJobKind::Speech];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaSpeechJobKind::Speech => "speech",
-        }
+crate::wire_enum! {
+    pub enum MediaSpeechJobKind {
+        Speech => "speech",
     }
 }
 
@@ -1071,47 +812,15 @@ pub struct FactMediaChanged {
     pub jobs: Vec<MediaJob>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum JobKind {
-    #[serde(rename = "image")]
-    Image,
-    #[serde(rename = "understanding")]
-    Understanding,
-    #[serde(rename = "speech")]
-    Speech,
-    #[serde(rename = "speakers")]
-    Speakers,
-    #[serde(rename = "voiceDesign")]
-    VoiceDesign,
-    #[serde(rename = "clone")]
-    Clone,
-    #[serde(rename = "transcription")]
-    Transcription,
-}
-
-impl JobKind {
-    pub const ALL: [JobKind; 7] = [
-        JobKind::Image,
-        JobKind::Understanding,
-        JobKind::Speech,
-        JobKind::Speakers,
-        JobKind::VoiceDesign,
-        JobKind::Clone,
-        JobKind::Transcription,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            JobKind::Image => "image",
-            JobKind::Understanding => "understanding",
-            JobKind::Speech => "speech",
-            JobKind::Speakers => "speakers",
-            JobKind::VoiceDesign => "voiceDesign",
-            JobKind::Clone => "clone",
-            JobKind::Transcription => "transcription",
-        }
+crate::wire_enum! {
+    pub enum JobKind {
+        Image => "image",
+        Understanding => "understanding",
+        Speech => "speech",
+        Speakers => "speakers",
+        VoiceDesign => "voiceDesign",
+        Clone => "clone",
+        Transcription => "transcription",
     }
 }
 
@@ -1163,81 +872,31 @@ pub struct LibraryItem {
 
 pub type LibraryItems = Vec<LibraryItem>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum LibraryOriginKind {
-    #[serde(rename = "generated")]
-    Generated,
-    #[serde(rename = "uploaded")]
-    Uploaded,
-    #[serde(rename = "fetched")]
-    Fetched,
-}
-
-impl LibraryOriginKind {
-    pub const ALL: [LibraryOriginKind; 3] = [LibraryOriginKind::Generated, LibraryOriginKind::Uploaded, LibraryOriginKind::Fetched];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LibraryOriginKind::Generated => "generated",
-            LibraryOriginKind::Uploaded => "uploaded",
-            LibraryOriginKind::Fetched => "fetched",
-        }
+crate::wire_enum! {
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum LibraryOriginKind {
+        Generated => "generated",
+        Uploaded => "uploaded",
+        Fetched => "fetched",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum LibraryFileKind {
-    #[serde(rename = "image")]
-    Image,
-    #[serde(rename = "audio")]
-    Audio,
-    #[serde(rename = "video")]
-    Video,
-    #[serde(rename = "other")]
-    Other,
-}
-
-impl LibraryFileKind {
-    pub const ALL: [LibraryFileKind; 4] = [LibraryFileKind::Image, LibraryFileKind::Audio, LibraryFileKind::Video, LibraryFileKind::Other];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LibraryFileKind::Image => "image",
-            LibraryFileKind::Audio => "audio",
-            LibraryFileKind::Video => "video",
-            LibraryFileKind::Other => "other",
-        }
+crate::wire_enum! {
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum LibraryFileKind {
+        Image => "image",
+        Audio => "audio",
+        Video => "video",
+        Other => "other",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum LibrarySort {
-    #[serde(rename = "recent")]
-    Recent,
-    #[serde(rename = "name")]
-    Name,
-    #[serde(rename = "size")]
-    Size,
-}
-
-impl LibrarySort {
-    pub const ALL: [LibrarySort; 3] = [LibrarySort::Recent, LibrarySort::Name, LibrarySort::Size];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LibrarySort::Recent => "recent",
-            LibrarySort::Name => "name",
-            LibrarySort::Size => "size",
-        }
+crate::wire_enum! {
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum LibrarySort {
+        Recent => "recent",
+        Name => "name",
+        Size => "size",
     }
 }
 

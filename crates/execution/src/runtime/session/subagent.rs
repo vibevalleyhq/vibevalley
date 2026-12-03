@@ -3,6 +3,14 @@ use vibevalley_protocol::{Session, SessionSubagents, SubagentStatus, SubagentSte
 
 use super::journal::tool_detail;
 
+vibevalley_kit::mirror_enum!(
+    fn plan_status_to_step(vibevalley_oar::SubagentPlanStatus) -> SubagentStepStatus {
+        Pending,
+        InProgress,
+        Completed,
+    }
+);
+
 pub(super) fn relevant(event: &Event) -> bool {
     match &event.kind {
         EventKind::TurnStarted { .. } | EventKind::TurnFinished { .. } | EventKind::SessionEnded => event.agent_path.is_empty(),
@@ -47,11 +55,7 @@ pub(super) fn observe(session: &Session, run: &str, root: &str, event: &Event) -
                 .iter()
                 .map(|s| SubagentStep {
                     step: bounded(&s.step),
-                    status: match s.status {
-                        vibevalley_oar::SubagentPlanStatus::Pending => SubagentStepStatus::Pending,
-                        vibevalley_oar::SubagentPlanStatus::InProgress => SubagentStepStatus::InProgress,
-                        vibevalley_oar::SubagentPlanStatus::Completed => SubagentStepStatus::Completed,
-                    },
+                    status: plan_status_to_step(s.status),
                 })
                 .collect::<Vec<_>>();
             if target.steps.as_ref() != Some(&steps) {
@@ -181,7 +185,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-pub(super) async fn read_back_async<'a, F>(summary: &mut SessionSubagents, mut read: F, confirmed_at: impl Fn() -> i64) -> bool
+pub(super) async fn read_back<'a, F>(summary: &mut SessionSubagents, mut read: F, confirmed_at: impl Fn() -> i64) -> bool
 where
     F: for<'b> FnMut(&'b str, Option<&'b str>) -> vibevalley_oar::BoxFuture<'b, vibevalley_oar::Result<vibevalley_oar::SubagentSnapshot>>,
 {
@@ -245,7 +249,7 @@ mod tests {
         done.turn_id = Some("finished".into());
         done.status = Some(SubagentStatus::Errored);
         assert!(
-            read_back_async(
+            read_back(
                 &mut summary,
                 |id, turn| {
                     let id = id.to_owned();

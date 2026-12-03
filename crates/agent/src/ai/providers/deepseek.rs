@@ -74,13 +74,8 @@ impl OpenAiClient {
         })
     }
 
-    pub(crate) async fn complete_cancellable_async(
-        &self,
-        request: &ChatRequest,
-        cancel: &CancelToken,
-        on: &mut (dyn FnMut(Delta) + Send),
-    ) -> Result<Completion> {
-        self.0.complete_cancellable_async(request, cancel, on).await
+    pub(crate) async fn complete_request(&self, request: &ChatRequest, cancel: &CancelToken, on: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion> {
+        self.0.complete_request(request, cancel, on).await
     }
 }
 

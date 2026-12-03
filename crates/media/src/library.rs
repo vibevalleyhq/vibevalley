@@ -93,7 +93,7 @@ impl Library {
                     let weak = weak.clone();
                     async move {
                         let Some(l) = weak.upgrade() else { return false };
-                        if let Err(e) = l.record_made_async(&jobs).await {
+                        if let Err(e) = l.record_made(&jobs).await {
                             tracing::warn!(error = %e.message, "library recording failed");
                         }
                         true
@@ -108,19 +108,19 @@ impl Library {
         self.cancel.cancel();
     }
 
-    async fn found_async(&self, id: &str) -> Result<LibraryItem, ApiError> {
+    async fn found(&self, id: &str) -> Result<LibraryItem, ApiError> {
         self.host
             .find_library_item(id.to_string())
             .await?
             .ok_or_else(|| ApiError::new(BizCode::LibraryNotFound, t("server.library.noItem", &[("id", id.into())])))
     }
 
-    async fn keep_async(&self, id: &str, origin: &LibraryOrigin, at: i64) -> Result<(), ApiError> {
+    async fn keep(&self, id: &str, origin: &LibraryOrigin, at: i64) -> Result<(), ApiError> {
         self.host.keep_library_item(id.to_string(), origin.clone(), at).await
     }
 
     /// Records ready media job outputs once per `(attachment_id, source_job_id)`.
-    pub async fn record_made_async(&self, jobs: &[MediaJob]) -> Result<(), ApiError> {
+    pub async fn record_made(&self, jobs: &[MediaJob]) -> Result<(), ApiError> {
         for job in jobs {
             let Some((id, job_kind, attachment, updated_at)) = ready_made(job) else {
                 continue;
@@ -134,7 +134,7 @@ impl Library {
     }
 
     /// Indexes attachments from a user chat message.
-    pub async fn record_said_async(&self, message: &ChatMessage) -> Result<(), ApiError> {
+    pub async fn record_said(&self, message: &ChatMessage) -> Result<(), ApiError> {
         if !matches!(message.actor, Actor::User { .. }) || message.kind != MessageKind::Chat {
             return Ok(());
         }
@@ -144,16 +144,16 @@ impl Library {
                 channel: Some(message.channel.clone()),
                 message: Some(message.id.clone()),
             };
-            self.keep_async(&a.id, &origin, at).await?;
+            self.keep(&a.id, &origin, at).await?;
         }
         Ok(())
     }
 
-    pub async fn list_async(&self, req: &LibraryListRequest) -> Result<Vec<LibraryItem>, ApiError> {
+    pub async fn list(&self, req: &LibraryListRequest) -> Result<Vec<LibraryItem>, ApiError> {
         self.host.list_library_items(req.clone(), LIST_MAX).await
     }
 
-    pub async fn add_async(&self, req: &LibraryAddRequest, by: &AddedBy) -> Result<LibraryItem, ApiError> {
+    pub async fn add(&self, req: &LibraryAddRequest, by: &AddedBy) -> Result<LibraryItem, ApiError> {
         let sources = [given(&req.attachment), given(&req.url), given(&req.path)]
             .iter()
             .filter(|s| s.is_some())
@@ -169,8 +169,8 @@ impl Library {
             let id = id.to_string();
             let at = self.host.now();
             self.host.require_attachment(id.clone()).await?;
-            self.keep_async(&id, &LibraryOrigin::Uploaded { channel: None, message: None }, at).await?;
-            return self.found_async(&id).await;
+            self.keep(&id, &LibraryOrigin::Uploaded { channel: None, message: None }, at).await?;
+            return self.found(&id).await;
         }
         let AddedBy::Agent { agent, session, dir } = by else {
             return Err(refused(t("server.library.userFetch", &[])));
@@ -178,9 +178,9 @@ impl Library {
         let url = given(&req.url).map(|u| u.trim().to_string());
         let path = req.path.clone().unwrap_or_default();
         let (bytes, found_name, kind) = match &url {
-            Some(u) => download_async(u).await?,
+            Some(u) => download(u).await?,
             None => {
-                let (bytes, name) = work_file_async(dir.as_deref(), &path).await?;
+                let (bytes, name) = work_file(dir.as_deref(), &path).await?;
                 (bytes, name, String::new())
             }
         };
@@ -192,7 +192,7 @@ impl Library {
             Some(url) => LibraryOriginFetchedFrom::Url { url },
             None => LibraryOriginFetchedFrom::Path { path },
         };
-        self.keep_async(
+        self.keep(
             &attachment.id,
             &LibraryOrigin::Fetched {
                 agent: agent.clone(),
@@ -202,16 +202,16 @@ impl Library {
             at,
         )
         .await?;
-        self.found_async(&attachment.id).await
+        self.found(&attachment.id).await
     }
 
-    pub async fn remove_async(&self, id: &str) -> Result<(), ApiError> {
-        self.found_async(id).await?;
+    pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
+        self.found(id).await?;
         self.host.remove_library_item(id.to_string(), self.host.now()).await
     }
 
-    pub async fn preview_remove_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let item = self.found_async(id).await?;
+    pub async fn preview_remove(&self, id: &str) -> Result<Preview, ApiError> {
+        let item = self.found(id).await?;
         Ok(Preview {
             does: vec![t("server.library.preview.remove", &[("name", item.attachment.name.into())])],
         })
@@ -243,7 +243,7 @@ fn downloaded_tuple(fetched: PublicBytes) -> (Vec<u8>, String, String) {
     (fetched.bytes, if named.is_empty() { host } else { named }, fetched.media_type)
 }
 
-async fn download_async(address: &str) -> Result<(Vec<u8>, String, String), ApiError> {
+async fn download(address: &str) -> Result<(Vec<u8>, String, String), ApiError> {
     let fetched = PublicDownload::get_bytes_async(address, DOWNLOAD, ATTACHMENT_MAX)
         .await
         .map_err(|e| map_download_err(address, e))?;
@@ -251,7 +251,7 @@ async fn download_async(address: &str) -> Result<(Vec<u8>, String, String), ApiE
 }
 
 /// Reads a regular file inside `dir` (after symlink/path canonicalization), up to `ATTACHMENT_MAX`.
-async fn work_file_async(dir: Option<&Path>, path: &str) -> Result<(Vec<u8>, String), ApiError> {
+async fn work_file(dir: Option<&Path>, path: &str) -> Result<(Vec<u8>, String), ApiError> {
     let Some(dir) = dir else {
         return Err(refused(t("server.library.noPlace", &[])));
     };
@@ -332,19 +332,19 @@ mod tests {
         .unwrap();
 
         let library = Library::open_with_host(host.clone(), None);
-        library.record_made_async(std::slice::from_ref(&job)).await.unwrap();
-        library.record_made_async(std::slice::from_ref(&job)).await.unwrap();
-        let stored = library.found_async(&attachment.id).await.unwrap();
+        library.record_made(std::slice::from_ref(&job)).await.unwrap();
+        library.record_made(std::slice::from_ref(&job)).await.unwrap();
+        let stored = library.found(&attachment.id).await.unwrap();
         assert_eq!(stored.attachment, attachment);
         assert!(matches!(stored.origin, LibraryOrigin::Generated { ref job, .. } if job == "job"));
 
-        library.remove_async(&attachment.id).await.unwrap();
+        library.remove(&attachment.id).await.unwrap();
         library.close();
         drop(library);
 
         let library = Library::open_with_host(host.clone(), None);
-        library.record_made_async(&[job]).await.unwrap();
-        assert_eq!(library.found_async(&attachment.id).await.unwrap_err().biz_code, BizCode::LibraryNotFound);
+        library.record_made(&[job]).await.unwrap();
+        assert_eq!(library.found(&attachment.id).await.unwrap_err().biz_code, BizCode::LibraryNotFound);
         assert_eq!(std::fs::read(host.attachment_path(&attachment.id)).unwrap(), b"image");
 
         library.close();

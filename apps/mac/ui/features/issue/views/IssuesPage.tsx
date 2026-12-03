@@ -12,7 +12,7 @@ import { useActive } from "../../../infra/base/activity";
 import { omitUndefined } from "../../../infra/base/omit";
 import { useBoardSlice, useRefreshSlice, useSessionsSlice } from "../../../infra/frame";
 import { writeIssue } from "../../../infra/issueActions";
-import { useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, resourceTag, useQueryClient } from "../../../infra/query";
 import { useRouter, useSearchValues } from "../../../infra/router";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
@@ -91,7 +91,7 @@ export function IssuesPage(props: { rest: string }) {
         resolve();
       }, ms);
     });
-    void Promise.allSettled([queries.invalidate({ prefix: ["issues"] }), minWait]).finally(() => {
+    void Promise.allSettled([queries.invalidateTags([resourceTag.issues()]), minWait]).finally(() => {
       if (refreshToken === token) refreshing.set(false);
     });
   };
@@ -394,12 +394,11 @@ export function IssuesPage(props: { rest: string }) {
     const lane = where.status;
     if (lane && lane !== made.issue.status) await act.run(() => api.issue.status.update({ id: made.issue.id, status: lane }));
     if (where.originChannelId) {
-      await api.entity.link.upsert({
+      await mutateEndpoint(queries, "entity.link.upsert", {
         source: { kind: "channel", id: where.originChannelId },
         kind: "discusses",
         target: { kind: "issue", id: made.issue.id },
       });
-      await queries.invalidate({ prefix: ["note-links", "issue", made.issue.id] });
     }
     rememberPick(where.agent ?? "", where.repo ?? "");
     if (made.refused) toast(t("web.issue.page.notDrafted", { why: made.refused }));

@@ -10,32 +10,12 @@ use ts_rs::TS;
 use super::*;
 use crate::Millis;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum DebugTimelineLane {
-    CoreApply,
-    BridgeRpc,
-    OarWire,
-    GpuiFrame,
-}
-
-impl DebugTimelineLane {
-    pub const ALL: [DebugTimelineLane; 4] = [
-        DebugTimelineLane::CoreApply,
-        DebugTimelineLane::BridgeRpc,
-        DebugTimelineLane::OarWire,
-        DebugTimelineLane::GpuiFrame,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DebugTimelineLane::CoreApply => "core_apply",
-            DebugTimelineLane::BridgeRpc => "bridge_rpc",
-            DebugTimelineLane::OarWire => "oar_wire",
-            DebugTimelineLane::GpuiFrame => "gpui_frame",
-        }
+crate::wire_enum! {
+    pub enum DebugTimelineLane {
+        CoreApply => "core_apply",
+        BridgeRpc => "bridge_rpc",
+        OarWire => "oar_wire",
+        GpuiFrame => "gpui_frame",
     }
 }
 
@@ -80,29 +60,11 @@ pub struct DebugTimelinePage {
     pub dropped: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum DebugTrajectoryKind {
-    IssueSession,
-    WorkspaceChat,
-    Orchestrator,
-}
-
-impl DebugTrajectoryKind {
-    pub const ALL: [DebugTrajectoryKind; 3] = [
-        DebugTrajectoryKind::IssueSession,
-        DebugTrajectoryKind::WorkspaceChat,
-        DebugTrajectoryKind::Orchestrator,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DebugTrajectoryKind::IssueSession => "issue_session",
-            DebugTrajectoryKind::WorkspaceChat => "workspace_chat",
-            DebugTrajectoryKind::Orchestrator => "orchestrator",
-        }
+crate::wire_enum! {
+    pub enum DebugTrajectoryKind {
+        IssueSession => "issue_session",
+        WorkspaceChat => "workspace_chat",
+        Orchestrator => "orchestrator",
     }
 }
 

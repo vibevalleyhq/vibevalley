@@ -164,9 +164,9 @@ impl BrainProvider for FixedBrainProvider {
 async fn doc_specs_roundtrip_and_inbox_compat() -> crate::durable::Result<()> {
     let store = Store::sqlite_memory().await?;
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("c1", "mock").await?;
+                tx.create_conversation("c1", "mock").await?;
                 write_doc::<AgentDoc>(
                     tx,
                     CONVERSATION_SCOPE,
@@ -280,14 +280,14 @@ async fn doc_specs_roundtrip_and_inbox_compat() -> crate::durable::Result<()> {
         .await?;
 
     store
-        .read_async(|tx| {
+        .read(|tx| {
             Box::pin(async move {
                 assert_eq!(read_doc::<AgentDoc>(tx, CONVERSATION_SCOPE, "c1").await?.role, "worker");
                 assert_eq!(read_doc::<InboxDoc>(tx, CONVERSATION_SCOPE, "c1").await?.items.len(), 1);
                 assert!(read_doc::<FileOpsDoc>(tx, CONVERSATION_SCOPE, "c1").await?.read.contains("src/lib.rs"));
                 assert_eq!(read_doc::<UsageDoc>(tx, CONVERSATION_SCOPE, "c1").await?.cost_micros, Some(500));
                 assert_eq!(read_doc::<UsageDoc>(tx, "task", "t1").await?.input_tokens, 5);
-                let gov_raw = tx.document_async(CONVERSATION_SCOPE, "c1", GovernanceDoc::KIND).await?.unwrap().state;
+                let gov_raw = tx.document(CONVERSATION_SCOPE, "c1", GovernanceDoc::KIND).await?.unwrap().state;
                 assert_eq!(gov_raw["budgetSnapshot"]["spentMicros"], 500);
                 assert_eq!(gov_raw["pendingPermissions"]["t1"]["toolCallId"], "call-1");
                 assert_eq!(read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, "c1").await?.items[0].state, TodoState::Working);
@@ -426,7 +426,7 @@ async fn engine_runs_parallel_safe_tools_in_one_batch() -> crate::durable::Resul
     assert_eq!(results[1].payload["toolCallId"], "c2");
 
     let ops = store
-        .read_async(|tx| Box::pin(async move { read_doc::<FileOpsDoc>(tx, CONVERSATION_SCOPE, "conv-par").await }))
+        .read(|tx| Box::pin(async move { read_doc::<FileOpsDoc>(tx, CONVERSATION_SCOPE, "conv-par").await }))
         .await?;
     assert!(ops.read.contains("a.rs"));
     assert!(ops.read.contains("b.rs"));
@@ -472,9 +472,9 @@ async fn engine_unsafe_effect_sandwich_blocks_reexecution_with_git_status() -> c
     crashed_tool.memo = json!({ "started": true });
 
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("conv-git", "mock").await?;
+                tx.create_conversation("conv-git", "mock").await?;
                 Ok(())
             })
         })
@@ -563,7 +563,7 @@ async fn engine_tool_join_steering_skips_remaining_calls_and_pairs_ids() -> crat
         .expect("c1 started")
         .expect("sender open");
     let (steer_sub, _) = store
-        .write_async(|tx| Box::pin(async move { inbox::submit_steer(tx, "conv-steer", "steer-1", "pivot now").await }))
+        .write(|tx| Box::pin(async move { inbox::submit_steer(tx, "conv-steer", "steer-1", "pivot now").await }))
         .await?;
     let _ = release_tx.send(());
 
@@ -573,7 +573,7 @@ async fn engine_tool_join_steering_skips_remaining_calls_and_pairs_ids() -> crat
     assert_eq!(second_calls.load(Ordering::SeqCst), 0);
 
     let steer_id = steer_sub.id.clone();
-    let updated_steer = store.read_async(move |r| Box::pin(async move { r.submission_async(&steer_id).await })).await?;
+    let updated_steer = store.read(move |r| Box::pin(async move { r.submission(&steer_id).await })).await?;
     assert_eq!(updated_steer.status, SubmissionStatus::Done);
 
     let reqs = client.captured_requests();
@@ -661,7 +661,7 @@ async fn engine_yield_retry_and_follow_up_settle_together() -> crate::durable::R
         })
         .await?;
     let (fu_sub, _) = store
-        .write_async(|tx| Box::pin(async move { inbox::submit_follow_up(tx, "conv-fu", "r-fu", "also do X", None).await }))
+        .write(|tx| Box::pin(async move { inbox::submit_follow_up(tx, "conv-fu", "r-fu", "also do X", None).await }))
         .await?;
 
     let done = scheduler.wait(&task.id, Duration::from_secs(3)).await?;
@@ -672,11 +672,11 @@ async fn engine_yield_retry_and_follow_up_settle_together() -> crate::durable::R
     let pid = prompt_sub.id.clone();
     let fid = fu_sub.id.clone();
     assert_eq!(
-        store.read_async(move |r| Box::pin(async move { r.submission_async(&pid).await })).await?.status,
+        store.read(move |r| Box::pin(async move { r.submission(&pid).await })).await?.status,
         SubmissionStatus::Done
     );
     assert_eq!(
-        store.read_async(move |r| Box::pin(async move { r.submission_async(&fid).await })).await?.status,
+        store.read(move |r| Box::pin(async move { r.submission(&fid).await })).await?.status,
         SubmissionStatus::Done
     );
     Ok(())
@@ -703,11 +703,11 @@ async fn engine_context_overflow_retries_after_compaction() -> crate::durable::R
     scheduler.recover().await?;
 
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("conv-ov", "mock").await?;
-                tx.append_entry_async("conv-ov", "pi.user", &json!({"text": "old 1"})).await?;
-                tx.append_entry_async("conv-ov", "pi.assistant", &json!({"text": "old 2"})).await?;
+                tx.create_conversation("conv-ov", "mock").await?;
+                tx.append_entry("conv-ov", "pi.user", &json!({"text": "old 1"})).await?;
+                tx.append_entry("conv-ov", "pi.assistant", &json!({"text": "old 2"})).await?;
                 Ok(())
             })
         })
@@ -786,9 +786,9 @@ async fn engine_run_codemode_tool_shares_before_tool_hooks() -> crate::durable::
         ..Default::default()
     })?;
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("conv-cm", "mock").await?;
+                tx.create_conversation("conv-cm", "mock").await?;
                 Ok(())
             })
         })
@@ -808,9 +808,9 @@ async fn unset_budget_and_allowed_governance_do_not_open_write_transactions() ->
 
     let store = Store::sqlite_memory().await?;
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("c-clean", "mock").await?;
+                tx.create_conversation("c-clean", "mock").await?;
                 Ok(())
             })
         })
@@ -870,7 +870,7 @@ async fn unset_budget_and_allowed_governance_do_not_open_write_transactions() ->
     assert_eq!(done.terminal_reason, "completed");
     assert!(
         store
-            .read_async(|tx| Box::pin(async move { tx.document_async(CONVERSATION_SCOPE, "c-clean", GovernanceDoc::KIND).await }))
+            .read(|tx| Box::pin(async move { tx.document(CONVERSATION_SCOPE, "c-clean", GovernanceDoc::KIND).await }))
             .await?
             .is_none(),
         "unset budget and allowed tool calls must not create pi.governance"

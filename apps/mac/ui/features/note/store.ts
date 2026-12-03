@@ -12,7 +12,6 @@ import type {
   LibraryItem,
   Note,
   NoteFileContent,
-  NoteFileWriteItem,
   NoteId,
   NotePresence,
   NotePresenceEvent,
@@ -27,7 +26,7 @@ import { noteId } from "@vibevalley/protocol/schema";
 import { api } from "../../infra/api";
 import { decodeBase64Utf8 } from "../../infra/attachment";
 import { followNotePresence, followSuggestions } from "../../infra/gateway";
-import { defineQuery, type QueryClient } from "../../infra/query";
+import { endpointQuery, mutateEndpoint, type QueryClient, resourceTag, useQueryClient } from "../../infra/query";
 import { noteSuffixOf } from "./html";
 import { saveTextFile } from "./views/noteFiles";
 
@@ -63,6 +62,7 @@ interface NoteSuggestionsHandle {
 }
 
 export function useNoteSuggestions(id: () => NoteId): NoteSuggestionsHandle {
+  const queries = useQueryClient();
   const suggestions = signal<readonly Suggestion[]>([]);
 
   effect(() => {
@@ -87,19 +87,19 @@ export function useNoteSuggestions(id: () => NoteId): NoteSuggestionsHandle {
   const open = () => suggestions().filter((s) => s.status === "open");
 
   const accept = async (suggestion: SuggestionId): Promise<Suggestion> => {
-    const res = await api.note.suggestion.accept({ id: untracked(id), suggestion });
+    const res = await mutateEndpoint(queries, "note.suggestion.accept", { id: untracked(id), suggestion });
     suggestions.set(untracked(suggestions).map((s) => (s.id === suggestion ? res : s)));
     return res;
   };
 
   const reject = async (suggestion: SuggestionId): Promise<Suggestion> => {
-    const res = await api.note.suggestion.reject({ id: untracked(id), suggestion });
+    const res = await mutateEndpoint(queries, "note.suggestion.reject", { id: untracked(id), suggestion });
     suggestions.set(untracked(suggestions).map((s) => (s.id === suggestion ? res : s)));
     return res;
   };
 
   const create = async (input: SuggestionCreate): Promise<Suggestion> => {
-    const res = await api.note.suggestion.create({ id: untracked(id), ...input });
+    const res = await mutateEndpoint(queries, "note.suggestion.create", { id: untracked(id), ...input });
     suggestions.set([...untracked(suggestions), res]);
     return res;
   };
@@ -238,44 +238,15 @@ export function useNotePresence(id: () => NoteId, opts?: { readonly enabled?: ()
   return { peers, publish, clear };
 }
 
-export async function createTypedNote(
-  noteType: NoteType,
-  title: string,
-  opts?: {
-    readonly parentId?: NoteId;
-    readonly sortOrder?: number;
-    readonly channel?: string;
-    readonly issue?: string;
-    readonly content?: string;
-    readonly files?: readonly NoteFileWriteItem[];
-  },
-): Promise<Note> {
-  return api.note.create({
-    title,
-    noteType,
-    ...(opts?.parentId !== undefined ? { parentId: opts.parentId } : {}),
-    ...(opts?.sortOrder !== undefined ? { sortOrder: opts.sortOrder } : {}),
-    ...(opts?.content !== undefined ? { content: opts.content } : {}),
-    ...(opts?.files !== undefined ? { files: [...opts.files] } : {}),
-    ...(opts?.channel ? { channel: opts.channel } : {}),
-    ...(opts?.issue ? { issue: opts.issue } : {}),
-  });
-}
+const noteDocEndpoint = endpointQuery("note.doc.view");
+const entityLinksEndpoint = endpointQuery("entity.link.list");
+const noteBaseEndpoint = endpointQuery("note.base.view");
 
-export const noteDocQuery = defineQuery({
-  key: (id: string) => ["note-doc", id],
-  fetch: (id, context) => api.note.doc.view({ id: noteId(id) }, context),
-});
+export const noteDocQuery = (id: string) => noteDocEndpoint({ id: noteId(id) });
 
-export const noteLinksQuery = defineQuery({
-  key: (id: string) => ["note-links", "note", id],
-  fetch: (id, context) => api.entity.link.list({ entityKind: "note", entityId: id }, context),
-});
+export const noteLinksQuery = (id: string) => entityLinksEndpoint({ entityKind: "note", entityId: id });
 
-export const issueLinksQuery = defineQuery({
-  key: (id: string) => ["note-links", "issue", id],
-  fetch: (id, context) => api.entity.link.list({ entityKind: "issue", entityId: id }, context),
-});
+export const issueLinksQuery = (id: string) => entityLinksEndpoint({ entityKind: "issue", entityId: id });
 
 interface NoteBaseQueryInput {
   readonly id: string;
@@ -285,19 +256,13 @@ interface NoteBaseQueryInput {
   readonly query?: string | undefined;
 }
 
-export const noteBaseQuery = defineQuery({
-  key: (req: NoteBaseQueryInput) => ["note-base", req.id, req.sheetId ?? null, req.viewId ?? null, req.query?.trim() || null],
-  fetch: (req, context) =>
-    api.note.base.view(
-      {
-        id: noteId(req.id),
-        ...(req.sheetId !== undefined && req.sheetId !== "" ? { sheetId: req.sheetId } : {}),
-        ...(req.viewId !== undefined && req.viewId !== "" ? { viewId: req.viewId } : {}),
-        ...(req.query?.trim() ? { query: req.query.trim() } : {}),
-      },
-      context,
-    ),
-});
+export const noteBaseQuery = (req: NoteBaseQueryInput) =>
+  noteBaseEndpoint({
+    id: noteId(req.id),
+    ...(req.sheetId !== undefined && req.sheetId !== "" ? { sheetId: req.sheetId } : {}),
+    ...(req.viewId !== undefined && req.viewId !== "" ? { viewId: req.viewId } : {}),
+    ...(req.query?.trim() ? { query: req.query.trim() } : {}),
+  });
 
 /** Shared Base mutation handlers for NotePage, NoteCanvas, and StandaloneNotePage without whole-table locking. */
 export function createBaseHostActions(deps: {
@@ -306,59 +271,60 @@ export function createBaseHostActions(deps: {
   readonly queries: QueryClient;
   readonly toast: (msg: string) => void;
 }) {
-  const invalidateBase = (alsoNotes = false) => {
-    const nid = deps.note().id;
-    void deps.queries.invalidate({ prefix: ["note-base", nid] });
-    if (alsoNotes) void deps.queries.invalidate({ prefix: ["notes"] });
-  };
-
   return {
     upsertRow: async (req: BaseUpsertRowRequest): Promise<void> => {
-      await api.note.base.upsertRow(req);
-      invalidateBase(true);
+      await mutateEndpoint(deps.queries, "note.base.upsertRow", req, { awaitInvalidation: false });
     },
     mutateColumn: async (req: BaseColumnMutateRequest): Promise<void> => {
-      await api.note.base.mutateColumn(req);
-      invalidateBase(false);
+      await mutateEndpoint(deps.queries, "note.base.mutateColumn", req, { awaitInvalidation: false });
     },
     mutateView: async (req: BaseViewMutateRequest): Promise<void> => {
-      await api.note.base.mutateView(req);
-      invalidateBase(false);
+      await mutateEndpoint(deps.queries, "note.base.mutateView", req, { awaitInvalidation: false });
     },
     mutateRow: async (req: BaseRowMutateRequest): Promise<void> => {
-      await api.note.base.mutateRow(req);
-      invalidateBase(true);
+      await mutateEndpoint(deps.queries, "note.base.mutateRow", req, { awaitInvalidation: false });
     },
     runAgentColumn: async (req: BaseRunAgentColumnRequest): Promise<BaseRunAgentColumnResult> => {
-      const res = await api.note.base.runAgentColumn(req);
+      const res = await mutateEndpoint(deps.queries, "note.base.runAgentColumn", req, { awaitInvalidation: false });
       deps.toast(t("web.note.base.agentRanToast", { n: res.executed }));
-      invalidateBase(false);
       return res;
     },
     createPageForRow: async (row: BaseRow): Promise<NoteId> => {
       if (row.noteId.trim() !== "") return noteId(row.noteId);
       const baseNote = deps.note();
       const sid = deps.activeSheetId();
-      const snap = await api.note.base.upsertRow({
-        id: baseNote.id,
-        ...(sid !== undefined && sid !== "" ? { sheetId: sid } : {}),
-        rowId: row.id,
-        cells: {},
-      });
+      const snap = await mutateEndpoint(
+        deps.queries,
+        "note.base.upsertRow",
+        {
+          id: baseNote.id,
+          ...(sid !== undefined && sid !== "" ? { sheetId: sid } : {}),
+          rowId: row.id,
+          cells: {},
+        },
+        { awaitInvalidation: false },
+      );
       const boundId = snap.rows.find((r) => r.id === row.id)?.noteId?.trim();
       if (boundId) {
-        invalidateBase(true);
         return noteId(boundId);
       }
       const firstText = Object.values(row.cells).find((c) => c._tag === "text");
       const title = firstText && firstText._tag === "text" && firstText.value.trim() ? firstText.value.trim() : baseNote.title;
-      const made = await api.note.create({ title, noteType: "doc", parentId: baseNote.id, inTree: false });
-      invalidateBase(true);
+      const made = await mutateEndpoint(
+        deps.queries,
+        "note.create",
+        { title, noteType: "doc", parentId: baseNote.id, inTree: false },
+        { extraTags: [resourceTag.noteBase(baseNote.id)], awaitInvalidation: false },
+      );
       return made.id;
     },
     setRowInTree: async (targetId: NoteId, inTree: boolean): Promise<void> => {
-      await api.note.update({ id: targetId, inTree });
-      invalidateBase(true);
+      await mutateEndpoint(
+        deps.queries,
+        "note.update",
+        { id: targetId, inTree },
+        { extraTags: [resourceTag.noteBase(deps.note().id)], awaitInvalidation: false },
+      );
     },
   };
 }
@@ -411,18 +377,20 @@ export async function uploadNoteOrMediaEntries(
     const data = await entry.data;
     const filename = entry.name.trim() || "file";
     if (noteFileNameRe.test(filename)) {
-      lastNote = await importNoteFile(filename, decodeBase64Utf8(data));
+      const inferred = inferNoteFile(filename, decodeBase64Utf8(data));
+      lastNote = await mutateEndpoint(queries, "note.create", {
+        title: inferred.title,
+        noteType: inferred.noteType,
+        content: inferred.content,
+      });
     } else {
       const kept = await api.attachment.create({
         name: filename,
         type: entry.type === "" ? "application/octet-stream" : entry.type,
         data,
       });
-      lastMedia = await api.library.item.add({ attachment: kept.id });
+      lastMedia = await mutateEndpoint(queries, "library.item.add", { attachment: kept.id });
     }
-  }
-  if (lastNote !== undefined) {
-    await queries.invalidate({ prefix: ["notes"] });
   }
   return { lastNote, lastMedia };
 }

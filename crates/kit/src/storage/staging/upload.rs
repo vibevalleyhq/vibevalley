@@ -291,13 +291,13 @@ impl StagingArea {
 
     /// Removes all matching `.tmp*` files directly inside `self.root` (e.g. on process startup).
     /// Returns the number of files deleted.
-    pub async fn cleanup_stale_async(&self) -> Result<u64, std::io::Error> {
-        self.cleanup_stale_older_than_async(None).await
+    pub async fn cleanup_stale(&self) -> Result<u64, std::io::Error> {
+        self.cleanup_stale_older_than(None).await
     }
 
     /// Removes matching `.tmp*` files directly inside `self.root` whose mtime is older than
     /// `max_age` (or all matching `.tmp*` files when `max_age` is `None`).
-    pub async fn cleanup_stale_older_than_async(&self, max_age: Option<Duration>) -> Result<u64, std::io::Error> {
+    pub async fn cleanup_stale_older_than(&self, max_age: Option<Duration>) -> Result<u64, std::io::Error> {
         let mut rd = match tokio::fs::read_dir(&self.root).await {
             Ok(rd) => rd,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(0),
@@ -362,7 +362,7 @@ mod tests {
         let oversized = [b'x'; 200];
         let err = area.stage_async_read(&oversized[..], StageLimits::max_only(64)).await.unwrap_err();
         assert!(matches!(err, StageError::TooLarge { max_bytes: 64 }));
-        assert_eq!(area.cleanup_stale_async().await.unwrap(), 0);
+        assert_eq!(area.cleanup_stale().await.unwrap(), 0);
 
         // Empty stream rejected.
         let empty: &[u8] = b"";
@@ -372,7 +372,7 @@ mod tests {
         tokio::fs::write(dir.path().join(".tmp-leftover-1"), b"a").await.unwrap();
         tokio::fs::write(dir.path().join(".tmp-leftover-2"), b"b").await.unwrap();
         tokio::fs::write(dir.path().join("keep.dat"), b"keep").await.unwrap();
-        assert_eq!(area.cleanup_stale_async().await.unwrap(), 2);
+        assert_eq!(area.cleanup_stale().await.unwrap(), 2);
         assert!(dir.path().join("keep.dat").is_file());
     }
 
@@ -426,11 +426,11 @@ mod tests {
 
         let clock = Arc::new(ManualClock::new(mtime_ms + 500));
         let area = StagingArea::new(dir.path()).with_clock(clock.clone());
-        assert_eq!(area.cleanup_stale_older_than_async(Some(Duration::from_secs(60))).await.unwrap(), 0);
+        assert_eq!(area.cleanup_stale_older_than(Some(Duration::from_secs(60))).await.unwrap(), 0);
         assert!(tmp.is_file());
 
         clock.advance(Duration::from_secs(60));
-        assert_eq!(area.cleanup_stale_older_than_async(Some(Duration::from_secs(60))).await.unwrap(), 1);
+        assert_eq!(area.cleanup_stale_older_than(Some(Duration::from_secs(60))).await.unwrap(), 1);
         assert!(!tmp.exists());
     }
 }

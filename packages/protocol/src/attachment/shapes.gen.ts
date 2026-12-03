@@ -8,7 +8,15 @@ export type Attachment = { id: string, name: string,
 /**
  * A media type: image/png, application/pdf…
  */
-type: string, size: number, };
+type: string, size: number,
+/**
+ * Pixel width when the attachment is a decoded image.
+ */
+width?: number,
+/**
+ * Pixel height when the attachment is a decoded image.
+ */
+height?: number, };
 
 /**
  * At most attachmentMax bytes, as base64.

@@ -61,4 +61,4 @@ pub use crate::status::{issue_order, pick_issues};
 pub use crate::telemetry::{apply_session_telemetry, fold_session_telemetry, merge_session_telemetry_usage, settled_session_telemetry};
 
 #[cfg(test)]
-mod tests_round2;
+mod round2_tests;

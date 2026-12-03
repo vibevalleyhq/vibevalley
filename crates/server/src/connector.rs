@@ -36,5 +36,5 @@ impl ConnectorEnv for ServerConnectorEnv {
 /// Opens the [`Connector`] backed by `ctx.service.connector`.
 pub async fn open_connector_async(ctx: Arc<Context>, options: Options, host: Arc<dyn ConnectorHost>) -> Result<Arc<Connector>, ApiError> {
     let store = SqlConnectorStore::new(ctx.service.connector.clone(), ServerConnectorEnv { ctx });
-    Connector::open_async(Arc::new(store), options, host).await
+    Connector::open(Arc::new(store), options, host).await
 }

@@ -296,12 +296,14 @@ describe("vdp TS embedded DSL", () => {
 describe("scenario memory", () => {
   const runOpts = { mode: "sandbox", themes: ["light"], viewport: { width: 1440, height: 900 } } as const;
 
-  it("records each scenario's end footprint and, with tracing on, one sample per DSL step", async () => {
+  it("records each scenario's start/end/delta footprint & heap and, with tracing on, one sample per DSL step", async () => {
     const outDir = mkdtempSync(join(tmpdir(), "vv-vdp-mem-"));
     try {
       const { transport, driver } = createFakeHarness(outDir);
       let footprintMB = 300;
-      const memory = () => ({ footprintMB: (footprintMB += 10.4), heapMB: 100 });
+      let heapMB = 100;
+      let gpuMB = 90;
+      const memory = () => ({ footprintMB: (footprintMB += 10.4), heapMB: (heapMB += 4), gpuMB: (gpuMB += 6) });
       const scenario = (id: string) =>
         defineScenario({
           id,
@@ -313,19 +315,35 @@ describe("scenario memory", () => {
         });
 
       const plain = await runScenarios([scenario("a"), scenario("b")], { ...runOpts, transport, driver, outDir, memory });
-      expect(plain.scenarios.map((s) => s.memoryEndMB)).toEqual([310, 321]);
+      // Initial baseline sample (310.4), end of "a" (320.8), end of "b" (331.2).
+      expect(
+        plain.scenarios.map((s) => ({ start: s.memoryStartMB, end: s.memoryEndMB, delta: s.memoryDeltaMB, heapDelta: s.heapDeltaMB, gpuDelta: s.gpuDeltaMB })),
+      ).toEqual([
+        { start: 310, end: 321, delta: 11, heapDelta: 4, gpuDelta: 6 },
+        { start: 321, end: 331, delta: 10, heapDelta: 4, gpuDelta: 6 },
+      ]);
       expect(plain.scenarios[0]?.memoryTrace).toBeUndefined();
 
       footprintMB = 300;
+      heapMB = 100;
+      gpuMB = 90;
       const traced = await runScenarios([scenario("a")], { ...runOpts, transport, driver, outDir, memory, memoryTrace: true });
+      // Initial sample (310.4), nav:/issues (320.8), shot:a-shot (331.2), scenario end (341.6).
       expect(traced.scenarios[0]?.memoryTrace).toEqual([
-        { step: "nav:/issues", footprintMB: 310, heapMB: 100 },
-        { step: "shot:a-shot", footprintMB: 321, heapMB: 100 },
+        { step: "nav:/issues", footprintMB: 321, heapMB: 108, gpuMB: 102 },
+        { step: "shot:a-shot", footprintMB: 331, heapMB: 112, gpuMB: 108 },
       ]);
-      expect(traced.scenarios[0]?.memoryEndMB).toBe(331);
+      expect(traced.scenarios[0]?.memoryStartMB).toBe(310);
+      expect(traced.scenarios[0]?.memoryEndMB).toBe(342);
+      expect(traced.scenarios[0]?.memoryDeltaMB).toBe(32);
+      expect(traced.scenarios[0]?.gpuStartMB).toBe(96);
+      expect(traced.scenarios[0]?.gpuEndMB).toBe(114);
+      expect(traced.scenarios[0]?.gpuDeltaMB).toBe(18);
 
       const attached = await runScenarios([scenario("a")], { ...runOpts, transport, driver, outDir, memoryTrace: true });
+      expect(attached.scenarios[0]?.memoryStartMB).toBeUndefined();
       expect(attached.scenarios[0]?.memoryEndMB).toBeUndefined();
+      expect(attached.scenarios[0]?.memoryDeltaMB).toBeUndefined();
       expect(attached.scenarios[0]?.memoryTrace).toBeUndefined();
     } finally {
       rmSync(outDir, { recursive: true, force: true });
@@ -340,8 +358,73 @@ describe("scenario memory", () => {
       const result = manifest.scenarios[0];
       expect(result?.passed).toBe(true);
       expect(result?.leaks).toBeUndefined();
+      expect(result?.leakSummary).toBeUndefined();
       expect(result?.checks).toEqual([{ name: "leaks-skipped", passed: true, detail: expect.stringContaining("skipped") }]);
       expect(rpcCalls).toEqual([]);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it("measures per-route heap and footprint growth, flags leaking routes, and emits leakSummary", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "vv-vdp-leak-run-"));
+    try {
+      const { transport, driver } = createFakeHarness(outDir);
+      let heapMB = 200;
+      let footprintMB = 350;
+      const leakDriver: VdpDriver = {
+        ...driver,
+        async navigate(next) {
+          await driver.navigate(next);
+          if (next === "/notes/canvas-1") {
+            heapMB += 3.5;
+            footprintMB += 5;
+          } else if (next === "/dashboard") {
+            heapMB += 0.2;
+            footprintMB += 0.3;
+          }
+        },
+      };
+      const scenario = createLeaksScenario({
+        thresholdMB: 2,
+        warmupVisits: 1,
+        measuredVisits: 4,
+        dwellMs: 0,
+        neutralDwellMs: 0,
+        quiesceMs: 0,
+        routes: [
+          ["dashboard", "/dashboard"],
+          ["canvas", "/notes/canvas-1"],
+        ],
+      });
+
+      const manifest = await runScenarios([scenario], {
+        ...runOpts,
+        transport,
+        driver: leakDriver,
+        outDir,
+        memory: () => ({ footprintMB, heapMB }),
+      });
+
+      const result = manifest.scenarios[0];
+      expect(manifest.summary.allPassed).toBe(false);
+      expect(result?.passed).toBe(false);
+      expect(result?.leaks).toHaveLength(2);
+      expect(result?.leaks?.[0]).toMatchObject({ name: "dashboard", route: "/dashboard", visits: 4, mbPerVisit: 0.2, footprintMbPerVisit: 0.3, passed: true });
+      expect(result?.leaks?.[1]).toMatchObject({ name: "canvas", route: "/notes/canvas-1", visits: 4, mbPerVisit: 3.5, footprintMbPerVisit: 5, passed: false });
+      expect(result?.leakSummary).toEqual({
+        totalRoutes: 2,
+        passedRoutes: 1,
+        leakingRoutes: 1,
+        worstRoute: "canvas",
+        worstMbPerVisit: 3.5,
+        thresholdMB: 2,
+      });
+
+      const html = renderScenarioGalleryHtml(manifest);
+      expect(html).toContain("/notes/canvas-1");
+      expect(html).toContain("+3.50 MB/visit");
+      expect(html).toContain("+5.00 MB/visit");
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }

@@ -36,28 +36,28 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
     let before_ms = vibevalley_kit::time::now_ms();
 
     let (conv_ids, task_ids, sub_ids, sig_ids) = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
                 // 1. Auto-generated IDs must be strictly monotonic RFC 9562 UUID v7s.
                 let mut conv_ids = Vec::new();
                 for provider in ["deepseek-flash", "deepseek-pro", "deepseek-flash"] {
-                    let c = tx.create_conversation_async("", provider).await?;
+                    let c = tx.create_conversation("", provider).await?;
                     conv_ids.push(c.id);
                 }
-                let fork = tx.fork_conversation_async(&conv_ids[0], "", "owner-1", "", 0).await?;
+                let fork = tx.fork_conversation(&conv_ids[0], "", "owner-1", "", 0).await?;
                 conv_ids.push(fork.id);
 
                 // Entries for conv 0.
                 for idx in 1..=5 {
                     let kind = if idx % 2 == 0 { "pi.assistant" } else { "pi.user" };
-                    tx.append_entry_async(&conv_ids[0], kind, &json!({ "idx": idx })).await?;
+                    tx.append_entry(&conv_ids[0], kind, &json!({ "idx": idx })).await?;
                 }
 
                 // Documents across scopes and kinds.
-                tx.put_document_async("conversation", &conv_ids[0], "alpha", &json!({ "n": 1 })).await?;
-                tx.put_document_async("conversation", &conv_ids[0], "beta", &json!({ "n": 2 })).await?;
-                tx.put_document_async("conversation", &conv_ids[1], "alpha", &json!({ "n": 3 })).await?;
-                tx.put_document_async("conversation", &conv_ids[0], "alpha", &json!({ "n": 4 })).await?;
+                tx.put_document("conversation", &conv_ids[0], "alpha", &json!({ "n": 1 })).await?;
+                tx.put_document("conversation", &conv_ids[0], "beta", &json!({ "n": 2 })).await?;
+                tx.put_document("conversation", &conv_ids[1], "alpha", &json!({ "n": 3 })).await?;
+                tx.put_document("conversation", &conv_ids[0], "alpha", &json!({ "n": 4 })).await?;
 
                 // Tasks with intentional timestamp ties (same created_at_ms) and varied statuses/flags.
                 let mut task_ids = Vec::new();
@@ -76,7 +76,7 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
                     t.status = status;
                     t.is_model_task = is_model_task;
                     t.created_at_ms = created_at_ms;
-                    let (saved, dup) = tx.create_task_async(t).await?;
+                    let (saved, dup) = tx.create_task(t).await?;
                     assert!(!dup);
                     task_ids.push(saved.id);
                 }
@@ -84,10 +84,10 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
                 // Submissions.
                 let mut sub_ids = Vec::new();
                 for i in 0..3 {
-                    let (sub, dup) = tx.submit_async(&conv_ids[0], &format!("req-{i}"), "prompt", &json!({ "i": i }), None).await?;
+                    let (sub, dup) = tx.submit(&conv_ids[0], &format!("req-{i}"), "prompt", &json!({ "i": i }), None).await?;
                     assert!(!dup);
                     if i == 1 {
-                        tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                        tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
                     }
                     sub_ids.push(sub.id);
                 }
@@ -95,11 +95,11 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
                 // Signals (one consumed, two pending).
                 let mut sig_ids = Vec::new();
                 for i in 0..3 {
-                    let (sig, dup) = tx.send_signal_async(&task_ids[0], "wake", Some(&format!("k-{i}")), &json!({ "i": i })).await?;
+                    let (sig, dup) = tx.send_signal(&task_ids[0], "wake", Some(&format!("k-{i}")), &json!({ "i": i })).await?;
                     assert!(!dup);
                     sig_ids.push(sig.id);
                 }
-                let consumed = tx.consume_first_signal_async(&task_ids[0], "wake").await?;
+                let consumed = tx.consume_first_signal(&task_ids[0], "wake").await?;
                 assert_eq!(consumed.as_ref().map(|s| s.id.as_str()), Some(sig_ids[0].as_str()));
 
                 Ok((conv_ids, task_ids, sub_ids, sig_ids))
@@ -126,7 +126,7 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
     let expected_sub_ids = sub_ids.clone();
 
     store
-        .read_async(move |r| {
+        .read(move |r| {
             Box::pin(async move {
                 // 2. Filtering: eq, ne, in, bool, range.
                 let model_tasks = r
@@ -326,17 +326,16 @@ where
 {
     let store = open().await?;
     let sub_id = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("root", "deepseek-flash").await?;
+                tx.create_conversation("root", "deepseek-flash").await?;
                 for n in 1..=5 {
-                    tx.append_entry_async("root", "pi.user", &json!({"n": n})).await?;
+                    tx.append_entry("root", "pi.user", &json!({"n": n})).await?;
                 }
-                tx.fork_conversation_async("root", "branch", "", "", 3).await?;
-                tx.append_entry_async("branch", "pi.user", &json!({"branch": true})).await?;
-                tx.put_document_async("conversation", "root", "pi.agent", &json!({"model": "deepseek-flash"}))
-                    .await?;
-                tx.compact_async(
+                tx.fork_conversation("root", "branch", "", "", 3).await?;
+                tx.append_entry("branch", "pi.user", &json!({"branch": true})).await?;
+                tx.put_document("conversation", "root", "pi.agent", &json!({"model": "deepseek-flash"})).await?;
+                tx.compact(
                     "root",
                     Compaction {
                         level: "hard",
@@ -348,15 +347,13 @@ where
                     },
                 )
                 .await?;
-                let (sub, _) = tx
-                    .submit_async("root", "req-reopen", "prompt", &json!({"text": "hi"}), Some("parked-task"))
-                    .await?;
+                let (sub, _) = tx.submit("root", "req-reopen", "prompt", &json!({"text": "hi"}), Some("parked-task")).await?;
                 let mut t = Task::new("reopen", "park");
                 t.id = "parked-task".into();
                 t.conversation_id = "root".into();
                 t.status = TaskStatus::Sleeping;
                 t.wait_signal_name = "wake".into();
-                tx.create_task_async(t).await?;
+                tx.create_task(t).await?;
                 Ok(sub.id)
             })
         })
@@ -366,18 +363,18 @@ where
 
     let reopened = open().await?;
     reopened
-        .read_async(move |r| {
+        .read(move |r| {
             Box::pin(async move {
-                let root_vis = r.visible_entries_async("root").await?;
+                let root_vis = r.visible_entries("root").await?;
                 assert_eq!(root_vis.iter().map(|e| e.seq).collect::<Vec<_>>(), [6, 4, 5]);
-                let branch_vis = r.visible_entries_async("branch").await?;
+                let branch_vis = r.visible_entries("branch").await?;
                 assert_eq!(branch_vis.len(), 4);
                 assert_eq!(branch_vis[3].payload, json!({"branch": true}));
                 assert_eq!(
-                    r.document_async("conversation", "root", "pi.agent").await?.unwrap().state,
+                    r.document("conversation", "root", "pi.agent").await?.unwrap().state,
                     json!({"model": "deepseek-flash"})
                 );
-                assert_eq!(r.submission_async(&sub_id).await?.request_id, "req-reopen");
+                assert_eq!(r.submission(&sub_id).await?.request_id, "req-reopen");
                 Ok(())
             })
         })
@@ -399,30 +396,26 @@ where
 
 async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<()> {
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("root", "deepseek-flash").await?;
-                assert!(tx.create_conversation_async("root", "deepseek-flash").await.is_err());
+                tx.create_conversation("root", "deepseek-flash").await?;
+                assert!(tx.create_conversation("root", "deepseek-flash").await.is_err());
                 for n in 1..=7 {
-                    assert_eq!(tx.append_entry_async("root", "pi.user", &json!(n)).await?.seq, n);
+                    assert_eq!(tx.append_entry("root", "pi.user", &json!(n)).await?.seq, n);
                 }
-                let child = tx.fork_conversation_async("root", "child", "t-owner", "", 3).await?;
+                let child = tx.fork_conversation("root", "child", "t-owner", "", 3).await?;
                 assert_eq!(child.next_seq, 4);
                 assert_eq!(child.provider_affinity, "deepseek-flash");
-                tx.append_entry_async("child", "pi.user", &json!("branch")).await?;
-                tx.fork_conversation_async("child", "zero", "", "", 0).await?;
+                tx.append_entry("child", "pi.user", &json!("branch")).await?;
+                tx.fork_conversation("child", "zero", "", "", 0).await?;
 
                 assert_eq!(
-                    tx.conversations_by_owner_task_async("t-owner")
-                        .await?
-                        .into_iter()
-                        .map(|c| c.id)
-                        .collect::<Vec<_>>(),
+                    tx.conversations_by_owner_task("t-owner").await?.into_iter().map(|c| c.id).collect::<Vec<_>>(),
                     vec!["child"]
                 );
 
                 assert!(
-                    tx.compact_async(
+                    tx.compact(
                         "root",
                         Compaction {
                             level: "hard",
@@ -437,7 +430,7 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
                     .is_some()
                 );
                 assert!(
-                    tx.compact_async(
+                    tx.compact(
                         "root",
                         Compaction {
                             level: "soft",
@@ -451,28 +444,25 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
                     .await?
                     .is_none()
                 );
-                assert_eq!(
-                    tx.visible_entries_async("root").await?.into_iter().map(|e| e.seq).collect::<Vec<_>>(),
-                    vec![8, 6, 7]
-                );
-                tx.reset_async("root", &Value::Null).await?;
-                assert!(tx.visible_entries_async("root").await?.is_empty());
+                assert_eq!(tx.visible_entries("root").await?.into_iter().map(|e| e.seq).collect::<Vec<_>>(), vec![8, 6, 7]);
+                tx.reset("root", &Value::Null).await?;
+                assert!(tx.visible_entries("root").await?.is_empty());
                 Ok(())
             })
         })
         .await?;
 
     store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                let convs = r.conversations_async().await?;
+                let convs = r.conversations().await?;
                 let mut ids: Vec<_> = convs.iter().map(|c| c.id.as_str()).collect();
                 ids.sort();
                 assert_eq!(ids, vec!["child", "root", "zero"]);
                 assert!(convs.windows(2).all(|w| (w[0].created_at_ms, &w[0].id) <= (w[1].created_at_ms, &w[1].id)));
-                assert!(r.visible_entries_async("zero").await?.is_empty());
+                assert!(r.visible_entries("zero").await?.is_empty());
                 assert_eq!(
-                    r.visible_entries_async("child").await?.into_iter().map(|e| e.payload).collect::<Vec<_>>(),
+                    r.visible_entries("child").await?.into_iter().map(|e| e.payload).collect::<Vec<_>>(),
                     vec![json!(1), json!(2), json!(3), json!("branch")]
                 );
                 Ok(())
@@ -485,23 +475,23 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
 async fn test_documents_revs_ordering_and_alert(store: &Store) -> Result<()> {
     let mut rx = store.subscribe_documents()?;
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                let d1 = tx.put_document_async("conversation", "b-conv", "z-doc", &json!({"v": 1})).await?;
+                let d1 = tx.put_document("conversation", "b-conv", "z-doc", &json!({"v": 1})).await?;
                 assert_eq!(d1.rev, 1);
-                let d2 = tx.put_document_async("conversation", "b-conv", "z-doc", &json!({"v": 2})).await?;
+                let d2 = tx.put_document("conversation", "b-conv", "z-doc", &json!({"v": 2})).await?;
                 assert_eq!(d2.rev, 2);
-                tx.put_document_async("conversation", "a-conv", "z-doc", &json!({"v": 1})).await?;
-                tx.put_document_async("conversation", "b-conv", "a-doc", &json!({"v": 1})).await?;
-                tx.alert_async(Some("b-conv"), &json!({"kind": "budget_reached"})).await?;
+                tx.put_document("conversation", "a-conv", "z-doc", &json!({"v": 1})).await?;
+                tx.put_document("conversation", "b-conv", "a-doc", &json!({"v": 1})).await?;
+                tx.alert(Some("b-conv"), &json!({"kind": "budget_reached"})).await?;
 
-                let by_kind = tx.documents_by_kind_async("conversation", "z-doc").await?;
+                let by_kind = tx.documents_by_kind("conversation", "z-doc").await?;
                 assert_eq!(by_kind.iter().map(|d| d.scope_id.as_str()).collect::<Vec<_>>(), ["a-conv", "b-conv"]);
-                let by_scope = tx.documents_by_scope_async("conversation", "b-conv").await?;
+                let by_scope = tx.documents_by_scope("conversation", "b-conv").await?;
                 assert_eq!(by_scope.iter().map(|d| d.doc_kind.as_str()).collect::<Vec<_>>(), ["a-doc", "pi.inbox", "z-doc"]);
 
-                tx.delete_document_async("conversation", "b-conv", "a-doc").await?;
-                assert!(tx.document_async("conversation", "b-conv", "a-doc").await?.is_none());
+                tx.delete_document("conversation", "b-conv", "a-doc").await?;
+                assert!(tx.document("conversation", "b-conv", "a-doc").await?.is_none());
                 Ok(())
             })
         })
@@ -518,17 +508,17 @@ async fn test_documents_revs_ordering_and_alert(store: &Store) -> Result<()> {
 async fn test_atomic_rollback_and_concurrency(store: &Store) -> Result<()> {
     let mut rx = store.subscribe_documents()?;
     store
-        .write_async(|tx| Box::pin(async move { tx.create_conversation_async("atomic", "deepseek-flash").await }))
+        .write(|tx| Box::pin(async move { tx.create_conversation("atomic", "deepseek-flash").await }))
         .await?;
 
     let err_res = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.put_document_async("conversation", "atomic", "pi.test", &json!({"rolledBack": true})).await?;
-                tx.append_entry_async("atomic", "pi.user", &json!({"text": "should vanish"})).await?;
+                tx.put_document("conversation", "atomic", "pi.test", &json!({"rolledBack": true})).await?;
+                tx.append_entry("atomic", "pi.user", &json!({"text": "should vanish"})).await?;
                 let mut t = Task::new("ephemeral", "run");
                 t.id = "rolled-back-task".into();
-                tx.create_task_async(t).await?;
+                tx.create_task(t).await?;
                 Err::<(), _>(Error::Invalid("intentional abort".into()))
             })
         })
@@ -536,19 +526,19 @@ async fn test_atomic_rollback_and_concurrency(store: &Store) -> Result<()> {
     assert!(err_res.is_err());
     assert!(rx.try_recv().is_err());
     store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert!(r.document_async("conversation", "atomic", "pi.test").await?.is_none());
-                assert!(r.entries_async("atomic", 1).await?.is_empty());
-                assert!(r.task_async("rolled-back-task").await.is_err());
+                assert!(r.document("conversation", "atomic", "pi.test").await?.is_none());
+                assert!(r.entries("atomic", 1).await?.is_empty());
+                assert!(r.task("rolled-back-task").await.is_err());
                 Ok(())
             })
         })
         .await?;
 
-    let panic_res = std::panic::AssertUnwindSafe(store.write_async::<(), _>(|tx| {
+    let panic_res = std::panic::AssertUnwindSafe(store.write::<(), _>(|tx| {
         Box::pin(async move {
-            tx.put_document_async("conversation", "atomic", "pi.panic", &json!(1)).await?;
+            tx.put_document("conversation", "atomic", "pi.panic", &json!(1)).await?;
             panic!("simulated panic in tx");
         })
     }))
@@ -558,7 +548,7 @@ async fn test_atomic_rollback_and_concurrency(store: &Store) -> Result<()> {
     assert!(rx.try_recv().is_err());
     assert!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("conversation", "atomic", "pi.panic").await }))
+            .read(|r| Box::pin(async move { r.document("conversation", "atomic", "pi.panic").await }))
             .await?
             .is_none()
     );
@@ -574,10 +564,9 @@ async fn test_atomic_rollback_and_concurrency(store: &Store) -> Result<()> {
         tasks.spawn(async move {
             b.wait().await;
             let res = s
-                .write_async(move |tx| {
+                .write(move |tx| {
                     Box::pin(async move {
-                        tx.put_document_async("conversation", "concurrent", "pi.usage", &json!({"ok": i % 4 != 0}))
-                            .await?;
+                        tx.put_document("conversation", "concurrent", "pi.usage", &json!({"ok": i % 4 != 0})).await?;
                         if i % 4 == 0 {
                             return Err(Error::Invalid("reject".into()));
                         }
@@ -606,14 +595,14 @@ async fn test_atomic_rollback_and_concurrency(store: &Store) -> Result<()> {
 
 async fn test_submissions_and_settle_wakeup(store: &Store) -> Result<()> {
     store
-        .write_async(|tx| Box::pin(async move { tx.create_conversation_async("sub-conv", "deepseek-flash").await }))
+        .write(|tx| Box::pin(async move { tx.create_conversation("sub-conv", "deepseek-flash").await }))
         .await?;
     let (sub, dup) = store
-        .write_async(|tx| Box::pin(async move { tx.submit_async("sub-conv", "req-1", "prompt", &json!("first"), Some("parent-task")).await }))
+        .write(|tx| Box::pin(async move { tx.submit("sub-conv", "req-1", "prompt", &json!("first"), Some("parent-task")).await }))
         .await?;
     assert!(!dup);
     let (again, dup2) = store
-        .write_async(|tx| Box::pin(async move { tx.submit_async("sub-conv", "req-1", "prompt", &json!("second"), Some("parent-task")).await }))
+        .write(|tx| Box::pin(async move { tx.submit("sub-conv", "req-1", "prompt", &json!("second"), Some("parent-task")).await }))
         .await?;
     assert!(dup2);
     assert_eq!(again.id, sub.id);
@@ -621,14 +610,11 @@ async fn test_submissions_and_settle_wakeup(store: &Store) -> Result<()> {
 
     let sub_id = sub.id.clone();
     store
-        .write_async(move |tx| Box::pin(async move { tx.set_submission_status_async(&sub_id, SubmissionStatus::Placed).await }))
+        .write(move |tx| Box::pin(async move { tx.set_submission_status(&sub_id, SubmissionStatus::Placed).await }))
         .await?;
     let sub_id = sub.id.clone();
     assert_eq!(
-        store
-            .read_async(move |r| Box::pin(async move { r.submission_async(&sub_id).await }))
-            .await?
-            .status,
+        store.read(move |r| Box::pin(async move { r.submission(&sub_id).await })).await?.status,
         SubmissionStatus::Placed
     );
 
@@ -642,16 +628,16 @@ async fn test_submissions_and_settle_wakeup(store: &Store) -> Result<()> {
     });
     sched.start(parent).await?;
     assert_eq!(
-        store.read_async(|r| Box::pin(async move { r.task_async("parent-task").await })).await?.status,
+        store.read(|r| Box::pin(async move { r.task("parent-task").await })).await?.status,
         TaskStatus::Sleeping
     );
 
     let sub_id = sub.id.clone();
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.settle_async(&sub_id, SubmissionStatus::Done, &json!({"answer": 42})).await?;
-                tx.settle_async(&sub_id, SubmissionStatus::Done, &json!({"answer": 99})).await?;
+                tx.settle(&sub_id, SubmissionStatus::Done, &json!({"answer": 42})).await?;
+                tx.settle(&sub_id, SubmissionStatus::Done, &json!({"answer": 99})).await?;
                 Ok(())
             })
         })
@@ -660,13 +646,7 @@ async fn test_submissions_and_settle_wakeup(store: &Store) -> Result<()> {
     let done = sched.wait("parent-task", WAIT).await?;
     assert_eq!(done.result["status"], json!("done"));
     assert_eq!(done.result["result"], json!({"answer": 42}));
-    assert_eq!(
-        store
-            .read_async(|r| Box::pin(async move { r.signals_async("parent-task", true).await }))
-            .await?
-            .len(),
-        1
-    );
+    assert_eq!(store.read(|r| Box::pin(async move { r.signals("parent-task", true).await })).await?.len(), 1);
     sched.close().await;
     store.close().await
 }
@@ -681,24 +661,24 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
     });
     let tid_write = tid.clone();
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
                 let mut dup1 = Task::new("kind", "phase");
                 dup1.dedup_key = "same".into();
-                let (first, was_dup1) = tx.create_task_async(dup1.clone()).await?;
+                let (first, was_dup1) = tx.create_task(dup1.clone()).await?;
                 assert!(!was_dup1);
-                let (second, was_dup2) = tx.create_task_async(dup1).await?;
+                let (second, was_dup2) = tx.create_task(dup1).await?;
                 assert!(was_dup2);
                 assert_eq!(first.id, second.id);
 
                 // Empty dedup_key must NOT dedup
-                let (a, dup_a) = tx.create_task_async(Task::new("kind", "phase")).await?;
-                let (b, dup_b) = tx.create_task_async(Task::new("kind", "phase")).await?;
+                let (a, dup_a) = tx.create_task(Task::new("kind", "phase")).await?;
+                let (b, dup_b) = tx.create_task(Task::new("kind", "phase")).await?;
                 assert!(!dup_a && !dup_b && a.id != b.id);
 
-                tx.send_signal_async(&tid_write, "ev", Some("k1"), &json!(1)).await?;
-                assert!(tx.send_signal_async(&tid_write, "ev", Some("k1"), &json!(99)).await?.1);
-                tx.send_signal_async(&tid_write, "ev", Some("k2"), &json!(2)).await?;
+                tx.send_signal(&tid_write, "ev", Some("k1"), &json!(1)).await?;
+                assert!(tx.send_signal(&tid_write, "ev", Some("k1"), &json!(99)).await?.1);
+                tx.send_signal(&tid_write, "ev", Some("k2"), &json!(2)).await?;
                 Ok(())
             })
         })
@@ -710,13 +690,7 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
     sched.start(waiter).await?;
     assert_eq!(sched.wait(&tid, WAIT).await?.result, json!(1));
     let tid_read = tid.clone();
-    assert_eq!(
-        store
-            .read_async(move |r| Box::pin(async move { r.signals_async(&tid_read, false).await }))
-            .await?
-            .len(),
-        1
-    );
+    assert_eq!(store.read(move |r| Box::pin(async move { r.signals(&tid_read, false).await })).await?.len(), 1);
 
     // Child wait modes: Any, AllSettled, FailFast
     for mode in [WaitMode::Any, WaitMode::AllSettled, WaitMode::FailFast] {
@@ -777,7 +751,7 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
 
     // Abort tree children-first & circuit breaker on recover
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
                 for (id, owner) in [("p", ""), ("c", "p"), ("g", "c")] {
                     let mut t = Task::new("breaker", "run");
@@ -785,7 +759,7 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
                     t.owner_task_id = owner.into();
                     t.restart_count = 4;
                     t.status = if owner.is_empty() { TaskStatus::Running } else { TaskStatus::Sleeping };
-                    tx.create_task_async(t).await?;
+                    tx.create_task(t).await?;
                 }
                 Ok(())
             })
@@ -796,13 +770,13 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
     let tripped = sched.wait("p", WAIT).await?;
     assert_eq!(tripped.terminal_reason, "restart_limit");
     store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.task_async("g").await?.status, TaskStatus::Terminal);
-                assert_eq!(r.task_async("g").await?.terminal_reason, "aborted");
-                assert_eq!(r.task_async("c").await?.status, TaskStatus::Terminal);
-                assert_eq!(r.task_async("c").await?.terminal_reason, "aborted");
-                assert_eq!(r.task_async("p").await?.status, TaskStatus::Terminal);
+                assert_eq!(r.task("g").await?.status, TaskStatus::Terminal);
+                assert_eq!(r.task("g").await?.terminal_reason, "aborted");
+                assert_eq!(r.task("c").await?.status, TaskStatus::Terminal);
+                assert_eq!(r.task("c").await?.terminal_reason, "aborted");
+                assert_eq!(r.task("p").await?.status, TaskStatus::Terminal);
                 Ok(())
             })
         })

@@ -11,7 +11,7 @@ use vibevalley_kit::core::time::{Clock, ManualClock, SharedClock};
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_oar::{McpServer, Registry};
 use vibevalley_protocol::{BizCode, Caller, IssueStageKind, IssueStatus};
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 struct Model(Mutex<VecDeque<Completion>>);
 
@@ -55,15 +55,18 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 }
 
 fn call(listener: &vibevalley_server::gateway::http::Listener, op: &str, input: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let response = client
-        .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
-        .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
-        .json(&input)
-        .send()
-        .unwrap();
-    let envelope: Value = response.json().unwrap();
+    let envelope: Value = vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
+            .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(envelope["bizCode"], 0, "{op}: {envelope}");
     envelope["data"].clone()
 }
@@ -72,7 +75,7 @@ fn until<T>(server: &App, what: &str, read: impl FnMut() -> Option<T>) -> T {
     crate::support::wait_until_settled(Some(server.ctx()), Duration::from_secs(20), what, read)
 }
 
-fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
+fn app_inputs(home: &Path, model: Arc<Model>, clock: SharedClock) -> (Config, vibevalley_server::app::TestOverrides) {
     let mut registry = Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", Script::computed(Arc::new(|ask| {
         let file = format!("round-{}.txt", ask.turn + 1);
@@ -83,14 +86,13 @@ fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
             McpServer::Http { name, url, headers } if name == "vibevalley" => Some((url, headers)),
             _ => None,
         }).ok_or("missing MCP door")?;
-        vibevalley_kit::net::install_default_tls();
-        let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().map_err(|e| e.to_string())?;
-        let mut request = client.post(url);
-        for (name, value) in headers { request = request.header(name, value); }
-        let response = request.json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "issue_report", "arguments": { "summary": format!("committed {file}"), "remember": [{ "text": "The mainline uses real git", "scope": "all" }] }
-        }})).send().map_err(|e| e.to_string())?;
-        let reply: Value = response.json().map_err(|e| e.to_string())?;
+        let reply: Value = vibevalley_kit::rt::block_on(async {
+            let mut request = vibevalley_kit::http::loopback_client().post(url);
+            for (name, value) in headers { request = request.header(name, value); }
+            request.json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "issue_report", "arguments": { "summary": format!("committed {file}"), "remember": [{ "text": "The mainline uses real git", "scope": "all" }] }
+            }})).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())
+        })?;
         if reply.get("error").is_some() || !reply["result"].is_object() || reply["result"]["isError"] == true { return Err(reply.to_string()); }
         Ok(vec![
             Step::text(format!("committed {file}")),
@@ -105,15 +107,16 @@ fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
             }),
         ])
     })))));
-    Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        model_client: Some(model),
-        clock,
-        ..Config::under(home)
-    }
+    (
+        Config {
+            orchestrator_listens: true,
+            ..Config::for_test(home)
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model)
+            .with_clock(clock),
+    )
 }
 
 #[test]
@@ -122,15 +125,16 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = Arc::new(Model(Mutex::new(VecDeque::new())));
-    let server = vibevalley_kit::rt::block_on(create_app(config(dir.path(), model.clone(), clock.clone()))).unwrap();
+    let (cfg, ov) = app_inputs(dir.path(), model.clone(), clock.clone());
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
     server.set_mcp_url(format!("{url}/mcp"));
     call(&listener, "repo.create", json!({ "name": "demo" }));
-    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Worker".into();
-    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(helper)).unwrap();
     let issue = call(&listener, "issue.create", json!({ "title": "Write a file", "repo": "demo", "agent": "Worker" }));
     let id = issue["id"].as_str().unwrap().to_string();
     call(&listener, "issue.status.update", json!({ "id": id, "status": "todo" }));
@@ -144,16 +148,16 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         std::fs::canonicalize(dir.path().join("repos/demo")).unwrap()
     );
     assert!(!dir.path().join("worktrees").exists());
-    let thread = until(&server, "issue thread", || server.test_internals().channel.issue_thread_id(&id));
-    until(&server, "report in issue thread", || {
-        vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
+    assert!(server.test_internals().channel.issue_thread_id(&id).is_none());
+    until(&server, "report in issue comments", || {
+        vibevalley_kit::rt::block_on(server.test_internals().board.list_comments(&id, None, None))
             .unwrap()
             .iter()
-            .any(|m| m.text.contains("committed round-1.txt"))
+            .any(|c| c.body.contains("committed round-1.txt"))
             .then_some(())
     });
     until(&server, "report memory stored", || {
-        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()))
+        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_memories(worker.profile.as_deref().unwrap()))
             .unwrap()
             .iter()
             .any(|m| m.text == "The mainline uses real git")
@@ -161,8 +165,8 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     });
     call(
         &listener,
-        "channel.message.send",
-        json!({ "id": thread, "text": "Add the second file", "sendKey": "follow-up" }),
+        "issue.comment.create",
+        json!({ "id": id, "text": "Add the second file", "sendKey": "follow-up" }),
     );
     until(&server, "second report", || {
         crate::support::board_session(server.test_internals().board, &session).filter(|s| s.runs >= 2 && !s.phase.is_working())
@@ -213,10 +217,11 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
             .is_empty(),
         "completed draft session leaves no worker run trace"
     );
-    let pre_msgs = vibevalley_kit::rt::block_on(server.test_internals().channel.issue_messages_async(draft_id)).unwrap();
+    assert!(server.test_internals().channel.issue_thread_id(draft_id).is_none());
+    let pre_comments = vibevalley_kit::rt::block_on(server.test_internals().board.list_comments(draft_id, None, None)).unwrap();
     assert!(
-        pre_msgs.iter().any(|m| m.text == "For the implementer"),
-        "pre-hire comment remains in primary thread for implementer: {pre_msgs:?}"
+        pre_comments.iter().any(|c| c.body == "For the implementer"),
+        "pre-hire comment remains in standalone issue comments for implementer: {pre_comments:?}"
     );
 
     model.0.lock().unwrap().extend([
@@ -282,24 +287,26 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     drop(listener);
     drop(server);
 
-    let reopened = vibevalley_kit::rt::block_on(create_app(config(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms()))))).unwrap();
+    let (cfg, ov) = app_inputs(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms())));
+    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
     assert_eq!(
         crate::support::board_issue(reopened.test_internals().board, &id).unwrap().status,
         IssueStatus::Done
     );
     assert_eq!(vibevalley_kit::rt::block_on(reopened.test_internals().board.runs_async(&id)).unwrap().len(), 2);
     assert!(
-        vibevalley_kit::rt::block_on(reopened.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()),)
+        vibevalley_kit::rt::block_on(reopened.test_internals().agent.memory.list_memories(worker.profile.as_deref().unwrap()),)
             .unwrap()
             .iter()
             .any(|m| m.text == "The mainline uses real git")
     );
-    assert!(vibevalley_kit::rt::block_on(reopened.test_internals().runtime.past_session_async(&session)).is_some());
+    assert!(vibevalley_kit::rt::block_on(reopened.test_internals().runtime.past_session(&session)).is_some());
+    assert!(reopened.test_internals().channel.issue_thread_id(&id).is_none());
     assert!(
-        vibevalley_kit::rt::block_on(reopened.test_internals().channel.history_async(&thread, None, None))
+        vibevalley_kit::rt::block_on(reopened.test_internals().board.list_comments(&id, None, None))
             .unwrap()
             .iter()
-            .any(|m| m.text == "Add the second file")
+            .any(|c| c.body == "Add the second file")
     );
     assert_eq!(
         crate::support::board_issue(reopened.test_internals().board, &scheduled.id).unwrap().stage.state,

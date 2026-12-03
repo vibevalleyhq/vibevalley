@@ -9,14 +9,10 @@ use vibevalley_protocol::{BizCode, Caller, Envelope};
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 
@@ -26,11 +22,18 @@ fn ok(e: Envelope) -> Value {
 }
 
 fn rpc_no_auth(url: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let res = client.post(url).json(&body).send().expect("POST /mcp");
-    res.json().expect("JSON-RPC response")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("JSON-RPC response")
+    })
 }
 
 fn text_of(answer: &Value) -> String {

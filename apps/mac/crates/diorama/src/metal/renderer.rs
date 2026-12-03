@@ -75,6 +75,9 @@ pub struct MetalRenderer {
 
     pub(super) shadow_targets: Option<ShadowTargets>,
     pub(super) targets: Option<Targets>,
+    pub(super) last_frame_fingerprint: Option<u64>,
+    pub(super) last_frame_channels: Option<FrameChannels>,
+    pub(super) skipped_redundant_frames: u64,
 }
 
 impl MetalRenderer {
@@ -100,6 +103,38 @@ impl MetalRenderer {
 
     pub fn msaa_mode_label(&self) -> &'static str {
         if self.transient_msaa { "4x_memoryless" } else { "4x" }
+    }
+
+    pub fn skipped_redundant_frames(&self) -> u64 {
+        self.skipped_redundant_frames
+    }
+
+    /// Estimated GPU render-target, shadow-map, and readback-buffer bytes currently allocated.
+    pub fn estimated_target_bytes(&self) -> usize {
+        let target_bytes = self.targets.as_ref().map_or(0, |t| t.estimated_bytes(self.transient_msaa, self.bloom_format));
+        let shadow_bytes = self.shadow_targets.as_ref().map_or(0, ShadowTargets::estimated_bytes);
+        target_bytes + shadow_bytes
+    }
+
+    /// Drops transient render targets, shadow maps, and CPU readback buffers when the
+    /// diorama view hibernates, reclaiming VRAM/unified RAM while keeping pipelines and
+    /// meshes resident for instant wake-up on the next render.
+    pub fn release_transient_targets(&mut self) -> usize {
+        let reclaimed = self.estimated_target_bytes();
+        self.targets = None;
+        self.shadow_targets = None;
+        self.last_frame_fingerprint = None;
+        self.last_frame_channels = None;
+        if reclaimed > 0 {
+            let _ = self.device.poll(wgpu::PollType::Poll);
+        }
+        reclaimed
+    }
+
+    /// Returns `true` when `input` at `(width, height, quality)` matches the last
+    /// rendered frame fingerprint while targets remain allocated.
+    pub fn should_skip_frame(&self, input: &RenderSceneInput, width: u32, height: u32, quality: RenderQuality) -> bool {
+        self.targets.is_some() && self.last_frame_fingerprint == Some(input.frame_fingerprint(width.max(16), height.max(16), quality))
     }
 
     pub async fn new(bundle: &AssetBundle) -> Result<Self, String> {
@@ -317,6 +352,9 @@ impl MetalRenderer {
             scratch_bone_upload: Vec::with_capacity(16 * 32),
             shadow_targets: None,
             targets: None,
+            last_frame_fingerprint: None,
+            last_frame_channels: None,
+            skipped_redundant_frames: 0,
         })
     }
 
@@ -372,5 +410,33 @@ impl MetalRenderer {
         reuse_buf: Vec<u8>,
     ) -> Result<(FrameStats, Vec<u8>), String> {
         self.render_pixels(input, width, height, quality, reuse_buf, FrameChannels::Bgra)
+    }
+
+    /// Renders RGBA8 only if `input` differs from the last rendered frame fingerprint.
+    ///
+    /// Returns `Ok(None)` on static duplicate frames with zero GPU passes and zero `MAP_READ`.
+    pub fn render_scene_input_if_changed(
+        &mut self,
+        input: &RenderSceneInput,
+        width: u32,
+        height: u32,
+        quality: RenderQuality,
+        reuse_buf: Vec<u8>,
+    ) -> Result<Option<(FrameStats, Vec<u8>)>, String> {
+        self.render_pixels_if_changed(input, width, height, quality, reuse_buf, FrameChannels::Rgba)
+    }
+
+    /// Renders BGRA8 only if `input` differs from the last rendered frame fingerprint.
+    ///
+    /// Returns `Ok(None)` on static duplicate frames with zero GPU passes and zero `MAP_READ`.
+    pub fn render_bgra_if_changed(
+        &mut self,
+        input: &RenderSceneInput,
+        width: u32,
+        height: u32,
+        quality: RenderQuality,
+        reuse_buf: Vec<u8>,
+    ) -> Result<Option<(FrameStats, Vec<u8>)>, String> {
+        self.render_pixels_if_changed(input, width, height, quality, reuse_buf, FrameChannels::Bgra)
     }
 }

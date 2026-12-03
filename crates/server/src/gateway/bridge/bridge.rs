@@ -219,7 +219,7 @@ fn parse_slice_topic(topic: &str) -> Option<SliceKind> {
 }
 
 /// Forwards every item from `rx` until `cancel` fires or the source closes.
-async fn pump_mpsc_async<T: Send + 'static>(
+async fn pump_mpsc<T: Send + 'static>(
     mut rx: tokio::sync::mpsc::Receiver<T>,
     cancel: CancellationToken,
     mut each: impl FnMut(T) + Send + 'static,
@@ -414,7 +414,7 @@ impl Client {
                     pump_live_broadcast(rx, outlet, task_cancel).await;
                 } else {
                     let mut rev = 0u64;
-                    pump_mpsc_async(
+                    pump_mpsc(
                         server.live(),
                         task_cancel,
                         move |event| match serde_json::to_value(&event) {
@@ -565,7 +565,7 @@ impl ClientRpc for Client {
                     }
                     let each_outlet = outlet.clone();
                     let each_name = event_name.clone();
-                    pump_mpsc_async(
+                    pump_mpsc(
                         rx,
                         cancel,
                         move |event| each_outlet.send(&each_name, json!({ "event": event })),

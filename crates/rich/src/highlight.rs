@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use nsh_base::editor::{EditorHighlighter, EditorText, EditorTextEdit, EditorToken, EditorTokens, register_highlighter, register_language};
-use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::CacheStats;
+
+use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 use vibevalley_shiki::{
     FontStyle, Grammar, Highlighter, OnigEngine, RawGrammar, RawTheme, Rgba, ShikiError, StateStack, StyledSpan, Theme, is_plain_lang, parse_grammar_json,
     parse_theme_json, split_lines,
@@ -30,6 +32,8 @@ const LINE_TIME_LIMIT: Duration = Duration::from_millis(250);
 const CHECKPOINT_INTERVAL: usize = 64;
 /// Maximum number of highlighted code blocks kept in the process-wide LRU cache.
 const CODE_CACHE_CAPACITY: usize = 128;
+/// Strict heap-byte ceiling (8 MiB) for the highlighted code-block cache.
+const CODE_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Number of fallback background threads used when no ambient Tokio runtime is active.
 const OFFLOAD_WORKERS: usize = 2;
 
@@ -266,12 +270,27 @@ fn engine() -> &'static RwLock<ShikiEngine> {
 struct CodeCacheKey {
     dark: bool,
     language: String,
-    code: String,
+    code_len: usize,
+    code_sha256: [u8; 32],
 }
 
-fn code_cache() -> &'static Mutex<LruCache<CodeCacheKey, Arc<HighlightedCode>>> {
-    static CACHE: OnceLock<Mutex<LruCache<CodeCacheKey, Arc<HighlightedCode>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(CODE_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn highlighted_code_bytes(code: &HighlightedCode) -> usize {
+    let lines_bytes: usize = code
+        .lines
+        .iter()
+        .map(|l| l.text.len() + l.spans.len() * std::mem::size_of::<CodeSpan>() + std::mem::size_of::<HighlightedLine>())
+        .sum();
+    std::mem::size_of::<HighlightedCode>() + code.theme_name.len() + lines_bytes + 64
+}
+
+fn code_cache() -> &'static Mutex<ByteWeightedLruCache<CodeCacheKey, Arc<HighlightedCode>>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<CodeCacheKey, Arc<HighlightedCode>>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(CODE_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(CODE_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
 }
 
 /// Registers an additional or replacement TextMate grammar from JSON into the shared Shiki engine.
@@ -307,45 +326,46 @@ pub fn loaded_languages() -> Vec<String> {
     engine().read().unwrap_or_else(|p| p.into_inner()).grammars.keys().cloned().collect()
 }
 
-fn code_cache_hash(code: &str, trimmed_lang: &str, dark: bool) -> u64 {
+fn code_cache_hash(code_len: usize, code_sha256: &[u8; 32], trimmed_lang: &str, dark: bool) -> u64 {
     let mut lang_hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in trimmed_lang.bytes() {
         lang_hash ^= u64::from(b.to_ascii_lowercase());
         lang_hash = lang_hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    hash_str(code) ^ lang_hash.rotate_left(17) ^ u64::from(dark)
+    digest_hash(code_len, code_sha256) ^ lang_hash.rotate_left(17) ^ u64::from(dark)
 }
 
 pub(crate) fn cached_highlight_code_arc(code: &str, language: Option<&str>, dark: bool) -> Option<Arc<HighlightedCode>> {
     let trimmed_lang = language.unwrap_or("").trim();
-    let hash = code_cache_hash(code, trimmed_lang, dark);
-    code_cache()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.dark == dark && k.code == code && k.language.eq_ignore_ascii_case(trimmed_lang))
+    let (code_len, code_sha256) = digest_key(code);
+    let hash = code_cache_hash(code_len, &code_sha256, trimmed_lang, dark);
+    code_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.dark == dark && k.code_len == code_len && k.code_sha256 == code_sha256 && k.language.eq_ignore_ascii_case(trimmed_lang)
+    })
 }
 
 pub(crate) fn highlight_code_arc(code: &str, language: Option<&str>, dark: bool) -> Arc<HighlightedCode> {
     let trimmed_lang = language.unwrap_or("").trim();
-    let hash = code_cache_hash(code, trimmed_lang, dark);
-    if let Some(hit) = code_cache()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.dark == dark && k.code == code && k.language.eq_ignore_ascii_case(trimmed_lang))
-    {
+    let (code_len, code_sha256) = digest_key(code);
+    let hash = code_cache_hash(code_len, &code_sha256, trimmed_lang, dark);
+    if let Some(hit) = code_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.dark == dark && k.code_len == code_len && k.code_sha256 == code_sha256 && k.language.eq_ignore_ascii_case(trimmed_lang)
+    }) {
         return hit;
     }
     let result = Arc::new(engine().read().unwrap_or_else(|p| p.into_inner()).highlight_code(code, language, dark));
+    let weight = highlighted_code_bytes(&result) + trimmed_lang.len();
     let key = CodeCacheKey {
         dark,
         language: trimmed_lang.to_ascii_lowercase(),
-        code: code.to_owned(),
+        code_len,
+        code_sha256,
     };
     code_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert_by(hash, key, Arc::clone(&result), |k| {
-            k.dark == dark && k.code == code && k.language.eq_ignore_ascii_case(trimmed_lang)
+        .insert_by(hash, key, Arc::clone(&result), weight, |k| {
+            k.dark == dark && k.code_len == code_len && k.code_sha256 == code_sha256 && k.language.eq_ignore_ascii_case(trimmed_lang)
         });
     result
 }
@@ -363,6 +383,11 @@ pub fn highlight_code(code: &str, language: Option<&str>, dark: bool) -> Highlig
 /// Returns hit/miss/eviction metrics for the code-block highlight LRU cache.
 pub fn code_highlight_cache_stats() -> CacheStats {
     code_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
+}
+
+/// Returns byte-budget and eviction telemetry for the code-block highlight LRU cache.
+pub fn code_highlight_cache_byte_stats() -> ByteCacheStats {
+    code_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
 }
 
 /// Clears all entries from the code-block highlight LRU cache.
@@ -729,5 +754,20 @@ mod tests {
             assert_ne!(worker_thread, caller_thread);
             assert_eq!(val, i * 2);
         }
+    }
+
+    #[test]
+    fn code_highlight_cache_tracks_byte_budget_and_hits_without_cloning_source() {
+        let sample = "pub fn byte_budget_probe() -> usize { 42 }\n".repeat(4);
+        let first = highlight_code(&sample, Some("rust"), true);
+        assert!(first.highlighted);
+
+        let stats = code_highlight_cache_byte_stats();
+        assert!(stats.current_bytes > 0);
+        assert!(stats.current_bytes <= CODE_CACHE_MAX_BYTES);
+        assert_eq!(stats.max_bytes, CODE_CACHE_MAX_BYTES);
+
+        let cached = cached_highlight_code(&sample, Some("rust"), true).expect("cached hit");
+        assert_eq!(cached, first);
     }
 }

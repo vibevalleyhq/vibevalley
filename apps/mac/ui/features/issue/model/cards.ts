@@ -4,6 +4,7 @@ import {
   ISSUE_STAGE_WANTS_USER,
   isClosedIssueStatus,
   ISSUE_SCOPE_STATUSES,
+  ISSUE_STATUS_SPECS,
   ISSUE_STATUS_TONES,
   type BoardCardPreview,
   type BoardSlice,
@@ -113,7 +114,14 @@ export type BoardCard = (
   | { kind: "missing"; id: string; lane: Lane; issue: Issue; missing: string[] }
   /** An issue for the orchestrator: open while the orchestrator works on it, closed once it has answered; never dragged. */
   | { kind: "orchestrator"; id: string; lane: Lane; issue: Issue }
-  | { kind: "family"; id: string; lane: Lane; issue: Issue; children: Issue[]; progress?: { readonly done: number; readonly total: number } }
+  | {
+      kind: "family";
+      id: string;
+      lane: Lane;
+      issue: Issue;
+      children: Issue[];
+      progress?: { readonly done: number; readonly inReview?: number; readonly total: number };
+    }
 ) & { readonly move?: CardMove; readonly preview?: BoardCardPreview };
 
 export const cardRepo = (c: BoardCard) => c.issue.repo;
@@ -139,9 +147,12 @@ export function buildCards(rows: IssueHistory[], sessions: readonly SessionView[
       ...(summary.preview !== undefined ? { preview: summary.preview } : {}),
     };
     switch (summary.cardKind) {
-      case "family":
-        cards.push({ kind: "family", ...base, children: families.get(issue.id) ?? [], progress: { done: summary.familyDone, total: summary.familyTotal } });
+      case "family": {
+        const children = families.get(issue.id) ?? [];
+        const inReview = children.filter((child) => child.status === ISSUE_STATUS_SPECS.in_review.status).length;
+        cards.push({ kind: "family", ...base, children, progress: { done: summary.familyDone, inReview, total: summary.familyTotal } });
         break;
+      }
       case "orchestrator":
         cards.push({ kind: "orchestrator", ...base });
         break;
@@ -239,7 +250,7 @@ export interface CardLook {
   flags: { text: string; tone: Tone }[];
   detail: string;
   wait?: string;
-  progress?: { done: number; total: number };
+  progress?: { done: number; inReview?: number; total: number };
   /** The acceptance table's tally, when it has rows. */
   acceptance?: AcceptanceProgress;
 }
@@ -264,7 +275,11 @@ function lookOf(c: BoardCard, nameOf: (agent: string) => string, issues: readonl
         priority: c.issue.priority,
         flags: c.issue.stage.state === "draft" ? [] : [{ text: t(`shared.stage.${c.issue.stage.state}`), tone: stageTone[c.issue.stage.state] }],
         detail: c.issue.description,
-        progress: c.progress ?? { done: c.children.filter((child) => isClosedIssueStatus(child.status)).length, total: c.children.length },
+        progress: c.progress ?? {
+          done: c.children.filter((child) => isClosedIssueStatus(child.status)).length,
+          inReview: c.children.filter((child) => child.status === ISSUE_STATUS_SPECS.in_review.status).length,
+          total: c.children.length,
+        },
       };
     case "todo": {
       const item = c.issue;

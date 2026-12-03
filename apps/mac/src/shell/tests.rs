@@ -1,4 +1,8 @@
-use super::{should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, visible_pane_tabs};
+use super::inspector::{SurfaceSyncDecision, surface_sync_decision};
+use super::{
+    should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, should_warm_workspace_projects,
+    visible_pane_tabs,
+};
 use vibevalley_workspace::{Axis, Layout, PaneKind};
 
 #[test]
@@ -8,6 +12,25 @@ fn lazy_inspector_mounts_only_when_workspace_inspector_open_and_viewport_wide() 
     assert!(!should_mount_inspector(true, true, 1039.0));
     assert!(should_mount_inspector(true, true, 1040.0));
     assert!(should_mount_inspector(true, true, 1440.0));
+}
+
+#[test]
+fn hidden_inspector_outside_workspace_or_narrow_viewport_schedules_release() {
+    assert_eq!(
+        surface_sync_decision(should_mount_inspector(false, true, 1440.0), true),
+        SurfaceSyncDecision::ScheduleRelease,
+        "leaving /workspace while inspector_open stays true must schedule VM release"
+    );
+    assert_eq!(
+        surface_sync_decision(should_mount_inspector(true, true, 900.0), true),
+        SurfaceSyncDecision::ScheduleRelease,
+        "narrowing below inspector minimum width must schedule VM release"
+    );
+    assert_eq!(
+        surface_sync_decision(should_mount_inspector(false, true, 1440.0), false),
+        SurfaceSyncDecision::Idle,
+        "booting off /workspace does not allocate an inspector VM"
+    );
 }
 
 #[test]
@@ -54,4 +77,37 @@ fn sidebar_engine_starts_only_when_the_workspace_shows_the_sidebar() {
     assert!(!should_start_sidebar(false, true), "the workbench pages never show the workspace sidebar");
     assert!(!should_start_sidebar(true, false), "a hidden sidebar needs no engine");
     assert!(should_start_sidebar(true, true));
+
+    assert_eq!(
+        surface_sync_decision(should_start_sidebar(false, true), false),
+        SurfaceSyncDecision::Idle,
+        "booting off /workspace allocates no sidebar view"
+    );
+    assert_eq!(
+        surface_sync_decision(should_start_sidebar(true, true), false),
+        SurfaceSyncDecision::Mount,
+        "entering /workspace with sidebar visible lazily mounts the sidebar"
+    );
+    assert_eq!(
+        surface_sync_decision(should_start_sidebar(false, true), true),
+        SurfaceSyncDecision::ScheduleRelease,
+        "leaving /workspace schedules sidebar VM release"
+    );
+    assert_eq!(
+        surface_sync_decision(should_start_sidebar(true, false), true),
+        SurfaceSyncDecision::ScheduleRelease,
+        "hiding the sidebar schedules sidebar VM release"
+    );
+}
+
+#[test]
+fn workspace_panes_are_not_instantiated_until_workspace_is_shown() {
+    assert!(!should_ensure_workspace_panes(false));
+    assert!(should_ensure_workspace_panes(true));
+}
+
+#[test]
+fn workspace_project_indexing_and_git_summaries_defer_until_workspace_is_shown() {
+    assert!(!should_warm_workspace_projects(false));
+    assert!(should_warm_workspace_projects(true));
 }

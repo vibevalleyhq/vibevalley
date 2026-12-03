@@ -9,10 +9,11 @@
 use std::path::PathBuf;
 
 mod cmd;
+pub use cmd::{MAX_CONCURRENT_GIT_SUBPROCESSES, active_git_subprocesses};
 mod diff;
 pub mod read;
 mod repo;
-pub use repo::{RawOutput, clone_async, init_async};
+pub use repo::{RawOutput, clone, init};
 mod status;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,17 @@ pub enum GitError {
     Parse(String),
     #[error("io: {0}")]
     Io(String),
+}
+
+impl vibevalley_kit::core::fault::Reportable for GitError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::NotARepo(_) => ErrorClass::InvalidInput,
+            Self::GitNotFound => ErrorClass::Unavailable,
+            Self::Command { .. } | Self::Parse(_) | Self::Io(_) => ErrorClass::Internal,
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, GitError>;
@@ -179,7 +191,7 @@ pub struct Repo {
     root: PathBuf,
 }
 
-/// A working-tree snapshot made by [`Repo::snapshot_async`].
+/// A working-tree snapshot made by [`Repo::snapshot`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     /// The snapshot commit.

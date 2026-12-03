@@ -13,8 +13,7 @@ import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { sortRuntimes } from "../../infra/agents";
-import { api } from "../../infra/api";
-import { ready, useQueryClient } from "../../infra/query";
+import { mutateEndpoint, ready, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { useSkills } from "../runtime";
 
@@ -113,8 +112,7 @@ export function TemplateCard(props: {
     const runtime = target().runtime;
     const isOrchestrator = orchestrator();
     return act.run(async () => {
-      const made = await api.agent.template.install(isOrchestrator ? { id } : { id, runtime });
-      await Promise.all([client.invalidate({ prefix: ["agents"] }), client.invalidate({ prefix: ["agent-templates"] })]);
+      const made = await mutateEndpoint(client, "agent.template.install", isOrchestrator ? { id } : { id, runtime });
       toast(t("web.agent.templates.adoptedToast", { name: made.name }));
       if (props.navigateOnAdopt === true) {
         router.navigate(`/agents/${encodeURIComponent(made.id)}`);
@@ -125,8 +123,7 @@ export function TemplateCard(props: {
   const remove = () => {
     const id = template().id;
     return act.run(async () => {
-      await api.agent.template.delete({ id });
-      await client.invalidate({ prefix: ["agent-templates"] });
+      await mutateEndpoint(client, "agent.template.delete", { id });
     });
   };
 

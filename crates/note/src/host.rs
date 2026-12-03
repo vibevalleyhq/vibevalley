@@ -10,7 +10,7 @@ use vibevalley_core::SliceMask;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::net::outbound::Fetch;
 use vibevalley_kit::task::TaskGroup;
-use vibevalley_protocol::{ApiError, EntityLinkListRequest, EntityLinkListResult, MediaJob, SuggestionStatus};
+use vibevalley_protocol::{ApiError, MediaJob, SuggestionStatus};
 
 use crate::store_types::{FileChangeRow, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow};
 
@@ -43,8 +43,6 @@ pub trait NoteHost: Send + Sync + 'static {
     fn add_suggestion_async(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>>;
     fn resolve_suggestion_async(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>>;
 
-    fn list_entity_links_async(&self, req: &EntityLinkListRequest) -> NoteBoxFuture<'_, Result<EntityLinkListResult, ApiError>>;
-
     fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>>;
     fn commit_note_edit_async(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>>;
     fn add_note_version_async(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>>;
@@ -74,8 +72,8 @@ mod tests {
     use vibevalley_kit::sync::Mutex;
     use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{
-        ApiError, BaseCreateRequest, BizCode, EntityLinkListRequest, EntityLinkListResult, MediaJob, NoteCollabExportRequest, NoteFileWriteItem,
-        NoteFileWriteRequest, NoteListRequest, NoteRequest, NoteType, SuggestionStatus,
+        ApiError, BaseCreateRequest, BizCode, MediaJob, NoteCollabExportRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteListRequest, NoteRequest,
+        NoteType, SuggestionStatus,
     };
 
     use super::{ImportedAttachment, IssueAcceptanceNote, NoteBoxFuture, NoteHost};
@@ -254,14 +252,6 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn list_entity_links_async(&self, _req: &EntityLinkListRequest) -> NoteBoxFuture<'_, Result<EntityLinkListResult, ApiError>> {
-            let res = EntityLinkListResult {
-                outgoing: vec![],
-                backlinks: vec![],
-            };
-            Box::pin(async move { Ok(res) })
-        }
-
         fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             let id = commit.note.id.clone();
@@ -412,7 +402,7 @@ mod tests {
         };
 
         let doc = mgr
-            .create_async(
+            .create(
                 &user,
                 &NoteRequest {
                     title: "Architecture Spec".into(),
@@ -436,7 +426,7 @@ mod tests {
 
         let meta = crate::service::commit_meta_for_maker(&user, Some("Add extra file".into()), 1_700_000_001_000);
         let write = mgr
-            .write_files_with_meta_async(
+            .write_files_with_meta(
                 &user,
                 &NoteFileWriteRequest {
                     id: doc.id.clone(),
@@ -458,7 +448,7 @@ mod tests {
         assert_eq!(write.seq, 2);
 
         let exported = mgr
-            .collab_export_async(&NoteCollabExportRequest {
+            .collab_export(&NoteCollabExportRequest {
                 id: doc.id.clone(),
                 version_vector: None,
             })
@@ -468,7 +458,7 @@ mod tests {
         assert!(!exported.update.is_empty());
 
         let base = mgr
-            .base_create_async(
+            .base_create(
                 &user,
                 &BaseCreateRequest {
                     title: "Sprint Board".into(),
@@ -488,7 +478,7 @@ mod tests {
         assert!(!base.snapshot.columns.is_empty());
 
         let all = mgr
-            .list_async(&NoteListRequest {
+            .list(&NoteListRequest {
                 note_type: None,
                 parent_id: None,
                 channel: None,

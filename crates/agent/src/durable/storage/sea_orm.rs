@@ -376,7 +376,7 @@ struct SeaOrmTx<'a>(&'a DatabaseTransaction);
 impl SeaOrmTx<'_> {
     /// Wraps each write operation in a nested savepoint on PostgreSQL so a caught SQL
     /// constraint error (e.g. duplicate `create_conversation`) does not abort the outer tx (`25P02`).
-    async fn write_op_async<T>(&self, f: impl for<'c> AsyncFnOnce(&'c DatabaseTransaction) -> Result<T>) -> Result<T> {
+    async fn write_op<T>(&self, f: impl for<'c> AsyncFnOnce(&'c DatabaseTransaction) -> Result<T>) -> Result<T> {
         if self.0.get_database_backend() == DbBackend::Postgres {
             let sp = self.0.begin().await?;
             match f(&sp).await {
@@ -404,7 +404,7 @@ impl StorageRead for SeaOrmTx<'_> {
         Box::pin(ops::documents_by_kind(self.0, scope, kind))
     }
 
-    fn documents_by_scope_async<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
+    fn documents_by_scope<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(ops::documents_by_scope(self.0, scope, id))
     }
 
@@ -412,11 +412,11 @@ impl StorageRead for SeaOrmTx<'_> {
         Box::pin(ops::conversation(self.0, id))
     }
 
-    fn conversations_async(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
+    fn conversations(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
         Box::pin(ops::conversations(self.0))
     }
 
-    fn conversations_by_owner_task_async<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
+    fn conversations_by_owner_task<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
         Box::pin(ops::conversations_by_owner_task(self.0, owner_task_id))
     }
 
@@ -428,7 +428,7 @@ impl StorageRead for SeaOrmTx<'_> {
         Box::pin(ops::entries_within(self.0, conv, first_seq, last_seq))
     }
 
-    fn submission_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
+    fn submission<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
         Box::pin(ops::submission(self.0, id))
     }
 
@@ -444,7 +444,7 @@ impl StorageRead for SeaOrmTx<'_> {
         Box::pin(ops::task(self.0, id))
     }
 
-    fn task_by_dedup_async<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
+    fn task_by_dedup<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
         Box::pin(ops::task_by_dedup(self.0, owner, key))
     }
 
@@ -452,19 +452,19 @@ impl StorageRead for SeaOrmTx<'_> {
         Box::pin(ops::tasks_by_conversation(self.0, conv))
     }
 
-    fn children_async<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
+    fn children<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
         Box::pin(ops::children(self.0, owner))
     }
 
-    fn tasks_by_status_async(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
+    fn tasks_by_status(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
         Box::pin(ops::tasks_by_status(self.0, status))
     }
 
-    fn active_tasks_async(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
+    fn active_tasks(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
         Box::pin(ops::active_tasks(self.0))
     }
 
-    fn signals_async<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
+    fn signals<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
         Box::pin(ops::signals(self.0, task_id, include_consumed))
     }
 
@@ -499,59 +499,59 @@ impl StorageRead for SeaOrmTx<'_> {
 
 impl StorageWrite for SeaOrmTx<'_> {
     fn put_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>> {
-        Box::pin(self.write_op_async(async move |tx| ops::put_document(tx, scope, id, kind, state, now_ms).await))
+        Box::pin(self.write_op(async move |tx| ops::put_document(tx, scope, id, kind, state, now_ms).await))
     }
 
-    fn delete_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::delete_document(tx, scope, id, kind).await))
+    fn delete_document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(self.write_op(async move |tx| ops::delete_document(tx, scope, id, kind).await))
     }
 
     fn insert_conversation_async<'a>(&'a self, conv: &'a Conversation) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::insert_conversation(tx, conv).await))
+        Box::pin(self.write_op(async move |tx| ops::insert_conversation(tx, conv).await))
     }
 
     fn advance_sequence_async<'a>(&'a self, conv: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<i64>>> {
-        Box::pin(self.write_op_async(async move |tx| ops::advance_sequence(tx, conv, now_ms).await))
+        Box::pin(self.write_op(async move |tx| ops::advance_sequence(tx, conv, now_ms).await))
     }
 
     fn insert_entry_async<'a>(&'a self, entry: &'a Entry) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::insert_entry(tx, entry).await))
+        Box::pin(self.write_op(async move |tx| ops::insert_entry(tx, entry).await))
     }
 
     fn set_head_async<'a>(&'a self, conv: &'a str, head_seq: i64) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::set_head(tx, conv, head_seq).await))
+        Box::pin(self.write_op(async move |tx| ops::set_head(tx, conv, head_seq).await))
     }
 
     fn reset_head_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::reset_head(tx, conv).await))
+        Box::pin(self.write_op(async move |tx| ops::reset_head(tx, conv).await))
     }
 
     fn insert_submission_async<'a>(&'a self, sub: &'a Submission) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::insert_submission(tx, sub).await))
+        Box::pin(self.write_op(async move |tx| ops::insert_submission(tx, sub).await))
     }
 
     fn set_submission_status_async<'a>(&'a self, id: &'a str, status: SubmissionStatus, now_ms: i64) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::set_submission_status(tx, id, status, now_ms).await))
+        Box::pin(self.write_op(async move |tx| ops::set_submission_status(tx, id, status, now_ms).await))
     }
 
     fn settle_submission_async<'a>(&'a self, id: &'a str, status: SubmissionStatus, result: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::settle_submission(tx, id, status, result, now_ms).await))
+        Box::pin(self.write_op(async move |tx| ops::settle_submission(tx, id, status, result, now_ms).await))
     }
 
     fn insert_task_async<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_op_async(async move |tx| ops::insert_task(tx, task).await))
+        Box::pin(self.write_op(async move |tx| ops::insert_task(tx, task).await))
     }
 
-    fn update_task_async<'a>(&'a self, task: &'a Task, now_ms: i64) -> BoxFuture<'a, Result<bool>> {
-        Box::pin(self.write_op_async(async move |tx| ops::update_task(tx, task, now_ms).await))
+    fn update_task<'a>(&'a self, task: &'a Task, now_ms: i64) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(self.write_op(async move |tx| ops::update_task(tx, task, now_ms).await))
     }
 
     fn insert_signal_async<'a>(&'a self, signal: &'a Signal) -> BoxFuture<'a, Result<Signal>> {
-        Box::pin(self.write_op_async(async move |tx| ops::insert_signal(tx, signal).await))
+        Box::pin(self.write_op(async move |tx| ops::insert_signal(tx, signal).await))
     }
 
     fn consume_first_signal_async<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>> {
-        Box::pin(self.write_op_async(async move |tx| ops::consume_first_signal(tx, task_id, name, now_ms).await))
+        Box::pin(self.write_op(async move |tx| ops::consume_first_signal(tx, task_id, name, now_ms).await))
     }
 }
 

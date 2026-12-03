@@ -131,7 +131,28 @@ impl DioramaView {
             cx.background_executor().timer(Duration::from_millis(66)).await;
             let _ = this.update(cx, |v, cx| {
                 v.pump_scheduled = false;
-                if matches!(v.scene, SceneState::Ready(_)) {
+                if let SceneState::Ready(d) = &v.scene
+                    && d.needs_pump(motion_enabled(cx))
+                {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn schedule_hibernate_check(&mut self, cx: &mut Context<Self>) {
+        if self.hibernate_scheduled {
+            return;
+        }
+        self.hibernate_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(super::super::scene::HIBERNATE_AFTER).await;
+            let _ = this.update(cx, |v, cx| {
+                v.hibernate_scheduled = false;
+                if let SceneState::Ready(d) = &v.scene
+                    && !d.is_hibernated()
+                {
                     cx.notify();
                 }
             });
@@ -228,13 +249,18 @@ impl Render for DioramaView {
                 .unwrap_or(d.view_size);
             let active = window.is_window_active();
             d.tick_and_submit(vw, vh, window.scale_factor(), active, allow_animation);
+            if d.is_hibernated() {
+                self.phone = None;
+            }
             sounds.extend(d.drain_sounds());
-            if active || d.latest_bgra().is_none() {
+            if active || (d.latest_bgra().is_none() && !d.is_hibernated()) {
                 if allow_animation && d.is_active_motion() {
                     window.request_animation_frame();
-                } else if allow_animation || d.needs_frame() {
+                } else if d.needs_pump(allow_animation) {
                     self.schedule_pump(cx);
                 }
+            } else if !d.is_hibernated() {
+                self.schedule_hibernate_check(cx);
             }
         }
         for cue in sounds {

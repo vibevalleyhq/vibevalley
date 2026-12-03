@@ -10,22 +10,19 @@ import { PageBody, PageHeader } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { Hint } from "../../design/Tip";
 import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
-import { api } from "../../infra/api";
-import { ready, useAgentTemplates, useQueryClient, useRuntimes } from "../../infra/query";
+import { ready, useAgentTemplates, useEndpointMutation, useRuntimes } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { type CategoryFilter, categoryLabel, TemplateCard, templateCategoryOf } from "./TemplateCard";
 
 export function TemplatesPage() {
   const templates = useAgentTemplates();
   const runtimes = useRuntimes();
-  const client = useQueryClient();
   const category = signal<CategoryFilter>("all");
   const path = signal("");
-  const adding = createAct();
+  const addMut = useEndpointMutation("agent.template.add");
   const all = computed(() => ready(templates, []));
   const filtered = computed(() => (category() === "all" ? all() : all().filter((tpl) => templateCategoryOf(tpl) === category())));
-  const canAdd = computed(() => !adding.busy() && Boolean(path().trim()));
+  const canAdd = computed(() => !addMut.pending() && Boolean(path().trim()));
   const categoryOptions = computed(() => [
     { value: "all" as const, label: categoryLabel("all"), count: all().length },
     ...TemplateCategoryValues.map((cat) => ({
@@ -37,9 +34,8 @@ export function TemplatesPage() {
   const add = () => {
     const at = path().trim();
     if (!at) return;
-    return adding.run(async () => {
-      const got = await api.agent.template.add({ path: at });
-      await client.invalidate({ prefix: ["agent-templates"] });
+    return addMut.mutate({ path: at }).then((got) => {
+      if (got === undefined) return;
       path.set("");
       toast(t("web.agent.templates.added", { name: got.name }));
     });

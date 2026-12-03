@@ -24,19 +24,20 @@ fn id_valid(id: &str) -> bool {
 /// Duplicates, self-waits and missing ids first; a circle only when the
 /// edges are otherwise sound.
 fn edge_problems(g: &[Todo]) -> Vec<String> {
+    let p = &crate::prompts::prompts().todo;
     let mut problems = vec![];
     let mut ids = HashSet::new();
     for t in g {
         if !ids.insert(t.id.as_str()) {
-            problems.push(format!("id「{}」重复了", t.id));
+            problems.push(crate::prompts::render(&p.dup_id, &[("id", &t.id)]));
         }
     }
     for t in g {
         for x in &t.after {
             if *x == t.id {
-                problems.push(format!("「{}」不能等自己", t.id));
+                problems.push(crate::prompts::render(&p.self_wait, &[("id", &t.id)]));
             } else if !ids.contains(x.as_str()) {
-                problems.push(format!("「{}」要等的「{x}」不存在", t.id));
+                problems.push(crate::prompts::render(&p.missing_dep, &[("id", &t.id), ("dep", x)]));
             }
         }
     }
@@ -58,7 +59,8 @@ fn edge_problems(g: &[Todo]) -> Vec<String> {
     }
     let circle: Vec<&str> = g.iter().map(|t| t.id.as_str()).filter(|id| !laid.contains(id)).collect();
     if !circle.is_empty() {
-        problems.push(format!("这几件互相等，成了一个圈：{}", circle.join("、")));
+        let joined = circle.join(&p.list_sep);
+        problems.push(crate::prompts::render(&p.cycle, &[("circle", &joined)]));
     }
     problems
 }
@@ -68,20 +70,24 @@ fn ready(g: &[Todo], t: &Todo) -> bool {
 }
 
 pub fn todo_text(g: &[Todo]) -> String {
+    let p = &crate::prompts::prompts().todo;
     if g.is_empty() {
-        return "现在没有任务。".into();
+        return p.empty.clone();
     }
     let ready_count = g.iter().filter(|t| ready(g, t)).count();
-    let mut lines = vec![format!("任务（{} 件，{ready_count} 件可以做）：", g.len())];
+    let total_str = g.len().to_string();
+    let ready_str = ready_count.to_string();
+    let mut lines = vec![crate::prompts::render(&p.summary_head, &[("total", &total_str), ("ready", &ready_str)])];
     for t in g {
         let mark = if t.state == TodoState::Waiting {
-            if ready(g, t) { "可以做" } else { "等着" }
+            if ready(g, t) { p.ready.as_str() } else { p.waiting.as_str() }
         } else {
             t.state.word()
         };
         let mut line = format!("- [{mark}] {} {}", t.id, t.title);
         if !t.after.is_empty() && !t.state.settled() {
-            line.push_str(&format!("（等 {}）", t.after.join("、")));
+            let after_joined = t.after.join(&p.list_sep);
+            line.push_str(&crate::prompts::render(&p.after_suffix, &[("after", &after_joined)]));
         }
         if let Some(r) = &t.result {
             let flat: String = r.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
@@ -104,19 +110,20 @@ pub struct NewTodo {
 
 /// Adds all or none; the problems say why.
 pub fn todo_add(g: &[Todo], more: &[NewTodo]) -> (Vec<Todo>, Vec<String>) {
+    let p = &crate::prompts::prompts().todo;
     let mut problems = vec![];
     if more.is_empty() {
-        problems.push("一件任务都没有".to_string());
+        problems.push(p.none_given.clone());
     }
     let mut next = g.to_vec();
     for t in more {
         let id = t.id.trim().to_string();
         let brief = t.brief.trim().to_string();
         if !id_valid(&id) {
-            problems.push(format!("「{id}」不能当 id：用简短的英文，比如 read、fix-auth"));
+            problems.push(crate::prompts::render(&p.bad_id, &[("id", &id)]));
         }
         if brief.is_empty() {
-            problems.push(format!("「{id}」没有写要做什么（brief）"));
+            problems.push(crate::prompts::render(&p.empty_brief_for, &[("id", &id)]));
         }
         let title = if t.title.trim().is_empty() {
             brief.chars().take(20).collect()
@@ -134,7 +141,9 @@ pub fn todo_add(g: &[Todo], more: &[NewTodo]) -> (Vec<Todo>, Vec<String>) {
         });
     }
     if next.len() > MAX_TODOS {
-        problems.push(format!("最多 {MAX_TODOS} 件，这里有 {} 件：把小的合并，或者先做完一部分", next.len()));
+        let max_str = MAX_TODOS.to_string();
+        let count_str = next.len().to_string();
+        problems.push(crate::prompts::render(&p.too_many, &[("max", &max_str), ("count", &count_str)]));
     }
     let all = if problems.is_empty() { edge_problems(&next) } else { problems };
     if all.is_empty() { (next, vec![]) } else { (g.to_vec(), all) }
@@ -149,15 +158,19 @@ pub struct TodoChange {
 }
 
 pub fn todo_update(g: &[Todo], id: &str, c: &TodoChange) -> Result<Vec<Todo>, String> {
-    let i = g.iter().position(|t| t.id == id).ok_or_else(|| format!("没有「{id}」这件任务"))?;
+    let p = &crate::prompts::prompts().todo;
+    let i = g
+        .iter()
+        .position(|t| t.id == id)
+        .ok_or_else(|| crate::prompts::render(&p.missing_task, &[("id", id)]))?;
     let mut t = g[i].clone();
     let open = matches!(t.state, TodoState::Waiting | TodoState::Failed);
     if (c.brief.is_some() || c.after.is_some()) && !open {
-        return Err(format!("「{id}」已经{}，不能再改要做什么或等谁", t.state.word()));
+        return Err(crate::prompts::render(&p.cannot_edit_closed, &[("id", id), ("state", t.state.word())]));
     }
     if let Some(brief) = &c.brief {
         if brief.trim().is_empty() {
-            return Err("brief 是空的".into());
+            return Err(p.empty_brief.clone());
         }
         t.brief = brief.trim().to_string();
     }
@@ -176,7 +189,12 @@ pub fn todo_update(g: &[Todo], id: &str, c: &TodoChange) -> Result<Vec<Todo>, St
                 t.state = TodoState::Waiting;
             }
             (TodoState::Waiting | TodoState::Working, TodoState::Done | TodoState::Failed | TodoState::Skipped) => t.state = to,
-            (from, to) => return Err(format!("「{id}」{}，不能改成{}", from.word(), to.word())),
+            (from, to) => {
+                return Err(crate::prompts::render(
+                    &p.bad_transition,
+                    &[("id", id), ("from", from.word()), ("to", to.word())],
+                ));
+            }
         }
     }
     let mut next = g.to_vec();
@@ -199,16 +217,14 @@ pub enum TodoUpdateState {
     Waiting,
 }
 
-impl From<TodoUpdateState> for TodoState {
-    fn from(value: TodoUpdateState) -> Self {
-        match value {
-            TodoUpdateState::Done => TodoState::Done,
-            TodoUpdateState::Failed => TodoState::Failed,
-            TodoUpdateState::Skipped => TodoState::Skipped,
-            TodoUpdateState::Waiting => TodoState::Waiting,
-        }
+vibevalley_kit::mirror_enum!(
+    impl From<TodoUpdateState> for TodoState {
+        Done,
+        Failed,
+        Skipped,
+        Waiting,
     }
-}
+);
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct TodoAddArgs {
@@ -243,7 +259,7 @@ async fn read_todos(fallback: &Mutex<Vec<Todo>>, ctx: &ToolContext) -> Result<Ve
     {
         let conv = ctx.conversation_id.clone();
         return store
-            .read_async(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await }))
             .await
             .map(|doc| doc.items)
             .map_err(|e| e.to_string());
@@ -261,7 +277,7 @@ async fn mutate_todos<R: Send + 'static>(
     {
         let conv = ctx.conversation_id.clone();
         return store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut doc = read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await?;
                     let res = f(&mut doc.items).map_err(crate::durable::Error::Invalid)?;
@@ -289,7 +305,7 @@ impl TypedTool for TodoAdd {
     }
 
     fn description(&self) -> &'static str {
-        "把一件要分几步、有先后的活写成任务：每件一个简短的英文 id、要做什么（brief：在哪、做到什么程度算完、交回什么）、要等哪几件做完（after）。可以一次写一张图，也可以往已有的图里加；有一件不对（id 重复、等的不存在、互相等成了圈）整批都不收，回答里说哪条错。做完一件用 todo_update 标上。"
+        &crate::prompts::prompts().todo.add_description
     }
 
     fn replay(&self) -> ReplayPolicy {
@@ -304,7 +320,12 @@ impl TypedTool for TodoAdd {
                 if problems.is_empty() {
                     Ok(TypedToolOutput::ok_with(todo_text(g), TodoDetails { count: g.len() }))
                 } else {
-                    Err(format!("没收：{}\n\n{}", problems.join("；"), todo_text(g)))
+                    let joined = problems.join("；");
+                    let board = todo_text(g);
+                    Err(crate::prompts::render(
+                        &crate::prompts::prompts().todo.rejected,
+                        &[("problems", &joined), ("board", &board)],
+                    ))
                 }
             })
             .await
@@ -321,7 +342,7 @@ impl TypedTool for TodoUpdate {
     }
 
     fn description(&self) -> &'static str {
-        "改一件任务：做完了 state 写 done、result 写结果（改了什么、结论、关键的数字）；做不成写 failed 和原因；不用做了写 skipped。没做的可以改 brief 和 after；没做成的改了 brief 再把 state 写回 waiting 重来。全部做完，这张图就收起来了。"
+        &crate::prompts::prompts().todo.update_description
     }
 
     fn replay(&self) -> ReplayPolicy {
@@ -342,7 +363,7 @@ impl TypedTool for TodoUpdate {
                 let text = todo_text(&next);
                 *g = if finished { vec![] } else { next };
                 let out = if finished {
-                    text + "\n\n都做完了，这张图收起来了。"
+                    text + &crate::prompts::prompts().todo.all_done_suffix
                 } else {
                     text
                 };
@@ -362,7 +383,7 @@ impl TypedTool for TodoList {
     }
 
     fn description(&self) -> &'static str {
-        "看现在的任务：每件在等、可以做、做完还是没做成，要等谁，结果的开头。"
+        &crate::prompts::prompts().todo.list_description
     }
 
     fn replay(&self) -> ReplayPolicy {

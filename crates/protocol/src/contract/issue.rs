@@ -45,33 +45,13 @@ pub enum ActorRef {
     Agent { id: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Landing {
-    #[serde(rename = "merged")]
-    Merged,
-    #[serde(rename = "pull_request")]
-    PullRequest,
-    #[serde(rename = "submitted")]
-    Submitted,
-    #[serde(rename = "kept")]
-    Kept,
-    #[serde(rename = "none")]
-    None,
-}
-
-impl Landing {
-    pub const ALL: [Landing; 5] = [Landing::Merged, Landing::PullRequest, Landing::Submitted, Landing::Kept, Landing::None];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Landing::Merged => "merged",
-            Landing::PullRequest => "pull_request",
-            Landing::Submitted => "submitted",
-            Landing::Kept => "kept",
-            Landing::None => "none",
-        }
+crate::wire_enum! {
+    pub enum Landing {
+        Merged => "merged",
+        PullRequest => "pull_request",
+        Submitted => "submitted",
+        Kept => "kept",
+        None => "none",
     }
 }
 
@@ -106,52 +86,21 @@ pub enum DeliveryReceipt {
     Answer { summary: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueCanceled {
-    #[serde(rename = "dismissed")]
-    Dismissed,
-    #[serde(rename = "lost")]
-    Lost,
-}
-
-impl IssueCanceled {
-    pub const ALL: [IssueCanceled; 2] = [IssueCanceled::Dismissed, IssueCanceled::Lost];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueCanceled::Dismissed => "dismissed",
-            IssueCanceled::Lost => "lost",
-        }
+crate::wire_enum! {
+    pub enum IssueCanceled {
+        Dismissed => "dismissed",
+        Lost => "lost",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum Priority {
-    #[serde(rename = "urgent")]
-    Urgent,
-    #[serde(rename = "high")]
-    High,
-    #[serde(rename = "medium")]
-    Medium,
-    #[serde(rename = "low")]
-    Low,
-}
-
-impl Priority {
-    pub const ALL: [Priority; 4] = [Priority::Urgent, Priority::High, Priority::Medium, Priority::Low];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Priority::Urgent => "urgent",
-            Priority::High => "high",
-            Priority::Medium => "medium",
-            Priority::Low => "low",
-        }
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum Priority {
+        Urgent => "urgent",
+        High => "high",
+        Medium => "medium",
+        Low => "low",
     }
 }
 
@@ -299,33 +248,19 @@ pub const fn all_issue_status_specs() -> &'static [IssueStatusSpec] {
     &ISSUE_STATUS_SPECS
 }
 
-/// A named set of issue statuses that issue lists filter by, the same on desktop, phone, CLI and agents; both clients
-/// offer every scope, in this order. `Active` is what an unfiltered `issue.list` returns: every status that is not closed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum IssueScope {
-    All,
-    Active,
-    Backlog,
-    Review,
-    Closed,
+crate::wire_enum! {
+    /// A named set of issue statuses that issue lists filter by, the same on desktop, phone, CLI and agents; both clients
+    /// offer every scope, in this order. `Active` is what an unfiltered `issue.list` returns: every status that is not closed.
+    pub enum IssueScope {
+        All => "all",
+        Active => "active",
+        Backlog => "backlog",
+        Review => "review",
+        Closed => "closed",
+    }
 }
 
 impl IssueScope {
-    pub const ALL: [IssueScope; 5] = [IssueScope::All, IssueScope::Active, IssueScope::Backlog, IssueScope::Review, IssueScope::Closed];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueScope::All => "all",
-            IssueScope::Active => "active",
-            IssueScope::Backlog => "backlog",
-            IssueScope::Review => "review",
-            IssueScope::Closed => "closed",
-        }
-    }
-
     pub const fn contains(self, status: IssueStatus) -> bool {
         match self {
             IssueScope::All => true,
@@ -335,7 +270,6 @@ impl IssueScope {
             IssueScope::Closed => status.spec().closed,
         }
     }
-
     /// The statuses in this scope, in [`IssueStatus::ALL`] order.
     pub fn statuses(self) -> Vec<IssueStatus> {
         IssueStatus::ALL.into_iter().filter(|s| self.contains(*s)).collect()
@@ -372,27 +306,11 @@ impl IssueRef {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum PullRequestState {
-    #[serde(rename = "open")]
-    Open,
-    #[serde(rename = "merged")]
-    Merged,
-    #[serde(rename = "closed")]
-    Closed,
-}
-
-impl PullRequestState {
-    pub const ALL: [PullRequestState; 3] = [PullRequestState::Open, PullRequestState::Merged, PullRequestState::Closed];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PullRequestState::Open => "open",
-            PullRequestState::Merged => "merged",
-            PullRequestState::Closed => "closed",
-        }
+crate::wire_enum! {
+    pub enum PullRequestState {
+        Open => "open",
+        Merged => "merged",
+        Closed => "closed",
     }
 }
 
@@ -507,39 +425,19 @@ pub struct Question {
     pub options: Vec<String>,
 }
 
-/// The verdict in an acceptance table row's 结果 column.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AcceptanceResult {
-    #[default]
-    #[serde(rename = "pending")]
-    Pending,
-    #[serde(rename = "pass")]
-    Pass,
-    #[serde(rename = "fail")]
-    Fail,
-    #[serde(rename = "na")]
-    NotApplicable,
+crate::wire_enum! {
+    /// The verdict in an acceptance table row's 结果 column.
+    #[derive(Default)]
+    pub enum AcceptanceResult {
+        #[default]
+        Pending => "pending",
+        Pass => "pass",
+        Fail => "fail",
+        NotApplicable => "na",
+    }
 }
 
 impl AcceptanceResult {
-    pub const ALL: [AcceptanceResult; 4] = [
-        AcceptanceResult::Pending,
-        AcceptanceResult::Pass,
-        AcceptanceResult::Fail,
-        AcceptanceResult::NotApplicable,
-    ];
-
-    /// The string on the wire, also the value stored in the 结果 select cell.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AcceptanceResult::Pending => "pending",
-            AcceptanceResult::Pass => "pass",
-            AcceptanceResult::Fail => "fail",
-            AcceptanceResult::NotApplicable => "na",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|r| r.as_str() == raw.trim())
     }
@@ -573,34 +471,24 @@ pub struct AcceptanceProgress {
     pub total: i64,
 }
 
-/// Which columns an acceptance table starts with.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AcceptancePreset {
-    #[default]
-    #[serde(rename = "general")]
-    General,
-    #[serde(rename = "ui_review")]
-    UiReview,
+crate::wire_enum! {
+    /// Which columns an acceptance table starts with.
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum AcceptancePreset {
+        #[default]
+        General => "general",
+        UiReview => "ui_review",
+    }
 }
 
-impl AcceptancePreset {
-    pub const ALL: [AcceptancePreset; 2] = [AcceptancePreset::General, AcceptancePreset::UiReview];
-}
-
-/// Which side of a before/after pair a piece of evidence fills.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum EvidenceSide {
-    #[serde(rename = "before")]
-    Before,
-    #[serde(rename = "after")]
-    After,
-}
-
-impl EvidenceSide {
-    pub const ALL: [EvidenceSide; 2] = [EvidenceSide::Before, EvidenceSide::After];
+crate::wire_enum! {
+    /// Which side of a before/after pair a piece of evidence fills.
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum EvidenceSide {
+        Before => "before",
+        After => "after",
+    }
 }
 
 /// Puts an image on one side of a compare pair in an acceptance table row. Exactly one source is given.
@@ -622,166 +510,50 @@ pub struct IssueEvidenceInput {
     pub attachment_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueStageKind {
-    #[serde(rename = "draft")]
-    Draft,
-    #[serde(rename = "queued")]
-    Queued,
-    #[serde(rename = "working")]
-    Working,
-    #[serde(rename = "asking")]
-    Asking,
-    #[serde(rename = "reviewing")]
-    Reviewing,
-    #[serde(rename = "stuck")]
-    Stuck,
-    #[serde(rename = "done")]
-    Done,
-    #[serde(rename = "canceled")]
-    Canceled,
-}
-
-impl IssueStageKind {
-    pub const ALL: [IssueStageKind; 8] = [
-        IssueStageKind::Draft,
-        IssueStageKind::Queued,
-        IssueStageKind::Working,
-        IssueStageKind::Asking,
-        IssueStageKind::Reviewing,
-        IssueStageKind::Stuck,
-        IssueStageKind::Done,
-        IssueStageKind::Canceled,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueStageKind::Draft => "draft",
-            IssueStageKind::Queued => "queued",
-            IssueStageKind::Working => "working",
-            IssueStageKind::Asking => "asking",
-            IssueStageKind::Reviewing => "reviewing",
-            IssueStageKind::Stuck => "stuck",
-            IssueStageKind::Done => "done",
-            IssueStageKind::Canceled => "canceled",
-        }
+crate::wire_enum! {
+    pub enum IssueStageKind {
+        Draft => "draft",
+        Queued => "queued",
+        Working => "working",
+        Asking => "asking",
+        Reviewing => "reviewing",
+        Stuck => "stuck",
+        Done => "done",
+        Canceled => "canceled",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum StuckReason {
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "conflict")]
-    Conflict,
-    #[serde(rename = "interrupted")]
-    Interrupted,
-    #[serde(rename = "quiet")]
-    Quiet,
-}
-
-impl StuckReason {
-    pub const ALL: [StuckReason; 4] = [StuckReason::Failed, StuckReason::Conflict, StuckReason::Interrupted, StuckReason::Quiet];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            StuckReason::Failed => "failed",
-            StuckReason::Conflict => "conflict",
-            StuckReason::Interrupted => "interrupted",
-            StuckReason::Quiet => "quiet",
-        }
+crate::wire_enum! {
+    pub enum StuckReason {
+        Failed => "failed",
+        Conflict => "conflict",
+        Interrupted => "interrupted",
+        Quiet => "quiet",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueAct {
-    #[serde(rename = "start")]
-    Start,
-    #[serde(rename = "answer")]
-    Answer,
-    #[serde(rename = "reject")]
-    Reject,
-    #[serde(rename = "complete")]
-    Complete,
-    #[serde(rename = "acknowledge")]
-    Acknowledge,
-    #[serde(rename = "resolve")]
-    Resolve,
-    #[serde(rename = "resume")]
-    Resume,
-    #[serde(rename = "cure")]
-    Cure,
-    #[serde(rename = "tell")]
-    Tell,
-    #[serde(rename = "stop")]
-    Stop,
-    #[serde(rename = "close")]
-    Close,
-    #[serde(rename = "reopen")]
-    Reopen,
-}
-
-impl IssueAct {
-    pub const ALL: [IssueAct; 12] = [
-        IssueAct::Start,
-        IssueAct::Answer,
-        IssueAct::Reject,
-        IssueAct::Complete,
-        IssueAct::Acknowledge,
-        IssueAct::Resolve,
-        IssueAct::Resume,
-        IssueAct::Cure,
-        IssueAct::Tell,
-        IssueAct::Stop,
-        IssueAct::Close,
-        IssueAct::Reopen,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueAct::Start => "start",
-            IssueAct::Answer => "answer",
-            IssueAct::Reject => "reject",
-            IssueAct::Complete => "complete",
-            IssueAct::Acknowledge => "acknowledge",
-            IssueAct::Resolve => "resolve",
-            IssueAct::Resume => "resume",
-            IssueAct::Cure => "cure",
-            IssueAct::Tell => "tell",
-            IssueAct::Stop => "stop",
-            IssueAct::Close => "close",
-            IssueAct::Reopen => "reopen",
-        }
+crate::wire_enum! {
+    pub enum IssueAct {
+        Start => "start",
+        Answer => "answer",
+        Reject => "reject",
+        Complete => "complete",
+        Acknowledge => "acknowledge",
+        Resolve => "resolve",
+        Resume => "resume",
+        Cure => "cure",
+        Tell => "tell",
+        Stop => "stop",
+        Close => "close",
+        Reopen => "reopen",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ActWords {
-    #[serde(rename = "none")]
-    None,
-    #[serde(rename = "optional")]
-    Optional,
-    #[serde(rename = "required")]
-    Required,
-}
-
-impl ActWords {
-    pub const ALL: [ActWords; 3] = [ActWords::None, ActWords::Optional, ActWords::Required];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ActWords::None => "none",
-            ActWords::Optional => "optional",
-            ActWords::Required => "required",
-        }
+crate::wire_enum! {
+    pub enum ActWords {
+        None => "none",
+        Optional => "optional",
+        Required => "required",
     }
 }
 
@@ -816,59 +588,18 @@ pub struct IssueStage {
     pub prompt: Option<IssuePromptKind>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MilestoneKind {
-    #[serde(rename = "opened")]
-    Opened,
-    #[serde(rename = "refined")]
-    Refined,
-    #[serde(rename = "started")]
-    Started,
-    #[serde(rename = "reported")]
-    Reported,
-    #[serde(rename = "asked")]
-    Asked,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "stopped")]
-    Stopped,
-    #[serde(rename = "rejected")]
-    Rejected,
-    #[serde(rename = "accepted")]
-    Accepted,
-    #[serde(rename = "closed")]
-    Closed,
-}
-
-impl MilestoneKind {
-    pub const ALL: [MilestoneKind; 10] = [
-        MilestoneKind::Opened,
-        MilestoneKind::Refined,
-        MilestoneKind::Started,
-        MilestoneKind::Reported,
-        MilestoneKind::Asked,
-        MilestoneKind::Failed,
-        MilestoneKind::Stopped,
-        MilestoneKind::Rejected,
-        MilestoneKind::Accepted,
-        MilestoneKind::Closed,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MilestoneKind::Opened => "opened",
-            MilestoneKind::Refined => "refined",
-            MilestoneKind::Started => "started",
-            MilestoneKind::Reported => "reported",
-            MilestoneKind::Asked => "asked",
-            MilestoneKind::Failed => "failed",
-            MilestoneKind::Stopped => "stopped",
-            MilestoneKind::Rejected => "rejected",
-            MilestoneKind::Accepted => "accepted",
-            MilestoneKind::Closed => "closed",
-        }
+crate::wire_enum! {
+    pub enum MilestoneKind {
+        Opened => "opened",
+        Refined => "refined",
+        Started => "started",
+        Reported => "reported",
+        Asked => "asked",
+        Failed => "failed",
+        Stopped => "stopped",
+        Rejected => "rejected",
+        Accepted => "accepted",
+        Closed => "closed",
     }
 }
 
@@ -936,30 +667,12 @@ pub enum ActivityFoldRow {
     Fold { key: String, indices: Vec<u32> },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Deliverable {
-    #[serde(rename = "change")]
-    Change,
-    #[serde(rename = "branch")]
-    Branch,
-    #[serde(rename = "answer")]
-    Answer,
-    #[serde(rename = "pull_request")]
-    PullRequest,
-}
-
-impl Deliverable {
-    pub const ALL: [Deliverable; 4] = [Deliverable::Change, Deliverable::Branch, Deliverable::Answer, Deliverable::PullRequest];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Deliverable::Change => "change",
-            Deliverable::Branch => "branch",
-            Deliverable::Answer => "answer",
-            Deliverable::PullRequest => "pull_request",
-        }
+crate::wire_enum! {
+    pub enum Deliverable {
+        Change => "change",
+        Branch => "branch",
+        Answer => "answer",
+        PullRequest => "pull_request",
     }
 }
 
@@ -995,63 +708,23 @@ pub struct Assignment {
     pub executions: Vec<Execution>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MandateStrength {
-    #[serde(rename = "explicit")]
-    Explicit,
-    #[serde(rename = "inferred")]
-    Inferred,
-}
-
-impl MandateStrength {
-    pub const ALL: [MandateStrength; 2] = [MandateStrength::Explicit, MandateStrength::Inferred];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MandateStrength::Explicit => "explicit",
-            MandateStrength::Inferred => "inferred",
-        }
+crate::wire_enum! {
+    pub enum MandateStrength {
+        Explicit => "explicit",
+        Inferred => "inferred",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum HumanPauseSource {
-    #[serde(rename = "user_stop")]
-    UserStop,
-    #[serde(rename = "user_chat")]
-    UserChat,
-}
-
-impl HumanPauseSource {
-    pub const ALL: [HumanPauseSource; 2] = [HumanPauseSource::UserStop, HumanPauseSource::UserChat];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HumanPauseSource::UserStop => "user_stop",
-            HumanPauseSource::UserChat => "user_chat",
-        }
+crate::wire_enum! {
+    pub enum HumanPauseSource {
+        UserStop => "user_stop",
+        UserChat => "user_chat",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ResumeCondition {
-    #[serde(rename = "explicit_user_resume")]
-    ExplicitUserResume,
-}
-
-impl ResumeCondition {
-    pub const ALL: [ResumeCondition; 1] = [ResumeCondition::ExplicitUserResume];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ResumeCondition::ExplicitUserResume => "explicit_user_resume",
-        }
+crate::wire_enum! {
+    pub enum ResumeCondition {
+        ExplicitUserResume => "explicit_user_resume",
     }
 }
 
@@ -1082,24 +755,10 @@ pub struct IssueMandate {
     pub pause: Option<HumanPause>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueReportMemoryScope {
-    #[serde(rename = "repo")]
-    Repo,
-    #[serde(rename = "all")]
-    All,
-}
-
-impl IssueReportMemoryScope {
-    pub const ALL: [IssueReportMemoryScope; 2] = [IssueReportMemoryScope::Repo, IssueReportMemoryScope::All];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueReportMemoryScope::Repo => "repo",
-            IssueReportMemoryScope::All => "all",
-        }
+crate::wire_enum! {
+    pub enum IssueReportMemoryScope {
+        Repo => "repo",
+        All => "all",
     }
 }
 
@@ -1713,6 +1372,36 @@ pub struct IssueGithubListInput {
     pub id: String,
 }
 
+/// A standalone comment owned directly by an [`Issue`] (independent of `channel`).
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueComment {
+    pub id: String,
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+    pub issue_id: IssueId,
+    pub author: ActorRef,
+    pub body: String,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+    pub send_key: Option<String>,
+    pub created_at: i64,
+    pub updated_at: Option<i64>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCommentListInput {
+    pub id: String,
+    pub limit: Option<JsNumber>,
+    pub before: Option<i64>,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1722,6 +1411,17 @@ pub struct IssueCommentCreateInput {
     pub id: String,
     pub text: String,
     pub send_key: Option<String>,
+    pub attachments: Option<Vec<String>>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCommentDeleteInput {
+    pub id: String,
+    pub comment_id: String,
 }
 
 #[skip_serializing_none]
@@ -1868,126 +1568,38 @@ pub struct IssueRefineInput {
     pub edit: Option<IssueUpdate>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueLane {
-    #[serde(rename = "backlog")]
-    Backlog,
-    #[serde(rename = "todo")]
-    Todo,
-    #[serde(rename = "in_progress")]
-    InProgress,
-    #[serde(rename = "in_review")]
-    InReview,
-    #[serde(rename = "done")]
-    Done,
-    #[serde(rename = "canceled")]
-    Canceled,
-}
-
-impl IssueLane {
-    pub const ALL: [IssueLane; 6] = [
-        IssueLane::Backlog,
-        IssueLane::Todo,
-        IssueLane::InProgress,
-        IssueLane::InReview,
-        IssueLane::Done,
-        IssueLane::Canceled,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueLane::Backlog => "backlog",
-            IssueLane::Todo => "todo",
-            IssueLane::InProgress => "in_progress",
-            IssueLane::InReview => "in_review",
-            IssueLane::Done => "done",
-            IssueLane::Canceled => "canceled",
-        }
+crate::wire_enum! {
+    pub enum IssueLane {
+        Backlog => "backlog",
+        Todo => "todo",
+        InProgress => "in_progress",
+        InReview => "in_review",
+        Done => "done",
+        Canceled => "canceled",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueCardKind {
-    #[serde(rename = "todo")]
-    Todo,
-    #[serde(rename = "issue")]
-    Issue,
-    #[serde(rename = "family")]
-    Family,
-    #[serde(rename = "orchestrator")]
-    Orchestrator,
-}
-
-impl IssueCardKind {
-    pub const ALL: [IssueCardKind; 4] = [IssueCardKind::Todo, IssueCardKind::Issue, IssueCardKind::Family, IssueCardKind::Orchestrator];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueCardKind::Todo => "todo",
-            IssueCardKind::Issue => "issue",
-            IssueCardKind::Family => "family",
-            IssueCardKind::Orchestrator => "orchestrator",
-        }
+crate::wire_enum! {
+    pub enum IssueCardKind {
+        Todo => "todo",
+        Issue => "issue",
+        Family => "family",
+        Orchestrator => "orchestrator",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssuePromptKind {
-    #[serde(rename = "asking")]
-    Asking,
-    #[serde(rename = "review_after_failed_check")]
-    ReviewAfterFailedCheck,
-    #[serde(rename = "reviewed")]
-    Reviewed,
-    #[serde(rename = "handed_back")]
-    HandedBack,
-    #[serde(rename = "stuck_conflict")]
-    StuckConflict,
-    #[serde(rename = "stuck_failed")]
-    StuckFailed,
-    #[serde(rename = "stuck_interrupted")]
-    StuckInterrupted,
-    #[serde(rename = "stuck_quiet")]
-    StuckQuiet,
-    #[serde(rename = "stuck_unknown")]
-    StuckUnknown,
-    #[serde(rename = "canceled_reopenable")]
-    CanceledReopenable,
-}
-
-impl IssuePromptKind {
-    pub const ALL: [IssuePromptKind; 10] = [
-        IssuePromptKind::Asking,
-        IssuePromptKind::ReviewAfterFailedCheck,
-        IssuePromptKind::Reviewed,
-        IssuePromptKind::HandedBack,
-        IssuePromptKind::StuckConflict,
-        IssuePromptKind::StuckFailed,
-        IssuePromptKind::StuckInterrupted,
-        IssuePromptKind::StuckQuiet,
-        IssuePromptKind::StuckUnknown,
-        IssuePromptKind::CanceledReopenable,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssuePromptKind::Asking => "asking",
-            IssuePromptKind::ReviewAfterFailedCheck => "review_after_failed_check",
-            IssuePromptKind::Reviewed => "reviewed",
-            IssuePromptKind::HandedBack => "handed_back",
-            IssuePromptKind::StuckConflict => "stuck_conflict",
-            IssuePromptKind::StuckFailed => "stuck_failed",
-            IssuePromptKind::StuckInterrupted => "stuck_interrupted",
-            IssuePromptKind::StuckQuiet => "stuck_quiet",
-            IssuePromptKind::StuckUnknown => "stuck_unknown",
-            IssuePromptKind::CanceledReopenable => "canceled_reopenable",
-        }
+crate::wire_enum! {
+    pub enum IssuePromptKind {
+        Asking => "asking",
+        ReviewAfterFailedCheck => "review_after_failed_check",
+        Reviewed => "reviewed",
+        HandedBack => "handed_back",
+        StuckConflict => "stuck_conflict",
+        StuckFailed => "stuck_failed",
+        StuckInterrupted => "stuck_interrupted",
+        StuckQuiet => "stuck_quiet",
+        StuckUnknown => "stuck_unknown",
+        CanceledReopenable => "canceled_reopenable",
     }
 }
 
@@ -2299,7 +1911,10 @@ crate::typescript::module! {
     IssueWatch,
     IssueConversationGetInput,
     IssueGithubListInput,
+    IssueComment,
+    IssueCommentListInput,
     IssueCommentCreateInput,
+    IssueCommentDeleteInput,
     IssueDiffGetInput,
     IssueReviewInput,
     IssueSplitInput,

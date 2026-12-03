@@ -223,7 +223,7 @@ pub async fn record_evaluation(tx: &mut Tx<'_>, conv: &str, task: &str, call_id:
     .await?;
 
     if let Some(pending) = pending_alert {
-        tx.alert_async(
+        tx.alert(
             Some(conv),
             &json!({
                 "kind": "permission_park",
@@ -253,17 +253,17 @@ pub async fn resolve(store: &Store, _scheduler: &Scheduler, conv: &str, task: &s
     let conv = conv.to_owned();
     let task = task.to_owned();
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
                 let mut gov: GovernanceState = read_doc::<GovernanceDoc>(tx, SCOPE, &conv).await?;
-                let owner = tx.task_async(&task).await?;
+                let owner = tx.task(&task).await?;
                 if owner.conversation_id != conv {
                     return Err(Error::Invalid("task belongs to another conversation".into()));
                 }
                 let key = &decision.tool_call_id;
                 let signal = json!(decision);
                 if let Some(prior) = tx
-                    .signals_async(&task, true)
+                    .signals(&task, true)
                     .await?
                     .into_iter()
                     .find(|s| s.signal_name == PERMISSION_SIGNAL && s.signal_key == *key)
@@ -284,7 +284,7 @@ pub async fn resolve(store: &Store, _scheduler: &Scheduler, conv: &str, task: &s
                 if expected_call_id != Some(key.as_str()) {
                     return Err(Error::Invalid("permission decision belongs to another call".into()));
                 }
-                tx.send_signal_async(&task, PERMISSION_SIGNAL, Some(key), &signal).await?;
+                tx.send_signal(&task, PERMISSION_SIGNAL, Some(key), &signal).await?;
                 gov.pending_permissions.remove(&task);
                 crate::core::doc::write_doc::<GovernanceDoc>(tx, SCOPE, &conv, &gov).await?;
                 Ok(())
@@ -332,13 +332,13 @@ async fn session_permission_mode(tx: &Read<'_>, conv: &str) -> Result<Option<Str
         {
             return Ok(Some(oar.permission_mode));
         }
-        let Ok(record) = tx.conversation_async(&cur).await else {
+        let Ok(record) = tx.conversation(&cur).await else {
             break;
         };
         if record.owner_task_id.is_empty() {
             break;
         }
-        let Ok(owner) = tx.task_async(&record.owner_task_id).await else {
+        let Ok(owner) = tx.task(&record.owner_task_id).await else {
             break;
         };
         cur = owner.conversation_id;
@@ -372,9 +372,7 @@ impl GovernanceExtension {
 
     async fn effective_permissions(&self, store: &Store, conv: &str) -> Result<Permissions> {
         let conv = conv.to_owned();
-        let mode = store
-            .read_async(move |tx| Box::pin(async move { session_permission_mode(tx, &conv).await }))
-            .await?;
+        let mode = store.read(move |tx| Box::pin(async move { session_permission_mode(tx, &conv).await })).await?;
         Ok(match mode.as_deref() {
             Some(mode) => permissions_for_mode(mode, &self.permissions),
             None => self.permissions.clone(),
@@ -398,7 +396,7 @@ impl Extension for GovernanceExtension {
                 let args = ctx.args.clone();
                 let eval_write = eval.clone();
                 ctx.store
-                    .write_async(move |tx| Box::pin(async move { record_evaluation(tx, &conv, &task, &call_id, &args, &eval_write).await }))
+                    .write(move |tx| Box::pin(async move { record_evaluation(tx, &conv, &task, &call_id, &args, &eval_write).await }))
                     .await?;
             }
 

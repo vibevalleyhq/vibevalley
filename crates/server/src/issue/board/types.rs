@@ -79,17 +79,3 @@ pub(in crate::issue) struct TriageStore {
     #[serde(default)]
     pub dismissed: HashSet<String>,
 }
-
-/// Optional orchestration hook allowing [`super::Board`] to record pre-hire words and
-/// advance worker cursors through live `Chat` without importing `crate::channel`.
-pub trait IssueThreadPort: Send + Sync {
-    fn record_pre_hire_words<'a>(
-        &'a self,
-        issue_id: &'a str,
-        issue_title: &'a str,
-        words: &'a str,
-        send_key: Option<&'a str>,
-    ) -> vibevalley_agent::durable::BoxFuture<'a, std::result::Result<(), String>>;
-
-    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_agent::durable::BoxFuture<'a, ()>;
-}

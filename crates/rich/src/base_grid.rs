@@ -242,6 +242,7 @@ fn cell_badge_bg(tone: Option<&str>) -> AdaptiveColor {
 /// to the thin TSX shell.
 #[component]
 pub fn VvBaseGrid(props: VvBaseGridProps, cx: Scope<VvBaseGridEvent>) -> impl IntoElement {
+    let scroll_x = signal(0.0f32);
     let scroll_y = signal(0.0f32);
     let viewport_h = signal(600.0f32);
 
@@ -263,246 +264,290 @@ pub fn VvBaseGrid(props: VvBaseGridProps, cx: Scope<VvBaseGridEvent>) -> impl In
             }
         })
         .child(
-            // Sticky header row
-            dynamic(move || {
-                let cols = props.columns.get();
-                let frozen = (props.frozen_count.get() as usize).min(cols.len());
-                let mut header_cells: Vec<AnyElement> = Vec::with_capacity(cols.len() + 1);
-                header_cells.push(
-                    view()
-                        .w(px(ROW_INDEX_WIDTH))
-                        .h(px(HEADER_HEIGHT))
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_center()
-                        .border_r_1()
-                        .border_color(AdaptiveUi::LINE)
-                        .child(text("#").text_size(px(11.0)).text_color(AdaptiveUi::FAINT))
-                        .into_element(),
-                );
-                for (idx, col) in cols.into_iter().enumerate() {
-                    let width = clamp_column_width(col.width);
-                    let col_id = col.id.clone();
-                    let test_id = format!("vv-base-grid-col-{}", col.id);
-                    let is_frozen_edge = frozen > 0 && idx + 1 == frozen;
-                    header_cells.push(
-                        view()
-                            .test_id(&test_id)
-                            .role(AccessibilityRole::Button)
-                            .flex_row()
-                            .items_center()
-                            .w(px(width))
-                            .h(px(HEADER_HEIGHT))
-                            .flex_shrink_0()
-                            .px(px(10.0))
-                            .border_r_1()
-                            .border_color(if is_frozen_edge { AdaptiveUi::ACCENT } else { AdaptiveUi::LINE })
-                            .cursor_pointer()
-                            .hover(|s| s.bg(AdaptiveUi::HOVER))
-                            .on_press(move |_: &PressEvent| {
-                                cx.emit(VvBaseGridEvent::PressHeader(VvBaseGridColumnEvent { col_id: col_id.clone() }));
-                            })
-                            .child(text(col.name).text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(AdaptiveUi::MUTED))
-                            .into_element(),
-                    );
-                }
-                view()
-                    .test_id("vv-base-grid-header")
-                    .flex_row()
-                    .items_center()
-                    .h(px(HEADER_HEIGHT))
-                    .bg(AdaptiveUi::SIDE)
-                    .border_b_1()
-                    .border_color(AdaptiveUi::LINE)
-                    .children(header_cells)
-            }),
-        )
-        .child(
-            // Scrollable viewport-culled rows container
             scroll()
-                .test_id("vv-base-grid-body")
+                .horizontal()
+                .test_id("vv-base-grid-hscroll")
                 .flex_1()
                 .min_h(px(0.0))
+                .min_w(px(0.0))
                 .on_scroll(move |e: &ScrollEvent| {
-                    scroll_y.set(f32::from(e.offset.y).max(0.0));
+                    scroll_x.set(f32::from(e.offset.x).max(0.0));
                 })
-                .child(dynamic(move || {
-                    let cols = props.columns.get();
-                    let rows = props.rows.get();
-                    let rh = props.row_height.get().max(24.0);
-                    let frozen = (props.frozen_count.get() as usize).min(cols.len());
-                    let range = visible_row_range(scroll_y.get(), viewport_h.get(), rh, rows.len(), DEFAULT_OVERSCAN_ROWS);
-
-                    let top_spacer_h = range.start as f32 * rh;
-                    let bottom_spacer_h = rows.len().saturating_sub(range.end) as f32 * rh;
-
-                    let mut out: Vec<AnyElement> = Vec::with_capacity(range.len() + 2);
-                    if top_spacer_h > 0.0 {
-                        out.push(view().h(px(top_spacer_h)).flex_shrink_0().into_element());
-                    }
-
-                    for row_offset in range {
-                        let row = &rows[row_offset];
-                        let row_selected = row.selected.unwrap_or(false);
-                        let row_id_select = row.id.clone();
-                        let row_index = row.index;
-                        let gutter_test_id = format!("vv-base-grid-gutter-{}", row.id);
-                        let row_test_id = format!("vv-base-grid-row-{}", row.id);
-
-                        let cell_map: HashMap<&str, &VvBaseGridCell> = row.cells.iter().map(|c| (c.col_id.as_str(), c)).collect();
-
-                        let mut row_children: Vec<AnyElement> = Vec::with_capacity(cols.len() + 1);
-                        row_children.push(
-                            view()
-                                .test_id(&gutter_test_id)
-                                .role(AccessibilityRole::Button)
-                                .w(px(ROW_INDEX_WIDTH))
-                                .h(px(rh))
-                                .flex_shrink_0()
-                                .items_center()
-                                .justify_center()
-                                .border_r_1()
-                                .border_color(AdaptiveUi::LINE)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(AdaptiveUi::HOVER))
-                                .on_press(move |_: &PressEvent| {
-                                    cx.emit(VvBaseGridEvent::ToggleRowSelect(VvBaseGridRowEvent { row_id: row_id_select.clone() }));
-                                })
-                                .child(text(format!("{}", row.index + 1)).text_size(px(11.0)).text_color(if row_selected {
-                                    AdaptiveUi::INK
-                                } else {
-                                    AdaptiveUi::FAINT
-                                }))
-                                .into_element(),
-                        );
-
-                        let mut col_x = ROW_INDEX_WIDTH as f64;
-                        for (col_idx, col) in cols.iter().enumerate() {
-                            let width = clamp_column_width(col.width);
-                            let cell = cell_map.get(col.id.as_str()).copied();
-                            let cell_text = cell.map(|c| c.text.clone()).unwrap_or_default();
-                            let tone = cell.and_then(|c| c.tone.as_deref());
-                            let is_badge = cell.and_then(|c| c.badge).unwrap_or(false) && !cell_text.is_empty();
-                            let is_frozen_edge = frozen > 0 && col_idx + 1 == frozen;
-                            let cell_test_id = format!("vv-base-grid-cell-{}-{}", row.id, col.id);
-
-                            let row_id_cell = row.id.clone();
-                            let col_id_cell = col.id.clone();
-                            let anchor_x = col_x;
-                            let anchor_y = (HEADER_HEIGHT + row_offset as f32 * rh) as f64;
-                            let anchor_w = width as f64;
-                            let anchor_h = rh as f64;
-                            col_x += anchor_w;
-
-                            let content: AnyElement = if is_badge {
+                .child(
+                    view()
+                        .flex_col()
+                        .h_full()
+                        .min_w(relative(1.0))
+                        .child(
+                            // Sticky header row
+                            dynamic(move || {
+                                let cols = props.columns.get();
+                                let grid_w = total_content_width(&cols);
+                                let frozen = (props.frozen_count.get() as usize).min(cols.len());
+                                let mut header_cells: Vec<AnyElement> = Vec::with_capacity(cols.len() + 1);
+                                header_cells.push(
+                                    view()
+                                        .w(px(ROW_INDEX_WIDTH))
+                                        .h(px(HEADER_HEIGHT))
+                                        .flex_shrink_0()
+                                        .items_center()
+                                        .justify_center()
+                                        .border_r_1()
+                                        .border_color(AdaptiveUi::LINE)
+                                        .child(text("#").text_size(px(11.0)).text_color(AdaptiveUi::FAINT))
+                                        .into_element(),
+                                );
+                                for (idx, col) in cols.into_iter().enumerate() {
+                                    let width = clamp_column_width(col.width);
+                                    let col_id = col.id.clone();
+                                    let test_id = format!("vv-base-grid-col-{}", col.id);
+                                    let is_frozen_edge = frozen > 0 && idx + 1 == frozen;
+                                    header_cells.push(
+                                        view()
+                                            .test_id(&test_id)
+                                            .role(AccessibilityRole::Button)
+                                            .flex_row()
+                                            .items_center()
+                                            .w(px(width))
+                                            .h(px(HEADER_HEIGHT))
+                                            .flex_shrink_0()
+                                            .overflow_hidden()
+                                            .px(px(10.0))
+                                            .border_r_1()
+                                            .border_color(if is_frozen_edge { AdaptiveUi::ACCENT } else { AdaptiveUi::LINE })
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(AdaptiveUi::HOVER))
+                                            .on_press(move |_: &PressEvent| {
+                                                cx.emit(VvBaseGridEvent::PressHeader(VvBaseGridColumnEvent { col_id: col_id.clone() }));
+                                            })
+                                            .child(
+                                                text(col.name)
+                                                    .min_w(px(0.0))
+                                                    .flex_1()
+                                                    .truncate()
+                                                    .text_size(px(12.0))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(AdaptiveUi::MUTED),
+                                            )
+                                            .into_element(),
+                                    );
+                                }
                                 view()
-                                    .rounded_sm()
-                                    .bg(cell_badge_bg(tone))
-                                    .px(px(6.0))
-                                    .py(px(2.0))
-                                    .child(text(cell_text).text_size(px(11.5)).text_color(cell_tone_color(tone)))
-                                    .into_element()
-                            } else {
-                                text(cell_text).text_size(px(12.5)).text_color(cell_tone_color(tone)).into_element()
-                            };
-
-                            row_children.push(
-                                view()
-                                    .test_id(&cell_test_id)
-                                    .role(AccessibilityRole::Button)
+                                    .test_id("vv-base-grid-header")
                                     .flex_row()
                                     .items_center()
-                                    .w(px(width))
-                                    .h(px(rh))
+                                    .min_w(px(grid_w))
+                                    .h(px(HEADER_HEIGHT))
                                     .flex_shrink_0()
-                                    .px(px(10.0))
-                                    .border_r_1()
-                                    .border_color(if is_frozen_edge { AdaptiveUi::ACCENT } else { AdaptiveUi::LINE })
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(AdaptiveUi::HOVER))
-                                    .on_press(move |_: &PressEvent| {
-                                        cx.emit(VvBaseGridEvent::PressCell(VvBaseGridCellEvent {
-                                            row_id: row_id_cell.clone(),
-                                            col_id: col_id_cell.clone(),
-                                            row_index,
-                                            col_index: col_idx as u32,
-                                            anchor_x,
-                                            anchor_y,
-                                            anchor_w,
-                                            anchor_h,
-                                        }));
-                                    })
-                                    .child(content)
-                                    .into_element(),
-                            );
-                        }
+                                    .bg(AdaptiveUi::SIDE)
+                                    .border_b_1()
+                                    .border_color(AdaptiveUi::LINE)
+                                    .children(header_cells)
+                            }),
+                        )
+                        .child(
+                            // Scrollable viewport-culled rows container
+                            scroll()
+                                .test_id("vv-base-grid-body")
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .on_scroll(move |e: &ScrollEvent| {
+                                    scroll_y.set(f32::from(e.offset.y).max(0.0));
+                                })
+                                .child(dynamic(move || {
+                                    let cols = props.columns.get();
+                                    let rows = props.rows.get();
+                                    let grid_w = total_content_width(&cols);
+                                    let rh = props.row_height.get().max(24.0);
+                                    let frozen = (props.frozen_count.get() as usize).min(cols.len());
+                                    let range = visible_row_range(scroll_y.get(), viewport_h.get(), rh, rows.len(), DEFAULT_OVERSCAN_ROWS);
 
-                        out.push(
-                            view()
-                                .test_id(&row_test_id)
-                                .flex_row()
-                                .items_center()
-                                .h(px(rh))
-                                .flex_shrink_0()
-                                .bg(if row_selected { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
-                                .border_b_1()
-                                .border_color(AdaptiveUi::LINE)
-                                .children(row_children)
-                                .into_element(),
-                        );
-                    }
+                                    let top_spacer_h = range.start as f32 * rh;
+                                    let bottom_spacer_h = rows.len().saturating_sub(range.end) as f32 * rh;
 
-                    if bottom_spacer_h > 0.0 {
-                        out.push(view().h(px(bottom_spacer_h)).flex_shrink_0().into_element());
-                    }
-                    view().flex_col().children(out)
-                })),
-        )
-        .child(
-            // Optional summary footer row (shown when at least one column carries a summary value)
-            dynamic(move || {
-                let cols = props.columns.get();
-                if !cols.iter().any(|c| c.summary.as_deref().is_some_and(|s| !s.is_empty())) {
-                    return view().into_element();
-                }
-                let mut cells: Vec<AnyElement> = Vec::with_capacity(cols.len() + 1);
-                cells.push(
-                    view()
-                        .w(px(ROW_INDEX_WIDTH))
-                        .h(px(FOOTER_HEIGHT))
-                        .flex_shrink_0()
-                        .border_r_1()
-                        .border_color(AdaptiveUi::LINE)
-                        .into_element(),
-                );
-                for col in cols {
-                    let width = clamp_column_width(col.width);
-                    let label = col.summary.unwrap_or_default();
-                    cells.push(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .w(px(width))
-                            .h(px(FOOTER_HEIGHT))
-                            .flex_shrink_0()
-                            .px(px(10.0))
-                            .border_r_1()
-                            .border_color(AdaptiveUi::LINE)
-                            .child(text(label).text_size(px(11.0)).text_color(AdaptiveUi::MUTED))
-                            .into_element(),
-                    );
-                }
-                view()
-                    .test_id("vv-base-grid-footer")
-                    .flex_row()
-                    .items_center()
-                    .h(px(FOOTER_HEIGHT))
-                    .bg(AdaptiveUi::SIDE)
-                    .border_t_1()
-                    .border_color(AdaptiveUi::LINE)
-                    .children(cells)
-                    .into_element()
-            }),
+                                    let mut out: Vec<AnyElement> = Vec::with_capacity(range.len() + 2);
+                                    if top_spacer_h > 0.0 {
+                                        out.push(view().h(px(top_spacer_h)).flex_shrink_0().into_element());
+                                    }
+
+                                    for row_offset in range {
+                                        let row = &rows[row_offset];
+                                        let row_selected = row.selected.unwrap_or(false);
+                                        let row_id_select = row.id.clone();
+                                        let row_index = row.index;
+                                        let gutter_test_id = format!("vv-base-grid-gutter-{}", row.id);
+                                        let row_test_id = format!("vv-base-grid-row-{}", row.id);
+
+                                        let cell_map: HashMap<&str, &VvBaseGridCell> = row.cells.iter().map(|c| (c.col_id.as_str(), c)).collect();
+
+                                        let mut row_children: Vec<AnyElement> = Vec::with_capacity(cols.len() + 1);
+                                        row_children.push(
+                                            view()
+                                                .test_id(&gutter_test_id)
+                                                .role(AccessibilityRole::Button)
+                                                .w(px(ROW_INDEX_WIDTH))
+                                                .h(px(rh))
+                                                .flex_shrink_0()
+                                                .items_center()
+                                                .justify_center()
+                                                .border_r_1()
+                                                .border_color(AdaptiveUi::LINE)
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(AdaptiveUi::HOVER))
+                                                .on_press(move |_: &PressEvent| {
+                                                    cx.emit(VvBaseGridEvent::ToggleRowSelect(VvBaseGridRowEvent { row_id: row_id_select.clone() }));
+                                                })
+                                                .child(text(format!("{}", row.index + 1)).text_size(px(11.0)).text_color(if row_selected {
+                                                    AdaptiveUi::INK
+                                                } else {
+                                                    AdaptiveUi::FAINT
+                                                }))
+                                                .into_element(),
+                                        );
+
+                                        let mut col_x = ROW_INDEX_WIDTH as f64;
+                                        for (col_idx, col) in cols.iter().enumerate() {
+                                            let width = clamp_column_width(col.width);
+                                            let cell = cell_map.get(col.id.as_str()).copied();
+                                            let cell_text = cell.map(|c| c.text.clone()).unwrap_or_default();
+                                            let tone = cell.and_then(|c| c.tone.as_deref());
+                                            let is_badge = cell.and_then(|c| c.badge).unwrap_or(false) && !cell_text.is_empty();
+                                            let is_frozen_edge = frozen > 0 && col_idx + 1 == frozen;
+                                            let cell_test_id = format!("vv-base-grid-cell-{}-{}", row.id, col.id);
+
+                                            let row_id_cell = row.id.clone();
+                                            let col_id_cell = col.id.clone();
+                                            let anchor_x = col_x;
+                                            let anchor_y = (HEADER_HEIGHT + row_offset as f32 * rh) as f64;
+                                            let anchor_w = width as f64;
+                                            let anchor_h = rh as f64;
+                                            col_x += anchor_w;
+
+                                            let content: AnyElement = if is_badge {
+                                                view()
+                                                    .max_w(relative(1.0))
+                                                    .overflow_hidden()
+                                                    .rounded_sm()
+                                                    .bg(cell_badge_bg(tone))
+                                                    .px(px(6.0))
+                                                    .py(px(2.0))
+                                                    .child(text(cell_text).truncate().text_size(px(11.5)).text_color(cell_tone_color(tone)))
+                                                    .into_element()
+                                            } else {
+                                                text(cell_text)
+                                                    .min_w(px(0.0))
+                                                    .flex_1()
+                                                    .truncate()
+                                                    .text_size(px(12.5))
+                                                    .text_color(cell_tone_color(tone))
+                                                    .into_element()
+                                            };
+
+                                            row_children.push(
+                                                view()
+                                                    .test_id(&cell_test_id)
+                                                    .role(AccessibilityRole::Button)
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .w(px(width))
+                                                    .h(px(rh))
+                                                    .flex_shrink_0()
+                                                    .overflow_hidden()
+                                                    .px(px(10.0))
+                                                    .border_r_1()
+                                                    .border_color(if is_frozen_edge { AdaptiveUi::ACCENT } else { AdaptiveUi::LINE })
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(AdaptiveUi::HOVER))
+                                                    .on_press(move |_: &PressEvent| {
+                                                        cx.emit(VvBaseGridEvent::PressCell(VvBaseGridCellEvent {
+                                                            row_id: row_id_cell.clone(),
+                                                            col_id: col_id_cell.clone(),
+                                                            row_index,
+                                                            col_index: col_idx as u32,
+                                                            anchor_x: (anchor_x - scroll_x.get() as f64).max(0.0),
+                                                            anchor_y: (anchor_y - scroll_y.get() as f64).max(HEADER_HEIGHT as f64),
+                                                            anchor_w,
+                                                            anchor_h,
+                                                        }));
+                                                    })
+                                                    .child(content)
+                                                    .into_element(),
+                                            );
+                                        }
+
+                                        out.push(
+                                            view()
+                                                .test_id(&row_test_id)
+                                                .flex_row()
+                                                .items_center()
+                                                .min_w(px(grid_w))
+                                                .h(px(rh))
+                                                .flex_shrink_0()
+                                                .bg(if row_selected { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
+                                                .border_b_1()
+                                                .border_color(AdaptiveUi::LINE)
+                                                .children(row_children)
+                                                .into_element(),
+                                        );
+                                    }
+
+                                    if bottom_spacer_h > 0.0 {
+                                        out.push(view().h(px(bottom_spacer_h)).flex_shrink_0().into_element());
+                                    }
+                                    view().flex_col().min_w(px(grid_w)).children(out)
+                                })),
+                        )
+                        .child(
+                            // Optional summary footer row (shown when at least one column carries a summary value)
+                            dynamic(move || {
+                                let cols = props.columns.get();
+                                if !cols.iter().any(|c| c.summary.as_deref().is_some_and(|s| !s.is_empty())) {
+                                    return view().into_element();
+                                }
+                                let grid_w = total_content_width(&cols);
+                                let mut cells: Vec<AnyElement> = Vec::with_capacity(cols.len() + 1);
+                                cells.push(
+                                    view()
+                                        .w(px(ROW_INDEX_WIDTH))
+                                        .h(px(FOOTER_HEIGHT))
+                                        .flex_shrink_0()
+                                        .border_r_1()
+                                        .border_color(AdaptiveUi::LINE)
+                                        .into_element(),
+                                );
+                                for col in cols {
+                                    let width = clamp_column_width(col.width);
+                                    let label = col.summary.unwrap_or_default();
+                                    cells.push(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .w(px(width))
+                                            .h(px(FOOTER_HEIGHT))
+                                            .flex_shrink_0()
+                                            .overflow_hidden()
+                                            .px(px(10.0))
+                                            .border_r_1()
+                                            .border_color(AdaptiveUi::LINE)
+                                            .child(text(label).min_w(px(0.0)).flex_1().truncate().text_size(px(11.0)).text_color(AdaptiveUi::MUTED))
+                                            .into_element(),
+                                    );
+                                }
+                                view()
+                                    .test_id("vv-base-grid-footer")
+                                    .flex_row()
+                                    .items_center()
+                                    .min_w(px(grid_w))
+                                    .h(px(FOOTER_HEIGHT))
+                                    .flex_shrink_0()
+                                    .bg(AdaptiveUi::SIDE)
+                                    .border_t_1()
+                                    .border_color(AdaptiveUi::LINE)
+                                    .children(cells)
+                                    .into_element()
+                            }),
+                        ),
+                ),
         )
 }
 

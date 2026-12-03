@@ -16,7 +16,7 @@ import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { same } from "../../infra/base/same";
-import { useQueryClient } from "../../infra/query";
+import { mutateEndpoint, useQueryClient } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { untrack } from "../../infra/solid";
 import { runsHref } from "../session";
@@ -69,8 +69,7 @@ export function OrchestratorProfile(props: { saved?: Agent | undefined; start: A
     const d = draft();
     const body = { ...d, name: d.name.trim() || t("web.agent.orchestrator.newName") };
     return saving.run(async () => {
-      const got = isNew ? await api.agent.create(body) : await api.agent.update(body);
-      await client.invalidate({ prefix: ["agents"] });
+      const got = isNew ? await mutateEndpoint(client, "agent.create", body) : await mutateEndpoint(client, "agent.update", body);
       draft.set(got);
       if (isNew) router.navigate(`/agents/${encodeURIComponent(got.id)}`);
     });
@@ -78,8 +77,7 @@ export function OrchestratorProfile(props: { saved?: Agent | undefined; start: A
   const remove = () => {
     const id = draft().id;
     return act.run(async () => {
-      await api.agent.delete({ id });
-      await client.invalidate({ prefix: ["agents"] });
+      await mutateEndpoint(client, "agent.delete", { id });
       router.navigate("/agents");
     });
   };

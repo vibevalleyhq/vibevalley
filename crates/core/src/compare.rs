@@ -387,6 +387,8 @@ mod tests {
             name: "shot.png".to_string(),
             r#type: "image/png".to_string(),
             size: 12,
+            width: None,
+            height: None,
         }];
 
         assert_eq!(

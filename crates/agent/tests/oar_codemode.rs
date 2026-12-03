@@ -259,10 +259,7 @@ async fn path2_builtin_agent_to_oar_enforces_limits_records_cost_and_cascades_ab
     assert_eq!(results[2].payload["ok"], false);
     assert_eq!(results[3].payload["ok"], true);
     let conv1_spend = conv1.clone();
-    let spent = store
-        .read_async(move |tx| Box::pin(async move { tree_spend(tx, &conv1_spend).await }))
-        .await
-        .unwrap();
+    let spent = store.read(move |tx| Box::pin(async move { tree_spend(tx, &conv1_spend).await })).await.unwrap();
     assert!(spent >= 4200, "expected >= 4200 micros from scripted demo usage, got {spent}");
 
     // B: Depth guard via SQL owner chain (`pi.oar.run` ancestor) rejects nested `oar_run` at max_depth = 1.
@@ -270,14 +267,14 @@ async fn path2_builtin_agent_to_oar_enforces_limits_records_cost_and_cascades_ab
     let conv_deep = "nested-from-oar";
     let conv1_deep = conv1.clone();
     store_deep
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                tx.create_conversation_async(conv1_deep.as_str(), "deepseek-flash").await?;
+                tx.create_conversation(conv1_deep.as_str(), "deepseek-flash").await?;
                 let mut parent_oar = vibevalley_agent::durable::Task::new(OAR_TASK_KIND, "run");
                 parent_oar.id = "ancestor-oar".into();
                 parent_oar.conversation_id = conv1_deep.clone();
-                tx.create_task_async(parent_oar).await?;
-                tx.create_owned_conversation_async(conv_deep, "deepseek-flash", "ancestor-oar").await?;
+                tx.create_task(parent_oar).await?;
+                tx.create_owned_conversation(conv_deep, "deepseek-flash", "ancestor-oar").await?;
                 Ok(())
             })
         })

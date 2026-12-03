@@ -14,12 +14,12 @@ use vibevalley_kit::app::service;
 use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::queue::{KeyedLane, LaneConfig};
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_protocol::{ParticipantId, SubjectKind};
+use vibevalley_protocol::ParticipantId;
 
 use super::issue_chat::IssueChat;
 use super::session_chat::SessionChat;
 use crate::agent::Orchestrator;
-use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery, Reason};
+use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery};
 use crate::context::{Context, DomainEvent};
 
 const DELIVERY_LANE_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero capacity");
@@ -41,7 +41,7 @@ impl HumanAdapter {
     async fn deliver_async(&self, _user_id: &str, delivery: QueuedDelivery, _committed: Arc<Committed>) {
         self.ctx
             .dispatch_domain_events(vec![DomainEvent::HumanDeliverySettled { delivery_id: delivery.id }]);
-        if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
+        if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
             tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err.message, "human adapter failed to settle delivery");
         }
     }
@@ -51,8 +51,8 @@ impl HumanAdapter {
 /// and live sessions (`session:<id>`):
 /// - Daemon built-in orchestrator profiles -> `Orchestrator::deliver_channel_async`
 ///   (`wakes: true` triggers turn; `wakes: false` appends durable `PassiveContext` mailbox).
-/// - Helper profile DMs -> `SessionChat::deliver_direct_async`.
-/// - Issue threads & worker sessions -> `IssueChat::deliver_issue_async` / `deliver_session_async`.
+/// - Helper profile DMs -> `SessionChat::deliver_direct`.
+/// - Worker sessions mentioned in public channels -> `IssueChat::deliver_session`.
 struct AgentAdapter {
     channel: Arc<Chat>,
     issue_chat: Arc<IssueChat>,
@@ -71,41 +71,30 @@ impl AgentAdapter {
                     }
                     match self.orchestrator.deliver_channel_async(&profile, &delivery, &committed).await {
                         Ok(delivered) => {
-                            if let Err(err) = self.channel.settle_delivery_async(delivery.id, delivered).await {
+                            if let Err(err) = self.channel.settle_delivery(delivery.id, delivered).await {
                                 tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %err.message, "agent adapter failed to settle daemon delivery");
                             }
                         }
                         Err(err) => {
                             tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %err.message, "agent adapter daemon delivery error");
-                            let _ = self.channel.settle_delivery_async(delivery.id, false).await;
+                            let _ = self.channel.settle_delivery(delivery.id, false).await;
                         }
                     }
                 } else {
-                    self.session_chat.deliver_direct_async(&profile, delivery, Some(committed)).await;
+                    self.session_chat.deliver_direct(&profile, delivery, Some(committed)).await;
                 }
             }
             ParticipantId::Session(sid) => {
-                if let Some(issue_id) = sid.strip_prefix("issue:") {
-                    self.issue_chat.deliver_issue_async(issue_id, delivery, Some(committed)).await;
-                    return;
-                }
-                if delivery.reason == Reason::OwnThread
-                    && let Some((SubjectKind::Issue, issue_id)) = &committed.topic
-                {
-                    let issue_id = issue_id.clone();
-                    self.issue_chat.deliver_issue_async(&issue_id, delivery, Some(committed)).await;
-                    return;
-                }
                 if !delivery.wakes {
                     // Passive ambient deliveries for worker sessions remain pending in `channel_delivery`
-                    // so `IssueChat::deliver_session_async` drains them together on the session's next wake.
+                    // so `IssueChat::deliver_session` drains them together on the session's next wake.
                     return;
                 }
-                if let Some(issue_id) = self.issue_chat.session_issue_async(&sid).await {
-                    self.issue_chat.deliver_session_async(&sid, &issue_id, delivery, Some(committed)).await;
+                if let Some(issue_id) = self.issue_chat.session_issue(&sid).await {
+                    self.issue_chat.deliver_session(&sid, &issue_id, delivery, Some(committed)).await;
                     return;
                 }
-                if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
+                if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
                     tracing::warn!(delivery_id = delivery.id, session_id = %sid, error = %err.message, "agent adapter failed to settle orphaned session delivery");
                 }
             }
@@ -124,13 +113,13 @@ struct RouterCore {
 impl RouterCore {
     async fn handle_work(&self, _key: ParticipantId, work: DeliveryWork) {
         let delivery = work.delivery;
-        if !self.channel.delivery_is_pending_async(delivery.id).await.unwrap_or(false) {
+        if !self.channel.delivery_is_pending(delivery.id).await.unwrap_or(false) {
             let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
             return;
         }
         let committed = match work.committed {
             Some(c) => Some(c),
-            None => match self.channel.committed_of_async(&delivery.message_id).await {
+            None => match self.channel.committed_of(&delivery.message_id).await {
                 Ok(found) => found.map(Arc::new),
                 Err(err) => {
                     tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err.message, "delivery router failed to load committed message");
@@ -140,12 +129,12 @@ impl RouterCore {
         };
         let Some(committed) = committed else {
             let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
-            let _ = self.channel.withdraw_delivery_async(delivery.id).await;
+            let _ = self.channel.withdraw_delivery(delivery.id).await;
             return;
         };
         if committed.row.deleted_at.is_some() {
             let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
-            let _ = self.channel.withdraw_delivery_async(delivery.id).await;
+            let _ = self.channel.withdraw_delivery(delivery.id).await;
             return;
         }
         match &delivery.recipient {
@@ -222,14 +211,14 @@ impl DeliveryRouter {
                 .cancel(stop)
                 .on_start(move || async move {
                     let Some(router) = on_start_router.upgrade() else { return false };
-                    router.replay_pending_async().await;
+                    router.replay_pending().await;
                     true
                 })
                 .on_lag(move |_| {
                     let on_lag_router = on_lag_router.clone();
                     async move {
                         let Some(router) = on_lag_router.upgrade() else { return false };
-                        router.replay_pending_async().await;
+                        router.replay_pending().await;
                         true
                     }
                 })
@@ -237,7 +226,7 @@ impl DeliveryRouter {
                     let item_router = item_router.clone();
                     async move {
                         let Some(router) = item_router.upgrade() else { return false };
-                        router.enqueue_batch_async(batch).await;
+                        router.enqueue_batch(batch).await;
                         true
                     }
                 })
@@ -253,20 +242,16 @@ impl DeliveryRouter {
         match &delivery.recipient {
             ParticipantId::Agent(profile) if self.core.agent.orchestrator.is_daemon_profile(profile) => self.core.agent.orchestrator_listens,
             ParticipantId::Agent(profile) => {
-                self.core
-                    .agent
-                    .session_chat
-                    .pre_enqueue_direct_mailbox_async(profile, delivery, committed)
-                    .await;
+                self.core.agent.session_chat.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
                 true
             }
-            ParticipantId::Session(sid) if !sid.starts_with("issue:") && delivery.reason != Reason::OwnThread && !delivery.wakes => false,
+            ParticipantId::Session(_) if !delivery.wakes => false,
             _ => true,
         }
     }
 
-    async fn replay_pending_async(&self) {
-        match self.channel.pending_deliveries_all_async().await {
+    async fn replay_pending(&self) {
+        match self.channel.pending_deliveries_all().await {
             Ok(pending) => {
                 for delivery in pending {
                     if self.cancel.is_cancelled() {
@@ -285,7 +270,7 @@ impl DeliveryRouter {
         }
     }
 
-    async fn enqueue_batch_async(&self, dispatched: ChannelDispatched) {
+    async fn enqueue_batch(&self, dispatched: ChannelDispatched) {
         for delivery in dispatched.deliveries {
             if self.cancel.is_cancelled() {
                 return;

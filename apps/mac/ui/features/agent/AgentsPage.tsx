@@ -16,7 +16,7 @@ import { Bubble } from "../../design/Tip";
 import { createAct } from "../../infra/act";
 import { sortRuntimes, useAgentProblems, useOrchestrators, useWorkAgents } from "../../infra/agents";
 import { api } from "../../infra/api";
-import { ready, useAgentTemplates, useQueryClient, useRuntimes } from "../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useAgentTemplates, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { createMemo } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
@@ -475,8 +475,11 @@ function WorkerRow(props: {
     const { id, enabled } = props.agent;
     return act.run(async () => {
       const latest = (await api.agent.list()).find((a) => a.id === id);
-      if (latest) await api.agent.update({ ...latest, enabled: !enabled });
-      await client.invalidate({ prefix: ["agents"] });
+      if (latest) {
+        await mutateEndpoint(client, "agent.update", { ...latest, enabled: !enabled });
+      } else {
+        await client.invalidateTags([resourceTag.agents()]);
+      }
     });
   };
   const runtimeLabel = createMemo(() => props.runtime?.preset.label ?? (props.agent.mode === "external" ? t("web.agent.mode.external") : props.agent.runtime));

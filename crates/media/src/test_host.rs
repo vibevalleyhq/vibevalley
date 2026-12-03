@@ -254,6 +254,8 @@ impl MediaHost for FakeMediaHost {
                 name,
                 r#type: content_type,
                 size: bytes.len() as i64,
+                width: None,
+                height: None,
             };
             self.attachments.lock().insert(id, (att.clone(), path));
             Ok(att)

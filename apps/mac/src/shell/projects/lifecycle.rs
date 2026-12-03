@@ -201,6 +201,16 @@ impl Shell {
         cx.notify();
     }
 
+    /// Starts the active project's watcher/file-index/git state and refreshes rail git summaries once `/workspace` is shown.
+    pub(in crate::shell) fn ensure_workspace_projects_warm(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.workspace.ws.active_id() {
+            self.ensure_project_view(id, cx);
+        }
+        if self.workspace.git_summaries.is_empty() && !self.workspace.ws.projects().is_empty() {
+            self.refresh_summaries(cx);
+        }
+    }
+
     /// Starts the watcher, lists the root, reads git state and indexes files
     /// the first time a project is shown.
     pub fn ensure_project_view(&mut self, id: ProjectId, cx: &mut Context<Self>) {
@@ -364,7 +374,9 @@ impl Shell {
             if rx.await.unwrap_or(false) {
                 let _ = this.update(cx, |shell, cx| {
                     shell.chrome.workbench.update(cx, |view, cx| view.notify_repos_changed(cx));
-                    shell.chrome.sidebar.update(cx, |view, cx| view.notify_repos_changed(cx));
+                    if shell.chrome.sidebar.read(cx).is_started() {
+                        shell.chrome.sidebar.update(cx, |view, cx| view.notify_repos_changed(cx));
+                    }
                     shell.push_sidebar_topics(SidebarTopics::RAIL, cx);
                 });
             }

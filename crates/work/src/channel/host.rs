@@ -158,7 +158,7 @@ pub trait ChannelHost: Send + Sync + 'static {
     fn pinned_in_async<'a>(&'a self, channel_id: &'a str) -> ChannelBoxFuture<'a, Result<Vec<MsgRow>, ApiError>>;
     fn search_messages_async<'a>(&'a self, params: &'a SearchParams<'a>) -> ChannelBoxFuture<'a, Result<Vec<PlacedRow>, ApiError>>;
     fn notification_receipt_async<'a>(&'a self, id: &'a str, viewer: &'a str) -> ChannelBoxFuture<'a, Result<MessageReceipt, ApiError>>;
-    fn user_read_reports_async<'a>(&'a self, viewer: &'a str) -> ChannelBoxFuture<'a, Result<Vec<ReadReport>, ApiError>>;
+    fn user_read_reports<'a>(&'a self, viewer: &'a str) -> ChannelBoxFuture<'a, Result<Vec<ReadReport>, ApiError>>;
     fn pending_deliveries_all_async(&self) -> ChannelBoxFuture<'_, Result<Vec<DeliveryRow>, ApiError>>;
     fn pending_deliveries_for_recipient_async<'a>(
         &'a self,

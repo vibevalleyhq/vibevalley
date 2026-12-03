@@ -85,7 +85,7 @@ export const ScenarioShotRecordSchema = z.object({
 
 export type ScenarioShotRecord = z.infer<typeof ScenarioShotRecordSchema>;
 
-/** Heap growth of one route over repeated visits, measured by the `leaks` scenario. */
+/** Heap (and optional physical footprint) growth of one route over repeated visits, measured by the `leaks` scenario. */
 export const LeakRouteRecordSchema = z.object({
   name: z.string(),
   route: z.string(),
@@ -93,17 +93,52 @@ export const LeakRouteRecordSchema = z.object({
   startHeapMB: z.number().nonnegative(),
   endHeapMB: z.number().nonnegative(),
   mbPerVisit: z.number(),
+  startFootprintMB: z.number().nonnegative().optional(),
+  endFootprintMB: z.number().nonnegative().optional(),
+  footprintMbPerVisit: z.number().optional(),
   thresholdMB: z.number().positive(),
   passed: z.boolean(),
 });
 
 export type LeakRouteRecord = z.infer<typeof LeakRouteRecordSchema>;
 
+/** Aggregated per-route leak verdict for a scenario that recorded `leaks`. */
+export const LeakSummarySchema = z.object({
+  totalRoutes: z.number().int().nonnegative(),
+  passedRoutes: z.number().int().nonnegative(),
+  leakingRoutes: z.number().int().nonnegative(),
+  worstRoute: z.string().nullable(),
+  worstMbPerVisit: z.number().nullable(),
+  thresholdMB: z.number().positive(),
+});
+
+export type LeakSummary = z.infer<typeof LeakSummarySchema>;
+
+/** Summarizes per-route leak records into a compact manifest rollup; returns undefined when empty. */
+export function summarizeLeakRun(leaks: readonly LeakRouteRecord[]): LeakSummary | undefined {
+  if (leaks.length === 0) return undefined;
+  let passedRoutes = 0;
+  let worst = leaks[0]!;
+  for (const record of leaks) {
+    if (record.passed) passedRoutes += 1;
+    if (record.mbPerVisit > worst.mbPerVisit) worst = record;
+  }
+  return {
+    totalRoutes: leaks.length,
+    passedRoutes,
+    leakingRoutes: leaks.length - passedRoutes,
+    worstRoute: worst.name,
+    worstMbPerVisit: worst.mbPerVisit,
+    thresholdMB: worst.thresholdMB,
+  };
+}
+
 /** One `--memory-trace` sample, taken right after the named DSL step. */
 export const MemoryTracePointSchema = z.object({
   step: z.string(),
   footprintMB: z.number().nonnegative(),
   heapMB: z.number().nonnegative(),
+  gpuMB: z.number().nonnegative().optional(),
 });
 
 export type MemoryTracePoint = z.infer<typeof MemoryTracePointSchema>;
@@ -168,9 +203,26 @@ export const ScenarioResultSchema = z.object({
   shots: z.array(ScenarioShotRecordSchema),
   checks: z.array(ScenarioCheckRecordSchema),
   recordings: z.array(ScenarioRecordingRecordSchema).default([]),
+  /** App footprint right before this scenario; absent without a memory probe (attached mode). */
+  memoryStartMB: z.number().nonnegative().optional(),
   /** App footprint right after this scenario; absent without a memory probe (attached mode). */
   memoryEndMB: z.number().nonnegative().optional(),
+  /** Signed footprint delta (`memoryEndMB - memoryStartMB`) across this scenario. */
+  memoryDeltaMB: z.number().optional(),
+  /** Dirty malloc heap right before this scenario; absent without a memory probe. */
+  heapStartMB: z.number().nonnegative().optional(),
+  /** Dirty malloc heap right after this scenario; absent without a memory probe. */
+  heapEndMB: z.number().nonnegative().optional(),
+  /** Signed heap delta (`heapEndMB - heapStartMB`) across this scenario. */
+  heapDeltaMB: z.number().optional(),
+  /** Dirty GPU/graphics memory (`IOAccelerator` + `IOSurface`) right before this scenario. */
+  gpuStartMB: z.number().nonnegative().optional(),
+  /** Dirty GPU/graphics memory (`IOAccelerator` + `IOSurface`) right after this scenario. */
+  gpuEndMB: z.number().nonnegative().optional(),
+  /** Signed GPU/graphics delta (`gpuEndMB - gpuStartMB`) across this scenario. */
+  gpuDeltaMB: z.number().optional(),
   leaks: z.array(LeakRouteRecordSchema).optional(),
+  leakSummary: LeakSummarySchema.optional(),
   memoryTrace: z.array(MemoryTracePointSchema).optional(),
   perf: ScenarioPerfSummarySchema.optional(),
 });
@@ -220,6 +272,8 @@ export interface VdpMemorySample {
   readonly footprintMB: number;
   /** Dirty malloc heap (small + large zones): what a leaked page tree grows. */
   readonly heapMB: number;
+  /** Dirty GPU/graphics memory (`IOAccelerator`, `IOSurface`, unmapped graphics). */
+  readonly gpuMB?: number | undefined;
 }
 
 /** Reads the app's memory; returns undefined when the sample failed. Supplied by the runner, which owns process spawning. */
@@ -353,7 +407,12 @@ export class VdpScenarioContext {
     if (!this.traceEnabled) return;
     const sample = this.memory?.();
     if (sample === undefined) return;
-    this.tracePoints.push({ step, footprintMB: Math.round(sample.footprintMB), heapMB: Math.round(sample.heapMB) });
+    this.tracePoints.push({
+      step,
+      footprintMB: Math.round(sample.footprintMB),
+      heapMB: Math.round(sample.heapMB),
+      ...(sample.gpuMB !== undefined ? { gpuMB: Math.round(sample.gpuMB) } : {}),
+    });
   }
 
   async rpc<K extends Op>(method: K, ...args: OpInput<K> extends undefined ? [params?: OpInput<K>] : [params: OpInput<K>]): Promise<OpResult<K>> {
@@ -876,8 +935,10 @@ export async function runScenarios(
   mkdirSync(opts.outDir, { recursive: true });
 
   const results: ScenarioResult[] = [];
+  let prevSample = opts.memory?.();
   for (const scenario of scenarios) {
     const start = Date.now();
+    const startSample = prevSample;
     const ctx = new VdpScenarioContext({
       scenarioId: scenario.id,
       transport: opts.transport,
@@ -898,6 +959,17 @@ export async function runScenarios(
     const failedCheckCount = ctx.checks.filter((c) => !c.passed).length;
     const passed = errorMsg === null && shotErrorCount === 0 && failedCheckCount === 0;
     const endSample = opts.memory?.();
+    prevSample = endSample;
+    const memoryStartMB = startSample !== undefined ? Math.round(startSample.footprintMB) : undefined;
+    const memoryEndMB = endSample !== undefined ? Math.round(endSample.footprintMB) : undefined;
+    const memoryDeltaMB = memoryStartMB !== undefined && memoryEndMB !== undefined ? memoryEndMB - memoryStartMB : undefined;
+    const heapStartMB = startSample !== undefined ? Math.round(startSample.heapMB) : undefined;
+    const heapEndMB = endSample !== undefined ? Math.round(endSample.heapMB) : undefined;
+    const heapDeltaMB = heapStartMB !== undefined && heapEndMB !== undefined ? heapEndMB - heapStartMB : undefined;
+    const gpuStartMB = startSample?.gpuMB !== undefined ? Math.round(startSample.gpuMB) : undefined;
+    const gpuEndMB = endSample?.gpuMB !== undefined ? Math.round(endSample.gpuMB) : undefined;
+    const gpuDeltaMB = gpuStartMB !== undefined && gpuEndMB !== undefined ? gpuEndMB - gpuStartMB : undefined;
+    const leakSummary = summarizeLeakRun(ctx.leaks);
     results.push({
       id: scenario.id,
       description: scenario.description,
@@ -907,8 +979,17 @@ export async function runScenarios(
       shots: [...ctx.shots],
       checks: [...ctx.checks],
       recordings: [...ctx.recordings],
-      ...(endSample !== undefined ? { memoryEndMB: Math.round(endSample.footprintMB) } : {}),
+      ...(memoryStartMB !== undefined ? { memoryStartMB } : {}),
+      ...(memoryEndMB !== undefined ? { memoryEndMB } : {}),
+      ...(memoryDeltaMB !== undefined ? { memoryDeltaMB } : {}),
+      ...(heapStartMB !== undefined ? { heapStartMB } : {}),
+      ...(heapEndMB !== undefined ? { heapEndMB } : {}),
+      ...(heapDeltaMB !== undefined ? { heapDeltaMB } : {}),
+      ...(gpuStartMB !== undefined ? { gpuStartMB } : {}),
+      ...(gpuEndMB !== undefined ? { gpuEndMB } : {}),
+      ...(gpuDeltaMB !== undefined ? { gpuDeltaMB } : {}),
       ...(ctx.leaks.length > 0 ? { leaks: [...ctx.leaks] } : {}),
+      ...(leakSummary !== undefined ? { leakSummary } : {}),
       ...(ctx.memoryTrace.length > 0 ? { memoryTrace: [...ctx.memoryTrace] } : {}),
       ...(ctx.perfSummary !== undefined ? { perf: ctx.perfSummary } : {}),
     });

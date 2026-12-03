@@ -23,7 +23,7 @@ impl SessionEngine {
         self.extra(session).run
     }
 
-    pub async fn append_run_heard_async(&self, session: &str, message_ids: &[String]) -> Result<()> {
+    pub async fn append_run_heard(&self, session: &str, message_ids: &[String]) -> Result<()> {
         if message_ids.is_empty() {
             return Ok(());
         }
@@ -41,14 +41,14 @@ impl SessionEngine {
 
     /// A round of `session` starts now.
     #[doc(hidden)]
-    pub async fn begin_run_async(&self, session: &str, trigger: RunTrigger) -> Result<String> {
-        self.begin_run_with_heard_async(session, trigger, Vec::new()).await
+    pub async fn begin_run(&self, session: &str, trigger: RunTrigger) -> Result<String> {
+        self.begin_run_with_heard(session, trigger, Vec::new()).await
     }
 
     /// A round of `session` starts now with initial `heard` message ids recorded.
-    pub(super) async fn begin_run_with_heard_async(&self, session: &str, trigger: RunTrigger, heard: Vec<String>) -> Result<String> {
+    pub(super) async fn begin_run_with_heard(&self, session: &str, trigger: RunTrigger, heard: Vec<String>) -> Result<String> {
         // A round still open (the agent never said it ended) ends here.
-        self.end_run_async(session, Outcome::Interrupted, "", None).await?;
+        self.end_run(session, Outcome::Interrupted, "", None).await?;
         let next_num = {
             let _write = self.0.write_lock.lock().await;
             self.0.host.next_seq("run", 0).await.map_err(RuntimeError::Store)?
@@ -82,12 +82,12 @@ impl SessionEngine {
         if let Some(pgid) = self.0.live.get(session).and_then(|agent| agent.process_group_id()) {
             let _ = self.0.host.session_run_set_pgid(&id, Some(pgid)).await;
         }
-        self.record_async(session, Step::RunStarted { run: id.clone() }).await;
+        self.record(session, Step::RunStarted { run: id.clone() }).await;
         Ok(id)
     }
 
     /// The open round of `session`, if any, ends with `outcome`.
-    pub async fn end_run_async(&self, session: &str, outcome: Outcome, summary: &str, spent: Option<Spent>) -> Result<()> {
+    pub async fn end_run(&self, session: &str, outcome: Outcome, summary: &str, spent: Option<Spent>) -> Result<()> {
         let _extra_guard = self.0.extra_lock.lock().await;
         let Some((id, extra)) = ({
             let slots = self.0.slots.lock();
@@ -113,7 +113,7 @@ impl SessionEngine {
             .map_err(RuntimeError::Store)?;
         self.0.slots.lock().entry(session.into()).or_default().extra = saved_extra;
         drop(_extra_guard);
-        self.record_async(session, Step::RunEnded { run: id, outcome }).await;
+        self.record(session, Step::RunEnded { run: id, outcome }).await;
         Ok(())
     }
 }

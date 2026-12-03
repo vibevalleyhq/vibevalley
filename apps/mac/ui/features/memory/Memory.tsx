@@ -13,18 +13,27 @@ import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { omitUndefined } from "../../infra/base/omit";
 import { useSessionsMap } from "../../infra/frame";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import {
+  defineEndpointQuery,
+  defineQuery,
+  mutateEndpoint,
+  ready,
+  resourceTag,
+  retryRead,
+  useEndpointMutation,
+  useQuery,
+  useQueryClient,
+  useRepos,
+} from "../../infra/query";
 
 /** Notes not tied to a repo. */
 const everywhere = "*";
 
-const memoryQuery = defineQuery({
-  key: (agent: string) => ["memory", agent],
-  fetch: (agent, context) => api.memory.list({ agent }, context),
-  ...retryRead,
-});
+const memoryEndpoint = defineEndpointQuery("memory.list", retryRead);
+const memoryQuery = (agent: string) => memoryEndpoint({ agent });
 const recallQuery = defineQuery({
-  key: (a: { agent: string; repo: string; text: string; version: number }) => ["recall", a.agent, a.repo, a.text, a.version],
+  key: (a: { agent: string; repo: string; text: string; version: number }) => ["memory.recall", a.agent, a.repo, a.text, a.version],
+  tags: (a) => [resourceTag.memory(a.agent)],
   fetch: (a, context) => api.memory.recall({ agent: a.agent, repo: a.repo, text: a.text }, context),
   ...retryRead,
 });
@@ -32,14 +41,8 @@ const useMemory = (agent: () => string) => useQuery(() => memoryQuery(agent()));
 
 /** Forgetting a memory, from either panel: a refusal in the error tone. */
 function createForget(agent: () => string) {
-  const queries = useQueryClient();
-  const act = createAct();
-  return (id: string) =>
-    void act.run(async () => {
-      const at = agent();
-      await api.memory.delete({ agent: at, memory: id });
-      await queries.invalidate({ key: ["memory", at] });
-    });
+  const forgetMut = useEndpointMutation("memory.delete");
+  return (id: string) => void forgetMut.mutate({ agent: agent(), memory: id });
 }
 
 /** A titled part of a panel, its count beside the title. */
@@ -359,9 +362,8 @@ function WriteNote(props: { agent: string; withRepo?: boolean }) {
     error.set(undefined);
     text.set("");
     const done = await act.run(async () => {
-      await api.memory.create(omitUndefined({ agent, text: words, repo: at, requestKey: key.now() }));
+      await mutateEndpoint(queries, "memory.create", omitUndefined({ agent, text: words, repo: at, requestKey: key.now() }));
       key.used();
-      await queries.invalidate({ key: ["memory", agent] });
       return true;
     });
     if (done !== true && untracked(text) === "") text.set(words);

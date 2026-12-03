@@ -98,10 +98,10 @@ impl Harness {
         let conv_read = conv.to_owned();
         let targets: Vec<String> = self
             .store
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
                     Ok(tx
-                        .tasks_by_conversation_async(&conv_read)
+                        .tasks_by_conversation(&conv_read)
                         .await?
                         .into_iter()
                         .filter(|t| {
@@ -123,10 +123,10 @@ impl Harness {
         let conv_read = conv.to_owned();
         let (task_ids, tree_ids) = self
             .store
-            .read_async(move |r| {
+            .read(move |r| {
                 Box::pin(async move {
                     let roots: Vec<String> = r
-                        .tasks_by_conversation_async(&conv_read)
+                        .tasks_by_conversation(&conv_read)
                         .await?
                         .into_iter()
                         .filter(|t| t.kind == KIND && t.status != TaskStatus::Terminal)
@@ -137,7 +137,7 @@ impl Harness {
                     while let Some(next) = stack.pop() {
                         if !tree.contains(&next) {
                             tree.push(next.clone());
-                            for child in r.children_async(&next).await? {
+                            for child in r.children(&next).await? {
                                 stack.push(child.id);
                             }
                         }
@@ -152,11 +152,11 @@ impl Harness {
         self.engine.extensions_snapshot().notify_task_aborted(&tree_ids);
         let conv_write = conv.to_owned();
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    for sub in tx.submissions_async(&conv_write).await? {
+                    for sub in tx.submissions(&conv_write).await? {
                         if matches!(sub.status, SubmissionStatus::Queued | SubmissionStatus::Placed) {
-                            tx.settle_async(&sub.id, SubmissionStatus::Unanswered, &json!({ "error": "aborted" })).await?;
+                            tx.settle(&sub.id, SubmissionStatus::Unanswered, &json!({ "error": "aborted" })).await?;
                         }
                     }
                     Ok(())
@@ -203,7 +203,7 @@ impl Harness {
         let conv = conv.to_owned();
         let recovery = self
             .store
-            .read_async(move |r| Box::pin(async move { StandIn::reconcile(r, &conv, &active_sections, &[]).await }))
+            .read(move |r| Box::pin(async move { StandIn::reconcile(r, &conv, &active_sections, &[]).await }))
             .await?;
         Ok(recovery.missing_sections)
     }
@@ -226,9 +226,7 @@ impl Harness {
 
     pub async fn entries(&self, conv: &str) -> Result<Vec<Entry>> {
         let conv = conv.to_owned();
-        self.store
-            .read_async(move |r| Box::pin(async move { r.visible_entries_async(&conv).await }))
-            .await
+        self.store.read(move |r| Box::pin(async move { r.visible_entries(&conv).await })).await
     }
 
     pub async fn close(&self) {

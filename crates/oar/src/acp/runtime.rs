@@ -15,10 +15,9 @@ use super::session::{CONFIG_TIMEOUT, Command, OPEN_TIMEOUT, Opened, Shared, acp_
 use super::spec::{AcpAgentSpec, AcpFlavor, models_of};
 use super::turn_state::AcpTurnMachine;
 use crate::BoxFuture;
-use crate::core::{CoreSession, Driver, SessionCore, rejected, rejection};
+use crate::core::{CoreSession, Driver, rejected, rejection};
 use crate::process::{LineChild, Spawn, find_binary, run_capture};
-use crate::provider::{ChildProcess, PendingTable};
-use crate::record::{self, Recorder};
+use crate::provider::{ChildProcess, PendingTable, open_session_core};
 use crate::{
     AccountUsage, AgentError, Capabilities, ChildTranscriptStep, ContentBlock, EventKind, Installation, InteractionDecision, ModelInfo, PermissionDecision,
     PermissionMode, Result, Runtime, Session, SessionOptions, SubagentSnapshot, SwarmSnapshot, runtime_spec,
@@ -427,11 +426,15 @@ impl Runtime for AcpRuntime {
     fn open(&self, mut opts: SessionOptions) -> BoxFuture<'_, Result<Arc<dyn Session>>> {
         Box::pin(async move {
             opts.prepare(self.id())?;
-            let file = record::open_file(opts.record_to.as_deref())?;
             let Connected { shared, opened } = self.connect(&opts, false).await?;
-            let recorder = Recorder::start(file, &self.spec.id, &opened.session_id, &opts.cwd, opened.model.as_deref());
-            let core = SessionCore::new(&self.spec.id, &opened.session_id, recorder);
-            core.set_session_trace_id(opts.trace_id.clone());
+            let core = match open_session_core(&self.spec.id, &opened.session_id, &opts, opened.model.as_deref()) {
+                Ok(core) => core,
+                Err(err) => {
+                    let _ = shared.commands.try_send(Command::Shutdown);
+                    shared.proc.kill_child().await;
+                    return Err(err);
+                }
+            };
             if opts.resume.is_some() && self.flavor() == AcpFlavor::Generic {
                 core.resume_meter(&Value::Null, "acp_resume_baseline_unknown");
             }

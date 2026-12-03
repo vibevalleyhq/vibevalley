@@ -10,7 +10,7 @@ use vibevalley_protocol::ApiError;
 use super::{agent, issue, media, note_defs, vdp};
 use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{format_api_error, non_empty_trimmed};
+use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, format_api_error, non_empty_trimmed};
 
 pub(super) type ToolResult = Result<ToolCallResult, String>;
 
@@ -69,7 +69,7 @@ pub(super) static EXTERNAL_TOOLS: LazyLock<Vec<ExternalTool>> = LazyLock::new(||
 });
 
 pub(super) fn decode_args<T: DeserializeOwned>(tool_name: &str, args: Value) -> Result<T, String> {
-    serde_json::from_value(args).map_err(|err| format!("invalid arguments for {tool_name}: {err}"))
+    serde_json::from_value(args).tool_ctx(format_args!("invalid arguments for {tool_name}"))
 }
 
 pub(super) fn ok_json<T: Serialize>(val: &T) -> ToolResult {
@@ -81,7 +81,7 @@ pub(super) fn api_err(err: ApiError) -> String {
 }
 
 pub(super) fn api_json<T: Serialize>(res: Result<T, ApiError>) -> ToolResult {
-    res.map(|v| ToolCallResult::json(&v)).map_err(api_err)
+    res.tool_api().map(|v| ToolCallResult::json(&v))
 }
 
 pub(in crate::agent::tool) fn external_tool_definitions() -> Vec<ToolDef> {
@@ -132,23 +132,74 @@ pub(super) fn image_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
     })
 }
 
-pub(super) async fn write_exported_file(dest: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let trimmed = dest.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
         return Err("exportToPath must be a non-empty valid file path".into());
     }
-    let target = PathBuf::from(trimmed);
-    if target.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-        return Err(format!("invalid exportToPath '{trimmed}': '..' path traversal is not allowed"));
-    }
-    let _parent = target
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("invalid exportToPath '{trimmed}': missing parent directory"))?;
+    let root_dir = export_root
+        .map(|h| h.join("exports"))
+        .ok_or_else(|| "exportToPath requires an active server export root".to_string())?;
+    vibevalley_kit::fs::create_dir_all(&root_dir)
+        .await
+        .tool_ctx(format_args!("failed to prepare export root '{}'", root_dir.display()))?;
+    let rooted = vibevalley_kit::fs::RootedPath::new(&root_dir).map_err(|e| format!("failed to resolve export root '{}': {e}", root_dir.display()))?;
+
+    let candidate = Path::new(trimmed);
+    let confined = if candidate.is_absolute() {
+        let rel = candidate
+            .strip_prefix(rooted.root())
+            .or_else(|_| candidate.strip_prefix(&root_dir))
+            .map_err(|_| {
+                format!(
+                    "invalid exportToPath '{trimmed}': path escapes allowed export root '{}'",
+                    rooted.root().display()
+                )
+            })?;
+        let rel_str = rel.to_str().ok_or_else(|| format!("invalid exportToPath '{trimmed}': non-UTF-8 path"))?;
+        rooted.join_str(rel_str).map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
+    } else {
+        rooted.join_str(trimmed).map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
+    };
+
+    let target = confined.into_path_buf();
     vibevalley_kit::fs::write(&target, bytes)
         .await
-        .map_err(|err| format!("failed to write exportToPath '{}': {err}", target.display()))?;
+        .tool_ctx(format_args!("failed to write exportToPath '{}'", target.display()))?;
     Ok(target)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BinaryReadMeta {
+    pub id: String,
+    pub mime: String,
+    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exported_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_type: Option<vibevalley_protocol::NoteType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NoteImageExtraMeta {
+    pub note_type: vibevalley_protocol::NoteType,
+    pub seq: i64,
+    pub version: i64,
 }
 
 pub(super) struct BinaryReadSpec<'a> {
@@ -159,25 +210,22 @@ pub(super) struct BinaryReadSpec<'a> {
     pub raw_bytes: Option<&'a [u8]>,
     pub image_b64: Option<String>,
     pub mode: Option<ReadMode>,
+    pub export_root: Option<&'a Path>,
     pub export_to_path: Option<String>,
-    pub base_meta: Value,
-    pub image_extra_meta: Option<Value>,
+    pub base_meta: BinaryReadMeta,
+    pub image_extra_meta: Option<NoteImageExtraMeta>,
 }
 
 pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<Option<ToolCallResult>, String> {
     let bytes = spec.raw_bytes.unwrap_or_default();
     if let Some(export_dest) = non_empty_trimmed(spec.export_to_path) {
-        let written = write_exported_file(&export_dest, bytes).await?;
+        let written = write_exported_file(spec.export_root, &export_dest, bytes).await?;
         let mut out = spec.base_meta;
-        out["exportedPath"] = json!(written.to_string_lossy());
+        out.exported_path = Some(written.to_string_lossy().into_owned());
         if spec.is_image {
             let (width, height) = image_dimensions(bytes);
-            if let Some(w) = width {
-                out["width"] = json!(w);
-            }
-            if let Some(h) = height {
-                out["height"] = json!(h);
-            }
+            out.width = width;
+            out.height = height;
         }
         return Ok(Some(ToolCallResult::json(&out)));
     }
@@ -185,24 +233,21 @@ pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<O
     if spec.is_image && spec.mode != Some(ReadMode::Text) {
         let (width, height) = image_dimensions(bytes);
         let mut meta = spec.base_meta;
-        if let Some(w) = width {
-            meta["width"] = json!(w);
+        meta.width = width;
+        meta.height = height;
+        if let Some(extra) = spec.image_extra_meta {
+            meta.note_type = Some(extra.note_type);
+            meta.seq = Some(extra.seq);
+            meta.version = Some(extra.version);
         }
-        if let Some(h) = height {
-            meta["height"] = json!(h);
-        }
-        if let Some(Value::Object(extra)) = spec.image_extra_meta
-            && let Some(obj) = meta.as_object_mut()
-        {
-            obj.extend(extra);
-        }
+        let text = serde_json::to_string(&meta).tool_ctx("failed to serialize image metadata")?;
         return Ok(Some(ToolCallResult {
             content: vec![
                 ContentBlock::Image {
                     data: spec.image_b64.unwrap_or_default(),
                     mime_type: spec.mime.to_owned(),
                 },
-                ContentBlock::Text { text: meta.to_string() },
+                ContentBlock::Text { text },
             ],
             is_error: false,
         }));
@@ -213,4 +258,19 @@ pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<O
     }
 
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn regression_export_to_path_rejects_escape_outside_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(write_exported_file(Some(tmp.path()), "/tmp/outside-evil.bin", b"x").await.is_err());
+        assert!(write_exported_file(Some(tmp.path()), "../escape.bin", b"x").await.is_err());
+        assert!(write_exported_file(None, "inside.bin", b"x").await.is_err());
+        let ok = write_exported_file(Some(tmp.path()), "nested/ok.bin", b"hello").await.unwrap();
+        assert_eq!(std::fs::read(&ok).unwrap(), b"hello");
+    }
 }

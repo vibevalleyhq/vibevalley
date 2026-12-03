@@ -15,6 +15,7 @@ import {
 export type LinkState = "connecting" | "open" | "lost";
 
 export type { SliceMap };
+export { endpointQueryKey, endpointReadTags, endpointWriteTags, resourceTag, resourceTagKey, type ResourceTag } from "./resources";
 
 export interface SliceSubscriptionTransport {
   readonly slice: <K extends SliceKind>(kind: K, on: (data: SliceMap[K]) => void) => () => void;

@@ -14,7 +14,7 @@ import { Segmented } from "../../design/Segmented";
 import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
-import { useQueryClient } from "../../infra/query";
+import { resourceTag, useQueryClient } from "../../infra/query";
 import { wikilinkSegments } from "../../infra/rich";
 import { buildSandboxedHtml, useNoteDirectory } from "./views/noteFiles";
 
@@ -106,7 +106,7 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
         toast(t("web.note.blocks.saved"));
       }
       props.onChanged?.();
-      void queries.invalidate({ prefix: ["notes"] });
+      void queries.invalidateTags([...resourceTag.noteAll(props.noteId), resourceTag.notes()]);
     });
   };
 
@@ -127,7 +127,7 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
       addingFile.set(false);
       selectedPath.set(normalized);
       props.onChanged?.();
-      void queries.invalidate({ prefix: ["notes"] });
+      void queries.invalidateTags([...resourceTag.noteAll(props.noteId), resourceTag.notes()]);
     });
   };
 
@@ -138,7 +138,7 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
       await client().deleteFile(path, { summary: `Delete ${path}` });
       if (selectedPath() === path) selectedPath.set("manifest.json");
       props.onChanged?.();
-      void queries.invalidate({ prefix: ["notes"] });
+      void queries.invalidateTags([...resourceTag.noteAll(props.noteId), resourceTag.notes()]);
     });
   };
 

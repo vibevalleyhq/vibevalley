@@ -78,3 +78,58 @@ test("a backticked repository directory path that does not exist fails the check
   expect(result.stderr).toContain("docs/architecture.md:3: `crates/server/src/transport/http`");
   expect(result.stderr).not.toContain("gateway/http");
 });
+
+test("root AGENTS.md exceeding the 10 KB L1 context ceiling fails the check", () => {
+  const padding = "规".repeat(3500);
+  const result = checkDocs({
+    "docs/README.md": "",
+    "AGENTS.md": `# AGENTS\n\n## 目录\n\n\`\`\`\ncrates/real/   real crate\n\`\`\`\n\n${padding}\n`,
+    "crates/real/Cargo.toml": '[package]\nname = "real"\nversion = "0.1.0"\n',
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("exceeds 10000-byte L1 context ceiling");
+  expect(result.stderr).toContain("Fix:");
+});
+
+test("compact root AGENTS.md under the 10 KB ceiling passes the check", () => {
+  const result = checkDocs({
+    "docs/README.md": "",
+    "AGENTS.md": "# AGENTS\n\n## 目录\n\n```\ncrates/real/   real crate\n```\n",
+    "crates/real/Cargo.toml": '[package]\nname = "real"\nversion = "0.1.0"\n',
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+});
+
+test("subdirectory AGENTS.md exceeding the 5 KB L1.5 ceiling fails the check", () => {
+  const padding = "规".repeat(1700);
+  const result = checkDocs({
+    "docs/README.md": "[规矩](docs/AGENTS.md)\n",
+    "docs/AGENTS.md": `# AGENTS\n\n${padding}\n`,
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("exceeds 5000-byte L1.5 directory ceiling");
+  expect(result.stderr).toContain("Fix:");
+});
+
+test("subsystem doc exceeding 8 KB emits a soft warning without failing", () => {
+  const padding = "文".repeat(2800);
+  const result = checkDocs({
+    "docs/README.md": "[大子系统](docs/subsystems/big.md)\n",
+    "docs/subsystems/big.md": `# 大子系统\n\n${padding}\n`,
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toContain("doc budget warn: docs/subsystems/big.md");
+  expect(result.stderr).toContain("8000-byte subsystem soft threshold");
+});
+
+test("other L3 reference doc exceeding 15 KB emits a soft warning without failing", () => {
+  const padding = "文".repeat(5200);
+  const result = checkDocs({
+    "docs/README.md": "[大规范](docs/style/big.md)\n",
+    "docs/style/big.md": `# 大规范\n\n${padding}\n`,
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toContain("doc budget warn: docs/style/big.md");
+  expect(result.stderr).toContain("15000-byte L3 soft threshold");
+});

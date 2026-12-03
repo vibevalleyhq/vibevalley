@@ -412,14 +412,7 @@ fn assigned_on_duty(t: &Issue, on_duty: impl Fn(&str) -> bool) -> bool {
 
 /// Maps an issue's board status onto its corresponding Kanban lane.
 fn issue_lane_of(status: IssueStatus) -> IssueLane {
-    match status {
-        IssueStatus::Backlog => IssueLane::Backlog,
-        IssueStatus::Todo => IssueLane::Todo,
-        IssueStatus::InProgress => IssueLane::InProgress,
-        IssueStatus::InReview => IssueLane::InReview,
-        IssueStatus::Done => IssueLane::Done,
-        IssueStatus::Canceled => IssueLane::Canceled,
-    }
+    IssueLane::from(status)
 }
 
 /// Structured, locale-free user prompt kind for an issue's current stage.

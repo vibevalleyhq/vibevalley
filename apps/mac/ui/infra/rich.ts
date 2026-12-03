@@ -1,12 +1,23 @@
 // Lazy accessor for the native Rust `vibevalley/rich` UI set registered by apps/mac.
 // Stock `nsh test` loads only `nsh/base`, where `nativeModule("vibevalley/rich")` throws
 // ReferenceError; catching once lets declarative TS wrappers fall back cleanly in tests.
-import { nativeModule } from "nsh";
+import { nativeModule, type JSX } from "nsh";
 
 import { setTranslator } from "@vibevalley/i18n";
 import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
-import type { VvCoreModule, VvI18nModule, VvImageDiffMask, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
+import type {
+  VvCoreModule,
+  VvDocTableProps,
+  VvI18nModule,
+  VvImageDiffMask,
+  VvInlineSpan,
+  VvPinyinModule,
+  VvRichComponents,
+  VvRichExportModule,
+  VvTimelineProps,
+  VvTrajectoryProps,
+} from "./rich.gen";
 
 export type * from "./rich.gen";
 
@@ -50,6 +61,12 @@ export function wikilinkSegments(text: string): readonly WikiSegment[] {
   return coreBridge()?.wikilinkSegments?.(text) ?? [{ kind: "text", text }];
 }
 
+/** Parses inline Markdown into structured spans via Rust (`VvCore.parseInlineSpans`); undefined when `VvCore` is absent (headless tests). */
+export function parseInlineSpans(text: string): readonly VvInlineSpan[] | undefined {
+  if (!text) return [];
+  return coreBridge()?.parseInlineSpans?.(text);
+}
+
 /** Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. */
 export function docListOrdinals(siblings: readonly DocBlock[]): readonly number[] {
   return coreBridge()?.docListOrdinals?.(siblings.map((b) => b.type === "numbered")) ?? [];
@@ -67,6 +84,21 @@ export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined
   return () => {
     testCoreBridge = prev;
   };
+}
+
+/** Returns the native Rust `VvDocTable` component when `vibevalley/rich` is available, else undefined (headless tests). */
+export function nativeDocTableComponent(): ((props: VvDocTableProps) => JSX.Element) | undefined {
+  return richNative()?.VvDocTable;
+}
+
+/** Returns the native Rust `VvTimeline` component when `vibevalley/rich` is available, else undefined (headless tests). */
+export function nativeTimelineComponent(): ((props: VvTimelineProps) => JSX.Element) | undefined {
+  return richNative()?.VvTimeline;
+}
+
+/** Returns the native Rust `VvTrajectory` component when `vibevalley/rich` is available, else undefined (headless tests). */
+export function nativeTrajectoryComponent(): ((props: VvTrajectoryProps) => JSX.Element) | undefined {
+  return richNative()?.VvTrajectory;
 }
 
 /** Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. */

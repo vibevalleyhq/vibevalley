@@ -9,10 +9,11 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::CacheStats;
 
 pub use crate::chart_hit::vv_chart_palette;
 use crate::chart_hit::{
@@ -23,6 +24,8 @@ use crate::highlight::run_offloaded;
 use crate::theme::AdaptiveUi;
 
 const CHART_CACHE_CAPACITY: usize = 64;
+/// Strict heap-byte ceiling (6 MiB) for rendered chart SVGs.
+const CHART_CACHE_MAX_BYTES: usize = 6 * 1024 * 1024;
 /// Chart specs at or above this byte size offload parsing/SVG rendering off the UI thread.
 pub const ASYNC_CHART_BYTE_THRESHOLD: usize = 4_096;
 
@@ -66,17 +69,34 @@ impl RenderedSvg {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ChartCacheKey {
-    spec: String,
     dark: bool,
+    spec_len: usize,
+    spec_sha256: [u8; 32],
 }
 
-fn chart_cache() -> &'static Mutex<LruCache<ChartCacheKey, Arc<RenderedSvg>>> {
-    static CACHE: OnceLock<Mutex<LruCache<ChartCacheKey, Arc<RenderedSvg>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(CHART_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn chart_entry_bytes(out: &RenderedSvg) -> usize {
+    let col_entries: usize = out.hit_map.columns.iter().map(|c| c.entries.len() * 128 + c.label.len() + 48).sum();
+    out.svg.len()
+        + out.label.as_ref().map_or(0, String::len)
+        + out.hit_map.categories.iter().map(String::len).sum::<usize>()
+        + out.hit_map.series.len() * 64
+        + col_entries
+        + out.hit_map.points.len() * 160
+        + 128
 }
 
-fn chart_cache_hash(spec: &str, dark: bool) -> u64 {
-    hash_str(spec) ^ u64::from(dark)
+fn chart_cache() -> &'static Mutex<ByteWeightedLruCache<ChartCacheKey, Arc<RenderedSvg>>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<ChartCacheKey, Arc<RenderedSvg>>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(CHART_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(CHART_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
+}
+
+fn chart_cache_hash(spec_len: usize, spec_sha256: &[u8; 32], dark: bool) -> u64 {
+    digest_hash(spec_len, spec_sha256) ^ u64::from(dark)
 }
 
 pub fn should_offload_chart(spec: &str) -> bool {
@@ -93,12 +113,18 @@ pub fn chart_cache_stats() -> CacheStats {
     chart_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
 }
 
+/// Returns byte-budget and eviction telemetry for the `VvChart` LRU cache.
+pub fn chart_cache_byte_stats() -> ByteCacheStats {
+    chart_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
+}
+
 pub(crate) fn cached_render_chart_arc(spec: &str, dark: bool) -> Option<Arc<RenderedSvg>> {
-    let hash = chart_cache_hash(spec, dark);
+    let (spec_len, spec_sha256) = digest_key(spec);
+    let hash = chart_cache_hash(spec_len, &spec_sha256, dark);
     chart_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.dark == dark && k.spec == spec)
+        .get_by(hash, |k| k.dark == dark && k.spec_len == spec_len && k.spec_sha256 == spec_sha256)
 }
 
 /// Looks up a previously rendered chart SVG in the LRU cache without parsing or rendering.
@@ -107,11 +133,12 @@ pub fn cached_render_chart(spec: &str, dark: bool) -> Option<RenderedSvg> {
 }
 
 pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, String> {
-    let hash = chart_cache_hash(spec, dark);
+    let (spec_len, spec_sha256) = digest_key(spec);
+    let hash = chart_cache_hash(spec_len, &spec_sha256, dark);
     if let Some(cached) = chart_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.dark == dark && k.spec == spec)
+        .get_by(hash, |k| k.dark == dark && k.spec_len == spec_len && k.spec_sha256 == spec_sha256)
     {
         return Ok(cached);
     }
@@ -125,11 +152,14 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
         out = out.with_label(title);
     }
     let out = Arc::new(out);
-    let key = ChartCacheKey { spec: spec.to_owned(), dark };
+    let weight = chart_entry_bytes(&out);
+    let key = ChartCacheKey { dark, spec_len, spec_sha256 };
     chart_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert_by(hash, key, Arc::clone(&out), |k| k.dark == dark && k.spec == spec);
+        .insert_by(hash, key, Arc::clone(&out), weight, |k| {
+            k.dark == dark && k.spec_len == spec_len && k.spec_sha256 == spec_sha256
+        });
     Ok(out)
 }
 

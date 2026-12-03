@@ -39,7 +39,7 @@ pub enum HostRunner {
 }
 
 impl HostRunner {
-    pub async fn run_async(&self, args: Vec<String>) -> Answer {
+    pub async fn run(&self, args: Vec<String>) -> Answer {
         match self {
             Self::Cli(tool) => {
                 let mut cmd = vibevalley_kit::process::command(tool).args(&args).timeout(15.seconds());
@@ -126,11 +126,11 @@ impl Network for Git {
 }
 
 async fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    let repo = Repo::discover_async(cwd)
+    let repo = Repo::discover(cwd)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "not a git repository".to_string())?;
-    let out = repo.run_async(args).await.map_err(|e| e.to_string())?;
+    let out = repo.run(args).await.map_err(|e| e.to_string())?;
     if out.ok() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -321,7 +321,7 @@ impl<'a> Hosting<'a> {
 
     async fn request(&self, args: &[&str]) -> Result<String, ApiError> {
         let owned: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
-        let r = self.run.run_async(owned).await;
+        let r = self.run.run(owned).await;
         if !r.ok {
             if self.github() && (r.missing || args.first().copied() == Some("auth")) {
                 return Err(missing_credentials());
@@ -644,17 +644,17 @@ struct Remote {
     target: HostedRepo,
 }
 
-async fn verify_unchanged_async(repo: &Repo, branch_want: &str, sha_want: &str) -> Result<(), ApiError> {
-    let status = repo.status_async().await.map_err(|_| refused("git failed; checkout retained"))?;
+async fn verify_unchanged(repo: &Repo, branch_want: &str, sha_want: &str) -> Result<(), ApiError> {
+    let status = repo.status().await.map_err(|_| refused("git failed; checkout retained"))?;
     if status.branch.as_deref() != Some(branch_want) || status.head.as_deref() != Some(sha_want) || !status.entries.is_empty() {
         return Err(refused("checkout changed or dirty"));
     }
     Ok(())
 }
 
-async fn read_destination_async(repo: &Repo) -> Result<Remote, ApiError> {
+async fn read_destination(repo: &Repo) -> Result<Remote, ApiError> {
     let out = repo
-        .run_async(&["config", "--null", "--list"])
+        .run(&["config", "--null", "--list"])
         .await
         .ok()
         .filter(|o| o.ok())
@@ -741,17 +741,17 @@ impl Publisher {
     }
 
     /// Merges a pull/merge request via GitHub REST API (when Token is configured) or `gh`/`glab`.
-    pub async fn merge_pull_async(&self, repo: &HostedRepo, number: i64, method: Option<&str>) -> Result<(), ApiError> {
+    pub async fn merge_pull(&self, repo: &HostedRepo, number: i64, method: Option<&str>) -> Result<(), ApiError> {
         self.hosting(repo).merge(number, method).await
     }
 
     /// `submitBranch` (async).
-    pub async fn submit_async(&self, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
+    pub async fn submit(&self, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
         if !Path::new(&req.cwd).is_absolute() || !sha_like(&req.sha) || req.title.trim().is_empty() {
             return Err(refused("cwd / sha / title"));
         }
         let cwd = tokio::fs::canonicalize(&req.cwd).await.map_err(|_| refused("cwd"))?;
-        let Some(repo) = Repo::discover_async(&cwd).await.map_err(|_| refused("git failed; checkout retained"))? else {
+        let Some(repo) = Repo::discover(&cwd).await.map_err(|_| refused("git failed; checkout retained"))? else {
             return Err(refused("git failed; checkout retained"));
         };
         if repo.root() != cwd {
@@ -772,18 +772,18 @@ impl Publisher {
         )
         .await?;
         let _held = self.serial.lock(key).await;
-        self.publish_async(&repo, req).await
+        self.publish(&repo, req).await
     }
 
-    async fn publish_async(&self, repo: &Repo, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
+    async fn publish(&self, repo: &Repo, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
         let cwd = repo.root();
-        let branch_ok = repo.check_ref_format_async(&format!("refs/heads/{}", req.branch)).await.unwrap_or(false);
-        let base_ok = repo.check_ref_format_async(&format!("refs/heads/{}", req.base)).await.unwrap_or(false);
+        let branch_ok = repo.check_ref_format(&format!("refs/heads/{}", req.branch)).await.unwrap_or(false);
+        let base_ok = repo.check_ref_format(&format!("refs/heads/{}", req.base)).await.unwrap_or(false);
         if !branch_ok || !base_ok || req.branch.starts_with('-') || req.base.starts_with('-') {
             return Err(refused("branch / base"));
         }
-        verify_unchanged_async(repo, &req.branch, &req.sha).await?;
-        let remote = read_destination_async(repo).await?;
+        verify_unchanged(repo, &req.branch, &req.sha).await?;
+        let remote = read_destination(repo).await?;
         let host = self.hosting(&remote.target);
         let default_branch = host.inspect().await?;
         if req.branch == req.base || req.branch == default_branch {
@@ -808,7 +808,7 @@ impl Publisher {
         let net = |_: String| refused("git failed; checkout retained");
         let base_sha = self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)?;
         self.network.fetch(cwd, &remote.read, &req.base).await.map_err(net)?;
-        match repo.merge_check_between_async(&base_sha, &req.sha).await {
+        match repo.merge_check_between(&base_sha, &req.sha).await {
             Ok(MergeCheck::Clean | MergeCheck::UpToDate) => {}
             Ok(MergeCheck::Conflicts(_)) => {
                 return Err(refuse(BizCode::RepoRefused, t("server.repo.conflict", &[("base", req.base.clone().into())])));
@@ -816,11 +816,11 @@ impl Publisher {
             Err(_) => return Err(refused("git failed; checkout retained")),
         }
         result.check = check_repository(cwd, self.check_timeout).await?;
-        let after = read_destination_async(repo).await?;
+        let after = read_destination(repo).await?;
         if after.name != remote.name || after.read != remote.read || after.write != remote.write {
             return Err(refused("remote changed during check"));
         }
-        verify_unchanged_async(repo, &req.branch, &req.sha).await?;
+        verify_unchanged(repo, &req.branch, &req.sha).await?;
         if self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)? != base_sha {
             return Err(refused("remote changed during check"));
         }

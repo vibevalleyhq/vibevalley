@@ -9,12 +9,11 @@ use vibevalley_kit::net::gateway::remote as kit_remote;
 use vibevalley_kit::web::extract::{FromRequestParts, Query};
 use vibevalley_kit::web::http::request::Parts;
 use vibevalley_kit::web::http::{HeaderMap, Uri};
-use vibevalley_kit::web::response::Response;
-use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, SCOPE_REMOTE_MACHINE};
+use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope};
 
-use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, RemoteDeviceIdentity};
+use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, GatewayAction, RemoteDeviceIdentity, authorize_api, principal_context};
 
-use super::shared::{HttpState, refuse, reply};
+use super::shared::{HttpEnvelope, HttpError, HttpState};
 
 pub(super) const LOCAL_TOKEN_PREFIX: &str = "vv_local_";
 
@@ -170,33 +169,59 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
     Err(ApiError::new(BizCode::Forbidden, "forbidden"))
 }
 
+fn traced_error_envelope(err: ApiError) -> HttpEnvelope {
+    HttpEnvelope(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id()))
+}
+
+async fn authenticate_client_parts(state: &HttpState, parts: &Parts, allow_signed_query: bool) -> Result<CallerContext, ApiError> {
+    let ctx = authenticate_parts(state, parts, allow_signed_query).await?;
+    authorize_api(&ctx, &GatewayAction::ClientScope)?;
+    Ok(ctx)
+}
+
 /// Authenticated caller via `Authorization: Bearer`, the `/api/v1/remote/pair/exchange`
 /// pairing handshake, or loopback `from_the_farm` origin validation.
 pub(super) struct Authenticated(pub(super) CallerContext);
 
 impl FromRequestParts<HttpState> for Authenticated {
-    type Rejection = Response;
+    type Rejection = HttpEnvelope;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        authenticate_parts(state, parts, false)
-            .await
-            .map(Self)
-            .map_err(|err| reply(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id())))
+        authenticate_parts(state, parts, false).await.map(Self).map_err(traced_error_envelope)
     }
 }
 
-/// Like [`Authenticated`], also accepting a `?token=` query parameter for routes
+/// Like [`Authenticated`], also accepting a signed media URL query for routes
 /// loaded directly by browser tags (`<img>`, `<a>`, etc.) where custom headers cannot be attached.
 pub(super) struct AuthenticatedQuery(pub(super) CallerContext);
 
 impl FromRequestParts<HttpState> for AuthenticatedQuery {
-    type Rejection = Response;
+    type Rejection = HttpEnvelope;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        authenticate_parts(state, parts, true)
-            .await
-            .map(Self)
-            .map_err(|err| reply(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id())))
+        authenticate_parts(state, parts, true).await.map(Self).map_err(traced_error_envelope)
+    }
+}
+
+/// Authenticated caller with remote client scope (or local owner).
+pub(super) struct ClientAuth(pub(super) CallerContext);
+
+impl FromRequestParts<HttpState> for ClientAuth {
+    type Rejection = HttpEnvelope;
+
+    async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
+        authenticate_client_parts(state, parts, false).await.map(Self).map_err(traced_error_envelope)
+    }
+}
+
+/// Like [`ClientAuth`], also accepting a signed media URL query.
+pub(super) struct ClientQueryAuth(pub(super) CallerContext);
+
+impl FromRequestParts<HttpState> for ClientQueryAuth {
+    type Rejection = HttpEnvelope;
+
+    async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
+        authenticate_client_parts(state, parts, true).await.map(Self).map_err(traced_error_envelope)
     }
 }
 
@@ -205,11 +230,11 @@ impl FromRequestParts<HttpState> for AuthenticatedQuery {
 pub(super) struct LocalOnly;
 
 impl FromRequestParts<HttpState> for LocalOnly {
-    type Rejection = Response;
+    type Rejection = HttpError;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
         if state.is_remote || !from_the_farm(&parts.headers) {
-            return Err(refuse(BizCode::Forbidden, "forbidden"));
+            return Err(HttpError::new(BizCode::Forbidden, "forbidden"));
         }
         Ok(Self)
     }
@@ -220,31 +245,27 @@ impl FromRequestParts<HttpState> for LocalOnly {
 pub(super) struct MachineAuth(pub(super) RemoteDeviceIdentity);
 
 impl FromRequestParts<HttpState> for MachineAuth {
-    type Rejection = Response;
+    type Rejection = HttpError;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
         let query_tok = query_token(&parts.uri);
         let token = bearer_token(&parts.headers)
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .or_else(|| query_tok.as_deref().map(str::trim).filter(|t| !t.is_empty()));
+            .or_else(|| query_tok.as_deref().map(str::trim).filter(|t| !t.is_empty()))
+            .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])))?;
 
-        let Some(token) = token else {
-            return Err(refuse(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
-        };
+        let auth = state
+            .ports()
+            .remote
+            .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])))?;
 
-        let Some(auth) = state.ports().remote else {
-            return Err(refuse(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
-        };
-
-        let identity = auth
-            .verify_bearer_async(token.to_string())
-            .await
-            .map_err(|err| reply(Envelope::failure(&err)))?;
-
-        if identity.scope != SCOPE_REMOTE_MACHINE {
-            return Err(refuse(BizCode::Forbidden, format!("machine WebSocket requires `{SCOPE_REMOTE_MACHINE}` scope")));
-        }
+        let identity = auth.verify_bearer_async(token.to_string()).await?;
+        let ctx = principal_context(&CallerPrincipal::RemoteDevice {
+            device_id: identity.device_id.clone(),
+            scope: identity.scope.clone(),
+        });
+        authorize_api(&ctx, &GatewayAction::MachineScope)?;
 
         Ok(Self(identity))
     }

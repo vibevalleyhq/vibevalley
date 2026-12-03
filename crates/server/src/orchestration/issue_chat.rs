@@ -1,32 +1,27 @@
-//! Issue channel bridge (`issue/chat`):
-//! connects [`Board`] / [`crate::runtime::SessionEngine`] directly with
-//! [`crate::channel::Chat`], subscribing to issue session lifecycle events,
-//! durable [`crate::context::Outbox`] reports, and handling issue/session
-//! deliveries routed by [`super::delivery::DeliveryRouter`].
+//! Issue comment & session report orchestration (`orchestration::issue_chat`):
+//! routes standalone [`IssueComment`]s to `@mention` readonly collaborators and
+//! primary worker sessions via [`Board`] / [`crate::issue::IssueExecutionPort`],
+//! persists durable [`crate::context::Outbox`] session reports into `issue_comment`,
+//! seats active issue workers in their parent public channel (without creating
+//! hidden `SubjectKind::Issue` thread channels), and delivers public-channel
+//! `@session` wakes routed by [`super::delivery::DeliveryRouter`].
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::oneshot;
-use vibevalley_i18n::t;
 use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_protocol::{ApiError, Applied, BizCode, ChannelType, MessageKind, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session, SubjectKind};
+use vibevalley_kit::sync::{CancellationToken, Mutex};
+use vibevalley_protocol::{ActorRef, ApiError, Caller, ChannelType, IssueComment, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session};
 
-use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Saying, Seat, ThreadSubject, meta_of};
+use crate::channel::{Chat, Committed, QueuedDelivery, Seat, meta_of};
 use crate::context::Context;
-use crate::context::error::{LookIn, missing, refused};
 use crate::context::text::{format_note_view_context, head};
 use crate::issue::Board;
-use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, SessionLifecycleEvent};
+use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 
 const HANDED_EMOJI: &str = "👀";
 pub(super) const REPORT_MAX: usize = 1500;
-const COMMENT_DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const CHAT_CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 fn warn(what: &str, e: &ApiError) {
@@ -41,7 +36,8 @@ pub(super) fn view_context_of(c: &Committed) -> Option<NoteViewContext> {
 }
 
 fn wake_input(lines: &[String]) -> String {
-    let mut out = format!("[输入] 有 {} 条给你的新消息：", lines.len());
+    let p = crate::issue::phrases::issue_phrases();
+    let mut out = format!("{}{}{}", p.wake_input_prefix, lines.len(), p.wake_input_suffix);
     for l in lines {
         out.push('\n');
         out.push_str(l);
@@ -58,7 +54,11 @@ fn line_of(channel: &Chat, c: &Committed) -> String {
     };
     let target = channel.target_of(&c.row.channel_id).unwrap_or_else(|| format!("#{}", c.channel_name));
     let reply = c.row.reply_number.map(|n| format!(" reply={n}")).unwrap_or_default();
-    let edited = if c.row.edited_at.is_some() { "（改过）" } else { "" };
+    let edited = if c.row.edited_at.is_some() {
+        crate::issue::phrases::issue_phrases().edited_tag.as_str()
+    } else {
+        ""
+    };
     let view = view_context_of(c)
         .as_ref()
         .map(|vc| format!("\n  │ {}", format_note_view_context(vc).replace('\n', "\n  │ ")))
@@ -70,35 +70,28 @@ fn line_of(channel: &Chat, c: &Committed) -> String {
     )
 }
 
-type DeliveryWaiter = (u64, oneshot::Sender<()>);
-
-/// Bridges session lifecycle events, durable outbox reports, and issue-thread
-/// deliveries onto [`Board::tell_message_async`].
+/// Orchestrates standalone issue comments, durable session report comments,
+/// public-channel seating for worker sessions, and public-channel `@session` wakes.
 pub struct IssueChat {
     ctx: Arc<Context>,
     board: Arc<Board>,
+    runtime: Arc<Runtime>,
     channel: Arc<Chat>,
-    opening: tokio::sync::Mutex<()>,
     cancel: CancellationToken,
     coordinator: Mutex<Option<ScheduledHandle>>,
-    next_waiter_id: AtomicU64,
-    delivery_waiters: Mutex<HashMap<String, Vec<DeliveryWaiter>>>,
 }
 
 impl IssueChat {
-    pub fn start(ctx: Arc<Context>, board: Arc<Board>, channel: Arc<Chat>) -> Arc<Self> {
+    pub fn start(ctx: Arc<Context>, board: Arc<Board>, runtime: Arc<Runtime>, channel: Arc<Chat>) -> Arc<Self> {
         let cancel = ctx.task.child_token();
         let ic = Arc::new(Self {
             ctx: ctx.clone(),
-            board: board.clone(),
+            board,
+            runtime: runtime.clone(),
             channel,
-            opening: tokio::sync::Mutex::new(()),
             cancel,
             coordinator: Mutex::new(None),
-            next_waiter_id: AtomicU64::new(1),
-            delivery_waiters: Mutex::new(HashMap::new()),
         });
-        board.set_thread_port(Arc::downgrade(&ic) as std::sync::Weak<dyn crate::issue::IssueThreadPort>);
 
         let w = Arc::downgrade(&ic);
         ctx.outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
@@ -113,19 +106,19 @@ impl IssueChat {
         let w_start = Arc::downgrade(&ic);
         let w_lag = Arc::downgrade(&ic);
         let w_item = Arc::downgrade(&ic);
-        let session_events = ic.board.session_engine().subscribe_events();
+        let session_events = runtime.session_engine().subscribe_events();
         let coordinator = subscribe("issue_chat.coordinator", session_events)
             .cancel(ic.cancel.clone())
             .on_start(move || async move {
                 let Some(ic) = w_start.upgrade() else { return false };
-                ic.open_threads_async().await;
+                ic.seat_issue_sessions().await;
                 true
             })
             .on_lag(move |_| {
                 let w = w_lag.clone();
                 async move {
                     let Some(ic) = w.upgrade() else { return false };
-                    ic.open_threads_async().await;
+                    ic.seat_issue_sessions().await;
                     true
                 }
             })
@@ -134,7 +127,7 @@ impl IssueChat {
                 async move {
                     let Some(ic) = w.upgrade() else { return false };
                     if let SessionLifecycleEvent::Changed(session) = ev {
-                        ic.ensure_session_thread_async(&session).await;
+                        ic.ensure_session_seat(&session).await;
                     }
                     true
                 }
@@ -146,148 +139,60 @@ impl IssueChat {
 
     pub async fn close_async(&self) {
         self.cancel.cancel();
-        self.delivery_waiters.lock().clear();
         let coordinator = self.coordinator.lock().take();
         if let Some(handle) = coordinator {
             handle.stop_timeout(CHAT_CLOSE_GRACE).await;
         }
     }
 
-    /// `issue.comment.create`: router handler returning the current sequence number.
-    pub(crate) async fn comment_endpoint_async(&self, issue: &str, text: &str, send_key: Option<&str>) -> Result<Applied, ApiError> {
-        self.comment_async(issue, text, send_key.unwrap_or("")).await?;
-        Ok(Applied { seq: self.board.seq() })
-    }
-
-    /// `issue.comment.create`: writes the user's words into the issue's thread
-    /// and awaits its issue-lane delivery without blocking a worker thread so
-    /// `BoardSlice` reflects the accepted comment (e.g. leaving `Asking`).
-    pub async fn comment_async(&self, issue: &str, text: &str, send_key: &str) -> Result<(), ApiError> {
-        let item = self
-            .board
-            .issue_async(issue)
+    /// Routes a persisted standalone `issue_comment` to `@mention` readonly collaborators
+    /// and/or the issue's primary worker session without creating any hidden channel.
+    pub(crate) async fn deliver_comment(&self, comment: &IssueComment, caller: Caller, inserted: bool) -> Result<(), ApiError> {
+        let on = self.on_issue(&comment.issue_id).await.map(|s| s.id);
+        if let Some(suppressed) = self
+            .dispatch_mentioned_collaborators(&comment.issue_id, &comment.id, &comment.body, on.as_deref(), inserted)
             .await
-            .ok()
-            .flatten()
-            .ok_or_else(|| missing(t("server.issue.notFound", &[("id", issue.into())]), LookIn::Issue))?;
-        if item.status.is_closed() {
-            return Err(refused(BizCode::IssueRefused, t("server.issue.closedReopen", &[])));
+            && suppressed
+        {
+            return Ok(());
         }
-        if text.trim().is_empty() {
-            return Err(refused(BizCode::IssueRefused, t("server.issue.wordsRequired", &[])));
-        }
-        let channel = match item.latest_session_id() {
-            Some(sid) => self.board.session_async(sid).await.and_then(|x| x.channel_id().map(str::to_string)),
-            None => None,
-        };
-        let thread = self.channel.issue_thread_async(&item.id, &item.title, channel.as_deref()).await?;
-        let (msg, _) = self
-            .channel
-            .say_async(Saying {
-                text: text.to_string(),
-                channel: Some(thread),
-                send_key: send_key.to_string(),
-                ..Saying::default()
-            })
-            .await?;
-        self.await_comment_delivery(&item.id, &msg.id).await;
-        Ok(())
-    }
-
-    async fn await_comment_delivery(&self, issue_id: &str, message_id: &str) {
-        self.await_comment_delivery_for(issue_id, message_id, COMMENT_DELIVERY_TIMEOUT).await;
-    }
-
-    fn register_delivery_waiter(&self, message_id: &str) -> Option<(u64, oneshot::Receiver<()>)> {
         if self.cancel.is_cancelled() {
-            return None;
+            self.board
+                .queue_comment_mailbox(&comment.issue_id, &comment.body, &comment.id)
+                .await
+                .map_err(ApiError::from)?;
+            return Ok(());
         }
-        let waiter_id = self.next_waiter_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = oneshot::channel();
-        let mut waiters = self.delivery_waiters.lock();
-        if self.cancel.is_cancelled() {
-            return None;
-        }
-        waiters.entry(message_id.to_string()).or_default().push((waiter_id, tx));
-        Some((waiter_id, rx))
-    }
-
-    async fn wait_for_delivery_signal(&self, issue_id: &str, message_id: &str, waiter_id: u64, rx: oneshot::Receiver<()>, timeout: Duration) -> bool {
-        let cancel = self.cancel.clone();
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
-                self.remove_waiter(message_id, waiter_id);
-                true
-            }
-            res = vibevalley_kit::task::timeout(timeout, rx) => match res {
-                Ok(Ok(())) | Ok(Err(_)) => true,
-                Err(_) => {
-                    self.remove_waiter(message_id, waiter_id);
-                    tracing::warn!(
-                        issue_id,
-                        message_id,
-                        timeout_ms = timeout.as_millis() as u64,
-                        "issue-chat timed out waiting for comment delivery"
-                    );
-                    false
-                }
-            }
-        }
-    }
-
-    async fn await_comment_delivery_for(&self, issue_id: &str, message_id: &str, timeout: Duration) -> bool {
-        let Some((waiter_id, rx)) = self.register_delivery_waiter(message_id) else {
-            return true;
-        };
-        // Check DB outside `delivery_waiters` lock so DB I/O never stalls settling lanes.
-        let pending = self
-            .channel
-            .pending_deliveries_all_async()
+        let from_user = matches!(caller, Caller::User | Caller::Remote);
+        self.board
+            .tell_comment(&comment.issue_id, &comment.body, &comment.id, from_user)
             .await
-            .map(|rows| {
-                rows.iter()
-                    .any(|d| d.message_id == message_id && matches!(&d.recipient, ParticipantId::Session(_)))
-            })
-            .unwrap_or(false);
-        if !pending {
-            self.remove_waiter(message_id, waiter_id);
-            return true;
-        }
-        self.wait_for_delivery_signal(issue_id, message_id, waiter_id, rx, timeout).await
+            .map_err(ApiError::from)
     }
 
-    fn remove_waiter(&self, message_id: &str, waiter_id: u64) {
-        let mut waiters = self.delivery_waiters.lock();
-        if let Some(list) = waiters.get_mut(message_id) {
-            list.retain(|(id, _)| *id != waiter_id);
-            if list.is_empty() {
-                waiters.remove(message_id);
-            }
-        }
-    }
-
-    fn notify_delivery_settled(&self, message_id: &str) {
-        if let Some(waiters) = self.delivery_waiters.lock().remove(message_id) {
-            for (_, tx) in waiters {
-                let _ = tx.send(());
-            }
-        }
-    }
-
-    /// Ensures an issue session has its thread opened and seat recorded.
-    pub async fn ensure_session_thread_async(&self, h: &Session) {
-        if !h.is_board_worker() || self.session_issue_async(&h.id).await.is_none() {
+    /// Seats an active issue worker directly in its parent public channel (e.g. `#general`)
+    /// so `@session` mentions in public channels can reach it without creating a hidden thread.
+    pub async fn ensure_session_seat(&self, h: &Session) {
+        if !h.is_board_worker() || self.session_issue(&h.id).await.is_none() || self.channel.home_of(&h.id).is_some() {
             return;
         }
-        let _guard = self.opening.lock().await;
-        if self.channel.home_of(&h.id).is_none()
-            && let Err(e) = self.open_thread_locked_async(h).await
+        let channel = self.channel_of_session(h);
+        if let Err(e) = self
+            .channel
+            .seat(&Seat {
+                id: h.id.clone(),
+                name: h.name.clone(),
+                agent: h.profile.clone(),
+                home: Some(channel),
+            })
+            .await
         {
-            warn(&format!("{}'s thread", h.id), &e);
+            warn(&format!("{}'s seat", h.id), &e);
         }
     }
 
+    /// Persists durable session/helper reports directly to standalone `issue_comment`
+    /// (idempotent on `report:<run_id>`), without touching any hidden thread channel.
     pub(crate) async fn handle_report_async(&self, report: &OutboxSessionReported) -> Result<(), ApiError> {
         let s = match self.board.session_async(&report.id).await {
             Some(s) => s,
@@ -296,30 +201,46 @@ impl IssueChat {
                 None => return Ok(()),
             },
         };
-        if !(s.is_board_worker() || s.is_readonly_issue_helper()) || self.ctx.service.issue_for_session(&s.id).await.ok().flatten().is_none() {
+        if !(s.is_board_worker() || s.is_readonly_issue_helper()) {
             return Ok(());
         }
-        if let Err(e) = self.post_report_async(&s, report).await {
+        let Some(issue_item) = self.ctx.service.issue_for_session(&s.id).await.ok().flatten() else {
+            return Ok(());
+        };
+        let refining = issue_item.refining.as_ref().is_some_and(|r| r.session == s.id);
+        if refining || report.outcome == Outcome::Interrupted {
+            return Ok(());
+        }
+        let author = ActorRef::Agent {
+            id: s.profile_id().unwrap_or(&s.id).to_string(),
+        };
+        let send_key = report.run.as_ref().map(|id| format!("report:{id}"));
+        let body = head(&report.summary, REPORT_MAX);
+        if let Err(e) = self.board.record_session_comment(&issue_item.id, author, &body, send_key).await {
             warn("the report", &e);
             return Err(e);
         }
         Ok(())
     }
 
-    /// Parses `@<agent>` discussion mentions and dispatches readonly collaborator sessions.
+    /// Parses `@<agent>` mentions and dispatches readonly collaborator sessions.
     /// Returns `None` if no collaborators matched, `Some(true)` if handled without waking
     /// the primary worker, or `Some(false)` if collaborators were dispatched alongside primary delivery.
-    async fn dispatch_mentioned_collaborators_async(&self, issue_id: &str, c: &Committed, primary_session_id: Option<&str>) -> Option<bool> {
-        if matches!(c.row.kind.as_str(), "report" | "dispatch" | "notice") {
-            return None;
-        }
-        let tokens = crate::channel::words::extract_at_tokens(&c.row.body);
+    async fn dispatch_mentioned_collaborators(
+        &self,
+        issue_id: &str,
+        source_id: &str,
+        body: &str,
+        primary_session_id: Option<&str>,
+        dispatch_now: bool,
+    ) -> Option<bool> {
+        let tokens = crate::channel::words::extract_at_tokens(body);
         if tokens.is_empty() {
             return None;
         }
         let issue = self.board.issue_async(issue_id).await.ok().flatten();
         let primary_agent = issue.as_ref().and_then(|i| i.assigned_agent()).map(str::to_string);
-        let driver = self.board.runtime().driver();
+        let driver = self.runtime.driver();
         let mut collaborators = Vec::new();
         let mut explicit_primary_wake = false;
         for tok in &tokens {
@@ -329,7 +250,7 @@ impl IssueChat {
                 explicit_primary_wake = true;
                 continue;
             }
-            if matches!(tok.as_str(), "everyone" | "所有人") {
+            if crate::issue::phrases::issue_phrases().everyone_aliases.iter().any(|a| a == tok) {
                 explicit_primary_wake = true;
                 continue;
             }
@@ -344,9 +265,12 @@ impl IssueChat {
         if collaborators.is_empty() {
             return None;
         }
+        if !dispatch_now {
+            return Some(!explicit_primary_wake);
+        }
         let mut all_ok = true;
         for agent_id in &collaborators {
-            if let Err(e) = self.board.dispatch_collaborator_async(issue_id, agent_id, &c.row.body, &c.row.id).await {
+            if let Err(e) = super::issue_execution::dispatch_collaborator(&self.board, &self.runtime, issue_id, agent_id, body, source_id).await {
                 all_ok = false;
                 self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
@@ -354,7 +278,7 @@ impl IssueChat {
         Some(all_ok && !explicit_primary_wake)
     }
 
-    async fn issue_sessions_async(&self) -> Vec<Session> {
+    async fn issue_sessions(&self) -> Vec<Session> {
         let issues = self.board.issues_async().await.unwrap_or_default();
         self.board
             .sessions_async()
@@ -365,7 +289,7 @@ impl IssueChat {
             .collect()
     }
 
-    async fn on_issue_async(&self, issue: &str) -> Option<Session> {
+    async fn on_issue(&self, issue: &str) -> Option<Session> {
         if let Ok(Some(item)) = self.board.issue_async(issue).await
             && let Some(id) = item.latest_session_id()
             && let Some(session) = self.board.session_async(id).await
@@ -383,7 +307,7 @@ impl IssueChat {
             .max_by_key(|h| h.hired_at)
     }
 
-    pub(crate) async fn session_issue_async(&self, session_id: &str) -> Option<String> {
+    pub(crate) async fn session_issue(&self, session_id: &str) -> Option<String> {
         let s = self.board.session_async(session_id).await?;
         if !s.is_board_worker() {
             return None;
@@ -398,290 +322,19 @@ impl IssueChat {
         }
     }
 
-    async fn open_threads_async(&self) {
-        let _guard = self.opening.lock().await;
-        for h in self.issue_sessions_async().await {
-            if let Err(e) = self.open_thread_locked_async(&h).await {
-                warn(&format!("{}'s thread", h.id), &e);
-            }
+    async fn seat_issue_sessions(&self) {
+        for h in self.issue_sessions().await {
+            self.ensure_session_seat(&h).await;
         }
     }
 
-    async fn open_thread_locked_async(&self, h: &Session) -> Result<(), ApiError> {
-        let Some(issue_item) = self.ctx.service.issue_for_session(&h.id).await.ok().flatten() else {
-            return Ok(());
-        };
-        let issue = &issue_item.id;
-        let refining = issue_item.refining.as_ref().is_some_and(|r| r.session == h.id);
-        if let Some(thread) = self.channel.thread_about(SubjectKind::Issue, issue) {
-            return self.handed_on_async(h, &thread, refining).await;
-        }
-        let channel = self.channel_of_session(h);
-        let what = if refining {
-            t("server.channel.dispatch.draft", &[])
-        } else {
-            head(&h.brief.split_whitespace().collect::<Vec<_>>().join(" "), 80)
-        };
-        let repo = h
-            .repo_name()
-            .map(|r| {
-                std::path::Path::new(r)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| r.to_string())
-            })
-            .unwrap_or_else(|| t("server.channel.dispatch.repo", &[]));
-        let text = t(
-            "server.channel.dispatch.sent",
-            &[
-                ("id", h.id.clone().into()),
-                ("name", h.name.clone().into()),
-                ("repo", repo.into()),
-                ("what", what.into()),
-            ],
-        );
-        self.channel
-            .note_async(Note {
-                channel: channel.clone(),
-                from: self.channel.orchestrator_in(&channel),
-                kind: MessageKind::Dispatch,
-                text,
-                meta: Meta {
-                    session: Some(h.id.clone()),
-                    ..Meta::default()
-                },
-                topic: Some(ThreadSubject {
-                    kind: SubjectKind::Issue,
-                    id: issue.to_string(),
-                    owner: h.id.clone(),
-                }),
-                member: None,
-                seat: Some(Seat {
-                    id: h.id.clone(),
-                    name: h.name.clone(),
-                    agent: h.profile.clone(),
-                    home: None,
-                }),
-            })
-            .await?;
-        Ok(())
-    }
-
-    async fn handed_on_async(&self, h: &Session, thread: &str, refining: bool) -> Result<(), ApiError> {
-        self.channel
-            .seat_async(&Seat {
-                id: h.id.clone(),
-                name: h.name.clone(),
-                agent: h.profile.clone(),
-                home: Some(thread.to_string()),
-            })
-            .await?;
-        if self.channel.members_of(thread).contains(&h.id) {
-            return Ok(());
-        }
-        let channel = self.channel_of_session(h);
-        let latest = self.channel.latest_async(&channel).await?;
-        self.channel.read_up_to_async(&h.id, &channel, latest).await?;
-        let nth = self.channel.dispatch_count_async(thread).await? + 2;
-        let text = if refining {
-            t(
-                "server.channel.dispatch.redraft",
-                &[("id", h.id.clone().into()), ("name", h.name.clone().into())],
-            )
-        } else {
-            t(
-                "server.channel.dispatch.handedOn",
-                &[("id", h.id.clone().into()), ("name", h.name.clone().into()), ("nth", nth.into())],
-            )
-        };
-        self.channel
-            .note_async(Note {
-                channel: thread.to_string(),
-                from: self.channel.orchestrator_in(thread),
-                kind: MessageKind::Dispatch,
-                text,
-                meta: Meta {
-                    session: Some(h.id.clone()),
-                    ..Meta::default()
-                },
-                topic: None,
-                member: Some(h.id.clone()),
-                seat: None,
-            })
-            .await?;
-        Ok(())
-    }
-
-    async fn deliver_report_async(&self, note: Note, run: Option<&str>) -> Result<(), ApiError> {
-        self.channel.note_once_async(note, run.map(|id| format!("report:{id}"))).await?;
-        Ok(())
-    }
-
-    async fn post_report_async(&self, h: &Session, f: &OutboxSessionReported) -> Result<(), ApiError> {
-        let issue_item = self.ctx.service.issue_for_session(&h.id).await.ok().flatten();
-        let refining = issue_item.as_ref().is_some_and(|i| i.refining.as_ref().is_some_and(|r| r.session == h.id));
-        let issue_id = issue_item.as_ref().map(|i| i.id.as_str());
-        if refining {
-            let Some(thread) = issue_id.and_then(|i| self.channel.issue_thread_id(i)) else {
-                return Ok(());
-            };
-            self.channel
-                .notice_async(Noticing {
-                    channel: thread,
-                    text: f.summary.clone(),
-                    code: "issue_refinement".into(),
-                    ..Noticing::default()
-                })
-                .await;
-            return Ok(());
-        }
-        if f.outcome == Outcome::Interrupted {
-            return Ok(());
-        }
-        let Some(thread) = self.channel.home_of(&h.id).or_else(|| issue_id.and_then(|i| self.channel.issue_thread_id(i))) else {
-            return Ok(());
-        };
-        if h.is_readonly_issue_helper() && self.channel.home_of(&h.id).is_none() {
-            self.channel
-                .seat_async(&Seat {
-                    id: h.id.clone(),
-                    name: h.name.clone(),
-                    agent: h.profile.clone(),
-                    home: None,
-                })
-                .await?;
-        }
-        self.deliver_report_async(
-            Note {
-                channel: thread,
-                from: h.id.clone(),
-                kind: MessageKind::Report,
-                text: head(&f.summary, REPORT_MAX),
-                meta: Meta {
-                    outcome: Some(f.outcome),
-                    spent: f.spent.clone(),
-                    run: f.run.clone(),
-                    ..Meta::default()
-                },
-                topic: None,
-                member: None,
-                seat: None,
-            },
-            f.run.as_deref(),
-        )
-        .await?;
-        Ok(())
-    }
-
-    /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for issue-thread messages.
-    pub(crate) async fn deliver_issue_async(&self, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
-        struct SettleGuard<'a> {
-            chat: &'a IssueChat,
-            message_id: String,
-        }
-        impl Drop for SettleGuard<'_> {
-            fn drop(&mut self) {
-                self.chat.notify_delivery_settled(&self.message_id);
-            }
-        }
-        let _settle_guard = SettleGuard {
-            chat: self,
-            message_id: delivery.message_id.clone(),
-        };
-
-        let sessions = self.board.session_engine();
-        let on = self.on_issue_async(issue_id).await.map(|s| s.id);
-        let c = match committed {
-            Some(c) => Some(c),
-            None => match self.channel.committed_of_async(&delivery.message_id).await {
-                Ok(found) => found.map(Arc::new),
-                Err(err) => {
-                    tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err, "issue.chat failed to load committed message");
-                    None
-                }
-            },
-        };
-        let Some(c) = c else {
-            let _ = sessions.withdraw_mailbox_by_message_async(&delivery.message_id).await;
-            let _ = self.channel.withdraw_delivery_async(delivery.id).await;
-            return;
-        };
-
-        if let Some(suppressed) = self.dispatch_mentioned_collaborators_async(issue_id, &c, on.as_deref()).await
-            && suppressed
-        {
-            if let Err(err) = sessions.withdraw_mailbox_by_message_async(&delivery.message_id).await {
-                tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err, "issue.chat failed to withdraw suppressed mailbox");
-            }
-            if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
-                tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err, "issue.chat failed to settle suppressed delivery");
-            }
-            return;
-        }
-        let mut text = c.row.body.trim().to_string();
-        if let Some(vc) = view_context_of(&c) {
-            text = format!("{}\n{text}", format_note_view_context(&vc));
-        }
-        let mut earlier_ids: Vec<(i64, String)> = Vec::new();
-        let mut earlier_lines: Vec<String> = Vec::new();
-        if let Some(session_id) = on.as_deref() {
-            let pending = self
-                .channel
-                .pending_deliveries_for_async(&ParticipantId::session(session_id), delivery.id)
-                .await
-                .unwrap_or_default();
-            for d in pending {
-                if d.id == delivery.id {
-                    continue;
-                }
-                match self.channel.committed_of_async(&d.message_id).await {
-                    Ok(Some(ec)) => {
-                        earlier_lines.push(line_of(&self.channel, &ec));
-                        earlier_ids.push((d.id, d.message_id));
-                    }
-                    Ok(None) => {
-                        let _ = self.channel.withdraw_delivery_async(d.id).await;
-                    }
-                    Err(err) => {
-                        tracing::warn!(delivery_id = d.id, message_id = %d.message_id, error = %err, "issue.chat failed to load earlier session delivery");
-                    }
-                }
-            }
-        }
-        if !earlier_lines.is_empty() {
-            text = format!("{text}\n\n{}", wake_input(&earlier_lines));
-        }
-        let from_user = c.row.sender_kind == "user";
-        let tell_res = self.board.tell_message_from_async(issue_id, &text, &delivery.message_id, from_user).await;
-        match tell_res {
-            Ok(()) => {
-                if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
-                    tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err, "issue.chat failed to settle issue delivery");
-                }
-                for (did, _) in &earlier_ids {
-                    let _ = self.channel.settle_delivery_async(*did, true).await;
-                }
-                if let Some(session_id) = on.as_deref() {
-                    for m in std::iter::once(delivery.message_id).chain(earlier_ids.into_iter().map(|(_, mid)| mid)) {
-                        if let Err(e) = self.channel.react_async(&m, session_id, HANDED_EMOJI, true).await {
-                            warn("👀", &e);
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                let _ = self.channel.settle_delivery_async(delivery.id, false).await;
-                self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
-            }
-        }
-    }
-
-    /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for live worker session wakes.
-    pub(crate) async fn deliver_session_async(&self, session_id: &str, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
-        let sessions = self.board.session_engine();
+    /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for live worker session wakes
+    /// when a user explicitly `@mentions` the worker session in a public channel.
+    pub(crate) async fn deliver_session(&self, session_id: &str, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
+        let sessions = self.runtime.session_engine();
         let pending = self
             .channel
-            .pending_deliveries_for_async(&ParticipantId::session(session_id), delivery.id)
+            .pending_deliveries_for(&ParticipantId::session(session_id), delivery.id)
             .await
             .unwrap_or_default();
         let mut settled_ids: Vec<(i64, String)> = Vec::new();
@@ -691,18 +344,22 @@ impl IssueChat {
             let loaded = if d.id == delivery.id {
                 match committed.clone() {
                     Some(c) => Ok(Some(c)),
-                    None => self.channel.committed_of_async(&d.message_id).await.map(|o| o.map(Arc::new)),
+                    None => self.channel.committed_of(&d.message_id).await.map(|o| o.map(Arc::new)),
                 }
             } else {
-                self.channel.committed_of_async(&d.message_id).await.map(|o| o.map(Arc::new))
+                self.channel.committed_of(&d.message_id).await.map(|o| o.map(Arc::new))
             };
             match loaded {
                 Ok(Some(ec)) => {
-                    if let Some(suppressed) = self.dispatch_mentioned_collaborators_async(issue_id, &ec, Some(session_id)).await
+                    let skip_collaborator_check = matches!(ec.row.kind.as_str(), "report" | "dispatch" | "notice");
+                    if !skip_collaborator_check
+                        && let Some(suppressed) = self
+                            .dispatch_mentioned_collaborators(issue_id, &ec.row.id, &ec.row.body, Some(session_id), true)
+                            .await
                         && suppressed
                     {
-                        let _ = sessions.withdraw_mailbox_by_message_async(&d.message_id).await;
-                        let _ = self.channel.settle_delivery_async(d.id, true).await;
+                        let _ = sessions.withdraw_mailbox_by_message(&d.message_id).await;
+                        let _ = self.channel.settle_delivery(d.id, true).await;
                         continue;
                     }
                     if ec.row.sender_kind == "user" {
@@ -712,7 +369,7 @@ impl IssueChat {
                     settled_ids.push((d.id, d.message_id));
                 }
                 Ok(None) => {
-                    let _ = self.channel.withdraw_delivery_async(d.id).await;
+                    let _ = self.channel.withdraw_delivery(d.id).await;
                 }
                 Err(err) => {
                     tracing::warn!(delivery_id = d.id, message_id = %d.message_id, error = %err, "issue.chat failed to load session delivery message");
@@ -723,56 +380,31 @@ impl IssueChat {
             return;
         }
         let body = wake_input(&lines);
-        let tell_res = self.board.tell_message_from_async(issue_id, &body, &delivery.message_id, from_user).await;
+        let tell_res = self.board.tell_comment(issue_id, &body, &delivery.message_id, from_user).await;
         match tell_res {
             Ok(()) => {
                 for (did, _) in &settled_ids {
-                    let _ = self.channel.settle_delivery_async(*did, true).await;
+                    let _ = self.channel.settle_delivery(*did, true).await;
                 }
                 for (_, mid) in settled_ids {
-                    if let Err(e) = self.channel.react_async(&mid, session_id, HANDED_EMOJI, true).await {
+                    if let Err(e) = self.channel.react(&mid, session_id, HANDED_EMOJI, true).await {
                         warn("👀", &e);
                     }
                 }
             }
             Err(e) => {
-                let _ = self.channel.settle_delivery_async(delivery.id, false).await;
+                let _ = self.channel.settle_delivery(delivery.id, false).await;
                 self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
         }
     }
 }
 
-impl crate::issue::IssueThreadPort for IssueChat {
-    fn record_pre_hire_words<'a>(
-        &'a self,
-        issue_id: &'a str,
-        issue_title: &'a str,
-        words: &'a str,
-        send_key: Option<&'a str>,
-    ) -> vibevalley_agent::durable::BoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move {
-            self.channel
-                .record_pre_hire_words_async(issue_id, issue_title, words, send_key.map(str::to_owned))
-                .await
-                .map_err(|e| e.message)
-        })
-    }
-
-    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_agent::durable::BoxFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(thread_id) = self.channel.issue_thread_id(issue_id)
-                && let Err(e) = self.channel.mark_read_as_async(&ParticipantId::session(session_id), &thread_id, upto).await
-            {
-                warn("seat_worker_caught_up", &e);
-            }
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+
+    use vibevalley_protocol::{Caller, IssueCommentCreateInput};
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, StateFeed, TaskGroup};
@@ -780,7 +412,7 @@ mod tests {
     use crate::service::Service;
     use crate::storage::Storage;
 
-    async fn test_issue_chat_async(dir: &std::path::Path) -> (Arc<Context>, Arc<Board>, Arc<Chat>, Arc<IssueChat>) {
+    async fn test_issue_chat(dir: &std::path::Path) -> (Arc<Context>, Arc<Board>, Arc<Chat>, Arc<IssueChat>) {
         let service = Service::open(dir).await.unwrap();
         let outbox = Arc::new(Outbox::new(service.clone()));
         let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
@@ -794,7 +426,7 @@ mod tests {
             http.clone(),
             http,
         ));
-        let storage = Storage::open_async(dir, ctx.clone()).await.unwrap();
+        let storage = Storage::open(dir, ctx.clone()).await.unwrap();
         let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
         let board = Board::open_standalone_async(ctx.clone(), Arc::new(vibevalley_oar::Registry::new()), BoardConfig::under(dir))
             .await
@@ -802,52 +434,65 @@ mod tests {
         let cancel = ctx.task.child_token();
         let ic = Arc::new(IssueChat {
             ctx: ctx.clone(),
+            runtime: board.runtime().clone(),
             board: board.clone(),
             channel: channel.clone(),
-            opening: tokio::sync::Mutex::new(()),
             cancel,
             coordinator: Mutex::new(None),
-            next_waiter_id: AtomicU64::new(1),
-            delivery_waiters: Mutex::new(HashMap::new()),
         });
         (ctx, board, channel, ic)
     }
 
     #[tokio::test]
-    async fn await_comment_delivery_wakes_on_settle_and_fast_paths_when_settled() {
+    async fn standalone_comment_without_session_creates_no_hidden_channel_or_duplicate() {
         let dir = tempfile::tempdir().unwrap();
-        let (ctx, board, channel, ic) = test_issue_chat_async(dir.path()).await;
-        let thread = channel.issue_thread_async("i-1", "test issue", None).await.unwrap();
-        let (msg, _) = channel
-            .say_async(Saying {
-                channel: Some(thread),
-                text: "please check".into(),
-                send_key: "comment-wait-1".into(),
-                ..Saying::default()
+        let (ctx, board, channel, ic) = test_issue_chat(dir.path()).await;
+
+        let issue = board
+            .create_async(crate::issue::NewIssue {
+                title: "Standalone comment without hidden thread".into(),
+                ..Default::default()
             })
             .await
             .unwrap();
+        let (comment, inserted) = board
+            .create_comment_with_status(
+                Caller::User,
+                &IssueCommentCreateInput {
+                    id: issue.id.clone(),
+                    text: "Only once please".into(),
+                    send_key: Some("only-once".into()),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(inserted);
+        ic.deliver_comment(&comment, Caller::User, inserted).await.unwrap();
 
-        // 1. Active waiter wakes immediately when the lane settles the delivery.
-        let waiter_ic = ic.clone();
-        let msg_id = msg.id.clone();
-        let waiter = vibevalley_kit::task::spawn(async move { waiter_ic.await_comment_delivery_for("i-1", &msg_id, COMMENT_DELIVERY_TIMEOUT).await });
-        while !ic.delivery_waiters.lock().contains_key(&msg.id) {
-            assert!(!waiter.is_finished(), "waiter exited before settlement while delivery was pending");
-            tokio::task::yield_now().await;
-        }
-        ic.notify_delivery_settled(&msg.id);
-        assert!(waiter.await.unwrap(), "notify_delivery_settled must wake active waiter");
-        assert!(ic.delivery_waiters.lock().is_empty());
+        let comments = board.list_comments(&issue.id, None, None).await.unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].body, "Only once please");
+        assert!(channel.issue_thread_id(&issue.id).is_none(), "must not create hidden issue thread channel");
 
-        // 2. Already-settled delivery in DB returns immediately without leaving a waiter.
-        let pending = channel.pending_deliveries_all_async().await.unwrap();
-        assert!(!pending.is_empty());
-        for d in pending {
-            channel.settle_delivery_async(d.id, true).await.unwrap();
-        }
-        assert!(ic.await_comment_delivery_for("i-1", &msg.id, COMMENT_DELIVERY_TIMEOUT).await);
-        assert!(ic.delivery_waiters.lock().is_empty());
+        // Idempotent replay with same send_key keeps exactly 1 comment and zero hidden threads.
+        let (replayed, inserted_again) = board
+            .create_comment_with_status(
+                Caller::User,
+                &IssueCommentCreateInput {
+                    id: issue.id.clone(),
+                    text: "Only once please".into(),
+                    send_key: Some("only-once".into()),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!inserted_again);
+        assert_eq!(replayed.id, comment.id);
+        ic.deliver_comment(&replayed, Caller::User, inserted_again).await.unwrap();
+        assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
+        assert!(channel.issue_thread_id(&issue.id).is_none());
 
         ic.close_async().await;
         board.close_async().await;
@@ -855,38 +500,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn await_comment_delivery_obeys_virtual_timeout_and_cleans_waiter() {
+    async fn session_report_comment_persists_idempotently_without_hidden_channel() {
         let dir = tempfile::tempdir().unwrap();
-        let (ctx, board, _channel, ic) = test_issue_chat_async(dir.path()).await;
+        let (ctx, board, channel, ic) = test_issue_chat(dir.path()).await;
 
-        tokio::time::pause();
-        let (waiter_id, rx) = ic.register_delivery_waiter("m-stuck").expect("waiter registered");
-        let wall_start = Instant::now();
-        let waiter_ic = ic.clone();
-        let waiter = vibevalley_kit::task::spawn(async move {
-            waiter_ic
-                .wait_for_delivery_signal("i-1", "m-stuck", waiter_id, rx, COMMENT_DELIVERY_TIMEOUT)
-                .await
-        });
-
-        tokio::task::yield_now().await;
-        tokio::time::advance(COMMENT_DELIVERY_TIMEOUT - Duration::from_millis(1)).await;
-        tokio::task::yield_now().await;
-        assert!(!waiter.is_finished(), "waiter must not time out before full 10s budget");
-
-        tokio::time::advance(Duration::from_millis(1)).await;
-        let settled = waiter.await.unwrap();
-        assert!(!settled, "unsettled pending delivery must time out");
-        assert!(
-            wall_start.elapsed() < Duration::from_secs(1),
-            "10s virtual timeout must complete instantaneously, took {:?}",
-            wall_start.elapsed()
-        );
-        assert!(
-            !ic.delivery_waiters.lock().contains_key("m-stuck"),
-            "timed-out waiter must be cleaned up from delivery_waiters"
-        );
-        tokio::time::resume();
+        let issue = board
+            .create_async(crate::issue::NewIssue {
+                title: "Standalone report comment".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let first = board
+            .record_session_comment(
+                &issue.id,
+                ActorRef::Agent { id: "coder".into() },
+                "Finished implementation",
+                Some("report:run-1".into()),
+            )
+            .await
+            .unwrap()
+            .expect("comment inserted");
+        let second = board
+            .record_session_comment(
+                &issue.id,
+                ActorRef::Agent { id: "coder".into() },
+                "Finished implementation",
+                Some("report:run-1".into()),
+            )
+            .await
+            .unwrap()
+            .expect("idempotent replay returns existing comment");
+        assert_eq!(first.id, second.id);
+        assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
+        assert!(channel.issue_thread_id(&issue.id).is_none());
 
         ic.close_async().await;
         board.close_async().await;

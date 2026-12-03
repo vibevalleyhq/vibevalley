@@ -1,326 +1,404 @@
 //! Thin compile-time exhaustive [`Router`] implementing [`Server`] over all
-//! `EndpointId`, `NativeEndpointId`, and `SUBSCRIPTIONS`.
+//! `EndpointId`, `NativeEndpointId`, and `SubscriptionId` variants via the
+//! shared 4-stage RPC [`Pipeline`].
 
 mod glue;
 
-use std::collections::BTreeMap;
+use std::future::ready;
 use std::sync::{Arc, Weak};
 
-use serde::de::DeserializeOwned;
 use serde_json::Value;
-use vibevalley_protocol::{ApiError, BizCode, Caller, EndpointId, EndpointId as E, Envelope, LiveEvent, NativeEndpointId, Op, SUBSCRIPTIONS, SliceKind, ops};
+use vibevalley_protocol::{ApiError, BizCode, Caller, EndpointId, EndpointId as E, Envelope, Health, LiveEvent, SliceKind, ops as o};
 
 pub(crate) use self::glue::AppCore;
 pub use self::glue::SHUTDOWN_BUDGET;
 use crate::context::{SliceSubscription, bridge_live_receiver};
 use crate::gateway::api::{
-    BoxFuture, CallerContext, GatewayMeta, GatewayPorts, Server, SharedFaultGate, SharedHostDebug, decode, dispatch_boundary_async, flush_and_snapshot_json,
-    flush_and_subscribe_slice, ok_json, open_subscription_channel,
+    BoxFuture, CallerContext, GatewayMeta, GatewayPorts, Server, SharedFaultGate, SharedHostDebug, flush_and_snapshot_json, flush_and_subscribe_slice,
+    handle_boxed as h, handle_sync_boxed as hs, handle_void_boxed as hv, ok_boxed as ok, ok_fut_boxed as ok_fut, ok_json, ok_try_boxed as ok_try,
+    open_subscription_channel, run_rpc,
 };
 use crate::gateway::remote::Remote;
-
-macro_rules! router_methods {
-    ($($item:item)*) => { $($item)* };
-}
-router_methods! {
-    macro_rules! on { ($p:expr, $op:ident, |$r:ident| $body:expr) => { Box::pin(async move { let $r: <ops::$op as Op>::Input = decode($p)?; ok_json($body) }) }; }
-    macro_rules! void { ($p:expr, $op:ident, |$r:ident| $body:expr) => { Box::pin(async move { let $r: <ops::$op as Op>::Input = decode($p)?; $body; Ok(Value::Null) }) }; }
-    macro_rules! ret { ($body:expr) => { Box::pin(async move { $body }) }; }
-}
 
 pub struct Router {
     pub(crate) me: Weak<Self>,
     pub(crate) core: Arc<AppCore>,
     pub(crate) remote: Arc<Remote>,
-    gw: GatewayMeta,
+    pub(crate) gw: GatewayMeta,
 }
 
 impl Router {
-    router_methods! {
-        pub(crate) fn new(core: Arc<AppCore>, remote: Arc<Remote>, gw: GatewayMeta) -> Arc<Self> { Arc::new_cyclic(|me| Self { me: me.clone(), core, remote, gw }) }
-        pub fn has_observer(&self) -> bool { self.gw.observer.is_some() }
-        pub fn has_fault_gate(&self) -> bool { self.gw.fault_gate.is_some() }
-        pub fn active_subscription_count(&self) -> u32 { self.gw.subs.len() }
-        pub fn answers(&self, op: &str) -> bool { EndpointId::from_op(op).is_some() || NativeEndpointId::from_op(op).is_some() }
-        pub fn answers_subscription(&self, name: &str) -> bool { SUBSCRIPTIONS.iter().any(|s| s.name == name) }
-        pub fn slice_seqs(&self) -> BTreeMap<String, i64> { self.core.ctx.feed.slice_seqs() }
-        pub fn slice_watcher_counts(&self) -> BTreeMap<String, u32> { self.core.ctx.feed.watcher_counts() }
-        pub async fn call_as_async(&self, caller: Caller, op: &str, payload: Value) -> Envelope { self.dispatch_op_async(CallerContext::from_caller(caller), op, payload).await }
-        pub async fn invoke_async<O: Op>(&self, ctx: &CallerContext, input: O::Input) -> Result<O::Result, ApiError> where O::Result: DeserializeOwned {
-            let p = serde_json::to_value(input).map_err(|e| ApiError::new(BizCode::InvalidInput, e.to_string()))?;
-            let env = self.dispatch_op_async(ctx.clone(), O::NAME, p).await;
-            if let Some(err) = env.error() { return Err(err); }
-            crate::context::ApiResultExt::map_internal(serde_json::from_value(env.data.unwrap_or(Value::Null)))
-        }
-        pub async fn invoke_as_async<O: Op>(&self, caller: Caller, input: O::Input) -> Result<O::Result, ApiError> where O::Result: DeserializeOwned { self.invoke_async::<O>(&CallerContext::from_caller(caller), input).await }
-        pub(crate) fn close_subscriptions(&self) { self.gw.subs.close_all(); }
-        fn server_arc(&self) -> Result<Arc<dyn Server>, ApiError> { self.me.upgrade().map(|r| r as Arc<dyn Server>).ok_or_else(|| ApiError::new(BizCode::ServiceUnavailable, "router dropped")) }
-        #[allow(clippy::result_large_err)]
-        async fn open_sub_async(&self, ctx: &CallerContext, name: &str, payload: Value) -> Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope> { open_subscription_channel(&self.gw, ctx, name, payload, |sub, sink| glue::open_sub_domain_async(&self.core, sub, sink)).await }
-        async fn dispatch_op_async(&self, ctx: CallerContext, op: &str, payload: Value) -> Envelope {
-            let started = std::time::Instant::now();
-            let env = dispatch_boundary_async(self, &self.gw, ctx, op, payload, |r, c, id, p| r.dispatch_endpoint_async(c, id, p), |r, n| Box::pin(glue::dispatch_native_domain_async(&r.core.storage, n))).await;
-            let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
-            vibevalley_kit::trace::global_metrics().record_rpc(elapsed_us, env.biz_code != 0);
-            env
-        }
+    pub(crate) fn new(core: Arc<AppCore>, remote: Arc<Remote>, gw: GatewayMeta) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            core,
+            remote,
+            gw,
+        })
     }
 
-    fn dispatch_endpoint_async<'a>(&'a self, ctx: &'a CallerContext, id: EndpointId, p: Value) -> BoxFuture<'a, Result<Value, ApiError>> {
-        let (c, clk, cal) = (&self.core, &*self.core.ctx.clock, ctx.caller);
-        let (pr, mem, orch, note) = (&c.agent.profile, &c.agent.memory, &c.agent.orchestrator, &c.note);
-        let (med, lib, ch, rt, brd, st, dbg, wf) = (
-            &note.media,
-            &note.library,
-            &c.channel,
-            &c.runtime,
-            &c.board,
-            &c.storage,
-            &c.debug,
-            &c.orchestration,
-        );
+    fn server_arc(&self) -> Result<Arc<dyn Server>, ApiError> {
+        self.me
+            .upgrade()
+            .map(|r| r as Arc<dyn Server>)
+            .ok_or_else(|| ApiError::new(BizCode::ServiceUnavailable, "router dropped"))
+    }
+
+    pub async fn call_as_async(&self, caller: Caller, op: &str, payload: Value) -> Envelope {
+        self.dispatch_op(CallerContext::from_caller(caller), op.to_owned(), payload).await
+    }
+
+    pub(crate) async fn dispatch_op(&self, ctx: CallerContext, op: String, payload: Value) -> Envelope {
+        run_rpc(
+            self,
+            &self.gw,
+            ctx,
+            op,
+            payload,
+            |r, c, id, p| r.dispatch_endpoint(c, id, p),
+            |r, n| Box::pin(glue::dispatch_native_domain(&r.core.storage, n)),
+        )
+        .await
+    }
+
+    fn dispatch_endpoint<'a>(&'a self, ctx: &'a CallerContext, id: EndpointId, p: Value) -> BoxFuture<'a, Result<Value, ApiError>> {
+        let (c, clk, cal, n) = (&self.core, &*self.core.ctx.clock, ctx.caller, &self.core.note);
+        let (pr, mem, orch, w) = (&c.agent.profile, &c.agent.memory, &c.agent.orchestrator, &c.orchestration);
+        let (m, lib, ch, rt) = (&n.media, &n.library, &c.channel, &c.runtime);
+        let (brd, st, dbg, se) = (&c.board, &c.storage, &c.debug, rt.session_engine());
         match id {
-            E::AgentList => ret!(ok_json(pr.all())),
-            E::AgentValidate => on!(p, AgentValidate, |r| pr.validate_async(&r.agents).await),
-            E::AgentCreate => on!(p, AgentCreate, |r| pr.agent_create_async(r).await?),
-            E::AgentUpdate => on!(p, AgentUpdate, |r| pr.agent_update_async(r).await?),
-            E::AgentRegister => on!(p, AgentRegister, |r| pr.agent_register_async(r).await?),
-            E::AgentDelete => void!(p, AgentDelete, |r| pr.agent_delete_async(&r.id).await?),
-            E::AgentPreviewDelete => on!(p, AgentPreviewDelete, |r| pr.agent_preview_delete(&r.id)?),
-            E::AgentTemplateList => ret!(ok_json(pr.templates_async().await)),
-            E::AgentTemplateInstall => on!(p, AgentTemplateInstall, |r| glue::agent_tmpl_install(pr, r).await?),
-            E::AgentTemplateUpdate => on!(p, AgentTemplateUpdate, |r| pr.agent_template_update_async(&r.agent).await?),
-            E::AgentTemplateAdd => on!(p, AgentTemplateAdd, |r| pr.agent_template_add_async(&r.path).await?),
-            E::AgentTemplateDelete => void!(p, AgentTemplateDelete, |r| pr.agent_template_delete_async(&r.id).await?),
-            E::SkillList => ret!(ok_json(pr.skills())),
-            E::SkillCreate => on!(p, SkillCreate, |r| pr.skill_create_async(r).await?),
-            E::SkillUpdate => on!(p, SkillUpdate, |r| pr.skill_update_async(r).await?),
-            E::SkillDelete => void!(p, SkillDelete, |r| pr.skill_delete_async(&r.id).await?),
-            E::RuntimeList => ret!(ok_json(pr.runtimes())),
-            E::RuntimeRefresh => on!(p, RuntimeRefresh, |r| pr.runtime_refresh_async(&r.id).await?),
-            E::RuntimeSettingUpdate => on!(p, RuntimeSettingUpdate, |r| pr.runtime_setting_update_input_async(r).await?),
-            E::RuntimeMcpList => on!(p, RuntimeMcpList, |r| rt.list_mcp_hosts_endpoint(r)),
-            E::RuntimeMcpInstall => on!(p, RuntimeMcpInstall, |r| rt.install_mcp_host_endpoint(r)?),
-            E::RuntimeMcpUninstall => on!(p, RuntimeMcpUninstall, |r| rt.uninstall_mcp_host_endpoint(r)?),
-            E::RuntimeMcpServerList => on!(p, RuntimeMcpServerList, |r| rt.list_host_mcp_servers(r).await?),
-            E::RuntimeMcpServerSave => on!(p, RuntimeMcpServerSave, |r| glue::mcp_server_save(c, r).await?),
-            E::RuntimeMcpServerToggle => on!(p, RuntimeMcpServerToggle, |r| glue::mcp_server_toggle(c, r).await?),
-            E::RuntimeMcpServerRemove => on!(p, RuntimeMcpServerRemove, |r| glue::mcp_server_remove(c, r).await?),
-            E::MemoryList => on!(p, MemoryList, |r| mem.list(&r.agent).await),
-            E::MemoryRecall => on!(p, MemoryRecall, |r| mem.recall_preview(r).await),
-            E::MemoryCreate => on!(p, MemoryCreate, |r| glue::memory_create(c, ctx, r).await?),
-            E::MemorySearch => on!(p, MemorySearch, |r| mem.search(r).await),
-            E::MemoryDelete => void!(p, MemoryDelete, |r| mem.forget_async(&r.agent, &r.memory).await?),
-            E::MemoryPreviewDelete => on!(p, MemoryPreviewDelete, |r| mem.preview_forget_async(&r.agent, &r.memory).await?),
-            E::RepoPrSubmit => on!(p, RepoPrSubmit, |r| c.pull.submit_pr_async(ctx.caller, &r).await?),
-            E::GithubGet => ret!(ok_json(c.repo.github_status())),
-            E::GithubRefresh => ret!(ok_json(c.repo.refresh_github_async().await)),
-            E::RepoList => ret!(ok_json(glue::repo_list_async(c).await)),
-            E::RepoValidate => on!(p, RepoValidate, |r| c.repo.validate_repo(&r)),
-            E::RepoCreate => on!(p, RepoCreate, |r| c.repo.create_repo_async(&r).await?),
-            E::RepoMount => on!(p, RepoMount, |r| c.repo.mount_repo_async(&r).await?),
-            E::RepoUnmount => void!(p, RepoUnmount, |r| c.repo.unmount_repo_async(&r.id).await?),
-            E::RepoLanguageList => on!(p, RepoLanguageList, |r| c.repo.languages_endpoint_async(&r.id).await?),
-            E::RepoTemplateList => on!(p, RepoTemplateList, |r| glue::repo_templates_async(c, &r.id).await?),
-            E::RepoActivityGet => on!(p, RepoActivityGet, |r| c.repo.activity_endpoint_async(&r.id).await?),
-            E::SessionStop => void!(p, SessionStop, |r| wf.issue.stop_session(&r.id).await?),
-            E::SessionList => on!(p, SessionList, |r| rt.session_engine().list_settled(r.profile, r.controller).await?),
-            E::SessionGet => on!(p, SessionGet, |r| rt.session_engine().get_settled(&r.id).await?),
-            E::SessionEventList => on!(p, SessionEventList, |r| rt.session_engine().event_list(&r).await),
-            E::SessionOpenWorkspace => on!(p, SessionOpenWorkspace, |r| rt.session_engine().open_workspace_async(r).await?),
-            E::SessionCloseWorkspace => void!(p, SessionCloseWorkspace, |r| rt.session_engine().close_workspace_async(&r.id).await),
-            E::SessionSend => on!(p, SessionSend, |r| glue::session_send(c, ctx, r).await?),
-            E::SessionRespondPermission => void!(p, SessionRespondPermission, |r| rt.session_engine().respond_permission_async(r).await?),
-            E::SessionRespondInteraction => void!(p, SessionRespondInteraction, |r| rt.session_engine().respond_interaction_async(r).await?),
-            E::SessionSetConfig => on!(p, SessionSetConfig, |r| rt.session_engine().set_workspace_config_async(r).await?),
-            E::SessionChildTranscript => on!(p, SessionChildTranscript, |r| rt.session_engine().read_child_transcript_async(r).await?),
-            E::SessionCompact => on!(p, SessionCompact, |r| orch.compact_session(&r.id).await?),
-            E::SessionRunCode => on!(p, SessionRunCode, |r| orch.run_code(r).await?),
-            E::SessionEvalCreate => on!(p, SessionEvalCreate, |r| orch.mark_wrong_async(r.id.as_deref(), r.on.0 as i64, &r.want).await?),
-            E::SessionApprovalList => on!(p, SessionApprovalList, |r| orch.approvals(r.id.as_deref()).await?),
-            E::SessionApprovalResolve => void!(p, SessionApprovalResolve, |r| orch.resolve_approval(r).await?),
-            E::IssueConversationGet => on!(p, IssueConversationGet, |r| wf.issue.conversation(&r.id).await?),
-            E::IssueGithubList => on!(p, IssueGithubList, |r| c.pull.issue_github_async(&r.id).await?),
-            E::IssueCommentCreate => on!(p, IssueCommentCreate, |r| glue::issue_comment(c, r).await?),
-            E::IssueDiffGet => on!(p, IssueDiffGet, |r| glue::issue_diff_req_async(c, cal, &r.id, r.since_tree.as_deref()).await?),
-            E::IssueHistoryList => ret!(ok_json(wf.issue.history_list(clk).await?)),
-            E::IssueList => on!(p, IssueList, |r| wf.issue.list(&r, clk).await?),
-            E::IssueReview => on!(p, IssueReview, |r| glue::issue_review(c, r).await?),
-            E::IssueSplit => on!(p, IssueSplit, |r| glue::issue_split_async(c, &r).await?),
-            E::IssueGet => on!(p, IssueGet, |r| wf.issue.get(&r.id).await?),
-            E::IssueRunList => on!(p, IssueRunList, |r| brd.issue_runs(&r.id).await?),
-            E::IssueTimelineGet => on!(p, IssueTimelineGet, |r| brd.issue_timeline(&r.id).await?),
-            E::IssueCreate => on!(p, IssueCreate, |r| wf.issue.create(&r).await?),
-            E::IssueUpdate => on!(p, IssueUpdate, |r| wf.note.issue_update_async(ctx, r).await?),
-            E::IssueEvidenceAttach => on!(p, IssueEvidenceAttach, |r| note.issue_evidence_attach_for_caller_async(ctx, &r).await?),
-            E::IssueDelete => void!(p, IssueDelete, |r| brd.delete_issue(&r.id).await?),
-            E::IssuePreviewDelete => on!(p, IssuePreviewDelete, |r| brd.preview_delete_issue(&r.id).await?),
-            E::IssueStatusUpdate => on!(p, IssueStatusUpdate, |r| glue::issue_status_update(c, &r).await?),
-            E::IssueStatusPreviewUpdate => on!(p, IssueStatusPreviewUpdate, |r| brd.preview_status_update(&r).await?),
-            E::IssueRefine => on!(p, IssueRefine, |r| wf.issue.refine(&r).await?),
-            E::IssueRetroGet => on!(p, IssueRetroGet, |r| brd.issue_retro_endpoint_async(&r, clk).await?),
-            E::IssueDigestGet => on!(p, IssueDigestGet, |r| brd.issue_digest_get_endpoint_async(&r, clk).await?),
-            E::IssueTriageList => ret!(ok_json(brd.triage_list_async(clk).await?)),
-            E::IssueTriageSuggest => on!(p, IssueTriageSuggest, |r| brd.issue_triage_suggest_endpoint_async(cal, r, clk).await?),
-            E::IssueTriageConfirm => on!(p, IssueTriageConfirm, |r| wf.issue.confirm_triage(&r, clk).await?),
-            E::IssueTriageDismiss => void!(p, IssueTriageDismiss, |r| brd.dismiss_triage(&r).await?),
-            E::CronCreate => on!(p, CronCreate, |r| wf.cron.create_endpoint_async(ctx.caller, r).await?),
-            E::CronList => ret!(ok_json(c.cron.list_async().await?)),
-            E::CronUpdate => void!(p, CronUpdate, |r| c.cron.update_endpoint_async(&r.id, r.enabled).await?),
-            E::CronDelete => void!(p, CronDelete, |r| c.cron.remove_async(&r.id).await?),
-            E::CronPreviewDelete => on!(p, CronPreviewDelete, |r| c.cron.preview_remove_async(&r.id).await?),
-            E::ChannelMessageSend => void!(p, ChannelMessageSend, |r| glue::channel_send_async(c, r).await?),
-            E::ChannelCreate => on!(p, ChannelCreate, |r| ch.handle_create(r).await?),
-            E::ChannelUpdate => on!(p, ChannelUpdate, |r| ch.handle_update(r).await?),
-            E::ChannelMessageList => on!(p, ChannelMessageList, |r| ch.handle_message_list(r).await?),
-            E::ChannelMarkRead => void!(p, ChannelMarkRead, |r| ch.handle_mark_read(r).await?),
-            E::ChannelMessageUpdate => on!(p, ChannelMessageUpdate, |r| ch.handle_message_update(r).await?),
-            E::ChannelMessageDelete => void!(p, ChannelMessageDelete, |r| ch.handle_message_delete(r).await?),
-            E::ChannelMessagePreviewDelete => on!(p, ChannelMessagePreviewDelete, |r| ch.handle_message_preview_delete(r).await?),
-            E::ChannelMessageSearch => on!(p, ChannelMessageSearch, |r| ch.handle_message_search(r).await?),
-            E::ChannelReactionSet => on!(p, ChannelReactionSet, |r| ch.handle_reaction_set(r).await?),
-            E::ChannelPinSet => on!(p, ChannelPinSet, |r| ch.handle_pin_set(r).await?),
-            E::ChannelPinList => on!(p, ChannelPinList, |r| ch.handle_pin_list(r).await?),
-            E::ChannelThreadCreate => on!(p, ChannelThreadCreate, |r| ch.handle_thread_create(r).await?),
-            E::ChannelArchiveSet => void!(p, ChannelArchiveSet, |r| ch.handle_archive_set(r).await?),
-            E::ChannelDelete => void!(p, ChannelDelete, |r| ch.handle_delete(r).await?),
-            E::ChannelPreviewDelete => on!(p, ChannelPreviewDelete, |r| ch.handle_preview_delete(r).await?),
-            E::ChannelDirectCreate => on!(p, ChannelDirectCreate, |r| glue::channel_direct_async(c, &r.agent, r.from).await?),
-            E::ChannelNotifySet => void!(p, ChannelNotifySet, |r| ch.handle_notify_set(r).await?),
-            E::ChannelMarkUnread => void!(p, ChannelMarkUnread, |r| ch.handle_mark_unread(r).await?),
-            E::ChannelList => ret!(ok_json(ch.handle_list().await?)),
-            E::ChannelUnreadList => ret!(ok_json(ch.handle_unread_list().await)),
-            E::AttachmentCreate => on!(p, AttachmentCreate, |r| st.attach_async(r).await?),
-            E::AttachmentImportPath => on!(p, AttachmentImportPath, |r| st.import_path_async(r).await?),
-            E::MediaInputCreate => on!(p, MediaInputCreate, |r| st.create_input_async(&r).await?),
-            E::MediaInputAdopt => on!(p, MediaInputAdopt, |r| st.adopt_input_async(&r.attachment).await?),
-            E::MediaInputList => ret!(ok_json(st.list_inputs_async().await?)),
-            E::MediaInputDelete => void!(p, MediaInputDelete, |r| st.delete_input_async(&r.id).await?),
-            E::MediaInputPreviewDelete => on!(p, MediaInputPreviewDelete, |r| st.preview_delete_input_async(&r.id).await?),
-            E::MediaDialogueCreate => on!(p, MediaDialogueCreate, |r| med.create_speakers_for_caller_async(ctx.caller, r).await?),
-            E::MediaVoiceDesignCreate => on!(p, MediaVoiceDesignCreate, |r| med.create_voice_design_for_caller_async(ctx.caller, r).await?),
-            E::MediaCloneCreate => on!(p, MediaCloneCreate, |r| med.clone_voice_async(r).await?),
-            E::MediaTranscriptionCreate => on!(p, MediaTranscriptionCreate, |r| med.transcription_async(r).await?),
-            E::MediaAudioResume => on!(p, MediaAudioResume, |r| med.audio_resume_async(&r.id).await?),
-            E::MediaAudioPreviewCleanup => on!(p, MediaAudioPreviewCleanup, |r| med.preview_audio_cleanup_async(&r.id).await?),
-            E::MediaAudioCleanup => on!(p, MediaAudioCleanup, |r| med.audio_cleanup_async(&r.id).await?),
-            E::MediaImageCreate => on!(p, MediaImageCreate, |r| med.create_image_for_caller_async(ctx.caller, r).await?),
-            E::MediaUnderstandingCreate => on!(p, MediaUnderstandingCreate, |r| med.understanding_async(r).await?),
-            E::MediaUnderstandingAuthorize => on!(p, MediaUnderstandingAuthorize, |r| wf.note.authorize_understanding_async(r).await?),
-            E::MediaUnderstandingStart => on!(p, MediaUnderstandingStart, |r| wf.note.start_understanding_for_caller_async(cal, &r.id).await?),
-            E::MediaSpeechCreate => on!(p, MediaSpeechCreate, |r| med.create_speech_for_caller_async(ctx.caller, r).await?),
-            E::MediaSpeechResume => on!(p, MediaSpeechResume, |r| med.resume_async(&r.id).await?),
-            E::MediaUnderstandingCleanup => on!(p, MediaUnderstandingCleanup, |r| med.understanding_cleanup_async(&r.id).await?),
-            E::MediaJobGet => on!(p, MediaJobGet, |r| med.get_async(&r.id).await?),
-            E::MediaJobCancel => on!(p, MediaJobCancel, |r| med.cancel_async(&r.id).await?),
-            E::MediaJobPreviewRelease => on!(p, MediaJobPreviewRelease, |r| med.preview_release_async(&r.id).await?),
-            E::MediaJobRelease => on!(p, MediaJobRelease, |r| med.release_async(&r.id).await?),
-            E::MediaJobDownload => on!(p, MediaJobDownload, |r| med.retry_download_async(&r.id).await?),
-            E::MediaJobList => ret!(ok_json(med.list_async().await?)),
-            E::LibraryItemList => on!(p, LibraryItemList, |r| lib.list_async(&r).await?),
-            E::LibraryItemAdd => on!(p, LibraryItemAdd, |r| glue::library_add_async(c, ctx, &r).await?),
-            E::LibraryItemDelete => void!(p, LibraryItemDelete, |r| lib.remove_async(&r.id).await?),
-            E::LibraryItemPreviewDelete => on!(p, LibraryItemPreviewDelete, |r| lib.preview_remove_async(&r.id).await?),
-            E::NoteList => on!(p, NoteList, |r| wf.note.list_notes_async(&r).await?),
-            E::NoteGet => on!(p, NoteGet, |r| note.get_async(&r.id).await?),
-            E::NoteContentGet => on!(p, NoteContentGet, |r| note.content_async(&r.id, r.version).await?),
-            E::NoteCreate => on!(p, NoteCreate, |r| wf.note.create_for_caller_async(ctx, &r).await?),
-            E::NoteVersionCreate => on!(p, NoteVersionCreate, |r| wf.note.version_for_caller_async(ctx, &r).await?),
-            E::NoteUpdate => on!(p, NoteUpdate, |r| note.update_async(&r).await?),
-            E::NoteDelete => void!(p, NoteDelete, |r| note.remove_async(&r.id).await?),
-            E::NotePreviewDelete => on!(p, NotePreviewDelete, |r| note.preview_remove_async(&r.id).await?),
-            E::NoteTreeMove => on!(p, NoteTreeMove, |r| note.move_tree_async(&r).await?),
-            E::NoteLinkList => on!(p, NoteLinkList, |r| wf.note.entity_link_list_async(&r).await?),
-            E::EntityLinkList => on!(p, EntityLinkList, |r| wf.note.entity_link_list_async(&r).await?),
-            E::EntityLinkUpsert => on!(p, EntityLinkUpsert, |r| wf.note.entity_link_upsert_async(ctx, &r).await?),
-            E::EntityLinkDelete => void!(p, EntityLinkDelete, |r| wf.note.entity_link_delete_async(ctx, &r).await?),
-            E::NoteDocView => on!(p, NoteDocView, |r| note.doc_view_async(&r.id).await?),
-            E::NoteDocAppendBlock => on!(p, NoteDocAppendBlock, |r| note.doc_append_block_for_caller_async(ctx, &r).await?),
-            E::NoteDocApplyOps => on!(p, NoteDocApplyOps, |r| note.doc_apply_ops_for_caller_async(ctx, &r).await?),
-            E::NoteBaseView => on!(p, NoteBaseView, |r| note.base_view_async(&r).await?),
-            E::NoteBaseUpsertRow => on!(p, NoteBaseUpsertRow, |r| note.base_upsert_row_for_caller_async(ctx, &r).await?),
-            E::NoteBaseCreate => on!(p, NoteBaseCreate, |r| note.base_create_for_caller_async(ctx, &r).await?),
-            E::NoteBaseColumnMutate => on!(p, NoteBaseColumnMutate, |r| note.base_column_mutate_for_caller_async(ctx, &r).await?),
-            E::NoteBaseViewMutate => on!(p, NoteBaseViewMutate, |r| note.base_view_mutate_for_caller_async(ctx, &r).await?),
-            E::NoteBaseRowMutate => on!(p, NoteBaseRowMutate, |r| note.base_row_mutate_for_caller_async(ctx, &r).await?),
-            E::NoteBaseRunAgentColumn => on!(p, NoteBaseRunAgentColumn, |r| wf.note.base_run_agent_column_async(ctx, &r).await?),
-            E::NoteAnnotationUpsert => on!(p, NoteAnnotationUpsert, |r| note.annotation_upsert_for_caller_async(ctx, &r).await?),
-            E::NoteAnnotationDelete => on!(p, NoteAnnotationDelete, |r| note.annotation_delete_for_caller_async(ctx, &r).await?),
-            E::NoteBaseSyncReview => on!(p, NoteBaseSyncReview, |r| note.base_sync_review_for_caller_async(ctx, &r).await?),
-            E::NoteFileList => on!(p, NoteFileList, |r| note.list_files_async(&r).await?),
-            E::NoteFileGet => on!(p, NoteFileGet, |r| note.get_file_async(&r).await?),
-            E::NoteFileWrite => on!(p, NoteFileWrite, |r| wf.note.write_for_caller_async(ctx, &r).await?),
-            E::NoteFileDelete => on!(p, NoteFileDelete, |r| note.delete_file_for_caller_async(ctx, &r).await?),
-            E::NoteSuggestionList => on!(p, NoteSuggestionList, |r| note.suggestions_async(&r.id).await?),
-            E::NoteSuggestionCreate => on!(p, NoteSuggestionCreate, |r| note.create_suggestion_for_caller_async(ctx, &r).await?),
-            E::NoteSuggestionAccept => on!(p, NoteSuggestionAccept, |r| note.accept_suggestion_for_caller_async(ctx, &r).await?),
-            E::NoteSuggestionReject => on!(p, NoteSuggestionReject, |r| note.reject_suggestion_for_caller_async(ctx, &r).await?),
-            E::NoteTypeList => ret!(ok_json(note.list_types_async().await?)),
-            E::NoteTypeRead => on!(p, NoteTypeRead, |r| note.read_type_async(&r).await?),
-            E::NotePresenceUpdate => on!(p, NotePresenceUpdate, |r| note.update_presence_async(&r).await?),
-            E::NoteHistoryList => on!(p, NoteHistoryList, |r| note.history_list_async(&r).await?),
-            E::NoteHistoryPreview => on!(p, NoteHistoryPreview, |r| note.history_preview_async(&r).await?),
-            E::NoteHistoryRestore => on!(p, NoteHistoryRestore, |r| note.history_restore_for_caller_async(ctx, &r).await?),
-            E::NoteHistoryFork => on!(p, NoteHistoryFork, |r| note.history_fork_for_caller_async(ctx, &r).await?),
-            E::NoteHistoryUndoOrigin => on!(p, NoteHistoryUndoOrigin, |r| note.history_undo_origin_for_caller_async(ctx, &r).await?),
-            E::NoteHistoryCompact => on!(p, NoteHistoryCompact, |r| note.history_compact_async(&r).await?),
-            E::NoteCollabExport => on!(p, NoteCollabExport, |r| note.collab_export_async(&r).await?),
-            E::NoteCollabImport => on!(p, NoteCollabImport, |r| note.collab_import_for_caller_async(ctx, &r).await?),
-            E::NoteCoverSet => on!(p, NoteCoverSet, |r| note.set_cover_async(&r).await?),
-            E::NoteAssetImport => on!(p, NoteAssetImport, |r| note.import_asset_async(&r).await?),
-            E::NoteExportHtml => on!(p, NoteExportHtml, |r| note.export_html_async(&r).await?),
-            E::NoteEmbedUnfurl => on!(p, NoteEmbedUnfurl, |r| note.unfurl_embed_async(&r).await?),
-            E::ConnectorLogin => on!(p, ConnectorLogin, |r| c.connector.handle_login(r).await?),
-            E::ConnectorVerify => on!(p, ConnectorVerify, |r| c.connector.handle_verify(r).await?),
-            E::ConnectorLogout => on!(p, ConnectorLogout, |r| c.connector.handle_logout(r).await?),
-            E::ConnectorChannelSet => on!(p, ConnectorChannelSet, |r| wf.connector.handle_channel_set(r).await?),
-            E::VoiceMossVerify => ret!(ok_json(c.voice.handle_moss_verify().await)),
-            E::ProviderGet => ret!(ok_json(c.provider.status())),
-            E::ProviderUpdate => on!(p, ProviderUpdate, |r| c.provider.update_async(&r).await?),
-            E::ProviderVerify => on!(p, ProviderVerify, |r| c.provider.verify_async(&r).await?),
-            E::ProviderVoiceList => on!(p, ProviderVoiceList, |r| c.provider.voices_async(&r).await?),
-            E::SettingGet => ret!(ok_json(c.setting.status())),
-            E::SettingValidate => on!(p, SettingValidate, |r| c.setting.validate(&r)),
-            E::SettingUpdate => on!(p, SettingUpdate, |r| glue::setting_update(c, r).await?),
-            E::ServerHealthGet => ret!(ok_json(glue::health(c))),
-            E::DebugSnapshot => ret!(ok_json(dbg.snapshot_async().await?)),
-            E::DebugTimelineList => on!(p, DebugTimelineList, |r| dbg.timeline_list(&r)?),
-            E::DebugTimelineClear => ret!(dbg.timeline_clear().map(|_| Value::Null)),
-            E::DebugTrajectoryList => ret!(ok_json(dbg.trajectory_list_async().await?)),
-            E::DebugTrajectoryGet => on!(p, DebugTrajectoryGet, |r| dbg.trajectory_get_async(&r).await?),
-            E::DebugTrajectoryExport => on!(p, DebugTrajectoryExport, |r| dbg.trajectory_export_async(&r).await?),
-            E::DebugOverrideSet => on!(p, DebugOverrideSet, |r| dbg.override_set(r)?),
-            E::DebugBundleExport => ret!(ok_json(dbg.bundle_export_async().await?)),
-            E::RemoteStatus => ret!(ok_json(self.remote.status_async().await?)),
-            E::RemoteEnable => on!(p, RemoteEnable, |r| self.remote.enable_async(r, self.server_arc()?).await?),
-            E::RemoteDisable => ret!(ok_json(self.remote.disable_async().await?)),
-            E::RemotePairCreate => ret!(ok_json(self.remote.pair_create()?)),
-            E::RemotePairExchange => on!(p, RemotePairExchange, |r| self.remote.pair_exchange_async(r).await?),
-            E::RemoteDeviceRevoke => void!(p, RemoteDeviceRevoke, |r| self.remote.revoke_device_async(r).await?),
-            E::RemoteDeviceRotate => ret!(ok_json(self.remote.rotate_device_token_async(&ctx.principal).await?)),
-            E::RemoteMediaSign => on!(p, RemoteMediaSign, |r| self.remote.sign_media_url_async(&ctx.principal, r).await?),
-            E::RemoteWhoami => ret!(ok_json(self.remote.whoami_async(&ctx.principal, ctx.caller).await?)),
-            E::MachineList => ret!(ok_json(c.machine.list())),
-            E::GameShopList => ret!(ok_json(c.game.shop_list_async().await?)),
-            E::GameShopBuy => on!(p, GameShopBuy, |r| c.game.shop_buy_async(&r).await?),
+            E::AgentList => ok(pr.all()),
+            E::AgentValidate => h::<o::AgentValidate, _, _, ApiError>(p, |r| async move { Ok(pr.validate(&r.agents).await) }),
+            E::AgentCreate => h::<o::AgentCreate, _, _, _>(p, |r| pr.agent_create(r)),
+            E::AgentUpdate => h::<o::AgentUpdate, _, _, _>(p, |r| pr.agent_update(r)),
+            E::AgentRegister => h::<o::AgentRegister, _, _, _>(p, |r| pr.agent_register(r)),
+            E::AgentDelete => hv::<o::AgentDelete, _, _, _, _>(p, |r| async move { pr.agent_delete(&r.id).await }),
+            E::AgentPreviewDelete => hs::<o::AgentPreviewDelete, _, _>(p, |r| pr.agent_preview_delete(&r.id)),
+            E::AgentTemplateList => ok_fut(pr.templates()),
+            E::AgentTemplateInstall => {
+                h::<o::AgentTemplateInstall, _, _, _>(p, |r| async move { pr.agent_template_install(&r.id, r.runtime.as_deref()).await })
+            }
+            E::AgentTemplateUpdate => h::<o::AgentTemplateUpdate, _, _, _>(p, |r| async move { pr.agent_template_update(&r.agent).await }),
+            E::AgentTemplateAdd => h::<o::AgentTemplateAdd, _, _, _>(p, |r| async move { pr.agent_template_add(&r.path).await }),
+            E::AgentTemplateDelete => hv::<o::AgentTemplateDelete, _, _, _, _>(p, |r| async move { pr.agent_template_delete(&r.id).await }),
+            E::SkillList => ok(pr.skills()),
+            E::SkillCreate => h::<o::SkillCreate, _, _, _>(p, |r| pr.skill_create(r)),
+            E::SkillUpdate => h::<o::SkillUpdate, _, _, _>(p, |r| pr.skill_update(r)),
+            E::SkillDelete => hv::<o::SkillDelete, _, _, _, _>(p, |r| async move { pr.skill_delete(&r.id).await }),
+            E::RuntimeList => ok(pr.runtimes()),
+            E::RuntimeRefresh => h::<o::RuntimeRefresh, _, _, _>(p, |r| async move { pr.runtime_refresh(&r.id).await }),
+            E::RuntimeSettingUpdate => h::<o::RuntimeSettingUpdate, _, _, _>(p, |r| pr.runtime_setting_update_input(r)),
+            E::RuntimeMcpList => hs::<o::RuntimeMcpList, _, ApiError>(p, |r| Ok(rt.list_mcp_hosts_endpoint(r))),
+            E::RuntimeMcpInstall => hs::<o::RuntimeMcpInstall, _, _>(p, |r| rt.install_mcp_host_endpoint(r)),
+            E::RuntimeMcpUninstall => hs::<o::RuntimeMcpUninstall, _, _>(p, |r| rt.uninstall_mcp_host_endpoint(r)),
+            E::RuntimeMcpServerList => h::<o::RuntimeMcpServerList, _, _, _>(p, |r| rt.list_host_mcp_servers(r)),
+            E::RuntimeMcpServerSave => h::<o::RuntimeMcpServerSave, _, _, _>(p, |r| glue::mcp_save(c, r)),
+            E::RuntimeMcpServerToggle => h::<o::RuntimeMcpServerToggle, _, _, _>(p, |r| glue::mcp_toggle(c, r)),
+            E::RuntimeMcpServerRemove => h::<o::RuntimeMcpServerRemove, _, _, _>(p, |r| glue::mcp_remove(c, r)),
+            E::MemoryList => h::<o::MemoryList, _, _, ApiError>(p, |r| async move { Ok(mem.list(&r.agent).await) }),
+            E::MemoryRecall => h::<o::MemoryRecall, _, _, ApiError>(p, |r| async move { Ok(mem.recall_preview(r).await) }),
+            E::MemoryCreate => h::<o::MemoryCreate, _, _, _>(p, |r| mem.create_endpoint(cal, ctx.client.as_ref().map(|x| x.id.as_str()), r)),
+            E::MemorySearch => h::<o::MemorySearch, _, _, ApiError>(p, |r| async move { Ok(mem.search(r).await) }),
+            E::MemoryDelete => hv::<o::MemoryDelete, _, _, _, _>(p, |r| async move { mem.forget(&r.agent, &r.memory).await }),
+            E::MemoryPreviewDelete => h::<o::MemoryPreviewDelete, _, _, _>(p, |r| async move { mem.preview_forget(&r.agent, &r.memory).await }),
+            E::RepoPrSubmit => h::<o::RepoPrSubmit, _, _, _>(p, |r| async move { c.pull.submit_pr_async(cal, &r).await }),
+            E::GithubGet => ok(c.repo.github_status()),
+            E::GithubRefresh => ok_fut(c.repo.refresh_github()),
+            E::RepoList => ok_fut(brd.repo_summaries_with_health_async(&c.repo, clk.now_ms())),
+            E::RepoValidate => hs::<o::RepoValidate, _, ApiError>(p, |r| Ok(c.repo.validate_repo(&r))),
+            E::RepoCreate => h::<o::RepoCreate, _, _, _>(p, |r| async move { c.repo.create_repo(&r).await }),
+            E::RepoMount => h::<o::RepoMount, _, _, _>(p, |r| async move { c.repo.mount_repo(&r).await }),
+            E::RepoUnmount => hv::<o::RepoUnmount, _, _, _, _>(p, |r| async move { c.repo.unmount_repo(&r.id).await }),
+            E::RepoLanguageList => h::<o::RepoLanguageList, _, _, _>(p, |r| async move { c.repo.languages_endpoint(&r.id).await }),
+            E::RepoTemplateList => h::<o::RepoTemplateList, _, _, _>(p, |r| async move { glue::repo_templates(c, &r.id).await }),
+            E::RepoActivityGet => h::<o::RepoActivityGet, _, _, _>(p, |r| async move { c.repo.activity_endpoint(&r.id).await }),
+            E::SessionStop => hv::<o::SessionStop, _, _, _, _>(p, |r| async move { w.issue.stop_session(&r.id).await }),
+            E::SessionList => h::<o::SessionList, _, _, _>(p, |r| se.list_settled(r.profile, r.controller)),
+            E::SessionGet => h::<o::SessionGet, _, _, _>(p, |r| async move { se.get_settled(&r.id).await }),
+            E::SessionEventList => h::<o::SessionEventList, _, _, ApiError>(p, |r| async move { Ok(se.event_list(&r).await) }),
+            E::SessionOpenWorkspace => h::<o::SessionOpenWorkspace, _, _, _>(p, |r| se.open_workspace(r)),
+            E::SessionCloseWorkspace => hv::<o::SessionCloseWorkspace, _, _, _, ApiError>(p, |r| async move {
+                se.close_workspace(&r.id).await;
+                Ok(())
+            }),
+            E::SessionSend => h::<o::SessionSend, _, _, _>(p, |r| glue::session_send(c, ctx, r)),
+            E::SessionRespondPermission => hv::<o::SessionRespondPermission, _, _, _, _>(p, |r| se.respond_permission(r)),
+            E::SessionRespondInteraction => hv::<o::SessionRespondInteraction, _, _, _, _>(p, |r| se.respond_interaction(r)),
+            E::SessionSetConfig => h::<o::SessionSetConfig, _, _, _>(p, |r| se.set_workspace_config(r)),
+            E::SessionChildTranscript => h::<o::SessionChildTranscript, _, _, _>(p, |r| se.read_child_transcript(r)),
+            E::SessionCompact => h::<o::SessionCompact, _, _, _>(p, |r| async move { orch.compact_session(&r.id).await }),
+            E::SessionRunCode => h::<o::SessionRunCode, _, _, _>(p, |r| orch.run_code(r)),
+            E::SessionEvalCreate => {
+                h::<o::SessionEvalCreate, _, _, _>(p, |r| async move { orch.mark_wrong_async(r.id.as_deref(), r.on.0 as i64, &r.want).await })
+            }
+            E::SessionApprovalList => h::<o::SessionApprovalList, _, _, _>(p, |r| async move { orch.approvals(r.id.as_deref()).await }),
+            E::SessionApprovalResolve => hv::<o::SessionApprovalResolve, _, _, _, _>(p, |r| orch.resolve_approval(r)),
+            E::IssueConversationGet => h::<o::IssueConversationGet, _, _, _>(p, |r| async move { w.issue.conversation(&r.id).await }),
+            E::IssueGithubList => h::<o::IssueGithubList, _, _, _>(p, |r| async move { c.pull.issue_github_async(&r.id).await }),
+            E::IssueCommentList => {
+                h::<o::IssueCommentList, _, _, _>(p, |r| async move { brd.list_comments(&r.id, r.limit.map(|n| n.0 as usize), r.before).await })
+            }
+            E::IssueCommentCreate => h::<o::IssueCommentCreate, _, _, _>(p, |r| async move { glue::issue_comment_create(c, cal, &r).await }),
+            E::IssueCommentDelete => hv::<o::IssueCommentDelete, _, _, _, _>(p, |r| async move { brd.delete_comment(&r.id, &r.comment_id).await }),
+            E::IssueDiffGet => h::<o::IssueDiffGet, _, _, _>(p, |r| async move { glue::issue_diff(c, cal, &r).await }),
+            E::IssueHistoryList => ok_try(w.issue.history_list(clk)),
+            E::IssueList => h::<o::IssueList, _, _, _>(p, |r| async move { w.issue.list(&r, clk).await }),
+            E::IssueReview => h::<o::IssueReview, _, _, _>(p, |r| glue::issue_review(c, r)),
+            E::IssueSplit => h::<o::IssueSplit, _, _, _>(p, |r| async move { glue::issue_split(c, &r).await }),
+            E::IssueGet => h::<o::IssueGet, _, _, _>(p, |r| async move { w.issue.get(&r.id).await }),
+            E::IssueRunList => h::<o::IssueRunList, _, _, _>(p, |r| async move { brd.issue_runs(&r.id).await }),
+            E::IssueTimelineGet => h::<o::IssueTimelineGet, _, _, _>(p, |r| async move { brd.issue_timeline(&r.id).await }),
+            E::IssueCreate => h::<o::IssueCreate, _, _, _>(p, |r| async move { w.issue.create(&r).await }),
+            E::IssueUpdate => h::<o::IssueUpdate, _, _, _>(p, |r| w.note.issue_update_async(ctx, r)),
+            E::IssueEvidenceAttach => h::<o::IssueEvidenceAttach, _, _, _>(p, |r| async move { n.issue_evidence_attach_for_caller(ctx, &r).await }),
+            E::IssueDelete => hv::<o::IssueDelete, _, _, _, _>(p, |r| async move { brd.delete_issue(&r.id).await }),
+            E::IssuePreviewDelete => h::<o::IssuePreviewDelete, _, _, _>(p, |r| async move { brd.preview_delete_issue(&r.id).await }),
+            E::IssueStatusUpdate => h::<o::IssueStatusUpdate, _, _, _>(p, |r| async move { glue::issue_status_update(c, &r).await }),
+            E::IssueStatusPreviewUpdate => h::<o::IssueStatusPreviewUpdate, _, _, _>(p, |r| async move { brd.preview_status_update(&r).await }),
+            E::IssueRefine => h::<o::IssueRefine, _, _, _>(p, |r| async move { w.issue.refine(&r).await }),
+            E::IssueRetroGet => h::<o::IssueRetroGet, _, _, _>(p, |r| async move { brd.issue_retro_endpoint_async(&r, clk).await }),
+            E::IssueDigestGet => h::<o::IssueDigestGet, _, _, _>(p, |r| async move { brd.issue_digest_get_endpoint_async(&r, clk).await }),
+            E::IssueTriageList => ok_try(brd.triage_list_async(clk)),
+            E::IssueTriageSuggest => h::<o::IssueTriageSuggest, _, _, _>(p, |r| brd.issue_triage_suggest_endpoint_async(cal, r, clk)),
+            E::IssueTriageConfirm => h::<o::IssueTriageConfirm, _, _, _>(p, |r| async move { w.issue.confirm_triage(&r, clk).await }),
+            E::IssueTriageDismiss => hv::<o::IssueTriageDismiss, _, _, _, _>(p, |r| async move { brd.dismiss_triage(&r).await }),
+            E::CronCreate => h::<o::CronCreate, _, _, _>(p, |r| w.cron.create_endpoint_async(cal, r)),
+            E::CronList => ok_try(c.cron.list()),
+            E::CronUpdate => hv::<o::CronUpdate, _, _, _, _>(p, |r| async move { c.cron.update_endpoint(&r.id, r.enabled).await }),
+            E::CronDelete => hv::<o::CronDelete, _, _, _, _>(p, |r| async move { c.cron.remove(&r.id).await }),
+            E::CronPreviewDelete => h::<o::CronPreviewDelete, _, _, _>(p, |r| async move { c.cron.preview_remove(&r.id).await }),
+            E::ChannelMessageSend => hv::<o::ChannelMessageSend, _, _, _, _>(p, |r| glue::channel_send(c, r)),
+            E::ChannelCreate => h::<o::ChannelCreate, _, _, _>(p, |r| ch.handle_create(r)),
+            E::ChannelUpdate => h::<o::ChannelUpdate, _, _, _>(p, |r| ch.handle_update(r)),
+            E::ChannelMessageList => h::<o::ChannelMessageList, _, _, _>(p, |r| ch.handle_message_list(r)),
+            E::ChannelMarkRead => hv::<o::ChannelMarkRead, _, _, _, _>(p, |r| ch.handle_mark_read(r)),
+            E::ChannelMessageUpdate => h::<o::ChannelMessageUpdate, _, _, _>(p, |r| ch.handle_message_update(r)),
+            E::ChannelMessageDelete => hv::<o::ChannelMessageDelete, _, _, _, _>(p, |r| ch.handle_message_delete(r)),
+            E::ChannelMessagePreviewDelete => h::<o::ChannelMessagePreviewDelete, _, _, _>(p, |r| ch.handle_message_preview_delete(r)),
+            E::ChannelMessageSearch => h::<o::ChannelMessageSearch, _, _, _>(p, |r| ch.handle_message_search(r)),
+            E::ChannelReactionSet => h::<o::ChannelReactionSet, _, _, _>(p, |r| ch.handle_reaction_set(r)),
+            E::ChannelPinSet => h::<o::ChannelPinSet, _, _, _>(p, |r| ch.handle_pin_set(r)),
+            E::ChannelPinList => h::<o::ChannelPinList, _, _, _>(p, |r| ch.handle_pin_list(r)),
+            E::ChannelThreadCreate => h::<o::ChannelThreadCreate, _, _, _>(p, |r| ch.handle_thread_create(r)),
+            E::ChannelArchiveSet => hv::<o::ChannelArchiveSet, _, _, _, _>(p, |r| ch.handle_archive_set(r)),
+            E::ChannelDelete => hv::<o::ChannelDelete, _, _, _, _>(p, |r| ch.handle_delete(r)),
+            E::ChannelPreviewDelete => h::<o::ChannelPreviewDelete, _, _, _>(p, |r| ch.handle_preview_delete(r)),
+            E::ChannelDirectCreate => h::<o::ChannelDirectCreate, _, _, _>(p, |r| async move { glue::channel_direct(c, &r.agent, r.from).await }),
+            E::ChannelNotifySet => hv::<o::ChannelNotifySet, _, _, _, _>(p, |r| ch.handle_notify_set(r)),
+            E::ChannelMarkUnread => hv::<o::ChannelMarkUnread, _, _, _, _>(p, |r| ch.handle_mark_unread(r)),
+            E::ChannelList => ok_try(ch.handle_list()),
+            E::ChannelUnreadList => ok_fut(ch.handle_unread_list()),
+            E::AttachmentCreate => h::<o::AttachmentCreate, _, _, _>(p, |r| st.attach(r)),
+            E::AttachmentImportPath => h::<o::AttachmentImportPath, _, _, _>(p, |r| st.import_path(r)),
+            E::MediaInputCreate => h::<o::MediaInputCreate, _, _, _>(p, |r| async move { st.create_input(&r).await }),
+            E::MediaInputAdopt => h::<o::MediaInputAdopt, _, _, _>(p, |r| async move { st.adopt_input(&r.attachment).await }),
+            E::MediaInputList => ok_try(st.list_inputs()),
+            E::MediaInputDelete => hv::<o::MediaInputDelete, _, _, _, _>(p, |r| async move { st.delete_input(&r.id).await }),
+            E::MediaInputPreviewDelete => h::<o::MediaInputPreviewDelete, _, _, _>(p, |r| async move { st.preview_delete_input(&r.id).await }),
+            E::MediaDialogueCreate => h::<o::MediaDialogueCreate, _, _, _>(p, |r| m.create_speakers_for_caller(cal, r)),
+            E::MediaVoiceDesignCreate => h::<o::MediaVoiceDesignCreate, _, _, _>(p, |r| m.create_voice_design_for_caller(cal, r)),
+            E::MediaCloneCreate => h::<o::MediaCloneCreate, _, _, _>(p, |r| m.clone_voice(r)),
+            E::MediaTranscriptionCreate => h::<o::MediaTranscriptionCreate, _, _, _>(p, |r| m.transcription(r)),
+            E::MediaAudioResume => h::<o::MediaAudioResume, _, _, _>(p, |r| async move { m.audio_resume(&r.id).await }),
+            E::MediaAudioPreviewCleanup => h::<o::MediaAudioPreviewCleanup, _, _, _>(p, |r| async move { m.preview_audio_cleanup(&r.id).await }),
+            E::MediaAudioCleanup => h::<o::MediaAudioCleanup, _, _, _>(p, |r| async move { m.audio_cleanup(&r.id).await }),
+            E::MediaImageCreate => h::<o::MediaImageCreate, _, _, _>(p, |r| m.create_image_for_caller(cal, r)),
+            E::MediaUnderstandingCreate => h::<o::MediaUnderstandingCreate, _, _, _>(p, |r| m.understanding(r)),
+            E::MediaUnderstandingAuthorize => h::<o::MediaUnderstandingAuthorize, _, _, _>(p, |r| w.note.authorize_understanding_async(r)),
+            E::MediaUnderstandingStart => {
+                h::<o::MediaUnderstandingStart, _, _, _>(p, |r| async move { w.note.start_understanding_for_caller_async(cal, &r.id).await })
+            }
+            E::MediaSpeechCreate => h::<o::MediaSpeechCreate, _, _, _>(p, |r| m.create_speech_for_caller(cal, r)),
+            E::MediaSpeechResume => h::<o::MediaSpeechResume, _, _, _>(p, |r| async move { m.resume(&r.id).await }),
+            E::MediaUnderstandingCleanup => h::<o::MediaUnderstandingCleanup, _, _, _>(p, |r| async move { m.understanding_cleanup(&r.id).await }),
+            E::MediaJobGet => h::<o::MediaJobGet, _, _, _>(p, |r| async move { m.get(&r.id).await }),
+            E::MediaJobCancel => h::<o::MediaJobCancel, _, _, _>(p, |r| async move { m.cancel(&r.id).await }),
+            E::MediaJobPreviewRelease => h::<o::MediaJobPreviewRelease, _, _, _>(p, |r| async move { m.preview_release(&r.id).await }),
+            E::MediaJobRelease => h::<o::MediaJobRelease, _, _, _>(p, |r| async move { m.release(&r.id).await }),
+            E::MediaJobDownload => h::<o::MediaJobDownload, _, _, _>(p, |r| async move { m.retry_download(&r.id).await }),
+            E::MediaJobList => ok_try(m.list()),
+            E::LibraryItemList => h::<o::LibraryItemList, _, _, _>(p, |r| async move { lib.list(&r).await }),
+            E::LibraryItemAdd => h::<o::LibraryItemAdd, _, _, _>(p, |r| async move { glue::library_add(c, ctx, &r).await }),
+            E::LibraryItemDelete => hv::<o::LibraryItemDelete, _, _, _, _>(p, |r| async move { lib.remove(&r.id).await }),
+            E::LibraryItemPreviewDelete => h::<o::LibraryItemPreviewDelete, _, _, _>(p, |r| async move { lib.preview_remove(&r.id).await }),
+            E::NoteList => h::<o::NoteList, _, _, _>(p, |r| async move { w.note.list_notes_async(&r).await }),
+            E::NoteGet => h::<o::NoteGet, _, _, _>(p, |r| async move { n.get(&r.id).await }),
+            E::NoteContentGet => h::<o::NoteContentGet, _, _, _>(p, |r| async move { n.content(&r.id, r.version).await }),
+            E::NoteCreate => h::<o::NoteCreate, _, _, _>(p, |r| async move { w.note.create_for_caller_async(ctx, &r).await }),
+            E::NoteVersionCreate => h::<o::NoteVersionCreate, _, _, _>(p, |r| async move { w.note.version_for_caller_async(ctx, &r).await }),
+            E::NoteUpdate => h::<o::NoteUpdate, _, _, _>(p, |r| async move { n.update(&r).await }),
+            E::NoteDelete => hv::<o::NoteDelete, _, _, _, _>(p, |r| async move { n.remove(&r.id).await }),
+            E::NotePreviewDelete => h::<o::NotePreviewDelete, _, _, _>(p, |r| async move { n.preview_remove(&r.id).await }),
+            E::NoteTreeMove => h::<o::NoteTreeMove, _, _, _>(p, |r| async move { n.move_tree(&r).await }),
+            E::NoteLinkList => h::<o::NoteLinkList, _, _, _>(p, |r| async move { w.note.entity_link_list_async(&r).await }),
+            E::EntityLinkList => h::<o::EntityLinkList, _, _, _>(p, |r| async move { w.note.entity_link_list_async(&r).await }),
+            E::EntityLinkUpsert => h::<o::EntityLinkUpsert, _, _, _>(p, |r| async move { w.note.entity_link_upsert_async(ctx, &r).await }),
+            E::EntityLinkDelete => hv::<o::EntityLinkDelete, _, _, _, _>(p, |r| async move { w.note.entity_link_delete_async(ctx, &r).await }),
+            E::NoteDocView => h::<o::NoteDocView, _, _, _>(p, |r| async move { n.doc_view(&r.id).await }),
+            E::NoteDocAppendBlock => h::<o::NoteDocAppendBlock, _, _, _>(p, |r| async move { n.doc_append_block_for_caller(ctx, &r).await }),
+            E::NoteDocApplyOps => h::<o::NoteDocApplyOps, _, _, _>(p, |r| async move { n.doc_apply_ops_for_caller(ctx, &r).await }),
+            E::NoteBaseView => h::<o::NoteBaseView, _, _, _>(p, |r| async move { n.base_view(&r).await }),
+            E::NoteBaseUpsertRow => h::<o::NoteBaseUpsertRow, _, _, _>(p, |r| async move { n.base_upsert_row_for_caller(ctx, &r).await }),
+            E::NoteBaseCreate => h::<o::NoteBaseCreate, _, _, _>(p, |r| async move { n.base_create_for_caller(ctx, &r).await }),
+            E::NoteBaseColumnMutate => h::<o::NoteBaseColumnMutate, _, _, _>(p, |r| async move { n.base_column_mutate_for_caller(ctx, &r).await }),
+            E::NoteBaseViewMutate => h::<o::NoteBaseViewMutate, _, _, _>(p, |r| async move { n.base_view_mutate_for_caller(ctx, &r).await }),
+            E::NoteBaseRowMutate => h::<o::NoteBaseRowMutate, _, _, _>(p, |r| async move { n.base_row_mutate_for_caller(ctx, &r).await }),
+            E::NoteBaseRunAgentColumn => h::<o::NoteBaseRunAgentColumn, _, _, _>(p, |r| async move { w.note.base_run_agent_column_async(ctx, &r).await }),
+            E::NoteAnnotationUpsert => h::<o::NoteAnnotationUpsert, _, _, _>(p, |r| async move { n.annotation_upsert_for_caller(ctx, &r).await }),
+            E::NoteAnnotationDelete => h::<o::NoteAnnotationDelete, _, _, _>(p, |r| async move { n.annotation_delete_for_caller(ctx, &r).await }),
+            E::NoteBaseSyncReview => h::<o::NoteBaseSyncReview, _, _, _>(p, |r| async move { n.base_sync_review_for_caller(ctx, &r).await }),
+            E::NoteFileList => h::<o::NoteFileList, _, _, _>(p, |r| async move { n.list_files(&r).await }),
+            E::NoteFileGet => h::<o::NoteFileGet, _, _, _>(p, |r| async move { n.get_file(&r).await }),
+            E::NoteFileWrite => h::<o::NoteFileWrite, _, _, _>(p, |r| async move { w.note.write_for_caller_async(ctx, &r).await }),
+            E::NoteFileDelete => h::<o::NoteFileDelete, _, _, _>(p, |r| async move { n.delete_file_for_caller(ctx, &r).await }),
+            E::NoteSuggestionList => h::<o::NoteSuggestionList, _, _, _>(p, |r| async move { n.suggestions(&r.id).await }),
+            E::NoteSuggestionCreate => h::<o::NoteSuggestionCreate, _, _, _>(p, |r| async move { n.create_suggestion_for_caller(ctx, &r).await }),
+            E::NoteSuggestionAccept => h::<o::NoteSuggestionAccept, _, _, _>(p, |r| async move { n.accept_suggestion_for_caller(ctx, &r).await }),
+            E::NoteSuggestionReject => h::<o::NoteSuggestionReject, _, _, _>(p, |r| async move { n.reject_suggestion_for_caller(ctx, &r).await }),
+            E::NoteTypeList => ok_try(n.list_types()),
+            E::NoteTypeRead => h::<o::NoteTypeRead, _, _, _>(p, |r| async move { n.read_type(&r).await }),
+            E::NotePresenceUpdate => hv::<o::NotePresenceUpdate, _, _, _, _>(p, |r| async move { n.update_presence(&r).await }),
+            E::NoteHistoryList => h::<o::NoteHistoryList, _, _, _>(p, |r| async move { n.history_list(&r).await }),
+            E::NoteHistoryPreview => h::<o::NoteHistoryPreview, _, _, _>(p, |r| async move { n.history_preview(&r).await }),
+            E::NoteHistoryRestore => h::<o::NoteHistoryRestore, _, _, _>(p, |r| async move { n.history_restore_for_caller(ctx, &r).await }),
+            E::NoteHistoryFork => h::<o::NoteHistoryFork, _, _, _>(p, |r| async move { n.history_fork_for_caller(ctx, &r).await }),
+            E::NoteHistoryUndoOrigin => h::<o::NoteHistoryUndoOrigin, _, _, _>(p, |r| async move { n.history_undo_origin_for_caller(ctx, &r).await }),
+            E::NoteHistoryCompact => h::<o::NoteHistoryCompact, _, _, _>(p, |r| async move { n.history_compact(&r).await }),
+            E::NoteCollabExport => h::<o::NoteCollabExport, _, _, _>(p, |r| async move { n.collab_export(&r).await }),
+            E::NoteCollabImport => h::<o::NoteCollabImport, _, _, _>(p, |r| async move { n.collab_import_for_caller(ctx, &r).await }),
+            E::NoteCoverSet => h::<o::NoteCoverSet, _, _, _>(p, |r| async move { n.set_cover(&r).await }),
+            E::NoteAssetImport => h::<o::NoteAssetImport, _, _, _>(p, |r| async move { n.import_asset(&r).await }),
+            E::NoteExportHtml => h::<o::NoteExportHtml, _, _, _>(p, |r| async move { n.export_html(&r).await }),
+            E::NoteEmbedUnfurl => h::<o::NoteEmbedUnfurl, _, _, _>(p, |r| async move { n.unfurl_embed(&r).await }),
+            E::ConnectorLogin => h::<o::ConnectorLogin, _, _, _>(p, |r| c.connector.handle_login(r)),
+            E::ConnectorVerify => h::<o::ConnectorVerify, _, _, _>(p, |r| c.connector.handle_verify(r)),
+            E::ConnectorLogout => h::<o::ConnectorLogout, _, _, _>(p, |r| c.connector.handle_logout(r)),
+            E::ConnectorChannelSet => h::<o::ConnectorChannelSet, _, _, _>(p, |r| w.connector.handle_channel_set(r)),
+            E::VoiceMossVerify => ok_fut(c.voice.handle_moss_verify()),
+            E::ProviderGet => ok(c.provider.status()),
+            E::ProviderUpdate => h::<o::ProviderUpdate, _, _, _>(p, |r| async move { c.provider.update_async(&r).await }),
+            E::ProviderVerify => h::<o::ProviderVerify, _, _, _>(p, |r| async move { c.provider.verify_async(&r).await }),
+            E::ProviderVoiceList => h::<o::ProviderVoiceList, _, _, _>(p, |r| async move { c.provider.voices_async(&r).await }),
+            E::SettingGet => ok(c.setting.status()),
+            E::SettingValidate => hs::<o::SettingValidate, _, ApiError>(p, |r| Ok(c.setting.validate(&r))),
+            E::SettingUpdate => h::<o::SettingUpdate, _, _, _>(p, |r| glue::setting_update(c, r)),
+            E::ServerHealthGet => ok(Health {
+                ok: true,
+                version: c.version.clone(),
+            }),
+            E::DebugSnapshot => ok_try(dbg.snapshot_async()),
+            E::DebugTimelineList => hs::<o::DebugTimelineList, _, _>(p, |r| dbg.timeline_list(&r)),
+            E::DebugTimelineClear => Box::pin(ready(dbg.timeline_clear().map(|_| Value::Null))),
+            E::DebugTrajectoryList => ok_try(dbg.trajectory_list_async()),
+            E::DebugTrajectoryGet => h::<o::DebugTrajectoryGet, _, _, _>(p, |r| async move { dbg.trajectory_get_async(&r).await }),
+            E::DebugTrajectoryExport => h::<o::DebugTrajectoryExport, _, _, _>(p, |r| async move { dbg.trajectory_export_async(&r).await }),
+            E::DebugOverrideSet => hs::<o::DebugOverrideSet, _, _>(p, |r| dbg.override_set(r)),
+            E::DebugBundleExport => ok_try(dbg.bundle_export_async()),
+            E::RemoteStatus => ok_try(self.remote.status_async()),
+            E::RemoteEnable => h::<o::RemoteEnable, _, _, _>(p, |r| async move { self.remote.enable_async(r, self.server_arc()?).await }),
+            E::RemoteDisable => ok_try(self.remote.disable_async()),
+            E::RemotePairCreate => Box::pin(ready(self.remote.pair_create().and_then(ok_json))),
+            E::RemotePairExchange => h::<o::RemotePairExchange, _, _, _>(p, |r| self.remote.pair_exchange_async(r)),
+            E::RemoteDeviceRevoke => hv::<o::RemoteDeviceRevoke, _, _, _, _>(p, |r| self.remote.revoke_device_async(r)),
+            E::RemoteDeviceRotate => ok_try(self.remote.rotate_device_token_async(&ctx.principal)),
+            E::RemoteMediaSign => h::<o::RemoteMediaSign, _, _, _>(p, |r| self.remote.sign_media_url_async(&ctx.principal, r)),
+            E::RemoteWhoami => ok_try(self.remote.whoami_async(&ctx.principal, cal)),
+            E::MachineList => ok(c.machine.list()),
+            E::GameShopList => ok_try(c.game.shop_list_async()),
+            E::GameShopBuy => h::<o::GameShopBuy, _, _, _>(p, |r| async move { c.game.shop_buy_async(&r).await }),
         }
     }
 }
 
 impl Server for Router {
-    router_methods! {
-        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> { Box::pin(async move { self.dispatch_op_async(ctx, &op, payload).await }) }
-        fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> { self.core.ctx.feed.snapshot_json(slice) }
-        fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> { Box::pin(flush_and_snapshot_json(self.core.ctx.clone(), slice)) }
-        fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> { Some(self.core.ctx.feed.subscribe(slice)) }
-        fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> { Box::pin(flush_and_subscribe_slice(self.core.ctx.clone(), slice)) }
-        fn subscribe_typed_raw(&self, slice: SliceKind) -> Option<Box<dyn std::any::Any + Send + Sync>> { Some(self.core.ctx.feed.subscribe_typed_raw(slice)) }
-        fn fault_gate(&self) -> Option<SharedFaultGate> { self.gw.fault_gate.clone() }
-        fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> { bridge_live_receiver(self.core.ctx.live.subscribe_live(), self.core.ctx.token()) }
-        fn subscribe_live(&self) -> Option<tokio::sync::broadcast::Receiver<LiveEvent>> { Some(self.core.ctx.live.subscribe_live()) }
-        fn subscribe_with_raw(self: Arc<Self>, ctx: CallerContext, name: String, payload: Value) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> { Box::pin(async move { self.open_sub_async(&ctx, &name, payload).await }) }
-        fn ports(&self) -> GatewayPorts { self.gw.ports.clone() }
-        fn host_debug(&self) -> Option<SharedHostDebug> { self.gw.host_debug.clone() }
-        fn unsubscribe(&self, id: u64) { self.gw.subs.remove(id); }
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        Box::pin(async move { self.dispatch_op(ctx, op, payload).await })
+    }
+    fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
+        self.core.ctx.feed.snapshot_json(slice)
+    }
+    fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
+        Box::pin(flush_and_snapshot_json(self.core.ctx.clone(), slice))
+    }
+    fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
+        Some(self.core.ctx.feed.subscribe(slice))
+    }
+    fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
+        Box::pin(flush_and_subscribe_slice(self.core.ctx.clone(), slice))
+    }
+    fn subscribe_typed_raw(&self, slice: SliceKind) -> Option<Box<dyn std::any::Any + Send + Sync>> {
+        Some(self.core.ctx.feed.subscribe_typed_raw(slice))
+    }
+    fn fault_gate(&self) -> Option<SharedFaultGate> {
+        self.gw.fault_gate.clone()
+    }
+    fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
+        bridge_live_receiver(self.core.ctx.live.subscribe_live(), self.core.ctx.token())
+    }
+    fn subscribe_live(&self) -> Option<tokio::sync::broadcast::Receiver<LiveEvent>> {
+        Some(self.core.ctx.live.subscribe_live())
+    }
+    fn subscribe_with_raw(
+        self: Arc<Self>,
+        ctx: CallerContext,
+        name: String,
+        payload: Value,
+    ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
+        Box::pin(async move { open_subscription_channel(&self.gw, &ctx, &name, payload, |sub, sink| glue::open_sub_domain(&self.core, sub, sink)).await })
+    }
+    fn ports(&self) -> GatewayPorts {
+        self.gw.ports.clone()
+    }
+    fn host_debug(&self) -> Option<SharedHostDebug> {
+        self.gw.host_debug.clone()
+    }
+    fn unsubscribe(&self, id: u64) {
+        self.gw.subs.remove(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use vibevalley_protocol::{Caller, RemoteWhoami};
+
+    use crate::app::{Config, TestOverrides, create_app_with_overrides};
+    use crate::gateway::api::{CallerContext, Server};
+
+    async fn test_router(dir: &std::path::Path) -> crate::app::App {
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let cfg = Config::for_test(dir);
+        create_app_with_overrides(cfg, TestOverrides::new().with_registry(Arc::new(registry)))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn router_rejects_unknown_op_and_enforces_remote_scope_and_returns_contract_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = test_router(dir.path()).await;
+        let server: Arc<dyn Server> = app.server();
+
+        // 1. Unknown op returns non-zero biz_code
+        let unknown = server.clone().call_with_raw(CallerContext::local(), "no.such.endpoint".into(), json!({})).await;
+        assert_ne!(unknown.biz_code, 0, "unknown endpoint must fail: {unknown:?}");
+
+        // 2. Remote caller is denied on local-only setting mutation
+        let denied = server
+            .clone()
+            .call_with_raw(CallerContext::from_caller(Caller::Remote), "setting.set".into(), json!({}))
+            .await;
+        assert_ne!(denied.biz_code, 0, "remote caller must be denied setting.set: {denied:?}");
+
+        // 3. remote.whoami returns deterministic 16-hex contractHash
+        let whoami_env = server.call_with_raw(CallerContext::local(), "remote.whoami".into(), json!({})).await;
+        assert_eq!(whoami_env.biz_code, 0, "remote.whoami must succeed: {whoami_env:?}");
+        let whoami: RemoteWhoami = serde_json::from_value(whoami_env.data.unwrap()).unwrap();
+        assert_eq!(whoami.contract_hash.as_deref(), Some(vibevalley_protocol::contract_fingerprint().as_str()));
+
+        app.close().await;
     }
 }

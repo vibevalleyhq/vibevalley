@@ -41,7 +41,7 @@ impl MachineHost for ServerMachineHost {
 
     fn read_attachment_bytes_async<'a>(&'a self, id: &'a str) -> MachineBoxFuture<'a, Result<(String, Vec<u8>), ApiError>> {
         Box::pin(async move {
-            let file = self.storage.file_async(id).await?;
+            let file = self.storage.file(id).await?;
             let bytes = tokio::fs::read(&file.path)
                 .await
                 .map_err(|e| ApiError::new(BizCode::InternalError, format!("attachment read failed: {e}")))?;

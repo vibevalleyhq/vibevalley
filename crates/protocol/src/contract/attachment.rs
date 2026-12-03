@@ -18,6 +18,10 @@ pub struct Attachment {
     /// A media type: image/png, application/pdf…
     pub r#type: String,
     pub size: i64,
+    /// Pixel width when the attachment is a decoded image.
+    pub width: Option<u32>,
+    /// Pixel height when the attachment is a decoded image.
+    pub height: Option<u32>,
 }
 
 /// At most attachmentMax bytes, as base64.

@@ -3,15 +3,14 @@
 
 use std::sync::Arc;
 
-use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
-use vibevalley_kit::db::DbBackendKind;
+use sea_orm::{ConnectionTrait, Statement};
 pub use vibevalley_kit::queue::outbox::OutboxItem;
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxStore as _, enqueue_outbox_sql};
 #[cfg(any(test, feature = "fake"))]
 pub use vibevalley_kit::queue::outbox::{OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING};
 use vibevalley_protocol::ApiError;
 
-use crate::db::{Database, DbError, Tx};
+use crate::db::{Database, DbError, Tx, kit_backend_of};
 
 /// Default crash-recovery lease duration for claimed `outbox_item` rows (5 minutes).
 pub const DEFAULT_OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
@@ -47,10 +46,7 @@ impl OutboxService {
     /// Single-roundtrip parameterized SQL enqueue inside an open SeaORM write transaction.
     pub async fn enqueue_in_tx(&self, tx: &Tx, topic: &str, payload_json: &str, now_ms: i64) -> Result<i64, ApiError> {
         let raw_backend = tx.get_database_backend();
-        let kit_backend = match raw_backend {
-            DatabaseBackend::Postgres => DbBackendKind::Postgres,
-            _ => DbBackendKind::Sqlite,
-        };
+        let kit_backend = kit_backend_of(raw_backend);
         let sql = enqueue_outbox_sql(kit_backend, DEFAULT_OUTBOX_TABLE).map_err(DbError::from)?;
         let stmt = Statement::from_sql_and_values(raw_backend, sql, [topic.into(), payload_json.into(), now_ms.into(), now_ms.into()]);
         let row = tx

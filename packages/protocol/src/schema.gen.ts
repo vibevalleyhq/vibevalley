@@ -150,6 +150,8 @@ export const Attachment = z.object({
   name: z.string(),
   type: z.string(),
   size: z.number(),
+  width: z.exactOptional(z.number()),
+  height: z.exactOptional(z.number()),
 }) satisfies Codec<T.Attachment>;
 export const AttachmentUpload = z.object({
   name: z.string(),
@@ -330,6 +332,10 @@ export const Chat = z.object({
 export const ChannelEvent = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("Message"),
   message: ChatMessage,
+}), z.object({
+  _tag: z.literal("Delta"),
+  messageId: z.string(),
+  chunk: z.string(),
 }), z.object({
   _tag: z.literal("Reset"),
 })]) satisfies Codec<T.ChannelEvent>;
@@ -3649,11 +3655,31 @@ export const IssueConversationGetInput = z.object({
 export const IssueGithubListInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.IssueGithubListInput>;
+export const IssueComment = z.object({
+  id: z.string(),
+  issueId: IssueId,
+  author: ActorRef,
+  body: z.string(),
+  attachments: z.array(Attachment),
+  sendKey: z.exactOptional(z.string()),
+  createdAt: z.number(),
+  updatedAt: z.exactOptional(z.number()),
+}) satisfies Codec<T.IssueComment>;
+export const IssueCommentListInput = z.object({
+  id: z.string(),
+  limit: z.exactOptional(z.number()),
+  before: z.exactOptional(z.number()),
+}) satisfies Codec<T.IssueCommentListInput>;
 export const IssueCommentCreateInput = z.object({
   id: z.string(),
   text: z.string(),
   sendKey: z.exactOptional(z.string()),
+  attachments: z.exactOptional(z.array(z.string())),
 }) satisfies Codec<T.IssueCommentCreateInput>;
+export const IssueCommentDeleteInput = z.object({
+  id: z.string(),
+  commentId: z.string(),
+}) satisfies Codec<T.IssueCommentDeleteInput>;
 export const IssueDiffGetInput = z.object({
   id: z.string(),
   sinceTree: z.exactOptional(z.string()),
@@ -5714,6 +5740,7 @@ export const RemoteWhoami = z.object({
   serverName: z.string(),
   version: z.string(),
   channel: z.string(),
+  contractHash: z.exactOptional(z.string()),
 }) satisfies Codec<T.RemoteWhoami>;
 export const GitHubAuthMode = z.enum(T.GitHubAuthModeValues) satisfies Codec<T.GitHubAuthMode>;
 export const GitHubStatus = z.object({

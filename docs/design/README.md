@@ -18,7 +18,7 @@ VibeValley 在同一套核心状态与协议之上提供两张视觉皮肤，并
 | **工作台 Hosted Views** | `nsh` + Solid 2 兼容层 + Tailwind 令牌引擎 | `apps/mac/ui/{app,features,infra}/`、`apps/mac/ui/farm/` | `apps/mac/ui/design/theme.json`、`apps/mac/ui/nsh.json` |
 | **原生应用外壳与 3D 纸雕场景** | Rust GPUI + `wgpu`/WGSL 纸雕渲染引擎 | `apps/mac/src/`、`apps/mac/crates/diorama/` | `apps/mac/src/theme.rs`、`assets/diorama/`、`assets/brand/` |
 | **宿主集成面** | `nsh` 基础元素 + Tailwind 令牌 class（复用 `design` 原语与 `workspace/chrome.tsx`） | `apps/mac/ui/workspace/`、`apps/mac/ui/App.tsx` | `apps/mac/ui/design/theme.json`、`apps/mac/ui/nsh.json` |
-| **刘海灵动岛** | Swift `NSPanel` + AppKit / SwiftUI | `apps/island/Sources/VibeValleyIsland/Island.swift`、`apps/island/Sources/IslandCore/Geometry.swift` | 内部硬编码暖棕色与状态四色（[横向差异审计](docs/design/09-design-system-audit.md)） |
+| **刘海灵动岛** | Swift `NSPanel` + AppKit / SwiftUI | `apps/island/Sources/VibeValleyIsland/Island.swift`、`apps/island/Sources/IslandCore/Geometry.swift` | 内部硬编码暖棕色与状态四色 |
 | **官网静态站点** | Vite + Solid 2 + Tailwind CSS v4 | `apps/site/` | `apps/site/src/ui/global.css` |
 
 ## 章节总览
@@ -34,4 +34,3 @@ VibeValley 在同一套核心状态与协议之上提供两张视觉皮肤，并
 | 第六篇 | [06-desktop-architecture-and-topology.md](docs/design/06-desktop-architecture-and-topology.md) | macOS 多载体拓扑、全量场景与工作台页面清单、单向状态与显式 FSM、响应式降级、键位上下文与容灾 |
 | 第七篇 | [07-engineering-config-and-assets.md](docs/design/07-engineering-config-and-assets.md) | `nsh` Solid 适配层、桌面桥接与 `LateServer`、Papertrails 资产管线、6 档密级场景与 UI 验收报告 |
 | 第八篇 | [08-agent-ui-guide.md](docs/design/08-agent-ui-guide.md) | Agent 编写与评审工作台/外壳/官网界面的硬约束、反模式与提交前自查清单 |
-| 第九篇 | [09-design-system-audit.md](docs/design/09-design-system-audit.md) | 五载体令牌差异矩阵、双源组件并存、手绘图形与手搓控件、轨迹比例与静态检查缺口 |

@@ -67,7 +67,7 @@ impl IssueNotes {
 
 impl Board {
     /// Creates a new issue's body Doc embedding its acceptance table, then the table seeded with `standards`.
-    pub(super) async fn create_issue_notes_async(
+    pub(super) async fn create_issue_notes(
         &self,
         title: &str,
         markdown: &str,
@@ -77,10 +77,8 @@ impl Board {
         at: i64,
     ) -> Result<IssueNotes> {
         let ids = IssueNoteIds::fresh();
-        let (body, _) = self
-            .create_embedded_body_note_async(&ids.body, title, markdown, Some(&ids.acceptance), at)
-            .await?;
-        let progress = self.create_acceptance_note_async(&ids.acceptance, &body, preset, standards, repo, at).await?;
+        let (body, _) = self.create_embedded_body_note(&ids.body, title, markdown, Some(&ids.acceptance), at).await?;
+        let progress = self.create_acceptance_note(&ids.acceptance, &body, preset, standards, repo, at).await?;
         Ok(IssueNotes {
             body,
             acceptance: ids.acceptance,
@@ -89,7 +87,7 @@ impl Board {
     }
 
     /// Creates the hidden acceptance table `note_id` under `parent_id`, seeded with one row per standard.
-    pub(super) async fn create_acceptance_note_async(
+    pub(super) async fn create_acceptance_note(
         &self,
         note_id: &str,
         parent_id: &str,
@@ -111,15 +109,15 @@ impl Board {
         let (storage_id, size, paths) = if let Some(storage) = &self.storage() {
             let (metas, _) = storage
                 .note
-                .init_directory_async(note_id, NoteType::Base, &title, None, &[base_item(base_json.clone())])
+                .init_directory(note_id, NoteType::Base, &title, None, &[base_item(base_json.clone())])
                 .await
                 .map_err(BoardError::Api)?;
             storage
                 .note
-                .set_manifest_in_tree_async(note_id, NoteType::Base, &title, Some(false))
+                .set_manifest_in_tree(note_id, NoteType::Base, &title, Some(false))
                 .await
                 .map_err(BoardError::Api)?;
-            let (sid, total) = storage.note.snapshot_version_async(note_id).await.map_err(BoardError::Api)?;
+            let (sid, total) = storage.note.snapshot_version(note_id).await.map_err(BoardError::Api)?;
             (sid, total, metas.into_iter().map(|m| m.path).collect::<Vec<_>>())
         } else {
             (
@@ -182,7 +180,7 @@ impl Board {
             .await
         {
             if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory_async(note_id).await;
+                let _ = storage.note.delete_directory(note_id).await;
             }
             return Err(BoardError::Store(err));
         }
@@ -193,7 +191,7 @@ impl Board {
     pub async fn acceptance_doc_async(&self, issue: &Issue) -> Option<BaseDocument> {
         let note_id = issue.acceptance_note_id.as_deref()?;
         if let Some(storage) = self.storage()
-            && let Ok(Some(bytes)) = storage.note.read_raw_entry_async(note_id, BASE_FILE).await
+            && let Ok(Some(bytes)) = storage.note.read_raw_entry(note_id, BASE_FILE).await
         {
             return parse_base_document(std::str::from_utf8(&bytes).ok()?).ok();
         }
@@ -208,7 +206,7 @@ impl Board {
     }
 
     /// The standards the table holds, for redrafting.
-    pub(super) async fn acceptance_standards_async(&self, issue: &Issue) -> Vec<String> {
+    pub(super) async fn acceptance_standards(&self, issue: &Issue) -> Vec<String> {
         self.acceptance_rows_async(issue)
             .await
             .into_iter()
@@ -218,7 +216,7 @@ impl Board {
     }
 
     /// Replaces the table's 标准 rows before dispatch (a draft or an edit before the issue is sent).
-    pub(super) async fn replace_acceptance_standards_async(&self, issue: &Issue, standards: &[String], at: i64) -> Result<()> {
+    pub(super) async fn replace_acceptance_standards(&self, issue: &Issue, standards: &[String], at: i64) -> Result<()> {
         let Some(note_id) = issue.acceptance_note_id.clone() else {
             return Ok(());
         };
@@ -226,10 +224,10 @@ impl Board {
             return Ok(());
         };
         replace_standards(&mut doc, standards, at);
-        self.write_acceptance_doc_async(&note_id, &doc, at).await
+        self.write_acceptance_doc(&note_id, &doc, at).await
     }
 
-    async fn write_acceptance_doc_async(&self, note_id: &str, doc: &BaseDocument, at: i64) -> Result<()> {
+    async fn write_acceptance_doc(&self, note_id: &str, doc: &BaseDocument, at: i64) -> Result<()> {
         let Some(row) = self.ctx.service.note.get(note_id).await? else {
             return Ok(());
         };
@@ -237,7 +235,7 @@ impl Board {
         let paths = if let Some(storage) = &self.storage() {
             storage
                 .note
-                .write_files_async(note_id, NoteType::Base, &row.title, &[base_item(base_json.clone())])
+                .write_files(note_id, NoteType::Base, &row.title, &[base_item(base_json.clone())])
                 .await
                 .map_err(BoardError::Api)?
                 .into_iter()
@@ -284,7 +282,7 @@ impl Board {
     }
 
     /// Deletes a removed issue's acceptance table, with the hidden row pages under it.
-    pub(super) async fn cleanup_acceptance_note_async(&self, note_id: &str) {
+    pub(super) async fn cleanup_acceptance_note(&self, note_id: &str) {
         let pages = self.ctx.service.note.list_children(Some(note_id), None).await.unwrap_or_default();
         for id in pages
             .iter()
@@ -297,7 +295,7 @@ impl Board {
                 continue;
             }
             if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory_async(&id).await;
+                let _ = storage.note.delete_directory(&id).await;
             }
         }
         self.ctx.mark_dirty(SliceMask::COLLAB);

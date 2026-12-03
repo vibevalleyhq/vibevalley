@@ -98,23 +98,23 @@ fn shown(r: &Record) -> Result<MediaAudioJob, ApiError> {
 }
 
 impl Media {
-    pub async fn speakers_async(&self, request: MediaSpeakersRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
-        self.audio_async(Ask::Speakers(request), source).await
+    pub async fn speakers(&self, request: MediaSpeakersRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
+        self.audio(Ask::Speakers(request), source).await
     }
 
-    pub async fn voice_design_async(&self, request: MediaVoiceDesignRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
-        self.audio_async(Ask::VoiceDesign(request), source).await
+    pub async fn voice_design(&self, request: MediaVoiceDesignRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
+        self.audio(Ask::VoiceDesign(request), source).await
     }
 
-    pub async fn clone_voice_async(&self, request: MediaCloneRequest) -> Result<MediaAudioJob, ApiError> {
-        self.audio_async(Ask::Clone(request), MediaSource::User {}).await
+    pub async fn clone_voice(&self, request: MediaCloneRequest) -> Result<MediaAudioJob, ApiError> {
+        self.audio(Ask::Clone(request), MediaSource::User {}).await
     }
 
-    pub async fn transcription_async(&self, request: MediaTranscriptionRequest) -> Result<MediaAudioJob, ApiError> {
-        self.audio_async(Ask::Transcription(request), MediaSource::User {}).await
+    pub async fn transcription(&self, request: MediaTranscriptionRequest) -> Result<MediaAudioJob, ApiError> {
+        self.audio(Ask::Transcription(request), MediaSource::User {}).await
     }
 
-    async fn audio_async(&self, ask: Ask, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
+    async fn audio(&self, ask: Ask, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
         self.open_for_work()?;
         if !id_ok(ask.id()) {
             return Err(invalid());
@@ -124,7 +124,7 @@ impl Media {
         {
             return Err(invalid());
         }
-        if let Some(old) = self.known_async(&ask, |old| old.source == source).await? {
+        if let Some(old) = self.known(&ask, |old| old.source == source).await? {
             return shown(&old);
         }
         let changed = || refused("audioAccountChanged");
@@ -152,12 +152,12 @@ impl Media {
                 if q.name.as_ref().is_some_and(|n| !(1..=1000).contains(&n.chars().count())) {
                     return Err(invalid());
                 }
-                let input = self.audio_input_async(&q.input).await?;
-                self.sample_async(&input).await?;
+                let input = self.audio_input(&q.input).await?;
+                self.sample(&input).await?;
                 Some(input)
             }
             Ask::Transcription(q) => {
-                let input = self.audio_input_async(&q.input).await?;
+                let input = self.audio_input(&q.input).await?;
                 let body = transcription_body(model, "file", q).map_err(|_| invalid())?;
                 if q.streaming == Some(true) && !Moss::streams_transcripts(&body) {
                     return Err(invalid());
@@ -176,10 +176,10 @@ impl Media {
             self.now_ms(),
         );
         r.input = input;
-        shown(&self.admit_async(r, Some(Held::Account(account))).await?)
+        shown(&self.admit(r, Some(Held::Account(account))).await?)
     }
 
-    async fn audio_input_async(&self, id: &str) -> Result<MediaInputReference, ApiError> {
+    async fn audio_input(&self, id: &str) -> Result<MediaInputReference, ApiError> {
         let input = self.host.get_input(id.to_string()).await.map_err(|_| invalid())?;
         match (input.kind, input.phase, input.hash) {
             (MediaInputKind::Audio, MediaInputPhase::Ready, Some(hash)) => Ok(MediaInputReference {
@@ -194,7 +194,7 @@ impl Media {
         }
     }
 
-    async fn sample_async(&self, input: &MediaInputReference) -> Result<(Vec<u8>, String), ApiError> {
+    async fn sample(&self, input: &MediaInputReference) -> Result<(Vec<u8>, String), ApiError> {
         let format = sample_format(&input.mime).filter(|_| input.size <= SAMPLE_MAX).ok_or_else(invalid)?;
         let content = self.host.input_content(input.id.clone()).await.map_err(|_| invalid())?;
         let mime = input.mime.clone();
@@ -207,67 +207,67 @@ impl Media {
         Ok((bytes, format!("sample.{format}")))
     }
 
-    pub(super) async fn generate_audio_async(self: &Arc<Self>, r: &Record, account: &Account, stop: &Stop) {
+    pub(super) async fn generate_audio(self: &Arc<Self>, r: &Record, account: &Account, stop: &Stop) {
         let id = r.id();
         let model = account.model.as_str();
         match &r.ask {
             Ask::Speakers(q) => match Moss::prepare_speakers(model, &q.speakers, &q.segments, q.format.as_str()) {
-                Ok(body) => self.follow_async(id, &account.key, "/audio/speech/speakers", &body, stop).await,
-                Err(e) => self.failed_async(id, e.outcome).await,
+                Ok(body) => self.follow(id, &account.key, "/audio/speech/speakers", &body, stop).await,
+                Err(e) => self.failed(id, e.outcome).await,
             },
             Ask::VoiceDesign(q) => match Moss::prepare_design(model, &q.text, &q.instruction, q.format.as_str()) {
-                Ok(body) => self.follow_async(id, &account.key, "/audio/voice/generations", &body, stop).await,
-                Err(e) => self.failed_async(id, e.outcome).await,
+                Ok(body) => self.follow(id, &account.key, "/audio/voice/generations", &body, stop).await,
+                Err(e) => self.failed(id, e.outcome).await,
             },
             Ask::Clone(q) => {
                 let sample = match r.input.as_ref() {
-                    Some(i) => self.sample_async(i).await,
+                    Some(i) => self.sample(i).await,
                     None => Err(invalid()),
                 };
                 let Ok((bytes, name)) = sample else {
-                    return self.failed_async(id, Outcome::NotSubmitted).await;
+                    return self.failed(id, Outcome::NotSubmitted).await;
                 };
                 match self.moss.clone_voice(&account.key, bytes, &name, q.name.as_deref(), stop).await {
                     // Once cloned, record the voice regardless of concurrent cancellation.
                     Ok(voice) => {
                         let _ = self
-                            .change_async(id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| {
+                            .change(id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| {
                                 r.made = Some(MediaAudioResult::Clone { voice });
                                 r.phase = Phase::Ready;
                                 r.problem.clear();
                             })
                             .await;
                     }
-                    Err(e) if !stop.aborted() => self.failed_async(id, e.outcome).await,
+                    Err(e) if !stop.aborted() => self.failed(id, e.outcome).await,
                     Err(_) => {}
                 }
             }
             Ask::Transcription(q) => {
                 let Some(input) = &r.input else {
-                    return self.failed_async(id, Outcome::NotSubmitted).await;
+                    return self.failed(id, Outcome::NotSubmitted).await;
                 };
-                let file = match self.upload_async(id, input, account, stop).await {
+                let file = match self.upload(id, input, account, stop).await {
                     Ok(file) => file,
-                    Err(outcome) => return self.failed_async(id, outcome).await,
+                    Err(outcome) => return self.failed(id, outcome).await,
                 };
                 let body = match transcription_body(model, &file, q) {
                     Ok(body) => body,
-                    Err(e) => return self.failed_async(id, e.outcome).await,
+                    Err(e) => return self.failed(id, e.outcome).await,
                 };
                 if stop.aborted() {
                     return;
                 }
                 if q.streaming == Some(true) {
-                    self.receive_transcript_async(id, account, &body, stop).await;
+                    self.receive_transcript(id, account, &body, stop).await;
                 } else {
-                    self.follow_async(id, &account.key, "/audio/transcriptions", &body, stop).await;
+                    self.follow(id, &account.key, "/audio/transcriptions", &body, stop).await;
                 }
             }
-            Ask::Image(_) | Ask::Speech(_) | Ask::Understanding(_) => self.failed_async(id, Outcome::Unknown).await,
+            Ask::Image(_) | Ask::Speech(_) | Ask::Understanding(_) => self.failed(id, Outcome::Unknown).await,
         }
     }
 
-    async fn receive_transcript_async(&self, id: &str, account: &Account, body: &MossBody, stop: &Stop) {
+    async fn receive_transcript(&self, id: &str, account: &Account, body: &MossBody, stop: &Stop) {
         let mut text = String::new();
         let mut segments: Vec<MediaAudioSegment> = vec![];
         let mut seen: HashSet<i64> = HashSet::new();
@@ -289,7 +289,7 @@ impl Media {
                     text.push_str(&more);
                     dirty = true;
                     if saved.is_none_or(|at| at.elapsed() >= CHECKPOINT) {
-                        self.save_transcript_async(id, &text, &segments, &usage, false).await;
+                        self.save_transcript(id, &text, &segments, &usage, false).await;
                         saved = Some(Instant::now());
                         dirty = false;
                     }
@@ -301,33 +301,33 @@ impl Media {
                     }
                     segments.push(segment);
                     usage = said.or(usage.take());
-                    self.save_transcript_async(id, &text, &segments, &usage, false).await;
+                    self.save_transcript(id, &text, &segments, &usage, false).await;
                     saved = Some(Instant::now());
                     dirty = false;
                 }
                 TranscriptionEvent::Done { text: whole, usage: said } => {
                     text = whole;
                     usage = said.or(usage.take());
-                    self.save_transcript_async(id, &text, &segments, &usage, true).await;
+                    self.save_transcript(id, &text, &segments, &usage, true).await;
                     dirty = false;
                 }
             }
         }
         let streamed = stream.finish(mine_error).await;
         if dirty {
-            self.save_transcript_async(id, &text, &segments, &usage, false).await;
+            self.save_transcript(id, &text, &segments, &usage, false).await;
         }
         match streamed {
             Ok(()) | Err(StreamError::Stopped) => {}
-            Err(StreamError::Vendor(e)) => self.failed_async(id, e.outcome).await,
-            Err(StreamError::Mine(_)) => self.failed_async(id, Outcome::Unknown).await,
+            Err(StreamError::Vendor(e)) => self.failed(id, e.outcome).await,
+            Err(StreamError::Mine(_)) => self.failed(id, Outcome::Unknown).await,
         }
     }
 
-    async fn save_transcript_async(&self, id: &str, text: &str, segments: &[MediaAudioSegment], usage: &Option<MediaAudioUsage>, complete: bool) {
+    async fn save_transcript(&self, id: &str, text: &str, segments: &[MediaAudioSegment], usage: &Option<MediaAudioUsage>, complete: bool) {
         if !complete {
             let _ = self
-                .change_async(id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| {
+                .change(id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| {
                     r.made = Some(MediaAudioResult::Transcription {
                         text: text.to_string(),
                         segments: segments.to_vec(),
@@ -338,7 +338,7 @@ impl Media {
             return;
         }
         let ready = self
-            .change_async(id, &[Phase::Generating], |r| {
+            .change(id, &[Phase::Generating], |r| {
                 r.made = Some(MediaAudioResult::Transcription {
                     text: text.to_string(),
                     segments: segments.to_vec(),
@@ -350,7 +350,7 @@ impl Media {
             .await;
         if !matches!(ready, Ok(true)) {
             let _ = self
-                .change_async(id, &[Phase::Canceled, Phase::Unknown], |r| {
+                .change(id, &[Phase::Canceled, Phase::Unknown], |r| {
                     r.made = Some(MediaAudioResult::Transcription {
                         text: text.to_string(),
                         segments: segments.to_vec(),
@@ -361,15 +361,15 @@ impl Media {
         }
     }
 
-    pub(super) async fn tidy_audio_async(&self, id: &str) {
+    pub(super) async fn tidy_audio(&self, id: &str) {
         let _one = self.cleaning.lock().await;
-        let Ok(r) = self.found_async(id).await else { return };
+        let Ok(r) = self.found(id).await else { return };
         let ended = matches!(r.phase, Phase::Ready | Phase::Failed) || (r.phase == Phase::Canceled && r.remote_task.is_none());
         if !ended || r.remote.iter().any(|f| f.unresolved()) {
             return;
         }
         let pending = t("server.media.audioCleanupPending", &[]);
-        let cleaned = match self.remove_remote_async(id).await {
+        let cleaned = match self.remove_remote(id).await {
             Ok(()) => {
                 if r.input.is_some() && r.made.is_none() {
                     self.host.release_input_pins(id.to_string()).await
@@ -387,32 +387,29 @@ impl Media {
                 pending
             }
         };
-        if let Err(e) = self
-            .change_async(id, &[Phase::Ready, Phase::Failed, Phase::Canceled], |r| r.problem = said)
-            .await
-        {
+        if let Err(e) = self.change(id, &[Phase::Ready, Phase::Failed, Phase::Canceled], |r| r.problem = said).await {
             tracing::warn!(media_id = %id, error = %e.message, "media cleanup state update failed");
         }
     }
 
-    async fn audio_job_async(&self, id: &str) -> Result<Record, ApiError> {
-        self.found_async(id).await.ok().filter(|r| r.ask.is_audio()).ok_or_else(|| refused("missing"))
+    async fn audio_job(&self, id: &str) -> Result<Record, ApiError> {
+        self.found(id).await.ok().filter(|r| r.ask.is_audio()).ok_or_else(|| refused("missing"))
     }
 
-    pub async fn audio_resume_async(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
-        shown(&self.resumed_async(self.audio_job_async(id).await?).await?)
+    pub async fn audio_resume(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
+        shown(&self.resumed(self.audio_job(id).await?).await?)
     }
 
-    async fn cleanable_audio_async(&self, id: &str) -> Result<Record, ApiError> {
-        let r = self.audio_job_async(id).await?;
+    async fn cleanable_audio(&self, id: &str) -> Result<Record, ApiError> {
+        let r = self.audio_job(id).await?;
         if !matches!(r.phase, Phase::Ready | Phase::Failed) {
             return Err(refused("busy"));
         }
         Ok(r)
     }
 
-    pub async fn preview_audio_cleanup_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let r = self.cleanable_audio_async(id).await?;
+    pub async fn preview_audio_cleanup(&self, id: &str) -> Result<Preview, ApiError> {
+        let r = self.cleanable_audio(id).await?;
         let count = r.remote.iter().filter(|f| f.kept()).count() as i64;
         let does = if count == 0 {
             vec![]
@@ -425,9 +422,9 @@ impl Media {
         Ok(Preview { does })
     }
 
-    pub async fn audio_cleanup_async(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
-        self.cleanable_audio_async(id).await?;
-        self.tidy_audio_async(id).await;
-        shown(&self.found_async(id).await?)
+    pub async fn audio_cleanup(&self, id: &str) -> Result<MediaAudioJob, ApiError> {
+        self.cleanable_audio(id).await?;
+        self.tidy_audio(id).await;
+        shown(&self.found(id).await?)
     }
 }

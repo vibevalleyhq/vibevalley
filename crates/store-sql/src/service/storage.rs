@@ -35,6 +35,8 @@ fn attachment_from_model(row: attachment::Model) -> Attachment {
         name: row.name,
         r#type: row.content_type,
         size: row.size,
+        width: None,
+        height: None,
     }
 }
 

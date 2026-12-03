@@ -124,7 +124,7 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
             };
             if let OutboxEvent::SessionRemember { agent, text, repo } = delivery.decode_event().map_err(|e| format!("invalid remember outbox event: {e}"))?
                 && let Err(e) = store
-                    .write_async(&Note {
+                    .write(&Note {
                         agent,
                         text,
                         repo: repo.unwrap_or_default(),
@@ -152,7 +152,7 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
                 session,
             } = delivery.decode_event().map_err(|e| format!("invalid issue episode outbox event: {e}"))?
                 && let Err(e) = store
-                    .record_episode_async(&agent, title.as_deref(), &text, repo.as_deref(), session.as_deref(), ActorKind::System)
+                    .record_episode(&agent, title.as_deref(), &text, repo.as_deref(), session.as_deref(), ActorKind::System)
                     .await
             {
                 return Err(e.message);

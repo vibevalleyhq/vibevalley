@@ -1397,9 +1397,11 @@ fn apply_json_object_patch(map: &LoroMap, patch: &Value) -> Result<(), CollabErr
     Ok(())
 }
 
-fn json_to_loro_value(value: &Value) -> LoroValue {
-    match value {
-        Value::Null => LoroValue::Null,
+vibevalley_kit::mirror_enum!(
+    fn json_to_loro_value(&Value) -> LoroValue {
+        Null
+    }
+    extra {
         Value::Bool(b) => LoroValue::Bool(*b),
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
@@ -1407,7 +1409,7 @@ fn json_to_loro_value(value: &Value) -> LoroValue {
             } else {
                 LoroValue::Double(n.as_f64().unwrap_or(0.0))
             }
-        }
+        },
         Value::String(s) => LoroValue::from(s.as_str()),
         Value::Array(items) => LoroValue::List(items.iter().map(json_to_loro_value).collect::<Vec<_>>().into()),
         Value::Object(map) => {
@@ -1416,13 +1418,15 @@ fn json_to_loro_value(value: &Value) -> LoroValue {
                 out.insert(k.clone(), json_to_loro_value(v));
             }
             LoroValue::Map(out.into())
-        }
+        },
     }
-}
+);
 
-fn loro_to_json(value: &LoroValue) -> Value {
-    match value {
-        LoroValue::Null => Value::Null,
+vibevalley_kit::mirror_enum!(
+    fn loro_to_json(&LoroValue) -> Value {
+        Null
+    }
+    extra {
         LoroValue::Bool(b) => Value::Bool(*b),
         LoroValue::I64(i) => Value::Number((*i).into()),
         LoroValue::Double(f) => serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number),
@@ -1439,10 +1443,10 @@ fn loro_to_json(value: &LoroValue) -> Value {
                 obj.insert(k.to_string(), v);
             }
             Value::Object(obj)
-        }
+        },
         LoroValue::Container(cid) => Value::String(cid.to_string()),
     }
-}
+);
 
 fn project_doc(doc: &LoroDoc) -> DocSnapshot {
     let mut texts = BTreeMap::new();

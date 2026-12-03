@@ -4,6 +4,15 @@ import { dirname, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 
+/** Hard UTF-8 byte ceiling on root `AGENTS.md` to prevent L1 always-on context bloat. */
+const AGENTS_MD_MAX_BYTES = 10_000;
+/** Hard UTF-8 byte ceiling on subdirectory `AGENTS.md` files (L1.5 directory rules). */
+const SUBDIR_AGENTS_MD_MAX_BYTES = 5_000;
+/** Soft UTF-8 byte warning threshold on `docs/subsystems/*.md` (advisory only). */
+const SUBSYSTEM_DOC_WARN_BYTES = 8_000;
+/** Soft UTF-8 byte warning threshold on other L3 deep reference docs (advisory only). */
+const L3_DOC_WARN_BYTES = 15_000;
+
 const LINK = /\]\(([^)\s]+)\)/gu;
 
 /** A path with a folder and a source file's extension; files in the user's home (`orchestrator/orchestrator.jsonl`) have none of these. */
@@ -90,6 +99,12 @@ function agentsDirectoryTreeErrors(): string[] {
     return hasWorkspaceRootDirs ? ["AGENTS.md: missing file"] : [];
   }
   const text = readFileSync(agentsPath, "utf8");
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > AGENTS_MD_MAX_BYTES) {
+    errors.push(
+      `AGENTS.md: ${bytes} bytes exceeds ${AGENTS_MD_MAX_BYTES}-byte L1 context ceiling. Fix: do not trim words around the limit — read the whole file and rewrite via vv-docs, sinking directory details into crates/AGENTS.md, apps/AGENTS.md, or docs/, and deleting rules already enforced by static checks. See docs/AGENTS.md`,
+    );
+  }
   const match = /^## 目录\s*\n+```[^\n]*\n([\s\S]*?)\n```/mu.exec(text);
   if (!match?.[1]) return ["AGENTS.md: missing fenced directory tree under `## 目录`"];
 
@@ -141,9 +156,41 @@ function agentsDirectoryTreeErrors(): string[] {
   return errors;
 }
 
+function docBudgetCheck(trackedFiles: readonly string[]): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  for (const file of trackedFiles) {
+    const bytes = Buffer.byteLength(readFileSync(resolve(root, file), "utf8"), "utf8");
+    if (file.endsWith("/AGENTS.md")) {
+      if (bytes > SUBDIR_AGENTS_MD_MAX_BYTES) {
+        errors.push(
+          `${file}: ${bytes} bytes exceeds ${SUBDIR_AGENTS_MD_MAX_BYTES}-byte L1.5 directory ceiling. Fix: do not trim words around the limit — read the whole file and rewrite via vv-docs, removing machine-checked rules. See docs/AGENTS.md`,
+        );
+      }
+    } else if (file.startsWith("docs/subsystems/") && bytes > SUBSYSTEM_DOC_WARN_BYTES) {
+      warnings.push(
+        `doc budget warn: ${file} is ${bytes} bytes (> ${SUBSYSTEM_DOC_WARN_BYTES}-byte subsystem soft threshold; consider whole-doc rewrite via vv-docs)`,
+      );
+    } else if (
+      file.startsWith("docs/") &&
+      file !== "docs/README.md" &&
+      !file.startsWith("docs/subsystems/") &&
+      !file.startsWith("docs/reference/") &&
+      !file.startsWith("docs/upstream/") &&
+      bytes > L3_DOC_WARN_BYTES
+    ) {
+      warnings.push(`doc budget warn: ${file} is ${bytes} bytes (> ${L3_DOC_WARN_BYTES}-byte L3 soft threshold; consider whole-doc rewrite via vv-docs)`);
+    }
+  }
+  return { errors, warnings };
+}
+
 const documents = new Map<string, string>(files.filter((file) => file.startsWith("docs/")).map((file) => [file, readFileSync(resolve(root, file), "utf8")]));
 broken.push(...indexCoverageErrors(documents));
 broken.push(...agentsDirectoryTreeErrors());
+const budget = docBudgetCheck(files);
+broken.push(...budget.errors);
+for (const w of budget.warnings) console.warn(w);
 for (const b of broken) console.error(`doc links: broken ${b}`);
 if (broken.length > 0) process.exit(1);
 console.log(`doc links: ${files.length} files ok`);

@@ -11,27 +11,27 @@ use crate::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_docume
 
 impl NoteManager {
     /// Projects `structure/doc.json` of a note into [`DocView`].
-    pub async fn doc_view_async(&self, id: &str) -> Result<DocView, ApiError> {
-        self.flush_pending_writes_async(id).await;
-        let row = self.row_async(id).await?;
+    pub async fn doc_view(&self, id: &str) -> Result<DocView, ApiError> {
+        self.flush_pending_writes(id).await;
+        let row = self.row(id).await?;
         let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
-        let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let raw_files = self.storage.read_all_raw(&row.id, None).await?;
         Ok(project_doc_view(&row.id, &row.title, &raw_files))
     }
 
     /// Appends or inserts a [`DocBlock`] into `structure/doc.json` through the collaborative write path.
-    pub async fn doc_append_block_async(&self, maker: &Maker, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+    pub async fn doc_append_block(&self, maker: &Maker, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
+        self.flush_pending_writes(&req.id).await;
+        let row = self.row(&req.id).await?;
         let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
 
-        let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
+        let raw_files = self.storage.read_all_raw(&row.id, None).await?;
         let mut doc = if let Some(bytes) = raw_files.get("structure/doc.json")
             && let Ok(text) = std::str::from_utf8(bytes)
         {
@@ -43,7 +43,7 @@ impl NoteManager {
         append_block(&mut doc, req.block.clone(), req.after_block_id.as_deref());
         let encoded = serialize_doc_document(&doc).map_err(refused)?;
         let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Append block".to_owned()), self.host.now());
-        self.write_files_with_meta_async(
+        self.write_files_with_meta(
             maker,
             &NoteFileWriteRequest {
                 id: row.id.clone(),
@@ -62,11 +62,11 @@ impl NoteManager {
         )
         .await?;
 
-        self.doc_view_async(&row.id).await
+        self.doc_view(&row.id).await
     }
 
     /// Applies incremental [`DocMutationOp`] operations to a `doc` note cleanly via Loro CRDT.
-    pub async fn doc_apply_ops_async(&self, maker: &Maker, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
+    pub async fn doc_apply_ops(&self, maker: &Maker, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
         let outcome = self
             .commit_note_tx(&req.id, |mut ctx| async move {
                 let ty = ctx.row.note_type;
@@ -99,7 +99,7 @@ impl NoteManager {
 
                 let written_metas = self
                     .storage
-                    .write_files_async(
+                    .write_files(
                         &ctx.row.id,
                         ty,
                         &ctx.row.title,

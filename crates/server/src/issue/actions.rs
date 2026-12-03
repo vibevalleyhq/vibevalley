@@ -35,6 +35,20 @@ impl From<BoardError> for ApiError {
     }
 }
 
+impl vibevalley_kit::core::fault::Reportable for BoardError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::NoIssue(_) => ErrorClass::NotFound,
+            Self::Refused(_) | Self::WordsRequired | Self::NoRoom(_) | Self::Other(_) => ErrorClass::Conflict,
+            Self::Busy(_) => ErrorClass::Unavailable,
+            Self::Store(err) => err.error_class(),
+            Self::Durable(_) | Self::Agent(_) => ErrorClass::Internal,
+            Self::Api(api) => ErrorClass::from_http_status(api.biz_code.meta().status),
+        }
+    }
+}
+
 pub(super) fn api(e: BoardError) -> ApiError {
     match e {
         BoardError::NoIssue(r) => ApiError::new(BizCode::IssueNotFound, t("server.issue.issueRef", &[("ref", r.into())])).with_next(vec![look_in_issues()]),
@@ -135,7 +149,7 @@ fn settle(item: &Issue, to: IssueStatus, text: &str, receipt: Option<&DeliveryRe
     Ok(Settled { mv, to, said })
 }
 
-async fn helper_name_async(board: &Board, item: &Issue) -> String {
+async fn helper_name(board: &Board, item: &Issue) -> String {
     match item.latest_session_id() {
         Some(s) => board.session_async(s).await.map(|s| s.name).unwrap_or_else(|| t("server.issue.helper", &[])),
         None => t("server.issue.helper", &[]),
@@ -143,8 +157,8 @@ async fn helper_name_async(board: &Board, item: &Issue) -> String {
 }
 
 /// `movesWords`: a settled move in words, one step a line.
-async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<Vec<String>, ApiError> {
-    let driver = board.runtime().driver();
+async fn moves_words(board: &Board, item: &Issue, s: &Settled) -> Result<Vec<String>, ApiError> {
+    let execution = board.execution();
     let name = match s.mv {
         // `readyOf`: what starting it would refuse, its preview refuses.
         Move::Start => {
@@ -160,20 +174,20 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
                 ]
             };
             if let Some(id) = id {
-                if let Some(profile) = driver.profile_info(id) {
+                if let Some(profile) = execution.profile_info(id) {
                     if profile.is_external {
                         let track = Settled {
                             mv: Move::Track,
                             to: s.to,
                             said: s.said.clone(),
                         };
-                        return Ok(move_lines_async(board, item, &track, None).await);
+                        return Ok(move_lines(board, item, &track, None).await);
                     }
                     Some(profile.name)
                 } else {
-                    // Driver without profile registry (e.g. standalone RuntimeDriver) checks via `driver.check`.
-                    driver
-                        .check(id)
+                    // Driver without profile registry (e.g. standalone RuntimeDriver) checks via `check_agent`.
+                    execution
+                        .check_agent(id)
                         .map_err(|_| refused_t(BizCode::IssueRefused, "server.issue.profileGone", &[("id", id.into())]).with_next(pick()))?;
                     None
                 }
@@ -184,12 +198,12 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
         }
         _ => None,
     };
-    Ok(move_lines_async(board, item, s, name).await)
+    Ok(move_lines(board, item, s, name).await)
 }
 
-async fn move_lines_async(board: &Board, item: &Issue, s: &Settled, name: Option<String>) -> Vec<String> {
+async fn move_lines(board: &Board, item: &Issue, s: &Settled, name: Option<String>) -> Vec<String> {
     let n = format!("#{}", item.number);
-    let helper = helper_name_async(board, item).await;
+    let helper = helper_name(board, item).await;
     let agent = || name.clone().unwrap_or_else(|| item.assigned_agent().unwrap_or("claude").to_string());
     match s.mv {
         Move::Start => {
@@ -243,7 +257,7 @@ async fn move_lines_async(board: &Board, item: &Issue, s: &Settled, name: Option
             &[("status", t(&format!("shared.status.{}", s.to.as_str()), &[]).into())],
         )],
         Move::Complete => {
-            if !item.was_sent() && board.on_board_async(item).await.is_none() {
+            if !item.was_sent() && board.on_board(item).await.is_none() {
                 return vec![t("server.issue.does.completeNone", &[("n", n.into())])];
             }
             vec![
@@ -270,7 +284,7 @@ fn resolve_agent(board: &Board, agent: &str) -> String {
     if agent.is_empty() {
         return String::new();
     }
-    board.runtime().driver().resolve_agent_key(agent)
+    board.execution().resolve_agent_key(agent)
 }
 
 fn edit_rewords(edit: &IssueUpdate) -> bool {
@@ -321,6 +335,8 @@ fn apply_preview_edit(item: &mut Issue, edit: &IssueUpdate) {
                         name: id.clone(),
                         r#type: String::new(),
                         size: 0,
+                        width: None,
+                        height: None,
                     })
             })
             .collect();
@@ -352,21 +368,20 @@ fn apply_preview_edit(item: &mut Issue, edit: &IssueUpdate) {
 impl Board {
     /// Lists issues filtered and sorted using `self.ctx().clock`.
     pub async fn list_async(&self, filter: &IssueFilter) -> Result<Vec<Issue>, ApiError> {
-        self.issue_list_endpoint_async(filter, self.ctx().clock.as_ref()).await
+        self.issue_list_endpoint(filter, self.ctx().clock.as_ref()).await
     }
 
     /// Looks up an issue by id, number, or `#number`, returning `IssueNotFound` on miss.
     pub async fn get_async(&self, reference: &str) -> Result<Issue, ApiError> {
         self.issue_async(reference)
-            .await
-            .map_err(api)?
+            .await?
             .ok_or_else(|| api(BoardError::NoIssue(reference.to_string())))
     }
 
     /// Returns the diff for `reference`, optionally computing changes since `since_tree`.
     pub async fn diff_async(&self, reference: &str, since_tree: Option<&str>) -> Result<Changes, ApiError> {
         let item = self.get_async(reference).await?;
-        self.changes_of_async(&item, since_tree).await
+        self.changes_of(&item, since_tree).await
     }
 
     /// Creates an issue from an [`IssueRequest`] (used by tools and `issue.create`).
@@ -382,7 +397,7 @@ impl Board {
     ) -> Result<Issue, ApiError> {
         let raw_agent = req.agent.as_deref().unwrap_or("");
         let agent = resolve_agent(self, raw_agent);
-        let on_duty = self.runtime().driver().profile_info(&agent).is_some_and(|p| p.is_orchestrator);
+        let on_duty = self.execution().profile_info(&agent).is_some_and(|p| p.is_orchestrator);
         let new = NewIssue {
             title: req.title.clone(),
             description: req.description.clone().unwrap_or_default(),
@@ -412,7 +427,7 @@ impl Board {
             relations: req.relations.clone().unwrap_or_default(),
             body_note_id: req.body_note_id.clone(),
         };
-        self.create_async(new).await.map_err(api)
+        Ok(self.create_async(new).await?)
     }
 
     /// Updates an issue from an [`IssueUpdateInput`] (used by tools and `issue.update`).
@@ -438,7 +453,7 @@ impl Board {
             relations: input.relations,
         };
         let id = self.get_async(&input.id).await?.id;
-        self.edit_async(&id, &upd).await.map_err(api)
+        Ok(self.edit_async(&id, &upd).await?)
     }
 
     /// Moves an issue according to [`IssueStatusUpdateInput`] (used by tools and `issue.status.update`).
@@ -448,10 +463,10 @@ impl Board {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue, ApiError>> + Send + 'a>> {
         Box::pin(async move {
             let mut item = self.get_async(&input.id).await?;
-            Self::verify_approval(&item, input.status, input.revision.as_ref()).map_err(api)?;
+            Self::verify_approval(&item, input.status, input.revision.as_ref())?;
             if let Some(mut edit) = input.edit.clone() {
                 edit.agent = edit.agent.map(|a| resolve_agent(self, &a));
-                item = self.edit_async(&item.id, &edit).await.map_err(api)?;
+                item = self.edit_async(&item.id, &edit).await?;
             }
             if let Some(raw_agent) = &input.agent {
                 let agent = resolve_agent(self, raw_agent);
@@ -472,29 +487,28 @@ impl Board {
                         } else {
                             vec![]
                         };
-                        self.hand_over_and_move_async(&item.id, &agent, words, &findings).await.map_err(api)?;
+                        self.hand_over_and_move_async(&item.id, &agent, words, &findings).await?;
                         return self.get_async(&item.id).await;
                     }
                     let edit = IssueUpdate {
                         agent: Some(agent),
                         ..Default::default()
                     };
-                    item = self.edit_async(&item.id, &edit).await.map_err(api)?;
+                    item = self.edit_async(&item.id, &edit).await?;
                 }
             }
             let settled = settle(&item, input.status, input.text.as_deref().unwrap_or(""), input.delivery_receipt.as_ref())?;
             if input.status == IssueStatus::Todo && item.mandate.strength == vibevalley_protocol::MandateStrength::Inferred {
                 let mut upgraded = vibevalley_protocol::IssueMandate::explicit("user", item.mandate.auto_submit_pr);
                 upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
-                self.set_mandate_async(&item.id, upgraded).await.map_err(api)?;
+                self.set_mandate_async(&item.id, upgraded).await?;
             }
             let words = (!settled.said.is_empty()).then_some(settled.said.as_str());
             if settled.mv == Move::Round && words.is_some() && item.stage.state == IssueStageKind::Reviewing {
-                self.review_async(&item.id, false, &findings_of(&settled.said), "", None).await.map_err(api)?;
+                self.review_async(&item.id, false, &findings_of(&settled.said), "", None).await?;
             } else {
                 self.move_with_receipt_async(&item.id, input.status, words, input.revision.as_ref(), input.delivery_receipt.clone())
-                    .await
-                    .map_err(api)?;
+                    .await?;
             }
             self.get_async(&item.id).await
         })
@@ -506,15 +520,15 @@ impl Board {
         if item.status != IssueStatus::InReview {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.nothingToAccept", &[]).with_next(next_steps(&item)));
         }
-        self.review_async(
-            &item.id,
-            input.pass,
-            &input.findings.unwrap_or_default(),
-            input.text.as_deref().unwrap_or(""),
-            input.revision.as_ref(),
-        )
-        .await
-        .map_err(api)
+        Ok(self
+            .review_async(
+                &item.id,
+                input.pass,
+                &input.findings.unwrap_or_default(),
+                input.text.as_deref().unwrap_or(""),
+                input.revision.as_ref(),
+            )
+            .await?)
     }
 
     /// `issue.comment.create`: sends words to the issue's helper directly without channel routing.
@@ -523,14 +537,14 @@ impl Board {
         if item.status.is_closed() {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.closedReopen", &[]));
         }
-        self.tell_async(&item.id, text).await.map_err(api)
+        Ok(self.tell_async(&item.id, text).await?)
     }
 
     /// `issue.refine`: starts a drafting session for an issue in backlog with optional pre-loaded discussion text.
     pub async fn refine_with_discussion_async(&self, input: &IssueRefineInput, discussion: &str) -> Result<Issue, ApiError> {
         let mut item = self.get_async(&input.id).await?;
         if let Some(edit) = &input.edit {
-            item = self.edit_async(&item.id, edit).await.map_err(api)?;
+            item = self.edit_async(&item.id, edit).await?;
         }
         if item.status != IssueStatus::Backlog {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.refinement.onlyBacklog", &[]).with_next(next_steps(&item)));
@@ -543,7 +557,7 @@ impl Board {
             ));
         }
         let said = input.text.as_deref().unwrap_or("").trim().to_string();
-        self.refine_with_async(&item.id, &said, discussion).await.map_err(api)?;
+        self.refine_with_async(&item.id, &said, discussion).await?;
         self.get_async(&item.id).await
     }
 
@@ -552,13 +566,13 @@ impl Board {
         self.refine_with_discussion_async(input, "").await
     }
 
-    pub(crate) async fn changes_of_async(&self, item: &Issue, _since_tree: Option<&str>) -> Result<Changes, ApiError> {
-        let dir = if let Some(s) = self.on_board_async(item).await
+    pub(crate) async fn changes_of(&self, item: &Issue, _since_tree: Option<&str>) -> Result<Changes, ApiError> {
+        let dir = if let Some(s) = self.on_board(item).await
             && let Some(cwd) = s.cwd.as_deref().filter(|c| !c.is_empty())
         {
             PathBuf::from(cwd)
         } else {
-            self.resolve_issue_cwd_async(item, true)
+            self.resolve_issue_cwd(item, true)
                 .await
                 .ok_or_else(|| refused_t(BizCode::IssueRefused, "server.issue.notStarted", &[]))?
         };
@@ -566,13 +580,13 @@ impl Board {
         let Some(repos) = self.repos() else {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.notStarted", &[]));
         };
-        repos.diff_dir_async(&repo_label, &dir).await
+        repos.diff_dir(&repo_label, &dir).await
     }
 
     // --- Router dispatch helpers for all 17 `Issue*` endpoints ---
 
-    pub(crate) async fn issue_list_endpoint_async(&self, filter: &IssueFilter, clock: &dyn Clock) -> Result<Vec<Issue>, ApiError> {
-        let issues = self.issues_async().await.map_err(api)?;
+    pub(crate) async fn issue_list_endpoint(&self, filter: &IssueFilter, clock: &dyn Clock) -> Result<Vec<Issue>, ApiError> {
+        let issues = self.issues_async().await?;
         Ok(vibevalley_core::pick_issues(&issues, filter, clock.now_ms()))
     }
 
@@ -581,17 +595,17 @@ impl Board {
         input: &vibevalley_protocol::IssueRetroGetInput,
         clock: &dyn Clock,
     ) -> Result<vibevalley_protocol::IssueRetroReport, ApiError> {
-        let issues = self.issues_async().await.map_err(api)?;
+        let issues = self.issues_async().await?;
         let window = input.window.unwrap_or(vibevalley_protocol::RetroWindow::Days7);
         Ok(vibevalley_core::issue_retro(&issues, window, clock.now_ms()))
     }
 
-    pub(crate) async fn repo_health_inputs_async(&self) -> Vec<vibevalley_core::RepoHealthInput> {
+    pub(crate) async fn repo_health_inputs(&self) -> Vec<vibevalley_core::RepoHealthInput> {
         let Some(repos) = &self.repos else {
             return Vec::new();
         };
         repos
-            .list_summaries_async()
+            .list_summaries()
             .await
             .into_iter()
             .map(|r| vibevalley_core::RepoHealthInput {
@@ -602,14 +616,14 @@ impl Board {
     }
 
     pub(crate) async fn repo_health_list_async(&self, evaluated_at: i64) -> Result<Vec<RepoHealth>, ApiError> {
-        let (issues, sessions, repos) = tokio::join!(self.issues_async(), self.sessions_async(), self.repo_health_inputs_async());
-        let issues = issues.map_err(api)?;
-        let sessions = sessions.map_err(api)?;
+        let (issues, sessions, repos) = tokio::join!(self.issues_async(), self.sessions_async(), self.repo_health_inputs());
+        let issues = issues?;
+        let sessions = sessions?;
         Ok(vibevalley_core::assess_repos_health(&repos, &issues, &sessions, evaluated_at))
     }
 
     pub(crate) async fn repo_summaries_with_health_async(&self, repo: &crate::repo::Repo, evaluated_at: i64) -> Vec<vibevalley_protocol::RepoSummary> {
-        let mut summaries = repo.list_summaries_async().await;
+        let mut summaries = repo.list_summaries().await;
         if summaries.is_empty() {
             return summaries;
         }
@@ -631,14 +645,14 @@ impl Board {
         summaries
     }
 
-    async fn save_triage_store_async(&self, store: &super::board::TriageStore) -> Result<(), ApiError> {
+    async fn save_triage_store(&self, store: &super::board::TriageStore) -> Result<(), ApiError> {
         let json = serde_json::to_string_pretty(store).map_internal()?;
         tokio::fs::write(&self.triage_path, json).await.map_internal()
     }
 
     pub(crate) async fn triage_list_async(&self, clock: &dyn Clock) -> Result<Vec<BacklogTriageSuggestion>, ApiError> {
-        let (issues, repos) = tokio::join!(self.issues_async(), self.repo_health_inputs_async());
-        let issues = issues.map_err(api)?;
+        let (issues, repos) = tokio::join!(self.issues_async(), self.repo_health_inputs());
+        let issues = issues?;
         let store = self.triage.lock().await;
         let mut out = vibevalley_core::suggest_backlog_triage(&issues, &repos, clock.now_ms(), &store.dismissed);
         for custom in &store.custom {
@@ -679,10 +693,10 @@ impl Board {
         if reason.is_empty() {
             return Err(ApiError::new(BizCode::IssueRefused, t("server.issue.triage.emptyReason", &[])));
         }
-        let all_issues = self.issues_async().await.map_err(api)?;
+        let all_issues = self.issues_async().await?;
         let mut patch = input.patch;
         if let Some(rels) = patch.relations {
-            patch.relations = Some(super::board::resolve_relations(&all_issues, Some(&item.id), &rels).map_err(api)?);
+            patch.relations = Some(super::board::resolve_relations(&all_issues, Some(&item.id), &rels)?);
         }
         let summary = input.summary.trimmed_non_empty().map(String::from).unwrap_or_else(|| reason.to_string());
         let source = match caller {
@@ -702,11 +716,11 @@ impl Board {
         };
         let mut store = self.triage.lock().await;
         store.custom.push(suggestion.clone());
-        self.save_triage_store_async(&store).await?;
+        self.save_triage_store(&store).await?;
         Ok(suggestion)
     }
 
-    pub(crate) async fn issue_triage_confirm_endpoint_async(&self, input: &BacklogTriageConfirmInput, clock: &dyn Clock) -> Result<AppliedIssue, ApiError> {
+    pub(crate) async fn issue_triage_confirm_endpoint(&self, input: &BacklogTriageConfirmInput, clock: &dyn Clock) -> Result<AppliedIssue, ApiError> {
         let suggestions = self.triage_list_async(clock).await?;
         let suggestion = suggestions
             .into_iter()
@@ -769,7 +783,7 @@ impl Board {
         let mut store = self.triage.lock().await;
         store.custom.retain(|c| c.id != input.id);
         store.dismissed.insert(input.id.clone());
-        self.save_triage_store_async(&store).await?;
+        self.save_triage_store(&store).await?;
         Ok(AppliedIssue::from_issue(updated, self.seq()))
     }
 
@@ -777,14 +791,14 @@ impl Board {
         let mut store = self.triage.lock().await;
         store.custom.retain(|c| c.id != input.id);
         store.dismissed.insert(input.id.clone());
-        self.save_triage_store_async(&store).await?;
+        self.save_triage_store(&store).await?;
         Ok(())
     }
 
-    pub(crate) async fn morning_digest_async(&self, window_start: i64, window_end: i64) -> Result<MorningDigest, ApiError> {
-        let (issues, sessions, repos) = tokio::join!(self.issues_async(), self.sessions_async(), self.repo_health_inputs_async());
-        let issues = issues.map_err(api)?;
-        let sessions = sessions.map_err(api)?;
+    pub(crate) async fn morning_digest(&self, window_start: i64, window_end: i64) -> Result<MorningDigest, ApiError> {
+        let (issues, sessions, repos) = tokio::join!(self.issues_async(), self.sessions_async(), self.repo_health_inputs());
+        let issues = issues?;
+        let sessions = sessions?;
         let mut runs = Vec::new();
         for issue in &issues {
             if let Ok(issue_runs) = self.runs_async(&issue.id).await {
@@ -808,7 +822,7 @@ impl Board {
         let hours = input.window_hours.unwrap_or(24).clamp(1, 168);
         let window_end = clock.now_ms();
         let window_start = window_end.saturating_sub(hours * 60 * 60_000);
-        self.morning_digest_async(window_start, window_end).await
+        self.morning_digest(window_start, window_end).await
     }
 
     pub(crate) async fn issue_create_endpoint_async(&self, req: &IssueRequest) -> Result<AppliedIssue, ApiError> {
@@ -828,7 +842,7 @@ impl Board {
 
     pub(crate) async fn delete_issue(&self, id: &str) -> Result<(), ApiError> {
         let id = self.get_async(id).await?.id;
-        self.remove_async(&id).await.map_err(api)
+        Ok(self.remove_async(&id).await?)
     }
 
     pub(crate) async fn preview_delete_issue(&self, id: &str) -> Result<Preview, ApiError> {
@@ -858,7 +872,7 @@ impl Board {
 
     pub(crate) async fn preview_status_update(&self, input: &IssueStatusUpdateInput) -> Result<Preview, ApiError> {
         let mut item = self.get_async(&input.id).await?;
-        Self::verify_approval(&item, input.status, input.revision.as_ref()).map_err(api)?;
+        Self::verify_approval(&item, input.status, input.revision.as_ref())?;
         if let Some(edit) = &input.edit {
             if edit_rewords(edit) && item.was_sent() {
                 return Err(refused_t(BizCode::IssueRefused, "server.issue.started", &[]));
@@ -871,8 +885,8 @@ impl Board {
                 if input.status != IssueStatus::Todo {
                     return Err(refused_t(BizCode::IssueRefused, "server.issue.handOverOnTodo", &[]));
                 }
-                let driver = self.runtime().driver();
-                if driver.profile_info(&agent).is_none() && driver.check(&agent).is_err() {
+                let execution = self.execution();
+                if execution.profile_info(&agent).is_none() && execution.check_agent(&agent).is_err() {
                     return Err(refused_t(BizCode::IssueRefused, "server.issue.profileGone", &[("id", agent.into())]));
                 }
                 edit::assign(&mut item, &agent, 0);
@@ -883,14 +897,14 @@ impl Board {
                         said: input.text.as_deref().unwrap_or("").trim().to_string(),
                     };
                     return Ok(Preview {
-                        does: moves_words_async(self, &item, &settled).await?,
+                        does: moves_words(self, &item, &settled).await?,
                     });
                 }
             }
         }
         let settled = settle(&item, input.status, input.text.as_deref().unwrap_or(""), input.delivery_receipt.as_ref())?;
         Ok(Preview {
-            does: moves_words_async(self, &item, &settled).await?,
+            does: moves_words(self, &item, &settled).await?,
         })
     }
 
@@ -905,8 +919,7 @@ impl Board {
                         ..Default::default()
                     },
                 )
-                .await
-                .map_err(api)?;
+                .await?;
         }
         let drafts = input
             .tasks
@@ -922,7 +935,7 @@ impl Board {
                 agent: d.agent.clone().filter(|a| !a.trim().is_empty()),
             })
             .collect();
-        let made = self.split_async(&parent.id, drafts).await.map_err(api)?;
+        let made = self.split_async(&parent.id, drafts).await?;
         let mut out = t("server.issue.split.created", &[("n", parent.number.into()), ("count", made.len().into())]);
         for child in made {
             out.push_str(&format!("\n{}: vv://issue/{}", child.title, child.id));
@@ -932,14 +945,14 @@ impl Board {
 
     pub(crate) async fn issue_timeline(&self, id: &str) -> Result<IssueTimeline, ApiError> {
         let item = self.get_async(id).await?;
-        let runs = self.runs_async(&item.id).await.map_err(api)?;
-        let sessions = self.sessions_async().await.map_err(api)?;
+        let runs = self.runs_async(&item.id).await?;
+        let sessions = self.sessions_async().await?;
         Ok(milestones_of(&item, &runs, |s| sessions.iter().find(|x| x.id == s).map(|x| x.name.clone())))
     }
 
     pub(crate) async fn issue_runs(&self, id: &str) -> Result<Vec<Run>, ApiError> {
         let item = self.get_async(id).await?;
-        self.runs_async(&item.id).await.map_err(api)
+        Ok(self.runs_async(&item.id).await?)
     }
 
     pub(crate) async fn issue_diff(
@@ -950,7 +963,7 @@ impl Board {
         on_reviewed: Option<&(dyn Fn(&str) + Send + Sync)>,
     ) -> Result<Changes, ApiError> {
         let item = self.get_async(id).await?;
-        let changes = self.changes_of_async(&item, since_tree).await?;
+        let changes = self.changes_of(&item, since_tree).await?;
         if let Some(on_reviewed) = on_reviewed
             && caller == Caller::User
             && let Some(session) = item.latest_session_id()
@@ -963,8 +976,8 @@ impl Board {
 
     /// Every issue with its sessions and its board projection; `channels` name the agents on duty there.
     pub(crate) async fn issue_history(&self, channels: &[Channel], clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
-        let issues = self.issues_async().await.map_err(api)?;
-        let active_sessions = self.sessions_async().await.map_err(api)?;
+        let issues = self.issues_async().await?;
+        let active_sessions = self.sessions_async().await?;
         let mut by_issue = vibevalley_core::status::board_summary(&issues, &active_sessions, channels, Some(clock.now_ms())).by_issue;
         let mut out = Vec::with_capacity(issues.len());
         for issue in issues {

@@ -9,24 +9,10 @@ use ts_rs::TS;
 
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AgentProblemLevel {
-    #[serde(rename = "error")]
-    Error,
-    #[serde(rename = "warn")]
-    Warn,
-}
-
-impl AgentProblemLevel {
-    pub const ALL: [AgentProblemLevel; 2] = [AgentProblemLevel::Error, AgentProblemLevel::Warn];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AgentProblemLevel::Error => "error",
-            AgentProblemLevel::Warn => "warn",
-        }
+crate::wire_enum! {
+    pub enum AgentProblemLevel {
+        Error => "error",
+        Warn => "warn",
     }
 }
 
@@ -43,86 +29,31 @@ pub struct AgentProblem {
     pub fix: Option<Missing>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum PersonaMode {
-    #[serde(rename = "append")]
-    Append,
-    #[serde(rename = "replace")]
-    Replace,
-    #[serde(rename = "prompt")]
-    Prompt,
-}
-
-impl PersonaMode {
-    pub const ALL: [PersonaMode; 3] = [PersonaMode::Append, PersonaMode::Replace, PersonaMode::Prompt];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PersonaMode::Append => "append",
-            PersonaMode::Replace => "replace",
-            PersonaMode::Prompt => "prompt",
-        }
+crate::wire_enum! {
+    pub enum PersonaMode {
+        Append => "append",
+        Replace => "replace",
+        Prompt => "prompt",
     }
 }
 
-/// Capability groups controlling which built-in farm tools an agent profile can call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Toolset {
-    #[serde(rename = "issue")]
-    Issue,
-    #[serde(rename = "session")]
-    Session,
-    #[serde(rename = "channel")]
-    Channel,
-    #[serde(rename = "repo")]
-    Repo,
-    #[serde(rename = "cron")]
-    Cron,
-    #[serde(rename = "resource")]
-    Resource,
-    #[serde(rename = "memory")]
-    Memory,
-    #[serde(rename = "media")]
-    Media,
-    #[serde(rename = "library")]
-    Library,
-    #[serde(rename = "note")]
-    Note,
+crate::wire_enum! {
+    /// Capability groups controlling which built-in farm tools an agent profile can call.
+    pub enum Toolset {
+        Issue => "issue",
+        Session => "session",
+        Channel => "channel",
+        Repo => "repo",
+        Cron => "cron",
+        Resource => "resource",
+        Memory => "memory",
+        Media => "media",
+        Library => "library",
+        Note => "note",
+    }
 }
 
 impl Toolset {
-    pub const ALL: [Toolset; 10] = [
-        Toolset::Issue,
-        Toolset::Session,
-        Toolset::Channel,
-        Toolset::Repo,
-        Toolset::Cron,
-        Toolset::Resource,
-        Toolset::Memory,
-        Toolset::Media,
-        Toolset::Library,
-        Toolset::Note,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Toolset::Issue => "issue",
-            Toolset::Session => "session",
-            Toolset::Channel => "channel",
-            Toolset::Repo => "repo",
-            Toolset::Cron => "cron",
-            Toolset::Resource => "resource",
-            Toolset::Memory => "memory",
-            Toolset::Media => "media",
-            Toolset::Library => "library",
-            Toolset::Note => "note",
-        }
-    }
-
     /// Default enabled toolsets for an agent role.
     pub fn defaults_for(role: AgentRole) -> Vec<Toolset> {
         match role {
@@ -176,174 +107,55 @@ pub enum MCPServer {
     Http(MCPServerHTTP),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Species {
-    #[serde(rename = "bear")]
-    Bear,
-    #[serde(rename = "rabbit")]
-    Rabbit,
-    #[serde(rename = "fox")]
-    Fox,
-    #[serde(rename = "cat")]
-    Cat,
-    #[serde(rename = "owl")]
-    Owl,
-    #[serde(rename = "hedgehog")]
-    Hedgehog,
-    #[serde(rename = "raccoon")]
-    Raccoon,
-}
-
-impl Species {
-    pub const ALL: [Species; 7] = [
-        Species::Bear,
-        Species::Rabbit,
-        Species::Fox,
-        Species::Cat,
-        Species::Owl,
-        Species::Hedgehog,
-        Species::Raccoon,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Species::Bear => "bear",
-            Species::Rabbit => "rabbit",
-            Species::Fox => "fox",
-            Species::Cat => "cat",
-            Species::Owl => "owl",
-            Species::Hedgehog => "hedgehog",
-            Species::Raccoon => "raccoon",
-        }
+crate::wire_enum! {
+    pub enum Species {
+        Bear => "bear",
+        Rabbit => "rabbit",
+        Fox => "fox",
+        Cat => "cat",
+        Owl => "owl",
+        Hedgehog => "hedgehog",
+        Raccoon => "raccoon",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Outfit {
-    #[serde(rename = "farmer")]
-    Farmer,
-    #[serde(rename = "gardener")]
-    Gardener,
-    #[serde(rename = "rain")]
-    Rain,
-    #[serde(rename = "winter")]
-    Winter,
-}
-
-impl Outfit {
-    pub const ALL: [Outfit; 4] = [Outfit::Farmer, Outfit::Gardener, Outfit::Rain, Outfit::Winter];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Outfit::Farmer => "farmer",
-            Outfit::Gardener => "gardener",
-            Outfit::Rain => "rain",
-            Outfit::Winter => "winter",
-        }
+crate::wire_enum! {
+    pub enum Outfit {
+        Farmer => "farmer",
+        Gardener => "gardener",
+        Rain => "rain",
+        Winter => "winter",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Build {
-    #[serde(rename = "biped")]
-    Biped,
-    #[serde(rename = "treads")]
-    Treads,
-    #[serde(rename = "wheel")]
-    Wheel,
-    #[serde(rename = "hopper")]
-    Hopper,
-    #[serde(rename = "hover")]
-    Hover,
-}
-
-impl Build {
-    pub const ALL: [Build; 5] = [Build::Biped, Build::Treads, Build::Wheel, Build::Hopper, Build::Hover];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Build::Biped => "biped",
-            Build::Treads => "treads",
-            Build::Wheel => "wheel",
-            Build::Hopper => "hopper",
-            Build::Hover => "hover",
-        }
+crate::wire_enum! {
+    pub enum Build {
+        Biped => "biped",
+        Treads => "treads",
+        Wheel => "wheel",
+        Hopper => "hopper",
+        Hover => "hover",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Head {
-    #[serde(rename = "rounded")]
-    Rounded,
-    #[serde(rename = "terminal")]
-    Terminal,
-    #[serde(rename = "dome")]
-    Dome,
-    #[serde(rename = "orb")]
-    Orb,
-    #[serde(rename = "saucer")]
-    Saucer,
-}
-
-impl Head {
-    pub const ALL: [Head; 5] = [Head::Rounded, Head::Terminal, Head::Dome, Head::Orb, Head::Saucer];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Head::Rounded => "rounded",
-            Head::Terminal => "terminal",
-            Head::Dome => "dome",
-            Head::Orb => "orb",
-            Head::Saucer => "saucer",
-        }
+crate::wire_enum! {
+    pub enum Head {
+        Rounded => "rounded",
+        Terminal => "terminal",
+        Dome => "dome",
+        Orb => "orb",
+        Saucer => "saucer",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum OrchestratorLook {
-    #[serde(rename = "farmer")]
-    Farmer,
-    #[serde(rename = "foreman")]
-    Foreman,
-    #[serde(rename = "auntie")]
-    Auntie,
-    #[serde(rename = "grandpa")]
-    Grandpa,
-    #[serde(rename = "gardener")]
-    Gardener,
-    #[serde(rename = "robot")]
-    Robot,
-}
-
-impl OrchestratorLook {
-    pub const ALL: [OrchestratorLook; 6] = [
-        OrchestratorLook::Farmer,
-        OrchestratorLook::Foreman,
-        OrchestratorLook::Auntie,
-        OrchestratorLook::Grandpa,
-        OrchestratorLook::Gardener,
-        OrchestratorLook::Robot,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            OrchestratorLook::Farmer => "farmer",
-            OrchestratorLook::Foreman => "foreman",
-            OrchestratorLook::Auntie => "auntie",
-            OrchestratorLook::Grandpa => "grandpa",
-            OrchestratorLook::Gardener => "gardener",
-            OrchestratorLook::Robot => "robot",
-        }
+crate::wire_enum! {
+    pub enum OrchestratorLook {
+        Farmer => "farmer",
+        Foreman => "foreman",
+        Auntie => "auntie",
+        Grandpa => "grandpa",
+        Gardener => "gardener",
+        Robot => "robot",
     }
 }
 
@@ -375,32 +187,12 @@ pub struct Look {
     pub avatar: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum TemplateCategory {
-    Engineering,
-    Product,
-    Research,
-    Orchestration,
-}
-
-impl TemplateCategory {
-    pub const ALL: [TemplateCategory; 4] = [
-        TemplateCategory::Engineering,
-        TemplateCategory::Product,
-        TemplateCategory::Research,
-        TemplateCategory::Orchestration,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TemplateCategory::Engineering => "engineering",
-            TemplateCategory::Product => "product",
-            TemplateCategory::Research => "research",
-            TemplateCategory::Orchestration => "orchestration",
-        }
+crate::wire_enum! {
+    pub enum TemplateCategory {
+        Engineering => "engineering",
+        Product => "product",
+        Research => "research",
+        Orchestration => "orchestration",
     }
 }
 
@@ -415,26 +207,13 @@ pub struct AgentFrom {
     pub version: i64,
 }
 
-/// How a teammate executes work: `managed` runs through VibeValley's OAR session queue; `external` represents an external coding agent on the roster.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AgentExecutionMode {
-    #[default]
-    #[serde(rename = "managed")]
-    Managed,
-    #[serde(rename = "external")]
-    External,
-}
-
-impl AgentExecutionMode {
-    pub const ALL: [AgentExecutionMode; 2] = [AgentExecutionMode::Managed, AgentExecutionMode::External];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AgentExecutionMode::Managed => "managed",
-            AgentExecutionMode::External => "external",
-        }
+crate::wire_enum! {
+    /// How a teammate executes work: `managed` runs through VibeValley's OAR session queue; `external` represents an external coding agent on the roster.
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum AgentExecutionMode {
+        #[default]
+        Managed => "managed",
+        External => "external",
     }
 }
 
@@ -479,24 +258,10 @@ pub struct Agent {
     pub from: Option<AgentFrom>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum AgentTemplateSource {
-    #[serde(rename = "builtIn")]
-    BuiltIn,
-    #[serde(rename = "added")]
-    Added,
-}
-
-impl AgentTemplateSource {
-    pub const ALL: [AgentTemplateSource; 2] = [AgentTemplateSource::BuiltIn, AgentTemplateSource::Added];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AgentTemplateSource::BuiltIn => "builtIn",
-            AgentTemplateSource::Added => "added",
-        }
+crate::wire_enum! {
+    pub enum AgentTemplateSource {
+        BuiltIn => "builtIn",
+        Added => "added",
     }
 }
 

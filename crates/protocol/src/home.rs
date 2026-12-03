@@ -618,7 +618,7 @@ pub fn saved_deepseek_key(home: &Path) -> Option<String> {
     let from_providers = said.providers.as_ref().and_then(|p| {
         p.connections
             .iter()
-            .find(|c| c.adapter.as_deref() == Some("deepseek") && c.enabled.unwrap_or(true))
+            .find(|c| c.adapter.as_deref() == Some(crate::ProviderConnectionAdapter::DeepSeek.as_str()) && c.enabled.unwrap_or(true))
             .and_then(|c| c.key.as_deref())
             .map(str::trim)
             .filter(|k| !k.is_empty())

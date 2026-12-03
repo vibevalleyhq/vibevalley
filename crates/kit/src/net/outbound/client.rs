@@ -91,7 +91,7 @@ pub struct Http;
 impl Http {
     pub async fn fetch_async(r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
         let client = no_redirect_client().map_err(FetchError::Network)?.clone();
-        execute_request_async(client, r, cancel).await
+        execute_request(client, r, cancel).await
     }
 }
 
@@ -103,7 +103,7 @@ impl Fetch for Http {
 
 /// Executes `r` asynchronously on `client`, awaiting response headers directly
 /// and bridging body chunks into [`Response::body`] via `SyncIoBridge(StreamReader)`.
-pub(crate) async fn execute_request_async(client: reqwest::Client, r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
+pub(crate) async fn execute_request(client: reqwest::Client, r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
     if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
         return Err(FetchError::Network("cancelled".into()));
     }

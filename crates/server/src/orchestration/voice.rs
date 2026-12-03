@@ -81,14 +81,14 @@ impl VoiceWorkflow {
             while let Some(req) = tool_rx.recv().await {
                 let wf = workflow.clone();
                 workflow.ctx.spawn("voice.tool", async move {
-                    wf.answer_moss_tool_async(req).await;
+                    wf.answer_moss_tool(req).await;
                 });
             }
         });
         Ok(line)
     }
 
-    async fn answer_moss_tool_async(&self, req: MossToolRequest) {
+    async fn answer_moss_tool(&self, req: MossToolRequest) {
         let answer = self.orchestrator.brief_wait_async(req.question.clone(), ANSWER_WAIT).await.unwrap_or_default();
         req.respond(&answer);
     }
@@ -108,7 +108,7 @@ impl VoiceWorkflow {
     pub async fn heard_async(&self, agent: &str, text: &str, picked: Option<&str>, send_key: Option<&str>) -> Result<(), ApiError> {
         self.voice.active_call_greeting(agent)?;
         self.chat
-            .say_async(Saying {
+            .say(Saying {
                 text: text.into(),
                 send_key: send_key.unwrap_or("").into(),
                 source: Some("voice".into()),
@@ -130,7 +130,7 @@ impl VoiceWorkflow {
         self.ctx.spawn("voice.heard", async move {
             if let Err(e) = wf
                 .chat
-                .say_async(Saying {
+                .say(Saying {
                     text,
                     send_key,
                     source: Some("voice".into()),
@@ -149,7 +149,7 @@ impl VoiceWorkflow {
         if text.trim() != greeting
             && let Err(e) = self
                 .chat
-                .post_async(Posting {
+                .post(Posting {
                     from: DEFAULT_ORCHESTRATOR.into(),
                     channel: self.chat.default_channel(),
                     text: text.into(),

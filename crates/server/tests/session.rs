@@ -11,7 +11,7 @@ use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownloa
 use vibevalley_server::gateway::api::Server;
 use vibevalley_server::runtime::{Journal, Trajectory};
 use vibevalley_server::service::Service;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 fn line(e: &SessionEvent) -> String {
     let t = serde_json::to_value(e.event_type()).unwrap();
@@ -127,8 +127,8 @@ fn a_log_is_kept_read_back_and_only_grows() {
         j.tool_ended("c1", "a\nb", true, &[]);
         j.run_ended("r7", vibevalley_protocol::Outcome::Completed);
     });
-    vibevalley_kit::rt::block_on(tr.finish_async("w1"));
-    let kept = vibevalley_kit::rt::block_on(tr.events_async("w1", None)).unwrap();
+    vibevalley_kit::rt::block_on(tr.finish("w1"));
+    let kept = vibevalley_kit::rt::block_on(tr.events("w1", None)).unwrap();
     let types: Vec<String> = kept
         .iter()
         .map(|s| {
@@ -145,21 +145,21 @@ fn a_log_is_kept_read_back_and_only_grows() {
         "got {:?}",
         kept[2].action_text()
     );
-    assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r7"))).unwrap().len(), 5);
-    assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r8"))).unwrap().len(), 0);
-    assert!(vibevalley_kit::rt::block_on(tr.events_async("../w1", None)).is_none());
+    assert_eq!(vibevalley_kit::rt::block_on(tr.events("w1", Some("r7"))).unwrap().len(), 5);
+    assert_eq!(vibevalley_kit::rt::block_on(tr.events("w1", Some("r8"))).unwrap().len(), 0);
+    assert!(vibevalley_kit::rt::block_on(tr.events("../w1", None)).is_none());
     tr.with_log("w1", |j| {
         j.said("还没说完", &[]);
         j.note(vibevalley_protocol::SessionEventType::RunError, "停了", &[]);
     });
-    vibevalley_kit::rt::block_on(tr.finish_async("w1"));
-    let after = vibevalley_kit::rt::block_on(tr.events_async("w1", None)).unwrap();
+    vibevalley_kit::rt::block_on(tr.finish("w1"));
+    let after = vibevalley_kit::rt::block_on(tr.events("w1", None)).unwrap();
     assert_eq!(&after[..5], &kept[..]);
     assert_eq!(after.len(), 7);
 
-    vibevalley_kit::rt::block_on(tr.forget_async("w1"));
-    assert!(vibevalley_kit::rt::block_on(tr.events_async("w1", None)).is_none());
-    vibevalley_kit::rt::block_on(tr.close_async());
+    vibevalley_kit::rt::block_on(tr.forget("w1"));
+    assert!(vibevalley_kit::rt::block_on(tr.events("w1", None)).is_none());
+    vibevalley_kit::rt::block_on(tr.close());
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn a_grown_step_is_pushed_once() {
     assert_eq!((e.id.as_str(), e.activity.text()), ("w9", "好的"));
     let second = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_millis(500), live.recv()).await });
     assert!(second.is_err());
-    vibevalley_kit::rt::block_on(tr.close_async());
+    vibevalley_kit::rt::block_on(tr.close());
 }
 
 fn until<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
@@ -190,17 +190,20 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call("issue.create", json!({ "title": "say hello", "repo": "farm", "agent": helper.id }))
         .data
@@ -262,17 +265,20 @@ fn session_telemetry_rolls_up_without_migrations() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call("issue.create", json!({ "title": "collect telemetry", "repo": "farm", "agent": helper.id }))
         .data
@@ -297,7 +303,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     // Append additional LlmUsage + LlmRetry + RunError events, then restart App to verify DB rollup with zero migrations.
     let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(app.ctx().clone(), None));
     vibevalley_kit::rt::block_on(async {
-        tr.prepare_async(&session.id).await;
+        tr.prepare(&session.id).await;
         tr.with_log(&session.id, |j| {
             j.usage(
                 EventTokens {
@@ -315,17 +321,20 @@ fn session_telemetry_rolls_up_without_migrations() {
             j.note(SessionEventType::LlmRetry, "retrying 429", &[]);
             j.note(SessionEventType::RunError, "tool timeout", &[]);
         });
-        tr.close_async().await;
+        tr.close().await;
     });
     vibevalley_kit::rt::block_on(app.close());
 
     let mut registry2 = vibevalley_oar::Registry::new();
     registry2.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app2: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry2)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app2: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry2)),
+    ))
     .unwrap();
     let router2 = app2.router().clone();
     let listed = router2.call_as(Caller::User, "session.list", json!({ "profile": helper.id })).data.unwrap();
@@ -350,18 +359,21 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call(
         "issue.create",

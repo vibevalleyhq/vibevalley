@@ -75,8 +75,10 @@ pub struct WorkspaceProjects {
 pub struct HostChrome {
     pub main_window: AnyWindowHandle,
     pub sidebar: Entity<HostedView>,
+    pub(super) sidebar_sub: Option<Subscription>,
+    pub(super) sidebar_retention: inspector::SurfaceRetention,
     pub inspector: Option<InspectorSlot>,
-    pub(super) inspector_retention: inspector::InspectorRetention,
+    pub(super) inspector_retention: inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
     pub native_workspace: bool,
     pub native_diorama: Option<DioramaSlot>,
@@ -120,9 +122,17 @@ pub struct Shell {
 }
 
 impl Shell {
-    /// The inspector slot while the inspector is open; a closed one may still be kept alive, hidden.
+    /// The sidebar view while the native workspace sidebar is shown; when hidden it stays briefly before resetting to deferred.
+    pub(super) fn shown_sidebar(&self) -> Option<&Entity<HostedView>> {
+        should_start_sidebar(self.chrome.native_workspace, self.chrome.sidebar_visible).then_some(&self.chrome.sidebar)
+    }
+
+    /// The inspector slot while the inspector is mounted in the native workspace; a hidden one may still be kept alive briefly.
     pub(super) fn shown_inspector(&self) -> Option<&InspectorSlot> {
-        self.chrome.inspector.as_ref().filter(|_| self.chrome.inspector_open)
+        self.chrome
+            .inspector
+            .as_ref()
+            .filter(|_| self.chrome.native_workspace && self.chrome.inspector_open)
     }
 }
 
@@ -130,9 +140,19 @@ pub(super) fn should_mount_inspector(native_workspace: bool, inspector_open: boo
     native_workspace && inspector_open && viewport_width >= INSPECTOR_MIN_VIEWPORT_WIDTH
 }
 
-/// The workspace sidebar's engine starts the first time the sidebar is on screen; it then stays up.
+/// The workspace sidebar is created lazily when shown in `/workspace` and released after staying hidden.
 pub(super) fn should_start_sidebar(native_workspace: bool, sidebar_visible: bool) -> bool {
     native_workspace && sidebar_visible
+}
+
+/// Workspace pane entities (chat/hosted JS views, terminals, viewers) are only created once `/workspace` is shown.
+pub(super) fn should_ensure_workspace_panes(native_workspace: bool) -> bool {
+    native_workspace
+}
+
+/// Workspace file watchers, `FileIndex` builds, and git rail summaries are deferred until `/workspace` is shown (#240).
+pub(super) fn should_warm_workspace_projects(native_workspace: bool) -> bool {
+    native_workspace
 }
 
 /// The panes drawn this frame: the active tab of every group in the active project, and only while the workspace layer is on screen.

@@ -15,7 +15,6 @@ use super::snapshot::{self, GitHubPullSnapshot};
 use crate::context::Context;
 use crate::context::error::refused as refuse;
 use crate::repo::Repo;
-use crate::service::internal_db;
 use crate::service::issue::{KnownPullEvent, PullRecord, UpsertPullInput};
 
 pub(super) const DEFAULT_POLL_SECONDS: u64 = 180;
@@ -74,7 +73,7 @@ impl Pull {
     }
 
     pub async fn of_issue_async(&self, issue_id: &str) -> Result<Option<PullRequest>, ApiError> {
-        self.ctx.service.issue.pull_of_issue(issue_id).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.pull_of_issue(issue_id).await?)
     }
 
     pub async fn find_async(&self, repo: &str, number: i64) -> Option<PullRecord> {
@@ -82,7 +81,7 @@ impl Pull {
     }
 
     pub async fn list_async(&self) -> Result<Vec<PullRecord>, ApiError> {
-        self.ctx.service.issue.list_pulls().await.map_err(internal_db)
+        Ok(self.ctx.service.issue.list_pulls().await?)
     }
 
     pub async fn open_pulls_async(&self) -> Vec<PullRecord> {
@@ -90,41 +89,31 @@ impl Pull {
     }
 
     pub async fn upsert_async(&self, input: UpsertPullInput) -> Result<PullRecord, ApiError> {
-        self.ctx.service.issue.upsert_pull(input).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.upsert_pull(input).await?)
     }
 
     pub async fn set_state_async(&self, id: &str, state: PullRequestState, at: i64) -> Result<PullRecord, ApiError> {
-        self.ctx.service.issue.set_pull_state(id, state, at).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.set_pull_state(id, state, at).await?)
     }
 
-    pub async fn observe_checks_async(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
-        self.ctx
-            .service
-            .issue
-            .observe_pull_checks(id, fingerprint, revision, at)
-            .await
-            .map_err(internal_db)
+    pub async fn observe_checks(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
+        Ok(self.ctx.service.issue.observe_pull_checks(id, fingerprint, revision, at).await?)
     }
 
     pub async fn known_events_async(&self, pull_id: &str) -> Result<Vec<KnownPullEvent>, ApiError> {
-        self.ctx.service.issue.known_pull_events(pull_id).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.known_pull_events(pull_id).await?)
     }
 
     pub async fn keep_event_async(&self, pull_id: &str, key: &str, bot_round_key: Option<&str>, bot_round: Option<i64>) -> Result<(), ApiError> {
-        self.ctx
-            .service
-            .issue
-            .keep_pull_event(pull_id, key, bot_round_key, bot_round)
-            .await
-            .map_err(internal_db)
+        Ok(self.ctx.service.issue.keep_pull_event(pull_id, key, bot_round_key, bot_round).await?)
     }
 
-    async fn infer_farm_repo_async(&self, cwd: &str) -> Option<String> {
+    async fn infer_farm_repo(&self, cwd: &str) -> Option<String> {
         let repos = self.repos.clone()?;
-        repos.infer_name_for_dir_async(Path::new(cwd)).await
+        repos.infer_name_for_dir(Path::new(cwd)).await
     }
 
-    pub(crate) async fn hosted_repo_of_async(&self, name: &str, platform: Option<PublishPlatform>) -> Result<HostedRepo, ApiError> {
+    pub(crate) async fn hosted_repo_of(&self, name: &str, platform: Option<PublishPlatform>) -> Result<HostedRepo, ApiError> {
         if name.contains('/') {
             let chosen = platform.unwrap_or(PublishPlatform::Github);
             let host = match chosen {
@@ -138,7 +127,7 @@ impl Pull {
             .clone()
             .ok_or_else(|| refuse(BizCode::RepoRefused, t("server.repo.github.notGithub", &[])))?;
         let origin = repos
-            .origin_url_async(name)
+            .origin_url(name)
             .await
             .ok_or_else(|| refuse(BizCode::RepoRefused, t("server.repo.github.notGithub", &[])))?;
         let hosted = hosted_origin(&origin).ok_or_else(|| refuse(BizCode::RepoRefused, t("server.repo.github.notGithub", &[])))?;
@@ -150,12 +139,12 @@ impl Pull {
         Ok(hosted)
     }
 
-    pub(crate) async fn github_remote_async(&self, name: &str) -> Result<String, ApiError> {
-        Ok(self.hosted_repo_of_async(name, Some(PublishPlatform::Github)).await?.name)
+    pub(crate) async fn github_remote(&self, name: &str) -> Result<String, ApiError> {
+        Ok(self.hosted_repo_of(name, Some(PublishPlatform::Github)).await?.name)
     }
 
     pub async fn pull_request_state_async(&self, repo: &str, number: i64, platform: Option<PublishPlatform>) -> Result<PullRequestState, ApiError> {
-        let hosted = self.hosted_repo_of_async(repo, platform).await?;
+        let hosted = self.hosted_repo_of(repo, platform).await?;
         let runner = match hosted.platform {
             PublishPlatform::Github => &self.gh,
             PublishPlatform::Gitlab => &self.glab,
@@ -171,8 +160,8 @@ impl Pull {
         platform: Option<PublishPlatform>,
         method: Option<&str>,
     ) -> Result<PullRequestState, ApiError> {
-        let hosted = self.hosted_repo_of_async(repo, platform).await?;
-        self.publisher.merge_pull_async(&hosted, number, method).await?;
+        let hosted = self.hosted_repo_of(repo, platform).await?;
+        self.publisher.merge_pull(&hosted, number, method).await?;
         let existing = match self.find_async(repo, number).await {
             Some(row) => Some(row),
             None => self.find_async(&hosted.name, number).await,
@@ -193,12 +182,12 @@ impl Pull {
     /// Publishes a branch via `Publisher::submit_async` and durably tracks non-dry-run
     /// pull/merge requests (both issue-linked and standalone `issue_id = None`).
     pub async fn publish_async(&self, req: &SubmitBranch, issue_id: Option<&str>) -> Result<BranchPublication, ApiError> {
-        let out = self.publisher.submit_async(req).await?;
+        let out = self.publisher.submit(req).await?;
         if req.dry_run != Some(true)
             && out.pushed
             && let (Some(number), Some(url)) = (out.number, out.url.as_ref())
         {
-            let tracked_repo = self.infer_farm_repo_async(&req.cwd).await.unwrap_or_else(|| out.repository.clone());
+            let tracked_repo = self.infer_farm_repo(&req.cwd).await.unwrap_or_else(|| out.repository.clone());
             self.upsert_async(UpsertPullInput {
                 platform: out.platform,
                 repo: tracked_repo,
@@ -220,7 +209,7 @@ impl Pull {
 
     /// Fetches a GitHub pull request snapshot (`checks`, `reviews`, `comments`).
     pub async fn snapshot_async(&self, repo: &str, number: i64) -> Result<GitHubPullSnapshot, ApiError> {
-        let remote = self.github_remote_async(repo).await?;
+        let remote = self.github_remote(repo).await?;
         snapshot::fetch_snapshot(&self.gh, self.publisher.github_rest(), &remote, number).await
     }
 

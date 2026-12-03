@@ -5,45 +5,18 @@ use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum HostPanel {
-    Files,
-    Git,
-}
-
-impl HostPanel {
-    pub const ALL: [HostPanel; 2] = [HostPanel::Files, HostPanel::Git];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostPanel::Files => "files",
-            HostPanel::Git => "git",
-        }
+crate::wire_enum! {
+    pub enum HostPanel {
+        Files => "files",
+        Git => "git",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostRailRunningState {
-    Working,
-    Ready,
-    Idle,
-}
-
-impl HostRailRunningState {
-    pub const ALL: [HostRailRunningState; 3] = [HostRailRunningState::Working, HostRailRunningState::Ready, HostRailRunningState::Idle];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostRailRunningState::Working => "working",
-            HostRailRunningState::Ready => "ready",
-            HostRailRunningState::Idle => "idle",
-        }
+crate::wire_enum! {
+    pub enum HostRailRunningState {
+        Working => "working",
+        Ready => "ready",
+        Idle => "idle",
     }
 }
 
@@ -213,25 +186,11 @@ pub struct HostGitPanelFrame {
     pub busy: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum HostPaletteMode {
-    Commands,
-    Files,
-    Search,
-}
-
-impl HostPaletteMode {
-    pub const ALL: [HostPaletteMode; 3] = [HostPaletteMode::Commands, HostPaletteMode::Files, HostPaletteMode::Search];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostPaletteMode::Commands => "commands",
-            HostPaletteMode::Files => "files",
-            HostPaletteMode::Search => "search",
-        }
+crate::wire_enum! {
+    pub enum HostPaletteMode {
+        Commands => "commands",
+        Files => "files",
+        Search => "search",
     }
 }
 
@@ -514,128 +473,51 @@ pub enum HostAction {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostThemeChoice {
-    Light,
-    Dark,
-    #[default]
-    System,
-}
-
-impl HostThemeChoice {
-    pub const ALL: [HostThemeChoice; 3] = [HostThemeChoice::Light, HostThemeChoice::Dark, HostThemeChoice::System];
-
-    /// The string on the wire.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            HostThemeChoice::Light => "light",
-            HostThemeChoice::Dark => "dark",
-            HostThemeChoice::System => "system",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum HostThemeChoice {
+        Light => "light",
+        Dark => "dark",
+        #[default]
+        System => "system",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostMotionChoice {
-    Off,
-    On,
-    #[default]
-    System,
-}
-
-impl HostMotionChoice {
-    pub const ALL: [HostMotionChoice; 3] = [HostMotionChoice::Off, HostMotionChoice::On, HostMotionChoice::System];
-
-    /// The string on the wire.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            HostMotionChoice::Off => "off",
-            HostMotionChoice::On => "on",
-            HostMotionChoice::System => "system",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum HostMotionChoice {
+        Off => "off",
+        On => "on",
+        #[default]
+        System => "system",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostOpeningPhase {
-    Connecting,
-    Reading,
-    Loading,
-    Ready,
-    Waiting,
-    Failed,
-}
-
-impl HostOpeningPhase {
-    pub const ALL: [HostOpeningPhase; 6] = [
-        HostOpeningPhase::Connecting,
-        HostOpeningPhase::Reading,
-        HostOpeningPhase::Loading,
-        HostOpeningPhase::Ready,
-        HostOpeningPhase::Waiting,
-        HostOpeningPhase::Failed,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostOpeningPhase::Connecting => "connecting",
-            HostOpeningPhase::Reading => "reading",
-            HostOpeningPhase::Loading => "loading",
-            HostOpeningPhase::Ready => "ready",
-            HostOpeningPhase::Waiting => "waiting",
-            HostOpeningPhase::Failed => "failed",
-        }
+crate::wire_enum! {
+    pub enum HostOpeningPhase {
+        Connecting => "connecting",
+        Reading => "reading",
+        Loading => "loading",
+        Ready => "ready",
+        Waiting => "waiting",
+        Failed => "failed",
     }
 }
 
-/// Active or configured Control Plane connection mode for the macOS desktop app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum DesktopConnectionMode {
-    Embedded,
-    Remote,
-}
-
-impl DesktopConnectionMode {
-    pub const ALL: [DesktopConnectionMode; 2] = [DesktopConnectionMode::Embedded, DesktopConnectionMode::Remote];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DesktopConnectionMode::Embedded => "embedded",
-            DesktopConnectionMode::Remote => "remote",
-        }
+crate::wire_enum! {
+    /// Active or configured Control Plane connection mode for the macOS desktop app.
+    pub enum DesktopConnectionMode {
+        Embedded => "embedded",
+        Remote => "remote",
     }
 }
 
-/// Where the desktop app's configured Control Plane connection came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum DesktopConnectionSource {
-    Env,
-    File,
-    Default,
-}
-
-impl DesktopConnectionSource {
-    pub const ALL: [DesktopConnectionSource; 3] = [DesktopConnectionSource::Env, DesktopConnectionSource::File, DesktopConnectionSource::Default];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DesktopConnectionSource::Env => "env",
-            DesktopConnectionSource::File => "file",
-            DesktopConnectionSource::Default => "default",
-        }
+crate::wire_enum! {
+    /// Where the desktop app's configured Control Plane connection came from.
+    pub enum DesktopConnectionSource {
+        Env => "env",
+        File => "file",
+        Default => "default",
     }
 }
 
@@ -675,107 +557,37 @@ pub struct ConnectionSaveRequest {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostSoundName {
-    Tap,
-    Nope,
-    Pick,
-    Open,
-    Close,
-    Water,
-    Spray,
-    Weed,
-    Harvest,
-    Shovel,
-    Plant,
-    Ripe,
-    Bug,
-    Coin,
-    LevelUp,
-    Achievement,
-    Arrive,
-    Rustle,
-    Splash,
-    Thud,
-    Woof,
-    Yip,
-    Pant,
-    Meow,
-    Mew,
-    Purr,
-    VoiceOn,
-    Ring,
-    VoiceOff,
-}
-
-impl HostSoundName {
-    pub const ALL: [HostSoundName; 29] = [
-        HostSoundName::Tap,
-        HostSoundName::Nope,
-        HostSoundName::Pick,
-        HostSoundName::Open,
-        HostSoundName::Close,
-        HostSoundName::Water,
-        HostSoundName::Spray,
-        HostSoundName::Weed,
-        HostSoundName::Harvest,
-        HostSoundName::Shovel,
-        HostSoundName::Plant,
-        HostSoundName::Ripe,
-        HostSoundName::Bug,
-        HostSoundName::Coin,
-        HostSoundName::LevelUp,
-        HostSoundName::Achievement,
-        HostSoundName::Arrive,
-        HostSoundName::Rustle,
-        HostSoundName::Splash,
-        HostSoundName::Thud,
-        HostSoundName::Woof,
-        HostSoundName::Yip,
-        HostSoundName::Pant,
-        HostSoundName::Meow,
-        HostSoundName::Mew,
-        HostSoundName::Purr,
-        HostSoundName::VoiceOn,
-        HostSoundName::Ring,
-        HostSoundName::VoiceOff,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostSoundName::Tap => "tap",
-            HostSoundName::Nope => "nope",
-            HostSoundName::Pick => "pick",
-            HostSoundName::Open => "open",
-            HostSoundName::Close => "close",
-            HostSoundName::Water => "water",
-            HostSoundName::Spray => "spray",
-            HostSoundName::Weed => "weed",
-            HostSoundName::Harvest => "harvest",
-            HostSoundName::Shovel => "shovel",
-            HostSoundName::Plant => "plant",
-            HostSoundName::Ripe => "ripe",
-            HostSoundName::Bug => "bug",
-            HostSoundName::Coin => "coin",
-            HostSoundName::LevelUp => "levelUp",
-            HostSoundName::Achievement => "achievement",
-            HostSoundName::Arrive => "arrive",
-            HostSoundName::Rustle => "rustle",
-            HostSoundName::Splash => "splash",
-            HostSoundName::Thud => "thud",
-            HostSoundName::Woof => "woof",
-            HostSoundName::Yip => "yip",
-            HostSoundName::Pant => "pant",
-            HostSoundName::Meow => "meow",
-            HostSoundName::Mew => "mew",
-            HostSoundName::Purr => "purr",
-            HostSoundName::VoiceOn => "voiceOn",
-            HostSoundName::Ring => "ring",
-            HostSoundName::VoiceOff => "voiceOff",
-        }
+crate::wire_enum! {
+    pub enum HostSoundName {
+        Tap => "tap",
+        Nope => "nope",
+        Pick => "pick",
+        Open => "open",
+        Close => "close",
+        Water => "water",
+        Spray => "spray",
+        Weed => "weed",
+        Harvest => "harvest",
+        Shovel => "shovel",
+        Plant => "plant",
+        Ripe => "ripe",
+        Bug => "bug",
+        Coin => "coin",
+        LevelUp => "levelUp",
+        Achievement => "achievement",
+        Arrive => "arrive",
+        Rustle => "rustle",
+        Splash => "splash",
+        Thud => "thud",
+        Woof => "woof",
+        Yip => "yip",
+        Pant => "pant",
+        Meow => "meow",
+        Mew => "mew",
+        Purr => "purr",
+        VoiceOn => "voiceOn",
+        Ring => "ring",
+        VoiceOff => "voiceOff",
     }
 }
 
@@ -812,87 +624,34 @@ pub struct HostTrayPayload {
     pub lines: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostIslandTriggerMode {
-    Always,
-    #[default]
-    ActiveOrWaiting,
-    AlertsOnly,
-}
-
-impl HostIslandTriggerMode {
-    pub const ALL: [HostIslandTriggerMode; 3] = [
-        HostIslandTriggerMode::Always,
-        HostIslandTriggerMode::ActiveOrWaiting,
-        HostIslandTriggerMode::AlertsOnly,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostIslandTriggerMode::Always => "always",
-            HostIslandTriggerMode::ActiveOrWaiting => "activeOrWaiting",
-            HostIslandTriggerMode::AlertsOnly => "alertsOnly",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum HostIslandTriggerMode {
+        Always => "always",
+        #[default]
+        ActiveOrWaiting => "activeOrWaiting",
+        AlertsOnly => "alertsOnly",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostIslandCompactStyle {
-    #[default]
-    AvatarsAndAction,
-    CountDots,
-    MinimalBar,
-}
-
-impl HostIslandCompactStyle {
-    pub const ALL: [HostIslandCompactStyle; 3] = [
-        HostIslandCompactStyle::AvatarsAndAction,
-        HostIslandCompactStyle::CountDots,
-        HostIslandCompactStyle::MinimalBar,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostIslandCompactStyle::AvatarsAndAction => "avatarsAndAction",
-            HostIslandCompactStyle::CountDots => "countDots",
-            HostIslandCompactStyle::MinimalBar => "minimalBar",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum HostIslandCompactStyle {
+        #[default]
+        AvatarsAndAction => "avatarsAndAction",
+        CountDots => "countDots",
+        MinimalBar => "minimalBar",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostIslandAgentVisibility {
-    Pinned,
-    #[default]
-    Normal,
-    AlertsOnly,
-    Muted,
-}
-
-impl HostIslandAgentVisibility {
-    pub const ALL: [HostIslandAgentVisibility; 4] = [
-        HostIslandAgentVisibility::Pinned,
-        HostIslandAgentVisibility::Normal,
-        HostIslandAgentVisibility::AlertsOnly,
-        HostIslandAgentVisibility::Muted,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HostIslandAgentVisibility::Pinned => "pinned",
-            HostIslandAgentVisibility::Normal => "normal",
-            HostIslandAgentVisibility::AlertsOnly => "alertsOnly",
-            HostIslandAgentVisibility::Muted => "muted",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum HostIslandAgentVisibility {
+        Pinned => "pinned",
+        #[default]
+        Normal => "normal",
+        AlertsOnly => "alertsOnly",
+        Muted => "muted",
     }
 }
 
@@ -1433,64 +1192,34 @@ pub struct HostTitleBar {
     pub left: u32,
 }
 
-/// One thing the native host can do for a page (`HostInfo::capabilities`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum HostCapability {
-    Notify,
-    Tray,
-    Locale,
-    Reveal,
-    Theme,
-    Motion,
-    Island,
-    Font,
-    Opening,
-    OpenTerminal,
-    OpenUrl,
-    OpenFile,
-    AssetsDir,
-    PlayAudio,
-    ReadFile,
-    CommandLine,
-    PickFile,
-    PickFolder,
-    SaveFile,
-    Update,
-    MossVoice,
-    Applet,
-    CaptureWebView,
-    Vdp,
-}
-
-impl HostCapability {
-    pub const ALL: [HostCapability; 24] = [
-        HostCapability::Notify,
-        HostCapability::Tray,
-        HostCapability::Locale,
-        HostCapability::Reveal,
-        HostCapability::Theme,
-        HostCapability::Motion,
-        HostCapability::Island,
-        HostCapability::Font,
-        HostCapability::Opening,
-        HostCapability::OpenTerminal,
-        HostCapability::OpenUrl,
-        HostCapability::OpenFile,
-        HostCapability::AssetsDir,
-        HostCapability::PlayAudio,
-        HostCapability::ReadFile,
-        HostCapability::CommandLine,
-        HostCapability::PickFile,
-        HostCapability::PickFolder,
-        HostCapability::SaveFile,
-        HostCapability::Update,
-        HostCapability::MossVoice,
-        HostCapability::Applet,
-        HostCapability::CaptureWebView,
-        HostCapability::Vdp,
-    ];
+crate::wire_enum! {
+    /// One thing the native host can do for a page (`HostInfo::capabilities`).
+    pub enum HostCapability {
+        Notify => "notify",
+        Tray => "tray",
+        Locale => "locale",
+        Reveal => "reveal",
+        Theme => "theme",
+        Motion => "motion",
+        Island => "island",
+        Font => "font",
+        Opening => "opening",
+        OpenTerminal => "openTerminal",
+        OpenUrl => "openUrl",
+        OpenFile => "openFile",
+        AssetsDir => "assetsDir",
+        PlayAudio => "playAudio",
+        ReadFile => "readFile",
+        CommandLine => "commandLine",
+        PickFile => "pickFile",
+        PickFolder => "pickFolder",
+        SaveFile => "saveFile",
+        Update => "update",
+        MossVoice => "mossVoice",
+        Applet => "applet",
+        CaptureWebView => "captureWebView",
+        Vdp => "vdp",
+    }
 }
 
 /// The Dynamic Island settings (`host.island`'s answer, and part of `host.info`).

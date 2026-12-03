@@ -25,6 +25,7 @@ fn registry_exports_sync_vv_core_functions() {
         "parseBoardTokens",
         "collapsedStepSummary",
         "markdownToBlocks",
+        "parseInlineSpans",
         "parseIssueRef",
     ] {
         let func = core_mod
@@ -94,6 +95,27 @@ fn quickjs_native_module_calls_vv_core_synchronously() {
         if (!blocks.some((b) => b.type === "quote" && b.text === "Ship small")) throw new Error("markdownToBlocks quote failed");
         if (!blocks.some((b) => b.type === "divider")) throw new Error("markdownToBlocks divider failed");
         if (!blocks.some((b) => b.type === "math" && b.expression === "E = mc^2")) throw new Error("markdownToBlocks math failed");
+
+        const spans = rich.parseInlineSpans("**未闭合的粗体、*斜体里有 **粗体** 嵌套*");
+        if (spans.length !== 4 || spans[0].text !== "**未闭合的粗体、" || spans[0].marks.length !== 0) {
+            throw new Error("parseInlineSpans unclosed bold failed: " + JSON.stringify(spans));
+        }
+        if (spans[2].text !== "粗体" || spans[2].marks.map((m) => m.kind).join(",") !== "bold,italic") {
+            throw new Error("parseInlineSpans nested bold+italic failed: " + JSON.stringify(spans));
+        }
+
+        const refSpans = rich.parseInlineSpans("See **[[note:n1|Spec]]**, #166/#169, 中文后紧跟#1, [api `v1`](https://vibevalley.dev)");
+        const refs = refSpans.filter((s) => s.kind === "ref").map((s) => `${s.target.kind}:${s.target.id}`);
+        if (refs.join(",") !== "note:n1,issueNumber:166,issueNumber:169") {
+            throw new Error("parseInlineSpans refs failed: " + JSON.stringify(refSpans));
+        }
+        if (refSpans[1].marks.map((m) => m.kind).join(",") !== "bold") {
+            throw new Error("parseInlineSpans outer ref mark failed: " + JSON.stringify(refSpans[1]));
+        }
+        const linkCode = refSpans.find((s) => s.kind === "text" && s.text === "v1");
+        if (!linkCode || linkCode.marks.map((m) => m.kind).join(",") !== "link,code" || linkCode.marks[0].href !== "https://vibevalley.dev") {
+            throw new Error("parseInlineSpans link+code failed: " + JSON.stringify(linkCode));
+        }
     "###;
 
     host.eval_source(script)

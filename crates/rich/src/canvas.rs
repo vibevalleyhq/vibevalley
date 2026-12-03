@@ -8,12 +8,13 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 use crate::engine::canvas::{
     Canvas, PresetSwatch as CanvasPresetSwatch, Rgba8 as CanvasRgba8, SvgRenderOptions, SvgTheme, ThemePalette as CanvasThemePalette, render_svg,
 };
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::CacheStats;
 
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
@@ -166,19 +167,35 @@ struct CanvasCacheKey {
     dark: bool,
     show_grid: bool,
     padding_bits: u32,
-    data: String,
+    data_len: usize,
+    data_sha256: [u8; 32],
 }
+
+/// Strict heap-byte ceiling (6 MiB) for rendered JSON Canvas SVGs.
+const CANVAS_CACHE_MAX_BYTES: usize = 6 * 1024 * 1024;
 
 type CanvasCacheEntry = Result<Arc<RenderedCanvas>, CanvasRenderError>;
 type CanvasAsyncSlot = Option<(u64, CanvasCacheEntry)>;
 
-fn canvas_cache() -> &'static Mutex<LruCache<CanvasCacheKey, CanvasCacheEntry>> {
-    static CACHE: OnceLock<Mutex<LruCache<CanvasCacheKey, CanvasCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(CANVAS_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn canvas_entry_bytes(entry: &CanvasCacheEntry) -> usize {
+    match entry {
+        Ok(c) => c.svg.len() + 128,
+        Err(e) => e.message.len() + 64,
+    }
 }
 
-fn canvas_cache_hash(data: &str, dark: bool, show_grid: bool, padding_bits: u32) -> u64 {
-    hash_str(data) ^ (u64::from(padding_bits) << 2) ^ (u64::from(show_grid) << 1) ^ u64::from(dark)
+fn canvas_cache() -> &'static Mutex<ByteWeightedLruCache<CanvasCacheKey, CanvasCacheEntry>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<CanvasCacheKey, CanvasCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(CANVAS_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(CANVAS_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
+}
+
+fn canvas_cache_hash(data_len: usize, data_sha256: &[u8; 32], dark: bool, show_grid: bool, padding_bits: u32) -> u64 {
+    digest_hash(data_len, data_sha256) ^ (u64::from(padding_bits) << 2) ^ (u64::from(show_grid) << 1) ^ u64::from(dark)
 }
 
 fn sanitize_padding(padding: f32) -> (f32, u32) {
@@ -192,9 +209,10 @@ pub fn should_offload_canvas(data: &str) -> bool {
 
 pub(crate) fn cached_render_canvas_arc(data: &str, dark: bool, show_grid: bool, padding: f32) -> Option<Result<Arc<RenderedCanvas>, CanvasRenderError>> {
     let (_, padding_bits) = sanitize_padding(padding);
-    let hash = canvas_cache_hash(data, dark, show_grid, padding_bits);
+    let (data_len, data_sha256) = digest_key(data);
+    let hash = canvas_cache_hash(data_len, &data_sha256, dark, show_grid, padding_bits);
     canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
-        k.dark == dark && k.show_grid == show_grid && k.padding_bits == padding_bits && k.data == data
+        k.dark == dark && k.show_grid == show_grid && k.padding_bits == padding_bits && k.data_len == data_len && k.data_sha256 == data_sha256
     })
 }
 
@@ -223,27 +241,30 @@ fn render_canvas_uncached(data: &str, dark: bool, show_grid: bool, clamped_paddi
 
 pub(crate) fn render_canvas_arc(data: &str, dark: bool, show_grid: bool, padding: f32, cache_errors: bool) -> Result<Arc<RenderedCanvas>, CanvasRenderError> {
     let (clamped_padding, padding_bits) = sanitize_padding(padding);
-    let hash = canvas_cache_hash(data, dark, show_grid, padding_bits);
+    let (data_len, data_sha256) = digest_key(data);
+    let hash = canvas_cache_hash(data_len, &data_sha256, dark, show_grid, padding_bits);
 
     if let Some(cached) = canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
-        k.dark == dark && k.show_grid == show_grid && k.padding_bits == padding_bits && k.data == data
+        k.dark == dark && k.show_grid == show_grid && k.padding_bits == padding_bits && k.data_len == data_len && k.data_sha256 == data_sha256
     }) {
         return cached;
     }
 
     let result = render_canvas_uncached(data, dark, show_grid, clamped_padding);
     if result.is_ok() || cache_errors {
+        let weight = canvas_entry_bytes(&result);
         let key = CanvasCacheKey {
             dark,
             show_grid,
             padding_bits,
-            data: data.to_owned(),
+            data_len,
+            data_sha256,
         };
         canvas_cache()
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .insert_by(hash, key, result.clone(), |k| {
-                k.dark == dark && k.show_grid == show_grid && k.padding_bits == padding_bits && k.data == data
+            .insert_by(hash, key, result.clone(), weight, |k| {
+                k.dark == dark && k.show_grid == show_grid && k.padding_bits == padding_bits && k.data_len == data_len && k.data_sha256 == data_sha256
             });
     }
     result
@@ -257,6 +278,11 @@ pub fn render_canvas(data: &str, dark: bool, show_grid: bool, padding: f32) -> R
 /// Returns LRU hit/miss/eviction metrics for [`render_canvas`].
 pub fn canvas_cache_stats() -> CacheStats {
     canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
+}
+
+/// Returns byte-budget and eviction telemetry for [`render_canvas`].
+pub fn canvas_cache_byte_stats() -> ByteCacheStats {
+    canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
 }
 
 /// Clears all cached JSON Canvas SVGs.

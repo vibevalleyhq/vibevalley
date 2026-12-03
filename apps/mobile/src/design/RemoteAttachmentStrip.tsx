@@ -1,7 +1,7 @@
 import { computed, effect, Image, openUrl, signal, View } from "nsh";
 
 import type { Attachment } from "@vibevalley/protocol";
-import { resolveResourceUri } from "@vibevalley/protocol/ui";
+import { attachmentResourceUri, resolveResourceUri } from "@vibevalley/protocol/ui";
 
 import { Icon } from "./Icon";
 import { StatusTag } from "./ui";
@@ -44,7 +44,7 @@ export function RemoteAttachmentStrip(props: {
     const baseUrl = props.baseUrl()?.trim() ?? "";
     const signedUrl = signedPaths()[att.id];
     if (baseUrl === "" || !signedUrl) return undefined;
-    return resolveResourceUri(`/api/v1/attachment/${att.id}`, {
+    return resolveResourceUri(attachmentResourceUri(att.id), {
       kind: "remote",
       baseUrl,
       signedUrl,

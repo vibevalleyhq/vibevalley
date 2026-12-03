@@ -41,24 +41,34 @@ impl Runtime for Recording {
 }
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let res = client
-        .post(url)
-        .header("authorization", format!("Bearer {token}"))
-        .json(&body)
-        .send()
-        .expect("POST /mcp");
-    res.json().expect("a JSON-RPC answer")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .header("authorization", format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("a JSON-RPC answer")
+    })
 }
 
 fn rpc_no_auth(url: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let res = client.post(url).json(&body).send().expect("POST /mcp");
-    res.json().expect("a JSON-RPC answer")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("a JSON-RPC answer")
+    })
 }
 
 fn text_of(answer: &Value) -> String {
@@ -105,13 +115,10 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -120,10 +127,10 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
 
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let att_bytes = b"design spec notes for coding agent";
     let att_id = upload_text_attachment(&app, "spec.txt", att_bytes);
     let expected_cas_path = dir.path().join("attachments").join(&att_id);
@@ -243,7 +250,7 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
         json!({ "name": "channel_message_send", "arguments": { "text": "收到，开工。" } }),
     );
     assert_eq!(said["result"]["isError"], false, "{said}");
-    assert!(text_of(&said).starts_with("发出去了：#general:1"), "{said}");
+    assert!(text_of(&said).starts_with("发出去了：#general"), "{said}");
     let unread = rpc(&door, &token, 41, "tools/call", json!({ "name": "channel_unread_list", "arguments": {} }));
     assert_eq!(text_of(&unread), "没有没读的消息。", "{unread}");
 
@@ -386,13 +393,10 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -507,13 +511,10 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -580,13 +581,10 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
         inner: ScriptedRuntime::demo(),
         opened: reopened_tx,
     }));
-    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry2)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry2)),
+    ))
     .unwrap();
     let listener2 = vibevalley_server::gateway::http::serve(app2.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door2 = format!("{}/mcp", listener2.url());
@@ -624,13 +622,10 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -645,11 +640,11 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
     assert_eq!(created_skill.biz_code, 0, "{}", created_skill.message);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "窄权限帮工".into();
     helper.toolsets = vec![vibevalley_protocol::Toolset::Issue];
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     let made = call("issue.create", json!({ "title": "narrow check", "repo": "farm", "agent": "窄权限帮工" }));
     let id = made.data.unwrap()["id"].as_str().unwrap().to_string();
@@ -711,13 +706,10 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());

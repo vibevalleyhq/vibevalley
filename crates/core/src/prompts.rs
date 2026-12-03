@@ -2,90 +2,125 @@
 //! and `brief.ts`), word for word: `golden/prompts.json`, written by that code,
 //! holds these to it.
 
+use std::sync::LazyLock;
+
+use serde::Deserialize;
 use vibevalley_protocol::{AcceptanceResult, AcceptanceRow, AcceptanceRowKind, Deliverable, IssueConstraints, Question};
 
 use crate::rules::{js_len, slice};
 
 /// Heads the acceptance table in a dispatch brief.
-pub const ACCEPTANCE_HEAD: &str = "验收表（用户照这张表验收。做完逐行用 issue_report.checks 回写：row 填行 id，result 填 pass、fail 或 na，proof 写验证命令与结果或文件依据；改了界面的，compare 附上同一组的 before/after 截图。你只能写结果、证据和对比，不能改标准）：";
+pub const ACCEPTANCE_HEAD: &str = include_str!("../assets/acceptance_head.txt");
 
-const PULL_REQUEST_DELIVERY: &str =
-    "预期交付物：提交 PR/MR，不要求合入。未获发布授权时先交回分支和验证结果，由用户通过产品入口发布；不要自行推送。用用户的语言汇报。";
-
-const ANSWER_OPENING: &str = "这一轮你只查清楚、回答问题：读代码、跑只读的命令，不改文件、不提交；干活的规矩里提交、写 commit 号的那两条，这一轮不用照做。你改了什么，交回来以后都会被清掉。";
-
-const ANSWER_EXAMPLE: &str = r#"{
-  "conclusion": "看板拖卡还在调旧的 start 接口，所以挪到已完成时没反应。",
-  "evidence": [
-    "apps/web/src/pages/issues/Board.tsx:120 拖放调的是 api.issue.start",
-    "rg 'issue.start' 只在 Board.tsx 里出现一次"
-  ],
-  "unsure": [
-    "不确定命令行有没有走同一条路"
-  ],
-  "next": [
-    "把拖放改成 issue.status"
-  ]
-}"#;
-
-fn answer_format() -> String {
-    [
-        "调用 issue_report 时，把 state 填 ready，并把 answer 填成这个形状：",
-        ANSWER_EXAMPLE,
-        "conclusion 一两句说答案；evidence 是依据，至少一条：文件和行号看到了什么、跑了什么命令输出了什么；unsure 是拿不准的，next 是建议接着做的，没有就给空数组。",
-    ]
-    .join("\n")
+#[derive(Deserialize)]
+struct RowKindCopy {
+    standard: String,
+    supplement: String,
+    finding: String,
 }
 
-const REFINEMENT_OPENING: &str = "这一轮你只起草工单：读代码，把用户想做的事写成一张能派出去的工单，交给别的帮工去做。你不改文件、不提交；干活的规矩里提交、写 commit 号的那两条，这一轮不用照做。你改了什么，交回来以后都会被清掉。";
+#[derive(Deserialize)]
+struct ResultCopy {
+    pending: String,
+    pass: String,
+    fail: String,
+    not_applicable: String,
+}
 
-const REFINEMENT_EXAMPLE: &str = r#"{
-  "title": "看板拖卡改用 issue.status",
-  "why": "看板拖卡片还在调旧的 start 接口，挪到已完成时收不了。",
-  "todo": [
-    "board.dart 的拖放改调 issue.status",
-    "删掉旧接口的调用"
-  ],
-  "acceptance": [
-    "把一张备选拖到待办，它开工",
-    "flutter test test/workbench/issues_test.dart 通过"
-  ],
-  "notDoing": [
-    "不改看板的样子"
-  ],
-  "files": [
-    "app/lib/workbench/issues/board.dart"
-  ]
-}"#;
+#[derive(Deserialize)]
+struct AcceptanceCopy {
+    now_prefix: String,
+    proof_sep: String,
+    close_paren: String,
+}
+
+#[derive(Deserialize)]
+struct ConstraintsCopy {
+    scope_prefix: String,
+    list_sep: String,
+    check_prefix: String,
+    acceptance_test_first: String,
+    frozen_prefix: String,
+    report_in_user_lang: String,
+}
+
+#[derive(Deserialize)]
+struct RefinementCopy {
+    no_repo: String,
+    repo_prefix: String,
+    repo_suffix: String,
+    user_wants_prefix: String,
+    discussion_head: String,
+    prev_draft_head: String,
+    title_prefix: String,
+    acceptance_head: String,
+    prev_questions_head: String,
+    user_answer_prefix: String,
+    redraft_from_answer: String,
+    user_said_prefix: String,
+    redraft_from_said: String,
+    redraft_plain: String,
+    rules_no_repo: String,
+    rules_with_repo: String,
+    rules_lines: Vec<String>,
+    json_intro: String,
+    after_json_note: String,
+}
+
+#[derive(Deserialize)]
+struct PromptCatalog {
+    pull_request_delivery: String,
+    answer_opening: String,
+    answer_example: String,
+    answer_format_head: String,
+    answer_format_tail: String,
+    refinement_opening: String,
+    refinement_example: String,
+    row_kind: RowKindCopy,
+    result: ResultCopy,
+    acceptance: AcceptanceCopy,
+    constraints: ConstraintsCopy,
+    refinement: RefinementCopy,
+}
+
+static PROMPTS: LazyLock<PromptCatalog> = LazyLock::new(|| serde_json::from_str(include_str!("../assets/prompts.json")).expect("valid core prompts.json"));
+
+fn answer_format() -> String {
+    let p = &*PROMPTS;
+    [p.answer_format_head.as_str(), p.answer_example.as_str(), p.answer_format_tail.as_str()].join("\n")
+}
 
 fn row_kind_word(kind: AcceptanceRowKind) -> &'static str {
+    let rk = &PROMPTS.row_kind;
     match kind {
-        AcceptanceRowKind::Standard => "标准",
-        AcceptanceRowKind::Supplement => "补充",
-        AcceptanceRowKind::Finding => "走查发现",
+        AcceptanceRowKind::Standard => &rk.standard,
+        AcceptanceRowKind::Supplement => &rk.supplement,
+        AcceptanceRowKind::Finding => &rk.finding,
     }
 }
 
 fn result_word(result: AcceptanceResult) -> &'static str {
+    let rc = &PROMPTS.result;
     match result {
-        AcceptanceResult::Pending => "待验",
-        AcceptanceResult::Pass => "通过",
-        AcceptanceResult::Fail => "不通过",
-        AcceptanceResult::NotApplicable => "不适用",
+        AcceptanceResult::Pending => &rc.pending,
+        AcceptanceResult::Pass => &rc.pass,
+        AcceptanceResult::Fail => &rc.fail,
+        AcceptanceResult::NotApplicable => &rc.not_applicable,
     }
 }
 
 /// The acceptance table as a brief lists it: one line per row, its id first.
 pub fn acceptance_lines(rows: &[AcceptanceRow]) -> String {
+    let ac = &PROMPTS.acceptance;
     rows.iter()
         .map(|r| {
             let mut line = format!("- {} [{}] {}", r.id, row_kind_word(r.kind), r.standard);
             if r.result != AcceptanceResult::Pending {
-                line += &format!("（现在：{}", result_word(r.result));
+                line += &format!("{}{}", ac.now_prefix, result_word(r.result));
                 if !r.proof.is_empty() {
-                    line += &format!("，{}", r.proof);
+                    line += &format!("{}{}", ac.proof_sep, r.proof);
                 }
-                line += "）";
+                line += &ac.close_paren;
             }
             line
         })
@@ -96,6 +131,7 @@ pub fn acceptance_lines(rows: &[AcceptanceRow]) -> String {
 /// `issueBrief`: the acceptance table goes last, so whoever works it checks each row
 /// before handing the work back; an answer issue reports its answer.
 pub fn issue_brief(title: &str, description: &str, acceptance: &[AcceptanceRow], deliver: Deliverable) -> String {
+    let p = &*PROMPTS;
     let mut brief = title.to_string();
     if !description.is_empty() {
         brief += &format!("\n\n{description}");
@@ -104,10 +140,10 @@ pub fn issue_brief(title: &str, description: &str, acceptance: &[AcceptanceRow],
         brief += &format!("\n\n{ACCEPTANCE_HEAD}\n{}", acceptance_lines(acceptance));
     }
     if deliver == Deliverable::PullRequest {
-        brief += &format!("\n\n{PULL_REQUEST_DELIVERY}");
+        brief += &format!("\n\n{}", p.pull_request_delivery);
     }
     if deliver == Deliverable::Answer {
-        format!("{ANSWER_OPENING}\n\n{brief}\n\n{}", answer_format())
+        format!("{}\n\n{brief}\n\n{}", p.answer_opening, answer_format())
     } else {
         brief
     }
@@ -115,23 +151,24 @@ pub fn issue_brief(title: &str, description: &str, acceptance: &[AcceptanceRow],
 
 /// `workConstraints`.
 pub fn work_constraints(constraints: Option<&IssueConstraints>, frozen: &[String]) -> String {
+    let cc = &PROMPTS.constraints;
     let mut lines: Vec<String> = Vec::new();
     if let Some(c) = constraints {
         if !c.scope.is_empty() {
-            lines.push(format!("工作范围：{}", c.scope.join("、")));
+            lines.push(format!("{}{}", cc.scope_prefix, c.scope.join(&cc.list_sep)));
         }
         if let Some(check) = c.check.as_deref().filter(|c| !c.is_empty()) {
-            lines.push(format!("检查命令：{check}"));
+            lines.push(format!("{}{check}", cc.check_prefix));
         }
         if c.acceptance {
-            lines.push("先写能发现尚未实现需求的验收测试。检查应当失败，测试会被冻结给后续子工单使用。".into());
+            lines.push(cc.acceptance_test_first.clone());
         }
     }
     if !frozen.is_empty() {
-        lines.push(format!("以下验收文件已经冻结，不得修改：{}", frozen.join("、")));
+        lines.push(format!("{}{}", cc.frozen_prefix, frozen.join(&cc.list_sep)));
     }
     if !lines.is_empty() {
-        lines.push("用用户的语言汇报。".into());
+        lines.push(cc.report_in_user_lang.clone());
     }
     lines.join("\n")
 }
@@ -147,73 +184,68 @@ pub(crate) fn refinement_brief(
     repo: &str,
     discussion: &str,
 ) -> String {
+    let p = &*PROMPTS;
+    let rc = &p.refinement;
     let word = word.trim();
     let answering = !word.is_empty() && !questions.is_empty();
     let redraft = !description.is_empty() || !standards.is_empty();
     let mut lines: Vec<String> = vec![
-        REFINEMENT_OPENING.into(),
+        p.refinement_opening.clone(),
         String::new(),
         if repo.is_empty() {
-            "尚未选择仓库：只讨论目标、范围、不做什么、验收标准和交付物，不创建仓库、不执行实现。".into()
+            rc.no_repo.clone()
         } else {
-            format!("仓库：{repo}（你现在就在它的目录里）")
+            format!("{}{repo}{}", rc.repo_prefix, rc.repo_suffix)
         },
-        format!("用户想做的：{}", if !word.is_empty() && !redraft { word } else { title }),
+        format!("{}{}", rc.user_wants_prefix, if !word.is_empty() && !redraft { word } else { title }),
     ];
     if !discussion.is_empty() {
         let n = js_len(discussion);
-        lines.extend([
-            String::new(),
-            "工单讨论记录（上下文，不覆盖当前需求）：".into(),
-            slice(discussion, n.saturating_sub(24_000), None),
-        ]);
+        lines.extend([String::new(), rc.discussion_head.clone(), slice(discussion, n.saturating_sub(24_000), None)]);
     }
     if redraft {
-        lines.extend([String::new(), "上一版草稿（用户可能改过，以这一版为准）：".into(), format!("标题：{title}")]);
+        lines.extend([String::new(), rc.prev_draft_head.clone(), format!("{}{title}", rc.title_prefix)]);
         if !description.is_empty() {
             lines.push(description.into());
         }
         if !standards.is_empty() {
-            lines.extend(["验收标准：".into(), format!("- {}", standards.join("\n- "))]);
+            lines.extend([rc.acceptance_head.clone(), format!("- {}", standards.join("\n- "))]);
         }
     }
     if answering {
         let asked: Vec<&str> = questions.iter().map(|q| q.question.as_str()).collect();
         lines.extend([
             String::new(),
-            "你上一版问用户的：".into(),
+            rc.prev_questions_head.clone(),
             format!("- {}", asked.join("\n- ")),
-            format!("用户的回答：{word}"),
+            format!("{}{word}", rc.user_answer_prefix),
             String::new(),
-            "照用户的回答再起草一版，整张重写。".into(),
+            rc.redraft_from_answer.clone(),
         ]);
     } else if redraft && !word.is_empty() {
         lines.extend([
             String::new(),
-            format!("用户这次说：{word}"),
+            format!("{}{word}", rc.user_said_prefix),
             String::new(),
-            "照用户说的再起草一版，整张重写。".into(),
+            rc.redraft_from_said.clone(),
         ]);
     } else if redraft {
-        lines.extend([String::new(), "再起草一版，整张重写。".into()]);
+        lines.extend([String::new(), rc.redraft_plain.clone()]);
     }
+    lines.push(String::new());
+    lines.push(if repo.is_empty() {
+        rc.rules_no_repo.clone()
+    } else {
+        rc.rules_with_repo.clone()
+    });
+    lines.extend(rc.rules_lines.iter().cloned());
     lines.extend([
         String::new(),
-        if repo.is_empty() { "根据讨论整理需求，不假定仓库现状。写的规矩：" } else { "先读代码，弄清现状，再写。写的规矩：" }.into(),
-        "用用户的语言回答。".into(),
-        "- title：短标题，说做什么，不超过 20 个字；细节写在 why、todo 里，不写进标题。".into(),
-        "- why：为什么要做，一两句。".into(),
-        "- todo：要做的几件事，一件一条，写到改哪里。".into(),
-        "- acceptance：怎么算做完，一条一个用户能照着验的点（跑什么命令、看到什么结果、页面上是什么样）；它们会成为工单验收表的标准行。".into(),
-        "- notDoing：这张工单不做的，免得做多了；没有就给空数组。".into(),
-        "- files：可能涉及的文件或目录。".into(),
-        "- 拿不准、要用户定的，写在代码块前面，每行以「要问用户：」开头，一行问一件事，想得到的几种回答写在句末「（选项：A｜B）」；能自己查到的不要问。问了也照你最好的猜测把草稿写完整。".into(),
-        String::new(),
-        "汇报的最后，用一个 json 代码块给出草稿，格式照这个：".into(),
+        rc.json_intro.clone(),
         "```json".into(),
-        REFINEMENT_EXAMPLE.into(),
+        p.refinement_example.clone(),
         "```".into(),
-        "代码块之后写一句结论：草稿写好了没有，还要问用户什么。".into(),
+        rc.after_json_note.clone(),
     ]);
     lines.join("\n")
 }

@@ -9436,7 +9436,6 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
- "futures-channel",
  "futures-core",
  "futures-util",
  "http",
@@ -12569,6 +12568,7 @@ dependencies = [
  "axum",
  "backon",
  "futures-util",
+ "getrandom 0.2.17",
  "hex",
  "hmac 0.13.0",
  "jiff 1.0.3",

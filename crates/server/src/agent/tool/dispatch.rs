@@ -8,6 +8,7 @@ use vibevalley_mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::{Agent, Session};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
+use super::replies::{render, replies};
 use super::{catalog, external, toolset};
 use crate::BoxFuture;
 use crate::agent::mcp::{
@@ -61,27 +62,29 @@ impl ToolRegistry {
 
     pub(super) async fn session_mode(&self, session: &Session) -> HelperRunMode {
         let item = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
-        to_helper_run_mode(self.runtime.session_engine().helper_mode_async(session, item.as_ref()).await)
+        to_helper_run_mode(self.runtime.session_engine().helper_mode(session, item.as_ref()).await)
     }
 
     pub(super) async fn call_helper(&self, session: Session, name: &str, args_json: &str) -> Result<String, String> {
+        let r = &replies().dispatch;
         let mode = self.session_mode(&session).await;
         if !tool_allowed_in_mode(name, mode) {
-            return Err(format!("没成：当前{}模式只读，不能调用 {name}", mode.label_zh()));
+            return Err(render(&r.read_only_mode, &[("mode", mode.label_zh()), ("name", name)]));
         }
         match helper_candidates(true).find(|t| t.words.name == name) {
             Some(t) => t.run(self, &Who::Helper(Box::new(session)), args_json).await,
-            None => Err(format!("没成：没有 {name} 这个工具")),
+            None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
 
     pub(super) async fn call_readonly_issue_tool(&self, name: &str, args_json: &str) -> Result<String, String> {
+        let r = &replies().dispatch;
         if !matches!(name, "issue_list" | "issue_get") {
-            return Err("没认出你是谁：这些工具只给执行会话用".into());
+            return Err(r.unknown_caller.clone());
         }
         match helper().into_iter().find(|t| t.words.name == name) {
             Some(t) => t.run(self, &Who::Orchestrator(Route::default()), args_json).await,
-            None => Err(format!("没成：没有 {name} 这个工具")),
+            None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
 }
@@ -128,7 +131,7 @@ impl ToolDispatchPort for ToolRegistry {
     }
 
     fn list_resources_async<'a>(&'a self) -> BoxFuture<'a, Vec<McpResourceWire>> {
-        Box::pin(self.resource.list_mcp_resources_async())
+        Box::pin(self.resource.list_mcp_resources())
     }
 
     fn list_resource_templates(&self) -> Vec<McpResourceTemplateWire> {
@@ -142,7 +145,7 @@ impl ToolDispatchPort for ToolRegistry {
                 Some(s) => ResourceReader::Helper(s),
                 None => ResourceReader::LocalReadOnly,
             };
-            self.resource.read_mcp_async(reader, uri, Some(&self.storage)).await
+            self.resource.read_mcp(reader, uri, Some(&self.storage)).await
         })
     }
 }
@@ -150,7 +153,7 @@ impl ToolDispatchPort for ToolRegistry {
 pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw_json: &str) -> Result<T, String> {
     let raw: Value = serde_json::from_str(raw_json).unwrap_or_else(|_| json!({}));
     let lenient = coerce(schema, schema, &raw);
-    serde_json::from_value(lenient).map_err(|e| format!("参数不对：{e}"))
+    serde_json::from_value(lenient).map_err(|e| render(&replies().dispatch.invalid_args, &[("err", &e.to_string())]))
 }
 
 fn resolve_schema<'a>(root: &'a Value, mut schema: &'a Value) -> &'a Value {

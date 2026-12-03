@@ -29,11 +29,7 @@ fn app(home: &Path) -> App {
         work_root: home.join("work"),
         version: "test".into(),
         deepseek_api_key: "sk-from-config-0000".into(),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        ..Config::under(home)
+        ..Config::for_test(home)
     }))
     .unwrap()
 }
@@ -241,11 +237,7 @@ fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
         version: "test".into(),
         deepseek_api_key: "sk-from-config-0000".into(),
         github_token: Some(Secret::new("ghp_from_config_0000")),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        ..Config::under(dir.path())
+        ..Config::for_test(dir.path())
     };
     let debug_cfg = format!("{:?}", cfg.github_token);
     assert!(!debug_cfg.contains("ghp_from_config_0000"), "Secret Debug must mask github_token");

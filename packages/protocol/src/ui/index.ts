@@ -24,7 +24,7 @@ export {
   type SliceIntentKind,
   type WatchIntentKind,
 } from "./intent";
-export { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "./media";
+export { attachmentResourceUri, extractAttachmentIdFromSrc, extractNoteAssetFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "./media";
 
 export type UiLogLevel = "debug" | "info" | "warn" | "error";
 

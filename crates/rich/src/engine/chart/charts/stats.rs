@@ -8,6 +8,15 @@ use crate::engine::chart::scale::{NumericScale, format_value, nice_number};
 use crate::engine::chart::spec::{AxisScale, BarOrientation, BoxStats, BoxplotSpec, ChartSpec, HistogramMode, HistogramSpec, NumberFormat};
 use crate::engine::chart::svg::{BarRoundEnd, Paint, SvgBuilder, TextAnchor, TextStyle, rounded_bar_path};
 
+vibevalley_kit::mirror_enum!(
+    fn default_histogram_y_format(HistogramMode) -> NumberFormat {
+        Percent
+    }
+    extra {
+        HistogramMode::Count | HistogramMode::Density => NumberFormat::Number
+    }
+);
+
 /// Computes Tukey five-number summary, 1.5*IQR whiskers, outliers, and mean from raw samples.
 pub fn compute_box_stats(samples: &[f64]) -> BoxStats {
     let mut sorted: Vec<f64> = samples.iter().copied().filter(|v| v.is_finite()).collect();
@@ -409,10 +418,7 @@ pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: Draw
     let x_max = bins[bins.len() - 1].x1;
     let y_max = bins.iter().map(|b| b.height).fold(0.0_f64, f64::max);
 
-    let default_y_fmt = match hist.normalize {
-        HistogramMode::Percent => NumberFormat::Percent,
-        HistogramMode::Count | HistogramMode::Density => NumberFormat::Number,
-    };
+    let default_y_fmt = default_histogram_y_format(hist.normalize);
 
     let mut x_axis = spec.x_axis.clone();
     x_axis.min.get_or_insert(x_min);

@@ -14,11 +14,11 @@ import { ActiveBar, Card, Empty, SidebarSection } from "../../design/layout";
 import { Markdown } from "../../design/Markdown";
 import { Bubble } from "../../design/Tip";
 import { createAct } from "../../infra/act";
-import { api, reasonOf } from "../../infra/api";
+import { reasonOf } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { matches } from "../../infra/base/search";
 import { type Submission, useForm } from "../../infra/form";
-import { defineQuery, ready, retryRead, useAgents, useQuery, useQueryClient, useRuntimes } from "../../infra/query";
+import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useAgents, useQuery, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { untrack } from "../../infra/solid";
 import { type InstalledSkill, installedSkills } from "./quota";
@@ -64,11 +64,7 @@ function builtInSkillDisplay(skill: Skill): { readonly name: string; readonly de
   }
 }
 
-const skillsQuery = defineQuery({
-  key: () => ["skills"],
-  fetch: (_: void, context) => api.skill.list(context),
-  ...retryRead,
-});
+const skillsQuery = defineEndpointQuery("skill.list", retryRead);
 export const useSkills = () => useQuery(skillsQuery);
 
 export function SkillsPage(props: { id?: string | undefined }) {
@@ -340,13 +336,14 @@ function SkillEditor(props: { skill?: Skill }) {
   const client = useQueryClient();
   const allAgents = useAgents();
   const agents = computed(() => ready(allAgents, []).filter((a) => skill !== undefined && a.skills.includes(skill.id)));
-  const refresh = () => Promise.all([client.invalidate({ prefix: ["skills"] }), client.invalidate({ prefix: ["agents"] })]);
   const form = useForm({
     schema: SkillInput,
     defaultValues: skill ? { name: skill.name, description: skill.description, body: skill.body } : empty,
     messages: formMessages,
     onSubmit: async (value, attempt): Promise<Submission<Skill>> => {
-      const result = await act.attempt(() => (savedId ? api.skill.update({ ...value, id: savedId }) : api.skill.create({ ...value, id: "" })));
+      const result = await act.attempt(() =>
+        savedId ? mutateEndpoint(client, "skill.update", { ...value, id: savedId }) : mutateEndpoint(client, "skill.create", { ...value, id: "" }),
+      );
       if (result.kind === "accepted") {
         savedId = result.receipt.id;
         const reset = form.reset(
@@ -354,7 +351,6 @@ function SkillEditor(props: { skill?: Skill }) {
           { ifRevision: attempt.revision },
         );
         const savedRevision = untrack(form.revision);
-        await refresh();
         if (!skill && reset && untrack(form.revision) === savedRevision) router.navigate(skillPath(result.receipt.id));
       }
       return result;
@@ -365,8 +361,7 @@ function SkillEditor(props: { skill?: Skill }) {
   const body = form.field(["body"]);
   const remove = (s: Skill) =>
     act.run(async () => {
-      await api.skill.delete({ id: s.id });
-      await refresh();
+      await mutateEndpoint(client, "skill.delete", { id: s.id });
       router.navigate(skillPath());
     });
 

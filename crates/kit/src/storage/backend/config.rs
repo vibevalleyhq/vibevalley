@@ -42,13 +42,19 @@ pub enum StorageConfig {
     Memory,
 }
 
+crate::mirror_enum!(
+    fn storage_config_kind(&StorageConfig) -> StorageKind {
+        Memory
+    }
+    extra {
+        StorageConfig::LocalFs { .. } => StorageKind::LocalFs,
+        StorageConfig::S3(_) => StorageKind::S3,
+    }
+);
+
 impl StorageConfig {
     pub fn kind(&self) -> StorageKind {
-        match self {
-            Self::LocalFs { .. } => StorageKind::LocalFs,
-            Self::S3(_) => StorageKind::S3,
-            Self::Memory => StorageKind::Memory,
-        }
+        storage_config_kind(self)
     }
 
     /// Reads [`ENV_STORAGE_URL`] and related S3 env vars, defaulting to `LocalFs { root: home }`.

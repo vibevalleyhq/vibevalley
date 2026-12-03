@@ -18,14 +18,14 @@ use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::web::extract::State;
 use vibevalley_kit::web::extract::ws::rejection::WebSocketUpgradeRejection;
 use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
-use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::response::IntoResponse;
 use vibevalley_kit::web::ws::{ServerWs, WsFrame};
 use vibevalley_protocol::{BizCode, MachinePing, MachinePong, MachineWireError, MachineWireFrame};
 
 use crate::gateway::api::{MachineConnection, RemoteDeviceIdentity, Server, ServerExt as _, SharedMachineBus};
 
 use super::auth::MachineAuth;
-use super::shared::{HttpState, refuse};
+use super::shared::{HttpError, HttpResult, HttpState};
 
 const WS_CHANNEL_CAPACITY: usize = 256;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
@@ -34,22 +34,22 @@ pub(super) async fn upgrade(
     State(state): State<HttpState>,
     MachineAuth(identity): MachineAuth,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
-) -> Response {
+) -> HttpResult {
     let ports = state.ports();
-    let Some(bus) = ports.machine else {
-        return refuse(BizCode::ServiceUnavailable, "machine bus unavailable");
-    };
+    let bus = ports
+        .machine
+        .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "machine bus unavailable"))?;
     let clock = ports.clock.unwrap_or_else(vibevalley_kit::time::system_clock);
 
     let ws = match ws {
         Ok(ws) => ws,
-        Err(rejection) => return rejection.into_response(),
+        Err(rejection) => return Ok(rejection.into_response()),
     };
 
     let server = state.server;
     let shutdown = state.shutdown;
     let span = tracing::debug_span!("machine.ws", device_id = %identity.device_id);
-    ws.on_upgrade(move |socket| handle_socket(socket, server, shutdown, bus, identity, clock).instrument(span))
+    Ok(ws.on_upgrade(move |socket| handle_socket(socket, server, shutdown, bus, identity, clock).instrument(span)))
 }
 
 async fn handle_socket(

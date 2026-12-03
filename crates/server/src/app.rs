@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use vibevalley_kit::app::ServiceStatus;
 
-use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, PendingExecution};
-pub use crate::boot::Overrides;
+use crate::agent::{Agent, AgentAssemblyParts, PendingExecution};
 use crate::boot::{
-    apply_env_overrides, build_runtimes, open_context, register_session_reported_outbox, seat_orchestrators_and_watch, seed_starter_issues_on_boot,
-    spawn_skin_event_bridge,
+    BoardStack, Foundation, apply_env_overrides, build_runtimes, open_board_stack, open_context, open_foundation, register_session_reported_outbox,
+    seat_orchestrators_and_watch, spawn_skin_event_bridge,
 };
+pub use crate::boot::{Overrides, TestOverrides};
 use crate::channel::{Chat, open_chat_async};
 use crate::config::failed;
 pub use crate::config::{Config, StartError, StartErrorKind};
@@ -31,11 +31,11 @@ use crate::note::Manager as NoteManager;
 use crate::orchestration::{IssueChat, Orchestration, OrchestrationParts, SessionChat};
 use crate::projection::finish_boot_and_start_feeds;
 use crate::provider::Provider;
-use crate::repo::{Repo, RepoServerExt as _};
+use crate::repo::Repo;
 use crate::router::{AppCore, Router};
-use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused_async, repo_resolver};
+use crate::runtime::Runtime;
 use crate::service::Service;
-use crate::setting::{Setting, SettingConfig};
+use crate::setting::Setting;
 use crate::storage::{Storage, StorageConfig};
 use crate::voice::{Parts as VoiceParts, Voice};
 
@@ -151,50 +151,38 @@ impl App {
 /// Opens and starts the full server asynchronously, reading optional
 /// `VIBEVALLEY_STORAGE_URL` (defaulting to local filesystem at `config.home`).
 pub async fn create_app(config: Config) -> Result<App, StartError> {
-    create_app_with_overrides(config, Overrides::default()).await
+    create_app_with_overrides(config, TestOverrides::default()).await
 }
 
-/// Opens and starts the full server asynchronously with domain [`Overrides`].
-pub async fn create_app_with_overrides(config: Config, overrides: Overrides) -> Result<App, StartError> {
+/// Opens and starts the full server asynchronously with domain [`TestOverrides`].
+pub async fn create_app_with_overrides(config: Config, overrides: TestOverrides) -> Result<App, StartError> {
     let storage_config = StorageConfig::from_env(&config.home).map_err(|e| failed("the storage")(&e))?;
     Box::pin(create_app_inner(config, storage_config, overrides)).await
 }
 
 /// Opens and starts the full server asynchronously with an explicit [`StorageConfig`].
 pub async fn create_app_with_storage(config: Config, storage_config: StorageConfig) -> Result<App, StartError> {
-    Box::pin(create_app_inner(config, storage_config, Overrides::default())).await
+    Box::pin(create_app_inner(config, storage_config, TestOverrides::default())).await
 }
 
-async fn create_app_inner(mut config: Config, storage_config: StorageConfig, overrides: Overrides) -> Result<App, StartError> {
+async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut overrides: TestOverrides) -> Result<App, StartError> {
     let boot_started = std::time::Instant::now();
     install_tls();
-    apply_env_overrides(&mut config);
+    apply_env_overrides(&mut config, &mut overrides);
     let home_lock = crate::home::acquire_lock(&config.home).map_err(StartError::from_home_lock)?;
-    let ctx = open_context(&config).await?;
+    let ctx = open_context(&config, &overrides).await?;
     crate::reconcile::run_startup_reconciliation_async(&ctx).await?;
     let active_subscriptions = Arc::new(AtomicUsize::new(0));
 
-    let setting = Setting::open_async(SettingConfig {
-        home: config.home.clone(),
-        work_root: config.work_root.clone(),
-        version: config.version.clone(),
-        deepseek_api_key: config.deepseek_api_key.clone(),
-        github_token: config.github_token.clone(),
-        storage_backend: Some(storage_config.kind().to_string()),
-    })
-    .await;
-    let provider = Arc::new(Provider::new(setting.clone(), ctx.http.clone(), ctx.clock.clone()));
-    let storage = Storage::open_with_config_async(&config.home, &storage_config, ctx.clone())
-        .await
-        .map_err(|e| failed("the storage")(&e.message))?;
+    let Foundation { setting, provider, storage } = open_foundation(&ctx, &config, &storage_config).await?;
 
     let durable_store = ctx.service.durable().await.map_err(|e| failed("durable execution")(&e))?;
     let pending_execution = PendingExecution::prepare(durable_store, config.tool_permissions.clone());
     let shared_execution = pending_execution.shared();
-    let registry = config
+    let registry = overrides
         .registry
         .clone()
-        .unwrap_or_else(|| Arc::new(build_runtimes(&setting, &config.home, shared_execution, config.model_client.clone())));
+        .unwrap_or_else(|| Arc::new(build_runtimes(&setting, &config.home, shared_execution, overrides.model_client.clone())));
     let machine = open_machine(ctx.clone(), registry.clone(), storage.clone(), config.version.clone());
     let profile = Box::pin(crate::agent::profile::open_profile_with_machines_async(
         ctx.clone(),
@@ -218,53 +206,11 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         .map_err(|e| failed("the chat")(&e.message))?;
     Box::pin(seat_orchestrators_and_watch(&ctx, &profile, &channel)).await;
 
-    let note = Box::pin(NoteManager::open_async(ctx.clone(), setting.clone(), storage.clone()))
+    let note = Box::pin(NoteManager::open(ctx.clone(), setting.clone(), storage.clone()))
         .await
         .map_err(|e| failed("notes")(&e.message))?;
 
-    let repo = Box::pin(Repo::open_with_setting_async(
-        &config.work_root,
-        RuntimeConfig::under(&config.home).per_repo,
-        Some(setting.clone()),
-    ))
-    .await
-    .map_err(|e| failed("the repos")(&e))?;
-    if config.probe_runtimes {
-        repo.probe_in_context(&ctx);
-    }
-    let board_config = RuntimeConfig {
-        data_dir: config.home.join("issues"),
-        repos_dir: Some(config.work_root.join("repos")),
-        repo: Some(repo_resolver(repo.clone())),
-        ..RuntimeConfig::under(&config.home)
-    };
-
-    let drivers: Arc<dyn SessionDriver> = Arc::new(AgentDriver::new(profile.clone(), Some(memory.clone())));
-    let paused_issues = Board::paused_issue_ids_async(&ctx).await.map_err(|e| failed("the board")(&e))?;
-    let (runtime, opened) = Box::pin(open_runtime_with_paused_async(
-        ctx.clone(),
-        Some(storage.clone()),
-        drivers,
-        board_config,
-        &paused_issues,
-    ))
-    .await
-    .map_err(|e| failed("the runtime")(&e))?;
-    let board = Box::pin(Board::with_storage(
-        ctx.clone(),
-        runtime.clone(),
-        opened,
-        Some(repo.clone()),
-        Some(storage.clone()),
-    ))
-    .await
-    .map_err(|e| failed("the board")(&e))?;
-    seed_starter_issues_on_boot(&config, &setting, &board).await;
-    let publisher = overrides.publisher.unwrap_or_else(|| Arc::new(crate::repo::publisher_from_setting(&setting)));
-    let pull = Box::pin(Pull::open_async(ctx.clone(), publisher, Some(repo.clone()), Some(board.clone()), None, None))
-        .await
-        .map_err(|e| failed("the pulls")(&e.message))?;
-    pull.start_poller(config.poll_pulls);
+    let BoardStack { repo, runtime, board, pull } = Box::pin(open_board_stack(&ctx, &config, &mut overrides, &setting, &storage, &profile, &memory)).await?;
 
     let cron = open_scheduler_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
     let voice = Voice::open(VoiceParts {
@@ -291,7 +237,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         permissions: config.tool_permissions.clone(),
         home: config.home.clone(),
         version: config.version.clone(),
-        model_client: config.model_client.clone(),
+        model_client: overrides.model_client.clone(),
     }))
     .await
     .map_err(|(what, e)| failed(what)(&e))?;
@@ -379,7 +325,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         debug,
         game,
     });
-    let observer = config.invoke_observer.or_else(|| config.debug_enabled.then(|| core.debug.collector() as _));
+    let observer = overrides.invoke_observer.or_else(|| config.debug_enabled.then(|| core.debug.collector() as _));
     let fault_gate = config.debug_enabled.then(|| core.debug.collector() as _);
     let gw = GatewayMeta::new(ports, observer, fault_gate, config.host_debug, active_subscriptions);
     core.register_lifecycle();
@@ -406,31 +352,32 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
 mod tests {
     use super::*;
 
-    fn test_config(dir: &std::path::Path) -> Config {
+    fn test_app_inputs(dir: &std::path::Path) -> (Config, TestOverrides) {
         let mut registry = vibevalley_oar::Registry::new();
         registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-        Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            orchestrator_listens: false,
-            link_previews: false,
-            ..Config::under(dir)
-        }
+        let cfg = Config {
+            tick_crons: true,
+            ..Config::for_test(dir)
+        };
+        (cfg, TestOverrides::new().with_registry(Arc::new(registry)))
     }
 
     #[test]
     fn second_instance_on_same_home_fails_with_already_running() {
         let dir = tempfile::tempdir().unwrap();
 
-        let first = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
-        let err = match vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))) {
+        let (cfg, ov) = test_app_inputs(dir.path());
+        let first = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let (cfg, ov) = test_app_inputs(dir.path());
+        let err = match vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)) {
             Ok(_) => panic!("second instance on same home must fail"),
             Err(err) => err,
         };
         assert_eq!(err.kind, StartErrorKind::AlreadyRunning);
 
         vibevalley_kit::rt::block_on(first.close());
-        let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).expect("lock released after close");
+        let (cfg, ov) = test_app_inputs(dir.path());
+        let second = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).expect("lock released after close");
         vibevalley_kit::rt::block_on(second.close());
     }
 
@@ -438,8 +385,9 @@ mod tests {
     fn reopen_reaps_surviving_orphan_process_group() {
         let dir = tempfile::tempdir().unwrap();
 
-        let first = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
-        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run_async(
+        let (cfg, ov) = test_app_inputs(dir.path());
+        let first = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run(
             "orphan-session",
             vibevalley_protocol::RunTrigger {
                 kind: vibevalley_protocol::RunTriggerKind::Runtime,
@@ -464,7 +412,8 @@ mod tests {
         vibevalley_kit::rt::block_on(first.close());
 
         // Rebooting the server must reap the surviving process group before session reconciliation.
-        let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let (cfg, ov) = test_app_inputs(dir.path());
+        let second = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
         let status = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
             .expect("orphan process group must be terminated on boot")
             .expect("wait on orphan");
@@ -478,9 +427,9 @@ mod tests {
     #[test]
     fn bundle_export_works_in_normal_mode_and_includes_metrics_logs_crashes_and_oar_wire() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cfg = test_config(dir.path());
+        let (mut cfg, ov) = test_app_inputs(dir.path());
         cfg.debug_enabled = false;
-        let app = vibevalley_kit::rt::block_on(create_app(cfg)).unwrap();
+        let app = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
 
         vibevalley_kit::trace::write_crash_report(
             dir.path(),
@@ -522,7 +471,8 @@ mod tests {
     #[test]
     fn supervised_background_services_start_in_order_and_drain_cleanly_on_close() {
         let dir = tempfile::tempdir().unwrap();
-        let app = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let (cfg, ov) = test_app_inputs(dir.path());
+        let app = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
 
         let running = app.running_services();
         for expected in [

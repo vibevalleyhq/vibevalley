@@ -5,6 +5,7 @@ pub use crate::app::{
     Application, ApplicationBuilder, FnService, Lifecycle, ManagedService, ServiceProvider, ServiceState, ServiceStatus, ServiceSupervisor, ShutdownPhase,
     ShutdownReport, service,
 };
+pub use crate::auth::{AllOf, AnyOf, AuthDenied, Decision, Gate, Policy};
 pub use crate::broadcast::{BoundedSink, BroadcastReceiver, Broadcaster, LagGuard, RecvOutcome, ReplayHub, SubscribeLoop, bridge_to_mpsc, subscribe};
 pub use crate::cache::Cache;
 pub use crate::core::{Clock, DirtyMask, ErrorClass, IntoBearer, OptionStrExt, RetryDecision, RetryError, RetryPolicy, Secret, SharedClock, sleep_cancelable};
@@ -22,4 +23,4 @@ pub use crate::sync::{
 pub use crate::task::{TaskGroup, blocking, spawn, spawn_blocking, try_blocking};
 pub use crate::time::{self, DurationExt};
 #[cfg(feature = "net-web")]
-pub use crate::web;
+pub use crate::web::{self, BoxFuture, Middleware, Next, Pipeline};

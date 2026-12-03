@@ -1,4 +1,5 @@
 use crate::util::chars::{is_line_end, is_space, is_word};
+use crate::util::mirror::mirror_enum;
 use crate::util::unicode::is_unicode_letter;
 
 use super::tokens::Tok;
@@ -28,23 +29,24 @@ enum LexState {
 
 impl LexState {
     const fn at_end(self) -> Tok {
-        match self {
-            Self::Initial => Tok::Eof,
-            Self::String => Tok::Str,
-            Self::BqString => Tok::Eof,
-            Self::Generic => Tok::GenericType,
-            Self::CallbackName => Tok::CallbackName,
-            Self::CallbackArgs => Tok::CallbackArgs,
-            Self::AccTitle => Tok::AccTitleValue,
-            Self::AccDescr => Tok::AccDescrValue,
-            Self::AccDescrMultiline => Tok::AccDescrMultilineValue,
-            Self::Cls => Tok::Eof,
-            Self::ClassBody => Tok::EofInStruct,
-            Self::Namespace => Tok::Eof,
-            Self::NamespaceBody => Tok::EofInStruct,
-        }
+        lex_state_at_end(self)
     }
 }
+
+mirror_enum!(
+    const fn lex_state_at_end(LexState) -> Tok {
+        CallbackName, CallbackArgs
+    }
+    extra {
+        LexState::Initial | LexState::BqString | LexState::Cls | LexState::Namespace => Tok::Eof,
+        LexState::String => Tok::Str,
+        LexState::Generic => Tok::GenericType,
+        LexState::AccTitle => Tok::AccTitleValue,
+        LexState::AccDescr => Tok::AccDescrValue,
+        LexState::AccDescrMultiline => Tok::AccDescrMultilineValue,
+        LexState::ClassBody | LexState::NamespaceBody => Tok::EofInStruct,
+    }
+);
 
 fn find_line_end(src: &str, from: usize) -> usize {
     for (rel, ch) in src[from..].char_indices() {

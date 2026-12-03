@@ -15,6 +15,40 @@ pub(super) struct ShadowTargets {
     pub has_valid_static: bool,
 }
 
+impl ShadowTargets {
+    pub(super) fn estimated_bytes(&self) -> usize {
+        let bpp = match self.format {
+            wgpu::TextureFormat::Depth16Unorm => 2usize,
+            _ => 4usize,
+        };
+        2 * (self.size as usize) * (self.size as usize) * bpp
+    }
+}
+
+/// Estimates resident GPU render target + shadow map + CPU readback buffer memory in bytes.
+pub fn estimate_render_targets_bytes(w: u32, h: u32, shadow_size: u32, shadow_depth_bytes: u32, transient_msaa: bool, bloom_bpp: u32) -> usize {
+    let px = (w as usize) * (h as usize);
+    let hw = (w / 2).max(1) as usize;
+    let hh = (h / 2).max(1) as usize;
+    let qw = (w / 4).max(1) as usize;
+    let qh = (h / 4).max(1) as usize;
+    let unpadded_bpr = w * 4;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded_bpr = unpadded_bpr.div_ceil(align) * align;
+
+    // Resolved scene_color (Rgba16F = 8B), scene_normal (Rg8 = 2B), scene_linz (R16F = 2B), final_rgba (4B)
+    let resolved_scene = px * (8 + 2 + 2 + 4);
+    // 4x MSAA color (8B), normal (2B), linz (2B), depth (4B) — memoryless on Apple Silicon TBDR when transient_msaa
+    let msaa_bytes = if transient_msaa { 0 } else { px * 4 * (8 + 2 + 2 + 4) };
+    // Quarter-res ping-pong bloom targets + half-res AO/CoC (Rg16F = 4B)
+    let post_bytes = 2 * qw * qh * (bloom_bpp as usize) + hw * hh * 4;
+    // Shadow static + final depth maps
+    let shadow_bytes = 2 * (shadow_size as usize) * (shadow_size as usize) * (shadow_depth_bytes as usize);
+    // CPU-mappable readback buffer
+    let readback_bytes = (padded_bpr as usize) * (h as usize);
+    resolved_scene + msaa_bytes + post_bytes + shadow_bytes + readback_bytes
+}
+
 pub(super) struct Targets {
     pub w: u32,
     pub h: u32,
@@ -37,6 +71,16 @@ pub(super) struct Targets {
     pub bloom_v_bg: wgpu::BindGroup,
     pub ao_bg: wgpu::BindGroup,
     pub composite_bg: wgpu::BindGroup,
+}
+
+impl Targets {
+    pub(super) fn estimated_bytes(&self, transient_msaa: bool, bloom_format: wgpu::TextureFormat) -> usize {
+        let bloom_bpp = match bloom_format {
+            wgpu::TextureFormat::Rg11b10Ufloat => 4u32,
+            _ => 8u32,
+        };
+        estimate_render_targets_bytes(self.w, self.h, 0, 0, transient_msaa, bloom_bpp)
+    }
 }
 
 impl MetalRenderer {

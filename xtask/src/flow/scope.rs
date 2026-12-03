@@ -147,7 +147,15 @@ const GEN_I18N: &[&str] = &[
     "packages/protocol/",
 ];
 const DOCS_SKILLS: &[&str] = &[".agents/skills/", ".claude/", "scripts/docs/skills.ts"];
-const DOCS_LINKS: &[&str] = &["docs/", "AGENTS.md", "README.md", ".agents/", "scripts/docs/doc-links.ts"];
+const DOCS_LINKS: &[&str] = &[
+    "docs/",
+    "AGENTS.md",
+    "crates/AGENTS.md",
+    "apps/AGENTS.md",
+    "README.md",
+    ".agents/",
+    "scripts/docs/doc-links.ts",
+];
 const DOCS_GLOSSARY: &[&str] = &["docs/README.md", "crates/i18n/", "scripts/docs/glossary.ts"];
 const AUDIT_AST: &[&str] = &["crates/", "apps/", "packages/", "scripts/", "sgconfig.yml", "rules/ast-grep/"];
 

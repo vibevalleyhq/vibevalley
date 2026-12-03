@@ -94,8 +94,12 @@ export interface Handlers {
   readonly "issue.conversation.get": (a: T.IssueConversationGetInput) => Promise<string | null>;
   /** The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty. */
   readonly "issue.github.list": (a: T.IssueGithubListInput) => Promise<T.GitHubRef[]>;
+  /** Lists standalone comments attached directly to an issue, oldest first. */
+  readonly "issue.comment.list": (a: T.IssueCommentListInput) => Promise<T.IssueComment[]>;
   /** To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it. */
   readonly "issue.comment.create": (a: T.IssueCommentCreateInput) => Promise<T.Applied>;
+  /** Deletes a standalone comment belonging to an issue. */
+  readonly "issue.comment.delete": (a: T.IssueCommentDeleteInput) => Promise<void>;
   readonly "issue.diff.get": (a: T.IssueDiffGetInput) => Promise<T.Changes>;
   /** One joined read of issues and their real sessions, including explicit missing records. */
   readonly "issue.history.list": () => Promise<T.IssueHistory[]>;
@@ -407,7 +411,9 @@ export interface OpTypes {
   readonly "session.approval.resolve": { readonly input: T.SessionApprovalResolveInput; readonly result: undefined };
   readonly "issue.conversation.get": { readonly input: T.IssueConversationGetInput; readonly result: string | null };
   readonly "issue.github.list": { readonly input: T.IssueGithubListInput; readonly result: T.GitHubRef[] };
+  readonly "issue.comment.list": { readonly input: T.IssueCommentListInput; readonly result: T.IssueComment[] };
   readonly "issue.comment.create": { readonly input: T.IssueCommentCreateInput; readonly result: T.Applied };
+  readonly "issue.comment.delete": { readonly input: T.IssueCommentDeleteInput; readonly result: undefined };
   readonly "issue.diff.get": { readonly input: T.IssueDiffGetInput; readonly result: T.Changes };
   readonly "issue.history.list": { readonly input: undefined; readonly result: T.IssueHistory[] };
   readonly "issue.list": { readonly input: T.IssueFilter; readonly result: T.Issue[] };
@@ -687,7 +693,9 @@ export const endpoints: readonly Endpoint[] = [
   { op: "session.approval.resolve", about: ["id", "taskId", "toolCallId"], input: S.SessionApprovalResolveInput, result: undefined, can: ["user"] },
   { op: "issue.conversation.get", about: ["id"], input: S.IssueConversationGetInput, result: z.string().nullable(), can: ["user", "remote"] },
   { op: "issue.github.list", about: ["id"], input: S.IssueGithubListInput, result: z.array(S.GitHubRef), can: ["user", "remote"] },
+  { op: "issue.comment.list", about: ["id"], input: S.IssueCommentListInput, result: z.array(S.IssueComment), can: ["user", "remote", "orchestrator", "session"] },
   { op: "issue.comment.create", about: ["id"], input: S.IssueCommentCreateInput, result: S.Applied, can: ["user", "remote", "orchestrator"] },
+  { op: "issue.comment.delete", about: ["id"], input: S.IssueCommentDeleteInput, result: undefined, can: ["user", "remote", "orchestrator"] },
   { op: "issue.diff.get", about: ["id"], input: S.IssueDiffGetInput, result: S.Changes, can: ["user", "remote", "orchestrator"] },
   { op: "issue.history.list", about: [], input: undefined, result: z.array(S.IssueHistory), can: ["user", "remote"] },
   { op: "issue.list", about: [], input: S.IssueFilter, result: z.array(S.Issue), can: ["user", "remote", "orchestrator"] },

@@ -72,7 +72,7 @@ impl HarnessBrainProvider {
     async fn ancestor_worker_conv(&self, conv: &str) -> Result<Option<String>> {
         let conv = conv.to_owned();
         self.store
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
                     let mut cur = conv;
                     let mut seen = HashSet::new();
@@ -80,13 +80,13 @@ impl HarnessBrainProvider {
                         if !seen.insert(cur.clone()) {
                             break;
                         }
-                        let Ok(record) = tx.conversation_async(&cur).await else {
+                        let Ok(record) = tx.conversation(&cur).await else {
                             break;
                         };
                         if record.owner_task_id.is_empty() {
                             break;
                         }
-                        let Ok(owner_task) = tx.task_async(&record.owner_task_id).await else {
+                        let Ok(owner_task) = tx.task(&record.owner_task_id).await else {
                             break;
                         };
                         if owner_task.conversation_id.starts_with("worker:") {

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use clap::Args;
 use serde::Serialize;
-use vibevalley_protocol::{BoardSlice, Feature, Installation, Missing, Next, Readiness, SettingsStatus, ops};
+use vibevalley_protocol::{BoardSlice, DebugStateCache, Feature, Installation, Missing, Next, Readiness, SettingsStatus, ops};
 
 use crate::client::{Client, Done, Failure, ServerSource, decode_failure, exit};
 use crate::output::{line, lines_of};
@@ -62,6 +62,16 @@ enum DoctorCheck {
         check: &'static str,
         ok: bool,
     },
+    Outbox {
+        check: &'static str,
+        ok: bool,
+        failed: u32,
+    },
+    Disk {
+        check: &'static str,
+        ok: bool,
+        free_mb: u64,
+    },
     Metrics {
         check: &'static str,
         ok: bool,
@@ -86,6 +96,8 @@ impl DoctorCheck {
             | DoctorCheck::State { ok, check, .. }
             | DoctorCheck::Runtimes { ok, check, .. }
             | DoctorCheck::Model { ok, check, .. }
+            | DoctorCheck::Outbox { ok, check, .. }
+            | DoctorCheck::Disk { ok, check, .. }
             | DoctorCheck::Metrics { ok, check, .. }
             | DoctorCheck::Failed { ok, check, .. } => (!*ok).then_some(*check),
         }
@@ -108,6 +120,8 @@ impl DoctorCheck {
             DoctorCheck::State { seq, .. } => line(&["state", "ok", &format!("seq {seq}")]),
             DoctorCheck::Runtimes { installed, .. } => line(&["runtimes", "ok", &installed.join(", ")]),
             DoctorCheck::Model { .. } => line(&["model", "ok", "chat ready"]),
+            DoctorCheck::Outbox { failed, .. } => line(&["outbox", "ok", &format!("{failed} failed")]),
+            DoctorCheck::Disk { free_mb, .. } => line(&["disk", "ok", &format!("{free_mb} MiB free")]),
             DoctorCheck::Metrics { bundle_path, files, .. } => line(&["metrics", "ok", &format!("{files} files -> {bundle_path}")]),
             DoctorCheck::Failed { check, why, .. } => line(&[check, "fail", why]),
         }
@@ -148,6 +162,7 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
             from,
         },
         logs_writable_check(&home),
+        disk_space_check(&home),
         crashes_check(&home),
     ];
 
@@ -213,6 +228,10 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
     let settings = client.ask::<ops::SettingGet>(&()).await?;
     checks.push(model_check(&settings));
 
+    if let Ok(snapshot) = client.ask::<ops::DebugSnapshot>(&()).await {
+        checks.push(outbox_check(&snapshot.state_cache));
+    }
+
     if cmd.metrics {
         match client.ask::<ops::DebugBundleExport>(&()).await {
             Ok(bundle) => checks.push(DoctorCheck::Metrics {
@@ -250,6 +269,71 @@ fn logs_writable_check(home: &std::path::Path) -> DoctorCheck {
             }
         }
         Err(err) => failed("logs", format!("{} is not writable: {err}", dir.display()), Vec::new()),
+    }
+}
+
+const MIN_FREE_DISK_MIB: u64 = 256;
+
+fn parse_df_avail_kb(stdout: &str) -> Option<u64> {
+    let data_line = stdout.lines().skip(1).find(|l| !l.trim().is_empty())?;
+    let cols: Vec<&str> = data_line.split_whitespace().collect();
+    // POSIX `df -k -P`: Filesystem 1024-blocks Used Available Capacity Mounted-on
+    cols.get(3)?.parse::<u64>().ok()
+}
+
+fn disk_space_check(home: &std::path::Path) -> DoctorCheck {
+    let target = if home.exists() { home } else { home.parent().unwrap_or(home) };
+    let Ok(out) = std::process::Command::new("df").args(["-k", "-P"]).arg(target).output() else {
+        return DoctorCheck::Disk {
+            check: "disk",
+            ok: true,
+            free_mb: 0,
+        };
+    };
+    if !out.status.success() {
+        return DoctorCheck::Disk {
+            check: "disk",
+            ok: true,
+            free_mb: 0,
+        };
+    }
+    let Some(avail_kb) = parse_df_avail_kb(&String::from_utf8_lossy(&out.stdout)) else {
+        return DoctorCheck::Disk {
+            check: "disk",
+            ok: true,
+            free_mb: 0,
+        };
+    };
+    let free_mb = avail_kb / 1024;
+    if free_mb < MIN_FREE_DISK_MIB {
+        failed(
+            "disk",
+            format!("only {free_mb} MiB free under {} (need >= {MIN_FREE_DISK_MIB} MiB)", target.display()),
+            next_hint("Free disk space or move VIBEVALLEY_HOME to a volume with more space", None),
+        )
+    } else {
+        DoctorCheck::Disk {
+            check: "disk",
+            ok: true,
+            free_mb,
+        }
+    }
+}
+
+fn outbox_check(state_cache: &DebugStateCache) -> DoctorCheck {
+    let failed_count = state_cache.caches.iter().find(|c| c.name == "outbox.failed").map_or(0, |c| c.entries);
+    if failed_count > 0 {
+        failed(
+            "outbox",
+            format!("{failed_count} dead-lettered outbox item(s)"),
+            next_hint("Export a diagnostic bundle to inspect failed deliveries", Some(&["doctor", "--metrics"])),
+        )
+    } else {
+        DoctorCheck::Outbox {
+            check: "outbox",
+            ok: true,
+            failed: 0,
+        }
     }
 }
 
@@ -343,5 +427,20 @@ mod tests {
         let with_crash = crashes_check(dir.path());
         assert!(with_crash.text_line().contains("1 report(s)"));
         assert!(with_crash.text_line().contains("crash-1000.txt"));
+    }
+
+    #[test]
+    fn outbox_and_df_checks_report_health_and_failures() {
+        let mut cache = DebugStateCache::default();
+        assert!(outbox_check(&cache).failed_name().is_none());
+        cache.caches.push(vibevalley_protocol::DebugCacheStat {
+            name: "outbox.failed".into(),
+            entries: 3,
+            detail: None,
+        });
+        assert_eq!(outbox_check(&cache).failed_name(), Some("outbox"));
+
+        let sample = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 482797652 200000000 1048576 50% /\n";
+        assert_eq!(parse_df_avail_kb(sample), Some(1_048_576));
     }
 }

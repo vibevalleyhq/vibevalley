@@ -18,9 +18,12 @@ use super::super::{PaneSlot, Shell};
 const MAX_CACHED_DOCUMENT_PANES: usize = 12;
 
 impl Shell {
-    /// Creates the entities for every visible tab of the active project and
+    /// Creates the entities for every visible tab of the active project once `/workspace` is shown, and
     /// evicts excess inactive document panes beyond [`MAX_CACHED_DOCUMENT_PANES`].
     pub fn ensure_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !super::super::should_ensure_workspace_panes(self.chrome.native_workspace) {
+            return;
+        }
         let Some(pid) = self.workspace.ws.active_id() else { return };
         let Some(project) = self.workspace.ws.active() else { return };
         let visible: Vec<(TabId, PaneKind)> = project

@@ -1,23 +1,117 @@
+import { Storage } from "nsh";
+
 import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
 
-interface MobileLogEntry {
+type LogArg = unknown;
+
+function isUiLogLevel(value: LogArg): value is UiLogLevel {
+  return value === "debug" || value === "info" || value === "warn" || value === "error";
+}
+
+function parseMobileLogList(value: LogArg): MobileLogEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: MobileLogEntry[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return undefined;
+    const time: LogArg = Reflect.get(item, "time");
+    const level: LogArg = Reflect.get(item, "level");
+    const scope: LogArg = Reflect.get(item, "scope");
+    const message: LogArg = Reflect.get(item, "message");
+    if (typeof time !== "number" || !isUiLogLevel(level) || typeof scope !== "string" || typeof message !== "string") {
+      return undefined;
+    }
+    out.push({ time, level, scope, message });
+  }
+  return out;
+}
+
+export interface MobileLogEntry {
   readonly time: number;
   readonly level: UiLogLevel;
   readonly scope: string;
   readonly message: string;
 }
 
-type LogArg = unknown;
-
+export const MOBILE_LOGS_STORAGE_KEY = "vibevalley.mobile.logs.v1";
 const MAX_MOBILE_LOG_ENTRIES = 200;
 const ring: MobileLogEntry[] = [];
 let installed = false;
+let pendingFlush: Promise<void> | undefined;
 
-export function logMobile(level: UiLogLevel, scope: string, message: string): void {
-  if (ring.length >= MAX_MOBILE_LOG_ENTRIES) {
+function trimRing(): void {
+  while (ring.length > MAX_MOBILE_LOG_ENTRIES) {
     ring.shift();
   }
+}
+
+function scheduleFlush(): void {
+  if (pendingFlush !== undefined) return;
+  pendingFlush = Promise.resolve().then(async () => {
+    pendingFlush = undefined;
+    try {
+      await Storage.setItem(MOBILE_LOGS_STORAGE_KEY, JSON.stringify(ring));
+    } catch {
+      // Never throw from logging persistence.
+    }
+  });
+}
+
+export async function flushMobileLogs(): Promise<void> {
+  if (pendingFlush !== undefined) {
+    await pendingFlush;
+  }
+  try {
+    await Storage.setItem(MOBILE_LOGS_STORAGE_KEY, JSON.stringify(ring));
+  } catch {
+    // Ignore storage errors in constrained/headless environments.
+  }
+}
+
+export async function hydrateMobileLogs(): Promise<readonly MobileLogEntry[]> {
+  try {
+    const raw = await Storage.getItem(MOBILE_LOGS_STORAGE_KEY);
+    if (raw === null || raw.trim() === "") return getMobileLogs();
+    const parsed = parseMobileLogList(JSON.parse(raw));
+    if (parsed === undefined) {
+      await Storage.removeItem(MOBILE_LOGS_STORAGE_KEY);
+      return getMobileLogs();
+    }
+    const merged = [...parsed, ...ring];
+    ring.length = 0;
+    for (const entry of merged.slice(-MAX_MOBILE_LOG_ENTRIES)) {
+      ring.push(entry);
+    }
+  } catch {
+    try {
+      await Storage.removeItem(MOBILE_LOGS_STORAGE_KEY);
+    } catch {
+      // Ignore cleanup errors.
+    }
+  }
+  return getMobileLogs();
+}
+
+export function getMobileLogs(): readonly MobileLogEntry[] {
+  return [...ring];
+}
+
+export function exportMobileLogsText(): string {
+  return ring.map((e) => `${new Date(e.time).toISOString()} [${e.level}] (${e.scope}) ${e.message}`).join("\n");
+}
+
+export async function clearMobileLogs(): Promise<void> {
+  ring.length = 0;
+  try {
+    await Storage.removeItem(MOBILE_LOGS_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function logMobile(level: UiLogLevel, scope: string, message: string): void {
   ring.push({ time: Date.now(), level, scope, message });
+  trimRing();
+  scheduleFlush();
 }
 
 export function reportIgnored(reason: string, err: LogArg): undefined {
@@ -28,6 +122,7 @@ export function reportIgnored(reason: string, err: LogArg): undefined {
 export function installMobileLogger(): void {
   if (installed) return;
   installed = true;
+  void hydrateMobileLogs();
   const origWarn = console.warn;
   const origError = console.error;
   console.warn = (...args: LogArg[]) => {

@@ -32,5 +32,11 @@
   "codemode": {
     "emptyScript": "Script must not be empty",
     "unsupportedRuntime": "Environment `{runtime}` does not support durable CodeMode scripts"
+  },
+  "disconnect": {
+    "unexpected": "Session connection dropped unexpectedly before finishing",
+    "maxTurns": "Reached maximum turns",
+    "abnormal": "Session connection dropped unexpectedly",
+    "withError": "{summary} (connection error: {error})"
   }
 }

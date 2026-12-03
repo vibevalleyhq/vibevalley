@@ -127,7 +127,9 @@ GitHub 的检测：gh 装没装、登没登录
 |---|---|---|---|---|---|---|
 | `issue.conversation.get` | 任务讨论串的位置 | `/api/v1/issue/conversation/get` | ✓ | ✓ |   |   |
 | `issue.github.list` | cap.op.issue.github.list | `/api/v1/issue/github/list` | ✓ | ✓ |   |   |
+| `issue.comment.list` | cap.op.issue.comment.list | `/api/v1/issue/comment/list` | ✓ | ✓ | ✓ | ✓ |
 | `issue.comment.create` | 给任务带一句话，交给它最新的执行会话 | `/api/v1/issue/comment/create` | ✓ | ✓ | ✓ |   |
+| `issue.comment.delete` | cap.op.issue.comment.delete | `/api/v1/issue/comment/delete` | ✓ | ✓ | ✓ |   |
 | `issue.diff.get` | 看任务的改动：提交、文件和 diff | `/api/v1/issue/diff/get` | ✓ | ✓ | ✓ |   |
 | `issue.history.list` | 任务和它们的执行会话历史，缺了记录的也列出 | `/api/v1/issue/history/list` | ✓ | ✓ |   |   |
 | `issue.list` | 列出任务：默认是没关的，新的在前 | `/api/v1/issue/list` | ✓ | ✓ | ✓ |   |

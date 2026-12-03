@@ -27,19 +27,19 @@ async fn forks_see_historical_prefix_after_parent_compaction_and_reset() -> Resu
     let dir = tempdir().unwrap();
     let path = dir.path().join("server.db");
     let st = Store::open(&path).await?;
-    st.write_async(|tx| {
+    st.write(|tx| {
         Box::pin(async move {
-            tx.create_conversation_async("root", "deepseek:model").await?;
+            tx.create_conversation("root", "deepseek:model").await?;
             for n in 1..=7 {
-                assert_eq!(tx.append_entry_async("root", "pi.user", &json!(n)).await?.seq, n);
+                assert_eq!(tx.append_entry("root", "pi.user", &json!(n)).await?.seq, n);
             }
-            let child = tx.fork_conversation_async("root", "child", "task", "", 3).await?;
+            let child = tx.fork_conversation("root", "child", "task", "", 3).await?;
             assert_eq!(child.next_seq, 4);
             assert_eq!(child.provider_affinity, "deepseek:model");
-            tx.append_entry_async("child", "pi.user", &json!("branch")).await?;
-            tx.fork_conversation_async("child", "zero", "", "", 0).await?;
+            tx.append_entry("child", "pi.user", &json!("branch")).await?;
+            tx.fork_conversation("child", "zero", "", "", 0).await?;
             assert!(
-                tx.compact_async(
+                tx.compact(
                     "root",
                     Compaction {
                         level: "hard",
@@ -54,7 +54,7 @@ async fn forks_see_historical_prefix_after_parent_compaction_and_reset() -> Resu
                 .is_some()
             );
             assert!(
-                tx.compact_async(
+                tx.compact(
                     "root",
                     Compaction {
                         level: "soft",
@@ -68,11 +68,11 @@ async fn forks_see_historical_prefix_after_parent_compaction_and_reset() -> Resu
                 .await?
                 .is_none()
             );
-            let vis = tx.visible_entries_async("root").await?;
+            let vis = tx.visible_entries("root").await?;
             assert_eq!(vis.iter().map(|e| e.seq).collect::<Vec<_>>(), [8, 6, 7]);
-            assert_eq!(tx.entries_async("root", 1).await?.len(), 8);
-            tx.reset_async("root", &Value::Null).await?;
-            assert!(tx.visible_entries_async("root").await?.is_empty());
+            assert_eq!(tx.entries("root", 1).await?.len(), 8);
+            tx.reset("root", &Value::Null).await?;
+            assert!(tx.visible_entries("root").await?.is_empty());
             Ok(())
         })
     })
@@ -80,11 +80,11 @@ async fn forks_see_historical_prefix_after_parent_compaction_and_reset() -> Resu
     st.close().await?;
     Store::open(&path)
         .await?
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert!(r.visible_entries_async("zero").await?.is_empty());
+                assert!(r.visible_entries("zero").await?.is_empty());
                 assert_eq!(
-                    r.visible_entries_async("child").await?.iter().map(|e| e.payload.clone()).collect::<Vec<_>>(),
+                    r.visible_entries("child").await?.iter().map(|e| e.payload.clone()).collect::<Vec<_>>(),
                     [json!(1), json!(2), json!(3), json!("branch")]
                 );
                 Ok(())
@@ -105,9 +105,9 @@ async fn independent_savepoints_only_publish_committed_documents() -> Result<()>
         join.spawn(async move {
             b.wait().await;
             let result = s
-                .write_async(move |tx| {
+                .write(move |tx| {
                     Box::pin(async move {
-                        tx.put_document_async("conversation", "c", "pi.usage", &json!({"ok":i%5!=0})).await?;
+                        tx.put_document("conversation", "c", "pi.usage", &json!({"ok":i%5!=0})).await?;
                         if i % 5 == 0 {
                             return Err(Error::Invalid("refused".into()));
                         }
@@ -138,12 +138,12 @@ async fn independent_savepoints_only_publish_committed_documents() -> Result<()>
     )
     .await?;
     let result = file
-        .write_async(|tx| Box::pin(async move { tx.put_document_async("conversation", "c", "denied", &Value::Null).await }))
+        .write(|tx| Box::pin(async move { tx.put_document("conversation", "c", "denied", &Value::Null).await }))
         .await;
     assert!(result.is_err());
     assert!(rx.try_recv().is_err());
     assert!(
-        file.read_async(|r| Box::pin(async move { r.document_async("conversation", "c", "denied").await }))
+        file.read(|r| Box::pin(async move { r.document("conversation", "c", "denied").await }))
             .await?
             .is_none()
     );
@@ -156,30 +156,30 @@ async fn repeated_requests_and_settlements_survive_reopen_without_reposting() ->
     let path = dir.path().join("server.db");
     let s = Store::open(&path).await?;
     let (first, dedup) = s
-        .write_async(|tx| Box::pin(async move { tx.submit_async("c", "key", "prompt", &json!("original"), Some("parent")).await }))
+        .write(|tx| Box::pin(async move { tx.submit("c", "key", "prompt", &json!("original"), Some("parent")).await }))
         .await?;
     assert!(!dedup);
     s.close().await?;
     let s = Store::open(&path).await?;
     let (again, dedup) = s
-        .write_async(|tx| Box::pin(async move { tx.submit_async("c", "key", "prompt", &json!("retry"), Some("parent")).await }))
+        .write(|tx| Box::pin(async move { tx.submit("c", "key", "prompt", &json!("retry"), Some("parent")).await }))
         .await?;
     assert!(dedup);
     assert_eq!(again.id, first.id);
     assert_eq!(again.payload, json!("original"));
     let first_id = first.id.clone();
-    s.write_async(move |tx| {
+    s.write(move |tx| {
         Box::pin(async move {
-            tx.settle_async(&first_id, SubmissionStatus::Done, &json!(1)).await?;
-            tx.settle_async(&first_id, SubmissionStatus::Done, &json!(1)).await?;
+            tx.settle(&first_id, SubmissionStatus::Done, &json!(1)).await?;
+            tx.settle(&first_id, SubmissionStatus::Done, &json!(1)).await?;
             Ok(())
         })
     })
     .await?;
     let first_id = first.id.clone();
-    s.read_async(move |r| {
+    s.read(move |r| {
         Box::pin(async move {
-            let signals = r.signals_async("parent", true).await?;
+            let signals = r.signals("parent", true).await?;
             assert_eq!(signals.len(), 1);
             assert_eq!(signals[0].payload["submissionId"], first_id);
             assert_eq!(signals[0].signal_name, "pi.submission_settled");
@@ -213,13 +213,7 @@ async fn early_and_late_signals_are_ordered_and_deduplicated() -> Result<()> {
     let done = scheduler.wait(&id, MAX).await?;
     assert_eq!(done.result, json!(1));
     let id_q = id.clone();
-    assert_eq!(
-        store
-            .read_async(move |r| Box::pin(async move { r.signals_async(&id_q, false).await }))
-            .await?
-            .len(),
-        1
-    );
+    assert_eq!(store.read(move |r| Box::pin(async move { r.signals(&id_q, false).await })).await?.len(), 1);
     let t = Task::new("talk", "wait");
     let id = t.id.clone();
     scheduler.start(t).await?;
@@ -229,7 +223,7 @@ async fn early_and_late_signals_are_ordered_and_deduplicated() -> Result<()> {
     scheduler.wait(&p.id, MAX).await?;
     let id_q2 = id.clone();
     assert_eq!(
-        store.read_async(move |r| Box::pin(async move { r.task_async(&id_q2).await })).await?.status,
+        store.read(move |r| Box::pin(async move { r.task(&id_q2).await })).await?.status,
         TaskStatus::Sleeping
     );
     scheduler.send_signal(&id, "answer", None, &json!(4)).await?;
@@ -303,7 +297,7 @@ async fn process_exit_boundary() {
     scheduler.register("work", "run", |tc| async move {
         tc.checkpoint(&json!({"survived":true})).await?;
         tc.store
-            .write_async(|tx| Box::pin(async move { tx.put_document_async("conversation", "c", "pi.live", &json!("durable")).await }))
+            .write(|tx| Box::pin(async move { tx.put_document("conversation", "c", "pi.live", &json!("durable")).await }))
             .await?;
         std::process::exit(73)
     });
@@ -326,11 +320,11 @@ async fn killed_running_phase_reopens_from_checkpoint_without_deferred_tail() ->
     assert_eq!(out.status.code(), Some(73));
     let store = Store::open(&path).await?;
     let scheduler = Scheduler::new(store.clone(), 1);
-    let interrupted = store.read_async(|r| Box::pin(async move { r.task_async("crash-task").await })).await?;
+    let interrupted = store.read(|r| Box::pin(async move { r.task("crash-task").await })).await?;
     assert_eq!(interrupted.status, TaskStatus::Running);
     assert_eq!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("conversation", "c", "pi.live").await }))
+            .read(|r| Box::pin(async move { r.document("conversation", "c", "pi.live").await }))
             .await?
             .unwrap()
             .state,
@@ -355,7 +349,7 @@ async fn circuit_breaker_settles_children_before_parent_and_emits_one_alert() ->
         t.is_model_task = task == "model";
         t.restart_count = 4;
         t.status = if owner.is_empty() { TaskStatus::Running } else { TaskStatus::Sleeping };
-        store.write_async(move |tx| Box::pin(async move { tx.create_task_async(t).await })).await?;
+        store.write(move |tx| Box::pin(async move { tx.create_task(t).await })).await?;
     }
     let scheduler = Scheduler::new(store.clone(), 2);
     scheduler.register("work", "run", |_| async { Ok(Transition::Complete(json!("resumed"))) });
@@ -363,12 +357,12 @@ async fn circuit_breaker_settles_children_before_parent_and_emits_one_alert() ->
     let t = scheduler.wait("root", MAX).await?;
     assert_eq!(t.terminal_reason, "restart_limit");
     store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.task_async("grandchild").await?.status, TaskStatus::Terminal);
-                assert_eq!(r.task_async("grandchild").await?.terminal_reason, "aborted");
-                assert_eq!(r.task_async("child").await?.status, TaskStatus::Terminal);
-                assert_eq!(r.task_async("child").await?.terminal_reason, "aborted");
+                assert_eq!(r.task("grandchild").await?.status, TaskStatus::Terminal);
+                assert_eq!(r.task("grandchild").await?.terminal_reason, "aborted");
+                assert_eq!(r.task("child").await?.status, TaskStatus::Terminal);
+                assert_eq!(r.task("child").await?.terminal_reason, "aborted");
                 Ok(())
             })
         })
@@ -376,7 +370,7 @@ async fn circuit_breaker_settles_children_before_parent_and_emits_one_alert() ->
     assert_eq!(scheduler.wait("model", MAX).await?.result, json!("resumed"));
     assert_eq!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("global", "inbox", "pi.inbox").await }))
+            .read(|r| Box::pin(async move { r.document("global", "inbox", "pi.inbox").await }))
             .await?
             .unwrap()
             .state["items"]
@@ -395,13 +389,13 @@ async fn rust_resumes_go_records_and_appends_to_the_same_ledger() -> Result<()> 
     let store = Store::open(&path).await?;
     execute(&path, include_str!("fixtures/go-store.sql")).await?;
     store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.visible_entries_async("branch").await?.len(), 2);
-                let root = r.visible_entries_async("from-go").await?;
+                assert_eq!(r.visible_entries("branch").await?.len(), 2);
+                let root = r.visible_entries("from-go").await?;
                 assert_eq!(root.iter().map(|e| e.seq).collect::<Vec<_>>(), [7, 4, 5, 6]);
                 assert_eq!(root[0].payload["summary"], "three earlier turns");
-                assert_eq!(r.document_async("global", "x", "pi.governance").await?.unwrap().state["budget"], 42);
+                assert_eq!(r.document("global", "x", "pi.governance").await?.unwrap().state["budget"], 42);
                 Ok(())
             })
         })
@@ -412,20 +406,20 @@ async fn rust_resumes_go_records_and_appends_to_the_same_ledger() -> Result<()> 
         assert_eq!(s.signal_key, "question");
         assert_eq!(s.payload["result"]["ok"], true);
         ctx.store
-            .write_async(|tx| Box::pin(async move { tx.append_entry_async("from-go", "pi.assistant", &json!("reply")).await }))
+            .write(|tx| Box::pin(async move { tx.append_entry("from-go", "pi.assistant", &json!("reply")).await }))
             .await?;
         Ok(Transition::Complete(json!("answer")))
     });
     sched.recover().await?;
     assert_eq!(sched.wait("p", MAX).await?.result, json!("answer"));
     store
-        .read_async(|r| {
+        .read(|r| {
             Box::pin(async move {
-                assert_eq!(r.entries_async("from-go", 8).await?[0].payload, json!("reply"));
-                let signals = r.signals_async("p", true).await?;
+                assert_eq!(r.entries("from-go", 8).await?[0].payload, json!("reply"));
+                let signals = r.signals("p", true).await?;
                 assert_eq!(signals.len(), 1);
                 assert!(signals[0].consumed);
-                assert_eq!(r.submission_by_request_async("from-go", "request").await?.unwrap().id, "question");
+                assert_eq!(r.submission_by_request("from-go", "request").await?.unwrap().id, "question");
                 Ok(())
             })
         })
@@ -451,7 +445,7 @@ async fn cancellation_wakes_blocked_phase_and_ignores_late_completion() -> Resul
     scheduler.abort(&task.id).await?;
     scheduler.close().await;
     let tid = task.id.clone();
-    let final_task = s.read_async(move |r| Box::pin(async move { r.task_async(&tid).await })).await?;
+    let final_task = s.read(move |r| Box::pin(async move { r.task(&tid).await })).await?;
     assert_eq!(final_task.terminal_reason, "aborted");
     assert_ne!(final_task.result, json!("late"));
     Ok(())
@@ -489,9 +483,7 @@ async fn advancing_clock_wakes_sleepers_and_leaves_the_pool_free() -> Result<()>
     vibevalley_kit::task::timeout(MAX, rx.recv()).await.unwrap().unwrap();
     scheduler.wait(&last.id, MAX).await?;
     assert_eq!(
-        s.read_async(|r| Box::pin(async move { r.tasks_by_status_async(TaskStatus::Sleeping).await }))
-            .await?
-            .len(),
+        s.read(|r| Box::pin(async move { r.tasks_by_status(TaskStatus::Sleeping).await })).await?.len(),
         30
     );
     clock.store(120001, Ordering::Relaxed);
@@ -508,7 +500,7 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
     let path = dir.path().join("server.db");
     let store = Store::open(&path).await?;
     store
-        .write_async(|tx| Box::pin(async move { tx.put_document_async("global", "desk", "pi.agent", &json!("old")).await }))
+        .write(|tx| Box::pin(async move { tx.put_document("global", "desk", "pi.agent", &json!("old")).await }))
         .await?;
     let (held, started) = tokio::sync::oneshot::channel();
     let (allow, await_commit) = tokio::sync::oneshot::channel();
@@ -517,11 +509,11 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
         let mut held = Some(held);
         let mut await_commit = Some(await_commit);
         writer
-            .write_async(move |tx| {
+            .write(move |tx| {
                 let held = held.take();
                 let await_commit = await_commit.take();
                 Box::pin(async move {
-                    tx.put_document_async("global", "desk", "pi.agent", &json!("new")).await?;
+                    tx.put_document("global", "desk", "pi.agent", &json!("new")).await?;
                     if let Some(held) = held {
                         held.send(()).unwrap();
                     }
@@ -536,7 +528,7 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
     vibevalley_kit::task::timeout(MAX, started).await.unwrap().unwrap();
     assert_eq!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("global", "desk", "pi.agent").await }))
+            .read(|r| Box::pin(async move { r.document("global", "desk", "pi.agent").await }))
             .await?
             .unwrap()
             .state,
@@ -546,7 +538,7 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
     writing.await.unwrap()?;
     assert_eq!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("global", "desk", "pi.agent").await }))
+            .read(|r| Box::pin(async move { r.document("global", "desk", "pi.agent").await }))
             .await?
             .unwrap()
             .state,
@@ -567,7 +559,7 @@ async fn regression_domain_write_and_settlement_share_the_outer_commit() -> Resu
     )
     .await?;
     let (submission, _) = store
-        .write_async(|tx| Box::pin(async move { tx.submit_async("issue-followup", "reply", "prompt", &json!({}), None).await }))
+        .write(|tx| Box::pin(async move { tx.submit("issue-followup", "reply", "prompt", &json!({}), None).await }))
         .await?;
     let mut events = store.subscribe_documents()?;
     let settle = || {
@@ -575,11 +567,11 @@ async fn regression_domain_write_and_settlement_share_the_outer_commit() -> Resu
         let store = store.clone();
         async move {
             store
-                .write_async(move |tx| {
+                .write(move |tx| {
                     Box::pin(async move {
                         sea_orm::ConnectionTrait::execute_unprepared(tx.transaction(), "INSERT INTO domain_result VALUES ('run')").await?;
-                        tx.settle_async(&sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
-                        tx.put_document_async("run", "run", "issue.report", &json!("report")).await?;
+                        tx.settle(&sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
+                        tx.put_document("run", "run", "issue.report", &json!("report")).await?;
                         Ok(())
                     })
                 })
@@ -590,15 +582,12 @@ async fn regression_domain_write_and_settlement_share_the_outer_commit() -> Resu
     assert!(events.try_recv().is_err());
     let sub_id = submission.id.clone();
     assert_eq!(
-        store
-            .read_async(move |r| Box::pin(async move { r.submission_async(&sub_id).await }))
-            .await?
-            .status,
+        store.read(move |r| Box::pin(async move { r.submission(&sub_id).await })).await?.status,
         SubmissionStatus::Queued
     );
     assert!(
         store
-            .read_async(|r| Box::pin(async move { r.document_async("run", "run", "issue.report").await }))
+            .read(|r| Box::pin(async move { r.document("run", "run", "issue.report").await }))
             .await?
             .is_none()
     );
@@ -611,15 +600,12 @@ async fn regression_domain_write_and_settlement_share_the_outer_commit() -> Resu
     let reopened = Store::open(&file).await?;
     let sub_id = submission.id.clone();
     assert_eq!(
-        reopened
-            .read_async(move |r| Box::pin(async move { r.submission_async(&sub_id).await }))
-            .await?
-            .result,
+        reopened.read(move |r| Box::pin(async move { r.submission(&sub_id).await })).await?.result,
         json!("delivered")
     );
     assert_eq!(
         reopened
-            .read_async(|r| Box::pin(async move { r.document_async("run", "run", "issue.report").await }))
+            .read(|r| Box::pin(async move { r.document("run", "run", "issue.report").await }))
             .await?
             .unwrap()
             .state,
@@ -654,18 +640,18 @@ async fn async_write_shares_outer_commit_and_flushes_telemetry_on_commit_only() 
     store.set_telemetry(sink.clone());
 
     let (submission, _) = store
-        .write_async(|tx| Box::pin(async move { tx.submit_async("issue-async", "reply", "prompt", &json!({}), None).await }))
+        .write(|tx| Box::pin(async move { tx.submit("issue-async", "reply", "prompt", &json!({}), None).await }))
         .await?;
     assert_eq!(sink.0.lock().unwrap().len(), 1);
 
     let mut events = store.subscribe_documents()?;
     let settle_async = || {
         let sub_id = submission.id.as_str();
-        store.write_with_async(sub_id, |tx, sub_id| {
+        store.write_with(sub_id, |tx, sub_id| {
             Box::pin(async move {
                 sea_orm::ConnectionTrait::execute_unprepared(tx.transaction(), "INSERT INTO domain_async VALUES ('run')").await?;
-                tx.settle_async(sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
-                tx.put_document_async("run", "run", "issue.report", &json!("report")).await?;
+                tx.settle(sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
+                tx.put_document("run", "run", "issue.report", &json!("report")).await?;
                 Ok(())
             })
         })

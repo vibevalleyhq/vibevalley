@@ -7,7 +7,7 @@ import type { DotTone } from "../../../design/Tag";
 import { mix } from "../../../design/tone";
 import { api } from "../../../infra/api";
 import { ago, yuan, formatTokens, singleLine } from "../../../infra/base/format";
-import { defineQuery, retryRead } from "../../../infra/query";
+import { defineEndpointQuery, retryRead } from "../../../infra/query";
 import { type RunStatusBadge, sessionStatusLabel } from "../../../infra/state/sessionStatus";
 import { runActivityAt, type RunEntry, type RunsScope } from "../runsView";
 
@@ -19,11 +19,8 @@ export const markWrongOf =
   (on: number, want: string): Promise<SessionEval> =>
     api.session.eval.create({ id, on, want });
 
-export const allSessionsQuery = defineQuery({
-  key: () => ["sessions", "all"],
-  fetch: (_: void, context) => api.session.list({}, context),
-  ...retryRead,
-});
+const sessionsListEndpoint = defineEndpointQuery("session.list", retryRead);
+export const allSessionsQuery = () => sessionsListEndpoint({});
 
 export function scopeLabel(scope: RunsScope): string {
   switch (scope) {

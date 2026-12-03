@@ -24,13 +24,12 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{Mutex, PendingRpcGuard};
 
 use crate::BoxFuture;
 use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, rejected, rejection};
 use crate::process::{LineChild, LoginCheck, LoginStatus, Spawn, probe_installation_with, require_binary};
-use crate::provider::{ChildProcess, PendingCalls, PendingTable, format_exit_message, parse_stdout_json, ratio_from_percent, str_of};
+use crate::provider::{ChildProcess, PendingRpcCalls, PendingTable, format_exit_message, open_session_core, parse_stdout_json, ratio_from_percent, str_of};
 use crate::{
     AccountUsage, AgentError, Capabilities, ContentBlock, EventKind, FileChangeKind, Installation, McpServer, ModelInfo, PermissionDecision, PermissionMode,
     Result, Runtime, Session, SessionOptions, StopReason, Usage, UsageWindow,
@@ -572,7 +571,6 @@ pub(crate) fn decision_reply(method: &str, params: &Value, decision: &Permission
 }
 
 type RpcResult = std::result::Result<Value, String>;
-type RpcCallback = Box<dyn FnOnce(RpcResult) + Send>;
 
 struct PendingApproval {
     native_id: Value,
@@ -582,7 +580,7 @@ struct PendingApproval {
 
 struct Shared {
     proc: ChildProcess,
-    calls: PendingCalls<u64, RpcCallback>,
+    calls: PendingRpcCalls<u64, RpcResult>,
     timeout: Duration,
     /// Set once the thread exists; lines before that are only RPC replies.
     session: OnceLock<SessionState>,
@@ -608,26 +606,19 @@ impl Shared {
         self.proc.require(ID)
     }
 
-    async fn call_async(&self, method: &str, params: Value, callback: RpcCallback) -> Result<()> {
+    async fn send_request(&self, method: &str, params: Value) -> Result<PendingRpcGuard<u64, RpcResult>> {
         let id = self.calls.next_seq();
-        self.calls.insert(id, callback);
-        let sent = match self.child() {
-            Ok(c) => c.write_json(&json!({ "id": id, "method": method, "params": params })).await,
-            Err(e) => Err(e),
-        };
-        if sent.is_err() {
-            self.calls.remove(&id);
-        }
-        sent
+        let guard = self.calls.register(id);
+        self.child()?.write_json(&json!({ "id": id, "method": method, "params": params })).await?;
+        Ok(guard)
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value> {
-        let (tx, rx) = oneshot::channel();
-        self.call_async(method, params, Box::new(move |result| drop(tx.send(result)))).await?;
-        match vibevalley_kit::task::timeout(self.timeout, rx).await {
-            Ok(Ok(Ok(value))) => Ok(value),
-            Ok(Ok(Err(message))) => Err(AgentError::Protocol(format!("codex {method}: {message}"))),
-            Ok(Err(_)) | Err(_) => Err(AgentError::Protocol(format!("codex did not answer {method} in time"))),
+        let guard = self.send_request(method, params).await?;
+        match guard.wait((), Some(self.timeout)).await {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(message)) => Err(AgentError::Protocol(format!("codex {method}: {message}"))),
+            Err(_) => Err(AgentError::Protocol(format!("codex did not answer {method} in time"))),
         }
     }
 
@@ -653,10 +644,16 @@ impl Shared {
     }
 
     async fn interrupt(&self, session: &SessionState, turn_id: &str) {
-        if let Err(err) = self
-            .call_async("turn/interrupt", json!({ "threadId": session.thread_id, "turnId": turn_id }), Box::new(|_| {}))
-            .await
-        {
+        let id = self.calls.next_seq();
+        let sent = match self.child() {
+            Ok(child) => {
+                child
+                    .write_json(&json!({ "id": id, "method": "turn/interrupt", "params": { "threadId": session.thread_id, "turnId": turn_id } }))
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        if let Err(err) = sent {
             tracing::warn!(thread_id = %session.thread_id, turn_id, error = %err, "codex turn/interrupt call failed");
         }
     }
@@ -669,14 +666,14 @@ impl Shared {
         let id = message.get("id").filter(|id| !id.is_null());
         match (method, id) {
             (None, Some(id)) => {
-                let Some(callback) = id.as_u64().and_then(|id| self.calls.remove(&id)) else {
+                let Some(id) = id.as_u64() else {
                     return;
                 };
                 let result = match message.get("error") {
                     Some(error) if !error.is_null() => Err(str_of(error, "message").map(str::to_string).unwrap_or_else(|| error.to_string())),
                     _ => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };
-                callback(result);
+                self.calls.resolve(&id, result);
             }
             (Some(method), Some(id)) => self.on_server_request(method, id, message.get("params").unwrap_or(&Value::Null)).await,
             (Some(method), None) => {
@@ -819,9 +816,7 @@ impl Shared {
 
     fn on_exit(&self, code: Option<i32>, stderr: String) {
         let message = format_exit_message("codex app-server", code, &stderr);
-        for (_, callback) in self.calls.drain_all() {
-            callback(Err(message.clone()));
-        }
+        self.calls.resolve_all_with(|_| Err(message.clone()));
         self.proc.record_exit(message.clone());
         let core = self.session.get().map(|s| s.core.as_ref());
         self.proc.finish_exit(core, message);
@@ -881,7 +876,6 @@ impl Driver for CodexDriver {
         Box::pin(async move {
             let session = self.session();
             let input = user_input(&session.cwd, &content)?;
-            let shared = self.shared.clone();
             let mut params = json!({ "threadId": session.thread_id, "input": input });
             if let Some(effort) = &session.effort {
                 params["effort"] = json!(effort);
@@ -889,32 +883,30 @@ impl Driver for CodexDriver {
             if let Some(schema) = &session.output_schema {
                 params["outputSchema"] = schema.clone();
             }
-            self.shared
-                .call_async(
-                    "turn/start",
-                    params,
-                    Box::new(move |result| {
-                        let Some(session) = shared.session.get() else { return };
-                        match result {
-                            Ok(reply) => {
-                                if let Some(turn_id) = reply.pointer("/turn/id").and_then(Value::as_str) {
-                                    session.turn_id.lock().get_or_insert_with(|| turn_id.to_string());
-                                }
-                            }
-                            Err(message) => {
-                                session.core.emit_root(EventKind::Error {
-                                    message: format!("codex refused the turn: {message}"),
-                                    code: None,
-                                });
-                                session.core.emit_root(EventKind::TurnFinished {
-                                    reason: StopReason::Error,
-                                    usage: Usage::default(),
-                                });
-                            }
+            let guard = self.shared.send_request("turn/start", params).await?;
+            let shared = self.shared.clone();
+            session.core.tasks().spawn_named("oar.codex_turn_start", async move {
+                let Ok(result) = guard.wait((), None).await else { return };
+                let Some(session) = shared.session.get() else { return };
+                match result {
+                    Ok(reply) => {
+                        if let Some(turn_id) = reply.pointer("/turn/id").and_then(Value::as_str) {
+                            session.turn_id.lock().get_or_insert_with(|| turn_id.to_string());
                         }
-                    }),
-                )
-                .await
+                    }
+                    Err(message) => {
+                        session.core.emit_root(EventKind::Error {
+                            message: format!("codex refused the turn: {message}"),
+                            code: None,
+                        });
+                        session.core.emit_root(EventKind::TurnFinished {
+                            reason: StopReason::Error,
+                            usage: Usage::default(),
+                        });
+                    }
+                }
+            });
+            Ok(())
         })
     }
 
@@ -925,22 +917,24 @@ impl Driver for CodexDriver {
                 return Err(rejected(rejection::NO_ACTIVE_TURN, "codex has not reported the running turn's id yet"));
             };
             let input = user_input(&session.cwd, &content)?;
-            let shared = self.shared.clone();
-            self.shared
-                .call_async(
+            let guard = self
+                .shared
+                .send_request(
                     "turn/steer",
                     json!({ "threadId": session.thread_id, "expectedTurnId": turn_id, "input": input }),
-                    Box::new(move |result| {
-                        // Acceptance was already answered; a late refusal can only be reported as a fact.
-                        if let (Err(message), Some(session)) = (result, shared.session.get()) {
-                            session.core.emit_root(EventKind::Error {
-                                message: format!("codex refused the steer: {message}"),
-                                code: None,
-                            });
-                        }
-                    }),
                 )
-                .await
+                .await?;
+            let shared = self.shared.clone();
+            session.core.tasks().spawn_named("oar.codex_turn_steer", async move {
+                // Acceptance was already answered; a late refusal can only be reported as a fact.
+                if let (Ok(Err(message)), Some(session)) = (guard.wait((), None).await, shared.session.get()) {
+                    session.core.emit_root(EventKind::Error {
+                        message: format!("codex refused the steer: {message}"),
+                        code: None,
+                    });
+                }
+            });
+            Ok(())
         })
     }
 
@@ -989,7 +983,7 @@ impl Driver for CodexDriver {
 async fn connect(binary: &Path, cwd: &Path, opts: Option<&SessionOptions>) -> Result<Arc<Shared>> {
     let shared = Arc::new(Shared {
         proc: ChildProcess::new(),
-        calls: PendingCalls::new(),
+        calls: PendingRpcCalls::new(),
         timeout: opts.and_then(|o| o.request_timeout).unwrap_or(RPC_TIMEOUT),
         session: OnceLock::new(),
         early: Mutex::new(Vec::new()),
@@ -1239,8 +1233,6 @@ impl Runtime for CodexRuntime {
         Box::pin(async move {
             opts.prepare(ID)?;
             let binary = opts.binary(ID)?;
-            // Validate record path early before spawning the child process.
-            let record_file = crate::record::open_file(opts.record_to.as_deref())?;
             let shared = connect(&binary, &opts.cwd, Some(&opts)).await?;
             let (method, params) = open_request(&opts);
             let reply = match shared.call(method, params).await {
@@ -1268,9 +1260,13 @@ impl Runtime for CodexRuntime {
                     reason: format!("codex runs `{running}` although `{wanted}` was requested"),
                 });
             }
-            let recorder = crate::record::Recorder::start(record_file, ID, &thread_id, &opts.cwd, model.as_deref());
-            let core = SessionCore::new(ID, &thread_id, recorder);
-            core.set_session_trace_id(opts.trace_id.clone());
+            let core = match open_session_core(ID, &thread_id, &opts, model.as_deref()) {
+                Ok(core) => core,
+                Err(err) => {
+                    shared.proc.kill_child().await;
+                    return Err(err);
+                }
+            };
             if opts.resume.is_some() {
                 core.resume_meter(&reply, "missing_codex_resume_baseline");
             }

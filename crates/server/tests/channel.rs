@@ -8,19 +8,15 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_protocol::{BizCode, Caller, CollabSlice, DEFAULT_ORCHESTRATOR, Envelope, InboxSlice, ParticipantId, SliceKind};
 use vibevalley_server::channel::Posting;
-use vibevalley_server::{App, Config, Server, create_app};
+use vibevalley_server::{App, Config, Server};
 
 fn start(dir: &std::path::Path) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 
@@ -161,7 +157,7 @@ fn the_chat_through_its_endpoints() {
     router.unsubscribe(follow.0);
 
     // Reads: what the orchestrator says is unread until read.
-    crate::support::block_on(app.test_internals().channel.post_async(Posting {
+    crate::support::block_on(app.test_internals().channel.post(Posting {
         from: "orchestrator".into(),
         channel: gid.clone(),
         text: "收到 @用户".into(),
@@ -206,7 +202,7 @@ fn the_chat_through_its_endpoints() {
 
     // Default and removal.
     assert_eq!(call("channel.delete", json!({ "id": gid })).biz_code, BizCode::ChannelRefused.code());
-    vibevalley_kit::rt::block_on(app.test_internals().channel.make_default_async(&dev)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().channel.make_default(&dev)).unwrap();
     let preview = ok(call("channel.previewDelete", json!({ "id": gid })));
     assert!(preview["does"][0].as_str().unwrap().contains("#general"), "{preview}");
     ok(call("channel.delete", json!({ "id": gid })));
@@ -220,9 +216,9 @@ fn the_chat_through_its_endpoints() {
     assert!(chat.channels.iter().all(|c| c.id != gid && c.id != thread));
 
     // A direct channel with a helper profile.
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.name = "小帮手".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let direct = ok(call("channel.direct.create", json!({ "agent": "小帮手" })));
     let listed = ok(call("channel.list", json!(null)));
     let d = listed.as_array().unwrap().iter().find(|c| c["id"] == direct).unwrap();
@@ -235,9 +231,9 @@ fn the_chat_through_its_endpoints() {
     // Everything is there when the chat opens again.
     let app2 = start(dir.path());
     let chat = app2.test_internals().channel;
-    let list = vibevalley_kit::rt::block_on(chat.list_async()).unwrap();
+    let list = vibevalley_kit::rt::block_on(chat.list()).unwrap();
     assert_eq!(list[0].id, dev);
-    let dev_history = vibevalley_kit::rt::block_on(chat.history_async(&dev, None, None)).unwrap();
+    let dev_history = vibevalley_kit::rt::block_on(chat.history(&dev, None, None)).unwrap();
     assert_eq!(dev_history.len(), 1);
     assert_eq!(dev_history[0].attachments[0].name, "a.txt");
     vibevalley_kit::rt::block_on(app2.close());
@@ -259,12 +255,12 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
         for text in ["one", "two", "three"] {
             call("channel.message.send", json!({"id":channel,"text":text,"sendKey":text}));
         }
-        let root = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&channel, None, None)).unwrap()[0]
+        let root = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, None, None)).unwrap()[0]
             .id
             .clone();
         let thread = call("channel.thread.create", json!({"id":root}));
         call("channel.message.send", json!({"id":thread,"text":"first reply","sendKey":"thread-first"}));
-        let first_id = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(thread.as_str().unwrap(), None, Some(10)))
+        let first_id = vibevalley_kit::rt::block_on(server.test_internals().channel.history(thread.as_str().unwrap(), None, Some(10)))
             .unwrap()
             .last()
             .unwrap()
@@ -290,19 +286,19 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
     let server = start(dir.path());
     let call = |op, params| ok(server.router().call_as(Caller::User, op, params));
     let channel = server.test_internals().channel.default_channel();
-    let last_two = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&channel, None, Some(2))).unwrap();
+    let last_two = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, None, Some(2))).unwrap();
     assert_eq!(last_two.iter().map(|m| m.number).collect::<Vec<_>>(), [2, 3]);
-    let first = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&channel, Some(2), Some(2))).unwrap();
+    let first = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, Some(2), Some(2))).unwrap();
     assert_eq!(first.len(), 1);
     let thread = call("channel.thread.create", json!({"id":first[0].id})).as_str().unwrap().to_owned();
-    let replies = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, Some(2))).unwrap();
+    let replies = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&thread, None, Some(2))).unwrap();
     assert_eq!(
         replies.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
         ["first reply", "second reply @助手"]
     );
     assert_eq!(replies[0].id, first_reply_id);
     let orch_pid = ParticipantId::agent(DEFAULT_ORCHESTRATOR);
-    let pending: Vec<_> = vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all_async())
+    let pending: Vec<_> = vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all())
         .unwrap()
         .into_iter()
         .filter(|d| d.recipient == orch_pid && d.message_id == replies[1].id)
@@ -313,20 +309,20 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
         json!({"id":thread,"text":"second reply @助手","sendKey":"thread-second"}),
     );
     assert_eq!(
-        vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, Some(5)))
+        vibevalley_kit::rt::block_on(server.test_internals().channel.history(&thread, None, Some(5)))
             .unwrap()
             .len(),
         2
     );
-    let pending_after_retry: Vec<_> = vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all_async())
+    let pending_after_retry: Vec<_> = vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all())
         .unwrap()
         .into_iter()
         .filter(|d| d.recipient == orch_pid && d.message_id == replies[1].id)
         .collect();
     assert_eq!(pending_after_retry.len(), 1, "sendKey retry must not duplicate deliveries");
-    vibevalley_kit::rt::block_on(server.test_internals().channel.settle_delivery_async(pending[0].id, true)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().channel.settle_delivery(pending[0].id, true)).unwrap();
     assert!(
-        vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all_async())
+        vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all())
             .unwrap()
             .iter()
             .all(|d| d.recipient != orch_pid || d.message_id != replies[1].id)
@@ -341,7 +337,7 @@ fn regression_deleted_unread_user_mention_clears_inbox_slice() {
     let app = start(dir.path());
     let gid = app.test_internals().channel.default_channel();
 
-    let (msg, _) = crate::support::block_on(app.test_internals().channel.post_async(Posting {
+    let (msg, _) = crate::support::block_on(app.test_internals().channel.post(Posting {
         from: "orchestrator".into(),
         channel: gid,
         text: "请看一下 @用户".into(),

@@ -8,7 +8,12 @@ use super::bundle::workbench_bundle_mode;
 use super::hub::ClientsProvider;
 
 pub const MAX_DEBUG_FRAMES: usize = 128;
+pub const MAX_DEBUG_VIEW_COMMITS: usize = 64;
 pub const SLOW_FRAME_US: u64 = 16_000;
+/// Main-thread or view-commit long-task threshold (`50ms`, #233 P1/P4).
+pub const LONG_TASK_US: u64 = 50_000;
+/// Always-on severe stall logging threshold (`300ms`, #233 P4).
+pub const SEVERE_STALL_MS: f64 = 300.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +23,17 @@ pub struct DebugFrameRecord {
     pub duration_us: u64,
     pub slow: bool,
     pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugViewCommitRecord {
+    pub seq: u64,
+    pub time: i64,
+    pub view: String,
+    pub route: String,
+    pub commit_ms: f64,
+    pub slow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,8 +52,11 @@ struct ShellDebugInner {
     loopback_url: Option<String>,
     boot_ms: Option<u64>,
     last_frame_ms: Option<f64>,
+    last_view_commit_ms: Option<f64>,
     next_frame_seq: u64,
     frames: VecDeque<DebugFrameRecord>,
+    next_view_commit_seq: u64,
+    view_commits: VecDeque<DebugViewCommitRecord>,
     clients: Option<Weak<ClientsProvider>>,
 }
 
@@ -81,8 +100,11 @@ impl ShellDebugHandle {
                 loopback_url: None,
                 boot_ms: None,
                 last_frame_ms: None,
+                last_view_commit_ms: None,
                 next_frame_seq: 0,
                 frames: VecDeque::with_capacity(MAX_DEBUG_FRAMES),
+                next_view_commit_seq: 0,
+                view_commits: VecDeque::with_capacity(MAX_DEBUG_VIEW_COMMITS),
                 clients: None,
             })),
         }
@@ -142,11 +164,48 @@ impl ShellDebugHandle {
         guard.frames.push_back(record.clone());
         record
     }
+
+    /// Records a host-observed view-layer commit latency for a route switch (`navigate` → `AppView` commit, #233 P1/P4).
+    /// Commits at or above [`LONG_TASK_US`] are also appended to `frames` so DevTools surfaces view-layer stalls.
+    pub fn record_view_commit(&self, view: &str, route: &str, commit_us: u64) -> DebugViewCommitRecord {
+        let mut guard = self.inner.write();
+        guard.next_view_commit_seq += 1;
+        let commit_ms = (commit_us as f64 / 10.0).round() / 100.0;
+        let slow = commit_us >= LONG_TASK_US;
+        let record = DebugViewCommitRecord {
+            seq: guard.next_view_commit_seq,
+            time: now_millis(),
+            view: view.to_string(),
+            route: route.to_string(),
+            commit_ms,
+            slow,
+        };
+        guard.last_view_commit_ms = Some(commit_ms);
+        if guard.view_commits.len() >= MAX_DEBUG_VIEW_COMMITS {
+            guard.view_commits.pop_front();
+        }
+        guard.view_commits.push_back(record.clone());
+        if slow {
+            guard.next_frame_seq += 1;
+            let frame = DebugFrameRecord {
+                seq: guard.next_frame_seq,
+                time: record.time,
+                duration_us: commit_us,
+                slow: true,
+                summary: format!("view_commit:{view}:{route}"),
+            };
+            if guard.frames.len() >= MAX_DEBUG_FRAMES {
+                guard.frames.pop_front();
+            }
+            guard.frames.push_back(frame);
+        }
+        record
+    }
 }
 
 impl vibevalley_server::HostDebugBridge for ShellDebugHandle {
     fn snapshot_json(&self) -> String {
-        let (routes, caches, bundle_mode, loopback_url, boot_ms, last_frame_ms, frames, provider) = {
+        let (routes, caches, bundle_mode, loopback_url, boot_ms, last_frame_ms, last_view_commit_ms, frames, view_commits, provider) = {
             let guard = self.inner.read();
             (
                 guard.routes.clone(),
@@ -155,7 +214,9 @@ impl vibevalley_server::HostDebugBridge for ShellDebugHandle {
                 guard.loopback_url.clone(),
                 guard.boot_ms,
                 guard.last_frame_ms,
+                guard.last_view_commit_ms,
                 guard.frames.iter().cloned().collect::<Vec<_>>(),
+                guard.view_commits.iter().cloned().collect::<Vec<_>>(),
                 guard.clients.as_ref().and_then(Weak::upgrade),
             )
         };
@@ -174,6 +235,7 @@ impl vibevalley_server::HostDebugBridge for ShellDebugHandle {
                     .collect()
             })
             .unwrap_or_default();
+        let memory = crate::platform::memory_ffi::current_process_memory();
         json!({
             "routes": routes,
             "clients": clients,
@@ -181,8 +243,11 @@ impl vibevalley_server::HostDebugBridge for ShellDebugHandle {
             "loopbackUrl": loopback_url,
             "bootMs": boot_ms,
             "lastFrameMs": last_frame_ms,
+            "lastViewCommitMs": last_view_commit_ms,
             "frames": frames,
+            "viewCommits": view_commits,
             "caches": caches,
+            "memory": memory,
         })
         .to_string()
     }

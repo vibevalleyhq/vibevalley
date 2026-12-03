@@ -22,13 +22,28 @@ import {
   writeScenarioArtifacts,
 } from "@vibevalley/vdp";
 
-import { DEFAULT_LEAK_THRESHOLD_MB, formatLeak, largestTraceSteps, processMemoryProbe, readProcessFootprint, type ProcessFootprint } from "./memory.ts";
+import {
+  DEFAULT_LEAK_THRESHOLD_MB,
+  formatLeak,
+  formatTraceCategorySummary,
+  largestTraceSteps,
+  processMemoryProbe,
+  readProcessFootprint,
+  summarizeTraceCategories,
+  type ProcessFootprint,
+} from "./memory.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 import { createLeaksScenario } from "./scenarios/leaks.ts";
 
 export type VdpBuildMode = "full" | "ui-only" | "skip-build";
 
-/** Debug build: `vdp all` ended at 747 MB (peak 771) when this was set, so 800 leaves about 50 MB for run-to-run spread; see issue #234 for the release target. */
+/**
+ * Debug build footprint ceiling (`phys_footprint` at run end).
+ * Live post-#238/#240/#249/#250 measurements: `agent-play` ends at 581–599 MB (heap 109–110 MB, GPU/IOAccelerator ~439 MB),
+ * `leaks` (13 routes × 12 visits) ends at 676 MB (heap 231 MB, 0/13 leaking), and `vdp all` ends at 1022 MB (peak 1124 MB,
+ * heap 262 MB, driven by Metal `IOAccelerator` readback buffers across 64 shots). Keep at 800 until GPU/screenshot
+ * reclamation lands so `leaks` stays green while `vdp all` remains flagged; see issue #234 for the 600 MB target.
+ */
 export const DEFAULT_MEMORY_BUDGET_MB = 800;
 
 type FootprintTotals = Pick<ProcessFootprint, "currentMB" | "peakMB">;
@@ -225,7 +240,7 @@ function printHelp(): void {
 
 Scenarios (default: note):
 ${available}
-  all            Run every scenario except leaks sequentially on one connection
+  all            Run every scenario except leaks and route-switch sequentially on one connection
 
 Options:
   --out <dir>          Output directory for PNGs, manifest.json, and index.html (default: /tmp/vv-vdp-out)
@@ -347,16 +362,45 @@ async function main(argv: readonly string[]): Promise<void> {
     else console.log(line);
   }
   for (const s of manifest.scenarios) {
-    if (s.memoryEndMB !== undefined) console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB`);
+    if (s.memoryEndMB !== undefined) {
+      const deltaPart = s.memoryDeltaMB !== undefined ? ` (${s.memoryDeltaMB >= 0 ? "+" : ""}${s.memoryDeltaMB} MB)` : "";
+      const heapPart = s.heapEndMB !== undefined ? `, heap ${s.heapEndMB} MB` : "";
+      const gpuPart = s.gpuEndMB !== undefined ? `, gpu ${s.gpuEndMB} MB` : "";
+      console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB${deltaPart}${heapPart}${gpuPart}`);
+    }
     if (s.perf !== undefined) console.log(`vdp: perf ${s.id.padEnd(13)} ${formatPerfSummary(s.perf)}`);
+    if (s.leakSummary !== undefined) {
+      const ls = s.leakSummary;
+      const worstPart =
+        ls.worstRoute !== null && ls.worstMbPerVisit !== null
+          ? `, worst ${ls.worstRoute} ${ls.worstMbPerVisit >= 0 ? "+" : ""}${ls.worstMbPerVisit.toFixed(2)} MB/visit`
+          : "";
+      const summaryLine = `vdp: leaks summary ${ls.passedRoutes}/${ls.totalRoutes} routes within ${ls.thresholdMB} MB/visit (${ls.leakingRoutes} leaking${worstPart})`;
+      if (ls.leakingRoutes > 0) console.warn(summaryLine);
+      else console.log(summaryLine);
+    }
     for (const leak of s.leaks ?? []) {
       const line = `vdp: leak ${leak.name.padEnd(13)} ${formatLeak(leak)}`;
       if (leak.passed) console.log(line);
       else console.warn(`${line} — LEAKING`);
     }
     if (s.id === "leaks" && s.leaks === undefined) console.warn("vdp: leaks SKIPPED — no memory probe (attached mode or footprint unavailable)");
-    for (const step of largestTraceSteps(s.memoryTrace ?? [], 12)) {
-      console.log(`vdp: trace ${s.id} +${step.deltaMB} MB -> ${step.footprintMB} MB (heap ${step.heapMB} MB) after ${step.step}`);
+    const trace = s.memoryTrace ?? [];
+    if (trace.length > 0) {
+      const baseline =
+        s.memoryStartMB !== undefined && s.heapStartMB !== undefined ? { footprintMB: s.memoryStartMB, heapMB: s.heapStartMB, gpuMB: s.gpuStartMB } : undefined;
+      const categories = summarizeTraceCategories(trace, baseline);
+      if (categories.length > 0) {
+        console.log(`vdp: trace-summary ${s.id} ${formatTraceCategorySummary(categories)}`);
+      }
+      for (const step of largestTraceSteps(trace, 12, baseline)) {
+        const heapDelta = `${step.heapDeltaMB >= 0 ? "+" : ""}${step.heapDeltaMB} MB`;
+        const gpuPart =
+          step.gpuMB !== undefined
+            ? `, gpu ${step.gpuMB} MB${step.gpuDeltaMB !== undefined ? ` (${step.gpuDeltaMB >= 0 ? "+" : ""}${step.gpuDeltaMB} MB)` : ""}`
+            : "";
+        console.log(`vdp: trace ${s.id} +${step.deltaMB} MB -> ${step.footprintMB} MB (heap ${step.heapMB} MB (${heapDelta})${gpuPart}) after ${step.step}`);
+      }
     }
   }
   console.log(`vdp: manifest -> ${manifestPath}`);

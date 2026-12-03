@@ -7,28 +7,13 @@ use ts_rs::TS;
 
 use crate::wire::*;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum GitHubAuthMode {
-    #[serde(rename = "token")]
-    Token,
-    #[serde(rename = "gh")]
-    Gh,
-    #[default]
-    #[serde(rename = "none")]
-    None,
-}
-
-impl GitHubAuthMode {
-    pub const ALL: [GitHubAuthMode; 3] = [GitHubAuthMode::Token, GitHubAuthMode::Gh, GitHubAuthMode::None];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            GitHubAuthMode::Token => "token",
-            GitHubAuthMode::Gh => "gh",
-            GitHubAuthMode::None => "none",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum GitHubAuthMode {
+        Token => "token",
+        Gh => "gh",
+        #[default]
+        None => "none",
     }
 }
 
@@ -317,66 +302,24 @@ pub struct SubmitBranch {
     pub dry_run: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum PublishPlatform {
-    #[serde(rename = "github")]
-    Github,
-    #[serde(rename = "gitlab")]
-    Gitlab,
-}
-
-impl PublishPlatform {
-    pub const ALL: [PublishPlatform; 2] = [PublishPlatform::Github, PublishPlatform::Gitlab];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PublishPlatform::Github => "github",
-            PublishPlatform::Gitlab => "gitlab",
-        }
+crate::wire_enum! {
+    pub enum PublishPlatform {
+        Github => "github",
+        Gitlab => "gitlab",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BranchCheck {
-    #[serde(rename = "preview")]
-    Preview,
-    #[serde(rename = "passed")]
-    Passed,
-    #[serde(rename = "not-run")]
-    NotRun,
-}
-
-impl BranchCheck {
-    pub const ALL: [BranchCheck; 3] = [BranchCheck::Preview, BranchCheck::Passed, BranchCheck::NotRun];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BranchCheck::Preview => "preview",
-            BranchCheck::Passed => "passed",
-            BranchCheck::NotRun => "not-run",
-        }
+crate::wire_enum! {
+    pub enum BranchCheck {
+        Preview => "preview",
+        Passed => "passed",
+        NotRun => "not-run",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BranchPublicationState {
-    #[serde(rename = "open")]
-    Open,
-}
-
-impl BranchPublicationState {
-    pub const ALL: [BranchPublicationState; 1] = [BranchPublicationState::Open];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BranchPublicationState::Open => "open",
-        }
+crate::wire_enum! {
+    pub enum BranchPublicationState {
+        Open => "open",
     }
 }
 

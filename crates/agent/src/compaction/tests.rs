@@ -132,11 +132,11 @@ async fn llm_summarizer_formats_structured_summary_and_file_ops() {
 async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
     let store = Store::sqlite_memory().await.unwrap();
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.create_conversation_async("conv", "deepseek-flash").await?;
-                tx.append_entry_async("conv", "pi.user", &json!({"text": "first"})).await?;
-                tx.append_entry_async(
+                tx.create_conversation("conv", "deepseek-flash").await?;
+                tx.append_entry("conv", "pi.user", &json!({"text": "first"})).await?;
+                tx.append_entry(
                     "conv",
                     "pi.assistant",
                     &json!({
@@ -148,8 +148,8 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
                     }),
                 )
                 .await?;
-                tx.append_entry_async("conv", "pi.user", &json!({"text": "second"})).await?;
-                tx.append_entry_async("conv", "pi.user", &json!({"text": "third"})).await?;
+                tx.append_entry("conv", "pi.user", &json!({"text": "second"})).await?;
+                tx.append_entry("conv", "pi.user", &json!({"text": "third"})).await?;
                 Ok(())
             })
         })
@@ -164,7 +164,7 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
     assert!(entry.payload["summary"].as_str().unwrap().contains("<file_ops>"));
 
     let doc = store
-        .read_async(|r| Box::pin(async move { r.document_async("conversation", "conv", "pi.file_ops").await }))
+        .read(|r| Box::pin(async move { r.document("conversation", "conv", "pi.file_ops").await }))
         .await
         .unwrap()
         .unwrap();
@@ -173,15 +173,15 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
 
     // Overflow keeps at most 1 recent entry and merges prior file_ops across compactions.
     store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.append_entry_async(
+                tx.append_entry(
                     "conv",
                     "pi.assistant",
                     &json!({"toolCalls": [{ "id": "t3", "toolName": "write", "argsJson": { "path": "src/new.rs" } }]}),
                 )
                 .await?;
-                tx.append_entry_async("conv", "pi.user", &json!({"text": "latest"})).await?;
+                tx.append_entry("conv", "pi.user", &json!({"text": "latest"})).await?;
                 Ok(())
             })
         })
@@ -190,10 +190,7 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
     let overflow = compactor.compact("conv", Level::Overflow, None).await.unwrap().unwrap();
     assert!(overflow.payload["summary"].as_str().unwrap().contains("Cargo.toml"));
     assert!(overflow.payload["summary"].as_str().unwrap().contains("src/new.rs"));
-    let visible = store
-        .read_async(|r| Box::pin(async move { r.visible_entries_async("conv").await }))
-        .await
-        .unwrap();
+    let visible = store.read(|r| Box::pin(async move { r.visible_entries("conv").await })).await.unwrap();
     assert_eq!(visible.len(), 2); // summary + 1 kept recent entry
 
     // Subsequent hard compaction via before_request preserves prior file_ops across chained compactions.
@@ -201,7 +198,7 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
     compactor.keep_recent = 0;
     compactor.before_request("conv").await.unwrap();
     let doc2 = store
-        .read_async(|r| Box::pin(async move { r.document_async("conversation", "conv", "pi.file_ops").await }))
+        .read(|r| Box::pin(async move { r.document("conversation", "conv", "pi.file_ops").await }))
         .await
         .unwrap()
         .unwrap();
@@ -210,12 +207,12 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
 
     // Concurrent compaction advancing head_seq causes stale base_head to return None.
     let stale = store
-        .write_async(|tx| {
+        .write(|tx| {
             Box::pin(async move {
-                tx.append_entry_async("conv", "pi.user", &json!({"text": "after"})).await?;
-                let conv = tx.conversation_async("conv").await?;
+                tx.append_entry("conv", "pi.user", &json!({"text": "after"})).await?;
+                let conv = tx.conversation("conv").await?;
                 assert!(
-                    tx.compact_async(
+                    tx.compact(
                         "conv",
                         crate::durable::Compaction {
                             level: "manual",

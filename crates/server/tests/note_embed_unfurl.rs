@@ -17,16 +17,13 @@ fn start_with_fetch(dir: &std::path::Path, fetch: Arc<MemoryFetch>, clock: Arc<M
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let http: Arc<dyn vibevalley_kit::net::outbound::Fetch> = Arc::new(MemoryFetch::new());
     let download: Arc<dyn vibevalley_kit::net::outbound::Fetch> = fetch;
-    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        media_network: Some((http, download)),
-        clock,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_media_network(http, download)
+            .with_clock(clock),
+    ))
     .unwrap()
 }
 
@@ -181,7 +178,7 @@ async fn offline_and_transient_network_errors_fall_back_to_canonical_meta() {
     let unfurler = Unfurler::new(clock, fetch, true);
 
     let yt = unfurler
-        .unfurl_async("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12")
+        .unfurl("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12")
         .await
         .expect("recognized provider falls back cleanly");
     assert_eq!(yt.provider, EmbedKind::Youtube);
@@ -191,7 +188,7 @@ async fn offline_and_transient_network_errors_fall_back_to_canonical_meta() {
     // Disabled outbound fetcher still returns canonical parsed metadata.
     let disabled = Unfurler::new(Arc::new(ManualClock::new(0)), Arc::new(MemoryFetch::new()), false);
     let figma = disabled
-        .unfurl_async("https://www.figma.com/design/key99/System-Stage")
+        .unfurl("https://www.figma.com/design/key99/System-Stage")
         .await
         .expect("offline canonical figma");
     assert_eq!(figma.provider, EmbedKind::Figma);

@@ -65,17 +65,22 @@ pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) 
         .cancel(cancel)
         .connect()
         .await
-        .map_err(|err| match err {
-            WsError::InvalidUrl(e) => Error::Network(format!("invalid MOSS Live address: {e}")),
-            WsError::InvalidHeader(_) => Error::Network("the MOSS key is not a valid header value".into()),
-            WsError::Cancelled => Error::Cancelled,
-            WsError::Timeout => Error::Timeout,
-            WsError::Http { status, body } => Error::Api(ApiError::from_response(status, &body)),
-            WsError::Transport(e) => Error::Network(format!("MOSS Live connection failed: {e}")),
-        })?;
+        .map_err(map_ws_error)?;
     let (writer, reader) = socket.split();
     Ok((LiveWriter(writer), LiveReader(reader)))
 }
+
+vibevalley_kit::mirror_enum!(
+    fn map_ws_error(WsError) -> Error {
+        Cancelled, Timeout
+    }
+    extra {
+        WsError::InvalidUrl(e) => Error::Network(format!("invalid MOSS Live address: {e}")),
+        WsError::InvalidHeader(_) => Error::Network("the MOSS key is not a valid header value".into()),
+        WsError::Http { status, body } => Error::Api(ApiError::from_response(status, &body)),
+        WsError::Transport(e) => Error::Network(format!("MOSS Live connection failed: {e}")),
+    }
+);
 
 impl LiveWriter {
     pub async fn send_async(&mut self, frame: &LiveFrame) -> Result<(), Error> {

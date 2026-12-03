@@ -51,7 +51,7 @@ impl TypedTool for EditFile {
             if args.old_text.is_empty() {
                 return Err("old_text must not be empty".into());
             }
-            let path = self.0.resolve(&args.path);
+            let path = self.0.resolve_confined(&args.path)?;
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let matches = text.matches(&args.old_text).count();
             let (next, replacements) = match matches {

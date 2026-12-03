@@ -10,59 +10,21 @@ pub const SCOPE_REMOTE_CLIENT: &str = "remote:default";
 /// Bearer token scope for remote execution machines and ephemeral sandboxes.
 pub const SCOPE_REMOTE_MACHINE: &str = "remote:runtime";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum RemotePlatform {
-    Ios,
-    Android,
-    Cli,
-    Machine,
-    Sandbox,
-    Other,
+crate::wire_enum! {
+    pub enum RemotePlatform {
+        Ios => "ios",
+        Android => "android",
+        Cli => "cli",
+        Machine => "machine",
+        Sandbox => "sandbox",
+        Other => "other",
+    }
 }
 
 impl RemotePlatform {
-    pub const ALL: [RemotePlatform; 6] = [
-        RemotePlatform::Ios,
-        RemotePlatform::Android,
-        RemotePlatform::Cli,
-        RemotePlatform::Machine,
-        RemotePlatform::Sandbox,
-        RemotePlatform::Other,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RemotePlatform::Ios => "ios",
-            RemotePlatform::Android => "android",
-            RemotePlatform::Cli => "cli",
-            RemotePlatform::Machine => "machine",
-            RemotePlatform::Sandbox => "sandbox",
-            RemotePlatform::Other => "other",
-        }
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<RemotePlatform> {
-        match s {
-            "ios" => Some(RemotePlatform::Ios),
-            "android" => Some(RemotePlatform::Android),
-            "cli" => Some(RemotePlatform::Cli),
-            "machine" => Some(RemotePlatform::Machine),
-            "sandbox" => Some(RemotePlatform::Sandbox),
-            "other" => Some(RemotePlatform::Other),
-            _ => None,
-        }
-    }
-}
-
-impl std::str::FromStr for RemotePlatform {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        RemotePlatform::from_str(s).ok_or(())
+        Self::from_wire(s)
     }
 }
 
@@ -166,6 +128,34 @@ pub struct RemoteWhoami {
     pub server_name: String,
     pub version: String,
     pub channel: String,
+    /// Deterministic 16-hex fingerprint of the protocol endpoint/subscription table for client-server handshake.
+    pub contract_hash: Option<String>,
+}
+
+/// Computes a deterministic 64-bit FNV-1a hex fingerprint of the declared RPC endpoints and subscriptions.
+pub fn contract_fingerprint() -> String {
+    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+    const FNV_PRIME: u64 = 0x100000001b3;
+    let mut hash = FNV_OFFSET;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(FNV_PRIME);
+    };
+    for ep in crate::ENDPOINTS {
+        feed(ep.op.as_bytes());
+        feed(ep.module.as_bytes());
+        for caller in ep.can {
+            feed(caller.as_str().as_bytes());
+        }
+    }
+    for sub in crate::SUBSCRIPTIONS {
+        feed(sub.name.as_bytes());
+    }
+    format!("{hash:016x}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,4 +201,31 @@ crate::typescript::module! {
         RemoteWhoami,
     ];
     aliases: [];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contract_fingerprint_is_deterministic_16_hex_and_whoami_roundtrips() {
+        let a = contract_fingerprint();
+        let b = contract_fingerprint();
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 16);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+
+        let whoami = RemoteWhoami {
+            device: None,
+            caller: "remote".into(),
+            server_name: "mac".into(),
+            version: "0.4.0".into(),
+            channel: "alpha".into(),
+            contract_hash: Some(a.clone()),
+        };
+        let encoded = serde_json::to_value(&whoami).unwrap();
+        assert_eq!(encoded["contractHash"], a);
+        let decoded: RemoteWhoami = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, whoami);
+    }
 }

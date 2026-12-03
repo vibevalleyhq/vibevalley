@@ -422,17 +422,26 @@ fn http_url(s: &str) -> bool {
     rest.is_some_and(|r| !r.is_empty() && !has_space(r))
 }
 
+#[derive(Deserialize)]
+struct VoicePromptDefaults {
+    lang_en: String,
+    lang_zh: String,
+    default_persona: String,
+}
+
+static VOICE_PROMPT_DEFAULTS: std::sync::LazyLock<VoicePromptDefaults> =
+    std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../assets/voice/prompt.json")).expect("valid voice/prompt.json"));
+
 fn users_language() -> &'static str {
-    if vibevalley_i18n::locale() == "en" { "英文（English）" } else { "中文" }
+    if vibevalley_i18n::locale() == "en" {
+        &VOICE_PROMPT_DEFAULTS.lang_en
+    } else {
+        &VOICE_PROMPT_DEFAULTS.lang_zh
+    }
 }
 
 fn persona() -> String {
-    format!(
-        "你是码农场物语的助手，一个和气、利落的年轻农夫。农场里的帮工是一群小动物，它们其实是写代码的 AI：后端老周（熊）、测试小吴（兔子）、前端阿郑（小狐狸）、文档员 Kimi（猫）、情报 Grok（猫头鹰）、Pi 实验员（刺猬）、夜班反重力（浣熊）。\n\n\
-         用户跟你说要做什么活，你就简短确认会派给谁去做，比如「好，让测试小吴去跑一遍测试」。派活和进度由农场自己处理，你看不到地里的实时情况，不要编造进度、结果或文件名；被问到进度时，就说可以看地里的牌子或者日志。\n\n\
-         这是语音对话：每次只说一两句，口语化，不列清单，不用 markdown。一次最多问一个问题。用{}回答。",
-        users_language()
-    )
+    VOICE_PROMPT_DEFAULTS.default_persona.replace("{lang}", users_language())
 }
 
 /// What is wrong with a voice update, or "".
@@ -1057,7 +1066,7 @@ impl Setting {
             }
             next
         };
-        self.persist_async(&next).await?;
+        self.persist(&next).await?;
         vibevalley_i18n::set_locale(next.locale.unwrap_or(Locale::Zh).as_str());
         *self.stored.lock() = next;
         vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
@@ -1074,13 +1083,13 @@ impl Setting {
             next.providers = Some(providers.clone());
             (providers, next)
         };
-        self.persist_async(&next).await?;
+        self.persist(&next).await?;
         *self.stored.lock() = next;
         vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
         Ok(providers)
     }
 
-    async fn persist_async(&self, next: &Stored) -> Result<(), ApiError> {
+    async fn persist(&self, next: &Stored) -> Result<(), ApiError> {
         vibevalley_kit::fs::WriteFile::new(&self.file).private().json(next).await.map_err(|e| {
             ApiError::new(
                 BizCode::SettingRefused,
@@ -1105,7 +1114,7 @@ impl crate::context::api::RemoteConfigStore for Setting {
                 guard.remote = Some(cfg);
                 guard.clone()
             };
-            self.persist_async(&next).await
+            self.persist(&next).await
         })
     }
 }

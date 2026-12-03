@@ -15,7 +15,7 @@ import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { pickFile } from "../../../infra/attachmentFile";
 import { libraryQuery } from "../../../infra/libraryQuery";
-import { ready, useQuery, useQueryClient } from "../../../infra/query";
+import { ready, resourceTag, useQuery, useQueryClient } from "../../../infra/query";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
 
@@ -105,7 +105,7 @@ export function DocCoverBanner(props: DocCoverBannerProps) {
   const applyCoverResult = (next: NoteCover | undefined) => {
     optimisticCover.set({ cover: next });
     props.onCoverUpdated?.(next);
-    void queries.invalidate({ prefix: ["notes"] });
+    void queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes(), resourceTag.noteDoc(props.note.id)]);
   };
 
   const runCoverAction = async (work: () => Promise<void>) => {

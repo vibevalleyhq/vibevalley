@@ -40,17 +40,19 @@ impl Runtime for Recording {
 }
 
 fn rpc(url: &str, token: &str, id: i64, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    client
-        .post(url)
-        .header("authorization", format!("Bearer {token}"))
-        .json(&body)
-        .send()
-        .expect("POST /mcp")
-        .json()
-        .expect("a JSON-RPC answer")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .header("authorization", format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("a JSON-RPC answer")
+    })
 }
 
 fn text_of(answer: &Value) -> String {
@@ -97,23 +99,20 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
     app.set_mcp_url(door.clone());
     let call = |op: &str, p: Value| serde_json::to_value(app.router().call_as(Caller::User, op, p)).unwrap();
     assert_eq!(call("repo.create", json!({ "name": "farm" }))["bizCode"], 0);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     // Created with the issue, embedded in its body, one pending row per standard.
     let made = call(

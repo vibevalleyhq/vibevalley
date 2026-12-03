@@ -12,20 +12,13 @@ import { api } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { useRefreshSlice } from "../../infra/frame";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../infra/query";
+import { defineEndpointQuery, mutateEndpoint, ready, resourceTag, retryRead, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 
-const morningDigestQuery = defineQuery({
-  key: () => ["issue-digest"],
-  fetch: (_, context) => api.issue.digest.get({}, context),
-  ...retryRead,
-});
+const morningDigestEndpoint = defineEndpointQuery("issue.digest.get", retryRead);
+const morningDigestQuery = () => morningDigestEndpoint({});
 
-const backlogTriageQuery = defineQuery({
-  key: () => ["issue-triage"],
-  fetch: (_, context) => api.issue.triage.list(context),
-  ...retryRead,
-});
+const backlogTriageQuery = defineEndpointQuery("issue.triage.list", retryRead);
 
 function healthToneClasses(status: RepoHealthStatus): {
   readonly box: string;
@@ -73,9 +66,7 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
 
   const confirm = async (id: string) => {
     const ok = await act.run(async () => {
-      await api.issue.triage.confirm({ id });
-      await client.invalidate({ prefix: ["issue-digest"] });
-      await client.invalidate({ prefix: ["issue-triage"] });
+      await mutateEndpoint(client, "issue.triage.confirm", { id });
       refreshBoard();
       return true;
     });
@@ -90,8 +81,7 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
     if (ids.length === 0) return;
     const ok = await act.run(async () => {
       for (const id of ids) await api.issue.triage.confirm({ id });
-      await client.invalidate({ prefix: ["issue-digest"] });
-      await client.invalidate({ prefix: ["issue-triage"] });
+      await client.invalidateTags([resourceTag.issueDigest(), resourceTag.issueTriage(), resourceTag.issues()]);
       refreshBoard();
       return true;
     });
@@ -103,9 +93,7 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
 
   const dismiss = async (id: string) => {
     await act.run(async () => {
-      await api.issue.triage.dismiss({ id });
-      await client.invalidate({ prefix: ["issue-digest"] });
-      await client.invalidate({ prefix: ["issue-triage"] });
+      await mutateEndpoint(client, "issue.triage.dismiss", { id });
       return true;
     });
     props.onChanged?.();

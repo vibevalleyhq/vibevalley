@@ -25,24 +25,10 @@ pub struct MemorySourceInfo {
     pub transcripts: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MemorySourceKind {
-    #[serde(rename = "nowledge")]
-    Nowledge,
-    #[serde(rename = "everos")]
-    Everos,
-}
-
-impl MemorySourceKind {
-    pub const ALL: [MemorySourceKind; 2] = [MemorySourceKind::Nowledge, MemorySourceKind::Everos];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MemorySourceKind::Nowledge => "nowledge",
-            MemorySourceKind::Everos => "everos",
-        }
+crate::wire_enum! {
+    pub enum MemorySourceKind {
+        Nowledge => "nowledge",
+        Everos => "everos",
     }
 }
 
@@ -71,33 +57,13 @@ pub struct SpacePaths {
     pub repos: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Missing {
-    #[serde(rename = "deepseekKey")]
-    DeepseekKey,
-    #[serde(rename = "mossAccount")]
-    MossAccount,
-    #[serde(rename = "mossKey")]
-    MossKey,
-    #[serde(rename = "mossOff")]
-    MossOff,
-    #[serde(rename = "binding")]
-    Binding,
-}
-
-impl Missing {
-    pub const ALL: [Missing; 5] = [Missing::DeepseekKey, Missing::MossAccount, Missing::MossKey, Missing::MossOff, Missing::Binding];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Missing::DeepseekKey => "deepseekKey",
-            Missing::MossAccount => "mossAccount",
-            Missing::MossKey => "mossKey",
-            Missing::MossOff => "mossOff",
-            Missing::Binding => "binding",
-        }
+crate::wire_enum! {
+    pub enum Missing {
+        DeepseekKey => "deepseekKey",
+        MossAccount => "mossAccount",
+        MossKey => "mossKey",
+        MossOff => "mossOff",
+        Binding => "binding",
     }
 }
 
@@ -127,59 +93,18 @@ impl Default for Readiness {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Feature {
-    #[serde(rename = "orchestrator")]
-    Orchestrator,
-    #[serde(rename = "image")]
-    Image,
-    #[serde(rename = "understanding")]
-    Understanding,
-    #[serde(rename = "speech")]
-    Speech,
-    #[serde(rename = "speakers")]
-    Speakers,
-    #[serde(rename = "voiceDesign")]
-    VoiceDesign,
-    #[serde(rename = "transcription")]
-    Transcription,
-    #[serde(rename = "live")]
-    Live,
-    #[serde(rename = "vision")]
-    Vision,
-    #[serde(rename = "call")]
-    Call,
-}
-
-impl Feature {
-    pub const ALL: [Feature; 10] = [
-        Feature::Orchestrator,
-        Feature::Image,
-        Feature::Understanding,
-        Feature::Speech,
-        Feature::Speakers,
-        Feature::VoiceDesign,
-        Feature::Transcription,
-        Feature::Live,
-        Feature::Vision,
-        Feature::Call,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Feature::Orchestrator => "orchestrator",
-            Feature::Image => "image",
-            Feature::Understanding => "understanding",
-            Feature::Speech => "speech",
-            Feature::Speakers => "speakers",
-            Feature::VoiceDesign => "voiceDesign",
-            Feature::Transcription => "transcription",
-            Feature::Live => "live",
-            Feature::Vision => "vision",
-            Feature::Call => "call",
-        }
+crate::wire_enum! {
+    pub enum Feature {
+        Orchestrator => "orchestrator",
+        Image => "image",
+        Understanding => "understanding",
+        Speech => "speech",
+        Speakers => "speakers",
+        VoiceDesign => "voiceDesign",
+        Transcription => "transcription",
+        Live => "live",
+        Vision => "vision",
+        Call => "call",
     }
 }
 

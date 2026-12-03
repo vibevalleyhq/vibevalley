@@ -45,7 +45,7 @@ impl TypedTool for Remember {
     }
 
     fn description(&self) -> &'static str {
-        "记下一条以后的对话也要知道的事：用户的偏好、约定、仓库的关键事实。一句话，不记临时的事。记下的在下一次整理对话后进系统提示；在那之前，这次的结果就在对话里。"
+        &crate::prompts::prompts().memory.remember_description
     }
 
     fn replay(&self) -> ReplayPolicy {
@@ -58,10 +58,13 @@ impl TypedTool for Remember {
                 return Err("aborted by the user".into());
             }
             if args.note.trim().is_empty() {
-                return Err("note 是空的。".into());
+                return Err(crate::prompts::prompts().memory.empty_note.clone());
             }
             self.0.remember(&args.note).await?;
-            Ok(TypedToolOutput::ok_with("记下了。", MemoryDetails { lines: None }))
+            Ok(TypedToolOutput::ok_with(
+                crate::prompts::prompts().memory.remembered.clone(),
+                MemoryDetails { lines: None },
+            ))
         })
     }
 }
@@ -75,7 +78,7 @@ impl TypedTool for RewriteMemory {
     }
 
     fn description(&self) -> &'static str {
-        "整理你自己记下的内容：合并重复的、删掉过时或错的。先看系统提示里的「记性」，再给出完整的新内容，不改写用户交代的条目。"
+        &crate::prompts::prompts().memory.rewrite_description
     }
 
     fn replay(&self) -> ReplayPolicy {
@@ -88,7 +91,11 @@ impl TypedTool for RewriteMemory {
                 return Err("aborted by the user".into());
             }
             let n = self.0.rewrite(&args.content).await?;
-            Ok(TypedToolOutput::ok_with(format!("重写好了，现在 {n} 行。"), MemoryDetails { lines: Some(n) }))
+            let n_str = n.to_string();
+            Ok(TypedToolOutput::ok_with(
+                crate::prompts::render(&crate::prompts::prompts().memory.rewritten, &[("n", &n_str)]),
+                MemoryDetails { lines: Some(n) },
+            ))
         })
     }
 }
@@ -120,7 +127,10 @@ impl Extension for MemoryExtension {
         if body.trim().is_empty() {
             vec![]
         } else {
-            vec![PromptSection::new("memory", format!("## 记性\n{body}"))]
+            vec![PromptSection::new(
+                "memory",
+                crate::prompts::render(&crate::prompts::prompts().memory.section_heading, &[("body", &body)]),
+            )]
         }
     }
 }

@@ -133,11 +133,11 @@ impl WorkerDriver {
         let cwd_str = cwd.display().to_string();
         execution
             .store()
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    match tx.conversation_async(&conv_write).await {
+                    match tx.conversation(&conv_write).await {
                         Err(StoreError::Missing(_)) => {
-                            tx.create_conversation_async(&conv_write, &model_write).await?;
+                            tx.create_conversation(&conv_write, &model_write).await?;
                         }
                         Ok(_) => (),
                         Err(e) => return Err(e),
@@ -164,10 +164,10 @@ impl WorkerDriver {
         let conv_read = conversation.clone();
         let (unfinished, pending_approvals) = execution
             .store()
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
                     let task = tx
-                        .tasks_by_conversation_async(&conv_read)
+                        .tasks_by_conversation(&conv_read)
                         .await?
                         .into_iter()
                         .find(|t| t.kind == GENERATION_KIND && t.status != TaskStatus::Terminal);
@@ -291,9 +291,9 @@ impl WorkerDriver {
                     let terminal_reason = result.terminal_reason.clone();
                     let error_text = result.error_text.clone();
                     let _ = store
-                        .write_async(move |tx| {
+                        .write(move |tx| {
                             Box::pin(async move {
-                                tx.settle_async(
+                                tx.settle(
                                     &sub,
                                     SubmissionStatus::Unanswered,
                                     &serde_json::json!({ "reason": terminal_reason, "error": error_text }),
@@ -349,7 +349,7 @@ impl Driver for WorkerDriver {
             let conv = self.conversation.clone();
             self.execution
                 .store()
-                .write_async(move |tx| Box::pin(async move { submit_steer(tx, &conv, &key, &prompt).await }))
+                .write(move |tx| Box::pin(async move { submit_steer(tx, &conv, &key, &prompt).await }))
                 .await
                 .map_err(failed)?;
             Ok(())
@@ -388,7 +388,7 @@ impl Driver for WorkerDriver {
             let task = self
                 .execution
                 .store()
-                .read_async(move |tx| {
+                .read(move |tx| {
                     Box::pin(async move {
                         let gov = read_doc_opt::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv).await?;
                         Ok(gov.and_then(|g| g.pending_permissions.into_values().find(|p| p.tool_call_id == id_owned).map(|p| p.task_id)))

@@ -4,10 +4,9 @@ import { t } from "@vibevalley/i18n";
 import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { toast } from "../../design/toasts";
-import { createAction } from "../../infra/action";
-import { api, newSendKey, reasonOf } from "../../infra/api";
+import { newSendKey, reasonOf } from "../../infra/api";
 import { useBoardSlice } from "../../infra/frame";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, resourceTag, useEndpointMutation, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { BlockDocView } from "./BlockDocView";
 import { kindLabel, noteHref, useNotes } from "./NoteCard";
@@ -27,7 +26,23 @@ export function useNoteSurface(getNote: () => Note) {
   const activeSheetId = signal<string | undefined>(undefined);
   const activeViewId = signal<string | undefined>(undefined);
   const baseQuery = signal("");
-  const act = createAction({ toastError: true });
+
+  const writeDocMut = useEndpointMutation("note.file.write", {
+    awaitInvalidation: false,
+    onSuccess: () => savedAt.set(Date.now()),
+  });
+  const appendBlockMut = useEndpointMutation("note.doc.appendBlock", {
+    awaitInvalidation: false,
+    onSuccess: () => savedAt.set(Date.now()),
+  });
+  const createIssueMut = useEndpointMutation("issue.create", {
+    awaitInvalidation: false,
+    onSuccess: () => {
+      toast(t("web.library.content.issueCreated"));
+    },
+  });
+  const renameMut = useEndpointMutation("note.update", { awaitInvalidation: false });
+  const busy = computed(() => writeDocMut.pending() || appendBlockMut.pending() || createIssueMut.pending() || renameMut.pending());
 
   const docView = useQuery(() => noteDocQuery(getNote().id), {
     enabled: () => getNote().noteType === "doc",
@@ -45,52 +60,33 @@ export function useNoteSurface(getNote: () => Note) {
   const issuesList = computed(() => board()?.issues ?? []);
 
   const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    const id = getNote().id;
-    await act.run(async (abortSignal) => {
-      await api.note.file.write(
-        {
-          id,
-          files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
-          summary: "Edit document",
-        },
-        { signal: abortSignal },
-      );
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", id] });
-      void queries.invalidate({ prefix: ["note-links", "note", id] });
+    await writeDocMut.mutate({
+      id: getNote().id,
+      files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
+      summary: "Edit document",
     });
   };
 
   const appendBlock = async (block: DocBlock, afterBlockId?: string) => {
-    const id = getNote().id;
-    await act.run(async (abortSignal) => {
-      await api.note.doc.appendBlock(
-        {
-          id,
-          block,
-          ...(afterBlockId !== undefined ? { afterBlockId } : {}),
-        },
-        { signal: abortSignal },
-      );
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", id] });
+    await appendBlockMut.mutate({
+      id: getNote().id,
+      block,
+      ...(afterBlockId !== undefined ? { afterBlockId } : {}),
     });
+  };
+
+  const renameTitle = async (title: string) => {
+    await renameMut.mutate({ id: getNote().id, title });
   };
 
   const createIssueFromBlock = async (title: string): Promise<IssueId | undefined> => {
     const note = getNote();
-    return act.run(async (abortSignal) => {
-      const made = await api.issue.create(
-        {
-          title,
-          description: `${kindLabel(note)} · ${noteHref(note.id)}`,
-          requestKey: newSendKey(),
-        },
-        { signal: abortSignal },
-      );
-      toast(t("web.library.content.issueCreated"));
-      return made.id;
+    const made = await createIssueMut.mutate({
+      title,
+      description: `${kindLabel(note)} · ${noteHref(note.id)}`,
+      requestKey: newSendKey(),
     });
+    return made?.id;
   };
 
   const baseActions = createBaseHostActions({
@@ -107,7 +103,7 @@ export function useNoteSurface(getNote: () => Note) {
     activeSheetId,
     activeViewId,
     baseQuery,
-    busy: act.pending,
+    busy,
     docView,
     links,
     currentBaseSnap,
@@ -116,6 +112,7 @@ export function useNoteSurface(getNote: () => Note) {
     issuesList,
     saveDoc,
     appendBlock,
+    renameTitle,
     createIssueFromBlock,
     baseActions,
   };
@@ -142,9 +139,7 @@ export function NoteSurfaceContent(props: { readonly note: Note; readonly versio
                 savedAt={props.surface.savedAt()}
                 onSaveDoc={props.surface.saveDoc}
                 onAppendBlock={props.surface.appendBlock}
-                onRenameTitle={(title: string) =>
-                  api.note.update({ id: props.note.id, title }).then(() => void props.surface.queries.invalidate({ prefix: ["notes"] }))
-                }
+                onRenameTitle={props.surface.renameTitle}
                 onCreateIssueFromBlock={props.surface.createIssueFromBlock}
                 onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                 onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
@@ -178,7 +173,10 @@ export function NoteSurfaceContent(props: { readonly note: Note; readonly versio
               />
             </If>
             <If when={props.note.noteType === "canvas"}>
-              <CanvasView note={props.note} onRefresh={() => void props.surface.queries.invalidate({ prefix: ["notes"] })} />
+              <CanvasView
+                note={props.note}
+                onRefresh={() => void props.surface.queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes()])}
+              />
             </If>
             <If when={props.note.noteType === "media"}>
               <MediaView note={props.note} onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)} />

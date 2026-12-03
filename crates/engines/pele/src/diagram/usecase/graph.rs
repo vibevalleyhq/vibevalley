@@ -65,20 +65,14 @@ pub struct UsecaseGraphNode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsecaseEdgeKind {
-    Association,
-    Include,
-    Extend,
-    Generalization,
+    Relationship(RelationshipType),
     Note,
 }
 
 impl UsecaseEdgeKind {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Association => "association",
-            Self::Include => "include",
-            Self::Extend => "extend",
-            Self::Generalization => "generalization",
+            Self::Relationship(rel) => rel.as_str(),
             Self::Note => "note",
         }
     }
@@ -435,12 +429,7 @@ pub fn build_usecase_graph(model: &UsecaseModel) -> UsecaseGraph {
         } else {
             (None, None)
         };
-        let relationship_type = match rel.rel_type {
-            RelationshipType::Association => UsecaseEdgeKind::Association,
-            RelationshipType::Include => UsecaseEdgeKind::Include,
-            RelationshipType::Extend => UsecaseEdgeKind::Extend,
-            RelationshipType::Generalization => UsecaseEdgeKind::Generalization,
-        };
+        let relationship_type = UsecaseEdgeKind::Relationship(rel.rel_type);
         edges.push(UsecaseGraphEdge {
             id: rel.id.clone(),
             start: rel.source.clone(),

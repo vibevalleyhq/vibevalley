@@ -2,7 +2,7 @@ import { computed, context, type JSX } from "nsh";
 
 import type { NoteFileContent, NoteId } from "@vibevalley/protocol";
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
-import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/protocol/ui";
+import { extractAttachmentIdFromSrc, extractNoteAssetFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/protocol/ui";
 
 import { useDesignHost } from "../../../design/host";
 import { api } from "../../../infra/api";
@@ -41,7 +41,8 @@ const noteMediaFileQuery = defineQuery({
 
 /**
  * Reactive media URI resolver for Doc `Media` / `Compare`, `BaseEmbed` media cells, and `VisualReviewLightbox`.
- * Resolves `/api/v1/attachment/<id>` (via host attachment file), note-relative `asset/*` paths (via `note.file.get`),
+ * Resolves canonical `vv://attachment/<id>` and `vv://note/<id>/asset[s]/<path>` URIs alongside
+ * `/api/v1/attachment/<id>` (via host attachment file), note-relative `asset/*` paths (via `note.file.get`),
  * absolute local paths, and direct `file://` / `data:` / `https://` URLs.
  */
 export function useResolvedNoteMediaSrc(src: () => string, noteId?: () => NoteId | undefined): () => string | undefined {
@@ -50,14 +51,17 @@ export function useResolvedNoteMediaSrc(src: () => string, noteId?: () => NoteId
 
   const attachmentId = computed(() => extractAttachmentIdFromSrc(src()) ?? "");
   const attachmentFile = designHost.useAttachmentFile(attachmentId);
+  const vvNoteAsset = computed(() => extractNoteAssetFromSrc(src()));
 
   const effectiveNoteId = computed(() => {
+    const fromUri = vvNoteAsset()?.noteId;
+    if (fromUri !== undefined && fromUri !== "") return fromUri;
     const explicit = noteId?.();
     if (explicit !== undefined && explicit !== "") return String(explicit);
     const ctx = contextNoteId();
     return ctx !== undefined && ctx !== "" ? String(ctx) : "";
   });
-  const relativePath = computed(() => normalizeNoteAssetPath(src()) ?? "");
+  const relativePath = computed(() => vvNoteAsset()?.path ?? normalizeNoteAssetPath(src()) ?? "");
 
   const noteFileQuery = useQuery(() => noteMediaFileQuery({ noteId: effectiveNoteId(), path: relativePath() }), {
     enabled: () => effectiveNoteId() !== "" && relativePath() !== "",

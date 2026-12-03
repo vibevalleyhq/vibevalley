@@ -16,21 +16,18 @@ import { Tag, type TagTone } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { defineEndpointQuery, mutateEndpoint, ready, resourceTag, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
 
 function normalizeRepoArg(arg: string | undefined): string {
   if (!arg || arg === "stdio" || arg === "streamableHttp") return "";
   return arg;
 }
 
-const mcpHostsQuery = defineQuery({
-  key: (arg?: string) => ["runtime", "mcp", normalizeRepoArg(arg)],
-  fetch: (arg: string | undefined, context) => {
-    const repoPath = normalizeRepoArg(arg);
-    return api.runtime.mcp.list(repoPath ? { repoPath } : {}, context);
-  },
-  ...retryRead,
-});
+const mcpHostsEndpoint = defineEndpointQuery("runtime.mcp.list", retryRead);
+const mcpHostsQuery = (arg?: string) => {
+  const repoPath = normalizeRepoArg(arg);
+  return mcpHostsEndpoint(repoPath ? { repoPath } : {});
+};
 
 function statusTagMeta(status: McpInstallStatus): { readonly label: string; readonly tone: TagTone } {
   switch (status.kind) {
@@ -214,7 +211,7 @@ export function McpSettingsPage(props: { embedded?: boolean }) {
 
   const refresh = () => {
     error.set(undefined);
-    return client.invalidate({ prefix: ["runtime", "mcp"] });
+    return client.invalidateTags([resourceTag.runtimeMcp()]);
   };
 
   const installHost = (hostId: McpHostId) => {
@@ -224,12 +221,11 @@ export function McpSettingsPage(props: { embedded?: boolean }) {
     busyHost.set(hostId);
     void act
       .run(async () => {
-        const updated = await api.runtime.mcp.install({
+        const updated = await mutateEndpoint(client, "runtime.mcp.install", {
           host: hostId,
           ...(repoPath ? { repoPath } : {}),
           gitExclude: gitExclude(),
         });
-        await client.invalidate({ prefix: ["runtime", "mcp"] });
         toast(t("web.setting.mcp.installedToast", { label: updated.label }));
       })
       .finally(() => {
@@ -244,11 +240,10 @@ export function McpSettingsPage(props: { embedded?: boolean }) {
     busyHost.set(hostId);
     void act
       .run(async () => {
-        const updated = await api.runtime.mcp.uninstall({
+        const updated = await mutateEndpoint(client, "runtime.mcp.uninstall", {
           host: hostId,
           ...(repoPath ? { repoPath } : {}),
         });
-        await client.invalidate({ prefix: ["runtime", "mcp"] });
         toast(t("web.setting.mcp.uninstalledToast", { label: updated.label }));
       })
       .finally(() => {
@@ -268,7 +263,7 @@ export function McpSettingsPage(props: { embedded?: boolean }) {
           cleanupLegacyGlobal: true,
         });
       }
-      await client.invalidate({ prefix: ["runtime", "mcp"] });
+      await client.invalidateTags([resourceTag.runtimes(), resourceTag.runtimeMcp()]);
       toast(t("web.setting.mcp.cleanedLegacyToast", { count: hosts.length }));
     });
   };

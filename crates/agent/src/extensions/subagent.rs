@@ -42,7 +42,7 @@ impl TypedTool for SpawnAgent {
     }
 
     fn description(&self) -> &'static str {
-        "派一个帮手去做一件独立的事（查资料、读一片代码、改一个模块、跑一组检查），它做完把结果汇报给你。它看不到你们的对话：brief 里写清楚要做什么、在哪、做到什么程度算完、汇报什么。几件互不相干的事可以在同一步里派几个，它们会同时做。"
+        &crate::prompts::prompts().subagent.spawn_description
     }
 
     fn replay(&self) -> ReplayPolicy {
@@ -80,15 +80,12 @@ impl SubagentExtension {
     }
 
     fn helper_system(&self) -> String {
-        format!(
-            "你是「{}」派出去的帮手，只做下面交代的这一件事，做完就停。\n- 不能问问题：信息不够就按最合理的理解去做，在汇报里说明你的理解。\n- 最后用一段话汇报：做了什么、结果是什么（要点、改过的文件、关键的数字）、没做成的和原因。你的最后一段话就是交回去的全部内容。",
-            self.parent
-        )
+        crate::prompts::render(&crate::prompts::prompts().subagent.helper_system, &[("parent", &self.parent)])
     }
 }
 
 async fn last_assistant_answer(tx: &Read<'_>, conv: &str) -> durable::Result<String> {
-    let entries = tx.visible_entries_async(conv).await?;
+    let entries = tx.visible_entries(conv).await?;
     let tr = Transcript {
         conversation_id: conv.to_owned(),
         provider_affinity: String::new(),
@@ -155,7 +152,9 @@ impl SubagentExtension {
         };
         let brief = args.brief.trim().to_owned();
         if brief.is_empty() {
-            return engine.complete_dispatched_tool(tc, call, "brief 是空的。".into(), true).await;
+            return engine
+                .complete_dispatched_tool(tc, call, crate::prompts::prompts().subagent.empty_brief.clone(), true)
+                .await;
         }
 
         let parent_conv = &tc.task.conversation_id;
@@ -169,13 +168,13 @@ impl SubagentExtension {
         let request_id_read = request_id.clone();
         let existing = engine
             .store()
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
-                    let provider = tx.conversation_async(&parent_conv_read).await?.provider_affinity;
-                    let owned = tx.conversations_by_owner_task_async(&tool_task_read).await?;
+                    let provider = tx.conversation(&parent_conv_read).await?.provider_affinity;
+                    let owned = tx.conversations_by_owner_task(&tool_task_read).await?;
                     let existing_conv = owned.into_iter().find(|c| c.id == child_conv_read).map(|c| c.id);
                     let sub = match existing_conv {
-                        Some(ref cid) => tx.submission_by_request_async(cid, &request_id_read).await?,
+                        Some(ref cid) => tx.submission_by_request(cid, &request_id_read).await?,
                         None => None,
                     };
                     let answer = match &sub {
@@ -183,7 +182,7 @@ impl SubagentExtension {
                         _ => None,
                     };
                     let child_task_id = tx
-                        .tasks_by_conversation_async(&child_conv_read)
+                        .tasks_by_conversation(&child_conv_read)
                         .await
                         .ok()
                         .and_then(|tasks| tasks.into_iter().find(|t| t.kind == GENERATION_KIND).map(|t| t.id));
@@ -202,6 +201,7 @@ impl SubagentExtension {
                         .unwrap_or_default();
                     let child_tid = existing_child_task_id.unwrap_or_else(|| format!("gen-{}", sub.id));
                     if answer_text.trim().is_empty() {
+                        let empty_output = &crate::prompts::prompts().subagent.empty_output;
                         engine.emit(
                             parent_conv,
                             tool_task_id,
@@ -209,10 +209,10 @@ impl SubagentExtension {
                                 child_conversation_id: child_conv,
                                 task_id: child_tid,
                                 status: "errored".into(),
-                                message: "帮手没有返回内容。".into(),
+                                message: empty_output.clone(),
                             },
                         );
-                        return engine.complete_dispatched_tool(tc, call, "帮手没有返回内容。".into(), true).await;
+                        return engine.complete_dispatched_tool(tc, call, empty_output.clone(), true).await;
                     }
                     engine.emit(
                         parent_conv,
@@ -239,7 +239,14 @@ impl SubagentExtension {
                             message: err.clone(),
                         },
                     );
-                    return engine.complete_dispatched_tool(tc, call, format!("帮手出错：{err}"), true).await;
+                    return engine
+                        .complete_dispatched_tool(
+                            tc,
+                            call,
+                            crate::prompts::render(&crate::prompts::prompts().subagent.failed, &[("err", &err)]),
+                            true,
+                        )
+                        .await;
                 }
                 SubmissionStatus::Queued | SubmissionStatus::Placed => {
                     return Ok(Transition::Sleep {

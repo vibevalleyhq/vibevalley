@@ -128,4 +128,60 @@ mod tests {
             .collect();
         assert_eq!(collect_enum_values(base_row_mutate, base_row_mutate, "op"), expected_ops);
     }
+
+    #[test]
+    fn list_tools_expose_pagination_and_patch_rejects_stringified_json() {
+        let defs = external_tool_definitions();
+        for name in [
+            "vv_issue_list",
+            "vv_note_list",
+            "vv_agent_list",
+            "vv_note_suggest",
+            "vv_note_read",
+            "vv_entity_link_list",
+            "vv_note_link_list",
+        ] {
+            let props = defs
+                .iter()
+                .find(|d| d.name == name)
+                .unwrap()
+                .input_schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .unwrap();
+            assert!(props.contains_key("limit"), "{name} missing limit");
+            assert!(props.contains_key("offset"), "{name} missing offset");
+        }
+
+        let (p1, m1) = crate::agent::tool::shared::paginate_vec(
+            vec![1, 2, 3, 4, 5],
+            crate::agent::tool::shared::PageArgs {
+                limit: Some(2),
+                offset: Some(0),
+            },
+            50,
+            200,
+        );
+        assert_eq!(p1, vec![1, 2]);
+        assert_eq!(m1.total, 5);
+        assert!(m1.has_more);
+        assert_eq!(m1.next_offset, Some(2));
+
+        let (p2, m2) = crate::agent::tool::shared::paginate_vec(
+            vec![1, 2, 3, 4, 5],
+            crate::agent::tool::shared::PageArgs {
+                limit: Some(2),
+                offset: Some(4),
+            },
+            50,
+            200,
+        );
+        assert_eq!(p2, vec![5]);
+        assert!(!m2.has_more);
+        assert_eq!(m2.next_offset, None);
+
+        assert!(serde_json::from_value::<super::note_defs::JsonMergePatch>(serde_json::json!({"a": 1})).is_ok());
+        assert!(serde_json::from_value::<super::note_defs::JsonMergePatch>(serde_json::json!("{\"a\":1}")).is_err());
+        assert!(serde_json::from_value::<super::note_defs::JsonMergePatch>(serde_json::json!([1, 2])).is_err());
+    }
 }

@@ -24,7 +24,7 @@ use crate::store_types::{MsgRow, NewDelivery, NewMessage, ParticipantRow};
 
 type Seater = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Shared channel + `@user` mention projection bundle returned by [`Chat::projection_chat_bundle_async`].
+/// Shared channel + `@user` mention projection bundle returned by [`Chat::projection_chat_bundle`].
 #[derive(Debug, Default)]
 pub struct ChatProjectionBundle {
     pub channels: Option<Vec<vibevalley_protocol::Channel>>,
@@ -55,7 +55,7 @@ pub struct Chat {
 impl Chat {
     /// Opens the chat service on [`ChannelHost`]: ensures `user:self`, `system`,
     /// the default orchestrator, and `#general` exist, then loads [`ChatModel`].
-    pub async fn open_async(host: Arc<dyn ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
+    pub async fn open(host: Arc<dyn ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
         let at = host.now();
         let local_user = local_user_id();
         for (id, kind, name) in [
@@ -100,7 +100,7 @@ impl Chat {
 
     /// Projects the channel list and/or active `@user` mentions once for a slice flush batch
     /// (`Board`, `Collab`, `Inbox`), sharing a single `user_mentions` lookup and batched SQL reads.
-    pub async fn projection_chat_bundle_async(&self, need_channels: bool, need_mentions: bool) -> Result<ChatProjectionBundle, ApiError> {
+    pub async fn projection_chat_bundle(&self, need_channels: bool, need_mentions: bool) -> Result<ChatProjectionBundle, ApiError> {
         if !need_channels && !need_mentions {
             return Ok(ChatProjectionBundle::default());
         }
@@ -124,7 +124,7 @@ impl Chat {
         };
 
         let channels = if need_channels {
-            let mut list = model.counted_batch_async(host, &recent, raw_mentions.as_deref()).await?;
+            let mut list = model.counted_batch(host, &recent, raw_mentions.as_deref()).await?;
             for ch in &mut list {
                 if let Some(published) = model.published_number(&ch.id)
                     && ch.last_number.unwrap_or(0) > published
@@ -147,13 +147,13 @@ impl Chat {
     }
 
     /// Projects committed channels snapshot for `SliceMask::BOARD` and diagnostics.
-    pub async fn channels_snapshot_async(&self) -> Result<Vec<vibevalley_protocol::Channel>, ApiError> {
-        Ok(self.projection_chat_bundle_async(true, false).await?.channels.unwrap_or_default())
+    pub async fn channels_snapshot(&self) -> Result<Vec<vibevalley_protocol::Channel>, ApiError> {
+        Ok(self.projection_chat_bundle(true, false).await?.channels.unwrap_or_default())
     }
 
     /// Projects the channel list + user mentions bundle for `SliceMask::COLLAB` / `state.get`.
-    pub async fn slice_chat_async(&self) -> Result<vibevalley_protocol::Chat, ApiError> {
-        let bundle = self.projection_chat_bundle_async(true, true).await?;
+    pub async fn slice_chat(&self) -> Result<vibevalley_protocol::Chat, ApiError> {
+        let bundle = self.projection_chat_bundle(true, true).await?;
         Ok(vibevalley_protocol::Chat {
             channels: bundle.channels.unwrap_or_default(),
             user_mentions: bundle.user_mentions.unwrap_or_default(),
@@ -161,12 +161,12 @@ impl Chat {
     }
 
     /// Projects active `@user` mentions for `SliceMask::INBOX` and `collab.chat`.
-    pub async fn user_mentions_snapshot_async(&self) -> Result<Vec<UserMention>, ApiError> {
-        self.user_mentions_for_async(&ParticipantId::local_user()).await
+    pub async fn user_mentions_snapshot(&self) -> Result<Vec<UserMention>, ApiError> {
+        self.user_mentions_for(&ParticipantId::local_user()).await
     }
 
     /// Projects active `@mention` inbox items for a specific human participant.
-    pub async fn user_mentions_for_async(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
+    pub async fn user_mentions_for(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
         let model = self.model();
         let rows = self.host.user_mentions_async(&viewer.to_string()).await?;
         Ok(model.user_mentions_from_rows(rows))
@@ -195,13 +195,13 @@ impl Chat {
     }
 
     /// Marks `SliceMask::COLLAB` dirty after a channel mutation commits.
-    pub(super) async fn publish_channel_async(&self, _model: &ChatModel, _id: &str) -> Result<(), ApiError> {
+    pub(super) async fn publish_channel(&self, _model: &ChatModel, _id: &str) -> Result<(), ApiError> {
         self.host.mark_dirty(SliceMask::COLLAB);
         Ok(())
     }
 
     /// Marks `SliceMask::COLLAB | SliceMask::INBOX` dirty after user mention / read-cursor changes.
-    pub(super) async fn publish_user_mentions_async(&self, _model: &ChatModel) -> Result<(), ApiError> {
+    pub(super) async fn publish_user_mentions(&self, _model: &ChatModel) -> Result<(), ApiError> {
         self.host.mark_dirty(SliceMask::COLLAB | SliceMask::INBOX);
         Ok(())
     }
@@ -229,7 +229,7 @@ impl Chat {
     }
 
     /// `readThrough`: a read that moves the cursor; a human's is broadcast.
-    pub(super) async fn read_through_async(&self, inner: &mut Inner, who: &str, channel: &str, upto: i64) -> Result<(), ApiError> {
+    pub(super) async fn read_through(&self, inner: &mut Inner, who: &str, channel: &str, upto: i64) -> Result<(), ApiError> {
         let at = self.host.now();
         let is_human = ParticipantId::parse(who).is_some_and(|p| p.is_human());
         {
@@ -245,20 +245,20 @@ impl Chat {
             wtx.commit().await?;
         }
         if is_human {
-            self.publish_user_mentions_async(&inner.model).await?;
+            self.publish_user_mentions(&inner.model).await?;
         }
         Ok(())
     }
 
     /// Reads back the committed row after a message mutation and publishes its updated channel summary.
-    pub(super) async fn finish_message_change_async(&self, model: &ChatModel, row: &MsgRow) -> Result<ChatMessage, ApiError> {
+    pub(super) async fn finish_message_change(&self, model: &ChatModel, row: &MsgRow) -> Result<ChatMessage, ApiError> {
         let updated = self.host.message_by_id_async(&row.id).await?;
         let message = to_message(updated.as_ref().unwrap_or(row));
-        self.publish_channel_async(model, &row.channel_id).await?;
+        self.publish_channel(model, &row.channel_id).await?;
         Ok(message)
     }
 
-    pub(super) async fn answered_async(&self, channel: &str, number: Option<i64>) -> Result<(), ApiError> {
+    pub(super) async fn answered(&self, channel: &str, number: Option<i64>) -> Result<(), ApiError> {
         if let Some(n) = number
             && self.host.message_by_number_async(channel, n).await?.is_none()
         {
@@ -268,7 +268,7 @@ impl Chat {
     }
 
     /// `resolveTarget`: an address as `who` would mean it.
-    pub(super) async fn resolve_target_async(&self, inner: &mut Inner, who: &str, target: &str) -> Result<(String, Option<String>), ApiError> {
+    pub(super) async fn resolve_target(&self, inner: &mut Inner, who: &str, target: &str) -> Result<(String, Option<String>), ApiError> {
         if target.trim().is_empty() {
             return Ok((inner.model.home_of(who).unwrap_or_else(|| inner.model.default_id()), None));
         }
@@ -322,7 +322,7 @@ impl Chat {
 
     /// `write`, under the lock: the message, its event, who it names and
     /// follows, the state told; the readers are told after the commit.
-    pub(super) async fn write_async(&self, inner: &mut Inner, w: Write) -> Result<Written, ApiError> {
+    pub(super) async fn write(&self, inner: &mut Inner, w: Write) -> Result<Written, ApiError> {
         let written = {
             let mut wtx = WriteTx::begin(inner, self.host.as_ref()).await?;
             if let Some(key) = w.send_key.as_deref().filter(|k| !k.is_empty())
@@ -477,27 +477,27 @@ impl Chat {
         if written.again {
             return Ok(written);
         }
-        let answers = inner.model.answers_of_async(self.host.as_ref(), &written.row).await?;
+        let answers = inner.model.answers_of(self.host.as_ref(), &written.row).await?;
         let written = Written { answers, ..written };
         self.publish_message(inner, &written.row, written.answers.clone());
         self.embed_later(&written.row);
-        self.publish_channel_async(&inner.model, &w.channel).await?;
+        self.publish_channel(&inner.model, &w.channel).await?;
         let meta = meta_of(written.row.meta.as_deref());
         let human_touched = written.row.sender_kind == "user"
             || meta
                 .mentions
                 .is_some_and(|m| m.iter().any(|x| ParticipantId::parse(x).is_some_and(|p| p.is_human())));
         if human_touched {
-            self.publish_user_mentions_async(&inner.model).await?;
+            self.publish_user_mentions(&inner.model).await?;
         }
         if !written.thread.is_empty() {
-            self.publish_channel_async(&inner.model, &written.thread).await?;
+            self.publish_channel(&inner.model, &written.thread).await?;
         }
         if let Some(posted) = inner.model.committed_from(&written.row) {
             self.emit_event(ChannelEvent::Posted(Box::new(posted)));
         }
         if written.hop_limit_hit {
-            Box::pin(self.notice_locked_async(
+            Box::pin(self.notice_locked(
                 inner,
                 Noticing {
                     channel: w.channel,
@@ -534,7 +534,7 @@ impl Chat {
                 let maybe = tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return,
-                    embed = words::read_embed_async(link) => embed,
+                    embed = words::read_embed(link) => embed,
                 };
                 if let Some(embed) = maybe {
                     found.push(embed);
@@ -570,7 +570,7 @@ impl Chat {
                 }
                 wtx.commit().await.is_ok()
             };
-            if committed && let Ok(message) = chat.finish_message_change_async(&inner.model, &current).await {
+            if committed && let Ok(message) = chat.finish_message_change(&inner.model, &current).await {
                 chat.emit_event(ChannelEvent::Edited(message));
             }
         };

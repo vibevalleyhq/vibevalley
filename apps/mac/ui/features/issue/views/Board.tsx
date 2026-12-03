@@ -120,21 +120,15 @@ export function IssueBoard(props: BoardProps) {
     const toggled = toggledLanes();
     const byLane = cardsByLane();
     const counts = laneCounts();
-    const allEmpty = props.cards.length === 0;
     const hasOpenCards = lanes.some((l) => !isClosedIssueStatus(l) && byLane[l].length > 0);
-    const primary = primaryEmptyLane();
     const result: Record<Lane, boolean> = { backlog: false, todo: false, in_progress: false, in_review: false, done: false, canceled: false };
     for (const l of lanes) {
       if (narrow() || props.loading) {
         result[l] = false;
         continue;
       }
-      if (allEmpty) {
-        result[l] = l !== primary && !toggled.has(l);
-        continue;
-      }
       const isEmptyLane = byLane[l].length === 0 && counts[l] === 0;
-      const defaultCollapsed = isEmptyLane || (hasOpenCards && isClosedIssueStatus(l));
+      const defaultCollapsed = !isEmptyLane && hasOpenCards && isClosedIssueStatus(l);
       result[l] = toggled.has(l) ? !defaultCollapsed : defaultCollapsed;
     }
     return result;
@@ -142,6 +136,9 @@ export function IssueBoard(props: BoardProps) {
   const collapsedCount = computed(() => lanes.filter((l) => laneCollapsed()[l]).length);
   const expandedCount = computed(() => lanes.length - collapsedCount());
   const laneWidth = computed(() => {
+    if (effectiveGroupBy() !== "none") {
+      return boardLaneWidth(availableBoardWidth(), lanes.length);
+    }
     const exp = expandedCount();
     const col = collapsedCount();
     if (exp <= 0) return boardLaneWidth(availableBoardWidth(), lanes.length);
@@ -256,7 +253,7 @@ export function IssueBoard(props: BoardProps) {
               </View>
             }
           >
-            <View class="min-h-0 flex-1 flex-row gap-2.5">
+            <View class="min-h-0 min-w-0 w-full flex-1 flex-row gap-2.5">
               <Each of={lanes} key={(l) => l}>
                 {(l) => (
                   <If when={l() === lane()}>
@@ -296,7 +293,7 @@ export function IssueBoard(props: BoardProps) {
               <View class="shrink-0 flex-row gap-2.5">
                 <Each of={lanes} key={(l) => l}>
                   {(l) => (
-                    <View class="rounded-lg bg-side px-2.5 py-0.5" style={{ width: laneWidth() }}>
+                    <View class="shrink-0 rounded-lg bg-side px-2.5 py-0.5" style={{ width: laneWidth(), minWidth: laneWidth() }}>
                       <LaneHeader
                         lane={l()}
                         count={laneCounts()[l()]}

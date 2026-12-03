@@ -6,8 +6,12 @@ macro_rules! endpoints {
             IssueConversationGet "issue.conversation.get" (IssueConversationGetInput) -> (Option<String>) { about: ["id"], can: [User, Remote] },
             /// The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty.
             IssueGithubList "issue.github.list" (IssueGithubListInput) -> (Vec<GitHubRef>) { about: ["id"], can: [User, Remote] },
+            /// Lists standalone comments attached directly to an issue, oldest first.
+            IssueCommentList "issue.comment.list" (IssueCommentListInput) -> (Vec<IssueComment>) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it.
             IssueCommentCreate "issue.comment.create" (IssueCommentCreateInput) -> (Applied) { about: ["id"], can: [User, Remote, Orchestrator] },
+            /// Deletes a standalone comment belonging to an issue.
+            IssueCommentDelete "issue.comment.delete" (IssueCommentDeleteInput) -> () { about: ["id"], can: [User, Remote, Orchestrator] },
             IssueDiffGet "issue.diff.get" (IssueDiffGetInput) -> (Changes) { about: ["id"], can: [User, Remote, Orchestrator] },
             /// One joined read of issues and their real sessions, including explicit missing records.
             IssueHistoryList "issue.history.list" () -> (Vec<IssueHistory>) { can: [User, Remote] },

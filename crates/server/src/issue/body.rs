@@ -87,7 +87,7 @@ fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, acceptance_no
 impl Board {
     /// Creates an internal embedded `NoteType::Doc` (`in_tree = false`) for a newly created issue, embedding its
     /// acceptance table when it has one, and returns `(note_id, summary)`.
-    pub(super) async fn create_embedded_body_note_async(
+    pub(super) async fn create_embedded_body_note(
         &self,
         note_id: &str,
         title: &str,
@@ -108,15 +108,15 @@ impl Board {
         let (storage_id, size, paths_list): (String, i64, Vec<String>) = if let Some(storage) = &self.storage() {
             let (metas, _) = storage
                 .note
-                .init_directory_async(&note_id, NoteType::Doc, title, None, &init_items)
+                .init_directory(&note_id, NoteType::Doc, title, None, &init_items)
                 .await
                 .map_err(BoardError::Api)?;
             storage
                 .note
-                .set_manifest_in_tree_async(&note_id, NoteType::Doc, title, Some(false))
+                .set_manifest_in_tree(&note_id, NoteType::Doc, title, Some(false))
                 .await
                 .map_err(BoardError::Api)?;
-            let (sid, total_size) = storage.note.snapshot_version_async(&note_id).await.map_err(BoardError::Api)?;
+            let (sid, total_size) = storage.note.snapshot_version(&note_id).await.map_err(BoardError::Api)?;
             let paths: Vec<String> = metas.into_iter().map(|m| m.path).collect();
             (sid, total_size, paths)
         } else {
@@ -175,7 +175,7 @@ impl Board {
             .await
         {
             if let Some(storage) = &self.storage() {
-                let _ = storage.note.delete_directory_async(&note_id).await;
+                let _ = storage.note.delete_directory(&note_id).await;
             }
             return Err(BoardError::Store(err));
         }
@@ -185,7 +185,7 @@ impl Board {
 
     /// Writes updated Markdown into an issue's `body_note_id` Doc, keeping its acceptance table embedded, and refreshes
     /// its cached preview & links.
-    pub(super) async fn write_body_note_markdown_async(
+    pub(super) async fn write_body_note_markdown(
         &self,
         note_id: &str,
         title: &str,
@@ -210,20 +210,20 @@ impl Board {
                 }];
                 storage
                     .note
-                    .init_directory_async(note_id, NoteType::Doc, doc_title, None, &init_items)
+                    .init_directory(note_id, NoteType::Doc, doc_title, None, &init_items)
                     .await
                     .map_err(BoardError::Api)?;
                 storage
                     .note
-                    .set_manifest_in_tree_async(note_id, NoteType::Doc, doc_title, Some(row.in_tree))
+                    .set_manifest_in_tree(note_id, NoteType::Doc, doc_title, Some(row.in_tree))
                     .await
                     .map_err(BoardError::Api)?;
-                let (sid, total_size) = storage.note.snapshot_version_async(note_id).await.map_err(BoardError::Api)?;
+                let (sid, total_size) = storage.note.snapshot_version(note_id).await.map_err(BoardError::Api)?;
                 (row.version == 0).then(|| (sid, total_size, vibevalley_i18n::t("server.channel.name.user", &[])))
             } else {
                 storage
                     .note
-                    .write_files_async(
+                    .write_files(
                         note_id,
                         NoteType::Doc,
                         doc_title,
@@ -238,11 +238,7 @@ impl Board {
                     .await
                     .map_err(BoardError::Api)?;
                 if !row.in_tree && row.title != title {
-                    storage
-                        .note
-                        .sync_manifest_title_async(note_id, NoteType::Doc, title)
-                        .await
-                        .map_err(BoardError::Api)?;
+                    storage.note.sync_manifest_title(note_id, NoteType::Doc, title).await.map_err(BoardError::Api)?;
                 }
                 None
             }
@@ -344,14 +340,13 @@ impl Board {
 
     /// Hydrates any `seq == 0` legacy issue body notes synthesized by Batch 3 migration into
     /// full 24-block Docs, Loro snapshots, and storage directories on board startup.
-    pub(super) async fn hydrate_migrated_body_notes_async(&self) -> Result<()> {
+    pub(super) async fn hydrate_migrated_body_notes(&self) -> Result<()> {
         let seeds = self.ctx.service.note.pending_legacy_markdown_seeds().await?;
         for (note_id, markdown) in seeds {
             let Some(row) = self.ctx.service.note.get(&note_id).await? else {
                 continue;
             };
-            self.write_body_note_markdown_async(&note_id, &row.title, &markdown, None, row.created_at)
-                .await?;
+            self.write_body_note_markdown(&note_id, &row.title, &markdown, None, row.created_at).await?;
         }
         Ok(())
     }
@@ -359,7 +354,7 @@ impl Board {
     /// Reads the full Markdown body of an issue from its `body_note_id` Doc for prompts/tools.
     pub async fn read_body_note_markdown_async(&self, issue: &Issue) -> String {
         if let Some(storage) = &self.storage()
-            && let Ok(files) = storage.note.read_all_raw_async(&issue.body_note_id, None).await
+            && let Ok(files) = storage.note.read_all_raw(&issue.body_note_id, None).await
             && let Some(bytes) = files.get("structure/doc.json")
             && let Ok(raw) = std::str::from_utf8(bytes)
             && let Ok(mut doc) = parse_doc_document(raw)
@@ -384,7 +379,7 @@ impl Board {
     }
 
     /// Cleans up an unshared, hidden (`in_tree == false`) embedded body note after its issue is removed.
-    pub(super) async fn cleanup_orphan_body_note_async(&self, body_note_id: &str) {
+    pub(super) async fn cleanup_orphan_body_note(&self, body_note_id: &str) {
         let Ok(Some(row)) = self.ctx.service.note.get(body_note_id).await else {
             return;
         };
@@ -402,7 +397,7 @@ impl Board {
             return;
         }
         if let Some(storage) = &self.storage() {
-            let _ = storage.note.delete_directory_async(body_note_id).await;
+            let _ = storage.note.delete_directory(body_note_id).await;
         }
         self.ctx.mark_dirty(SliceMask::COLLAB);
     }

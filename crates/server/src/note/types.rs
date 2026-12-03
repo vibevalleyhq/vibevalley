@@ -52,7 +52,7 @@ fn read_asset(path: &str) -> Result<String, ApiError> {
 }
 
 impl Manager {
-    pub async fn list_types_async(&self) -> Result<Vec<NoteTypeInfo>, ApiError> {
+    pub async fn list_types(&self) -> Result<Vec<NoteTypeInfo>, ApiError> {
         let mut out = Vec::with_capacity(NoteType::ALL.len());
         for ty in NoteType::ALL {
             let (title, summary) = type_words(ty);
@@ -67,7 +67,7 @@ impl Manager {
         Ok(out)
     }
 
-    pub async fn read_type_async(&self, req: &NoteTypeReadRequest) -> Result<NoteTypeGuide, ApiError> {
+    pub async fn read_type(&self, req: &NoteTypeReadRequest) -> Result<NoteTypeGuide, ApiError> {
         let ty = req.r#type;
         let references = list_references(ty);
         let (title, _) = type_words(ty);

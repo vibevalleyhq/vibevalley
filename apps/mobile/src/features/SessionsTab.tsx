@@ -19,7 +19,7 @@ import {
   useTimeout,
   type TagTone,
 } from "../design/ui";
-import { createAct } from "../infra/act";
+import { createAction } from "../infra/action";
 import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 
 interface OptimisticSessionEvent {
@@ -94,10 +94,10 @@ export function SessionsTab(props: {
     actionError.set(msg);
     hapticNotification("error");
   };
-  const sendAct = createAct({ isOffline: () => props.session.connectionState() !== "connected", say: sayError });
-  const stopAct = createAct({ isOffline: () => props.session.connectionState() !== "connected", say: sayError });
-  const sending = sendAct.busy;
-  const stopping = stopAct.busy;
+  const sendAct = createAction({ isOffline: () => props.session.connectionState() !== "connected", onError: sayError });
+  const stopAct = createAction({ isOffline: () => props.session.connectionState() !== "connected", onError: sayError });
+  const sending = sendAct.pending;
+  const stopping = stopAct.pending;
   const copiedSessionId = signal<string | undefined>(undefined);
   const resetCopied = useTimeout();
   const pendingEvents = signal<readonly OptimisticSessionEvent[]>([]);
@@ -268,8 +268,11 @@ export function SessionsTab(props: {
     actionError.set(undefined);
     pendingEvents.update((prev) => [...prev, { sessionId: id, knownSeqs, event: optEvent }]);
 
-    const res = await sendAct.attempt(() => props.session.api.session.send({ id, text }));
-    if (res.kind === "accepted") {
+    const ok = await sendAct.run(async (abortSignal) => {
+      await props.session.api.session.send({ id, text }, { signal: abortSignal });
+      return true;
+    });
+    if (ok === true) {
       hapticImpact("light");
     } else {
       pendingEvents.update((prev) => prev.filter((item) => item.event.seq !== seq));
@@ -281,8 +284,8 @@ export function SessionsTab(props: {
     const id = untracked(props.selectedSessionId);
     if (id === undefined || untracked(stopping)) return;
     actionError.set(undefined);
-    await stopAct.run(async () => {
-      await props.session.api.session.stop({ id });
+    await stopAct.run(async (abortSignal) => {
+      await props.session.api.session.stop({ id }, { signal: abortSignal });
       hapticNotification("warning");
     });
   };

@@ -267,7 +267,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
             session.phase = Phase::resting();
             session.runs += 1;
             let (_, run) = durable
-                .write_with_async((session, drafting, at, summary), |tx, state| {
+                .write_with((session, drafting, at, summary), |tx, state| {
                     let mut session = state.0.clone();
                     let drafting = state.1;
                     let at = state.2;
@@ -418,7 +418,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
             durable
-                .write_with_async((session_id, run, root, summary), |tx, state| {
+                .write_with((session_id, run, root, summary), |tx, state| {
                     let session_id = state.0.clone();
                     let run = state.1.clone();
                     let root = state.2.clone();
@@ -447,7 +447,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             durable
-                .write_with_async(summary, |tx, summary| {
+                .write_with(summary, |tx, summary| {
                     let summary = summary.clone();
                     Box::pin(async move { query::put_subagents_impl(tx.transaction(), &summary).await.map_err(DbError::into_durable_error) })
                 })
@@ -464,7 +464,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             durable
-                .write_with_async((run_id, message_ids), |tx, state| {
+                .write_with((run_id, message_ids), |tx, state| {
                     let id = state.0.clone();
                     let message_ids = state.1.clone();
                     Box::pin(async move {
@@ -497,7 +497,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<SessionExtra, String>> {
         Box::pin(async move {
             durable
-                .write_with_async((session_id, run, extra), |tx, state| {
+                .write_with((session_id, run, extra), |tx, state| {
                     let session = state.0.clone();
                     let run = state.1.clone();
                     let extra = state.2.clone();
@@ -528,7 +528,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<SessionExtra, String>> {
         Box::pin(async move {
             durable
-                .write_with_async((session_id, run_id, outcome, summary, spent, extra), |tx, state| {
+                .write_with((session_id, run_id, outcome, summary, spent, extra), |tx, state| {
                     let session = state.0.clone();
                     let id = state.1.clone();
                     let outcome = state.2;
@@ -574,7 +574,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
             let next_last_run = commit.next_last_run;
             let outbox_payload = commit.outbox_payload;
             let (updated, _) = durable
-                .write_with_async(
+                .write_with(
                     (
                         service,
                         session_id,

@@ -86,35 +86,14 @@ pub struct VdpVersionInfo {
     pub started_at: i64,
 }
 
-/// Kind of inspectable target exposed by `GET /json/list` and `Target.list`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum VdpTargetKind {
-    Shell,
-    View,
-    Diorama,
-    Webview,
-    Server,
-}
-
-impl VdpTargetKind {
-    pub const ALL: [VdpTargetKind; 5] = [
-        VdpTargetKind::Shell,
-        VdpTargetKind::View,
-        VdpTargetKind::Diorama,
-        VdpTargetKind::Webview,
-        VdpTargetKind::Server,
-    ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            VdpTargetKind::Shell => "shell",
-            VdpTargetKind::View => "view",
-            VdpTargetKind::Diorama => "diorama",
-            VdpTargetKind::Webview => "webview",
-            VdpTargetKind::Server => "server",
-        }
+crate::wire_enum! {
+    /// Kind of inspectable target exposed by `GET /json/list` and `Target.list`.
+    pub enum VdpTargetKind {
+        Shell => "shell",
+        View => "view",
+        Diorama => "diorama",
+        Webview => "webview",
+        Server => "server",
     }
 }
 
@@ -448,22 +427,12 @@ pub struct VdpShellRunCommandParams {
     pub command: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum VdpScreenshotTarget {
-    #[default]
-    Shell,
-    Webview,
-}
-
-impl VdpScreenshotTarget {
-    pub const ALL: [VdpScreenshotTarget; 2] = [VdpScreenshotTarget::Shell, VdpScreenshotTarget::Webview];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            VdpScreenshotTarget::Shell => "shell",
-            VdpScreenshotTarget::Webview => "webview",
-        }
+crate::wire_enum! {
+    #[derive(Default, schemars::JsonSchema)]
+    pub enum VdpScreenshotTarget {
+        #[default]
+        Shell => "shell",
+        Webview => "webview",
     }
 }
 
@@ -515,54 +484,23 @@ pub struct VdpTypeTextParams {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum VdpMouseEventKind {
-    Down,
-    Up,
-    Move,
-    Click,
-    Drag,
-}
-
-impl VdpMouseEventKind {
-    pub const ALL: [VdpMouseEventKind; 5] = [
-        VdpMouseEventKind::Down,
-        VdpMouseEventKind::Up,
-        VdpMouseEventKind::Move,
-        VdpMouseEventKind::Click,
-        VdpMouseEventKind::Drag,
-    ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            VdpMouseEventKind::Down => "down",
-            VdpMouseEventKind::Up => "up",
-            VdpMouseEventKind::Move => "move",
-            VdpMouseEventKind::Click => "click",
-            VdpMouseEventKind::Drag => "drag",
-        }
+crate::wire_enum! {
+    pub enum VdpMouseEventKind {
+        Down => "down",
+        Up => "up",
+        Move => "move",
+        Click => "click",
+        Drag => "drag",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum VdpMouseButton {
-    #[default]
-    Left,
-    Right,
-    Middle,
-}
-
-impl VdpMouseButton {
-    pub const ALL: [VdpMouseButton; 3] = [VdpMouseButton::Left, VdpMouseButton::Right, VdpMouseButton::Middle];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            VdpMouseButton::Left => "left",
-            VdpMouseButton::Right => "right",
-            VdpMouseButton::Middle => "middle",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum VdpMouseButton {
+        #[default]
+        Left => "left",
+        Right => "right",
+        Middle => "middle",
     }
 }
 
@@ -1090,30 +1028,19 @@ impl VdpCommand {
 // Typed VdpNotification enum (host-pushed events)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum VdpLogLevel {
-    Trace,
-    Debug,
-    #[default]
-    Info,
-    Warn,
-    Error,
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum VdpLogLevel {
+        Trace => "trace",
+        Debug => "debug",
+        #[default]
+        Info => "info",
+        Warn => "warn",
+        Error => "error",
+    }
 }
 
 impl VdpLogLevel {
-    pub const ALL: [VdpLogLevel; 5] = [VdpLogLevel::Trace, VdpLogLevel::Debug, VdpLogLevel::Info, VdpLogLevel::Warn, VdpLogLevel::Error];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            VdpLogLevel::Trace => "trace",
-            VdpLogLevel::Debug => "debug",
-            VdpLogLevel::Info => "info",
-            VdpLogLevel::Warn => "warn",
-            VdpLogLevel::Error => "error",
-        }
-    }
-
     /// Maps JS console levels (`log`/`info`/`warn`/`error`/`debug`/`trace`) onto [`VdpLogLevel`].
     pub fn from_console_level(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {

@@ -30,7 +30,7 @@ import { api, reasonOf } from "../../infra/api";
 import { Keyed, variant } from "../../infra/base/dom";
 import { momentText, wallClockText } from "../../infra/base/format";
 import { useSessionsSlice } from "../../infra/frame";
-import { ready, runtimesQuery, useQueryClient, useRuntimes, useSettings } from "../../infra/query";
+import { ready, resourceTag, runtimesQuery, useQueryClient, useRuntimes, useSettings } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
@@ -40,7 +40,6 @@ import {
   machineKindOf,
   type MachineRuntimeEntry,
   type MachineRuntimeGroup,
-  machinesQuery,
   resolveRuntimeSelection,
   type SelectedMachineRuntime,
   useMergedMachines,
@@ -231,7 +230,7 @@ export function RuntimesPage(props: { rest: string }) {
 
   const refreshAll = () =>
     refreshingAll.run(async () => {
-      await Promise.all([client.invalidate(runtimesQuery()), client.invalidate(machinesQuery())]);
+      await client.invalidateTags([resourceTag.runtimes(), resourceTag.machines()]);
     });
 
   const recheckOne = (id: string) => refreshingOne.run(async () => keepRuntime(await api.runtime.refresh({ id })));

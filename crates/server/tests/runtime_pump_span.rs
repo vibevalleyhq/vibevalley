@@ -14,7 +14,7 @@ use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, Sessio
 
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::runtime::session::RuntimeDriver;
-use vibevalley_server::runtime::{RuntimeConfig, SessionEngine, reopen_sessions_async, runtime_host};
+use vibevalley_server::runtime::{RuntimeConfig, SessionEngine, reopen_sessions, runtime_host};
 use vibevalley_server::service::Service;
 
 #[derive(Clone, Default)]
@@ -184,7 +184,7 @@ async fn pump_async_quiet_timer_uses_virtual_clock_and_propagates_session_pump_s
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let _opened = reopen_sessions_async(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
+        let _opened = reopen_sessions(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
             .await
             .unwrap();
         let mut cfg = RuntimeConfig::under(dir.path());
@@ -196,7 +196,7 @@ async fn pump_async_quiet_timer_uses_virtual_clock_and_propagates_session_pump_s
             registry: Arc::new(registry),
             model: None,
         });
-        let sessions = SessionEngine::new_async(runtime_host(ctx.clone(), None), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
+        let sessions = SessionEngine::new(runtime_host(ctx.clone(), None), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
             .await
             .unwrap();
 
@@ -216,7 +216,7 @@ async fn pump_async_quiet_timer_uses_virtual_clock_and_propagates_session_pump_s
         );
         session.phase = Phase::working(ctx.now(), SessionAction::Thinking, "");
 
-        sessions.go_live_async(agent, session, None).await.unwrap();
+        sessions.go_live(agent, session, None).await.unwrap();
         // Pause after `go_live_async` commits to SQLite so `sqlx` pool acquisition does not
         // observe auto-advanced virtual time, while `pump_async` still starts under the paused clock.
         tokio::time::pause();

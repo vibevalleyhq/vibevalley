@@ -205,14 +205,14 @@ impl Engine {
         let tid = task_id.to_owned();
         let has_pending = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(tx.signals_async(&tid, false).await?.iter().any(|s| s.signal_name == ATTACHED_SIGNAL)) }))
+            .read(move |tx| Box::pin(async move { Ok(tx.signals(&tid, false).await?.iter().any(|s| s.signal_name == ATTACHED_SIGNAL)) }))
             .await?;
         if has_pending {
             let tid = task_id.to_owned();
             self.store
-                .write_async(move |tx| {
+                .write(move |tx| {
                     Box::pin(async move {
-                        while tx.consume_first_signal_async(&tid, ATTACHED_SIGNAL).await?.is_some() {}
+                        while tx.consume_first_signal(&tid, ATTACHED_SIGNAL).await?.is_some() {}
                         Ok(())
                     })
                 })
@@ -250,7 +250,7 @@ impl Engine {
                     let conv_read = conv.clone();
                     let provider = engine
                         .store
-                        .read_async(move |tx| Box::pin(async move { Ok(tx.conversation_async(&conv_read).await?.provider_affinity) }))
+                        .read(move |tx| Box::pin(async move { Ok(tx.conversation(&conv_read).await?.provider_affinity) }))
                         .await?;
                     if engine.provider.resolve_brain(&conv, &provider).await?.is_none() {
                         return Ok(sleep(phase, &cp, ATTACHED_SIGNAL, None));
@@ -311,22 +311,22 @@ impl Engine {
         let req_write = request_id.clone();
         let out = self
             .store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    match tx.conversation_async(&conv_write).await {
+                    match tx.conversation(&conv_write).await {
                         Err(Error::Missing(_)) => {
-                            tx.create_owned_conversation_async(&conv_write, &provider, owner_task.as_deref().unwrap_or_default())
+                            tx.create_owned_conversation(&conv_write, &provider, owner_task.as_deref().unwrap_or_default())
                                 .await?;
                         }
                         Ok(_) => (),
                         Err(e) => return Err(e),
                     }
-                    if let Some(existing) = tx.submission_by_request_async(&conv_write, &req_write).await? {
+                    if let Some(existing) = tx.submission_by_request(&conv_write, &req_write).await? {
                         let task = find_generation_task_for_submission(tx, &conv_write, &existing).await?;
                         return Ok((existing, task, true));
                     }
                     let active = tx
-                        .tasks_by_conversation_async(&conv_write)
+                        .tasks_by_conversation(&conv_write)
                         .await?
                         .into_iter()
                         .find(|t| t.kind == KIND && t.status != TaskStatus::Terminal);
@@ -347,7 +347,7 @@ impl Engine {
                         "trustedIntent": trusted_intent,
                     });
                     let (sub, _) = inbox::submit_prompt(tx, &conv_write, &req_write, &payload, notify_task.as_deref()).await?;
-                    let sub = tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                    let sub = tx.set_submission_status(&sub.id, SubmissionStatus::Placed).await?;
 
                     let mut t = Task::new(KIND, PHASE_PREPARE);
                     t.id = format!("gen-{}", sub.id);
@@ -363,14 +363,14 @@ impl Engine {
                     });
 
                     if !system.is_empty() {
-                        let prior = tx.entries_async(&conv_write, 1).await?.into_iter().rev().find(|e| e.kind == "pi.system");
+                        let prior = tx.entries(&conv_write, 1).await?.into_iter().rev().find(|e| e.kind == "pi.system");
                         if !prior.as_ref().is_some_and(|e| e.payload["text"] == system) {
-                            tx.append_entry_async(&conv_write, "pi.system", &json!({"text": system, "delta": prior.is_some()}))
+                            tx.append_entry(&conv_write, "pi.system", &json!({"text": system, "delta": prior.is_some()}))
                                 .await?;
                         }
                     }
-                    tx.append_entry_async(&conv_write, "pi.user", &sub.payload).await?;
-                    let (task, _) = tx.create_task_async(t).await?;
+                    tx.append_entry(&conv_write, "pi.user", &sub.payload).await?;
+                    let (task, _) = tx.create_task(t).await?;
                     placed(tx, &task).await?;
                     Ok((sub, task, false))
                 })
@@ -399,11 +399,11 @@ impl Engine {
         let follow_ups = cp.follow_up_submissions.clone();
         let _ = self
             .store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.settle_async(&submission, SubmissionStatus::Unanswered, &payload).await?;
+                    tx.settle(&submission, SubmissionStatus::Unanswered, &payload).await?;
                     for fid in &follow_ups {
-                        tx.settle_async(fid, SubmissionStatus::Unanswered, &payload).await?;
+                        tx.settle(fid, SubmissionStatus::Unanswered, &payload).await?;
                     }
                     Ok(())
                 })
@@ -479,7 +479,7 @@ impl Engine {
         let conv_read = conv.clone();
         let provider = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(tx.conversation_async(&conv_read).await?.provider_affinity) }))
+            .read(move |tx| Box::pin(async move { Ok(tx.conversation(&conv_read).await?.provider_affinity) }))
             .await?;
         let brain = self.resolve_brain_required(conv, &provider).await?;
         let runner = self.extensions_snapshot();
@@ -503,9 +503,9 @@ impl Engine {
         let conv_read = conv.clone();
         let (est_tokens, prev_compaction_seq) = self
             .store
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
-                    let entries = tx.visible_entries_async(&conv_read).await?;
+                    let entries = tx.visible_entries(&conv_read).await?;
                     let last_seq = entries.iter().rev().find(|e| e.kind == "pi.compaction").map(|e| e.seq);
                     Ok((crate::compaction::estimate_tokens(&entries), last_seq))
                 })
@@ -525,10 +525,10 @@ impl Engine {
                 let conv_read = conv.clone();
                 if let Some(entry) = self
                     .store
-                    .read_async(move |tx| {
+                    .read(move |tx| {
                         Box::pin(async move {
                             Ok(tx
-                                .visible_entries_async(&conv_read)
+                                .visible_entries(&conv_read)
                                 .await?
                                 .into_iter()
                                 .rev()
@@ -630,10 +630,10 @@ impl Engine {
         let conv_write = conv.clone();
         let cp_write = cp.clone();
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = running(&tc_write, tx).await?;
-                    tx.append_entry_async(&conv_write, "pi.assistant", &payload).await?;
+                    tx.append_entry(&conv_write, "pi.assistant", &payload).await?;
                     usage_totals.record(tx, &conv_write).await?;
                     checkpoint_transition(&mut task, tx, &cp_write, next).await
                 })
@@ -668,7 +668,7 @@ impl Engine {
         let conv_read = conv.to_owned();
         let standin = self
             .store
-            .read_async(move |tx| Box::pin(async move { read_doc::<StandInDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<StandInDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
             .await?;
         for spec in standin.tool_specs {
             if seen.insert(spec.name.clone()) {
@@ -688,7 +688,7 @@ impl Engine {
         let conv_read = conv.to_owned();
         let standin = self
             .store
-            .read_async(move |tx| Box::pin(async move { read_doc::<StandInDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<StandInDoc>(tx, CONVERSATION_SCOPE, &conv_read).await }))
             .await?;
         if let Some(spec) = standin.tool_specs.into_iter().find(|s| s.name == name) {
             return Ok(Some(ResolvedTool::Owned(Box::new(StandInStubTool(spec)))));
@@ -873,12 +873,12 @@ impl Engine {
         let conv_write = conv.clone();
         let cp_json = json!(cp);
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = running(&tc_write, tx).await?;
-                    tx.append_entry_async(&conv_write, "pi.tool_result", &payload).await?;
+                    tx.append_entry(&conv_write, "pi.tool_result", &payload).await?;
                     task.checkpoint = cp_json;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     Ok(())
                 })
             })
@@ -901,7 +901,7 @@ impl Engine {
         let conv_read = conv.clone();
         let provider = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(tx.conversation_async(&conv_read).await?.provider_affinity) }))
+            .read(move |tx| Box::pin(async move { Ok(tx.conversation(&conv_read).await?.provider_affinity) }))
             .await?;
         let Some(brain) = self.provider.resolve_brain(conv, &provider).await? else {
             return Ok(Transition::Sleep {
@@ -1025,7 +1025,7 @@ impl Engine {
                 c.clone()
             } else {
                 let cid = child_id.clone();
-                self.store.read_async(move |r| Box::pin(async move { r.task_async(&cid).await })).await?
+                self.store.read(move |r| Box::pin(async move { r.task(&cid).await })).await?
             };
 
             let rec = if child.terminal_reason == "completed" {
@@ -1092,7 +1092,7 @@ impl Engine {
         let mut cp_write = cp.clone();
         let (next, updated_cp) = self
             .store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = running(&tc_write, tx).await?;
                     for (call, args, rec) in &records {
@@ -1107,7 +1107,7 @@ impl Engine {
                         } else {
                             payload["output"] = json!(rec.text);
                         }
-                        tx.append_entry_async(&conv_write, "pi.tool_result", &payload).await?;
+                        tx.append_entry(&conv_write, "pi.tool_result", &payload).await?;
                         if !rec.is_error {
                             update_doc::<FileOpsDoc>(tx, CONVERSATION_SCOPE, &conv_write, |ops| {
                                 record_tool_file_op(ops, &call.name, args);
@@ -1123,7 +1123,7 @@ impl Engine {
                     let steers = inbox::take_pending_steers(tx, &conv_write).await?;
                     let next_p = if !steers.is_empty() {
                         for skipped in cp_write.calls.iter().skip(cp_write.index) {
-                            tx.append_entry_async(
+                            tx.append_entry(
                                 &conv_write,
                                 "pi.tool_result",
                                 &json!({
@@ -1136,8 +1136,8 @@ impl Engine {
                             .await?;
                         }
                         for steer in steers {
-                            tx.append_entry_async(&conv_write, "pi.user", &steer.payload).await?;
-                            tx.settle_async(&steer.id, SubmissionStatus::Done, &json!({ "steered": true })).await?;
+                            tx.append_entry(&conv_write, "pi.user", &steer.payload).await?;
+                            tx.settle(&steer.id, SubmissionStatus::Done, &json!({ "steered": true })).await?;
                         }
                         cp_write.calls.clear();
                         cp_write.index = 0;
@@ -1172,7 +1172,7 @@ impl Engine {
         let conv_read = conv.clone();
         let provider = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(tx.conversation_async(&conv_read).await?.provider_affinity) }))
+            .read(move |tx| Box::pin(async move { Ok(tx.conversation(&conv_read).await?.provider_affinity) }))
             .await?;
         let brain = self.resolve_brain_required(conv, &provider).await?;
         let runner = self.extensions_snapshot();
@@ -1200,10 +1200,10 @@ impl Engine {
                 let conv_write = conv.clone();
                 let cp_write = cp.clone();
                 self.store
-                    .write_async(move |tx| {
+                    .write(move |tx| {
                         Box::pin(async move {
                             let mut task = running(&tc_write, tx).await?;
-                            tx.append_entry_async(&conv_write, "pi.user", &feedback_entry).await?;
+                            tx.append_entry(&conv_write, "pi.user", &feedback_entry).await?;
                             checkpoint_transition(&mut task, tx, &cp_write, PHASE_PREPARE).await
                         })
                     })
@@ -1232,7 +1232,7 @@ impl Engine {
         let tc_write = tc.clone();
         let cp_write = cp.clone();
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = running(&tc_write, tx).await?;
                     checkpoint_transition(&mut task, tx, &cp_write, PHASE_FOLLOW_UP_CHECK).await
@@ -1261,25 +1261,25 @@ impl Engine {
         let res_write = result.clone();
         let (follow_up_next, updated_cp) = self
             .store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = running(&tc_write, tx).await?;
                     let follow_ups = inbox::take_pending_follow_ups(tx, &conv_write).await?;
                     if !follow_ups.is_empty() {
                         for fu in follow_ups {
-                            tx.append_entry_async(&conv_write, "pi.user", &fu.payload).await?;
+                            tx.append_entry(&conv_write, "pi.user", &fu.payload).await?;
                             cp_write.follow_up_submissions.push(fu.id);
                         }
                         cp_write.final_result = None;
                         checkpoint_transition(&mut task, tx, &cp_write, PHASE_PREPARE).await?;
                         return Ok((true, cp_write));
                     }
-                    tx.settle_async(&cp_write.submission, SubmissionStatus::Done, &res_write).await?;
+                    tx.settle(&cp_write.submission, SubmissionStatus::Done, &res_write).await?;
                     for fid in &cp_write.follow_up_submissions {
-                        tx.settle_async(fid, SubmissionStatus::Done, &res_write).await?;
+                        tx.settle(fid, SubmissionStatus::Done, &res_write).await?;
                     }
                     task.memo["yielded"] = res_write;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     Ok((false, cp_write))
                 })
             })
@@ -1353,7 +1353,7 @@ impl Engine {
         let conv_read = conv.clone();
         let provider = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(tx.conversation_async(&conv_read).await?.provider_affinity) }))
+            .read(move |tx| Box::pin(async move { Ok(tx.conversation(&conv_read).await?.provider_affinity) }))
             .await?;
         let Some(brain) = self.provider.resolve_brain(conv, &provider).await? else {
             return Ok(park(ATTACHED_SIGNAL, None));
@@ -1433,11 +1433,11 @@ impl Engine {
                     crate::core::extension::HookOutcome::Park { signal, until_ms } => {
                         let tc_write = tc.clone();
                         self.store
-                            .write_async(move |tx| {
+                            .write(move |tx| {
                                 Box::pin(async move {
                                     let mut t = running(&tc_write, tx).await?;
                                     t.checkpoint["parked"] = json!(true);
-                                    tx.update_task_async(&t).await?;
+                                    tx.update_task(&t).await?;
                                     Ok(())
                                 })
                             })
@@ -1508,11 +1508,11 @@ impl Engine {
         let conv_read = conv.to_owned();
         let (provider, busy) = self
             .store
-            .read_async(move |tx| {
+            .read(move |tx| {
                 Box::pin(async move {
-                    let c = tx.conversation_async(&conv_read).await?;
+                    let c = tx.conversation(&conv_read).await?;
                     let busy = tx
-                        .tasks_by_conversation_async(&conv_read)
+                        .tasks_by_conversation(&conv_read)
                         .await?
                         .into_iter()
                         .any(|t| t.kind == KIND && t.status != TaskStatus::Terminal);
@@ -1585,16 +1585,16 @@ impl Engine {
         let conv_write = conv.to_owned();
         let spawned = self
             .store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    match tx.conversation_async(&conv_write).await {
+                    match tx.conversation(&conv_write).await {
                         Err(Error::Missing(_)) => {
-                            tx.create_conversation_async(&conv_write, "").await?;
+                            tx.create_conversation(&conv_write, "").await?;
                         }
                         Err(e) => return Err(e),
                         Ok(_) => {}
                     }
-                    let (spawned, _) = tx.create_task_async(task).await?;
+                    let (spawned, _) = tx.create_task(task).await?;
                     Ok(spawned)
                 })
             })
@@ -1617,10 +1617,10 @@ impl Engine {
 
 async fn find_generation_task_for_submission(tx: &durable::Read<'_>, conv: &str, sub: &Submission) -> Result<Task> {
     let direct_id = format!("gen-{}", sub.id);
-    if let Ok(task) = tx.task_async(&direct_id).await {
+    if let Ok(task) = tx.task(&direct_id).await {
         return Ok(task);
     }
-    tx.tasks_by_conversation_async(conv)
+    tx.tasks_by_conversation(conv)
         .await?
         .into_iter()
         .filter(|t| t.kind == KIND)
@@ -1663,8 +1663,8 @@ fn record_tool_file_op(ops: &mut FileOps, tool_name: &str, args: &Value) {
 
 pub async fn git_status_summary(cwd: Option<&Path>) -> Option<String> {
     let dir = cwd?;
-    let repo = vibevalley_git::Repo::discover_async(dir).await.ok().flatten()?;
-    let output = repo.run_async(&["status", "--short"]).await.ok()?;
+    let repo = vibevalley_git::Repo::discover(dir).await.ok().flatten()?;
+    let output = repo.run(&["status", "--short"]).await.ok()?;
     if !output.ok() {
         return None;
     }
@@ -1683,7 +1683,7 @@ pub async fn git_status_summary(cwd: Option<&Path>) -> Option<String> {
 }
 
 async fn running(tc: &TaskContext, tx: &Tx<'_>) -> Result<Task> {
-    let task = tx.task_async(&tc.task.id).await?;
+    let task = tx.task(&tc.task.id).await?;
     if task.status != TaskStatus::Running || tc.is_cancelled() {
         return Err(Error::Invalid("phase no longer owns generation".into()));
     }
@@ -1698,7 +1698,7 @@ async fn checkpoint_transition(task: &mut Task, tx: &mut Tx<'_>, cp: &Checkpoint
     let task_id = task.id.clone();
     let phase = task.phase_name.clone();
     let at_ms = tx.now_ms;
-    tx.update_task_async(task).await?;
+    tx.update_task(task).await?;
     tx.record_telemetry(durable::TelemetryEvent::Checkpoint { task_id, phase, at_ms });
     Ok(())
 }

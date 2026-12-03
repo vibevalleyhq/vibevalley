@@ -143,13 +143,13 @@ impl DebugDataSource for ServerDebugSources {
             let (raw_sessions, raw_issues) = self.board.projection_snapshot_async().await.unwrap_or_default();
             let sessions = self.board.sessions_async().await.unwrap_or_default();
             let issues = self.board.issues_async().await.unwrap_or_default();
-            let channels = self.channel.channels_snapshot_async().await.unwrap_or_default();
-            let user_mentions = self.channel.user_mentions_snapshot_async().await.unwrap_or_default();
-            let notes = self.note.list_async(&NoteListRequest::default()).await.unwrap_or_default();
+            let channels = self.channel.channels_snapshot().await.unwrap_or_default();
+            let user_mentions = self.channel.user_mentions_snapshot().await.unwrap_or_default();
+            let notes = self.note.list(&NoteListRequest::default()).await.unwrap_or_default();
             let collab_rows = self.ctx.service.note.list_collab_snapshots(64).await.unwrap_or_default();
             let collab = self.inspect_collab_states_async(&notes, collab_rows).await;
-            let media_jobs = self.note.media.list_async().await.unwrap_or_default();
-            let crons = self.cron.list_async().await.unwrap_or_default();
+            let media_jobs = self.note.media.list().await.unwrap_or_default();
+            let crons = self.cron.list().await.unwrap_or_default();
             let (call, call_reason) = self.ctx.live.call_snapshot();
             let live_snap = self.ctx.live.to_core_snapshot(false);
             let inbox = project_inbox(
@@ -169,7 +169,7 @@ impl DebugDataSource for ServerDebugSources {
                 issues,
                 sessions,
                 channel_count: channels.len() as u32,
-                repo_count: self.repo.list_async().await.len() as u32,
+                repo_count: self.repo.list().await.len() as u32,
                 note_count: notes.len() as u32,
                 media_job_count: media_jobs.len() as u32,
                 inbox_count: inbox.items.len() as u32,
@@ -202,10 +202,10 @@ impl DebugDataSource for ServerDebugSources {
             }
 
             let found = store
-                .read_async(move |r| {
+                .read(move |r| {
                     Box::pin(async move {
                         for id in candidates {
-                            if r.conversation_async(&id).await.is_ok() {
+                            if r.conversation(&id).await.is_ok() {
                                 return Ok(Some(id));
                             }
                         }
@@ -260,7 +260,7 @@ impl ServerDebugSources {
         for (note_id, (row_opt, note_opt)) in by_id {
             let live_presence = self
                 .note
-                .update_presence_async(&NotePresenceUpdateRequest {
+                .update_presence(&NotePresenceUpdateRequest {
                     id: note_id.clone(),
                     presence: None,
                     peer_id: None,

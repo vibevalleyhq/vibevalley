@@ -5,33 +5,13 @@ use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum CallState {
-    #[serde(rename = "idle")]
-    Idle,
-    #[serde(rename = "connecting")]
-    Connecting,
-    #[serde(rename = "live")]
-    Live,
-    #[serde(rename = "ending")]
-    Ending,
-    #[serde(rename = "error")]
-    Error,
-}
-
-impl CallState {
-    pub const ALL: [CallState; 5] = [CallState::Idle, CallState::Connecting, CallState::Live, CallState::Ending, CallState::Error];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CallState::Idle => "idle",
-            CallState::Connecting => "connecting",
-            CallState::Live => "live",
-            CallState::Ending => "ending",
-            CallState::Error => "error",
-        }
+crate::wire_enum! {
+    pub enum CallState {
+        Idle => "idle",
+        Connecting => "connecting",
+        Live => "live",
+        Ending => "ending",
+        Error => "error",
     }
 }
 

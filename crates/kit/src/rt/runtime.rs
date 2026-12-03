@@ -9,7 +9,19 @@ use std::thread::Thread;
 
 use tokio::runtime::{Handle, Runtime, RuntimeFlavor};
 
+static CONFIGURED_IO_WORKERS: OnceLock<usize> = OnceLock::new();
+
+/// Configures the worker thread count for the shared `vibevalley-io` Tokio runtime.
+///
+/// Must be called before the runtime is lazily initialized; subsequent calls are ignored.
+pub fn configure_io_workers(workers: usize) {
+    let _ = CONFIGURED_IO_WORKERS.set(workers.clamp(1, 16));
+}
+
 fn resolve_io_workers(env_val: Option<&str>, available: Option<usize>) -> usize {
+    if let Some(&configured) = CONFIGURED_IO_WORKERS.get() {
+        return configured;
+    }
     if let Some(parsed) = env_val.and_then(|raw| raw.trim().parse::<usize>().ok()) {
         return parsed.clamp(1, 16);
     }

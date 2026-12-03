@@ -2,9 +2,13 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::canvas::Drawing;
-use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::CacheStats;
+
+use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 
 const SVG_DRAWING_CACHE_CAPACITY: usize = 64;
+/// Strict heap-byte ceiling (4 MiB) for parsed whiteboard sticker SVG drawings.
+const SVG_DRAWING_CACHE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StickerCategory {
@@ -183,25 +187,38 @@ pub fn resolve_sticker_svg<'a>(sticker: Option<&'a str>, custom_svg: Option<&'a 
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct SvgDrawingKey {
-    hash: u64,
-    svg: String,
+    svg_len: usize,
+    svg_sha256: [u8; 32],
 }
 
-fn svg_drawing_cache() -> &'static Mutex<LruCache<SvgDrawingKey, Option<Arc<Drawing>>>> {
-    static CACHE: OnceLock<Mutex<LruCache<SvgDrawingKey, Option<Arc<Drawing>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(SVG_DRAWING_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn svg_drawing_cache() -> &'static Mutex<ByteWeightedLruCache<SvgDrawingKey, Option<Arc<Drawing>>>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<SvgDrawingKey, Option<Arc<Drawing>>>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(SVG_DRAWING_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(SVG_DRAWING_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
 }
 
 pub fn cached_svg_drawing(svg: &str) -> Option<Arc<Drawing>> {
-    let key = SvgDrawingKey {
-        hash: hash_str(svg),
-        svg: svg.to_owned(),
-    };
-    if let Some(cached) = svg_drawing_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
-        return cached.clone();
+    let (svg_len, svg_sha256) = digest_key(svg);
+    let hash = digest_hash(svg_len, &svg_sha256);
+    if let Some(cached) = svg_drawing_cache()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_by(hash, |k| k.svg_len == svg_len && k.svg_sha256 == svg_sha256)
+    {
+        return cached;
     }
     let parsed = nsh_core::svg::drawing(svg).ok().map(Arc::new);
-    svg_drawing_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, parsed.clone());
+    // Parsed vector geometry trees scale roughly ~4x raw SVG markup length.
+    let weight = if parsed.is_some() { svg_len.saturating_mul(4).max(256) } else { 64 };
+    let key = SvgDrawingKey { svg_len, svg_sha256 };
+    svg_drawing_cache()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert_by(hash, key, parsed.clone(), weight, |k| k.svg_len == svg_len && k.svg_sha256 == svg_sha256);
     parsed
 }
 
@@ -211,6 +228,10 @@ pub fn sticker_drawing(id: &str) -> Option<Arc<Drawing>> {
 
 pub fn sticker_cache_stats() -> CacheStats {
     svg_drawing_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
+}
+
+pub fn sticker_cache_byte_stats() -> ByteCacheStats {
+    svg_drawing_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
 }
 
 pub fn clear_sticker_cache() {

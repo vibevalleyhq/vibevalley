@@ -113,6 +113,8 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.waitFor("id:base-board-view");
   expect(app.texts()).toContain("selectView:sheet1:board");
   expect(app.count("id:base-board-lane-todo")).toBe(1);
+  expect(app.layout("id:base-board-lane-todo")!.width).toBe(256);
+  expect(app.layout("id:base-board-lane-doing")!.width).toBe(256);
 
   await app.press("id:base-view-switcher-gallery");
   await app.waitFor("id:base-gallery-view");

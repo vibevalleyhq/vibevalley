@@ -22,6 +22,7 @@ pub mod code_block;
 pub mod core_bridge;
 pub mod diagram;
 mod diagram_hit;
+pub mod doc_table;
 pub mod engine;
 pub mod genui;
 pub mod grammars;
@@ -29,6 +30,7 @@ pub mod highlight;
 pub mod i18n;
 pub mod icon;
 pub mod image_diff;
+pub mod inline_spans;
 pub mod issue_chip;
 pub mod markdown;
 mod markdown_base;
@@ -41,6 +43,8 @@ pub mod svg_stage;
 pub mod svg_stage_hit;
 pub mod theme;
 mod theme_palette;
+pub mod timeline;
+pub mod trajectory;
 pub mod whiteboard;
 pub mod widget;
 pub mod wire;
@@ -72,6 +76,12 @@ pub use diagram::{
     DiagramError, RenderedDiagram, VvDiagram, VvDiagramElement, VvDiagramEvent, VvDiagramNodePressEvent, VvDiagramPressEvent, VvDiagramProps,
     cached_render_diagram_with_max_width, clear_diagram_cache, diagram_cache_stats, render_diagram, render_diagram_with_max_width, vv_diagram,
 };
+pub use doc_table::{
+    DOC_TABLE_DEFAULT_COL_WIDTH, DOC_TABLE_HEADER_HEIGHT, DOC_TABLE_MAX_COL_WIDTH, DOC_TABLE_MAX_ROW_HEIGHT, DOC_TABLE_MIN_COL_WIDTH, DOC_TABLE_MIN_ROW_HEIGHT,
+    DOC_TABLE_OVERSCAN_ROWS, DOC_TABLE_ROW_HEIGHT, DocTableAlign, DocTableHit, VvDocTable, VvDocTableCellEvent, VvDocTableColumn, VvDocTableColumnEvent,
+    VvDocTableElement, VvDocTableEvent, VvDocTableProps, VvDocTableResizeEvent, VvDocTableRow, clamp_doc_table_col_width, clamp_doc_table_row_height,
+    doc_table_total_width, hit_test_doc_table, is_numeric_column, parse_doc_table_align, resolve_doc_table_col_widths, visible_doc_table_rows, vv_doc_table,
+};
 pub use engine::chart::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTarget, ChartPointHit, ChartSeriesMeta, NormRect};
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use grammars::{BUNDLED_GRAMMARS, BundledGrammar, MERMAID_LANGUAGE};
@@ -98,6 +108,19 @@ pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, Svg
 pub use theme::{
     AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, UiPalette, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme,
 };
+pub use timeline::{
+    TIMELINE_BAR_HEIGHT, TIMELINE_BAR_INSIDE_MIN, TIMELINE_DEFAULT_DAY_WIDTH, TIMELINE_HEADER_HEIGHT, TIMELINE_LABEL_COL_WIDTH, TIMELINE_MAX_DAY_WIDTH,
+    TIMELINE_MAX_LABEL_WIDTH, TIMELINE_MIN_BAR_WIDTH, TIMELINE_MIN_DAY_WIDTH, TIMELINE_MIN_LABEL_WIDTH, TIMELINE_OVERSCAN_DAYS, TIMELINE_OVERSCAN_ROWS,
+    TIMELINE_ROW_HEIGHT, TimelineBarRect, VvTimeline, VvTimelineElement, VvTimelineEvent, VvTimelineItem, VvTimelineItemEvent, VvTimelineProps,
+    VvTimelineShiftEvent, VvTimelineTick, VvTimelineToggleEvent, clamp_day_width, clamp_label_width, compute_bar_rect, snap_pixel_delta_to_days,
+    timeline_canvas_width, today_marker_x, visible_day_range, visible_timeline_rows, vv_timeline,
+};
+pub use trajectory::{
+    TRAJECTORY_DETAIL_MIN_HEIGHT, TRAJECTORY_GROUP_HEADER_HEIGHT, TRAJECTORY_OVERSCAN_ROWS, TRAJECTORY_ROW_HEIGHT, TRAJECTORY_WATERFALL_WIDTH,
+    TrajectorySummary, VvTrajectory, VvTrajectoryElement, VvTrajectoryEvent, VvTrajectoryGroupEvent, VvTrajectoryProps, VvTrajectoryStep,
+    VvTrajectoryStepEvent, WaterfallBar, compute_total_span_ms, compute_waterfall_bar, estimate_step_height, summarize_trajectory, visible_trajectory_range,
+    vv_trajectory,
+};
 pub use vibevalley_kit::cache::CacheStats;
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
@@ -122,6 +145,9 @@ pub fn registry() -> Registry {
     let mut set = Registry::ui_set(SPECIFIER);
     set.setup(register_shiki_editor_highlighters);
     set.register::<VvBaseGrid>()
+        .register::<VvDocTable>()
+        .register::<VvTimeline>()
+        .register::<VvTrajectory>()
         .register::<VvMarkdown>()
         .register::<VvCodeBlock>()
         .register::<VvDiagram>()

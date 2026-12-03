@@ -68,6 +68,34 @@ impl VendorError {
     }
 }
 
+impl std::fmt::Display for VendorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "vendor {:?} ({:?})", self.reason, self.outcome)?;
+        if let Some(status) = self.status {
+            write!(f, " HTTP {status}")?;
+        }
+        if let Some(code) = &self.code {
+            write!(f, " [{code}]")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for VendorError {}
+
+impl vibevalley_kit::core::fault::Reportable for VendorError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self.reason {
+            Reason::Credentials => ErrorClass::Unauthorized,
+            Reason::InvalidInput | Reason::TooLarge => ErrorClass::InvalidInput,
+            Reason::Network | Reason::Timeout => ErrorClass::Unavailable,
+            Reason::HttpStatus => self.status.map_or(ErrorClass::Internal, ErrorClass::from_http_status),
+            Reason::InvalidResponse => ErrorClass::Internal,
+        }
+    }
+}
+
 fn invalid_input() -> VendorError {
     VendorError::new(Reason::InvalidInput, Outcome::NotSubmitted)
 }
@@ -124,7 +152,7 @@ pub fn read_max(body: &mut dyn Read, max: usize, stop: Option<&Stop>) -> Result<
     })
 }
 
-async fn read_body_async(mut body: Box<dyn Read + Send>, max: usize, stop: Option<Stop>) -> Result<Vec<u8>, VendorError> {
+async fn read_body(mut body: Box<dyn Read + Send>, max: usize, stop: Option<Stop>) -> Result<Vec<u8>, VendorError> {
     try_blocking(
         move || read_max(&mut *body, max, stop.as_ref()),
         || VendorError::new(Reason::Network, Outcome::Unknown),
@@ -636,7 +664,7 @@ impl Moss {
         let audio = req.audio;
         let stop = req.stop.cloned();
         let r = self.send(req, "application/json").await?;
-        let raw = read_body_async(r.body, 1 << 20, stop).await?;
+        let raw = read_body(r.body, 1 << 20, stop).await?;
         if !(200..300).contains(&r.status) {
             let not_found_codes: &[&str] = if audio { &["voice_not_found", "task_not_found"] } else { &[] };
             return Err(classify_http_status(r.status, &raw, not_found_codes, true));
@@ -668,7 +696,7 @@ impl Moss {
         let status = r.status;
         let media_type = r.media_type();
         if !(200..300).contains(&status) {
-            let raw = read_body_async(r.body, 1 << 20, Some(spec.stop.clone())).await?;
+            let raw = read_body(r.body, 1 << 20, Some(spec.stop.clone())).await?;
             return Err(StreamError::Vendor(classify_http_status(status, &raw, spec.rejected_not_found_codes, false)));
         }
         if media_type != "text/event-stream" {
@@ -1216,7 +1244,7 @@ impl Moss {
             )
             .await?;
         let status = r.status;
-        let raw = read_body_async(r.body, 1 << 20, Some(stop.clone())).await?;
+        let raw = read_body(r.body, 1 << 20, Some(stop.clone())).await?;
         if status != 200 {
             return Err(classify_http_status(status, &raw, &[], false));
         }
@@ -1374,6 +1402,29 @@ pub enum StreamError {
     Vendor(VendorError),
     Mine(String),
     Stopped,
+}
+
+impl std::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Vendor(err) => err.fmt(f),
+            Self::Mine(msg) => f.write_str(msg),
+            Self::Stopped => f.write_str("media stream stopped"),
+        }
+    }
+}
+
+impl std::error::Error for StreamError {}
+
+impl vibevalley_kit::core::fault::Reportable for StreamError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::Vendor(err) => err.error_class(),
+            Self::Stopped => ErrorClass::Unavailable,
+            Self::Mine(_) => ErrorClass::Internal,
+        }
+    }
 }
 
 impl From<VendorError> for StreamError {

@@ -81,7 +81,7 @@ impl OarInner {
         let mut stale_ids = Vec::new();
         for (id, store) in entries {
             let id_read = id.clone();
-            let is_terminal = match store.read_async(move |tx| Box::pin(async move { tx.task_async(&id_read).await })).await {
+            let is_terminal = match store.read(move |tx| Box::pin(async move { tx.task(&id_read).await })).await {
                 Ok(task) => task.status == TaskStatus::Terminal,
                 Err(Error::Closed | Error::Missing(_)) => true,
                 Err(_) => false,
@@ -477,9 +477,9 @@ impl OarExtension {
         let dedup_read = dedup.clone();
         let existing_child = engine
             .store()
-            .read_async(move |r| {
+            .read(move |r| {
                 Box::pin(async move {
-                    Ok(r.children_async(&tid)
+                    Ok(r.children(&tid)
                         .await?
                         .into_iter()
                         .find(|c| c.dedup_key == dedup_read && c.kind == OAR_TASK_KIND))
@@ -616,7 +616,7 @@ impl OarExtension {
         let tid = tc.task.id.clone();
         if let Some(existing) = engine
             .store()
-            .read_async(move |tx| Box::pin(async move { read_doc_opt::<OarSessionDoc>(tx, TASK_SCOPE, &tid).await }))
+            .read(move |tx| Box::pin(async move { read_doc_opt::<OarSessionDoc>(tx, TASK_SCOPE, &tid).await }))
             .await?
             && !existing.vendor_session_id.is_empty()
         {
@@ -669,7 +669,7 @@ impl OarExtension {
         let tid = tc.task.id.clone();
         engine
             .store()
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &state).await?;
                     Ok(())
@@ -739,7 +739,7 @@ impl OarExtension {
         let tid = tc.task.id.clone();
         let mut doc = engine
             .store()
-            .read_async(move |tx| Box::pin(async move { read_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid).await }))
             .await?;
         if doc.runtime_id.is_empty() {
             doc.runtime_id = cp.runtime.clone();
@@ -759,7 +759,7 @@ impl OarExtension {
             let doc_write = doc.clone();
             engine
                 .store()
-                .write_async(move |tx| {
+                .write(move |tx| {
                     Box::pin(async move {
                         write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
                         Ok(())
@@ -811,7 +811,7 @@ impl OarExtension {
                     let doc_write = doc.clone();
                     engine
                         .store()
-                        .write_async(move |tx| {
+                        .write(move |tx| {
                             Box::pin(async move {
                                 write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
                                 Ok(())
@@ -853,7 +853,7 @@ impl OarExtension {
             let doc_write = doc.clone();
             let _ = engine
                 .store()
-                .write_async(move |tx| {
+                .write(move |tx| {
                     Box::pin(async move {
                         write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
                         Ok(())
@@ -881,7 +881,7 @@ impl OarExtension {
                 let doc_write = doc.clone();
                 let _ = engine
                     .store()
-                    .write_async(move |tx| {
+                    .write(move |tx| {
                         Box::pin(async move {
                             write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
                             Ok(())
@@ -917,7 +917,7 @@ impl OarExtension {
                     let doc_write = doc.clone();
                     let _ = engine
                         .store()
-                        .write_async(move |tx| {
+                        .write(move |tx| {
                             Box::pin(async move {
                                 write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
                                 Ok(())
@@ -980,7 +980,7 @@ impl OarExtension {
                         let doc_write = doc.clone();
                         engine
                             .store()
-                            .write_async(move |tx| {
+                            .write(move |tx| {
                                 Box::pin(async move {
                                     totals.record_task(tx, &tid).await?;
                                     write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
@@ -1019,7 +1019,7 @@ impl OarExtension {
                         let doc_write = doc.clone();
                         let _ = engine
                             .store()
-                            .write_async(move |tx| {
+                            .write(move |tx| {
                                 Box::pin(async move {
                                     write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
                                     Ok(())
@@ -1163,7 +1163,7 @@ async fn compute_oar_depth(store: &crate::durable::Store, start_task_id: &str) -
     let env_depth = std::env::var(OAR_DEPTH_ENV).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     let start = start_task_id.to_owned();
     let sql_depth = store
-        .read_async(move |tx| {
+        .read(move |tx| {
             Box::pin(async move {
                 let mut depth = 0_u32;
                 let mut seen = HashSet::new();
@@ -1172,7 +1172,7 @@ async fn compute_oar_depth(store: &crate::durable::Store, start_task_id: &str) -
                     if cur.is_empty() || !seen.insert(cur.clone()) {
                         break;
                     }
-                    let Ok(task) = tx.task_async(&cur).await else {
+                    let Ok(task) = tx.task(&cur).await else {
                         break;
                     };
                     if task.kind == OAR_TASK_KIND {
@@ -1182,7 +1182,7 @@ async fn compute_oar_depth(store: &crate::durable::Store, start_task_id: &str) -
                         cur = task.owner_task_id;
                         continue;
                     }
-                    if let Ok(conv) = tx.conversation_async(&task.conversation_id).await
+                    if let Ok(conv) = tx.conversation(&task.conversation_id).await
                         && !conv.owner_task_id.is_empty()
                     {
                         cur = conv.owner_task_id;
@@ -1359,7 +1359,7 @@ mod tests {
         assert!(out_bypass["output"].as_str().unwrap().contains("Done."));
 
         let conv_read = conv.clone();
-        let spent = store.read_async(move |tx| Box::pin(async move { tree_spend(tx, &conv_read).await })).await?;
+        let spent = store.read(move |tx| Box::pin(async move { tree_spend(tx, &conv_read).await })).await?;
         assert_eq!(spent, 4200, "expected child OAR cost (4200 micros) in parent tree_spend, got {spent}");
         harness.close().await;
         Ok(())
@@ -1405,9 +1405,9 @@ mod tests {
 
         let cwd_str = dir.path().to_string_lossy().into_owned();
         store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("conv-oar-crash", "mock").await?;
+                    tx.create_conversation("conv-oar-crash", "mock").await?;
                     write_doc::<OarSessionDoc>(
                         tx,
                         TASK_SCOPE,
@@ -1588,10 +1588,10 @@ mod tests {
         task.conversation_id = "conv-gap".into();
         let task_write = task.clone();
         store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("conv-gap", "mock").await?;
-                    tx.create_task_async(task_write).await?;
+                    tx.create_conversation("conv-gap", "mock").await?;
+                    tx.create_task(task_write).await?;
                     Ok(())
                 })
             })

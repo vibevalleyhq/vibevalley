@@ -225,7 +225,7 @@ mod tests {
         assert!(timed_out.is_err());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn blocking_and_try_blocking_return_values_and_errors() {
         let sum = blocking(|| 20usize + 22).await;
         assert_eq!(sum, 42);

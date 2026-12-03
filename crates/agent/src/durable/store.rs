@@ -130,7 +130,7 @@ impl Store {
 
     /// Prunes up to `limit` expired rows per durable table (`durable_task`, `durable_submission`,
     /// `durable_signal`, `durable_entry`, and unreferenced stale `durable_conversation`).
-    pub async fn prune_expired_batch_async(&self, before_ms: i64, limit: u64) -> Result<PruneReport> {
+    pub async fn prune_expired_batch(&self, before_ms: i64, limit: u64) -> Result<PruneReport> {
         self.backend.prune_expired_batch_async(before_ms, limit).await
     }
 
@@ -138,7 +138,7 @@ impl Store {
         self.backend.now_ms()
     }
 
-    pub async fn read_async<T, F>(&self, f: F) -> Result<T>
+    pub async fn read<T, F>(&self, f: F) -> Result<T>
     where
         F: for<'call, 'tx> FnOnce(&'call Read<'tx>) -> BoxFuture<'call, Result<T>> + Send,
         T: Send,
@@ -172,7 +172,7 @@ impl Store {
         Ok(out.expect("read_dyn_async completed without value"))
     }
 
-    pub async fn read_with_async<C, T, F>(&self, ctx: C, f: F) -> Result<T>
+    pub async fn read_with<C, T, F>(&self, ctx: C, f: F) -> Result<T>
     where
         C: Send + Sync,
         F: for<'call, 'tx> FnOnce(&'call Read<'tx>, &'call C) -> BoxFuture<'call, Result<T>> + Send,
@@ -214,7 +214,7 @@ impl Store {
         Ok(out.expect("read_dyn_async completed without value"))
     }
 
-    pub async fn write_async<T, F>(&self, f: F) -> Result<T>
+    pub async fn write<T, F>(&self, f: F) -> Result<T>
     where
         F: for<'call, 'tx> FnOnce(&'call mut Tx<'tx>) -> BoxFuture<'call, Result<T>> + Send,
         T: Send,
@@ -277,7 +277,7 @@ impl Store {
         Ok(out.expect("write_dyn_async completed without value"))
     }
 
-    pub async fn write_with_async<C, T, F>(&self, ctx: C, f: F) -> Result<T>
+    pub async fn write_with<C, T, F>(&self, ctx: C, f: F) -> Result<T>
     where
         C: Send + Sync,
         F: for<'call, 'tx> FnOnce(&'call mut Tx<'tx>, &'call C) -> BoxFuture<'call, Result<T>> + Send,
@@ -364,16 +364,16 @@ impl Store {
 }
 
 impl Read<'_> {
-    pub async fn document_async(&self, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {
+    pub async fn document(&self, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {
         self.ops.document_async(scope, id, kind).await
     }
 
-    pub async fn documents_by_kind_async(&self, scope: &str, kind: &str) -> Result<Vec<Document>> {
+    pub async fn documents_by_kind(&self, scope: &str, kind: &str) -> Result<Vec<Document>> {
         self.ops.documents_by_kind_async(scope, kind).await
     }
 
-    pub async fn documents_by_scope_async(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
-        self.ops.documents_by_scope_async(scope, id).await
+    pub async fn documents_by_scope(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
+        self.ops.documents_by_scope(scope, id).await
     }
 
     pub async fn query_documents(&self, spec: &QuerySpec) -> Result<CursorPage<Document>> {
@@ -417,7 +417,7 @@ impl<'a> Tx<'a> {
         self.db_tx.expect("Tx::transaction() requires a SeaOrmStorage-backed Store").inner()
     }
 
-    pub async fn put_document_async(&mut self, scope: &str, id: &str, kind: &str, state: &Value) -> Result<Document> {
+    pub async fn put_document(&mut self, scope: &str, id: &str, kind: &str, state: &Value) -> Result<Document> {
         if [scope, id, kind].contains(&"") {
             return Err(Error::Invalid("document key is empty".into()));
         }
@@ -442,9 +442,9 @@ impl<'a> Tx<'a> {
         document
     }
 
-    pub async fn delete_document_async(&mut self, scope: &str, id: &str, kind: &str) -> Result<()> {
-        if let Some(doc) = self.document_async(scope, id, kind).await? {
-            self.write.delete_document_async(scope, id, kind).await?;
+    pub async fn delete_document(&mut self, scope: &str, id: &str, kind: &str) -> Result<()> {
+        if let Some(doc) = self.document(scope, id, kind).await? {
+            self.write.delete_document(scope, id, kind).await?;
             self.record_delete_document(doc);
         }
         Ok(())
@@ -459,13 +459,13 @@ impl<'a> Tx<'a> {
         });
     }
 
-    pub async fn alert_async(&mut self, conversation: Option<&str>, value: &Value) -> Result<Document> {
+    pub async fn alert(&mut self, conversation: Option<&str>, value: &Value) -> Result<Document> {
         let (scope, id) = conversation.filter(|s| !s.is_empty()).map_or(("global", "inbox"), |c| ("conversation", c));
-        let mut data = self.document_async(scope, id, "pi.inbox").await?.map_or(json!({"items":[]}), |d| d.state);
+        let mut data = self.document(scope, id, "pi.inbox").await?.map_or(json!({"items":[]}), |d| d.state);
         data["items"]
             .as_array_mut()
             .ok_or_else(|| Error::Invalid("inbox items must be an array".into()))?
             .push(value.clone());
-        self.put_document_async(scope, id, "pi.inbox", &data).await
+        self.put_document(scope, id, "pi.inbox", &data).await
     }
 }

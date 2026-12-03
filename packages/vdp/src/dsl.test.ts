@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { VdpDriver, VdpPerfReport } from "./client.ts";
-import { formatPerfSummary, LeakRouteRecordSchema, ScenarioManifestSchema, summarizePerf, VdpScenarioContext, type VdpRpcTransport } from "./dsl.ts";
+import {
+  formatPerfSummary,
+  LeakRouteRecordSchema,
+  ScenarioManifestSchema,
+  summarizeLeakRun,
+  summarizePerf,
+  VdpScenarioContext,
+  type VdpRpcTransport,
+} from "./dsl.ts";
+import { renderScenarioGalleryHtml } from "./gallery.ts";
 
 const leak = { name: "canvas", route: "/notes/n1", visits: 10, startHeapMB: 300, endHeapMB: 317, mbPerVisit: 1.7, thresholdMB: 2, passed: true };
 
@@ -28,18 +37,62 @@ describe("ScenarioManifestSchema memory fields", () => {
     expect(parsed.scenarios[0]?.memoryTrace).toBeUndefined();
   });
 
-  it("keeps per-scenario end footprint, leak records and trace points", () => {
-    const trace = [{ step: "nav:/issues", footprintMB: 310, heapMB: 200 }];
+  it("keeps per-scenario start/end/delta footprint, heap & GPU, leak records, leakSummary, and trace points", () => {
+    const trace = [
+      { step: "nav:/issues", footprintMB: 310, heapMB: 200, gpuMB: 95 },
+      { step: "shot:issues", footprintMB: 350, heapMB: 225, gpuMB: 130 },
+    ];
+    const enrichedLeak = { ...leak, startFootprintMB: 420, endFootprintMB: 445, footprintMbPerVisit: 2.5 };
+    const leakSummary = summarizeLeakRun([enrichedLeak]);
+    expect(leakSummary).toEqual({
+      totalRoutes: 1,
+      passedRoutes: 1,
+      leakingRoutes: 0,
+      worstRoute: "canvas",
+      worstMbPerVisit: 1.7,
+      thresholdMB: 2,
+    });
+    expect(summarizeLeakRun([])).toBeUndefined();
+
     const parsed = ScenarioManifestSchema.parse(
       manifest(
-        { memoryEndMB: 512, leaks: [leak], memoryTrace: trace },
+        {
+          memoryStartMB: 400,
+          memoryEndMB: 512,
+          memoryDeltaMB: 112,
+          heapStartMB: 210,
+          heapEndMB: 280,
+          heapDeltaMB: 70,
+          gpuStartMB: 90,
+          gpuEndMB: 130,
+          gpuDeltaMB: 40,
+          leaks: [enrichedLeak],
+          leakSummary,
+          memoryTrace: trace,
+        },
         { memory: { startMB: 228, endMB: 512, peakMB: 540, budgetMB: 900, overBudget: false } },
       ),
     );
+    expect(parsed.scenarios[0]?.memoryStartMB).toBe(400);
     expect(parsed.scenarios[0]?.memoryEndMB).toBe(512);
-    expect(parsed.scenarios[0]?.leaks).toEqual([leak]);
+    expect(parsed.scenarios[0]?.memoryDeltaMB).toBe(112);
+    expect(parsed.scenarios[0]?.heapStartMB).toBe(210);
+    expect(parsed.scenarios[0]?.heapEndMB).toBe(280);
+    expect(parsed.scenarios[0]?.heapDeltaMB).toBe(70);
+    expect(parsed.scenarios[0]?.gpuStartMB).toBe(90);
+    expect(parsed.scenarios[0]?.gpuEndMB).toBe(130);
+    expect(parsed.scenarios[0]?.gpuDeltaMB).toBe(40);
+    expect(parsed.scenarios[0]?.leaks).toEqual([enrichedLeak]);
+    expect(parsed.scenarios[0]?.leakSummary).toEqual(leakSummary);
     expect(parsed.scenarios[0]?.memoryTrace).toEqual(trace);
     expect(parsed.memory?.endMB).toBe(512);
+
+    const html = renderScenarioGalleryHtml(parsed);
+    expect(html).toContain("400 → 512 MB (+112 MB)");
+    expect(html).toContain("90 → 130 MB (+40 MB)");
+    expect(html).toContain("+2.50 MB/visit (420 → 445 MB)");
+    expect(html).toContain("shot:issues");
+    expect(html).toContain("130 MB (+35 MB)");
   });
 
   it("allows negative growth but rejects a leak record without a verdict or with zero visits", () => {

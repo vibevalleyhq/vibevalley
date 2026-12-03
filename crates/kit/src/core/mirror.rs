@@ -85,6 +85,21 @@ macro_rules! mirror_enum {
         }
     };
     (
+        $vis:vis fn $name:ident(&$src:ty) -> $dst:ty {
+            $($variant:ident),+ $(,)?
+        }
+        extra {
+            $($pat:pat => $expr:expr),+ $(,)?
+        }
+    ) => {
+        $vis fn $name(value: &$src) -> $dst {
+            match value {
+                $(<$src>::$variant => <$dst>::$variant,)+
+                $($pat => $expr,)+
+            }
+        }
+    };
+    (
         $vis:vis fn $name:ident($src:ty) -> $dst:ty {
             $($variant:ident),+ $(,)?
         }

@@ -8,8 +8,7 @@ use serde::Deserialize;
 use vibevalley_core::rules::{closed_text, phase_text, short_title, slice};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    ActorKind, Changes, Cron, CronWhen, Issue, IssueStatus, IssueTimeline, Priority, RuntimeCapability, RuntimePreset, RuntimeSettings, Session, SessionOption,
-    Spent,
+    Changes, Cron, CronWhen, Issue, IssueStatus, IssueTimeline, Priority, RuntimeCapability, RuntimePreset, RuntimeSettings, Session, SessionOption, Spent,
 };
 
 use vibevalley_kit::core::text::head;
@@ -403,11 +402,6 @@ fn core_cron_of(s: &Cron) -> vibevalley_core::cron::Cron {
         },
         CronWhen::Cron(w) => vibevalley_core::cron::CronWhen::Cron { expr: w.expr.clone() },
     };
-    let by = match s.by {
-        ActorKind::User => vibevalley_core::cron::ActorKind::User,
-        ActorKind::Agent => vibevalley_core::cron::ActorKind::Agent,
-        ActorKind::System => vibevalley_core::cron::ActorKind::System,
-    };
     vibevalley_core::cron::Cron {
         id: s.id.clone(),
         name: s.name.clone(),
@@ -420,7 +414,7 @@ fn core_cron_of(s: &Cron) -> vibevalley_core::cron::Cron {
         enabled: s.enabled,
         created: s.created,
         last_run: s.last_run,
-        by,
+        by: s.by,
         pending: s.pending,
     }
 }

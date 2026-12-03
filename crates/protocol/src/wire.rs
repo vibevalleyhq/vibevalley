@@ -115,25 +115,13 @@ macro_rules! literal_bool {
 literal_bool!(LitTrue, true);
 literal_bool!(LitFalse, false);
 
-/// Who may call an endpoint.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum Caller {
-    User,
-    Remote,
-    Orchestrator,
-    Session,
-}
-
-impl Caller {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Caller::User => "user",
-            Caller::Remote => "remote",
-            Caller::Orchestrator => "orchestrator",
-            Caller::Session => "session",
-        }
+crate::wire_enum! {
+    /// Who may call an endpoint.
+    pub enum Caller {
+        User => "user",
+        Remote => "remote",
+        Orchestrator => "orchestrator",
+        Session => "session",
     }
 }
 
@@ -604,3 +592,16 @@ macro_rules! wire_enum {
         }
     };
 }
+
+macro_rules! wire_mirror_from {
+    ($src:ty => $dst:ty { $($variant:ident),+ $(,)? }) => {
+        impl From<$src> for $dst {
+            fn from(value: $src) -> Self {
+                match value {
+                    $(<$src>::$variant => <$dst>::$variant,)+
+                }
+            }
+        }
+    };
+}
+pub(crate) use wire_mirror_from;

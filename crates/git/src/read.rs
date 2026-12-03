@@ -1068,9 +1068,9 @@ mod tests {
         ] {
             assert_eq!(commit_id_fast(&repo_dir, complex).unwrap(), None, "complex={complex}");
         }
-        let repo = Repo::discover(&repo_dir).unwrap().unwrap();
-        assert_eq!(repo.commit_id_async("HEAD~1").await.unwrap(), c1);
-        assert_eq!(repo.commit_id_async("v1.0").await.unwrap(), c1);
+        let repo = Repo::discover(&repo_dir).await.unwrap().unwrap();
+        assert_eq!(repo.commit_id("HEAD~1").await.unwrap(), c1);
+        assert_eq!(repo.commit_id("v1.0").await.unwrap(), c1);
 
         // Detached HEAD
         git_ok(&repo_dir, &["checkout", "-q", "--detach", &c1]);
@@ -1237,30 +1237,30 @@ mod tests {
     async fn async_repo_operations_work_inside_tokio_runtime() {
         let tmp = tempfile::tempdir().unwrap();
         let repo_dir = tmp.path().join("async_repo");
-        let repo = crate::init_async(&repo_dir, Some("main")).await.unwrap();
-        assert_eq!(repo.current_branch_async().await.unwrap().as_deref(), Some("main"));
-        assert!(!repo.branch_exists_async("main").await.unwrap());
+        let repo = crate::init(&repo_dir, Some("main")).await.unwrap();
+        assert_eq!(repo.current_branch().await.unwrap().as_deref(), Some("main"));
+        assert!(!repo.branch_exists("main").await.unwrap());
 
         fs::write(repo.root().join("a.txt"), "one\n").unwrap();
-        let c1 = repo.commit_all_async("first").await.unwrap().unwrap();
-        assert_eq!(repo.head_async().await.unwrap().as_deref(), Some(c1.as_str()));
-        assert!(repo.branch_exists_async("main").await.unwrap());
+        let c1 = repo.commit_all("first").await.unwrap().unwrap();
+        assert_eq!(repo.head().await.unwrap().as_deref(), Some(c1.as_str()));
+        assert!(repo.branch_exists("main").await.unwrap());
 
-        repo.create_branch_async("feature", None).await.unwrap();
+        repo.create_branch("feature", None).await.unwrap();
         let wt_dir = tmp.path().join("wt_feature");
-        let wt = repo.worktree_add_on_async(&wt_dir, "feature").await.unwrap();
+        let wt = repo.worktree_add_on(&wt_dir, "feature").await.unwrap();
         fs::write(wt.root().join("b.txt"), "two\n").unwrap();
-        let c2 = wt.commit_all_async("feature work").await.unwrap().unwrap();
+        let c2 = wt.commit_all("feature work").await.unwrap().unwrap();
 
-        assert_eq!(wt.changed_files_async("main").await.unwrap(), vec!["b.txt".to_string()]);
-        assert_eq!(repo.commits_between_async("main", "feature").await.unwrap(), 1);
-        assert!(repo.has_unmerged_async("feature", "main").await.unwrap());
-        assert!(!repo.delete_branch_if_merged_async("feature", "main").await.unwrap());
+        assert_eq!(wt.changed_files("main").await.unwrap(), vec!["b.txt".to_string()]);
+        assert_eq!(repo.commits_between("main", "feature").await.unwrap(), 1);
+        assert!(repo.has_unmerged("feature", "main").await.unwrap());
+        assert!(!repo.delete_branch_if_merged("feature", "main").await.unwrap());
 
-        repo.worktree_remove_async(wt.root(), true).await.unwrap();
-        repo.worktree_prune_async().await.unwrap();
-        assert_eq!(repo.merge_async("feature", None).await.unwrap(), c2);
-        assert!(repo.delete_branch_if_merged_async("feature", "main").await.unwrap());
-        assert!(!repo.branch_exists_async("feature").await.unwrap());
+        repo.worktree_remove(wt.root(), true).await.unwrap();
+        repo.worktree_prune().await.unwrap();
+        assert_eq!(repo.merge("feature", None).await.unwrap(), c2);
+        assert!(repo.delete_branch_if_merged("feature", "main").await.unwrap());
+        assert!(!repo.branch_exists("feature").await.unwrap());
     }
 }

@@ -7,6 +7,42 @@ use super::DioramaWorld;
 use super::types::PropState;
 
 impl DioramaWorld {
+    /// Returns `true` when any camera blend, time-of-day transition, pop-up hinge spring,
+    /// or helper locomotion/celebration is actively moving.
+    pub fn has_active_motion(&self) -> bool {
+        self.camera.is_moving()
+            || self.tod_blend < 1.0
+            || self.roof_cutaway_spring.is_moving()
+            || self.plots.iter().any(|p| p.crop_spring.is_moving() || p.sign_spring.is_moving())
+            || self.buildings.iter().any(|b| b.spring.is_moving())
+            || self.props.iter().any(|pr| pr.spring.is_moving())
+            || self.helpers.iter().any(|h| {
+                h.spring.is_moving()
+                    || !h.path.is_empty()
+                    || h.celebrate_timer > 0.0
+                    || h.yaw_vel.abs() > 0.01
+                    || h.walk_phase > 0.01
+                    || h.slope_pitch.abs() > 0.002
+            })
+    }
+
+    /// Returns `true` when the world is completely settled and static frames need no re-render.
+    pub fn is_static_settled(&self) -> bool {
+        !self.has_active_motion()
+    }
+
+    /// Advances simulation only while [`Self::has_active_motion`] is true.
+    ///
+    /// Returns `false` on static idle frames without drifting `elapsed` or waking helpers,
+    /// enabling zero-render idle frames for power and bandwidth savings.
+    pub fn step_if_active(&mut self, elapsed: f32) -> bool {
+        if !self.has_active_motion() {
+            return false;
+        }
+        self.step(elapsed);
+        true
+    }
+
     pub fn step(&mut self, elapsed: f32) {
         let dt = elapsed.min(0.05);
         self.elapsed += dt;

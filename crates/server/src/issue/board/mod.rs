@@ -1,6 +1,6 @@
 //! The issue board (`Board`): workflow rules of `vibevalley-core` at work on
-//! issues — creating, moving, telling, queueing and sending, accepting and
-//! delivering, closing. Sessions and worktrees live in [`crate::runtime::Runtime`],
+//! issues — creating, moving, telling, queueing, accepting, delivering, and
+//! closing. Concrete session execution is isolated behind [`IssueExecutionPort`],
 //! and state transitions persist through [`IssueState`].
 //!
 //! One process holds a board at a time (a lock file next to its data); others
@@ -12,41 +12,43 @@ mod lifecycle;
 mod messaging;
 mod mutations;
 mod queries;
-mod review;
+mod runtime_bridge;
 mod types;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::IssueEvent;
-use vibevalley_kit::sync::{KeyLock, KeyLockGuard, Mutex};
+use vibevalley_kit::sync::{KeyLock, KeyLockGuard, Mutex, RwLock};
 use vibevalley_protocol::{AppliedIssue, Issue};
 
-use super::store::IssueState;
+use super::execution_port::{IssueAfterRoundHook, IssueExecutionPort};
+use super::store::{BoardConfig, IssueState};
 use crate::context::{AsyncRequestKeys, Context};
 use crate::repo::Repo;
-use crate::runtime::Runtime;
 use crate::storage::Storage;
 
 #[cfg(test)]
 pub(super) use helpers::brief;
 pub(super) use helpers::{
-    attachments_brief, clean_tags, default_words, effective_assignee, effective_limits, normalize_owner, normalize_owner_with_driver, normalize_timestamp,
+    attachments_brief, clean_tags, default_words, effective_assignee, effective_limits, normalize_owner, normalize_owner_with_port, normalize_timestamp,
     resolve_blocked_by, resolve_relations,
 };
 pub(super) use types::TriageStore;
-pub use types::{IssueThreadPort, NewIssue, Sent};
+pub use types::{NewIssue, Sent};
 
 /// Issue board domain service.
 pub struct Board {
     pub(super) ctx: Arc<Context>,
     pub(super) state: Arc<IssueState>,
-    pub(super) runtime: Arc<Runtime>,
+    pub(super) config: BoardConfig,
+    pub(super) execution: Arc<dyn IssueExecutionPort>,
+    pub(super) runtime: Option<Arc<crate::runtime::Runtime>>,
     pub(super) repos: Option<Arc<Repo>>,
     storage: Option<Arc<Storage>>,
-    thread_port: vibevalley_kit::sync::RwLock<Option<Weak<dyn IssueThreadPort>>>,
+    pub(super) after_round_hooks: RwLock<Vec<Arc<dyn IssueAfterRoundHook>>>,
     pub(super) create_keys: AsyncRequestKeys<AppliedIssue>,
     pub(super) status_keys: AsyncRequestKeys<AppliedIssue>,
     /// Held for short workflow state checks and room reservations so slow
@@ -72,7 +74,7 @@ impl Drop for InFlightGuard<'_> {
 }
 
 impl Board {
-    pub(super) async fn issue_lock(&self, id: &str) -> KeyLockGuard<'_, String> {
+    pub(crate) async fn issue_lock(&self, id: &str) -> KeyLockGuard<'_, String> {
         self.issue_locks.lock(id.to_owned()).await
     }
 

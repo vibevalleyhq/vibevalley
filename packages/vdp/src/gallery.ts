@@ -67,24 +67,99 @@ export function renderScenarioGalleryHtml(manifest: ScenarioManifest): string {
     manifest.memory === undefined
       ? ""
       : `<div class="kpi"><div class="label">App Memory (end / peak / budget)</div><div class="val${manifest.memory.overBudget ? " fail" : ""}">${manifest.memory.endMB} / ${manifest.memory.peakMB} / ${manifest.memory.budgetMB} MB</div></div>`;
+  const formatSignedMB = (delta: number) => `${delta >= 0 ? "+" : ""}${delta} MB`;
+  const hasGpuColumn = manifest.scenarios.some((s) => s.gpuEndMB !== undefined);
   const memoryRows = manifest.scenarios
     .filter((s) => s.memoryEndMB !== undefined)
-    .map((s) => `<tr><td><code>${escapeHtml(s.id)}</code></td><td>${s.memoryEndMB ?? 0} MB</td></tr>`)
+    .map((s) => {
+      const footprintCell =
+        s.memoryStartMB !== undefined && s.memoryDeltaMB !== undefined
+          ? `${s.memoryStartMB} → ${s.memoryEndMB ?? 0} MB (${formatSignedMB(s.memoryDeltaMB)})`
+          : `${s.memoryEndMB ?? 0} MB`;
+      const heapCell =
+        s.heapStartMB !== undefined && s.heapEndMB !== undefined && s.heapDeltaMB !== undefined
+          ? `${s.heapStartMB} → ${s.heapEndMB} MB (${formatSignedMB(s.heapDeltaMB)})`
+          : s.heapEndMB !== undefined
+            ? `${s.heapEndMB} MB`
+            : "—";
+      const gpuCell = !hasGpuColumn
+        ? ""
+        : `<td>${
+            s.gpuStartMB !== undefined && s.gpuEndMB !== undefined && s.gpuDeltaMB !== undefined
+              ? `${s.gpuStartMB} → ${s.gpuEndMB} MB (${formatSignedMB(s.gpuDeltaMB)})`
+              : s.gpuEndMB !== undefined
+                ? `${s.gpuEndMB} MB`
+                : "—"
+          }</td>`;
+      return `<tr><td><code>${escapeHtml(s.id)}</code></td><td>${footprintCell}</td><td>${heapCell}</td>${gpuCell}</tr>`;
+    })
     .join("");
   const leakRows = manifest.scenarios
     .flatMap((s) => s.leaks ?? [])
-    .map(
-      (l) =>
-        `<tr><td><code>${escapeHtml(l.name)}</code></td><td><code>${escapeHtml(l.route)}</code></td><td>${l.mbPerVisit.toFixed(2)} MB/visit</td><td>${l.startHeapMB} → ${l.endHeapMB} MB / ${l.visits} visits</td><td><span class="badge ${l.passed ? "ok" : "fail"}">${l.passed ? "OK" : `> ${l.thresholdMB}`}</span></td></tr>`,
-    )
+    .map((l) => {
+      const footprintCol =
+        l.footprintMbPerVisit !== undefined && l.startFootprintMB !== undefined && l.endFootprintMB !== undefined
+          ? `${l.footprintMbPerVisit >= 0 ? "+" : ""}${l.footprintMbPerVisit.toFixed(2)} MB/visit (${l.startFootprintMB} → ${l.endFootprintMB} MB)`
+          : "—";
+      return `<tr><td><code>${escapeHtml(l.name)}</code></td><td><code>${escapeHtml(l.route)}</code></td><td>${l.mbPerVisit >= 0 ? "+" : ""}${l.mbPerVisit.toFixed(2)} MB/visit</td><td>${l.startHeapMB} → ${l.endHeapMB} MB / ${l.visits} visits</td><td>${footprintCol}</td><td><span class="badge ${l.passed ? "ok" : "fail"}">${l.passed ? "OK" : `> ${l.thresholdMB}`}</span></td></tr>`;
+    })
+    .join("");
+  const hasTraceGpu = manifest.scenarios.some((s) => (s.memoryTrace ?? []).some((p) => p.gpuMB !== undefined));
+  const traceRows = manifest.scenarios
+    .flatMap((s) => {
+      const trace = s.memoryTrace ?? [];
+      const steps: {
+        scenario: string;
+        step: string;
+        deltaMB: number;
+        heapDeltaMB: number;
+        gpuDeltaMB?: number | undefined;
+        footprintMB: number;
+        heapMB: number;
+        gpuMB?: number | undefined;
+      }[] = [];
+      let prev: { readonly footprintMB: number; readonly heapMB: number; readonly gpuMB?: number | undefined } | undefined =
+        s.memoryStartMB !== undefined && s.heapStartMB !== undefined ? { footprintMB: s.memoryStartMB, heapMB: s.heapStartMB, gpuMB: s.gpuStartMB } : undefined;
+      for (const cur of trace) {
+        if (prev !== undefined) {
+          const deltaMB = cur.footprintMB - prev.footprintMB;
+          const heapDeltaMB = cur.heapMB - prev.heapMB;
+          const gpuDeltaMB = cur.gpuMB !== undefined && prev.gpuMB !== undefined ? cur.gpuMB - prev.gpuMB : undefined;
+          if (deltaMB > 0) {
+            steps.push({
+              scenario: s.id,
+              step: cur.step,
+              deltaMB,
+              heapDeltaMB,
+              gpuDeltaMB,
+              footprintMB: cur.footprintMB,
+              heapMB: cur.heapMB,
+              gpuMB: cur.gpuMB,
+            });
+          }
+        }
+        prev = cur;
+      }
+      return steps.toSorted((a, b) => b.deltaMB - a.deltaMB).slice(0, 8);
+    })
+    .map((t) => {
+      const gpuCell = !hasTraceGpu
+        ? ""
+        : `<td>${t.gpuMB !== undefined ? `${t.gpuMB} MB${t.gpuDeltaMB !== undefined ? ` (${formatSignedMB(t.gpuDeltaMB)})` : ""}` : "—"}</td>`;
+      return `<tr><td><code>${escapeHtml(t.scenario)}</code></td><td><code>${escapeHtml(t.step)}</code></td><td>+${t.deltaMB} MB</td><td>${t.footprintMB} MB</td><td>${t.heapMB} MB (${formatSignedMB(t.heapDeltaMB)})</td>${gpuCell}</tr>`;
+    })
     .join("");
   const memorySection =
-    memoryRows === "" && leakRows === ""
+    memoryRows === "" && leakRows === "" && traceRows === ""
       ? ""
-      : `<section class="memory"><h2>Memory</h2>${memoryRows === "" ? "" : `<table><thead><tr><th>After scenario</th><th>Footprint</th></tr></thead><tbody>${memoryRows}</tbody></table>`}${
+      : `<section class="memory"><h2>Memory</h2>${memoryRows === "" ? "" : `<table><thead><tr><th>Scenario</th><th>Footprint</th><th>Heap</th>${hasGpuColumn ? "<th>GPU</th>" : ""}</tr></thead><tbody>${memoryRows}</tbody></table>`}${
           leakRows === ""
             ? ""
-            : `<table><thead><tr><th>Page</th><th>Route</th><th>Heap growth</th><th>Heap</th><th></th></tr></thead><tbody>${leakRows}</tbody></table>`
+            : `<table><thead><tr><th>Page</th><th>Route</th><th>Heap growth</th><th>Heap</th><th>Footprint</th><th></th></tr></thead><tbody>${leakRows}</tbody></table>`
+        }${
+          traceRows === ""
+            ? ""
+            : `<table><thead><tr><th>Scenario</th><th>Top trace step</th><th>Delta</th><th>Footprint</th><th>Heap</th>${hasTraceGpu ? "<th>GPU</th>" : ""}</tr></thead><tbody>${traceRows}</tbody></table>`
         }</section>`;
 
   const totalMb = (manifest.summary.totalBytes / (1024 * 1024)).toFixed(2);

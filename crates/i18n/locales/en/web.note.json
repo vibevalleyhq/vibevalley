@@ -220,7 +220,6 @@
       "svgArtifact": { "label": "Interactive SVG Stage", "desc": "Walkthrough SVG architecture diagram with linked widgets" },
       "motionScene": { "label": "Dolly 2D Motion", "desc": "Deterministic 2D scene tree & SVG animation in WebView" },
       "columns": { "label": "Columns", "desc": "Side-by-side 2-4 column layout" },
-      "columns2": { "label": "2 Columns", "desc": "Create a 2-column split layout" },
       "columns3": { "label": "3 Columns", "desc": "Create a 3-column split layout" },
       "columns4": { "label": "4 Columns", "desc": "Create a 4-column split layout" },
       "widget": { "label": "QuickJS Widget", "desc": "Sandboxed native interactive calculator, dashboard, or mini-app" },

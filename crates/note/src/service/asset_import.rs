@@ -15,7 +15,7 @@ use vibevalley_protocol::{
 
 use super::collab_ops::commit_meta_for_maker;
 use super::{Maker, NOTE_USER_ORIGIN, NoteManager, new_id, refused};
-use crate::storage::{read_preset_asset_async, validate_image_bytes};
+use crate::storage::{read_preset_asset, validate_image_bytes};
 use crate::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -121,11 +121,11 @@ fn resolve_target_asset_path(target_path: Option<&str>, slug: &str, bytes: &[u8]
     Ok(stem_with_ext)
 }
 
-async fn load_source_async(mgr: &NoteManager, source: &AssetImportSource) -> Result<LoadedSource, ApiError> {
+async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<LoadedSource, ApiError> {
     match source {
         AssetImportSource::Path(raw) => {
             if raw.starts_with("preset:") {
-                let (bytes, _mime, _ext) = read_preset_asset_async(raw).await?;
+                let (bytes, _mime, _ext) = read_preset_asset(raw).await?;
                 let slug = raw.trim_start_matches("preset:");
                 return Ok(LoadedSource {
                     bytes,
@@ -224,10 +224,10 @@ async fn load_source_async(mgr: &NoteManager, source: &AssetImportSource) -> Res
     }
 }
 
-pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
-    let _row = mgr.row_async(&req.id).await?;
+pub(super) async fn import_asset(mgr: &NoteManager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
+    let _row = mgr.row(&req.id).await?;
     let source = AssetImportSource::from_request(req)?;
-    let loaded = load_source_async(mgr, &source).await?;
+    let loaded = load_source(mgr, &source).await?;
 
     if loaded.bytes.len() > ASSET_FILE_MAX_BYTES {
         return Err(refused(format!("asset exceeds {ASSET_FILE_MAX_BYTES} byte limit")));
@@ -244,7 +244,7 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
     let meta = commit_meta_for_maker(&maker, Some(format!("Import asset {asset_path}")), mgr.host.now());
 
     let write_res = mgr
-        .write_files_with_meta_async(
+        .write_files_with_meta(
             &maker,
             &NoteFileWriteRequest {
                 id: req.id.clone(),
@@ -284,7 +284,7 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
             collapsed: None,
             children: None,
         };
-        mgr.doc_append_block_async(
+        mgr.doc_append_block(
             &maker,
             &NoteDocAppendBlockRequest {
                 id: req.id.clone(),
@@ -302,7 +302,7 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
     let cover = if req.set_as_cover == Some(true) {
         let cover_source = req.source.trimmed_non_empty().map(str::to_owned).or(Some(loaded.default_source));
         let cover_prompt = req.prompt.trimmed_non_empty().map(str::to_owned).or(loaded.default_prompt);
-        mgr.set_cover_async(&NoteCoverSetRequest {
+        mgr.set_cover(&NoteCoverSetRequest {
             id: req.id.clone(),
             seq: None,
             mime: None,
@@ -320,7 +320,7 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
         None
     };
 
-    let note = mgr.get_async(&req.id).await?;
+    let note = mgr.get(&req.id).await?;
     Ok(NoteAssetImportResult {
         note,
         asset_path,

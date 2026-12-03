@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 use vibevalley_protocol::{BizCode, Caller, Envelope, VoiceFix};
 use vibevalley_realtime::moss::{Effect, Session, ToolCall};
-use vibevalley_server::app::{Overrides, create_app_with_overrides};
+use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 use vibevalley_server::gateway::bridge::{LiveVoiceLine as _, LiveVoiceOutbound};
 use vibevalley_server::setting::Secret;
 use vibevalley_server::voice::moss::{Realtime, Transcriber, Verdict, pcm16_to_wav};
@@ -139,18 +139,14 @@ fn farm(answers: &[&'static str]) -> Farm {
     let live = Arc::new(Live(Mutex::new(Verdict::Ok)));
     let app = vibevalley_kit::rt::block_on(create_app_with_overrides(
         Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            link_previews: false,
-            tick_crons: false,
-            model_client: Some(model.clone()),
-            ..Config::under(dir.path())
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
         },
-        Overrides {
-            voice_realtime: Some(live.clone()),
-            voice_transcriber: Some(Arc::new(StubTranscriber)),
-            ..Overrides::default()
-        },
+        TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model.clone())
+            .with_voice_realtime(live.clone())
+            .with_voice_transcriber(Arc::new(StubTranscriber)),
     ))
     .unwrap();
     Farm { _dir: dir, app, live, model }

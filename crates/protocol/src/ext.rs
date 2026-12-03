@@ -75,20 +75,25 @@ impl Execution {
     }
 }
 
-impl From<ToolAction> for SessionAction {
-    fn from(action: ToolAction) -> Self {
-        match action {
-            ToolAction::RunCommand => Self::RunCommand,
-            ToolAction::ReadFile => Self::ReadFile,
-            ToolAction::EditFile => Self::EditFile,
-            ToolAction::Search => Self::Search,
-            ToolAction::Web => Self::Web,
-            ToolAction::Mcp => Self::Mcp,
-            ToolAction::Wait => Self::Wait,
-            ToolAction::Other => Self::Other,
-        }
-    }
-}
+crate::wire::wire_mirror_from!(ToolAction => SessionAction {
+    RunCommand,
+    ReadFile,
+    EditFile,
+    Search,
+    Web,
+    Mcp,
+    Wait,
+    Other,
+});
+
+crate::wire::wire_mirror_from!(IssueStatus => IssueLane {
+    Backlog,
+    Todo,
+    InProgress,
+    InReview,
+    Done,
+    Canceled,
+});
 
 impl MachinePlatform {
     /// Returns the platform of the host executing the current binary.
@@ -531,47 +536,27 @@ impl Default for Deliverable {
     }
 }
 
-/// What an acceptance table row is: a standard set before dispatch, a standard added after it, or a review finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AcceptanceRowKind {
-    Standard,
-    Supplement,
-    Finding,
+crate::wire_enum! {
+    /// What an acceptance table row is: a standard set before dispatch, a standard added after it, or a review finding.
+    pub enum AcceptanceRowKind {
+        Standard => "standard",
+        Supplement => "supplement",
+        Finding => "finding",
+    }
 }
 
 impl AcceptanceRowKind {
-    pub const ALL: [AcceptanceRowKind; 3] = [AcceptanceRowKind::Standard, AcceptanceRowKind::Supplement, AcceptanceRowKind::Finding];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AcceptanceRowKind::Standard => "standard",
-            AcceptanceRowKind::Supplement => "supplement",
-            AcceptanceRowKind::Finding => "finding",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.as_str() == raw.trim())
+        Self::from_wire(raw.trim())
     }
 }
 
-/// How an acceptance row is verified.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VerifyMethod {
-    Test,
-    Vdp,
-    Manual,
-}
-
-impl VerifyMethod {
-    pub const ALL: [VerifyMethod; 3] = [VerifyMethod::Test, VerifyMethod::Vdp, VerifyMethod::Manual];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            VerifyMethod::Test => "test",
-            VerifyMethod::Vdp => "vdp",
-            VerifyMethod::Manual => "manual",
-        }
+crate::wire_enum! {
+    /// How an acceptance row is verified.
+    pub enum VerifyMethod {
+        Test => "test",
+        Vdp => "vdp",
+        Manual => "manual",
     }
 }
 

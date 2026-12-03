@@ -4,7 +4,7 @@ import { issueId } from "@vibevalley/protocol/schema";
 
 import { api, newSendKey } from "./api";
 import { omitUndefined } from "./base/omit";
-import { defineQuery, retryRead, useQuery } from "./query";
+import { defineEndpointQuery, retryRead, useQuery } from "./query";
 
 /** Default placeholder title used when creating an untitled issue draft. */
 export const newIssueTitle = t("web.issue.boardLabels.newIssue");
@@ -46,11 +46,7 @@ export async function approveShownChanges(issue: Issue, shown: Changes) {
   return { revision };
 }
 
-const changesQuery = defineQuery({
-  key: (input: { id: string; sinceTree?: string }) => ["issues", "changes", input.id, input.sinceTree ?? ""],
-  fetch: (input, context) => api.issue.diff.get(input, context),
-  ...retryRead,
-});
+const changesQuery = defineEndpointQuery("issue.diff.get", retryRead);
 
 /** What completing the issue would merge; read only while it is shown. */
 export const useIssueChanges = (id: () => string, shown: () => boolean = () => true, sinceTree?: () => string | undefined) =>

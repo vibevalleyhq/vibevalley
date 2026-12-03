@@ -146,9 +146,11 @@ fn map_anchor_side(side: AnchorSide) -> Side {
     }
 }
 
-fn map_head(head: ArrowHead) -> End {
-    match head {
-        ArrowHead::None => End::None,
-        ArrowHead::Arrow | ArrowHead::Diamond | ArrowHead::Dot => End::Arrow,
+vibevalley_kit::mirror_enum!(
+    fn map_head(ArrowHead) -> End {
+        None
     }
-}
+    extra {
+        ArrowHead::Arrow | ArrowHead::Diamond | ArrowHead::Dot => End::Arrow
+    }
+);

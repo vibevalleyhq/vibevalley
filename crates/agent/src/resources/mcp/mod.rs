@@ -45,7 +45,11 @@ pub enum McpServerConfig {
 impl McpConfig {
     pub fn read(path: &std::path::Path) -> Result<McpConfig, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        serde_json::from_str(&text).map_err(|e| format!("{} 不是 JSON 或配置形状不对：{e}", path.display()))
+        serde_json::from_str(&text).map_err(|e| {
+            let path_str = path.display().to_string();
+            let err_str = e.to_string();
+            crate::prompts::render(&crate::prompts::prompts().mcp.invalid_config, &[("path", &path_str), ("err", &err_str)])
+        })
     }
 }
 
@@ -70,7 +74,7 @@ pub fn content_text(content: &[Value]) -> String {
             "resource" => match (block.pointer("/resource/text"), block.pointer("/resource/uri")) {
                 (Some(Value::String(t)), _) if !t.is_empty() => t.clone(),
                 (_, Some(Value::String(u))) => format!("[{u}]"),
-                _ => "[资源]".into(),
+                _ => crate::prompts::prompts().mcp.resource_placeholder.clone(),
             },
             _ => String::new(),
         })
@@ -104,9 +108,9 @@ impl McpHub {
         for (idx, name, cfg) in entries {
             set.spawn(async move {
                 let outcome = async {
-                    let client = Arc::new(Client::connect_async(cfg).await?);
+                    let client = Arc::new(Client::connect(cfg).await?);
                     let mut tools = Vec::new();
-                    for tool in client.tools_async().await? {
+                    for tool in client.tools().await? {
                         let remote = tool.name.into_owned();
                         if remote.is_empty() {
                             continue;
@@ -144,7 +148,10 @@ impl McpHub {
         for (_, name, outcome) in results {
             match outcome {
                 Ok(tools) => hub.tools.extend(tools),
-                Err(why) => hub.failures.push((name.clone(), format!("连不上 MCP 服务 {name}：{why}"))),
+                Err(why) => hub.failures.push((
+                    name.clone(),
+                    crate::prompts::render(&crate::prompts::prompts().mcp.connect_failed, &[("name", &name), ("why", &why)]),
+                )),
             }
         }
         hub
@@ -193,7 +200,10 @@ impl McpTool {
     async fn call(&self, args: &Value, cancel: &CancelToken) -> ToolOutput {
         let arguments = args.as_object().cloned().unwrap_or_default();
         match self.client.call(self.remote.clone(), arguments, cancel).await {
-            Err(e) => ToolOutput::error(format!("{} 的 {} 出错：{e}", self.server, self.remote)),
+            Err(e) => ToolOutput::error(crate::prompts::render(
+                &crate::prompts::prompts().mcp.call_failed,
+                &[("server", &self.server), ("remote", &self.remote), ("err", &e)],
+            )),
             Ok(result) => {
                 let content: Vec<_> = match result.content.iter().map(serde_json::to_value).collect::<Result<_, _>>() {
                     Ok(blocks) => blocks,
@@ -205,7 +215,7 @@ impl McpTool {
                         .structured_content
                         .as_ref()
                         .map(Value::to_string)
-                        .unwrap_or_else(|| "（没有内容）".into());
+                        .unwrap_or_else(|| crate::prompts::prompts().mcp.empty_content.clone());
                 }
                 if result.is_error == Some(true) {
                     ToolOutput::error(text)

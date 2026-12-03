@@ -32,84 +32,31 @@ pub struct RuntimePreset {
     pub look: Look,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum RuntimeCapability {
-    #[serde(rename = "listModels")]
-    ListModels,
-    #[serde(rename = "accountUsage")]
-    AccountUsage,
-    #[serde(rename = "checkUpdate")]
-    CheckUpdate,
-    #[serde(rename = "upgrade")]
-    Upgrade,
-    #[serde(rename = "skills")]
-    Skills,
-    #[serde(rename = "mcpServers")]
-    McpServers,
-    #[serde(rename = "tools")]
-    Tools,
-    /// Takes a manual context compaction (`session.compact`) on an idle session.
-    #[serde(rename = "compact")]
-    Compact,
-    /// Runs durable CodeMode scripts (`session.runCode`): the in-process agent kernel only.
-    #[serde(rename = "codeMode")]
-    CodeMode,
-}
-
-impl RuntimeCapability {
-    pub const ALL: [RuntimeCapability; 9] = [
-        RuntimeCapability::ListModels,
-        RuntimeCapability::AccountUsage,
-        RuntimeCapability::CheckUpdate,
-        RuntimeCapability::Upgrade,
-        RuntimeCapability::Skills,
-        RuntimeCapability::McpServers,
-        RuntimeCapability::Tools,
-        RuntimeCapability::Compact,
-        RuntimeCapability::CodeMode,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RuntimeCapability::ListModels => "listModels",
-            RuntimeCapability::AccountUsage => "accountUsage",
-            RuntimeCapability::CheckUpdate => "checkUpdate",
-            RuntimeCapability::Upgrade => "upgrade",
-            RuntimeCapability::Skills => "skills",
-            RuntimeCapability::McpServers => "mcpServers",
-            RuntimeCapability::Tools => "tools",
-            RuntimeCapability::Compact => "compact",
-            RuntimeCapability::CodeMode => "codeMode",
-        }
+crate::wire_enum! {
+    pub enum RuntimeCapability {
+        ListModels => "listModels",
+        AccountUsage => "accountUsage",
+        CheckUpdate => "checkUpdate",
+        Upgrade => "upgrade",
+        Skills => "skills",
+        McpServers => "mcpServers",
+        Tools => "tools",
+        /// Takes a manual context compaction (`session.compact`) on an idle session.
+        Compact => "compact",
+        /// Runs durable CodeMode scripts (`session.runCode`): the in-process agent kernel only.
+        CodeMode => "codeMode",
     }
 }
 
-/// A session option an agent's profile sets, which a runtime may refuse to take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionOption {
-    SystemPrompt,
-    AppendSystemPrompt,
-    Effort,
-    DisallowedTools,
-    Env,
-    McpServers,
-}
-
-impl SessionOption {
-    /// The name on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionOption::SystemPrompt => "systemPrompt",
-            SessionOption::AppendSystemPrompt => "appendSystemPrompt",
-            SessionOption::Effort => "effort",
-            SessionOption::DisallowedTools => "disallowedTools",
-            SessionOption::Env => "env",
-            SessionOption::McpServers => "mcpServers",
-        }
+crate::wire_enum! {
+    /// A session option an agent's profile sets, which a runtime may refuse to take.
+    pub enum SessionOption {
+        SystemPrompt => "systemPrompt",
+        AppendSystemPrompt => "appendSystemPrompt",
+        Effort => "effort",
+        DisallowedTools => "disallowedTools",
+        Env => "env",
+        McpServers => "mcpServers",
     }
 }
 
@@ -129,24 +76,10 @@ pub struct RuntimeSupport {
     pub in_session_config: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Via {
-    #[serde(rename = "executable")]
-    Executable,
-    #[serde(rename = "bundled")]
-    Bundled,
-}
-
-impl Via {
-    pub const ALL: [Via; 2] = [Via::Executable, Via::Bundled];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Via::Executable => "executable",
-            Via::Bundled => "bundled",
-        }
+crate::wire_enum! {
+    pub enum Via {
+        Executable => "executable",
+        Bundled => "bundled",
     }
 }
 
@@ -403,70 +336,26 @@ pub struct RuntimeSettingUpdateInput {
     pub max_working: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum McpHostId {
-    #[serde(rename = "antigravity")]
-    Antigravity,
-    #[serde(rename = "claude")]
-    Claude,
-    #[serde(rename = "codex")]
-    Codex,
-    #[serde(rename = "cursor")]
-    Cursor,
-}
-
-impl McpHostId {
-    pub const ALL: [McpHostId; 4] = [McpHostId::Antigravity, McpHostId::Claude, McpHostId::Codex, McpHostId::Cursor];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            McpHostId::Antigravity => "antigravity",
-            McpHostId::Claude => "claude",
-            McpHostId::Codex => "codex",
-            McpHostId::Cursor => "cursor",
-        }
+crate::wire_enum! {
+    pub enum McpHostId {
+        Antigravity => "antigravity",
+        Claude => "claude",
+        Codex => "codex",
+        Cursor => "cursor",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum McpTransportKind {
-    #[serde(rename = "streamableHttp")]
-    StreamableHttp,
-}
-
-impl McpTransportKind {
-    pub const ALL: [McpTransportKind; 1] = [McpTransportKind::StreamableHttp];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            McpTransportKind::StreamableHttp => "streamableHttp",
-        }
+crate::wire_enum! {
+    pub enum McpTransportKind {
+        StreamableHttp => "streamableHttp",
     }
 }
 
-/// Transport kind reported for third-party host inventories and legacy install detection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum McpServerTransportKind {
-    #[serde(rename = "stdio")]
-    Stdio,
-    #[serde(rename = "streamableHttp")]
-    StreamableHttp,
-}
-
-impl McpServerTransportKind {
-    pub const ALL: [McpServerTransportKind; 2] = [McpServerTransportKind::Stdio, McpServerTransportKind::StreamableHttp];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            McpServerTransportKind::Stdio => "stdio",
-            McpServerTransportKind::StreamableHttp => "streamableHttp",
-        }
+crate::wire_enum! {
+    /// Transport kind reported for third-party host inventories and legacy install detection.
+    pub enum McpServerTransportKind {
+        Stdio => "stdio",
+        StreamableHttp => "streamableHttp",
     }
 }
 

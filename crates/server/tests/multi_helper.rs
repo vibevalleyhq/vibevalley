@@ -62,17 +62,19 @@ fn worker_profile(id: &str, name: &str, runtime: &str) -> Agent {
 }
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    client
-        .post(url)
-        .header("authorization", format!("Bearer {token}"))
-        .json(&body)
-        .send()
-        .expect("POST /mcp")
-        .json()
-        .expect("JSON-RPC response")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .header("authorization", format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("JSON-RPC response")
+    })
 }
 
 fn mcp_token_from(opts: &SessionOptions) -> (String, String) {
@@ -354,30 +356,20 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "rev-repo" })).biz_code, 0);
-    block_on(
-        app.test_internals()
-            .agent
-            .profile
-            .store
-            .save_async(worker_profile("coder", "Coder", "coder-rt")),
-    )
-    .unwrap();
-    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
+    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     reviewer.runtime = "reviewer-rt".into();
-    block_on(app.test_internals().agent.profile.store.save_async(reviewer)).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(reviewer)).unwrap();
 
     let created = call(
         "issue.create",
@@ -469,30 +461,20 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "bound-repo" })).biz_code, 0);
-    block_on(
-        app.test_internals()
-            .agent
-            .profile
-            .store
-            .save_async(worker_profile("coder", "Coder", "coder-rt")),
-    )
-    .unwrap();
-    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
+    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     reviewer.runtime = "reviewer-rt".into();
-    block_on(app.test_internals().agent.profile.store.save_async(reviewer.clone())).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(reviewer.clone())).unwrap();
 
     let created = call(
         "issue.create",
@@ -524,7 +506,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
 
     // Disabled reviewer profile must not dispatch auto-reviewer on a new issue.
     reviewer.enabled = false;
-    block_on(app.test_internals().agent.profile.store.save_async(reviewer)).unwrap();
+    block_on(app.test_internals().agent.profile.store.save(reviewer)).unwrap();
     let second = call(
         "issue.create",
         json!({
@@ -596,33 +578,23 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(collab_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
     assert_eq!(call("repo.create", json!({ "name": "collab-repo" })).biz_code, 0);
+    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
     block_on(
         app.test_internals()
             .agent
             .profile
             .store
-            .save_async(worker_profile("coder", "Coder", "coder-rt")),
-    )
-    .unwrap();
-    block_on(
-        app.test_internals()
-            .agent
-            .profile
-            .store
-            .save_async(worker_profile("security", "Security Auditor", "collab-rt")),
+            .save(worker_profile("security", "Security Auditor", "collab-rt")),
     )
     .unwrap();
 
@@ -645,14 +617,20 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let (_diff, idx) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran");
     assert_eq!(idx, 0);
 
-    let thread_id = block_on(app.test_internals().channel.issue_thread_async(&issue_id, "Build module", None)).unwrap();
-    let posted = wait_until_transition(app.ctx(), Duration::from_secs(10), "collaborator report posted to thread", || {
-        let list = call("channel.message.list", json!({ "id": thread_id, "limit": 20 })).data?;
-        let msgs = list.as_array()?.clone();
-        msgs.into_iter()
-            .find(|m| m["text"].as_str().is_some_and(|t| t.contains("Collaborator audit round 0")))
+    assert!(
+        app.test_internals().channel.issue_thread_id(&issue_id).is_none(),
+        "collaborator comments must not create hidden issue threads"
+    );
+    let posted = wait_until_transition(app.ctx(), Duration::from_secs(10), "collaborator report posted to issue comments", || {
+        let list = call("issue.comment.list", json!({ "id": issue_id, "limit": 20 })).data?;
+        let comments = list.as_array()?.clone();
+        comments
+            .into_iter()
+            .find(|c| c["body"].as_str().is_some_and(|t| t.contains("Collaborator audit round 0")))
     });
-    assert!(posted["text"].as_str().unwrap().contains("module.rs is clean"));
+    assert!(posted["body"].as_str().unwrap().contains("module.rs is clean"));
+    assert_eq!(posted["author"]["kind"], "agent");
+    assert_eq!(posted["author"]["id"], "security");
 
     let issue_after = support::board_issue(app.test_internals().board, &issue_id).unwrap();
     assert_eq!(issue_after.latest_session_id().map(String::as_str), Some(primary_sid.as_str()));
@@ -673,6 +651,7 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let collab_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("security")).collect();
     assert_eq!(collab_sessions.len(), 1, "should reuse existing collaborator session: {collab_sessions:?}");
     assert_eq!(coder_rt.prompts.lock().unwrap().len(), 1);
+    assert!(app.test_internals().channel.issue_thread_id(&issue_id).is_none());
 
     drop(listener);
     vibevalley_kit::rt::block_on(app.close());

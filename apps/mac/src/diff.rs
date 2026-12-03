@@ -252,8 +252,8 @@ impl DiffView {
         }
         let (root, target, path) = (self.repo_root.clone(), self.spec.to_target(), self.path.clone());
         let task = cx.background_spawn(async move {
-            let repo = Repo::discover(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
-            repo.diff(&target, path.as_deref()).map_err(|e| e.to_string())
+            let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
+            repo.diff_blocking(&target, path.as_deref()).map_err(|e| e.to_string())
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -335,11 +335,11 @@ impl DiffView {
         let Some(h) = f.hunks.get(hunk).cloned() else { return };
         self.busy = true;
         let task = cx.background_spawn(async move {
-            let repo = Repo::discover(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
+            let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
             match op {
-                HunkOp::Stage => repo.stage_hunk(&f, &h),
-                HunkOp::Unstage => repo.unstage_hunk(&f, &h),
-                HunkOp::Discard => repo.discard_hunk(&f, &h),
+                HunkOp::Stage => repo.stage_hunk_blocking(&f, &h),
+                HunkOp::Unstage => repo.unstage_hunk_blocking(&f, &h),
+                HunkOp::Discard => repo.discard_hunk_blocking(&f, &h),
             }
             .map_err(|e| e.to_string())
         });

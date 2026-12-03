@@ -705,10 +705,10 @@ impl Trajectory {
                         break;
                     }
                     let Some(t) = weak.upgrade() else { return };
-                    t.flush_async(false).await;
+                    t.flush(false).await;
                 }
                 if let Some(t) = weak.upgrade() {
-                    t.finish_all_async().await;
+                    t.finish_all().await;
                 }
             }),
         );
@@ -726,7 +726,7 @@ impl Trajectory {
     }
 
     /// Pre-loads the stored event tail into memory if `id` is not yet open.
-    pub async fn prepare_async(&self, id: &str) {
+    pub async fn prepare(&self, id: &str) {
         if !known_id(id) || self.open.lock().contains_key(id) {
             return;
         }
@@ -736,7 +736,7 @@ impl Trajectory {
         open.entry(id.to_string()).or_insert_with(|| Journal::new_with_next(existing_tail, min_next));
     }
 
-    async fn persist_dirty_async(&self, writes: Vec<(String, Vec<SessionEvent>)>) {
+    async fn persist_dirty(&self, writes: Vec<(String, Vec<SessionEvent>)>) {
         if writes.is_empty() {
             return;
         }
@@ -749,17 +749,17 @@ impl Trajectory {
         }
     }
 
-    async fn flush_session_async(&self, id: &str) {
+    async fn flush_session(&self, id: &str) {
         let dirty = {
             let mut open = self.open.lock();
             open.get_mut(id).map(|j| j.take_dirty_for_save(false)).unwrap_or_default()
         };
         if !dirty.is_empty() {
-            self.persist_dirty_async(vec![(id.to_string(), dirty)]).await;
+            self.persist_dirty(vec![(id.to_string(), dirty)]).await;
         }
     }
 
-    pub async fn flush_async(&self, all: bool) {
+    pub async fn flush(&self, all: bool) {
         let mut pushes = Vec::new();
         let mut writes = Vec::new();
         {
@@ -778,7 +778,7 @@ impl Trajectory {
         for (id, e) in pushes {
             self.host.live_publish_session_event(at, id, e);
         }
-        self.persist_dirty_async(writes).await;
+        self.persist_dirty(writes).await;
     }
 
     fn with<R>(&self, id: &str, f: impl FnOnce(&mut Journal) -> R) -> Option<R> {
@@ -804,16 +804,16 @@ impl Trajectory {
     }
 
     /// A session's log, oldest first; a run's only when `run` is given.
-    pub async fn events_async(&self, id: &str, run: Option<&str>) -> Option<Vec<SessionEvent>> {
-        self.events_tail_async(id, run, 1_000_000).await
+    pub async fn events(&self, id: &str, run: Option<&str>) -> Option<Vec<SessionEvent>> {
+        self.events_tail(id, run, 1_000_000).await
     }
 
     /// Bounded tail of a session's log, oldest first (up to `limit` most recent events).
-    pub async fn events_tail_async(&self, id: &str, run: Option<&str>, limit: usize) -> Option<Vec<SessionEvent>> {
+    pub async fn events_tail(&self, id: &str, run: Option<&str>, limit: usize) -> Option<Vec<SessionEvent>> {
         if !known_id(id) {
             return None;
         }
-        self.flush_session_async(id).await;
+        self.flush_session(id).await;
         let is_open = self.open.lock().contains_key(id);
         let run_id = run.filter(|r| !r.is_empty()).unwrap_or("");
         let max_seq = self.host.session_max_event_seq(id).await.ok().flatten()?;
@@ -826,11 +826,11 @@ impl Trajectory {
     }
 
     /// Bounded slice of a session's log with `seq > after_seq`, oldest first (up to `limit` events).
-    pub async fn events_after_async(&self, id: &str, run: Option<&str>, after_seq: i64, limit: usize) -> Option<Vec<SessionEvent>> {
+    pub async fn events_after(&self, id: &str, run: Option<&str>, after_seq: i64, limit: usize) -> Option<Vec<SessionEvent>> {
         if !known_id(id) {
             return None;
         }
-        self.flush_session_async(id).await;
+        self.flush_session(id).await;
         let is_open = self.open.lock().contains_key(id);
         let run_id = run.filter(|r| !r.is_empty()).unwrap_or("");
         let max_seq = self.host.session_max_event_seq(id).await.ok().flatten()?;
@@ -843,11 +843,11 @@ impl Trajectory {
     }
 
     /// Cursor-paged events for `session.event.list`.
-    pub async fn events_page_async(&self, input: &SessionEventListInput) -> Option<SessionEventPage> {
+    pub async fn events_page(&self, input: &SessionEventListInput) -> Option<SessionEventPage> {
         if !known_id(&input.id) {
             return None;
         }
-        self.flush_session_async(&input.id).await;
+        self.flush_session(&input.id).await;
         let limit = input.limit.unwrap_or(200).clamp(1, 1000);
         let run_id = input.run.as_deref().unwrap_or("");
         let fetch = limit + 1;
@@ -888,7 +888,7 @@ impl Trajectory {
     }
 
     /// Seals and flushes a session's open log to the database.
-    pub async fn finish_async(&self, id: &str) {
+    pub async fn finish(&self, id: &str) {
         let Some(mut j) = self.open.lock().remove(id) else { return };
         j.close();
         let pushes = j.due(true);
@@ -899,25 +899,25 @@ impl Trajectory {
             self.host.live_publish_session_event(at, id.to_string(), e);
         }
         if !dirty.is_empty() {
-            self.persist_dirty_async(vec![(id.to_string(), dirty)]).await;
+            self.persist_dirty(vec![(id.to_string(), dirty)]).await;
         }
     }
 
-    async fn finish_all_async(&self) {
+    async fn finish_all(&self) {
         let ids: Vec<String> = self.open.lock().keys().cloned().collect();
         for id in ids {
-            self.finish_async(&id).await;
+            self.finish(&id).await;
         }
     }
 
     /// Asynchronously stops the flusher worker and seals/flushes every open log.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         let worker = self.worker.lock().take();
         if let Some((cancel, handle)) = worker {
             cancel.cancel();
             let _ = handle.await;
         }
-        self.finish_all_async().await;
+        self.finish_all().await;
     }
 
     /// The open log of `id`, for writing to it.
@@ -931,7 +931,7 @@ impl Trajectory {
     }
 
     /// Deletes a session's log.
-    pub async fn forget_async(&self, id: &str) {
+    pub async fn forget(&self, id: &str) {
         if !known_id(id) {
             return;
         }
@@ -941,8 +941,8 @@ impl Trajectory {
     }
 
     /// Async entry point that ensures the stored event tail is loaded before recording `step`.
-    pub async fn step_async(&self, id: &str, cwd: &str, step: Step) {
-        self.prepare_async(id).await;
+    pub async fn step(&self, id: &str, cwd: &str, step: Step) {
+        self.prepare(id).await;
         self.record_step(id, cwd, step);
     }
 

@@ -393,7 +393,7 @@ impl Voice {
 
     /// `voice.moss.verify`: whether MOSS Live takes the bound account's key;
     /// the problem is "" when it does. Captures and sends no audio.
-    pub async fn verify_moss_async(&self) -> Validation {
+    pub async fn verify_moss(&self) -> Validation {
         let Ok(account) = self.live_account() else {
             return Validation {
                 problem: t("server.voice.moss.noKey", &[]),
@@ -461,7 +461,7 @@ impl Voice {
     }
 
     pub(crate) async fn handle_moss_verify(&self) -> Validation {
-        self.verify_moss_async().await
+        self.verify_moss().await
     }
 
     /// Transcribes raw WAV bytes via MOSS Transcription (`Use::Transcription`).

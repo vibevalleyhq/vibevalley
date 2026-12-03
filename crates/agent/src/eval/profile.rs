@@ -118,10 +118,10 @@ pub(crate) async fn configure_profile_budget(store: &Store, conv_id: &str, profi
     let conv_id = conv_id.to_owned();
     let model = profile.model.clone();
     store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
-                if tx.conversation_async(&conv_id).await.is_err() {
-                    tx.create_conversation_async(&conv_id, &model).await?;
+                if tx.conversation(&conv_id).await.is_err() {
+                    tx.create_conversation(&conv_id, &model).await?;
                 }
                 update_doc::<GovernanceDoc>(tx, CONVERSATION_SCOPE, &conv_id, |gov| {
                     gov.budget = Some(BudgetConfig { max_cost_micros });

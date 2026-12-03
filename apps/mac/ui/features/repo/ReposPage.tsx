@@ -14,13 +14,11 @@ import { homeRelativePath, middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
-import { createAct } from "../../infra/act";
-import { api } from "../../infra/api";
 import { Keyed, useNow } from "../../infra/base/dom";
 import { act as hostAct } from "../../infra/bridge";
 import { useBoardSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { defineEndpointQuery, ready, retryRead, useEndpointMutation, useQuery, useRepos } from "../../infra/query";
 import { languageShares, number, sortRepos } from "../../infra/repos";
 import { Link as A, useRouter } from "../../infra/router";
 import { createMemo, untrack } from "../../infra/solid";
@@ -28,17 +26,12 @@ import { useVdpNode } from "../../infra/vdpProbe";
 import { dateText, type Recency, recencyOf, recencyText, since } from "./calendar";
 import { type Asked, CommitCalendar, Hands, Languages, NewRepoForm, Stat } from "./RepoPanels";
 
-const languagesQuery = defineQuery({
-  key: (id: string) => ["repo-languages", id],
-  fetch: (id, context) => api.repo.language.list({ id }, context),
-  ...retryRead,
+const languagesQuery = defineEndpointQuery("repo.language.list", retryRead);
+const activityQuery = defineEndpointQuery("repo.activity.get", retryRead);
+const useSurvey = (repo: () => string) => ({
+  languages: useQuery(() => languagesQuery({ id: repo() })),
+  activity: useQuery(() => activityQuery({ id: repo() })),
 });
-const activityQuery = defineQuery({
-  key: (id: string) => ["repo-activity", id],
-  fetch: (id, context) => api.repo.activity.get({ id }, context),
-  ...retryRead,
-});
-const useSurvey = (repo: () => string) => ({ languages: useQuery(() => languagesQuery(repo())), activity: useQuery(() => activityQuery(repo())) });
 
 /** Recency tint for a repository card, from freshly worked (leaf) to quiet (bark). */
 const recencyShade: Record<Recency, () => string> = {
@@ -320,18 +313,15 @@ async function copyPath(path: string) {
 
 function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; languages: Asked<RepoLanguages>; activity: Asked<RepoActivity>; now: number }) {
   const router = useRouter();
-  const client = useQueryClient();
-  const unmountAct = createAct();
+  const unmountMut = useEndpointMutation("repo.unmount");
   const unmountRepo = async () => {
     const repoName = props.repo.name;
-    const ok = await unmountAct.run(async () => {
-      await api.repo.unmount({ id: repoName });
-      await client.invalidate({ prefix: ["repos"] });
-      return true;
-    });
-    if (ok === true) {
+    try {
+      await unmountMut.mutateAsync({ id: repoName });
       toast(t("web.repo.unmounted", { name: repoName }));
       router.navigate("/repos");
+    } catch {
+      // Refusal already surfaced by useEndpointMutation.
     }
   };
   const recency = createMemo(() => recencyOf(props.repo.last, props.now));
@@ -416,9 +406,9 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
               testid="repo-unmount"
               icon="close"
               tone="danger"
-              label={unmountAct.busy() ? t("web.repo.unmounting") : t("web.repo.unmount")}
+              label={unmountMut.pending() ? t("web.repo.unmounting") : t("web.repo.unmount")}
               title={t("web.repo.unmountTip")}
-              disabled={unmountAct.busy()}
+              disabled={unmountMut.pending()}
               onConfirm={unmountRepo}
             />
           </If>

@@ -209,23 +209,17 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
     vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "0.1.0-dual-db-test".into(),
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            orchestrator_listens: false,
-            link_previews: false,
-            tick_crons: false,
             debug_enabled: false,
             database_url,
-            ..vibevalley_server::Config::under(home)
+            ..vibevalley_server::Config::for_test(home)
         },
-        vibevalley_server::app::Overrides {
-            connector: Some(ConnectorOptions {
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_connector(ConnectorOptions {
                 vendors,
                 moment: Duration::from_secs(2),
                 ..ConnectorOptions::default()
             }),
-            ..Default::default()
-        },
     ))
     .unwrap()
 }
@@ -446,41 +440,48 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let pair = ok(&started, "remote.pair.create", json!({}));
     let pair_code = pair["code"].as_str().unwrap().to_string();
 
-    vibevalley_kit::net::install_default_tls();
-    let client = vibevalley_kit::http::blocking::Client::builder()
+    let client = vibevalley_kit::http::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
-    let exchanged: Value = client
-        .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
-        .json(&json!({ "code": pair_code, "deviceName": "DualDB CLI", "platform": "cli" }))
-        .send()
-        .unwrap()
-        .json()
-        .unwrap();
+    let exchanged: Value = vibevalley_kit::rt::block_on(async {
+        client
+            .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
+            .json(&json!({ "code": pair_code, "deviceName": "DualDB CLI", "platform": "cli" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(exchanged["bizCode"], 0, "{exchanged}");
     let remote_token = exchanged["data"]["token"].as_str().unwrap().to_string();
     let device_id = exchanged["data"]["device"]["id"].as_str().unwrap().to_string();
 
-    let whoami: Value = client
-        .post(format!("{remote_url}/api/v1/remote/whoami"))
-        .header("authorization", format!("Bearer {remote_token}"))
-        .json(&json!({}))
-        .send()
-        .unwrap()
-        .json()
-        .unwrap();
+    let whoami: Value = vibevalley_kit::rt::block_on(async {
+        client
+            .post(format!("{remote_url}/api/v1/remote/whoami"))
+            .header("authorization", format!("Bearer {remote_token}"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(whoami["bizCode"], 0, "{whoami}");
     assert_eq!(whoami["data"]["device"]["id"], device_id);
 
     // 13. durable store sharing the same Database backend
     let durable = vibevalley_kit::rt::block_on(started.test_internals().service.durable()).unwrap();
-    vibevalley_kit::rt::block_on(durable.write_async(|tx| {
+    vibevalley_kit::rt::block_on(durable.write(|tx| {
         Box::pin(async move {
-            tx.create_conversation_async("dual-conv", "deepseek-flash").await?;
-            tx.append_entry_async("dual-conv", "pi.user", &json!({ "msg": "dual-db" })).await?;
-            tx.put_document_async("dual", "e2e", "state", &json!({ "ok": true })).await?;
+            tx.create_conversation("dual-conv", "deepseek-flash").await?;
+            tx.append_entry("dual-conv", "pi.user", &json!({ "msg": "dual-db" })).await?;
+            tx.put_document("dual", "e2e", "state", &json!({ "ok": true })).await?;
             Ok(())
         })
     }))
@@ -627,12 +628,12 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let dm_msgs = ok(&reopened, "channel.message.list", json!({ "id": dm_id }));
     assert!(dm_msgs.to_string().contains("dm across dual db"));
 
-    let pre_thread_id = ok(&reopened, "issue.conversation.get", json!({ "id": pre_id }))
-        .as_str()
-        .expect("primary thread id persisted in entity_link")
-        .to_string();
-    let thread_msgs = ok(&reopened, "channel.message.list", json!({ "id": pre_thread_id }));
-    assert!(thread_msgs.to_string().contains("pre-hire dual-db note"), "{thread_msgs}");
+    assert!(
+        ok(&reopened, "issue.conversation.get", json!({ "id": pre_id })).is_null(),
+        "standalone comments must not materialize a hidden issue thread channel"
+    );
+    let pre_comments = ok(&reopened, "issue.comment.list", json!({ "id": pre_id }));
+    assert!(pre_comments.to_string().contains("pre-hire dual-db note"), "{pre_comments}");
     let pre_runs = ok(&reopened, "issue.run.list", json!({ "id": pre_id }));
     assert!(
         !pre_runs.as_array().unwrap().is_empty(),
@@ -709,11 +710,11 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     );
 
     let durable2 = vibevalley_kit::rt::block_on(reopened.test_internals().service.durable()).unwrap();
-    let doc = vibevalley_kit::rt::block_on(durable2.read_async(|rd| Box::pin(rd.document_async("dual", "e2e", "state"))))
+    let doc = vibevalley_kit::rt::block_on(durable2.read(|rd| Box::pin(rd.document("dual", "e2e", "state"))))
         .unwrap()
         .unwrap();
     assert_eq!(doc.state, json!({ "ok": true }));
-    let entries2 = vibevalley_kit::rt::block_on(durable2.read_async(|rd| Box::pin(rd.entries_async("dual-conv", 0)))).unwrap();
+    let entries2 = vibevalley_kit::rt::block_on(durable2.read(|rd| Box::pin(rd.entries("dual-conv", 0)))).unwrap();
     assert_eq!(entries2.len(), 1);
     drop(durable2);
 

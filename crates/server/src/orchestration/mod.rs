@@ -12,6 +12,7 @@ pub mod delivery;
 pub mod issue;
 pub mod issue_chat;
 pub mod issue_dispatch;
+pub mod issue_execution;
 pub mod note;
 pub mod notify;
 pub mod session_chat;
@@ -46,7 +47,8 @@ pub use cron_digest::{
 pub use delivery::DeliveryRouter;
 pub use issue::IssueWorkflow;
 pub use issue_chat::IssueChat;
-pub use issue_dispatch::IssueDispatch;
+pub use issue_dispatch::{IssueDispatch, IssueDispatchExecutor};
+pub use issue_execution::{AutoReviewDispatcher, BoardIssueDispatchExecutor};
 pub use note::NoteWorkflow;
 pub use notify::{NotifyDecision, NotifyGate, NotifyOptions, NotifyRouter, QuietHours, SuppressReason};
 pub use session_chat::SessionChat;
@@ -87,9 +89,23 @@ pub struct Orchestration {
 impl Orchestration {
     /// Starts all L4 cross-domain workflows and returns `(orchestration, connector)`.
     pub async fn start_async(parts: OrchestrationParts) -> Result<(Arc<Self>, Arc<Connector>), ApiError> {
-        let issue_chat = IssueChat::start(parts.ctx.clone(), parts.board.clone(), parts.channel.clone());
-        let issue_dispatch = IssueDispatch::start(&parts.ctx.supervisor, &parts.board, vibevalley_core::DispatchRule::disabled());
-        let session_chat = SessionChat::start(parts.ctx.clone(), parts.board.clone(), parts.channel.clone(), Some(issue_chat.clone()));
+        parts
+            .board
+            .register_after_round_hook(Arc::new(AutoReviewDispatcher::new(parts.runtime.clone())));
+        let issue_chat = IssueChat::start(parts.ctx.clone(), parts.board.clone(), parts.runtime.clone(), parts.channel.clone());
+        let issue_dispatch = IssueDispatch::start(
+            &parts.ctx.supervisor,
+            parts.ctx.clone(),
+            parts.board.clone(),
+            vibevalley_core::DispatchRule::disabled(),
+        );
+        let session_chat = SessionChat::start(
+            parts.ctx.clone(),
+            parts.board.clone(),
+            parts.runtime.clone(),
+            parts.channel.clone(),
+            Some(issue_chat.clone()),
+        );
         let delivery = DeliveryRouter::start(
             parts.ctx.clone(),
             parts.channel.clone(),

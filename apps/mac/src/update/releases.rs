@@ -151,8 +151,17 @@ pub fn team_of(codesign: &str) -> Option<&str> {
     (!team.is_empty() && team != "not set").then_some(team)
 }
 
+#[cfg(test)]
 pub fn same_signer(running: Option<&str>, next: Option<&str>) -> bool {
-    running.is_none() || running == next
+    same_signer_with_adhoc(running, next, false)
+}
+
+pub fn same_signer_with_adhoc(running: Option<&str>, next: Option<&str>, allow_adhoc: bool) -> bool {
+    match (running, next) {
+        (Some(a), Some(b)) => a == b,
+        (None, _) => allow_adhoc,
+        (Some(_), None) => false,
+    }
 }
 
 pub fn beside(feed: &str, file: &str) -> Option<String> {
@@ -366,8 +375,12 @@ mod tests {
         assert!(same_signer(Some("A"), Some("A")));
         assert!(!same_signer(Some("A"), Some("B")));
         assert!(!same_signer(Some("A"), None));
-        assert!(same_signer(None, None));
-        assert!(same_signer(None, Some("A")));
+        assert!(!same_signer(None, None));
+        assert!(!same_signer(None, Some("A")));
+        assert!(same_signer_with_adhoc(None, None, true));
+        assert!(same_signer_with_adhoc(None, Some("A"), true));
+        assert!(!same_signer_with_adhoc(Some("A"), None, true));
+        assert!(!same_signer_with_adhoc(Some("A"), Some("B"), true));
     }
 
     #[test]

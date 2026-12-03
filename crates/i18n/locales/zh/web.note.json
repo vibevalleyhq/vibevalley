@@ -220,7 +220,6 @@
       "svgArtifact": { "label": "交互式架构画布", "desc": "可点击分步导览的 SVG 架构图并联动控件" },
       "motionScene": { "label": "Dolly 2D 动效", "desc": "WebView 矢量场景树与单帧时间轴动效" },
       "columns": { "label": "分栏布局", "desc": "并排 2–4 栏排版" },
-      "columns2": { "label": "两栏布局", "desc": "创建两栏并排排版" },
       "columns3": { "label": "三栏布局", "desc": "创建三栏并排排版" },
       "columns4": { "label": "四栏布局", "desc": "创建四栏并排排版" },
       "widget": { "label": "QuickJS 小程序块", "desc": "在隔离沙箱内原生运行自定义计算器、看板与交互微应用" },

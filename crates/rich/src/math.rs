@@ -11,21 +11,24 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[cfg(test)]
+use crate::engine::byte_cache::ByteCacheStats;
+use crate::engine::byte_cache::{ByteWeightedLruCache, digest_hash, digest_key};
+use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 use nsh_core::element::Painter;
 use nsh_core::prelude::*;
 use nsh_core::{Point, Points, SvgPaint};
 use ratex_font::FontId;
 use ratex_layout::{LayoutOptions, layout, to_display_list, validate_layout};
 use ratex_types::{Color as TexColor, DisplayItem, DisplayList, MathStyle, PathCommand};
-use vibevalley_kit::cache::{LruCache, hash_str};
-
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 
 /// Math axis height above baseline in ems (KaTeX's 0.25), used to center inline formulas on x-height.
 const AXIS_EM: f64 = 0.25;
 /// Padding above and below glyph boxes in ems so round glyph overshoots are never clipped.
 const OVERSHOOT_EM: f64 = 0.05;
 const FORMULA_CACHE_CAPACITY: usize = 256;
+/// Strict heap-byte ceiling (2 MiB) for cached LaTeX formula display lists.
+const FORMULA_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
 /// KaTeX font order matching `nsh_base::MATH_FONTS` (`fonts/katex.pack.zst`).
 const KATEX_FONTS: [FontId; 19] = [
@@ -52,13 +55,26 @@ const KATEX_FONTS: [FontId; 19] = [
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FormulaKey {
-    tex: String,
     display: bool,
+    tex_len: usize,
+    tex_sha256: [u8; 32],
 }
 
-fn formula_cache() -> &'static Mutex<LruCache<FormulaKey, Option<Arc<DisplayList>>>> {
-    static CACHE: OnceLock<Mutex<LruCache<FormulaKey, Option<Arc<DisplayList>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(FORMULA_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn formula_entry_bytes(entry: &Option<Arc<DisplayList>>) -> usize {
+    match entry {
+        Some(list) => std::mem::size_of::<DisplayList>() + list.items.len() * (std::mem::size_of::<DisplayItem>() + 32) + 64,
+        None => 64,
+    }
+}
+
+fn formula_cache() -> &'static Mutex<ByteWeightedLruCache<FormulaKey, Option<Arc<DisplayList>>>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<FormulaKey, Option<Arc<DisplayList>>>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(FORMULA_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(FORMULA_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
 }
 
 /// Evicts all cached math formula display lists.
@@ -66,25 +82,35 @@ pub fn clear_math_cache() {
     formula_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
-fn formula_hash(tex: &str, display: bool) -> u64 {
-    hash_str(tex) ^ u64::from(display)
+/// Returns byte-budget and eviction telemetry for the LaTeX math display-list cache.
+#[cfg(test)]
+pub(crate) fn math_cache_byte_stats() -> ByteCacheStats {
+    formula_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
+}
+
+fn formula_hash(tex_len: usize, tex_sha256: &[u8; 32], display: bool) -> u64 {
+    digest_hash(tex_len, tex_sha256) ^ u64::from(display)
 }
 
 fn typeset_cached(tex: &str, display: bool) -> Option<Arc<DisplayList>> {
-    let hash = formula_hash(tex, display);
+    let (tex_len, tex_sha256) = digest_key(tex);
+    let hash = formula_hash(tex_len, &tex_sha256, display);
     if let Some(cached) = formula_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.display == display && k.tex == tex)
+        .get_by(hash, |k| k.display == display && k.tex_len == tex_len && k.tex_sha256 == tex_sha256)
     {
         return cached;
     }
     let computed = typeset_display_list(tex, display).ok().map(Arc::new);
-    let key = FormulaKey { tex: tex.to_owned(), display };
+    let weight = formula_entry_bytes(&computed);
+    let key = FormulaKey { display, tex_len, tex_sha256 };
     formula_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert_by(hash, key, computed.clone(), |k| k.display == display && k.tex == tex);
+        .insert_by(hash, key, computed.clone(), weight, |k| {
+            k.display == display && k.tex_len == tex_len && k.tex_sha256 == tex_sha256
+        });
     computed
 }
 
@@ -359,5 +385,13 @@ mod tests {
     fn unbalanced_formula_reports_why_it_stays_source() {
         let error = math_render_error(r"\frac{1}{", true).expect("unbalanced braces must not typeset");
         assert!(!error.trim().is_empty());
+    }
+
+    #[test]
+    fn math_cache_tracks_byte_budget_under_ceiling() {
+        assert_eq!(math_render_error(r"E = mc^2", false), None);
+        let stats = super::math_cache_byte_stats();
+        assert!(stats.current_bytes > 0);
+        assert!(stats.current_bytes <= super::FORMULA_CACHE_MAX_BYTES);
     }
 }

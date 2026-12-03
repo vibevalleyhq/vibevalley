@@ -43,17 +43,14 @@ fn spawn_server() -> TestServer {
     ];
     let work = dir.path().join("work");
     std::fs::create_dir_all(work.join("repos")).unwrap();
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        starters: starters.iter().map(|s| s.to_string()).collect(),
-        work_root: work,
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        offline_media: true,
-        ..vibevalley_server::Config::under(dir.path().join("home"))
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            starters: starters.iter().map(|s| s.to_string()).collect(),
+            work_root: work,
+            ..vibevalley_server::Config::for_test(dir.path().join("home"))
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
@@ -414,9 +411,14 @@ fn state_snapshot_and_doctor_verify_sse_and_channel() {
 
     let doc_json = srv.run(&["doctor", "--json"]).json();
     let checks = doc_json.as_array().unwrap();
-    assert_eq!(checks.len(), 7, "{doc_json}");
+    assert_eq!(checks.len(), 8, "{doc_json}");
     assert_eq!(checks[0]["check"], "home");
     assert!(checks[0]["channel"].is_string());
+    let names: Vec<&str> = checks.iter().filter_map(|c| c["check"].as_str()).collect();
+    assert_eq!(names, vec!["home", "logs", "disk", "crashes", "server", "state", "runtimes", "model"]);
+    let disk = checks.iter().find(|c| c["check"] == "disk").expect("disk check");
+    assert_eq!(disk["ok"], true);
+    assert!(disk["free_mb"].is_u64());
     let state = checks.iter().find(|c| c["check"] == "state").expect("state check");
     assert_eq!(state["ok"], true);
 }

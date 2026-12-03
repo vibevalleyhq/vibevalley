@@ -7,7 +7,7 @@ use vibevalley_oar::{
     scripted::{Script, ScriptedRuntime, Step},
 };
 use vibevalley_protocol::Caller;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 fn open(home: &Path) -> App {
     let mut steps = vec![
@@ -66,13 +66,13 @@ fn open(home: &Path) -> App {
         "scripted",
         Script::new().turn(steps).turn(vec![Step::text("next")]),
     )));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        ..Config::under(home)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            orchestrator_listens: true,
+            ..Config::for_test(home)
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 
@@ -85,9 +85,9 @@ fn call(server: &App, op: &str, body: Value) -> Value {
 fn regression_child_progress_outlives_log_retention_and_reopen() {
     let home = tempfile::tempdir().unwrap();
     let server = open(home.path());
-    let mut worker = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut worker = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     worker.runtime = "scripted".into();
-    let worker = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(worker)).unwrap();
+    let worker = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(worker)).unwrap();
     call(&server, "repo.create", json!({"name":"progress"}));
     let issue = call(&server, "issue.create", json!({"repo":"progress","agent":worker.id,"title":"Run checks"}));
     let id = issue["id"].as_str().unwrap();

@@ -292,12 +292,12 @@ impl DebugKit {
         })
     }
 
-    pub async fn outbox_failed_list_async(&self, limit: u64) -> Result<Vec<crate::context::OutboxDeadLetter>, ApiError> {
+    pub async fn outbox_failed_list(&self, limit: u64) -> Result<Vec<crate::context::OutboxDeadLetter>, ApiError> {
         self.ensure_enabled()?;
         self.ctx.outbox.list_failed_async(limit).await
     }
 
-    pub async fn outbox_replay_async(&self, id: Option<i64>) -> Result<u64, ApiError> {
+    pub async fn outbox_replay(&self, id: Option<i64>) -> Result<u64, ApiError> {
         self.ensure_enabled()?;
         match id {
             Some(item_id) => Ok(u64::from(self.ctx.outbox.replay_failed_async(item_id).await?)),
@@ -326,7 +326,7 @@ impl DebugKit {
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
-        Ok(trajectory::list_summaries_async(&self.home, &index, self.sources.as_ref(), &redactor, &probe.orchestrator_ids, &mut count).await)
+        Ok(trajectory::list_summaries(&self.home, &index, self.sources.as_ref(), &redactor, &probe.orchestrator_ids, &mut count).await)
     }
 
     pub async fn trajectory_get_async(&self, req: &DebugTrajectoryGetRequest) -> Result<DebugTrajectoryDetail, ApiError> {
@@ -340,7 +340,7 @@ impl DebugKit {
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
-        trajectory::build_detail_async(
+        trajectory::build_detail(
             &self.home,
             meta.as_ref(),
             self.sources.as_ref(),
@@ -362,10 +362,10 @@ impl DebugKit {
         let meta = trajectory::extract_session_meta(&snap.issues, &snap.sessions, id);
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
-        trajectory::export_bundle_async(&self.home, meta.as_ref(), self.sources.as_ref(), &redactor, req, &probe.orchestrator_ids).await
+        trajectory::export_bundle(&self.home, meta.as_ref(), self.sources.as_ref(), &redactor, req, &probe.orchestrator_ids).await
     }
 
-    pub async fn graph_async(&self) -> Result<DebugGraph, ApiError> {
+    pub async fn graph(&self) -> Result<DebugGraph, ApiError> {
         self.ensure_enabled()?;
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
@@ -411,7 +411,7 @@ impl DebugKit {
         let routes = host.routes.unwrap_or_else(Self::default_routes);
         let overrides = self.collector.overrides();
         let timeline = self.collector.all_events();
-        let trajectories = trajectory::export_snapshot_async(
+        let trajectories = trajectory::export_snapshot(
             &self.home,
             &index,
             self.sources.as_ref(),
@@ -431,8 +431,8 @@ impl DebugKit {
             "channel": vibevalley_protocol::home::current_channel().as_str(),
             "status": self.setting.status(),
         });
-        let logs_payload = collect_diagnostic_logs(&self.home);
-        let crashes_payload = collect_diagnostic_crashes(&self.home);
+        let logs_payload = collect_diagnostic_logs(&self.home).await;
+        let crashes_payload = collect_diagnostic_crashes(&self.home).await;
         let payloads = BundlePayloads {
             overview_json: ser(serde_json::to_string(&overview))?,
             routes_json: ser(serde_json::to_string(&routes))?,
@@ -447,12 +447,12 @@ impl DebugKit {
             logs_json: ser(serde_json::to_string(&logs_payload))?,
             crashes_json: ser(serde_json::to_string(&crashes_payload))?,
         };
-        bundle::export_bundle_async(&self.home, self.ctx.now(), &redactor, payloads, prior_redactions).await
+        bundle::export_bundle(&self.home, self.ctx.now(), &redactor, payloads, prior_redactions).await
     }
 }
 
-fn read_tail_lines(path: &std::path::Path, max_lines: usize) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+async fn read_tail_lines(path: &std::path::Path, max_lines: usize) -> Vec<String> {
+    let Ok(text) = tokio::fs::read_to_string(path).await else {
         return Vec::new();
     };
     let all: Vec<&str> = text.lines().collect();
@@ -460,29 +460,29 @@ fn read_tail_lines(path: &std::path::Path, max_lines: usize) -> Vec<String> {
     all[start..].iter().map(|s| (*s).to_owned()).collect()
 }
 
-fn collect_diagnostic_logs(home: &std::path::Path) -> serde_json::Value {
+async fn collect_diagnostic_logs(home: &std::path::Path) -> serde_json::Value {
     let logs_dir = home.join("logs");
+    let server_tail = read_tail_lines(&logs_dir.join("server.log"), 400).await;
+    let desktop_tail = read_tail_lines(&logs_dir.join("desktop.log"), 400).await;
     serde_json::json!({
         "recent": vibevalley_kit::trace::recent_lines(),
-        "serverLogTail": read_tail_lines(&logs_dir.join("server.log"), 400),
-        "desktopLogTail": read_tail_lines(&logs_dir.join("desktop.log"), 400),
+        "serverLogTail": server_tail,
+        "desktopLogTail": desktop_tail,
     })
 }
 
-fn collect_diagnostic_crashes(home: &std::path::Path) -> serde_json::Value {
+async fn collect_diagnostic_crashes(home: &std::path::Path) -> serde_json::Value {
     let mut files = vibevalley_kit::trace::list_crash_reports(home);
     let total = files.len();
     let keep_from = files.len().saturating_sub(3);
-    let recent: Vec<serde_json::Value> = files
-        .drain(keep_from..)
-        .map(|path| {
-            let body = std::fs::read_to_string(&path).unwrap_or_default();
-            serde_json::json!({
-                "file": path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
-                "body": body,
-            })
-        })
-        .collect();
+    let mut recent = Vec::new();
+    for path in files.drain(keep_from..) {
+        let body = tokio::fs::read_to_string(&path).await.unwrap_or_default();
+        recent.push(serde_json::json!({
+            "file": path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            "body": body,
+        }));
+    }
     serde_json::json!({
         "total": total,
         "recent": recent,

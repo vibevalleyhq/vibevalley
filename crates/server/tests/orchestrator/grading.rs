@@ -1,16 +1,19 @@
 use super::*;
 
 fn via_http(gate: &vibevalley_server::gateway::http::Listener, op: &str, req: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let url = format!("{}/api/v1/{}", gate.url(), op.replace('.', "/"));
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let response = client
-        .post(&url)
-        .header("authorization", format!("Bearer {}", gate.local_token().unwrap()))
-        .json(&req)
-        .send()
-        .unwrap_or_else(|e| panic!("{op}: {e}"));
-    let envelope: Value = response.json().unwrap();
+    let envelope: Value = vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(&url)
+            .header("authorization", format!("Bearer {}", gate.local_token().unwrap()))
+            .json(&req)
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("{op}: {e}"))
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(envelope["bizCode"], 0, "{op}: {envelope}");
     envelope["data"].clone()
 }
@@ -30,28 +33,25 @@ fn graded_issue(
         answers: Mutex::new(answers.into()),
         seen: Default::default(),
     });
-    let mut config = vibevalley_server::Config {
-        model_client: Some(model.clone()),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(home.path())
-    };
+    let mut config = vibevalley_server::Config::for_test(home.path());
     config
         .tool_permissions
         .overrides
         .insert("vibevalley__issue_report".into(), vibevalley_agent::extensions::governance::Policy::AlwaysAllow);
-    let server = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config)).unwrap();
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        config,
+        vibevalley_server::app::TestOverrides::new().with_model_client(model.clone()),
+    ))
+    .unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     server.set_mcp_url(format!("{}/mcp", listener.url()));
     let user = |op: &str, req| via_http(&listener, op, req);
     user("repo.create", json!({"name":"r"}));
     user("note.create", json!({"title":"unrelated note private marker","noteType":"doc"}));
-    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.name = "Checked".into();
     helper.runtime = "vibevalley".into();
-    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(helper)).unwrap();
     let issue = user(
         "issue.create",
         json!({"title":"Deliver the requested file","description":"Local grading example","agent":"Checked","repo":"r","acceptance":criteria}),

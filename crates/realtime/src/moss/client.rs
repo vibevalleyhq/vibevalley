@@ -109,7 +109,7 @@ impl Moss {
     }
 
     /// Opens MOSS Live at `url` ([`super::Setup::url`] or [`super::Session::url`]) with this key.
-    pub async fn connect_live_async(&self, url: &str, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
+    pub async fn connect_live(&self, url: &str, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
         connect_async(url, &self.key, cancel).await
     }
 
@@ -122,7 +122,7 @@ impl Moss {
                 filename: "dictation.wav".into(),
             },
         );
-        let transcript = self.transcribe_async(request, cancel).await?;
+        let transcript = self.transcribe(request, cancel).await?;
         Ok(transcript.text.trim().to_string())
     }
 
@@ -131,7 +131,7 @@ impl Moss {
         self.voices_async(&VoiceQuery { limit: 1, after: None }, cancel).await.map(drop)
     }
 
-    pub async fn speech_async(&self, speech: &Speech, cancel: &CancellationToken) -> Result<AudioBytes, Error> {
+    pub async fn speech(&self, speech: &Speech, cancel: &CancellationToken) -> Result<AudioBytes, Error> {
         let mode = SpeechMode::Bytes;
         speech.check(&mode)?;
         let r = self
@@ -145,7 +145,7 @@ impl Moss {
         Ok(AudioBytes { content_type, bytes })
     }
 
-    pub async fn speech_url_async(&self, speech: &Speech, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
+    pub async fn speech_url(&self, speech: &Speech, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
         let mode = SpeechMode::Url;
         speech.check(&mode)?;
         self.call::<AudioUrl>(Method::Post, "/audio/speech", Some(json(&speech.body(&mode))), LONG, cancel)
@@ -153,7 +153,7 @@ impl Moss {
             .checked()
     }
 
-    pub async fn speech_task_async(&self, speech: &Speech, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
+    pub async fn speech_task(&self, speech: &Speech, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         let mode = SpeechMode::Task { webhook };
         speech.check(&mode)?;
         self.call::<SubmittedWire>(Method::Post, "/audio/speech", Some(json(&speech.body(&mode))), LONG, cancel)
@@ -162,7 +162,7 @@ impl Moss {
     }
 
     /// Flash models only, `format` PCM. The receiver ends after [`SpeechChunk::Done`] or one error.
-    pub async fn speech_stream_async(&self, speech: &Speech, cancel: &CancellationToken) -> Result<mpsc::Receiver<Result<SpeechChunk, Error>>, Error> {
+    pub async fn speech_stream(&self, speech: &Speech, cancel: &CancellationToken) -> Result<mpsc::Receiver<Result<SpeechChunk, Error>>, Error> {
         let mode = SpeechMode::Stream;
         speech.check(&mode)?;
         let r = self
@@ -178,14 +178,14 @@ impl Moss {
         stream(r, cancel.clone(), speech_chunk, SpeechChunk::is_last)
     }
 
-    pub async fn dialogue_url_async(&self, dialogue: &Dialogue, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
+    pub async fn dialogue_url(&self, dialogue: &Dialogue, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
         dialogue.check()?;
         self.call::<AudioUrl>(Method::Post, "/audio/speech/speakers", Some(json(&dialogue.body(&Deliver::Url))), LONG, cancel)
             .await?
             .checked()
     }
 
-    pub async fn dialogue_task_async(&self, dialogue: &Dialogue, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
+    pub async fn dialogue_task(&self, dialogue: &Dialogue, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         dialogue.check()?;
         let body = json(&dialogue.body(&Deliver::Task { webhook }));
         self.call::<SubmittedWire>(Method::Post, "/audio/speech/speakers", Some(body), LONG, cancel)
@@ -193,14 +193,14 @@ impl Moss {
             .checked()
     }
 
-    pub async fn design_voice_async(&self, design: &VoiceDesign, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
+    pub async fn design_voice(&self, design: &VoiceDesign, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
         design.check()?;
         self.call::<AudioUrl>(Method::Post, "/audio/voice/generations", Some(json(&design.body(&Deliver::Url))), LONG, cancel)
             .await?
             .checked()
     }
 
-    pub async fn design_voice_task_async(&self, design: &VoiceDesign, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
+    pub async fn design_voice_task(&self, design: &VoiceDesign, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         design.check()?;
         let body = json(&design.body(&Deliver::Task { webhook }));
         self.call::<SubmittedWire>(Method::Post, "/audio/voice/generations", Some(body), LONG, cancel)
@@ -213,7 +213,7 @@ impl Moss {
         Ok(self.call::<PageWire>(Method::Get, &path, None, SHORT, cancel).await?.into())
     }
 
-    pub async fn create_voice_async(&self, sample: VoiceSample, cancel: &CancellationToken) -> Result<Voice, Error> {
+    pub async fn create_voice(&self, sample: VoiceSample, cancel: &CancellationToken) -> Result<Voice, Error> {
         sample.check()?;
         let mut parts = vec![Part::file("audio_sample", sample.filename, Box::new(Cursor::new(sample.audio)))];
         if let Some(name) = sample.name {
@@ -227,7 +227,7 @@ impl Moss {
         }
     }
 
-    pub async fn transcribe_async(&self, request: Transcription, cancel: &CancellationToken) -> Result<Transcript, Error> {
+    pub async fn transcribe(&self, request: Transcription, cancel: &CancellationToken) -> Result<Transcript, Error> {
         request.check()?;
         let body = request.body(&TranscribeMode::Whole);
         self.call::<Transcript>(Method::Post, "/audio/transcriptions", Some(body), TRANSCRIBE, cancel)
@@ -235,7 +235,7 @@ impl Moss {
             .checked()
     }
 
-    pub async fn transcribe_task_async(&self, request: Transcription, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
+    pub async fn transcribe_task(&self, request: Transcription, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         request.check()?;
         let body = request.body(&TranscribeMode::Task { webhook });
         self.call::<SubmittedWire>(Method::Post, "/audio/transcriptions", Some(body), LONG, cancel)
@@ -244,11 +244,7 @@ impl Moss {
     }
 
     /// The receiver ends after [`TranscriptChunk::Done`] or one error.
-    pub async fn transcribe_stream_async(
-        &self,
-        request: Transcription,
-        cancel: &CancellationToken,
-    ) -> Result<mpsc::Receiver<Result<TranscriptChunk, Error>>, Error> {
+    pub async fn transcribe_stream(&self, request: Transcription, cancel: &CancellationToken) -> Result<mpsc::Receiver<Result<TranscriptChunk, Error>>, Error> {
         request.check()?;
         let body = request.body(&TranscribeMode::Stream);
         let r = self
@@ -257,7 +253,7 @@ impl Moss {
         stream(r, cancel.clone(), transcript_chunk, TranscriptChunk::is_last)
     }
 
-    pub async fn task_async(&self, task_id: &str, cancel: &CancellationToken) -> Result<Task, Error> {
+    pub async fn task(&self, task_id: &str, cancel: &CancellationToken) -> Result<Task, Error> {
         if !task_id_ok(task_id) {
             return Err(Error::Limit(super::Limit::new("task id", task_id, "letters, digits, - _ .")));
         }
@@ -266,7 +262,7 @@ impl Moss {
             .checked(task_id)
     }
 
-    pub async fn upload_async(&self, upload: Upload, cancel: &CancellationToken) -> Result<File, Error> {
+    pub async fn upload(&self, upload: Upload, cancel: &CancellationToken) -> Result<File, Error> {
         upload.check()?;
         let size = upload.size;
         let parts = vec![Part::text("purpose", upload.purpose.as_str()), Part::file("file", upload.filename, upload.body)];
@@ -278,7 +274,7 @@ impl Moss {
     }
 
     /// Deleting a file that is already gone succeeds.
-    pub async fn delete_file_async(&self, file_id: &str, cancel: &CancellationToken) -> Result<(), Error> {
+    pub async fn delete_file(&self, file_id: &str, cancel: &CancellationToken) -> Result<(), Error> {
         let path = file_path(file_id)?;
         match self.call::<Deleted>(Method::Delete, &path, None, SHORT, cancel).await {
             Ok(d) if d.id == file_id && d.deleted => Ok(()),
@@ -289,7 +285,7 @@ impl Moss {
     }
 
     /// The short-lived download address of a file; fetch it without the API key.
-    pub async fn file_content_url_async(&self, file_id: &str, cancel: &CancellationToken) -> Result<String, Error> {
+    pub async fn file_content_url(&self, file_id: &str, cancel: &CancellationToken) -> Result<String, Error> {
         let path = format!("{}/content", file_path(file_id)?);
         let r = self.fetch(Method::Get, &path, None, "*/*", SHORT, cancel).await?;
         match (r.status(), r.header("location")) {
@@ -382,15 +378,20 @@ impl Moss {
                     .fetch_async(request, cancel.clone())
                     .await
                     .map(RawResponse::Fetch)
-                    .map_err(|e| match e {
-                        _ if cancel.is_cancelled() => Error::Cancelled,
-                        FetchError::Timeout => Error::Timeout,
-                        FetchError::Network(msg) => Error::Network(msg),
-                    })
+                    .map_err(|e| if cancel.is_cancelled() { Error::Cancelled } else { map_fetch_error(e) })
             }
         }
     }
 }
+
+vibevalley_kit::mirror_enum!(
+    fn map_fetch_error(FetchError) -> Error {
+        Timeout
+    }
+    extra {
+        FetchError::Network(msg) => Error::Network(msg)
+    }
+);
 
 fn method_str(method: Method) -> &'static str {
     match method {

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::Deserialize;
 use vibevalley_protocol::{
     ActivityCommandPreview, ActivityEditedFile, ActivityStep, ActivitySummary, BoardTextToken, BoardTextTokenKind, ChatFeedItem, ChatSessionProjection,
     ChatTelemetry, ChatToolStepProjection, EventTokens, SessionEvent, SessionEventType, SessionTelemetry, SessionTrajectoryProjection, TodoChecklist, TodoStep,
@@ -22,18 +23,30 @@ const MODEL_WAIT_LIMIT_MS: i64 = 30 * 60_000;
 const TOOL_INPUT_PATH_KEYS: [&str; 6] = ["path", "file_path", "filePath", "TargetFile", "AbsolutePath", "file"];
 const TOOL_INPUT_LINE_KEYS: [&str; 5] = ["line", "start_line", "StartLine", "lineNumber", "offset"];
 
+#[derive(Deserialize)]
+struct ScaffoldAsset {
+    prompt_scaffolding_re: String,
+    chat_block_re: String,
+    event_block_re: String,
+    source_head_re: String,
+    parenthetical_hint_re: String,
+    envelope_line_re: String,
+    user_said_marker: String,
+    now_prefix: String,
+    scaffold_block_starts: Vec<String>,
+    situation_prefixes: Vec<String>,
+    ignored_source_kinds: Vec<String>,
+}
+
+static SCAFFOLD: LazyLock<ScaffoldAsset> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../assets/trajectory_scaffold.json")).expect("valid trajectory_scaffold.json"));
 static WHITESPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("valid whitespace regex"));
-static PROMPT_SCAFFOLDING_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|\n)(?:【现在】|【现状】|【现状变了】|【群聊】|【输入事件】|\[来源：|这期间群聊里的汇报)").expect("valid scaffold regex")
-});
-static CHAT_BLOCK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)【群聊】([^\n]*?)里有给你的话：\n(.*?)(?:\n\n你的回答会发在[^\n]*|$)").expect("valid chat block regex"));
-static EVENT_BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)【输入事件】\n(.*?)(?:\n\n原始载荷用[^\n]*|$)").expect("valid event block regex"));
-static SOURCE_HEAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[来源：([^\]）]+)\]").expect("valid source head regex"));
-static PARENTHETICAL_HINT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^（(?:用户在对话框里选定了|用户选定了仓库：|这句话是用户用语音说的)").expect("valid paren hint regex"));
-static ENVELOPE_LINE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\[(?:target=[^\]]+|input=[^\]]+)\s+from=([^\]]+)\](?:（改过）)?\s*(.*)$").expect("valid envelope line regex"));
+static PROMPT_SCAFFOLDING_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&SCAFFOLD.prompt_scaffolding_re).expect("valid scaffold regex"));
+static CHAT_BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&SCAFFOLD.chat_block_re).expect("valid chat block regex"));
+static EVENT_BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&SCAFFOLD.event_block_re).expect("valid event block regex"));
+static SOURCE_HEAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&SCAFFOLD.source_head_re).expect("valid source head regex"));
+static PARENTHETICAL_HINT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&SCAFFOLD.parenthetical_hint_re).expect("valid paren hint regex"));
+static ENVELOPE_LINE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&SCAFFOLD.envelope_line_re).expect("valid envelope line regex"));
 static BOARD_TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(@[a-zA-Z0-9_-]+|#[0-9]+|\[(?:done|stall)\])").expect("valid board token regex"));
 
 fn collapse_whitespace(s: &str) -> String {
@@ -445,15 +458,11 @@ fn first_payload_line(block: &str) -> String {
 }
 
 fn is_scaffold_block_start(line: &str) -> bool {
-    line.starts_with("【现状】") || line.starts_with("【现状变了】") || line.starts_with("这期间群聊里的汇报")
+    SCAFFOLD.scaffold_block_starts.iter().any(|p| line.starts_with(p.as_str()))
 }
 
 fn is_situation_line(line: &str) -> bool {
-    line.starts_with("用户的语言：")
-        || line.starts_with("仓库（工作目录")
-        || line.starts_with("可以派的帮工：")
-        || line.starts_with("各频道里在场的帮工：")
-        || line.starts_with("你正在回话的地方：")
+    SCAFFOLD.situation_prefixes.iter().any(|p| line.starts_with(p.as_str()))
         || line.starts_with("- ")
         || line.starts_with("+ ")
         || line.starts_with("− ")
@@ -481,8 +490,8 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
     if step_type != SessionEventType::UserMessage || !PROMPT_SCAFFOLDING_RE.is_match(body) {
         return strip_markdown_summary(body);
     }
-    if let Some(pos) = body.rfind("用户说：") {
-        let after = &body[pos + "用户说：".len()..];
+    if let Some(pos) = body.rfind(SCAFFOLD.user_said_marker.as_str()) {
+        let after = &body[pos + SCAFFOLD.user_said_marker.len()..];
         let said = strip_markdown_summary(after);
         if !said.is_empty() {
             return said;
@@ -519,7 +528,7 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
             }
             continue;
         }
-        if line.starts_with("【现在】") {
+        if line.starts_with(SCAFFOLD.now_prefix.as_str()) {
             continue;
         }
         if is_scaffold_block_start(line) {
@@ -529,7 +538,7 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
         if let Some(cap) = SOURCE_HEAD_RE.captures(line) {
             skipping_block = false;
             let kind = cap.get(1).map_or("", |m| m.as_str()).trim();
-            if !kind.is_empty() && kind != "用户" && kind != "群聊" {
+            if !kind.is_empty() && !SCAFFOLD.ignored_source_kinds.iter().any(|k| k == kind) {
                 source_label = kind.to_string();
             }
             continue;

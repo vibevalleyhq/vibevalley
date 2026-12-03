@@ -57,7 +57,7 @@ impl Orchestrator {
         }
         let id = self.target(agent);
         let label = self.profile.agent(&id).map(|a| a.name).unwrap_or_else(|| id.clone());
-        let log = self.runtime.trajectory().events_async(&id, None).await.unwrap_or_default();
+        let log = self.runtime.trajectory().events(&id, None).await.unwrap_or_default();
         let Some(asked) = log.iter().find(|e| e.seq == on) else {
             return Err(missing(
                 t("server.session.host.noStep", &[("label", label.into()), ("on", on.into())]),
@@ -75,7 +75,7 @@ impl Orchestrator {
             .iter()
             .filter(|e| e.seq < on && e.event_type() == SessionEventType::UserMessage && e.text() == asked.text())
             .count();
-        let entries = self.execution.entries_async(&id).await.map_err(|e| refused(BizCode::Refused, e.to_string()))?;
+        let entries = self.execution.entries(&id).await.map_err(|e| refused(BizCode::Refused, e.to_string()))?;
         let turns = entries
             .iter()
             .enumerate()
@@ -88,7 +88,7 @@ impl Orchestrator {
         };
         let model = self.model_of(&id).map_err(|e| refused(BizCode::Refused, e))?;
         let route = self.route_of(&id);
-        let memory = self.memory.port_async(&id, By::Orchestrator).await;
+        let memory = self.memory.port(&id, By::Orchestrator).await;
         let case = EvalCase {
             id: uuid::Uuid::now_v7().to_string(),
             created_at: self.ctx.now(),
@@ -96,7 +96,7 @@ impl Orchestrator {
             want,
             memory: memory.prompt(),
             tools: self
-                .tools_for_async(&id, &route, self.home.join("agent").join(&id).join("skills"), memory)
+                .tools_for(&id, &route, self.home.join("agent").join(&id).join("skills"), memory)
                 .await
                 .iter()
                 .map(|tool| tool.spec().name)

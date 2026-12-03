@@ -1,6 +1,6 @@
 # The checks a pull request must pass before it merges into main (docs/development.md#分支提交和-pr).
-# They run on Linux. The Rust workspace and the native views are checked on the developer's Mac before merging
-# (make verify): a macOS runner took 16 to 44 minutes a run.
+# They run on Linux (TS, docs, and site). The Rust workspace and native views are verified locally on macOS via
+# `just pr`: a Linux Rust build or macOS runner is too slow for every pull request.
 name: ci
 
 on:

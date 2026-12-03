@@ -34,9 +34,11 @@ fn transport_kind(spec: &HostMcpTransport) -> McpServerTransportKind {
     }
 }
 
-fn map_status(state: McpInstallState) -> McpInstallStatus {
-    match state {
-        McpInstallState::NotInstalled => McpInstallStatus::NotInstalled,
+vibevalley_kit::mirror_enum!(
+    fn map_status(McpInstallState) -> McpInstallStatus {
+        NotInstalled
+    }
+    extra {
         McpInstallState::Installed { transport } => McpInstallStatus::Installed {
             transport: transport_kind(&transport),
         },
@@ -46,7 +48,7 @@ fn map_status(state: McpInstallState) -> McpInstallStatus {
         },
         McpInstallState::Unsupported { reason } => McpInstallStatus::Unsupported { reason },
     }
-}
+);
 
 fn map_error(err: McpInstallError) -> ApiError {
     let code = match err {
@@ -219,7 +221,7 @@ impl Runtime {
         .await
     }
 
-    pub async fn save_host_mcp_server_endpoint_async(&self, input: McpServerSaveInput) -> std::result::Result<McpServerListResult, ApiError> {
+    pub async fn save_host_mcp_server_endpoint(&self, input: McpServerSaveInput) -> std::result::Result<McpServerListResult, ApiError> {
         let config = build_server_config(&input)?;
         let host = input.host;
         let previous_name = input.previous_name.clone();
@@ -234,7 +236,7 @@ impl Runtime {
         .await
     }
 
-    pub async fn toggle_host_mcp_server_endpoint_async(&self, input: McpServerToggleInput) -> std::result::Result<McpServerListResult, ApiError> {
+    pub async fn toggle_host_mcp_server_endpoint(&self, input: McpServerToggleInput) -> std::result::Result<McpServerListResult, ApiError> {
         let host = input.host;
         let name = input.name;
         let enabled = input.enabled;
@@ -248,7 +250,7 @@ impl Runtime {
         .await
     }
 
-    pub async fn remove_host_mcp_server_endpoint_async(&self, input: McpServerRemoveInput) -> std::result::Result<McpServerListResult, ApiError> {
+    pub async fn remove_host_mcp_server_endpoint(&self, input: McpServerRemoveInput) -> std::result::Result<McpServerListResult, ApiError> {
         let host = input.host;
         let name = input.name;
         vibevalley_kit::task::try_blocking(

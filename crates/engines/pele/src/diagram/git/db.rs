@@ -4,6 +4,7 @@ use crate::config::DiagramConfig;
 use crate::detect::DiagramType;
 use crate::diagram::timeline::scan::{collapse_newline_ws, trim_leading_ws};
 use crate::error::{ErrorCode, PeleError};
+use crate::util::mirror::mirror_enum;
 use crate::util::yaml::YamlValue;
 
 use super::parser::{CommitTypeName, GitDirection, GitGraphAst, StatementAst};
@@ -29,17 +30,19 @@ impl CommitType {
     }
 
     pub const fn from_name(name: CommitTypeName) -> Self {
-        match name {
-            CommitTypeName::Normal => Self::Normal,
-            CommitTypeName::Reverse => Self::Reverse,
-            CommitTypeName::Highlight => Self::Highlight,
-        }
+        commit_type_from_name(name)
     }
 
     pub const fn is_user_written_message(self) -> bool {
         matches!(self, Self::Normal | Self::Reverse | Self::Highlight)
     }
 }
+
+mirror_enum!(
+    const fn commit_type_from_name(CommitTypeName) -> CommitType {
+        Normal, Reverse, Highlight
+    }
+);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitCommit {

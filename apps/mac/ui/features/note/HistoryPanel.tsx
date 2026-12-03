@@ -14,7 +14,7 @@ import { createAction } from "../../infra/action";
 import { api } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
-import { ready, useAgents, useQueryClient } from "../../infra/query";
+import { mutateEndpoint, ready, useAgents, useQueryClient } from "../../infra/query";
 import { createMemo } from "../../infra/solid";
 
 interface HistoryPanelProps {
@@ -120,7 +120,6 @@ export function HistoryPanel(props: HistoryPanelProps) {
   const runHistoryMutation = (fn: (abortSignal: AbortSignal) => Promise<Note>, message: (updated: Note) => string, resetPreview: boolean) => {
     void mutateAct.run(async (abortSignal) => {
       const updated = await fn(abortSignal);
-      await queries.invalidate({ prefix: ["notes"] });
       if (resetPreview) clearPreview();
       noteMeta.set(updated);
       props.onChanged?.(updated);
@@ -131,7 +130,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
 
   const createSnapshot = () =>
     runHistoryMutation(
-      (abortSignal) => api.note.version.create({ id: props.noteId, note: t("web.note.page.snapshotNote") }, { signal: abortSignal }),
+      (abortSignal) => mutateEndpoint(queries, "note.version.create", { id: props.noteId, note: t("web.note.page.snapshotNote") }, { signal: abortSignal }),
       (updated) => t("web.note.edit.saved", { version: updated.version }),
       false,
     );
@@ -141,7 +140,9 @@ export function HistoryPanel(props: HistoryPanelProps) {
     if (!entry) return;
     runHistoryMutation(
       (abortSignal) =>
-        api.note.history.restore(
+        mutateEndpoint(
+          queries,
+          "note.history.restore",
           {
             id: props.noteId,
             frontiers: entry.frontiers,
@@ -159,7 +160,9 @@ export function HistoryPanel(props: HistoryPanelProps) {
     if (!entry) return;
     const baseTitle = noteMeta()?.title ?? props.noteId;
     void mutateAct.run(async (abortSignal) => {
-      const forked = await api.note.history.fork(
+      const forked = await mutateEndpoint(
+        queries,
+        "note.history.fork",
         {
           id: props.noteId,
           frontiers: entry.frontiers,
@@ -167,7 +170,6 @@ export function HistoryPanel(props: HistoryPanelProps) {
         },
         { signal: abortSignal },
       );
-      await queries.invalidate({ prefix: ["notes"] });
       clearPreview();
       toast(t("web.note.timeline.forked", { title: forked.title }));
       props.onForked?.(forked);
@@ -179,7 +181,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
     const entry = selectedEntry();
     if (!entry?.origin) return;
     runHistoryMutation(
-      (abortSignal) => api.note.history.undoOrigin({ id: props.noteId, origin: entry.origin }, { signal: abortSignal }),
+      (abortSignal) => mutateEndpoint(queries, "note.history.undoOrigin", { id: props.noteId, origin: entry.origin }, { signal: abortSignal }),
       () => t("web.note.timeline.undoneOrigin"),
       true,
     );
@@ -187,7 +189,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
 
   const compactHistory = () =>
     runHistoryMutation(
-      (abortSignal) => api.note.history.compact({ id: props.noteId }, { signal: abortSignal }),
+      (abortSignal) => mutateEndpoint(queries, "note.history.compact", { id: props.noteId }, { signal: abortSignal }),
       () => t("web.note.timeline.compacted"),
       true,
     );

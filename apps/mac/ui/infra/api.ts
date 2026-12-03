@@ -1,5 +1,16 @@
 import { t } from "@vibevalley/i18n";
-import { newSendKey, reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
+import {
+  BIZ_CODE_META,
+  newSendKey,
+  type Op,
+  type OpInput,
+  type OpResult,
+  reasonOfError,
+  type Reply,
+  type Transport,
+  VibeValleyApi,
+  VibeValleyApiError,
+} from "@vibevalley/protocol";
 import { type IntentFault, intentFaultOf } from "@vibevalley/protocol/ui";
 
 import { transport } from "./transport";
@@ -14,15 +25,47 @@ class ApiConnectionError extends Error {
 
 export type UiFault = IntentFault;
 
-/** Calls the in-process Rust server directly through the current bridge transport. */
-export const api = VibeValleyApi.over(async (op, input) => {
+const callTransport: Transport["call"] = async (op, input, options) => {
   try {
-    return await transport().call(op, input);
+    return await transport().call(op, input, options);
   } catch (error) {
     if (error instanceof TypeError) throw new ApiConnectionError(error);
     throw error;
   }
-});
+};
+
+const abortError = (signal: AbortSignal): Error =>
+  signal.reason instanceof Error ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+
+/** Calls the in-process Rust server directly through the current bridge transport. */
+export const api = VibeValleyApi.over(callTransport);
+
+/** Invokes a typed protocol endpoint op over the current transport, throwing `VibeValleyApiError` on refusal. */
+export async function callEndpoint<O extends Op>(op: O, input: OpInput<O>, options?: { readonly signal?: AbortSignal }): Promise<OpResult<O>> {
+  const signal = options?.signal;
+  if (signal?.aborted === true) throw abortError(signal);
+  const pending = callTransport(op, input, options);
+  const reply =
+    signal === undefined
+      ? await pending
+      : await new Promise<Reply<OpResult<O>>>((resolve, reject) => {
+          const onAbort = () => reject(abortError(signal));
+          signal.addEventListener("abort", onAbort, { once: true });
+          pending.then(
+            (v) => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(v);
+            },
+            (e: unknown) => {
+              signal.removeEventListener("abort", onAbort);
+              reject(e);
+            },
+          );
+        });
+  if (reply.bizCode === 0) return reply.data;
+  const meta = BIZ_CODE_META[reply.bizCode];
+  throw new VibeValleyApiError(meta.status, meta.kind, reply.message, reply.error, undefined, reply.bizCode, reply.traceId);
+}
 
 /** What a refusal says, for a toast or an inline line. */
 export const reasonOf = reasonOfError;

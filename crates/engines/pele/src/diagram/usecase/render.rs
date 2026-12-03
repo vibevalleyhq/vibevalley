@@ -17,7 +17,7 @@ use crate::util::yaml::YamlValue;
 use crate::{IconResolver, Rendered};
 
 use super::graph::{EdgePattern, UsecaseEdgeKind, UsecaseGraphEdge, UsecaseGraphNode, UsecaseNodeShape, build_usecase_graph};
-use super::types::{ActorType, BoundaryType, LabelType, UsecaseModel};
+use super::types::{ActorType, BoundaryType, LabelType, RelationshipType, UsecaseModel};
 
 const NODE_SEP: f64 = 32.0;
 const EDGE_SEP: f64 = 16.0;
@@ -467,7 +467,10 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
         let (Some(&src), Some(&dst)) = (index.get(&edge.start), index.get(&edge.end)) else {
             continue;
         };
-        let semantic = matches!(edge.relationship_type, UsecaseEdgeKind::Include | UsecaseEdgeKind::Extend);
+        let semantic = matches!(
+            edge.relationship_type,
+            UsecaseEdgeKind::Relationship(RelationshipType::Include | RelationshipType::Extend)
+        );
         let owned_label;
         let lbl_str = if semantic {
             owned_label = format!("«{}»", edge.label.as_deref().unwrap_or(""));
@@ -908,7 +911,10 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
         ));
 
         if label.width > 0.0 {
-            let semantic = matches!(edge.relationship_type, UsecaseEdgeKind::Include | UsecaseEdgeKind::Extend);
+            let semantic = matches!(
+                edge.relationship_type,
+                UsecaseEdgeKind::Relationship(RelationshipType::Include | RelationshipType::Extend)
+            );
             let lbl_fill = if semantic {
                 format!(r#" fill="{}""#, ctx.theme.muted())
             } else {

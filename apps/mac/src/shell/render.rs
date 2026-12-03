@@ -8,25 +8,24 @@ use crate::hosted::frames::PaletteMode;
 use crate::theme::Ui;
 
 use super::menus::*;
-use super::{Shell, should_mount_inspector, should_raise_workbench_overlay};
+use super::{Shell, should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay};
 
 /// The inspector page's tab bar height (`h-11` in `ui/workspace/sidebar/InspectorPane.tsx`).
 const INSPECTOR_TAB_BAR_HEIGHT: f32 = 44.0;
-
-/// Threshold above which a main-thread `Shell::render` frame is always logged as a stall (#233 P4).
-const SEVERE_FRAME_STALL_MS: f64 = 300.0;
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vdp_on = crate::vdp_bus::vdp_enabled();
         let frame_start = std::time::Instant::now();
-        self.ensure_panes(window, cx);
+        if should_ensure_workspace_panes(self.chrome.native_workspace) {
+            self.ensure_panes(window, cx);
+        }
         self.sync_sidebar(cx);
         self.sync_inspector(window, cx);
         self.ensure_devtools_overlay(window, cx);
         let colors = Ui::get(cx).colors.clone();
         let sidebar_w: Pixels = px(self.chrome.sidebar_width);
-        let main = super::pane_layout::render_main(self, window, cx);
+        let main = self.chrome.native_workspace.then(|| super::pane_layout::render_main(self, window, cx));
         let palette = self.overlays.palette.as_ref().filter(|p| p.open).map(|p| {
             let vp = window.viewport_size();
             let palette_w = (f32::from(vp.width) - 32.0).clamp(280.0, 620.0);
@@ -85,8 +84,9 @@ impl Render for Shell {
         let raise_workbench = should_raise_workbench_overlay(self.chrome.modal_overlay, self.chrome.native_workspace, self.chrome.native_diorama.is_some());
         self.sync_file_viewer_occlusion(launch.is_none() && self.chrome.native_workspace && !raise_workbench, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
-        let native_workspace_layer = self.chrome.native_workspace.then(|| {
+        let native_workspace_layer = main.map(|main| {
             let inspector_w: Pixels = px(self.chrome.inspector_width);
+            let sidebar_view = self.shown_sidebar().cloned();
             div()
                 .id("workspace")
                 .key_context("Workspace")
@@ -99,12 +99,8 @@ impl Render for Shell {
                 .flex()
                 .flex_row()
                 .bg(colors.bg)
-                .children(
-                    self.chrome
-                        .sidebar_visible
-                        .then(|| div().w(sidebar_w).h_full().flex_none().child(self.chrome.sidebar.clone())),
-                )
-                .children(self.chrome.sidebar_visible.then(|| {
+                .children(sidebar_view.as_ref().map(|view| div().w(sidebar_w).h_full().flex_none().child(view.clone())))
+                .children(sidebar_view.is_some().then(|| {
                     div()
                         .id("sidebar-divider")
                         .w(px(1.0))
@@ -404,7 +400,7 @@ impl Render for Shell {
             .children(startup_diagnostics);
         let duration_us = frame_start.elapsed().as_micros() as u64;
         let ms = duration_us as f64 / 1000.0;
-        if ms >= SEVERE_FRAME_STALL_MS {
+        if ms >= crate::hosted::SEVERE_STALL_MS {
             tracing::warn!(
                 target: "perf.long_task",
                 frame_ms = ms,
@@ -424,6 +420,19 @@ impl Render for Shell {
             if vdp_on && crate::vdp_bus::is_vdp_log_active() {
                 let vp = window.viewport_size();
                 crate::vdp_bus::emit_page_frame(ms, f32::from(vp.width), f32::from(vp.height));
+                if duration_us >= crate::hosted::LONG_TASK_US {
+                    let route = self.chrome.last_route.as_deref().unwrap_or("");
+                    crate::vdp_bus::emit_log_entry(
+                        vibevalley_protocol::VdpLogLevel::Warn,
+                        "perf.long_task",
+                        format!("Shell::render route={route} frame_ms={ms:.1}"),
+                        Some(serde_json::json!({
+                            "span": "Shell::render",
+                            "route": route,
+                            "frameMs": (ms * 100.0).round() / 100.0,
+                        })),
+                    );
+                }
             }
         }
         root

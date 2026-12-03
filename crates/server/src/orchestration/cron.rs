@@ -36,7 +36,7 @@ pub struct DigestCronRequest {
 }
 
 /// Callback used to deliver a formatted progress digest (production uses
-/// [`ConnectorWorkflow::deliver_digest_async`]; unit tests may pass a recorder).
+/// [`ConnectorWorkflow::deliver_digest`]; unit tests may pass a recorder).
 pub type DigestSender = Arc<dyn Fn(String, Millis, DigestTargets, String) -> crate::BoxFuture<'static, Result<usize, ApiError>> + Send + Sync>;
 
 /// Callback used to notify an orchestrator on a non-issue, non-digest cron firing.
@@ -72,7 +72,7 @@ impl CronWorkflow {
         });
         let digest_sender: DigestSender = Arc::new(move |cron_id: String, at: Millis, targets: DigestTargets, text: String| {
             let connector = connector.clone();
-            Box::pin(async move { connector.deliver_digest_async(&cron_id, at, targets, &text).await })
+            Box::pin(async move { connector.deliver_digest(&cron_id, at, targets, &text).await })
         });
         let wf = Arc::new(Self {
             ctx,
@@ -105,7 +105,7 @@ impl CronWorkflow {
                     prev_last_run: payload.prev_last_run,
                     at: payload.at,
                 };
-                if let Err(err) = wf.dispatch_due_async(&due).await {
+                if let Err(err) = wf.dispatch_due(&due).await {
                     wf.ctx
                         .live
                         .publish_notice(wf.ctx.now(), NoticeLevel::Warn, format!("{}: {}", due.cron.name, err.message));
@@ -124,7 +124,7 @@ impl CronWorkflow {
         let (channel_id, channel_name, channel_repo) = if let Some(chat) = &self.chat {
             let cid = match req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 None => chat.default_channel(),
-                Some(c) => chat.place_of_async(&crate::channel::local_user_id(), c).await?,
+                Some(c) => chat.place_of(&crate::channel::local_user_id(), c).await?,
             };
             let found = chat.channels().into_iter().find(|c| c.id == cid).ok_or_else(|| {
                 ApiError::new(BizCode::CronRefused, t("server.cron.noChannel", &[("name", cid.as_str().into())]))
@@ -149,7 +149,7 @@ impl CronWorkflow {
             }
         };
         self.scheduler
-            .add_resolved_async(req, by, channel_id, channel_name, channel_repo, resolved_agent)
+            .add_resolved(req, by, channel_id, channel_name, channel_repo, resolved_agent)
             .await
     }
 
@@ -206,28 +206,28 @@ impl CronWorkflow {
     }
 
     pub async fn close_async(&self) {
-        self.scheduler.close_async().await;
+        self.scheduler.close().await;
         self.stop.cancel();
     }
 
     pub async fn tick_async(&self) {
-        let due_list = self.scheduler.take_due_async().await;
+        let due_list = self.scheduler.take_due().await;
         if !due_list.is_empty() {
             let _ = self.ctx.outbox.drain_once_now().await;
         }
     }
 
-    async fn dispatch_due_async(&self, due: &DueCron) -> Result<(), ApiError> {
+    async fn dispatch_due(&self, due: &DueCron) -> Result<(), ApiError> {
         let cron = &due.cron;
         let words = format!("{}\n\n{}", cron.name, cron.text);
         let Some(agent) = &cron.agent else {
             if let Some(spec) = parse_digest_directive(&cron.text) {
-                return self.deliver_digest_async(cron, &spec, due.prev_last_run, due.at).await;
+                return self.deliver_digest(cron, &spec, due.prev_last_run, due.at).await;
             }
-            return self.to_orchestrator_async(cron, &words).await;
+            return self.to_orchestrator(cron, &words).await;
         };
-        let found = match self.scheduler.issue_of_async(&cron.id).await {
-            Some(id) => self.board.issue_async(&id).await.map_err(ApiError::from)?,
+        let found = match self.scheduler.issue_of(&cron.id).await {
+            Some(id) => self.board.issue_async(&id).await?,
             None => None,
         };
         let Some(issue) = found else {
@@ -241,37 +241,33 @@ impl CronWorkflow {
                     mandate: Some(IssueMandate::explicit(&format!("cron:{}", cron.id), false)),
                     ..Default::default()
                 })
-                .await
-                .map_err(ApiError::from)?;
-            self.scheduler.link_issue_async(&cron.id, Some(&made.id)).await?;
+                .await?;
+            self.scheduler.link_issue(&cron.id, Some(&made.id)).await?;
             self.ctx.dispatch_domain_events(vec![DomainEvent::CronMutated {
                 cron_id: cron.id.clone(),
                 affects_board: true,
             }]);
-            self.board.move_to_async(&made.id, IssueStatus::Todo, None).await.map_err(ApiError::from)?;
+            self.board.move_to_async(&made.id, IssueStatus::Todo, None).await?;
             return Ok(());
         };
         match issue.status {
             IssueStatus::Backlog => {
-                self.board.move_to_async(&issue.id, IssueStatus::Todo, None).await.map_err(ApiError::from)?;
+                self.board.move_to_async(&issue.id, IssueStatus::Todo, None).await?;
             }
             IssueStatus::Todo => {}
             s if s.is_closed() => {
-                self.board
-                    .move_to_async(&issue.id, IssueStatus::Todo, Some(&words))
-                    .await
-                    .map_err(ApiError::from)?;
+                self.board.move_to_async(&issue.id, IssueStatus::Todo, Some(&words)).await?;
             }
             _ => {
-                self.board.tell_async(&issue.id, &words).await.map_err(ApiError::from)?;
+                self.board.tell_async(&issue.id, &words).await?;
             }
         }
         Ok(())
     }
 
-    async fn deliver_digest_async(&self, cron: &Cron, spec: &DigestSpec, prev_last_run: Option<i64>, at: i64) -> Result<(), ApiError> {
+    async fn deliver_digest(&self, cron: &Cron, spec: &DigestSpec, prev_last_run: Option<i64>, at: i64) -> Result<(), ApiError> {
         let window_start = prev_last_run.unwrap_or_else(|| at.saturating_sub(DEFAULT_DIGEST_WINDOW_MS));
-        let morning = self.board.morning_digest_async(window_start, at).await?;
+        let morning = self.board.morning_digest(window_start, at).await?;
         let digest = progress_digest_from_morning(&cron.name, &morning);
         if spec.skip_if_empty && digest.is_empty() {
             return Ok(());
@@ -283,7 +279,7 @@ impl CronWorkflow {
             } else {
                 chat.default_channel()
             };
-            chat.notice_async(Noticing {
+            chat.notice(Noticing {
                 channel,
                 text: text.clone(),
                 code: "cron.digest".into(),
@@ -297,7 +293,7 @@ impl CronWorkflow {
         Ok(())
     }
 
-    async fn to_orchestrator_async(&self, cron: &Cron, words: &str) -> Result<(), ApiError> {
+    async fn to_orchestrator(&self, cron: &Cron, words: &str) -> Result<(), ApiError> {
         let unserved = || ApiError::new(BizCode::ServiceUnavailable, "no orchestrator takes scheduled tasks".to_string());
         let trigger = self.orchestrator_trigger.as_ref().ok_or_else(unserved)?;
         let channel = if let Some(chat) = self.chat.as_ref() {
@@ -310,7 +306,7 @@ impl CronWorkflow {
             cron.channel.clone()
         };
         if let Some(chat) = self.chat.as_ref() {
-            chat.notice_async(Noticing {
+            chat.notice(Noticing {
                 channel: channel.clone(),
                 text: words.to_string(),
                 code: "cron".into(),
@@ -428,7 +424,7 @@ mod tests {
         clock.advance(Duration::from_millis(1));
         crons.tick_async().await;
         assert_eq!(heard.load(Ordering::SeqCst), 1);
-        let after = scheduler.find_async(&once.id).await.unwrap();
+        let after = scheduler.find(&once.id).await.unwrap();
         assert!(!after.enabled);
         assert_eq!(after.last_run, Some(due_at));
 

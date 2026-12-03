@@ -7,43 +7,14 @@ use ts_rs::TS;
 
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ModelCapability {
-    #[serde(rename = "chat")]
-    Chat,
-    #[serde(rename = "asr")]
-    Asr,
-    #[serde(rename = "tts")]
-    Tts,
-    #[serde(rename = "realtime")]
-    Realtime,
-    #[serde(rename = "vision")]
-    Vision,
-    #[serde(rename = "image")]
-    Image,
-}
-
-impl ModelCapability {
-    pub const ALL: [ModelCapability; 6] = [
-        ModelCapability::Chat,
-        ModelCapability::Asr,
-        ModelCapability::Tts,
-        ModelCapability::Realtime,
-        ModelCapability::Vision,
-        ModelCapability::Image,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ModelCapability::Chat => "chat",
-            ModelCapability::Asr => "asr",
-            ModelCapability::Tts => "tts",
-            ModelCapability::Realtime => "realtime",
-            ModelCapability::Vision => "vision",
-            ModelCapability::Image => "image",
-        }
+crate::wire_enum! {
+    pub enum ModelCapability {
+        Chat => "chat",
+        Asr => "asr",
+        Tts => "tts",
+        Realtime => "realtime",
+        Vision => "vision",
+        Image => "image",
     }
 }
 
@@ -62,116 +33,35 @@ pub struct ProviderModel {
     pub output_price_usd: Option<f64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ProviderConnectionAdapter {
-    #[serde(rename = "deepseek")]
-    DeepSeek,
-    #[serde(rename = "minimax")]
-    MiniMax,
-    #[serde(rename = "moss")]
-    Moss,
-    #[serde(rename = "kimi")]
-    Kimi,
-    #[serde(rename = "openrouter")]
-    OpenRouter,
-    #[serde(rename = "qwen")]
-    Qwen,
-    #[serde(rename = "zhipu")]
-    Zhipu,
-    #[serde(rename = "siliconflow")]
-    SiliconFlow,
-    #[serde(rename = "doubao")]
-    Doubao,
-    #[serde(rename = "openai")]
-    OpenAi,
-    #[serde(rename = "anthropic")]
-    Anthropic,
-    #[serde(rename = "gemini")]
-    Gemini,
-    #[serde(rename = "grok")]
-    Grok,
-    #[serde(rename = "custom")]
-    CustomOpenAi,
-}
-
-impl ProviderConnectionAdapter {
-    pub const ALL: [ProviderConnectionAdapter; 14] = [
-        ProviderConnectionAdapter::DeepSeek,
-        ProviderConnectionAdapter::MiniMax,
-        ProviderConnectionAdapter::Moss,
-        ProviderConnectionAdapter::Kimi,
-        ProviderConnectionAdapter::OpenRouter,
-        ProviderConnectionAdapter::Qwen,
-        ProviderConnectionAdapter::Zhipu,
-        ProviderConnectionAdapter::SiliconFlow,
-        ProviderConnectionAdapter::Doubao,
-        ProviderConnectionAdapter::OpenAi,
-        ProviderConnectionAdapter::Anthropic,
-        ProviderConnectionAdapter::Gemini,
-        ProviderConnectionAdapter::Grok,
-        ProviderConnectionAdapter::CustomOpenAi,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ProviderConnectionAdapter::DeepSeek => "deepseek",
-            ProviderConnectionAdapter::MiniMax => "minimax",
-            ProviderConnectionAdapter::Moss => "moss",
-            ProviderConnectionAdapter::Kimi => "kimi",
-            ProviderConnectionAdapter::OpenRouter => "openrouter",
-            ProviderConnectionAdapter::Qwen => "qwen",
-            ProviderConnectionAdapter::Zhipu => "zhipu",
-            ProviderConnectionAdapter::SiliconFlow => "siliconflow",
-            ProviderConnectionAdapter::Doubao => "doubao",
-            ProviderConnectionAdapter::OpenAi => "openai",
-            ProviderConnectionAdapter::Anthropic => "anthropic",
-            ProviderConnectionAdapter::Gemini => "gemini",
-            ProviderConnectionAdapter::Grok => "grok",
-            ProviderConnectionAdapter::CustomOpenAi => "custom",
-        }
+crate::wire_enum! {
+    pub enum ProviderConnectionAdapter {
+        DeepSeek => "deepseek",
+        MiniMax => "minimax",
+        Moss => "moss",
+        Kimi => "kimi",
+        OpenRouter => "openrouter",
+        Qwen => "qwen",
+        Zhipu => "zhipu",
+        SiliconFlow => "siliconflow",
+        Doubao => "doubao",
+        OpenAi => "openai",
+        Anthropic => "anthropic",
+        Gemini => "gemini",
+        Grok => "grok",
+        CustomOpenAi => "custom",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum WebSearchEngine {
-    #[default]
-    #[serde(rename = "auto")]
-    Auto,
-    #[serde(rename = "tavily")]
-    Tavily,
-    #[serde(rename = "exa")]
-    Exa,
-    #[serde(rename = "brave")]
-    Brave,
-    #[serde(rename = "bocha")]
-    Bocha,
-    #[serde(rename = "searxng")]
-    Searxng,
-}
-
-impl WebSearchEngine {
-    pub const ALL: [WebSearchEngine; 6] = [
-        WebSearchEngine::Auto,
-        WebSearchEngine::Tavily,
-        WebSearchEngine::Exa,
-        WebSearchEngine::Brave,
-        WebSearchEngine::Bocha,
-        WebSearchEngine::Searxng,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            WebSearchEngine::Auto => "auto",
-            WebSearchEngine::Tavily => "tavily",
-            WebSearchEngine::Exa => "exa",
-            WebSearchEngine::Brave => "brave",
-            WebSearchEngine::Bocha => "bocha",
-            WebSearchEngine::Searxng => "searxng",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum WebSearchEngine {
+        #[default]
+        Auto => "auto",
+        Tavily => "tavily",
+        Exa => "exa",
+        Brave => "brave",
+        Bocha => "bocha",
+        Searxng => "searxng",
     }
 }
 
@@ -201,32 +91,13 @@ pub struct WebSearchUpdate {
     pub base_url: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ProviderVerificationStatus {
-    #[default]
-    #[serde(rename = "unverified")]
-    Unverified,
-    #[serde(rename = "verified")]
-    Verified,
-    #[serde(rename = "failed")]
-    Failed,
-}
-
-impl ProviderVerificationStatus {
-    pub const ALL: [ProviderVerificationStatus; 3] = [
-        ProviderVerificationStatus::Unverified,
-        ProviderVerificationStatus::Verified,
-        ProviderVerificationStatus::Failed,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ProviderVerificationStatus::Unverified => "unverified",
-            ProviderVerificationStatus::Verified => "verified",
-            ProviderVerificationStatus::Failed => "failed",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum ProviderVerificationStatus {
+        #[default]
+        Unverified => "unverified",
+        Verified => "verified",
+        Failed => "failed",
     }
 }
 

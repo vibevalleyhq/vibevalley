@@ -441,7 +441,7 @@ fn provider_refuse(key: &str, adapter: ProviderConnectionAdapter) -> ApiError {
 }
 
 /// A GET to a provider API: the parsed 2xx body, else its failure in the user's words.
-async fn provider_get_async(
+async fn provider_get(
     fetch: &Arc<dyn Fetch>,
     adapter: ProviderConnectionAdapter,
     key: &Secret,
@@ -537,14 +537,14 @@ fn parse_price_per_million(val: Option<&Value>) -> Option<f64> {
     Some((per_million * 1_000_000.0).round() / 1_000_000.0)
 }
 
-async fn fetch_models_for_adapter_async(
+async fn fetch_models_for_adapter(
     fetch: &Arc<dyn Fetch>,
     adapter: ProviderConnectionAdapter,
     base_url: Option<&str>,
     key: &Secret,
 ) -> Result<Vec<ProviderModel>, ApiError> {
     let base = base_url.unwrap_or_else(|| default_base_url(adapter)).trim_end_matches('/');
-    let list = provider_get_async(fetch, adapter, key, &format!("{base}/models"), &[], Duration::from_secs(15)).await?;
+    let list = provider_get(fetch, adapter, key, &format!("{base}/models"), &[], Duration::from_secs(15)).await?;
     let object_ok = list.get("object").is_none_or(|o| o == "list");
     let data = list["data"]
         .as_array()
@@ -685,7 +685,7 @@ impl Provider {
         Ok(())
     }
 
-    async fn store_discovery_async(
+    async fn store_discovery(
         &self,
         connection: &str,
         expected_revision: i64,
@@ -729,15 +729,14 @@ impl Provider {
     pub async fn verify_async(&self, r: &ProviderVerifyRequest) -> Result<ProviderStatus, ApiError> {
         let (adapter, base_url, key) = self.target_at(&r.connection, r.revision)?;
         let checked_at = self.clock.now_ms();
-        match fetch_models_for_adapter_async(&self.fetch, adapter, base_url.as_deref(), &key).await {
+        match fetch_models_for_adapter(&self.fetch, adapter, base_url.as_deref(), &key).await {
             Ok(models) => {
                 let verification = ProviderVerification {
                     status: ProviderVerificationStatus::Verified,
                     checked_at: Some(checked_at),
                     error: None,
                 };
-                self.store_discovery_async(&r.connection, r.revision, adapter, Some(models), verification)
-                    .await?;
+                self.store_discovery(&r.connection, r.revision, adapter, Some(models), verification).await?;
             }
             Err(err) => {
                 let verification = ProviderVerification {
@@ -745,7 +744,7 @@ impl Provider {
                     checked_at: Some(checked_at),
                     error: Some(err.message),
                 };
-                self.store_discovery_async(&r.connection, r.revision, adapter, None, verification).await?;
+                self.store_discovery(&r.connection, r.revision, adapter, None, verification).await?;
             }
         }
         Ok(self.setting.provider_status())
@@ -771,7 +770,7 @@ impl Provider {
             query.push(("status", st.clone()));
         }
         let base = base_url.as_deref().unwrap_or_else(|| default_base_url(adapter)).trim_end_matches('/');
-        let got = provider_get_async(&self.fetch, adapter, &key, &format!("{base}/audio/voices"), &query, Duration::from_secs(30)).await?;
+        let got = provider_get(&self.fetch, adapter, &key, &format!("{base}/audio/voices"), &query, Duration::from_secs(30)).await?;
         let bad = || provider_refuse("server.provider.invalidResponse", adapter);
         let data = got["data"]
             .as_array()

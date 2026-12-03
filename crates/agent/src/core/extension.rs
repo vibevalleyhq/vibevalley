@@ -123,7 +123,7 @@ impl<'a> DurableHookCtx<'a> {
         let scope = scope.to_owned();
         let scope_id = scope_id.to_owned();
         self.store
-            .read_async(move |tx| Box::pin(async move { read_doc::<D>(tx, &scope, &scope_id).await }))
+            .read(move |tx| Box::pin(async move { read_doc::<D>(tx, &scope, &scope_id).await }))
             .await
     }
 
@@ -131,14 +131,14 @@ impl<'a> DurableHookCtx<'a> {
         let conv = self.conversation_id.to_owned();
         let value = serde_json::to_value(state)?;
         self.store
-            .write_async(move |tx| Box::pin(async move { tx.put_document_async(CONVERSATION_SCOPE, &conv, D::KIND, &value).await }))
+            .write(move |tx| Box::pin(async move { tx.put_document(CONVERSATION_SCOPE, &conv, D::KIND, &value).await }))
             .await
     }
 
     pub async fn update_doc<D: DocSpec>(&self, f: impl FnOnce(&mut D::State) -> durable::Result<()> + Send + 'static) -> durable::Result<D::State> {
         let conv = self.conversation_id.to_owned();
         self.store
-            .write_async(move |tx| Box::pin(async move { update_doc::<D>(tx, CONVERSATION_SCOPE, &conv, f).await }))
+            .write(move |tx| Box::pin(async move { update_doc::<D>(tx, CONVERSATION_SCOPE, &conv, f).await }))
             .await
     }
 }

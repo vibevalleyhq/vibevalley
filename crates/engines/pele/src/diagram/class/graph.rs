@@ -12,16 +12,6 @@ pub enum NodeShape {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EndMarker {
-    Aggregation,
-    Extension,
-    Composition,
-    Dependency,
-    Lollipop,
-    None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgePattern {
     Solid,
     Dashed,
@@ -50,8 +40,8 @@ pub struct GraphEdge {
     pub source: i32,
     pub target: i32,
     pub label: Option<String>,
-    pub arrow_type_start: EndMarker,
-    pub arrow_type_end: EndMarker,
+    pub arrow_type_start: RelationEnd,
+    pub arrow_type_end: RelationEnd,
     pub start_label_right: String,
     pub end_label_left: String,
     pub pattern: EdgePattern,
@@ -62,17 +52,6 @@ pub struct GraphEdge {
 pub struct ClassGraph {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
-}
-
-const fn marker_of(end: RelationEnd) -> EndMarker {
-    match end {
-        RelationEnd::Type(RelationType::Aggregation) => EndMarker::Aggregation,
-        RelationEnd::Type(RelationType::Extension) => EndMarker::Extension,
-        RelationEnd::Type(RelationType::Composition) => EndMarker::Composition,
-        RelationEnd::Type(RelationType::Dependency) => EndMarker::Dependency,
-        RelationEnd::Type(RelationType::Lollipop) => EndMarker::Lollipop,
-        RelationEnd::None => EndMarker::None,
-    }
 }
 
 /// Resolves a parsed class diagram into the nodes and edges that are drawn. With `hierarchical`
@@ -162,8 +141,8 @@ pub fn build_class_graph(model: &ClassDb, hierarchical: bool) -> ClassGraph {
                 source: nodes.len() as i32,
                 target: target_idx as i32,
                 label: None,
-                arrow_type_start: EndMarker::None,
-                arrow_type_end: EndMarker::None,
+                arrow_type_start: RelationEnd::None,
+                arrow_type_end: RelationEnd::None,
                 start_label_right: String::new(),
                 end_label_left: String::new(),
                 pattern: EdgePattern::Dotted,
@@ -222,8 +201,8 @@ pub fn build_class_graph(model: &ClassDb, hierarchical: bool) -> ClassGraph {
             source,
             target,
             label: relation.title.clone(),
-            arrow_type_start: marker_of(type1),
-            arrow_type_end: marker_of(type2),
+            arrow_type_start: type1,
+            arrow_type_end: type2,
             start_label_right: if relation.relation_title1 == "none" {
                 String::new()
             } else {

@@ -9,7 +9,7 @@ use crate::rust_scan::{
 };
 
 const CONCURRENCY_DOC: &str = "docs/style/rust-async-concurrency.md";
-const SPINE_DOC: &str = "docs/architecture-topology.md";
+const SPINE_DOC: &str = "docs/architecture.md";
 const NAMING_DOC: &str = "docs/style/naming.md";
 
 /// Zero-ceiling ratchet for non-test `rt::block_on(` calls under `crates/server/src/`
@@ -28,9 +28,12 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// Shrink-only ceiling for non-test lines containing CJK string literals across
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
 /// user-facing copy belongs in `crates/i18n/locales`).
-pub const CJK_LITERAL_CEILING: usize = 497;
-pub const MIRROR_ENUM_BRANCH_CEILING: usize = 102;
-pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1180;
+pub const CJK_LITERAL_CEILING: usize = 32;
+pub const MIRROR_ENUM_BRANCH_CEILING: usize = 1;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 659;
+/// Shrink-only ceiling for non-test raw `.join(` path calls in security-sensitive storage/tool zones
+/// (`crates/note/src/storage.rs`, `crates/server/src/storage/`, `crates/server/src/agent/tool/`; #352).
+pub const RAW_PATH_JOIN_CEILING: usize = 67;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
@@ -53,6 +56,7 @@ pub enum RustRatchetRule {
     NoUnboundedCommandOutput,
     NoScatteredVibeValleyEnv,
     RedundantAsyncSuffixCeiling,
+    RawPathJoinCeiling,
 }
 
 impl RustRatchetRule {
@@ -76,6 +80,7 @@ impl RustRatchetRule {
             Self::NoUnboundedCommandOutput => "no-unbounded-command-output",
             Self::NoScatteredVibeValleyEnv => "no-scattered-vibevalley-env",
             Self::RedundantAsyncSuffixCeiling => "redundant-async-suffix-ceiling",
+            Self::RawPathJoinCeiling => "raw-path-join-ceiling",
         }
     }
 }
@@ -98,6 +103,7 @@ pub struct AuditRatchetsResult {
     pub cjk_literal_count: usize,
     pub mirror_enum_branch_count: usize,
     pub redundant_async_suffix_count: usize,
+    pub raw_path_join_count: usize,
     pub violations: Vec<RatchetViolation>,
 }
 
@@ -106,6 +112,7 @@ struct RatchetCounts {
     cjk_literal: usize,
     mirror_enum_branch: usize,
     redundant_async_suffix: usize,
+    raw_path_join: usize,
 }
 
 /// Strips TOML `#` comments outside string literals while keeping string values and line numbers intact.
@@ -1183,15 +1190,84 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
         });
     }
 
+    let raw_path_join_sites = collect_raw_path_join_sites(&sorted, &excluded_server_tests);
+    if raw_path_join_sites.len() > RAW_PATH_JOIN_CEILING {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::RawPathJoinCeiling,
+            file: "crates/".to_owned(),
+            line: 1,
+            message: format!(
+                "raw `.join(` path calls in storage/note/agent/tool reached {}, exceeding shrink-only ceiling {}",
+                raw_path_join_sites.len(),
+                RAW_PATH_JOIN_CEILING
+            ),
+            fix: "Construct confined paths via `vibevalley_kit::fs::RootedPath` + `RelPath`/`NoteId`/`AttachmentId` (#311, #352).".to_owned(),
+            see: "crates/kit/src/fs/rooted.rs",
+            details: raw_path_join_sites
+                .iter()
+                .take(15)
+                .map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet))
+                .collect(),
+        });
+    }
+
     (
         RatchetCounts {
             server_block_on: block_on_sites.len(),
             cjk_literal: cjk_sites.len(),
             mirror_enum_branch: mirror_sites.len(),
             redundant_async_suffix: async_suffix_sites.len(),
+            raw_path_join: raw_path_join_sites.len(),
         },
         violations,
     )
+}
+
+fn is_raw_path_join_audited_path(rel_path: &str) -> bool {
+    (rel_path == "crates/note/src/storage.rs" || rel_path.starts_with("crates/server/src/storage/") || rel_path.starts_with("crates/server/src/agent/tool/"))
+        && rel_path.ends_with(".rs")
+        && !rel_path.ends_with("_tests.rs")
+        && !rel_path.ends_with("/tests.rs")
+        && !rel_path.contains("/tests/")
+}
+
+fn line_has_raw_path_join(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    let Some(pos) = code.find(".join(") else {
+        return false;
+    };
+    let rest = &code[pos + ".join(".len()..];
+    if rest.starts_with("\",") || rest.starts_with("\"\\n\"") || rest.starts_with("\" \"") || rest.starts_with("\"\"") || rest.starts_with("\"/\"") {
+        return false;
+    }
+    if rest.contains("as_rel_path()") || rest.starts_with("&sid") || rest.starts_with("&rel_path") {
+        return false;
+    }
+    true
+}
+
+fn collect_raw_path_join_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<RedundantAsyncSuffixSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_raw_path_join_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_raw_path_join(line) {
+                sites.push(RedundantAsyncSuffixSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().to_owned(),
+                });
+            }
+        }
+    }
+    sites
 }
 
 fn is_redundant_async_suffix_audited_path(rel_path: &str) -> bool {
@@ -1670,6 +1746,7 @@ pub fn audit_workspace_ratchets(root: &Path, ceiling: Option<usize>) -> Result<A
         cjk_literal_count: counts.cjk_literal,
         mirror_enum_branch_count: counts.mirror_enum_branch,
         redundant_async_suffix_count: counts.redundant_async_suffix,
+        raw_path_join_count: counts.raw_path_join,
         violations,
     })
 }
@@ -1705,7 +1782,7 @@ pub fn run(root: &Path) -> Result<i32, String> {
         return Ok(1);
     }
     println!(
-        "rust ratchets: {} files ok (server block_on={}/{}, cjk={}/{}, mirror_enum={}/{}, redundant_async={}/{})",
+        "rust ratchets: {} files ok (server block_on={}/{}, cjk={}/{}, mirror_enum={}/{}, redundant_async={}/{}, raw_path_join={}/{})",
         result.files_scanned,
         result.server_block_on_count,
         result.server_block_on_ceiling,
@@ -1715,6 +1792,8 @@ pub fn run(root: &Path) -> Result<i32, String> {
         MIRROR_ENUM_BRANCH_CEILING,
         result.redundant_async_suffix_count,
         REDUNDANT_ASYNC_SUFFIX_CEILING,
+        result.raw_path_join_count,
+        RAW_PATH_JOIN_CEILING,
     );
     Ok(0)
 }
@@ -2218,5 +2297,12 @@ pub struct Sample {
         assert!(line_has_async_fn_async_suffix("async fn run_async() {}"));
         assert!(!line_has_async_fn_async_suffix("    pub async fn send_frame(&self) {}"));
         assert!(!line_has_async_fn_async_suffix("    // pub async fn foo_async() {}"));
+    }
+
+    #[test]
+    fn raw_path_join_scanner_flags_path_joins_and_ignores_string_and_rooted_joins() {
+        assert!(line_has_raw_path_join("let p = self.cache_root.join(id);"));
+        assert!(!line_has_raw_path_join("let s = parts.join(\", \");"));
+        assert!(!line_has_raw_path_join("let p = root.join(&note_id.as_rel_path())?;"));
     }
 }

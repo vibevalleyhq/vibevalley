@@ -57,7 +57,7 @@ impl TaskContext {
     }
 
     async fn live_task(&self, tx: &Read<'_>) -> Result<Task> {
-        let task = tx.task_async(&self.task.id).await?;
+        let task = tx.task(&self.task.id).await?;
         if self.is_cancelled() || task.status != TaskStatus::Running {
             return Err(Error::Invalid("phase is no longer running".into()));
         }
@@ -68,7 +68,7 @@ impl TaskContext {
         let data = data.clone();
         let tc = self.clone();
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = tc.live_task(tx).await?;
                     task.checkpoint = data;
@@ -76,7 +76,7 @@ impl TaskContext {
                     let phase = task.phase_name.clone();
                     let task_id = task.id.clone();
                     let at_ms = tx.now_ms;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     tx.record_telemetry(TelemetryEvent::Checkpoint { task_id, phase, at_ms });
                     Ok(())
                 })
@@ -96,7 +96,7 @@ impl TaskContext {
         let tc = self.clone();
         if let Some(value) = self
             .store
-            .read_async(move |r| Box::pin(async move { Ok(tc.live_task(r).await?.memo.get(&key_owned).cloned()) }))
+            .read(move |r| Box::pin(async move { Ok(tc.live_task(r).await?.memo.get(&key_owned).cloned()) }))
             .await?
         {
             return Ok(value);
@@ -105,7 +105,7 @@ impl TaskContext {
         let key_owned = key.to_owned();
         let tc = self.clone();
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut task = tc.live_task(tx).await?;
                     if let Some(prev) = task.memo.get(&key_owned) {
@@ -115,7 +115,7 @@ impl TaskContext {
                         .as_object_mut()
                         .ok_or_else(|| Error::Invalid("task memo must be an object".into()))?
                         .insert(key_owned, value.clone());
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     Ok(value)
                 })
             })
@@ -129,10 +129,10 @@ impl TaskContext {
         }
         let tc = self.clone();
         self.store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     tc.live_task(tx).await?;
-                    tx.create_task_async(task).await
+                    tx.create_task(task).await
                 })
             })
             .await
@@ -176,7 +176,7 @@ impl Owner {
         self.coordinator.lock().take()
     }
 
-    async fn close_async(&self) {
+    async fn close(&self) {
         if let Some(handle) = self.signal_shutdown() {
             let _ = handle.await;
         }
@@ -251,7 +251,7 @@ impl Scheduler {
         if e.shutdown.is_cancelled() {
             return Err(Error::Closed);
         }
-        let result = e.store.write_async(move |tx| Box::pin(async move { tx.create_task_async(task).await })).await?;
+        let result = e.store.write(move |tx| Box::pin(async move { tx.create_task(task).await })).await?;
         e.rt.lock().started = true;
         e.wake.notify_one();
         Ok(result)
@@ -263,10 +263,10 @@ impl Scheduler {
         let key = key.map(str::to_owned);
         let payload = payload.clone();
         self.store()
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    let signal = tx.send_signal_async(&id, &name, key.as_deref(), &payload).await?;
-                    if let Ok(mut task) = tx.task_async(&id).await
+                    let signal = tx.send_signal(&id, &name, key.as_deref(), &payload).await?;
+                    if let Ok(mut task) = tx.task(&id).await
                         && task.status == TaskStatus::Sleeping
                     {
                         wake_sleep(tx, &mut task).await?;
@@ -286,22 +286,22 @@ impl Scheduler {
         let active_ids: HashSet<String> = e.rt.lock().active.keys().cloned().collect();
         let aborts = e
             .store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
                     let mut aborts = vec![];
-                    for t in tx.active_tasks_async().await? {
+                    for t in tx.active_tasks().await? {
                         if active_ids.contains(&t.id) {
                             continue;
                         }
-                        let mut t = tx.task_async(&t.id).await?;
+                        let mut t = tx.task(&t.id).await?;
                         match t.status {
                             TaskStatus::Running | TaskStatus::Completing => {
                                 if !t.is_model_task {
                                     t.restart_count = t.restart_count.saturating_add(1);
                                     if t.restart_count >= t.restart_limit {
-                                        tx.update_task_async(&t).await?;
+                                        tx.update_task(&t).await?;
                                         aborts.extend(abort_tree(tx, &t.id, "restart_limit").await?);
-                                        tx.alert_async(
+                                        tx.alert(
                                             Some(&t.conversation_id),
                                             &json!({
                                                 "kind": "restart_limit",
@@ -317,7 +317,7 @@ impl Scheduler {
                                     }
                                 }
                                 t.status = TaskStatus::Pending;
-                                tx.update_task_async(&t).await?;
+                                tx.update_task(&t).await?;
                             }
                             TaskStatus::Sleeping => {
                                 wake_sleep(tx, &mut t).await?;
@@ -348,10 +348,7 @@ impl Scheduler {
             return Err(Error::Closed);
         }
         let id = id.to_owned();
-        let order = e
-            .store
-            .write_async(move |tx| Box::pin(async move { abort_tree(tx, &id, "aborted").await }))
-            .await?;
+        let order = e.store.write(move |tx| Box::pin(async move { abort_tree(tx, &id, "aborted").await })).await?;
         let mut rt = e.rt.lock();
         record_abort(&mut rt, order);
         Ok(())
@@ -370,7 +367,7 @@ impl Scheduler {
         let id_owned = id.to_owned();
         loop {
             let task_id = id_owned.clone();
-            let t = self.store().read_async(move |r| Box::pin(async move { r.task_async(&task_id).await })).await?;
+            let t = self.store().read(move |r| Box::pin(async move { r.task(&task_id).await })).await?;
             if t.status == TaskStatus::Terminal {
                 return Ok(t);
             }
@@ -398,7 +395,7 @@ impl Scheduler {
     }
 
     pub async fn close(&self) {
-        self.0.close_async().await;
+        self.0.close().await;
     }
 }
 
@@ -417,18 +414,18 @@ async fn abort_tree(tx: &mut Tx<'_>, id: &str, reason: &str) -> Result<Vec<Strin
     while let Some((next, post)) = stack.pop() {
         if !post {
             if visited.insert(next.clone()) {
-                let children = tx.children_async(&next).await?;
+                let children = tx.children(&next).await?;
                 stack.push((next, true));
                 stack.extend(children.into_iter().rev().map(|c| (c.id, false)));
             }
         } else {
-            let mut task = tx.task_async(&next).await?;
+            let mut task = tx.task(&next).await?;
             if task.status != TaskStatus::Terminal {
                 task.status = TaskStatus::Terminal;
                 task.terminal_reason = if next == id { reason.into() } else { "aborted".into() };
                 task.wake_until_ms = 0;
                 task.wait_signal_name.clear();
-                tx.update_task_async(&task).await?;
+                tx.update_task(&task).await?;
                 order.push(next);
             }
         }
@@ -440,7 +437,7 @@ async fn wake_sleep(tx: &mut Tx<'_>, t: &mut Task) -> Result<bool> {
     let sig = if t.wait_signal_name.is_empty() {
         None
     } else {
-        tx.consume_first_signal_async(&t.id, &t.wait_signal_name).await?
+        tx.consume_first_signal(&t.id, &t.wait_signal_name).await?
     };
     if sig.is_none() && (t.wake_until_ms <= 0 || t.wake_until_ms > tx.now_ms) {
         return Ok(false);
@@ -454,7 +451,7 @@ async fn wake_sleep(tx: &mut Tx<'_>, t: &mut Task) -> Result<bool> {
     t.status = TaskStatus::Pending;
     t.wake_until_ms = 0;
     t.wait_signal_name.clear();
-    tx.update_task_async(t).await?;
+    tx.update_task(t).await?;
     Ok(true)
 }
 
@@ -462,7 +459,7 @@ async fn wake_children(tx: &mut Tx<'_>, t: &mut Task) -> Result<bool> {
     let mut completed = 0;
     let mut failed = 0;
     for id in &t.wait_task_ids {
-        match tx.task_async(id).await {
+        match tx.task(id).await {
             Ok(c) if c.status == TaskStatus::Terminal => {
                 if c.terminal_reason == "completed" {
                     completed += 1;
@@ -484,7 +481,7 @@ async fn wake_children(tx: &mut Tx<'_>, t: &mut Task) -> Result<bool> {
     };
     if ready {
         t.status = TaskStatus::Pending;
-        tx.update_task_async(t).await?;
+        tx.update_task(t).await?;
     }
     Ok(ready)
 }
@@ -558,11 +555,11 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
     };
     let (claimed, nearest) = e
         .store
-        .write_async(move |tx| {
+        .write(move |tx| {
             Box::pin(async move {
                 let mut claimed = vec![];
                 let mut nearest: Option<i64> = None;
-                for mut task in tx.active_tasks_async().await? {
+                for mut task in tx.active_tasks().await? {
                     if active_ids.contains(&task.id) {
                         continue;
                     }
@@ -581,11 +578,11 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
                         continue;
                     }
                     task.status = TaskStatus::Running;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     let signal = task.memo.get(WOKEN).map(|v| serde_json::from_value(v.clone())).transpose()?;
                     let mut children = vec![];
                     for id in &task.wait_task_ids {
-                        match tx.task_async(id).await {
+                        match tx.task(id).await {
                             Ok(t) => children.push(t),
                             Err(Error::Missing(_)) => {}
                             Err(e) => return Err(e),
@@ -657,11 +654,7 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
             let mut final_outcome = outcome_label.to_owned();
             let aborted_order = if !engine.shutdown.is_cancelled() && !cancel_check.is_cancelled() {
                 let tid = task_id.clone();
-                match engine
-                    .store
-                    .write_async(move |tx| Box::pin(async move { advance(tx, &tid, outcome).await }))
-                    .await
-                {
+                match engine.store.write(move |tx| Box::pin(async move { advance(tx, &tid, outcome).await })).await {
                     Ok(order) => {
                         if !order.is_empty() && final_outcome != "fail" {
                             final_outcome = "aborted".into();
@@ -709,7 +702,7 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
 }
 
 async fn advance(tx: &mut Tx<'_>, id: &str, outcome: Transition) -> Result<Vec<String>> {
-    let mut t = tx.task_async(id).await?;
+    let mut t = tx.task(id).await?;
     if t.status != TaskStatus::Running {
         return Ok(vec![]);
     }
@@ -752,12 +745,12 @@ async fn advance(tx: &mut Tx<'_>, id: &str, outcome: Transition) -> Result<Vec<S
             t.terminal_reason = "completed".into();
             t.result = result;
             t.error_text.clear();
-            tx.update_task_async(&t).await?;
+            tx.update_task(&t).await?;
             return Ok(vec![]);
         }
         Transition::Fail(err) => {
             t.error_text = err;
-            tx.update_task_async(&t).await?;
+            tx.update_task(&t).await?;
             return abort_tree(tx, id, "failed").await;
         }
     };
@@ -770,7 +763,7 @@ async fn advance(tx: &mut Tx<'_>, id: &str, outcome: Transition) -> Result<Vec<S
     if let Some(data) = checkpoint {
         t.checkpoint = data;
     }
-    tx.update_task_async(&t).await?;
+    tx.update_task(&t).await?;
     match t.status {
         TaskStatus::Sleeping => {
             wake_sleep(tx, &mut t).await?;
@@ -809,12 +802,10 @@ mod tests {
         parent.id = "parent-waiter".into();
         let parent_id = parent.id.clone();
         let sub_id = store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("child-conv", "mock").await?;
-                    let (sub, _) = tx
-                        .submit_async("child-conv", "req-1", "prompt", &json!({"text":"hi"}), Some(&parent_id))
-                        .await?;
+                    tx.create_conversation("child-conv", "mock").await?;
+                    let (sub, _) = tx.submit("child-conv", "req-1", "prompt", &json!({"text":"hi"}), Some(&parent_id)).await?;
                     Ok(sub.id)
                 })
             })
@@ -823,14 +814,14 @@ mod tests {
 
         let mut changes = store.subscribe_tasks()?;
         let deadline = Instant::now() + Duration::from_secs(2);
-        while store.read_async(|r| Box::pin(async move { r.task_async("parent-waiter").await })).await?.status != TaskStatus::Sleeping {
+        while store.read(|r| Box::pin(async move { r.task("parent-waiter").await })).await?.status != TaskStatus::Sleeping {
             assert!(Instant::now() < deadline, "parent failed to reach Sleeping");
             let _ = vibevalley_kit::task::timeout(Duration::from_millis(50), changes.recv()).await;
         }
 
         let t0 = Instant::now();
         store
-            .write_async(move |tx| Box::pin(async move { tx.settle_async(&sub_id, super::super::SubmissionStatus::Done, &json!({"ok": 1})).await }))
+            .write(move |tx| Box::pin(async move { tx.settle(&sub_id, super::super::SubmissionStatus::Done, &json!({"ok": 1})).await }))
             .await?;
         let done = scheduler.wait("parent-waiter", Duration::from_secs(2)).await?;
         assert_eq!(done.terminal_reason, "completed");
@@ -869,12 +860,10 @@ mod tests {
         parent.id = "parent-early".into();
         let parent_id = parent.id.clone();
         let sub_id = store
-            .write_async(move |tx| {
+            .write(move |tx| {
                 Box::pin(async move {
-                    tx.create_conversation_async("child-early", "mock").await?;
-                    let (sub, _) = tx
-                        .submit_async("child-early", "req-early", "prompt", &json!({"text":"hi"}), Some(&parent_id))
-                        .await?;
+                    tx.create_conversation("child-early", "mock").await?;
+                    let (sub, _) = tx.submit("child-early", "req-early", "prompt", &json!({"text":"hi"}), Some(&parent_id)).await?;
                     Ok(sub.id)
                 })
             })
@@ -886,7 +875,7 @@ mod tests {
             .expect("channel open");
 
         store
-            .write_async(move |tx| Box::pin(async move { tx.settle_async(&sub_id, super::super::SubmissionStatus::Done, &json!({"ok": 1})).await }))
+            .write(move |tx| Box::pin(async move { tx.settle(&sub_id, super::super::SubmissionStatus::Done, &json!({"ok": 1})).await }))
             .await?;
         let _ = tx_go.send(());
 
@@ -901,29 +890,27 @@ mod tests {
     async fn abort_tree_terminates_children_before_parent() -> Result<()> {
         let store = Store::sqlite_memory().await?;
         store
-            .write_async(|tx| {
+            .write(|tx| {
                 Box::pin(async move {
                     for (id, owner) in [("root", ""), ("child", "root"), ("grandchild", "child")] {
                         let mut t = Task::new("work", "run");
                         t.id = id.into();
                         t.owner_task_id = owner.into();
                         t.status = TaskStatus::Running;
-                        tx.create_task_async(t).await?;
+                        tx.create_task(t).await?;
                     }
                     Ok(())
                 })
             })
             .await?;
-        let order = store
-            .write_async(|tx| Box::pin(async move { abort_tree(tx, "root", "restart_limit").await }))
-            .await?;
+        let order = store.write(|tx| Box::pin(async move { abort_tree(tx, "root", "restart_limit").await })).await?;
         assert_eq!(order, ["grandchild", "child", "root"]);
         store
-            .read_async(|r| {
+            .read(|r| {
                 Box::pin(async move {
-                    assert_eq!(r.task_async("root").await?.terminal_reason, "restart_limit");
-                    assert_eq!(r.task_async("child").await?.terminal_reason, "aborted");
-                    assert_eq!(r.task_async("grandchild").await?.terminal_reason, "aborted");
+                    assert_eq!(r.task("root").await?.terminal_reason, "restart_limit");
+                    assert_eq!(r.task("child").await?.terminal_reason, "aborted");
+                    assert_eq!(r.task("grandchild").await?.terminal_reason, "aborted");
                     Ok(())
                 })
             })

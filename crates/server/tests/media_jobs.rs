@@ -122,15 +122,12 @@ fn start(dir: &std::path::Path, backend: Arc<Backend>) -> vibevalley_server::App
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let vendor: Arc<dyn Fetch> = Arc::new(VendorFetch(backend.clone()));
     let download: Arc<dyn Fetch> = Arc::new(DownloadFetch(backend));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        media_network: Some((vendor, download)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_media_network(vendor, download),
+    ))
     .unwrap();
     let status = ok(&started, "provider.get", Value::Null);
     if status["image"].is_null() {
@@ -189,7 +186,7 @@ fn generation_is_idempotent_download_retries_without_generating_again_and_librar
     assert_eq!(backend.downloads.load(Ordering::SeqCst), 2);
     assert_eq!(
         std::fs::read(
-            vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap()))
+            vibevalley_kit::rt::block_on(s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap()))
                 .unwrap()
                 .path
         )

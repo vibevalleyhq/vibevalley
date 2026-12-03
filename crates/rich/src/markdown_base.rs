@@ -20,7 +20,7 @@ use nsh_base::text_view::{
 use nsh_core::element::{ImageSrc, image_size};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::{LruCache, hash_str};
+use vibevalley_kit::cache::hash_str;
 
 use crate::canvas::vv_canvas;
 use crate::chart::vv_chart;
@@ -28,6 +28,7 @@ pub(crate) use crate::code_block::VvCodeCopyEvent;
 use crate::code_block::vv_code_block;
 pub(crate) use crate::diagram::VvDiagramPressEvent;
 use crate::diagram::vv_diagram;
+use crate::engine::byte_cache::ByteWeightedLruCache;
 pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
 use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_issue_chip, render_note_pill};
 use crate::math::render_math_element;
@@ -496,6 +497,8 @@ fn render_resolved_image(img: &TextViewImage, uri: String, initial_natural: Opti
         .into_element()
 }
 
+const IMAGE_META_CACHE_MAX_BYTES: usize = 512 * 1024;
+
 struct ImageMetaCacheKey {
     raw_src: String,
     base_dir: Option<String>,
@@ -503,9 +506,23 @@ struct ImageMetaCacheKey {
 
 type ImageMetaEntry = (ResolvedMarkdownImage, Option<(f32, f32)>);
 
-fn image_meta_cache() -> &'static Mutex<LruCache<ImageMetaCacheKey, ImageMetaEntry>> {
-    static CACHE: OnceLock<Mutex<LruCache<ImageMetaCacheKey, ImageMetaEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(IMAGE_META_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn image_meta_entry_bytes(raw_src: &str, base_dir: Option<&str>, entry: &ImageMetaEntry) -> usize {
+    let resolved_bytes = match &entry.0 {
+        ResolvedMarkdownImage::LocalFile { uri, path } => uri.len() + path.as_os_str().len(),
+        ResolvedMarkdownImage::Remote { uri } => uri.len(),
+        ResolvedMarkdownImage::Missing { raw } => raw.len(),
+    };
+    raw_src.len() + base_dir.map_or(0, str::len) + resolved_bytes + 96
+}
+
+fn image_meta_cache() -> &'static Mutex<ByteWeightedLruCache<ImageMetaCacheKey, ImageMetaEntry>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<ImageMetaCacheKey, ImageMetaEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(IMAGE_META_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(IMAGE_META_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
 }
 
 fn resolve_markdown_image_cached(raw_src: &str, base_dir: Option<&str>) -> (ResolvedMarkdownImage, Option<(f32, f32)>) {
@@ -525,6 +542,7 @@ fn resolve_markdown_image_cached(raw_src: &str, base_dir: Option<&str>) -> (Reso
     };
     let entry = (resolved, dims);
     if !matches!(entry.0, ResolvedMarkdownImage::Missing { .. }) {
+        let weight = image_meta_entry_bytes(raw_src, base_dir, &entry);
         let key = ImageMetaCacheKey {
             raw_src: raw_src.to_owned(),
             base_dir: base_dir.map(str::to_owned),
@@ -532,7 +550,7 @@ fn resolve_markdown_image_cached(raw_src: &str, base_dir: Option<&str>) -> (Reso
         image_meta_cache()
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .insert_by(hash, key, entry.clone(), |k| k.raw_src == raw_src && k.base_dir.as_deref() == base_dir);
+            .insert_by(hash, key, entry.clone(), weight, |k| k.raw_src == raw_src && k.base_dir.as_deref() == base_dir);
     }
     entry
 }

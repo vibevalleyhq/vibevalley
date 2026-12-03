@@ -30,6 +30,7 @@ impl Shell {
         self.chrome.native_workspace = true;
         self.chrome.native_diorama = None;
         self.chrome.last_route = Some("/workspace".to_string());
+        self.ensure_workspace_projects_warm(cx);
         self.sync_devtools_route("/workspace");
         self.chrome.workbench.update(cx, |v, cx| v.navigate("/workspace", cx));
         self.publish_host_debug(cx);
@@ -40,6 +41,7 @@ impl Shell {
         if props.get("cwd").is_none() {
             props["cwd"] = json!(self.workspace.ws.active().map(|p| p.root().to_path_buf()));
         }
+        self.chrome.native_diorama = None;
         let view = cx.new(|cx| crate::diorama::DioramaView::new(scene, props, cx));
         let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::diorama::DioramaEvent, window, cx| {
             this.on_diorama_event(event.clone(), window, cx)

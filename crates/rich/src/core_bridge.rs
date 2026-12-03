@@ -6,6 +6,7 @@ use nsh_core::prelude::module;
 use vibevalley_core::{brief, compare, repo, rules, status, tool_preview, trajectory};
 use vibevalley_note as note;
 
+use crate::inline_spans::{self, VvInlineSpan};
 use crate::issue_chip;
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
@@ -82,6 +83,11 @@ impl VvCore {
     /// `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`).
     pub fn wikilink_segments(text: String) -> Wire<Vec<WikiSegment>> {
         Wire(note::links::wikilink_segments(&text))
+    }
+
+    /// Parses inline Markdown into structured spans (nested bold/italic/strike, inline code, links, wikilinks, `#123` refs, and hard breaks).
+    pub fn parse_inline_spans(text: String) -> Vec<VvInlineSpan> {
+        inline_spans::parse_inline_spans_js(&text)
     }
 
     /// Converts Markdown text into canonical doc blocks via `vibevalley_note::doc::markdown_to_blocks`.

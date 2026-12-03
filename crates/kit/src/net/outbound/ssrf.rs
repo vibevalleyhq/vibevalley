@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
-use super::client::{BoxFuture, Fetch, FetchError, Request, Response, execute_request_async, install_tls};
+use super::client::{BoxFuture, Fetch, FetchError, Request, Response, execute_request, install_tls};
 
 /// Returns `true` when `ip` is NOT globally routable (loopback, private RFC 1918,
 /// CGNAT/Tailscale, link-local/cloud metadata, ULA, documentation, multicast, or reserved).
@@ -244,7 +244,7 @@ impl PublicDownload {
             None => resolve.await?,
         };
         let client = pinned_public_client(&host, &addrs).map_err(FetchError::Network)?;
-        execute_request_async(client, r, cancel).await
+        execute_request(client, r, cancel).await
     }
 }
 

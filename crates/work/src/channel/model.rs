@@ -705,7 +705,7 @@ impl ChatModel {
 
     /// `counted`: a channel as a page lists it, with the user's unread and
     /// a title.
-    pub(super) async fn counted_async(&self, host: &dyn ChannelHost, row: &ChannelRow) -> Result<Channel, ApiError> {
+    pub(super) async fn counted(&self, host: &dyn ChannelHost, row: &ChannelRow) -> Result<Channel, ApiError> {
         let viewer = local_user_id();
         let n = match row.notify.as_str() {
             "none" => 0,
@@ -727,9 +727,9 @@ impl ChatModel {
         Ok(self.to_channel(row, n, title, last.as_ref()))
     }
 
-    /// Batched equivalent of [`Self::counted_async`] resolving unreads, root thread titles,
+    /// Batched equivalent of [`Self::counted`] resolving unreads, root thread titles,
     /// and last messages in constant O(1) SQL queries instead of 3N sequential queries.
-    pub(super) async fn counted_batch_async(
+    pub(super) async fn counted_batch(
         &self,
         host: &dyn ChannelHost,
         rows: &[ChannelRow],
@@ -860,7 +860,7 @@ impl ChatModel {
 
     /// A participant's unread: the channel given, or the one its home is
     /// in (else the default), and the threads it follows.
-    pub(super) async fn unread_of_async(&self, host: &dyn ChannelHost, who: &str, in_channel: Option<&str>) -> Result<Vec<ChannelUnread>, ApiError> {
+    pub(super) async fn unread_of(&self, host: &dyn ChannelHost, who: &str, in_channel: Option<&str>) -> Result<Vec<ChannelUnread>, ApiError> {
         let channel = in_channel
             .map(str::to_string)
             .or_else(|| self.home_of(who).and_then(|h| self.top_of_row(self.channel(&h)).map(|t| t.id.clone())))
@@ -908,7 +908,7 @@ impl ChatModel {
 
     /// `answersOf`: a helper's words answer the session that last named it
     /// there since it last spoke.
-    pub(super) async fn answers_of_async(&self, host: &dyn ChannelHost, row: &MsgRow) -> Result<Option<String>, ApiError> {
+    pub(super) async fn answers_of(&self, host: &dyn ChannelHost, row: &MsgRow) -> Result<Option<String>, ApiError> {
         if row.kind != "chat" || row.sender_kind != "agent" || self.is_orchestrator_seat(&row.sender_id) {
             return Ok(None);
         }

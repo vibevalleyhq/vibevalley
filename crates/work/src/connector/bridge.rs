@@ -226,7 +226,7 @@ impl Bridge {
         status
     }
 
-    pub async fn status_async(&self) -> ConnectorStatus {
+    pub async fn status(&self) -> ConnectorStatus {
         let pending = self.env.store.count_pending_async(self.id()).await.unwrap_or(0);
         self.status_core(pending)
     }
@@ -246,11 +246,11 @@ impl Bridge {
         }
     }
 
-    async fn tell_async(&self) {
+    async fn tell(&self) {
         if self.closing() {
             return;
         }
-        let status = self.status_async().await;
+        let status = self.status().await;
         self.publish_status(status);
     }
 
@@ -264,13 +264,13 @@ impl Bridge {
         true
     }
 
-    async fn set_err_async(&self, e: impl Into<String>) {
+    async fn set_err(&self, e: impl Into<String>) {
         if self.record_err(e) {
-            self.tell_async().await;
+            self.tell().await;
         }
     }
 
-    async fn clear_transient_err_async(&self) {
+    async fn clear_transient_err(&self) {
         let now_ms = self.env.store.now();
         let changed = {
             let mut s = self.shown.lock();
@@ -282,7 +282,7 @@ impl Bridge {
             }
         };
         if changed {
-            self.tell_async().await;
+            self.tell().await;
         }
     }
 
@@ -302,35 +302,35 @@ impl Bridge {
         }
     }
 
-    async fn apply_loaded_async(&self, account: Option<Account>, err: Option<String>) {
+    async fn apply_loaded(&self, account: Option<Account>, err: Option<String>) {
         self.record_loaded(account, err);
-        self.tell_async().await;
+        self.tell().await;
     }
 
-    async fn reload_async(&self) -> Result<(), ApiError> {
-        self.reload_with_err_async(None).await
+    async fn reload(&self) -> Result<(), ApiError> {
+        self.reload_with_err(None).await
     }
 
     /// Updates account and error under one lock so observers never see a torn status (e.g. `paused` with empty `error`).
-    async fn reload_with_err_async(&self, err: Option<String>) -> Result<(), ApiError> {
+    async fn reload_with_err(&self, err: Option<String>) -> Result<(), ApiError> {
         let account = self.env.store.account_async(self.id()).await?.map(Account::from);
-        self.apply_loaded_async(account, err).await;
+        self.apply_loaded(account, err).await;
         Ok(())
     }
 
     /// Whether the pause was kept.
-    async fn pause_async(&self) -> bool {
+    async fn pause(&self) -> bool {
         let until = self.env.store.now() + STALE_PAUSE_MS;
         match self.env.store.pause_async(self.id(), Some(until)).await {
-            Ok(()) => match self.reload_with_err_async(Some(t("server.connector.expired", &[]))).await {
+            Ok(()) => match self.reload_with_err(Some(t("server.connector.expired", &[]))).await {
                 Ok(()) => true,
                 Err(e) => {
-                    self.set_err_async(e.message).await;
+                    self.set_err(e.message).await;
                     false
                 }
             },
             Err(e) => {
-                self.set_err_async(e.message).await;
+                self.set_err(e.message).await;
                 false
             }
         }
@@ -341,47 +341,47 @@ impl Bridge {
     }
 
     /// Something that decides what still goes out changed (a read, newer words): the worker looks again.
-    pub async fn changed_async(&self) {
+    pub async fn changed(&self) {
         self.wake();
-        self.tell_async().await;
+        self.tell().await;
     }
 
     /// Queues a pre-formatted channel message to go out to the paired peer.
-    pub async fn offer_text_async(self: &Arc<Self>, message_id: &str, text: &str) {
+    pub async fn offer_text(self: &Arc<Self>, message_id: &str, text: &str) {
         if self.snapshot().filter(|a| !a.user.is_empty()).is_none() {
             return;
         }
         let pieces = split_text(text, self.app.max_chars());
         let at = self.env.store.now();
         match self.env.store.add_outgoing_async(self.id(), message_id, &pieces, at).await {
-            Ok(()) if !pieces.is_empty() => self.changed_async().await,
+            Ok(()) if !pieces.is_empty() => self.changed().await,
             Ok(()) => {}
-            Err(e) => self.set_err_async(e.message).await,
+            Err(e) => self.set_err(e.message).await,
         }
     }
 
     /// A personal notification or scheduled digest pushed directly to the linked peer.
-    pub async fn offer_notification_async(self: &Arc<Self>, message_id: &str, body: &str, at: i64) {
+    pub async fn offer_notification(self: &Arc<Self>, message_id: &str, body: &str, at: i64) {
         if self.snapshot().filter(|a| !a.user.is_empty()).is_none() {
             return;
         }
         let pieces = split_text(body, self.app.max_chars());
         match self.env.store.add_outgoing_once_async(self.id(), message_id, &pieces, at).await {
-            Ok(true) => self.changed_async().await,
+            Ok(true) => self.changed().await,
             Ok(false) => {}
-            Err(e) => self.set_err_async(e.message).await,
+            Err(e) => self.set_err(e.message).await,
         }
     }
 
     /// Withdraws one specific pending push message by exact `message_id`.
-    pub async fn withdraw_push_message_async(self: &Arc<Self>, message_id: &str) {
+    pub async fn withdraw_push_message(self: &Arc<Self>, message_id: &str) {
         if self.env.store.withdraw_async(message_id).await.is_ok() {
-            self.tell_async().await;
+            self.tell().await;
         }
     }
 
     /// Withdraws all pending outgoing rows whose `message_id` starts with `prefix`.
-    pub async fn withdraw_prefix_async(self: &Arc<Self>, prefix: &str) {
+    pub async fn withdraw_prefix(self: &Arc<Self>, prefix: &str) {
         let store = &self.env.store;
         let Ok(listed) = store.pending_outgoing_async(self.id()).await else {
             return;
@@ -393,7 +393,7 @@ impl Bridge {
             }
         }
         if withdrew {
-            self.tell_async().await;
+            self.tell().await;
         }
     }
 
@@ -403,7 +403,7 @@ impl Bridge {
     }
 
     /// Prepares pending outgoing batches asynchronously.
-    async fn prepare_drain_async(self: &Arc<Self>, late: bool) -> Result<Option<DrainPlan>, ()> {
+    async fn prepare_drain(self: &Arc<Self>, late: bool) -> Result<Option<DrainPlan>, ()> {
         let Some(a) = self.snapshot().filter(|a| !a.user.is_empty()) else {
             return Ok(None);
         };
@@ -429,20 +429,20 @@ impl Bridge {
                 Ok(true) => unseen.push(row.message.clone()),
                 Ok(false) => {
                     if let Err(e) = store.withdraw_async(&row.message).await {
-                        self.set_err_async(e.message).await;
+                        self.set_err(e.message).await;
                         return Err(());
                     }
                     settled.push(row.message.clone());
                 }
                 Err(e) => {
-                    self.set_err_async(e.message).await;
+                    self.set_err(e.message).await;
                     return Err(());
                 }
             }
         }
         let pending: Vec<_> = listed.iter().filter(|r| unseen.iter().any(|u| u == &r.message)).collect();
         if !settled.is_empty() {
-            self.tell_async().await;
+            self.tell().await;
         }
         if paused(&a, store.now()) || pending.is_empty() {
             return Ok(None);
@@ -479,7 +479,7 @@ impl Bridge {
     /// Sends what waits, in order; false when some of it is held. Only the worker calls it, so a message sent is
     /// marked before the next is looked at.
     async fn drain(self: &Arc<Self>, late: bool, cancel: &CancellationToken) -> bool {
-        let DrainPlan { account: a, batches } = match self.prepare_drain_async(late).await {
+        let DrainPlan { account: a, batches } = match self.prepare_drain(late).await {
             Ok(Some(plan)) => plan,
             Ok(None) => return true,
             Err(()) => return false,
@@ -492,7 +492,7 @@ impl Bridge {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => {
-                    self.set_err_async(e.message).await;
+                    self.set_err(e.message).await;
                     return false;
                 }
             }
@@ -510,11 +510,11 @@ impl Bridge {
                         }
                         match refused.kind {
                             FailedKind::Stale => {
-                                self.pause_async().await;
+                                self.pause().await;
                             }
                             // Tried again later, and with the user's next message.
-                            FailedKind::Restricted => self.clear_transient_err_async().await,
-                            FailedKind::Failed => self.set_err_async(refused.message).await,
+                            FailedKind::Restricted => self.clear_transient_err().await,
+                            FailedKind::Failed => self.set_err(refused.message).await,
                         }
                         return false;
                     }
@@ -522,11 +522,11 @@ impl Bridge {
             }
             match store.sent_async(&batch.seqs, store.now(), &last_ext).await {
                 Ok(()) => {
-                    self.clear_transient_err_async().await;
-                    self.tell_async().await;
+                    self.clear_transient_err().await;
+                    self.tell().await;
                 }
                 Err(e) => {
-                    self.set_err_async(e.message).await;
+                    self.set_err(e.message).await;
                     return false;
                 }
             }
@@ -534,14 +534,14 @@ impl Bridge {
         true
     }
 
-    async fn quoted_message_id_async(&self, ext: &str) -> Result<Option<String>, Held> {
+    async fn quoted_message_id(&self, ext: &str) -> Result<Option<String>, Held> {
         if ext.is_empty() {
             return Ok(None);
         }
         Ok(self.env.store.message_of_ext_async(self.id(), ext).await?)
     }
 
-    async fn send_reply_receipt_async(self: &Arc<Self>, inbound_id: &str, receipt: &str, cancel: &CancellationToken) -> Result<(), Held> {
+    async fn send_reply_receipt(self: &Arc<Self>, inbound_id: &str, receipt: &str, cancel: &CancellationToken) -> Result<(), Held> {
         let pieces = split_text(receipt, self.app.max_chars());
         let receipt_msg_id = format!("push:receipt:{inbound_id}");
         if self
@@ -550,7 +550,7 @@ impl Bridge {
             .add_outgoing_once_async(self.id(), &receipt_msg_id, &pieces, self.env.store.now())
             .await?
         {
-            self.tell_async().await;
+            self.tell().await;
         }
         self.drain(false, cancel).await;
         Ok(())
@@ -579,7 +579,7 @@ impl Bridge {
                 Step::Ignore
             } else {
                 store.replied_async(id, &m.reply, store.now()).await?;
-                self.reload_async().await?;
+                self.reload().await?;
                 let key = if m.text.is_empty() {
                     String::new()
                 } else {
@@ -600,11 +600,11 @@ impl Bridge {
                         "pairing confirmation was not sent",
                     );
                 }
-                self.tell_async().await;
+                self.tell().await;
                 Ok(None)
             }
             Step::Speak { key } => {
-                let quoted_message_id = self.quoted_message_id_async(&m.quoted).await?;
+                let quoted_message_id = self.quoted_message_id(&m.quoted).await?;
                 let bound_channel_id = self.snapshot().and_then(|a| a.channel);
                 let handled = self
                     .env
@@ -619,13 +619,13 @@ impl Bridge {
                     })
                     .await?;
                 for msg_id in &handled.withdraw_messages {
-                    self.withdraw_push_message_async(msg_id).await;
+                    self.withdraw_push_message(msg_id).await;
                 }
                 for prefix in &handled.withdraw_prefixes {
-                    self.withdraw_prefix_async(prefix).await;
+                    self.withdraw_prefix(prefix).await;
                 }
                 if let Some(reply) = handled.reply_text {
-                    self.send_reply_receipt_async(&m.id, &reply, cancel).await?;
+                    self.send_reply_receipt(&m.id, &reply, cancel).await?;
                     return Ok(handled.delivered_id);
                 }
                 // The user's words withdraw what they answer, before the fresh reply opens the app's delivery window.
@@ -661,7 +661,7 @@ impl Bridge {
                 let taken = match self.drain_inbox(&cancel).await {
                     Ok(()) => true,
                     Err(e) => {
-                        self.set_err_async(e.0).await;
+                        self.set_err(e.0).await;
                         false
                     }
                 };
@@ -691,7 +691,7 @@ impl Bridge {
         .await
     }
 
-    async fn accept_async(&self, messages: Vec<Inbound>, cursor: String) -> Result<(), AppFailed> {
+    async fn accept(&self, messages: Vec<Inbound>, cursor: String) -> Result<(), AppFailed> {
         let named: Vec<ConnectorInboundRow> = messages
             .into_iter()
             .map(|m| {
@@ -716,7 +716,7 @@ impl Bridge {
             Err(e) => {
                 let msg = e.message;
                 if !self.closing() {
-                    self.set_err_async(msg.clone()).await;
+                    self.set_err(msg.clone()).await;
                 }
                 Err(AppFailed::failed(msg))
             }
@@ -737,11 +737,11 @@ impl Bridge {
                         return;
                     }
                     let resumed = match self.env.store.pause_async(id, None).await {
-                        Ok(()) => self.reload_async().await,
+                        Ok(()) => self.reload().await,
                         Err(e) => Err(e),
                     };
                     if let Err(e) = resumed {
-                        self.set_err_async(e.message).await;
+                        self.set_err(e.message).await;
                         if !sleep_cancelable(self.env.reconnect, &cancel).await {
                             return;
                         }
@@ -751,7 +751,7 @@ impl Bridge {
                 let cursor = match self.env.store.account_async(id).await {
                     Ok(row) => row.map(|r| r.cursor).unwrap_or_default(),
                     Err(e) => {
-                        self.set_err_async(e.message).await;
+                        self.set_err(e.message).await;
                         if !sleep_cancelable(self.env.reconnect, &cancel).await {
                             return;
                         }
@@ -759,7 +759,7 @@ impl Bridge {
                     }
                 };
                 let accept = |messages: Vec<Inbound>, cursor: String| -> super::adapter::BoxFuture<'_, Result<(), AppFailed>> {
-                    Box::pin(self.accept_async(messages, cursor))
+                    Box::pin(self.accept(messages, cursor))
                 };
                 let io = Receiving { cursor, accept: &accept };
                 let ended = tokio::select! {
@@ -768,13 +768,13 @@ impl Bridge {
                     ended = self.app.receive(&a.keys, &io) => ended,
                 };
                 if ended.kind == FailedKind::Stale {
-                    let paused_ok = self.pause_async().await;
+                    let paused_ok = self.pause().await;
                     if !paused_ok && !sleep_cancelable(self.env.reconnect, &cancel).await {
                         return;
                     }
                     continue;
                 }
-                self.set_err_async(ended.message).await;
+                self.set_err(ended.message).await;
                 failures += 1;
                 let mut wait = self.env.reconnect;
                 if failures >= 3 {
@@ -839,7 +839,7 @@ impl Bridge {
                         res = &mut login_fut => break res,
                         Some(()) = tell_rx.recv() => {
                             while tell_rx.try_recv().is_some() {}
-                            b.tell_async().await;
+                            b.tell().await;
                         }
                     }
                 }
@@ -883,7 +883,7 @@ impl Bridge {
                     )
                     .await;
                 match kept {
-                    Ok(()) => match self.reload_async().await {
+                    Ok(()) => match self.reload().await {
                         Ok(()) => None,
                         Err(e) => Some(e.message),
                     },
@@ -899,11 +899,11 @@ impl Bridge {
         self.progressed.notify_waiters();
         *current = self.connected();
         drop(current);
-        self.tell_async().await;
+        self.tell().await;
     }
 
-    pub async fn load_async(&self) {
-        if let Err(e) = self.reload_async().await {
+    pub async fn load(&self) {
+        if let Err(e) = self.reload().await {
             tracing::warn!(connector = %self.id().as_str(), error = %e.message, "failed to load connector state");
         }
     }
@@ -917,7 +917,7 @@ impl Bridge {
         }
     }
 
-    pub async fn login_async(self: &Arc<Self>, input: ConnectorLogin) -> ConnectorStatus {
+    pub async fn login(self: &Arc<Self>, input: ConnectorLogin) -> ConnectorStatus {
         let started = {
             let mut current = self.commands.lock().await;
             let going = self.shown.lock().signing_in.is_some();
@@ -942,7 +942,7 @@ impl Bridge {
                 attempt
             }
         };
-        self.tell_async().await;
+        self.tell().await;
         // The answer carries the code when it shows within a moment.
         let deadline = tokio::time::Instant::now() + self.env.moment;
         loop {
@@ -964,22 +964,22 @@ impl Bridge {
                 break;
             }
         }
-        self.status_async().await
+        self.status().await
     }
 
     /// The code the user typed for the login going on; with none going on it is for none.
-    pub async fn verify_async(&self, code: &str) -> ConnectorStatus {
+    pub async fn verify(&self, code: &str) -> ConnectorStatus {
         if let Some(signing) = self.shown.lock().signing_in.as_mut() {
             if signing.progress.state == ConnectorState::Verify {
                 signing.progress.state = ConnectorState::Scanned;
             }
             signing.code = code.trim().to_string();
         }
-        self.tell_async().await;
-        self.status_async().await
+        self.tell().await;
+        self.status().await
     }
 
-    pub async fn logout_async(self: &Arc<Self>) -> ConnectorStatus {
+    pub async fn logout(self: &Arc<Self>) -> ConnectorStatus {
         {
             let mut current = self.commands.lock().await;
             Self::stop_generation(&mut current).await;
@@ -1001,14 +1001,14 @@ impl Bridge {
                 *current = self.connected();
             }
         }
-        self.tell_async().await;
-        self.status_async().await
+        self.tell().await;
+        self.status().await
     }
 
-    pub async fn set_channel_async(&self, channel: Option<&str>) -> Result<ConnectorStatus, ApiError> {
+    pub async fn set_channel(&self, channel: Option<&str>) -> Result<ConnectorStatus, ApiError> {
         self.env.store.set_channel_async(self.id(), channel).await?;
-        self.reload_async().await?;
-        Ok(self.status_async().await)
+        self.reload().await?;
+        Ok(self.status().await)
     }
 
     pub fn has_account(&self) -> bool {
@@ -1019,7 +1019,7 @@ impl Bridge {
         self.snapshot().is_some_and(|a| !a.user.is_empty())
     }
 
-    pub async fn stop_async(&self) {
+    pub async fn stop(&self) {
         let mut current = self.commands.lock().await;
         Self::stop_generation(&mut current).await;
     }
@@ -1346,7 +1346,7 @@ mod tests {
             });
             let bridge = Bridge::new(app.clone(), env);
             store.connect_async(channel, "{}", "peer-1", None, 1_000, "retired").await.unwrap();
-            bridge.load_async().await;
+            bridge.load().await;
 
             // Queue 19 pending review notifications (simulating legacy repeated-title bodies + deduplicated bodies).
             for n in 83..102 {

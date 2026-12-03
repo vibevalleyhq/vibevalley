@@ -139,7 +139,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
       </If>
 
       <If when={provider() === "twitter"}>
-        <View testID={`doc-embed-twitter-${props.block.id}`} class="min-w-0 gap-2 rounded-md border border-line bg-page p-3">
+        <View testID={`doc-embed-twitter-${props.block.id}`} class="min-w-0 gap-2 rounded-lg border border-line bg-page p-3">
           <View class="flex-row items-center justify-between gap-2">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <If
@@ -199,7 +199,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
           <If
             when={isPlayerLoaded()}
             else={
-              <View testID={`doc-embed-facade-${props.block.id}`} class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
+              <View testID={`doc-embed-facade-${props.block.id}`} class="min-w-0 overflow-hidden rounded-lg border border-line bg-page">
                 <If
                   when={props.block.meta?.thumbnailUrl}
                   else={
@@ -269,7 +269,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
               </View>
             }
           >
-            <View testID={`doc-embed-player-${props.block.id}`} class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
+            <View testID={`doc-embed-player-${props.block.id}`} class="min-w-0 overflow-hidden rounded-lg border border-line bg-page">
               <View class="flex-row items-center justify-between gap-2 border-b border-line px-2.5 py-1.5">
                 <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{props.block.meta?.title ?? providerLabel(provider())}</Text>
                 <View class="shrink-0 flex-row items-center gap-1.5">

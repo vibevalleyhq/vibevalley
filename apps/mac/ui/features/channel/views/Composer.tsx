@@ -152,7 +152,6 @@ export function Composer(props: {
       };
     },
     failed: (reason) => {
-      problem.set(reason);
       toast(t("web.channel.composer.notSent", { why: reason }), "bad");
     },
     told: (say) => toast(say),

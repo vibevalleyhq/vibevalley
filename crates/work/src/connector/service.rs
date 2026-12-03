@@ -92,7 +92,7 @@ pub struct Connector {
 }
 
 impl Connector {
-    pub async fn open_async(store: Arc<dyn ConnectorStore>, options: Options, host: Arc<dyn ConnectorHost>) -> Result<Arc<Connector>, ApiError> {
+    pub async fn open(store: Arc<dyn ConnectorStore>, options: Options, host: Arc<dyn ConnectorHost>) -> Result<Arc<Connector>, ApiError> {
         let env = Arc::new(Env {
             store,
             host,
@@ -108,7 +108,7 @@ impl Connector {
         });
         let bridges: Vec<Arc<Bridge>> = apps(&options).into_iter().map(|app| Bridge::new(app, env.clone())).collect();
         for b in &bridges {
-            b.load_async().await;
+            b.load().await;
         }
         for b in &bridges {
             if b.has_account() {
@@ -142,38 +142,38 @@ impl Connector {
         self.bridge(id).bound_channel_id()
     }
 
-    pub async fn list_async(&self) -> Vec<ConnectorStatus> {
+    pub async fn list(&self) -> Vec<ConnectorStatus> {
         let mut out = Vec::with_capacity(self.bridges.len());
         for b in &self.bridges {
-            out.push(b.status_async().await);
+            out.push(b.status().await);
         }
         out
     }
 
     /// Starts a login (or says how far the one going on is); `force` starts over.
-    pub async fn login_async(&self, id: ConnectorID, input: ConnectorLogin) -> ConnectorStatus {
-        self.bridge(id).login_async(input).await
+    pub async fn login(&self, id: ConnectorID, input: ConnectorLogin) -> ConnectorStatus {
+        self.bridge(id).login(input).await
     }
 
     /// The code the app asked the user for during a login.
-    pub async fn verify_async(&self, id: ConnectorID, code: &str) -> ConnectorStatus {
-        self.bridge(id).verify_async(code).await
+    pub async fn verify(&self, id: ConnectorID, code: &str) -> ConnectorStatus {
+        self.bridge(id).verify(code).await
     }
 
-    pub async fn logout_async(&self, id: ConnectorID) -> ConnectorStatus {
-        self.bridge(id).logout_async().await
+    pub async fn logout(&self, id: ConnectorID) -> ConnectorStatus {
+        self.bridge(id).logout().await
     }
 
     /// Persists the bound channel id (`None` means default channel) for `id`.
-    pub async fn set_channel_id_async(&self, id: ConnectorID, bound: Option<&str>) -> Result<ConnectorStatus, ApiError> {
+    pub async fn set_channel_id(&self, id: ConnectorID, bound: Option<&str>) -> Result<ConnectorStatus, ApiError> {
         self.bridge(id)
-            .set_channel_async(bound)
+            .set_channel(bound)
             .await
             .map_err(|e| refused(BizCode::ConnectorRefused, e.message))
     }
 
     /// Offers a pre-formatted channel message to any paired bridge bound to `top_channel_id`.
-    pub async fn offer_channel_text_async(&self, message_id: &str, top_channel_id: &str, default_channel_id: &str, text: &str) {
+    pub async fn offer_channel_text(&self, message_id: &str, top_channel_id: &str, default_channel_id: &str, text: &str) {
         for b in &self.bridges {
             if !b.is_paired() {
                 continue;
@@ -181,48 +181,48 @@ impl Connector {
             let target = b.bound_channel_id();
             let effective = target.as_deref().unwrap_or(default_channel_id);
             if effective == top_channel_id {
-                b.offer_text_async(message_id, text).await;
+                b.offer_text(message_id, text).await;
             }
         }
     }
 
     /// Offers a notification/digest body to a specific paired connector.
-    pub async fn offer_notification_async(&self, id: ConnectorID, message_id: &str, body: &str, at: i64) {
+    pub async fn offer_notification(&self, id: ConnectorID, message_id: &str, body: &str, at: i64) {
         let b = self.bridge(id);
         if b.is_paired() {
-            b.offer_notification_async(message_id, body, at).await;
+            b.offer_notification(message_id, body, at).await;
         }
     }
 
     /// Wakes every connected bridge to re-evaluate pending outgoing messages.
-    pub async fn notify_changed_all_async(&self) {
+    pub async fn notify_changed_all(&self) {
         for b in &self.bridges {
             if b.has_account() {
-                b.changed_async().await;
+                b.changed().await;
             }
         }
     }
 
     /// Withdraws one exact push message id from every paired bridge.
-    pub async fn withdraw_push_message_all_async(&self, message_id: &str) {
+    pub async fn withdraw_push_message_all(&self, message_id: &str) {
         for b in &self.bridges {
             if b.is_paired() {
-                b.withdraw_push_message_async(message_id).await;
+                b.withdraw_push_message(message_id).await;
             }
         }
     }
 
     /// Withdraws all pending outgoing rows whose message id starts with `prefix` from every paired bridge.
-    pub async fn withdraw_prefix_all_async(&self, prefix: &str) {
+    pub async fn withdraw_prefix_all(&self, prefix: &str) {
         for b in &self.bridges {
             if b.is_paired() {
-                b.withdraw_prefix_async(prefix).await;
+                b.withdraw_prefix(prefix).await;
             }
         }
     }
 
     /// Prunes delivered connector history older than the retention window.
-    pub async fn prune_history_async(&self) {
+    pub async fn prune_history(&self) {
         let cutoff = self.env.store.now() - KEPT_MS;
         if let Err(e) = self.env.store.prune_async(cutoff).await {
             tracing::warn!(error = %e.message, "connector history was not pruned");
@@ -230,17 +230,17 @@ impl Connector {
     }
 
     /// Every account's work stopped, and waited for.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.env.closing.store(true, Ordering::SeqCst);
         for b in &self.bridges {
-            b.stop_async().await;
+            b.stop().await;
         }
     }
 
     pub async fn handle_login(&self, req: <ops::ConnectorLogin as Op>::Input) -> Result<ConnectorStatus, ApiError> {
         let id = app_of(&req.id)?;
         Ok(self
-            .login_async(
+            .login(
                 id,
                 ConnectorLogin {
                     force: req.force,
@@ -253,12 +253,12 @@ impl Connector {
 
     pub async fn handle_verify(&self, req: <ops::ConnectorVerify as Op>::Input) -> Result<ConnectorStatus, ApiError> {
         let id = app_of(&req.id)?;
-        Ok(self.verify_async(id, &req.code).await)
+        Ok(self.verify(id, &req.code).await)
     }
 
     pub async fn handle_logout(&self, req: <ops::ConnectorLogout as Op>::Input) -> Result<ConnectorStatus, ApiError> {
         let id = app_of(&req.id)?;
-        Ok(self.logout_async(id).await)
+        Ok(self.logout(id).await)
     }
 }
 

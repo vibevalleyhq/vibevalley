@@ -27,10 +27,12 @@
 | `sendReplacing` | `intent.ts` | A setting the user changes again before the first change showed (a reaction off and on, a level picked twice). |
 | `normalizeIntentKind` | `intent.ts` |  |
 | `createIntentRunner` | `intent.ts` | Shared state-machine runner for queued/confirming/failed write intents across desktop and mobile. |
-| `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. |
-| `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). |
+| `attachmentResourceUri` | `media.ts` | Formats an attachment ID as its canonical `vv://attachment/<id>` resource URI. |
+| `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from canonical `vv://attachment/<id>`, |
+| `extractNoteAssetFromSrc` | `media.ts` | Extracts `{ noteId, path }` from canonical `vv://note/<id>/assets/<path>` or `vv://note/<id>/asset/<path>`. |
+| `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` or `vv://note/<id>/asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
-| `resolveResourceUri` | `media.ts` | Resolves any attachment, note-relative asset, local path, or direct URI consistently across |
+| `resolveResourceUri` | `media.ts` | Resolves canonical `vv://attachment/<id>` and `vv://note/<id>/asset[s]/<path>` URIs alongside |
 
 ## `apps/mac/ui/infra`
 
@@ -56,6 +58,7 @@
 | `useAgentProblems` | `agents.ts` |  |
 | `useWorkAgentReadiness` | `agents.ts` | Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. |
 | `api` | `api.ts` | Calls the in-process Rust server directly through the current bridge transport. |
+| `callEndpoint` | `api.ts` | Invokes a typed protocol endpoint op over the current transport, throwing `VibeValleyApiError` on refusal. |
 | `reasonOf` | `api.ts` | What a refusal says, for a toast or an inline line. |
 | `faultOf` | `api.ts` | The fault a refusal or connection failure carries. |
 | `sha256Hex` | `api.ts` | Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. |
@@ -217,6 +220,11 @@
 | `useRuntimes` | `query.ts` |  |
 | `defineQuery` | `query/cache.ts` | A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. |
 | `createQueryClient` | `query/cache.ts` |  |
+| `defineEndpointQuery` | `query/endpoint.ts` | Defines a typed query bound to a generated protocol op, deriving its cache key and resource tags automatically. |
+| `endpointQuery` | `query/endpoint.ts` | Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. |
+| `useEndpointQuery` | `query/endpoint.ts` | Reactive query hook bound directly to a protocol op with automatic cache key and resource-tag wiring. |
+| `mutateEndpoint` | `query/endpoint.ts` | Executes a typed protocol write op and invalidates all affected resource tags after commit. |
+| `useEndpointMutation` | `query/endpoint.ts` | Reactive mutation hook bound to a protocol op with offline guard, refusal reporting, and automatic resource-tag invalidation. |
 | `useQueryClient` | `query/solid.tsx` | The client of the nearest QueryProvider, else one for the whole app. |
 | `QueryProvider` | `query/solid.tsx` |  |
 | `useQuery` | `query/solid.tsx` |  |
@@ -232,9 +240,13 @@
 | `plainText` | `rich.ts` | Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. |
 | `githubRepositoryName` | `rich.ts` | The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. |
 | `wikilinkSegments` | `rich.ts` | Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. |
+| `parseInlineSpans` | `rich.ts` | Parses inline Markdown into structured spans via Rust (`VvCore.parseInlineSpans`); undefined when `VvCore` is absent (headless tests). |
 | `docListOrdinals` | `rich.ts` | Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. |
 | `imageDiffMask` | `rich.ts` | The difference mask of a before and an after screenshot, computed by Rust off the UI thread (`VvRichExport.imageDiffMask`); none without it. |
 | `setCoreBridgeForTest` | `rich.ts` | Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. |
+| `nativeDocTableComponent` | `rich.ts` | Returns the native Rust `VvDocTable` component when `vibevalley/rich` is available, else undefined (headless tests). |
+| `nativeTimelineComponent` | `rich.ts` | Returns the native Rust `VvTimeline` component when `vibevalley/rich` is available, else undefined (headless tests). |
+| `nativeTrajectoryComponent` | `rich.ts` | Returns the native Rust `VvTrajectory` component when `vibevalley/rich` is available, else undefined (headless tests). |
 | `installNativeI18n` | `rich.ts` | Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. |
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |
 | `useRouter` | `router/context.tsx` |  |

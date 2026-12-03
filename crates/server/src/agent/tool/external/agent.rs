@@ -4,11 +4,12 @@ use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use vibevalley_protocol::{Agent, AgentExecutionMode, AgentRegisterInput, AgentRole};
 
 use super::util::{ExternalTool, ToolResult, api_json, ok_json};
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{non_empty_trimmed, require_non_empty};
+use crate::agent::tool::shared::{PageArgs, non_empty_trimmed, paginate_vec, require_non_empty};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +18,8 @@ struct AgentListArgs {
     role: Option<AgentRole>,
     #[serde(default)]
     mode: Option<AgentExecutionMode>,
+    #[serde(flatten)]
+    page: PageArgs,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,7 +64,16 @@ async fn tool_agent_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         .filter(|a| args.mode.is_none_or(|m| a.mode == m))
         .map(AgentRosterItem::from)
         .collect();
-    ok_json(&items)
+    let (agents, meta) = paginate_vec(items, args.page, 50, 200);
+    ok_json(&json!({
+        "total": meta.total,
+        "count": meta.count,
+        "offset": meta.offset,
+        "limit": meta.limit,
+        "hasMore": meta.has_more,
+        "nextOffset": meta.next_offset,
+        "agents": agents,
+    }))
 }
 
 async fn tool_agent_register(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: AgentRegisterInput) -> ToolResult {
@@ -71,5 +83,5 @@ async fn tool_agent_register(tools: &ToolRegistry, _home: Option<&Path>, tool_na
     req.duty = req.duty.map(|d| d.trim().to_string());
     req.avatar = non_empty_trimmed(req.avatar);
     req.code = non_empty_trimmed(req.code);
-    api_json(tools.profile.agent_register_async(req).await.map(AgentRosterItem::from))
+    api_json(tools.profile.agent_register(req).await.map(AgentRosterItem::from))
 }

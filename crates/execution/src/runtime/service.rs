@@ -15,7 +15,7 @@ use super::types::{Opened, Result, RuntimeConfig, RuntimeError, io};
 
 /// Reaps any surviving oar child process groups persisted in `session_run.pgid`
 /// from a previous crashed server instance, then clears their `pgid` column.
-async fn reap_orphan_runs_on_boot_async(host: &Arc<dyn RuntimeHost>) -> Result<()> {
+async fn reap_orphan_runs_on_boot(host: &Arc<dyn RuntimeHost>) -> Result<()> {
     let active = host.session_run_active_pgids().await.map_err(RuntimeError::Store)?;
     if active.is_empty() {
         return Ok(());
@@ -38,8 +38,8 @@ async fn reap_orphan_runs_on_boot_async(host: &Arc<dyn RuntimeHost>) -> Result<(
 
 /// Reopens stored sessions on server boot: reaps surviving orphan subprocesses,
 /// interrupts active non-recoverable runs, and records drafts for recovery.
-pub async fn reopen_sessions_async(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSet<String>) -> Result<Opened> {
-    reap_orphan_runs_on_boot_async(host).await?;
+pub async fn reopen_sessions(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSet<String>) -> Result<Opened> {
+    reap_orphan_runs_on_boot(host).await?;
     let durable = host.durable_store().await.map_err(RuntimeError::Store)?;
     let (stored, (session_to_issue, drafting_sessions), all_extras, helper_modes) = tokio::try_join!(
         host.session_all(),
@@ -62,9 +62,7 @@ pub async fn reopen_sessions_async(host: &Arc<dyn RuntimeHost>, paused_issues: &
             let conv = vibevalley_agent::harness::worker_conversation(vendor);
             let req = format!("work:{run_id}");
             if durable
-                .read_with_async((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
-                    Box::pin(tx.submission_by_request_async(conv, req))
-                })
+                .read_with((conv.as_str(), req.as_str()), |tx, &(conv, req)| Box::pin(tx.submission_by_request(conv, req)))
                 .await?
                 .is_some()
             {
@@ -107,12 +105,12 @@ pub struct Runtime {
 
 impl Runtime {
     /// Opens the execution runtime on `host` with the given `drivers` and `config`.
-    pub async fn open_async(host: Arc<dyn RuntimeHost>, drivers: Arc<dyn SessionDriver>, config: RuntimeConfig) -> Result<(Arc<Runtime>, Opened)> {
-        Self::open_with_paused_async(host, drivers, config, &HashSet::new()).await
+    pub async fn open(host: Arc<dyn RuntimeHost>, drivers: Arc<dyn SessionDriver>, config: RuntimeConfig) -> Result<(Arc<Runtime>, Opened)> {
+        Self::open_with_paused(host, drivers, config, &HashSet::new()).await
     }
 
     /// Opens the execution runtime on `host`, skipping auto-recovery for issues listed in `paused_issues`.
-    pub async fn open_with_paused_async(
+    pub async fn open_with_paused(
         host: Arc<dyn RuntimeHost>,
         drivers: Arc<dyn SessionDriver>,
         config: RuntimeConfig,
@@ -120,23 +118,23 @@ impl Runtime {
     ) -> Result<(Arc<Runtime>, Opened)> {
         tokio::fs::create_dir_all(config.data_dir.join("reports")).await.map_err(io)?;
         tokio::fs::create_dir_all(&config.records_dir).await.map_err(io)?;
-        let opened = reopen_sessions_async(&host, paused_issues).await?;
+        let opened = reopen_sessions(&host, paused_issues).await?;
         let config = Arc::new(config);
         let trajectory = Trajectory::open(host.clone());
         let write_lock = Arc::new(AsyncMutex::new(()));
-        let session = SessionEngine::new_async(host.clone(), write_lock, drivers, config, Some(trajectory.clone())).await?;
+        let session = SessionEngine::new(host.clone(), write_lock, drivers, config, Some(trajectory.clone())).await?;
         session.recover_on_connect(opened.recoverable.clone());
-        session.record_interrupted_async(opened.interrupted.clone()).await;
+        session.record_interrupted(opened.interrupted.clone()).await;
         Ok((Arc::new(Runtime { host, session, trajectory }), opened))
     }
 
     /// Standalone convenience constructor using [`RuntimeDriver`] over `registry`.
-    pub async fn open_with_registry_async(host: Arc<dyn RuntimeHost>, registry: Arc<Registry>, config: RuntimeConfig) -> Result<(Arc<Runtime>, Opened)> {
+    pub async fn open_with_registry(host: Arc<dyn RuntimeHost>, registry: Arc<Registry>, config: RuntimeConfig) -> Result<(Arc<Runtime>, Opened)> {
         let drivers = Arc::new(RuntimeDriver {
             registry,
             model: config.model.clone(),
         });
-        Self::open_async(host, drivers, config).await
+        Self::open(host, drivers, config).await
     }
 
     pub fn host(&self) -> &Arc<dyn RuntimeHost> {
@@ -168,9 +166,9 @@ impl Runtime {
     }
 
     /// Disposes live agent handles and flushes all open trajectories.
-    pub async fn close_async(&self) {
+    pub async fn close(&self) {
         self.session.close();
-        self.trajectory.close_async().await;
+        self.trajectory.close().await;
     }
 
     pub fn set_mcp_url(&self, url: String) {
@@ -209,39 +207,39 @@ impl Runtime {
         self.session.base_branch(session)
     }
 
-    pub async fn session_async(&self, id: &str) -> Option<Session> {
-        self.session.session_async(id).await
+    pub async fn session(&self, id: &str) -> Option<Session> {
+        self.session.session(id).await
     }
 
-    pub async fn past_session_async(&self, id: &str) -> Option<Session> {
-        self.session.past_session_async(id).await
+    pub async fn past_session(&self, id: &str) -> Option<Session> {
+        self.session.past_session(id).await
     }
 
-    pub async fn list_async(&self) -> Vec<Session> {
-        self.session.list_async().await
+    pub async fn list(&self) -> Vec<Session> {
+        self.session.list().await
     }
 
-    pub async fn sessions_async(&self) -> Result<Vec<Session>> {
-        self.session.sessions_async().await
+    pub async fn sessions(&self) -> Result<Vec<Session>> {
+        self.session.sessions().await
     }
 
-    pub async fn stop_async(&self, id: &str) -> std::result::Result<Session, ApiError> {
-        self.session.stop_async(id).await
+    pub async fn stop(&self, id: &str) -> std::result::Result<Session, ApiError> {
+        self.session.stop(id).await
     }
 
-    pub async fn report_async(&self, session: &str, report: &Report) -> Result<()> {
-        self.session.report_async(session, report).await
+    pub async fn report(&self, session: &str, report: &Report) -> Result<()> {
+        self.session.report(session, report).await
     }
 
-    pub async fn upsert_orchestrator_async(&self, session: &Session) -> std::result::Result<(), ApiError> {
-        self.session.upsert_orchestrator_async(session).await
+    pub async fn upsert_orchestrator(&self, session: &Session) -> std::result::Result<(), ApiError> {
+        self.session.upsert_orchestrator(session).await
     }
 
-    pub async fn active_run_snapshot_async(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
-        self.session.active_run_snapshot_async(vendor, run_id).await
+    pub async fn active_run_snapshot(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
+        self.session.active_run_snapshot(vendor, run_id).await
     }
 
-    pub async fn enqueue_mailbox_async(
+    pub async fn enqueue_mailbox(
         &self,
         session_id: &str,
         idempotency_key: &str,
@@ -250,43 +248,43 @@ impl Runtime {
         payload: &str,
     ) -> Result<MailboxEntry> {
         self.session
-            .enqueue_mailbox_async(session_id, idempotency_key, source, source_message_id, payload)
+            .enqueue_mailbox(session_id, idempotency_key, source, source_message_id, payload)
             .await
     }
 
-    pub async fn drain_passive_context_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
-        self.session.drain_passive_context_async(session_id).await
+    pub async fn drain_passive_context(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+        self.session.drain_passive_context(session_id).await
     }
 
-    pub async fn withdraw_mailbox_async(&self, idempotency_key: &str) -> Result<bool> {
-        self.session.withdraw_mailbox_async(idempotency_key).await
+    pub async fn withdraw_mailbox(&self, idempotency_key: &str) -> Result<bool> {
+        self.session.withdraw_mailbox(idempotency_key).await
     }
 
-    pub async fn withdraw_mailbox_by_message_async(&self, message_id: &str) -> Result<u64> {
-        self.session.withdraw_mailbox_by_message_async(message_id).await
+    pub async fn withdraw_mailbox_by_message(&self, message_id: &str) -> Result<u64> {
+        self.session.withdraw_mailbox_by_message(message_id).await
     }
 
-    pub async fn claim_mailbox_by_key_async(&self, idempotency_key: &str) -> Result<bool> {
-        self.session.claim_mailbox_by_key_async(idempotency_key).await
+    pub async fn claim_mailbox_by_key(&self, idempotency_key: &str) -> Result<bool> {
+        self.session.claim_mailbox_by_key(idempotency_key).await
     }
 
-    pub async fn settle_mailbox_async(&self, id: i64, ok: bool, result: Option<&str>) -> Result<()> {
-        self.session.settle_mailbox_async(id, ok, result).await
+    pub async fn settle_mailbox(&self, id: i64, ok: bool, result: Option<&str>) -> Result<()> {
+        self.session.settle_mailbox(id, ok, result).await
     }
 
-    pub async fn mailbox_entries_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
-        self.session.mailbox_entries_async(session_id).await
+    pub async fn mailbox_entries(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+        self.session.mailbox_entries(session_id).await
     }
 
-    pub async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<String>) -> std::result::Result<Session, ApiError> {
-        Ok(self.session.send_workspace_with_trace_async(input, trace_id).await?)
+    pub async fn send_workspace_endpoint(&self, input: SessionSendInput, trace_id: Option<String>) -> std::result::Result<Session, ApiError> {
+        Ok(self.session.send_workspace_with_trace(input, trace_id).await?)
     }
 
-    pub async fn respond_permission_endpoint_async(&self, input: SessionRespondPermissionInput) -> std::result::Result<(), ApiError> {
-        Ok(self.session.respond_permission_async(input).await?)
+    pub async fn respond_permission_endpoint(&self, input: SessionRespondPermissionInput) -> std::result::Result<(), ApiError> {
+        Ok(self.session.respond_permission(input).await?)
     }
 
-    pub async fn watch_session_async(&self, input: SessionWatchPayload, sink: Sink) -> std::result::Result<(), ApiError> {
-        self.session.watch_session_async(input, sink).await
+    pub async fn watch_session(&self, input: SessionWatchPayload, sink: Sink) -> std::result::Result<(), ApiError> {
+        self.session.watch_session(input, sink).await
     }
 }

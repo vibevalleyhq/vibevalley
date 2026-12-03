@@ -572,15 +572,9 @@ fn start(dir: &std::path::Path, world: &World) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            ..Config::under(dir)
-        },
-        vibevalley_server::app::Overrides {
             connector: Some(Options {
                 vendors: Vendors {
                     weixin: world.http.clone(),
@@ -621,7 +615,7 @@ fn start(dir: &std::path::Path, world: &World) -> App {
                 && c.row.sender_kind == "user"
             {
                 let _ = chat
-                    .post_async(Posting {
+                    .post(Posting {
                         from: "orchestrator".into(),
                         channel: c.row.channel_id.clone(),
                         text: format!("收到：**{}**", c.row.body),
@@ -782,7 +776,7 @@ fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
     assert_ne!(s.router().call("channel.delete", json!({ "id": clock_in })).biz_code, 0);
 
     let post = |channel: &str, text: &str| {
-        vibevalley_kit::rt::block_on(s.test_internals().channel.post_async(Posting {
+        vibevalley_kit::rt::block_on(s.test_internals().channel.post(Posting {
             from: "orchestrator".into(),
             channel: channel.into(),
             text: text.into(),
@@ -806,7 +800,7 @@ fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
         .as_str()
         .unwrap()
         .to_string();
-    let thread = vibevalley_kit::rt::block_on(s.test_internals().channel.thread_under_async(&root)).unwrap();
+    let thread = vibevalley_kit::rt::block_on(s.test_internals().channel.thread_under(&root)).unwrap();
     post(&thread, "串里的话");
     let threaded = nth(&world, "weixin", 1);
     assert_eq!(threaded.text, "【主助手 · 在工单话题里】\n串里的话");
@@ -849,7 +843,7 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
 
     // A read in the workbench withdraws what has not gone out.
     world.restricted.store(true, Ordering::SeqCst);
-    let (said, _) = vibevalley_kit::rt::block_on(s.test_internals().channel.post_async(Posting {
+    let (said, _) = vibevalley_kit::rt::block_on(s.test_internals().channel.post(Posting {
         from: "orchestrator".into(),
         channel: general.clone(),
         text: "已经接下来了".into(),
@@ -1068,7 +1062,7 @@ fn the_feishu_bot_is_made_by_a_scan_and_takes_only_the_users_direct_words() {
     });
 
     // What the farm says for the user goes out without the user asking.
-    vibevalley_kit::rt::block_on(s.test_internals().channel.post_async(Posting {
+    vibevalley_kit::rt::block_on(s.test_internals().channel.post(Posting {
         from: "orchestrator".into(),
         channel: s.test_internals().channel.default_channel(),
         text: "部署好了".into(),
@@ -1112,16 +1106,10 @@ fn start_with_clock_and_notify(
         turn.done("all checks green");
     }));
     vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            clock,
-            ..Config::under(dir)
-        },
-        vibevalley_server::app::Overrides {
+            clock: Some(clock),
             connector: Some(Options {
                 vendors: Vendors {
                     weixin: world.http.clone(),
@@ -1238,7 +1226,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
         clock.now_ms(),
     );
     vibevalley_kit::rt::block_on(async {
-        s.test_internals().runtime.upsert_orchestrator_async(&ws).await.unwrap();
+        s.test_internals().runtime.upsert_orchestrator(&ws).await.unwrap();
         let report = OutboxSessionReported {
             id: "s-ws-1".into(),
             at: clock.now_ms() + 1_000,
@@ -1433,16 +1421,10 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     ));
 
     let s = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
+        Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            clock,
-            ..Config::under(dir.path())
-        },
-        vibevalley_server::app::Overrides {
+            clock: Some(clock),
             connector: Some(Options {
                 vendors: Vendors {
                     weixin: world.http.clone(),

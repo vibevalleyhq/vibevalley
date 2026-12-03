@@ -14,8 +14,8 @@ use crate::runtime::{Result, RuntimeError, Step, io};
 
 impl SessionEngine {
     /// The session talking for `agent` in `channel`, still on the board.
-    pub async fn talker_async(&self, agent: &str, channel: &str) -> Option<Session> {
-        let sessions = self.sessions_async().await.ok()?;
+    pub async fn talker(&self, agent: &str, channel: &str) -> Option<Session> {
+        let sessions = self.sessions().await.ok()?;
         sessions
             .into_iter()
             .filter(|h| h.is_direct_talker() && h.profile_id() == Some(agent) && h.channel_id() == Some(channel))
@@ -24,14 +24,14 @@ impl SessionEngine {
 
     /// The user's words to `agent` in `channel`: its talking session's next
     /// round, hiring one the first time.
-    pub async fn talk_async(&self, agent: &str, channel: &str, words: &str) -> Result<String> {
+    pub async fn talk(&self, agent: &str, channel: &str, words: &str) -> Result<String> {
         let _talking = self.0.talking.lock().await;
-        if let Some(session) = self.talker_async(agent, channel).await {
+        if let Some(session) = self.talker(agent, channel).await {
             if let Some(live) = self.live_agent(&session.id) {
                 let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-                self.persist_phase_change_async(&session.id, phase, None, None).await?;
-                let words = self.with_recall_async(&session, words.to_string()).await;
-                self.record_async(
+                self.persist_phase_change(&session.id, phase, None, None).await?;
+                let words = self.with_recall(&session, words.to_string()).await;
+                self.record(
                     &session.id,
                     Step::Asked {
                         text: words.clone(),
@@ -43,12 +43,12 @@ impl SessionEngine {
                 live.prompt(text(&words)).await?;
                 return Ok(session.id);
             }
-            return self.open_talk_async(agent, channel, words, Some(session)).await;
+            return self.open_talk(agent, channel, words, Some(session)).await;
         }
-        self.open_talk_async(agent, channel, words, None).await
+        self.open_talk(agent, channel, words, None).await
     }
 
-    async fn open_talk_async(&self, agent: &str, channel: &str, words: &str, again: Option<Session>) -> Result<String> {
+    async fn open_talk(&self, agent: &str, channel: &str, words: &str, again: Option<Session>) -> Result<String> {
         let now = self.0.host.now();
         let drive = self.0.drivers.drive(Some(agent), &Issue::new("", 0, words, now)).await?;
         let resuming = again.is_some();
@@ -125,11 +125,11 @@ impl SessionEngine {
             trace_id,
             ..Default::default()
         };
-        let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), &session, opts).await?;
+        let agent = self.open_runtime_for_session(drive.runtime.as_ref(), &session, opts).await?;
         session.phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-        self.go_live_async(agent.clone(), session.clone(), None).await?;
-        let prompt = self.with_recall_async(&session, prompt).await;
-        self.record_async(
+        self.go_live(agent.clone(), session.clone(), None).await?;
+        let prompt = self.with_recall(&session, prompt).await;
+        self.record(
             &session.id,
             Step::Asked {
                 text: prompt.clone(),
@@ -143,12 +143,8 @@ impl SessionEngine {
     }
 
     /// A talking round's end: what it said, whole, as its report.
-    pub(super) async fn finish_talk_async(&self, session: &Session, reason: StopReason, said: &str, spent: Option<vibevalley_protocol::Spent>) {
-        let outcome = match reason {
-            StopReason::Aborted => Outcome::Interrupted,
-            StopReason::Error | StopReason::MaxTurns => Outcome::Failed,
-            StopReason::Completed => Outcome::Completed,
-        };
+    pub(super) async fn finish_talk(&self, session: &Session, reason: StopReason, said: &str, spent: Option<vibevalley_protocol::Spent>) {
+        let outcome = super::stop_reason_to_outcome(reason);
         let said = said.trim();
         let summary = if !said.is_empty() {
             said.to_string()
@@ -157,6 +153,6 @@ impl SessionEngine {
         } else {
             "Did not finish.".into()
         };
-        let _ = self.settle_report_async(session, outcome, summary, spent, None, None, None, None).await;
+        let _ = self.settle_report(session, outcome, summary, spent, None, None, None, None).await;
     }
 }

@@ -23,7 +23,7 @@ use vibevalley_protocol::{
 };
 use vibevalley_server::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, HostDebugBridge, InvokeObserver};
 use vibevalley_server::runtime::Step;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 static DEBUG_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -34,17 +34,15 @@ fn start_server(dir: &Path, debug_enabled: bool, deepseek_key: &str) -> App {
 fn start_server_with_host(dir: &Path, debug_enabled: bool, deepseek_key: &str, host_debug: Option<Arc<dyn HostDebugBridge>>) -> App {
     let mut registry = Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        deepseek_api_key: deepseek_key.into(),
-        debug_enabled,
-        host_debug,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            deepseek_api_key: deepseek_key.into(),
+            debug_enabled,
+            host_debug,
+            ..Config::for_test(dir)
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .expect("server starts")
 }
 
@@ -225,7 +223,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
         },
     );
 
-    vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().step_async(
+    vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().step(
         "sess-secret",
         "",
         Step::Asked {
@@ -234,7 +232,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
             send_key: None,
         },
     ));
-    vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().flush_async(true));
+    vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().flush(true));
     let mut vrec = VoyageRecord::new(VoyageKind::Frame, "sess-secret".into(), 1_732_000_000_700);
     vrec.seq = 0;
     vrec.frame_type = "text_delta".into();
@@ -558,8 +556,8 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
 
     let traj = started.test_internals().runtime.trajectory();
     vibevalley_kit::rt::block_on(async {
-        traj.step_async("sess-issue-1", "", Step::RunStarted { run: "run-1".into() }).await;
-        traj.step_async(
+        traj.step("sess-issue-1", "", Step::RunStarted { run: "run-1".into() }).await;
+        traj.step(
             "sess-issue-1",
             "",
             Step::Asked {
@@ -586,7 +584,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
             &[],
         );
     });
-    vibevalley_kit::rt::block_on(traj.flush_async(true));
+    vibevalley_kit::rt::block_on(traj.flush(true));
 
     let big_raw = format!(r#"{{"step_type":17,"code":"QUOTA_EXHAUSTED","pad":"{}"}}"#, "z".repeat(5000));
     let mut r0 = VoyageRecord::new(VoyageKind::Frame, "sess-issue-1".into(), 1_732_000_000_150);
@@ -597,7 +595,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     r0.raw = big_raw.into_bytes();
     write_voyage_file(&dir.path().join("records/sess-issue-1.jsonl"), "claude", "sess-issue-1", &[r0]);
 
-    vibevalley_kit::rt::block_on(traj.step_async(
+    vibevalley_kit::rt::block_on(traj.step(
         "sess-ws-1",
         "",
         Step::Asked {
@@ -606,7 +604,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
             send_key: None,
         },
     ));
-    vibevalley_kit::rt::block_on(traj.flush_async(true));
+    vibevalley_kit::rt::block_on(traj.flush(true));
     let mut ws_rec = VoyageRecord::new(VoyageKind::Frame, "sess-ws-1".into(), 1_732_000_000_250);
     ws_rec.seq = 0;
     ws_rec.frame_type = "error".into();

@@ -1,3 +1,5 @@
+import { resourceTagKey, type ResourceTag } from "@vibevalley/protocol/store";
+
 export type QueryKey = readonly (string | number | boolean | null)[];
 export type QueryRecord<T> = { readonly value: T; readonly updatedAt: number };
 export type QuerySnapshot<T> = {
@@ -11,6 +13,7 @@ export type QueryDemand = { readonly enabled: boolean; readonly interval: number
 type Policy = { readonly staleTime?: number; readonly gcTime?: number; readonly retry?: number; readonly retryWhen?: (error: unknown) => boolean };
 type EntryBase = {
   readonly key: QueryKey;
+  readonly tags: readonly ResourceTag[];
   readonly definition: object;
   invalidate(): Promise<unknown>;
   hasActiveError(): boolean;
@@ -83,6 +86,7 @@ class Entry<T> implements EntryBase {
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private expiryTarget: number | undefined;
   readonly key: QueryKey;
+  readonly tags: readonly ResourceTag[];
   readonly definition: object;
   private readonly scope: Scope;
   private readonly read: (signal: AbortSignal) => Promise<T>;
@@ -91,6 +95,7 @@ class Entry<T> implements EntryBase {
   private readonly remove: () => void;
   constructor(
     key: QueryKey,
+    tags: readonly ResourceTag[],
     definition: object,
     scope: Scope,
     read: (signal: AbortSignal) => Promise<T>,
@@ -99,6 +104,7 @@ class Entry<T> implements EntryBase {
     remove: () => void,
   ) {
     this.key = key;
+    this.tags = tags;
     this.definition = definition;
     this.scope = scope;
     this.read = read;
@@ -358,7 +364,11 @@ class Entry<T> implements EntryBase {
 
 /** A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. */
 export const defineQuery = <A = void, T = never>(
-  options: Policy & { key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> },
+  options: Policy & {
+    key: (input: A) => QueryKey;
+    fetch: (input: A, context: { signal: AbortSignal }) => Promise<T>;
+    tags?: (input: A) => readonly ResourceTag[];
+  },
 ): ((input: A) => QueryDescriptor<T>) => {
   for (const n of [options.staleTime ?? 0, options.gcTime ?? 300_000]) if (n < 0 || Number.isNaN(n)) throw new Error("Query durations must be nonnegative");
   if (!Number.isInteger(options.retry ?? 0) || (options.retry ?? 0) < 0) throw new Error("Query retry must be a nonnegative integer");
@@ -368,6 +378,7 @@ export const defineQuery = <A = void, T = never>(
   const stores = new WeakMap<Scope, Map<string, Entry<T>>>();
   return (input) => {
     const key = Object.freeze([...options.key(input)]);
+    const tags = Object.freeze([...(options.tags?.(input) ?? [])]);
     const id = hash(key);
     return {
       key,
@@ -382,7 +393,7 @@ export const defineQuery = <A = void, T = never>(
         const found = store.get(id);
         if (found) return found;
         const entries = store;
-        const entry = new Entry(key, options, scope, readFor(input), same, options, () => {
+        const entry = new Entry(key, tags, options, scope, readFor(input), same, options, () => {
           entries.delete(id);
           scope.entries.delete(id);
         });
@@ -410,6 +421,13 @@ export function createQueryClient() {
         [...scope.entries.values()]
           .filter((entry) => !key || (key.every((part, i) => entry.key[i] === part) && (!filter?.key || entry.key.length === key.length)))
           .map((entry) => entry.invalidate()),
+      );
+    },
+    invalidateTags: (tags: readonly ResourceTag[]) => {
+      if (tags.length === 0) return Promise.resolve([]);
+      const wanted = new Set(tags.map(resourceTagKey));
+      return Promise.allSettled(
+        [...scope.entries.values()].filter((entry) => entry.tags.some((tag) => wanted.has(resourceTagKey(tag)))).map((entry) => entry.invalidate()),
       );
     },
     fetching: () => scope.active,

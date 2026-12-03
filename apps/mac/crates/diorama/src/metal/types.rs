@@ -1,3 +1,4 @@
+use super::buffers::fnv1a_u64;
 use crate::asset::{AssetBundle, LightPreset, TiltShiftSpec};
 use crate::camera::CameraMatrices;
 use crate::world::{DioramaWorld, RenderInstance};
@@ -31,6 +32,150 @@ pub struct RenderSceneInput {
     pub light_grid: [[u32; 4]; 16],
     pub instances: Vec<RenderInstance>,
     pub bone_mats: Vec<[[f32; 4]; 4]>,
+}
+
+fn hash_f32(hash: &mut u64, value: f32) {
+    let normalized = if value == 0.0 { 0.0f32 } else { value };
+    fnv1a_u64(hash, normalized.to_bits() as u64);
+}
+
+fn hash_str(hash: &mut u64, value: &str) {
+    fnv1a_u64(hash, value.len() as u64);
+    for b in value.as_bytes() {
+        *hash ^= u64::from(*b);
+        *hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+}
+
+impl RenderSceneInput {
+    /// Computes a deterministic 64-bit fingerprint over every parameter that affects
+    /// rendered pixels so identical static frames can skip GPU encoding and `MAP_READ`.
+    pub fn frame_fingerprint(&self, width: u32, height: u32, quality: RenderQuality) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        fnv1a_u64(&mut h, u64::from(width.max(16)));
+        fnv1a_u64(&mut h, u64::from(height.max(16)));
+        fnv1a_u64(
+            &mut h,
+            match quality {
+                RenderQuality::Ultra => 1,
+                RenderQuality::Interactive => 2,
+            },
+        );
+        fnv1a_u64(
+            &mut h,
+            match self.dof_mode {
+                DofMode::Crisp => 1,
+                DofMode::Miniature => 2,
+                DofMode::Off => 3,
+            },
+        );
+        hash_f32(&mut h, self.slab_half);
+        hash_f32(&mut h, self.elapsed);
+
+        for col in &self.cam.view_proj.0 {
+            for &v in col {
+                hash_f32(&mut h, v);
+            }
+        }
+        for v in [
+            self.cam.eye.x,
+            self.cam.eye.y,
+            self.cam.eye.z,
+            self.cam.target.x,
+            self.cam.target.y,
+            self.cam.target.z,
+            self.cam.aspect,
+            self.cam.focus_depth,
+            self.cam.fov_rad,
+        ] {
+            hash_f32(&mut h, v);
+        }
+
+        let l = &self.light;
+        for v in [
+            l.azimuth_deg,
+            l.elevation_deg,
+            l.key_color[0],
+            l.key_color[1],
+            l.key_color[2],
+            l.key_intensity,
+            l.sky_color[0],
+            l.sky_color[1],
+            l.sky_color[2],
+            l.ground_color[0],
+            l.ground_color[1],
+            l.ground_color[2],
+            l.hemi_intensity,
+            l.shadow_leak[0],
+            l.shadow_leak[1],
+            l.shadow_leak[2],
+            l.shadow_strength,
+            l.table_bg[0],
+            l.table_bg[1],
+            l.table_bg[2],
+            l.fog_color[0],
+            l.fog_color[1],
+            l.fog_color[2],
+            l.lamp_intensity,
+            l.lamp_color[0],
+            l.lamp_color[1],
+            l.lamp_color[2],
+            l.exposure,
+        ] {
+            hash_f32(&mut h, v);
+        }
+
+        let ts = &self.tilt_shift;
+        for v in [
+            ts.focus_screen_y,
+            ts.half_band,
+            ts.ramp,
+            ts.max_blur_px,
+            ts.depth_weight,
+            ts.ao_radius,
+            ts.ao_intensity,
+            ts.vignette,
+        ] {
+            hash_f32(&mut h, v);
+        }
+
+        fnv1a_u64(&mut h, self.lamp_count as u64);
+        for pool in self.lamp_pools.iter().take(self.lamp_count.min(self.lamp_pools.len())) {
+            for &v in pool {
+                hash_f32(&mut h, v);
+            }
+        }
+        for &v in &self.light_grid_bounds {
+            hash_f32(&mut h, v);
+        }
+        for row in &self.light_grid {
+            for &mask in row {
+                fnv1a_u64(&mut h, u64::from(mask));
+            }
+        }
+
+        fnv1a_u64(&mut h, self.instances.len() as u64);
+        for inst in &self.instances {
+            hash_str(&mut h, &inst.mesh_id);
+            for col in &inst.model.0 {
+                for &v in col {
+                    hash_f32(&mut h, v);
+                }
+            }
+            hash_f32(&mut h, inst.highlight);
+            fnv1a_u64(&mut h, u64::from(inst.bone_base));
+        }
+
+        fnv1a_u64(&mut h, self.bone_mats.len() as u64);
+        for mat in &self.bone_mats {
+            for col in mat {
+                for &v in col {
+                    hash_f32(&mut h, v);
+                }
+            }
+        }
+        h
+    }
 }
 
 /// Captures a self-contained, thread-safe snapshot of the current scene state for off-thread rendering.

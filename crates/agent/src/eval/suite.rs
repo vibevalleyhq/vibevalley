@@ -246,7 +246,7 @@ async fn run_single_trial(out_dir: &Path, task: &EvalTask, profile: &EvalProfile
     let conv_read = conv_id.clone();
     let metrics = if harness
         .store()
-        .read_async(move |r| Box::pin(async move { r.conversation_async(&conv_read).await }))
+        .read(move |r| Box::pin(async move { r.conversation(&conv_read).await }))
         .await
         .is_ok()
     {
@@ -321,11 +321,11 @@ async fn provision_workspace(fixture: &WorkspaceFixture, dst: &Path) -> Result<(
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent).map_err(|e| Error::Invalid(format!("create {}: {e}", parent.display())))?;
             }
-            let cloned = vibevalley_git::clone_async(&repo.to_string_lossy(), dst)
+            let cloned = vibevalley_git::clone(&repo.to_string_lossy(), dst)
                 .await
                 .map_err(|e| Error::Invalid(format!("git clone {} failed: {e}", repo.display())))?;
             let checkout = cloned
-                .run_async(&["-c", "advice.detachedHead=false", "checkout", rev])
+                .run(&["-c", "advice.detachedHead=false", "checkout", rev])
                 .await
                 .map_err(|e| Error::Invalid(format!("git checkout: {e}")))?;
             if !checkout.ok() {
@@ -339,9 +339,7 @@ async fn provision_workspace(fixture: &WorkspaceFixture, dst: &Path) -> Result<(
 }
 
 async fn init_git_repo(dir: &Path) -> Result<()> {
-    let repo = vibevalley_git::init_async(dir, None)
-        .await
-        .map_err(|e| Error::Invalid(format!("git init: {e}")))?;
+    let repo = vibevalley_git::init(dir, None).await.map_err(|e| Error::Invalid(format!("git init: {e}")))?;
     run_git(&repo, &["config", "user.name", "Eval"]).await?;
     run_git(&repo, &["config", "user.email", "eval@local"]).await?;
     run_git(&repo, &["add", "-A"]).await?;
@@ -363,7 +361,7 @@ async fn init_git_repo(dir: &Path) -> Result<()> {
 }
 
 async fn run_git(repo: &vibevalley_git::Repo, args: &[&str]) -> Result<()> {
-    let out = repo.run_async(args).await.map_err(|e| Error::Invalid(format!("git {}: {e}", args.join(" "))))?;
+    let out = repo.run(args).await.map_err(|e| Error::Invalid(format!("git {}: {e}", args.join(" "))))?;
     if !out.ok() {
         return Err(Error::Invalid(format!("git {} failed: {}", args.join(" "), out.stderr)));
     }

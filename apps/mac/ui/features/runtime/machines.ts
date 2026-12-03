@@ -1,16 +1,12 @@
 import type { MachineInfo, MachinePlatform, MachineRuntimeSummary, MachineStatus, RuntimeInfo, SessionsSlice } from "@vibevalley/protocol";
 
 import { sortRuntimes } from "../../infra/agents";
-import { api } from "../../infra/api";
 import { useSessionsSlice } from "../../infra/frame";
-import { defineQuery, ready, useQuery } from "../../infra/query";
+import { endpointQuery, ready, useQuery } from "../../infra/query";
 
 type SliceMachine = SessionsSlice["machines"][number];
 
-export const machinesQuery = defineQuery({
-  key: () => ["machines"],
-  fetch: (_: void, context) => api.machine.list(context),
-});
+const machinesQuery = endpointQuery("machine.list");
 
 export interface DisplayMachine {
   readonly id: string;

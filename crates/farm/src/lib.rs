@@ -67,7 +67,7 @@ pub struct Game {
 }
 
 /// The ledger's entries that still read as a `LedgerEntry`.
-async fn read_ledger_async(file: &Path) -> Vec<LedgerEntry> {
+async fn read_ledger(file: &Path) -> Vec<LedgerEntry> {
     let Ok(body) = tokio::fs::read_to_string(file).await else { return vec![] };
     body.lines().filter_map(|line| serde_json::from_str::<LedgerEntry>(line).ok()).collect()
 }
@@ -110,7 +110,7 @@ impl Game {
     /// and marks `SliceMask::FARM` dirty.
     pub async fn open_with_host_async(home: &Path, host: Arc<dyn FarmHost>) -> Arc<Self> {
         let file = home.join("ledger.jsonl");
-        let mut folded = progress_fold(&read_ledger_async(&file).await);
+        let mut folded = progress_fold(&read_ledger(&file).await);
         let at = host.now();
         let day = local_day(at);
         let mut pending_lines = Vec::new();
@@ -533,14 +533,14 @@ impl Game {
         *self.wanted.lock() = Some((station, self.host.now() + WANT_STATION_FOR_MS));
     }
 
-    pub async fn achievements_async(&self) -> Result<AchievementList, ApiError> {
+    pub async fn achievements(&self) -> Result<AchievementList, ApiError> {
         let items = achievements().iter().map(achievement_in_words).collect();
         let progress = self.progress();
         let standings = standings_of(Some(&progress));
         Ok(AchievementList { items, standings })
     }
 
-    pub async fn set_title_async(self: &Arc<Self>, req: ChooseTitleRequest) -> Result<(), ApiError> {
+    pub async fn set_title(self: &Arc<Self>, req: ChooseTitleRequest) -> Result<(), ApiError> {
         let game = self.clone();
         self.host
             .task_group()
@@ -868,7 +868,7 @@ mod tests {
         s
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn workspace_sessions_are_filtered_from_station_agents_streak_and_full_house() {
         let home = tempfile::tempdir().unwrap();
         let host = FakeFarmHost::new(system_clock());
@@ -986,7 +986,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn want_station_window_uses_injected_clock_without_sleeping() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -1014,7 +1014,7 @@ mod tests {
         host.shutdown().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn seed_doing_and_leave_manage_farm_plays_inside_game() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -1060,7 +1060,7 @@ mod tests {
         host.shutdown().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn on_session_left_records_harvested_only_for_merged_hired_workers_with_commits() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));

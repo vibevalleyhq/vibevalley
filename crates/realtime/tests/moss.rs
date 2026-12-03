@@ -33,7 +33,7 @@ async fn synthesis_sends_the_key_as_a_header_and_reads_the_hosted_audio() {
         .to_string(),
     ));
     let audio = moss
-        .speech_url_async(&Speech::new(SpeechModel::Flash15, "你好", "v1"), &CancellationToken::new())
+        .speech_url(&Speech::new(SpeechModel::Flash15, "你好", "v1"), &CancellationToken::new())
         .await
         .unwrap();
     assert_eq!((audio.url.as_str(), audio.usage.unwrap().input_characters), ("https://cdn/a1.mp3", Some(2)));
@@ -54,12 +54,12 @@ async fn a_refused_request_comes_back_typed_and_a_bad_one_never_leaves() {
         body: br#"{"error":{"code":"voice_not_found","message":"no such voice"}}"#.to_vec(),
     });
     let err = moss
-        .speech_async(&Speech::new(SpeechModel::Pro10, "hi", "gone"), &CancellationToken::new())
+        .speech(&Speech::new(SpeechModel::Pro10, "hi", "gone"), &CancellationToken::new())
         .await
         .unwrap_err();
     assert!(matches!(err, Error::Api(e) if e.code == ErrorCode::VoiceNotFound && !e.retryable()));
     let err = moss
-        .speech_async(&Speech::new(SpeechModel::Pro10, "", "v"), &CancellationToken::new())
+        .speech(&Speech::new(SpeechModel::Pro10, "", "v"), &CancellationToken::new())
         .await
         .unwrap_err();
     assert!(matches!(err, Error::Limit(_)));
@@ -76,7 +76,7 @@ async fn streamed_synthesis_yields_format_audio_and_done() {
     ]));
     let mut speech = Speech::new(SpeechModel::Flash15, "你好", "v1");
     speech.format = AudioFormat::Pcm;
-    let mut rx = moss.speech_stream_async(&speech, &CancellationToken::new()).await.unwrap();
+    let mut rx = moss.speech_stream(&speech, &CancellationToken::new()).await.unwrap();
     let mut chunks = Vec::new();
     while let Some(c) = rx.recv().await {
         chunks.push(c.unwrap());
@@ -91,7 +91,7 @@ async fn a_stream_cut_before_its_final_event_ends_in_an_error() {
     let (fetch, moss) = moss();
     fetch.enqueue_ok(sse(&[json!({ "type": "transcript.text.delta", "delta": "你" })]));
     let request = Transcription::new(TranscribeModel::DiarizePro, Source::FileId("file-1".into()));
-    let mut rx = moss.transcribe_stream_async(request, &CancellationToken::new()).await.unwrap();
+    let mut rx = moss.transcribe_stream(request, &CancellationToken::new()).await.unwrap();
     assert_eq!(rx.recv().await.unwrap().unwrap(), TranscriptChunk::Delta("你".into()));
     assert!(matches!(rx.recv().await.unwrap(), Err(Error::Decode(_))));
     assert!(rx.recv().await.is_none());
@@ -103,15 +103,15 @@ async fn tasks_poll_to_a_typed_result_and_gone_files_delete_cleanly() {
     fetch.enqueue_ok(MemoryResponse::ok_json(
         json!({ "id": "t1", "object": "audio.transcription", "status": "SUCCESS", "text": "好", "segments": [] }).to_string(),
     ));
-    let task = moss.task_async("t1", &CancellationToken::new()).await.unwrap();
+    let task = moss.task("t1", &CancellationToken::new()).await.unwrap();
     assert!(matches!(task.state, TaskState::Transcript(t) if t.text == "好"));
     fetch.enqueue_ok(MemoryResponse {
         status: 404,
         headers: vec![],
         body: vec![],
     });
-    moss.delete_file_async("file-1", &CancellationToken::new()).await.unwrap();
-    assert!(moss.delete_file_async("../etc", &CancellationToken::new()).await.is_err());
+    moss.delete_file("file-1", &CancellationToken::new()).await.unwrap();
+    assert!(moss.delete_file("../etc", &CancellationToken::new()).await.is_err());
     let urls: Vec<_> = fetch.requests().into_iter().map(|r| r.url).collect();
     assert_eq!(urls, ["https://api.mosi.cn/v1/audio/tasks/t1", "https://api.mosi.cn/v1/files/file-1"]);
 }
@@ -167,7 +167,7 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     let moss = Moss::with_fetch(Arc::new(MemoryFetch::new()), Secret::new("sk-test"));
     let (mut session, first) = Session::new(Setup::call(LiveModel::Live)).unwrap();
     let cancel = CancellationToken::new();
-    let (mut writer, mut reader) = moss.connect_live_async(&format!("ws://{address}"), &cancel).await.unwrap();
+    let (mut writer, mut reader) = moss.connect_live(&format!("ws://{address}"), &cancel).await.unwrap();
     writer.send_async(&first).await.unwrap();
     let mut played = Duration::ZERO;
     let closed = loop {

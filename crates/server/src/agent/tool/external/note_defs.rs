@@ -15,7 +15,18 @@ use super::note::{
     tool_note_create, tool_note_get, tool_note_list, tool_note_patch, tool_note_read, tool_note_suggest, tool_note_tree_move, tool_note_write,
 };
 use super::util::{ExternalTool, ReadMode};
-use crate::agent::tool::shared::{EntityLinkCreateArgs, NoteListArgs, lenient_id, opt_lenient_id};
+use crate::agent::tool::shared::{EntityLinkCreateArgs, NoteListArgs, PageArgs, lenient_id, opt_lenient_id};
+
+/// Typed RFC 7396 JSON Merge Patch object (rejects stringified JSON / non-objects at the boundary).
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub(super) struct JsonMergePatch(pub serde_json::Map<String, Value>);
+
+impl JsonMergePatch {
+    pub(super) fn to_json_string(&self) -> Result<String, String> {
+        serde_json::to_string(&self.0).map_err(|e| format!("invalid JSON merge patch: {e}"))
+    }
+}
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +81,8 @@ pub(super) struct NoteReadArgs {
     pub mode: Option<ReadMode>,
     #[serde(default)]
     pub export_to_path: Option<String>,
+    #[serde(flatten)]
+    pub page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -103,7 +116,7 @@ pub(super) struct NotePatchArgs {
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<JsonMergePatch>,
     #[serde(default)]
     pub find: Option<String>,
     #[serde(default)]
@@ -143,7 +156,7 @@ pub(super) struct NoteSuggestArgs {
     #[serde(default)]
     pub content: Option<String>,
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<JsonMergePatch>,
     #[serde(default)]
     pub target: Option<String>,
     #[serde(default)]
@@ -158,6 +171,8 @@ pub(super) struct NoteSuggestArgs {
     pub cursor_start: Option<String>,
     #[serde(default)]
     pub cursor_end: Option<String>,
+    #[serde(flatten)]
+    pub page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -168,6 +183,15 @@ pub(super) struct NoteTreeMoveArgs {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EntityLinkListArgs {
+    #[serde(flatten)]
+    pub req: EntityLinkListRequest,
+    #[serde(flatten)]
+    pub page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -192,8 +216,8 @@ pub(super) fn tool_definitions() -> Vec<ExternalTool> {
         "vv_note_patch", "note.file.write", NotePatchArgs => tool_note_patch: "Patch a note file via JSON Merge Patch or substring find/replace.";
         "vv_note_suggest", "note.suggestion.create", NoteSuggestArgs => tool_note_suggest: "List, create, accept, or reject reviewable `note_suggestion` items.";
         "vv_note_tree_move", "note.tree.move", NoteTreeMoveArgs => tool_note_tree_move: "Move a note to a new parent (or root) and update sortOrder.";
-        "vv_note_link_list", "entity.link.list", EntityLinkListRequest => tool_entity_link_list: "List outgoing and incoming semantic links (`entity_link`).";
-        "vv_entity_link_list", "entity.link.list", EntityLinkListRequest => tool_entity_link_list: "List outgoing and incoming semantic links for any entity.";
+        "vv_note_link_list", "entity.link.list", EntityLinkListArgs => tool_entity_link_list: "List outgoing and incoming semantic links (`entity_link`).";
+        "vv_entity_link_list", "entity.link.list", EntityLinkListArgs => tool_entity_link_list: "List outgoing and incoming semantic links for any entity.";
         "vv_entity_link_create", "entity.link.upsert", EntityLinkCreateArgs => tool_entity_link_create: "Create or update a semantic link (`entity_link`) with a `reason`.";
         "vv_entity_link_delete", "entity.link.delete", EntityLinkDeleteArgs => tool_entity_link_delete: "Delete a semantic link (`entity_link`) between two entities.";
         "vv_note_asset_import", "note.asset.import", NoteAssetImportRequest => tool_note_asset_import: "Import a file, attachment, media job, or URL into `asset/`.";

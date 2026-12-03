@@ -368,7 +368,7 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
     };
     let cancel = CancelToken::never();
     let mut on_delta = |_| {};
-    let (res, ()) = tokio::join!(client.complete_cancellable_async(&req, &cancel, &mut on_delta), async {
+    let (res, ()) = tokio::join!(client.complete_request(&req, &cancel, &mut on_delta), async {
         while hits.load(Ordering::SeqCst) == 0 {
             tokio::task::yield_now().await;
         }

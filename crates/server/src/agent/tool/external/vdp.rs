@@ -436,7 +436,7 @@ async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _
                 r#type: mime.clone(),
                 data: raw_b64.clone(),
             };
-            match tools.storage.attach_async(req).await {
+            match tools.storage.attach(req).await {
                 Ok(att) => Some(att),
                 Err(err) => return Err((format_api_error(&err), ws)),
             }

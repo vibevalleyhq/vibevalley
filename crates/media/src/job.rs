@@ -133,7 +133,7 @@ pub struct Media {
 }
 
 impl Media {
-    pub async fn open_with_host_async(host: Arc<dyn MediaHost>) -> Result<Arc<Media>, ApiError> {
+    pub async fn open_with_host(host: Arc<dyn MediaHost>) -> Result<Arc<Media>, ApiError> {
         let cancel = host.task_group().child_token();
         let jobs = Arc::new(Media {
             moss: Moss { fetch: host.http() },
@@ -153,9 +153,9 @@ impl Media {
             sweeper: Mutex::new(None),
         });
         let _ = jobs.me.set(Arc::downgrade(&jobs));
-        jobs.pick_up_async().await?;
-        let recent = jobs.recent_async().await?;
-        jobs.publish_async().await;
+        jobs.pick_up().await?;
+        let recent = jobs.recent().await?;
+        jobs.publish().await;
         jobs.schedule_async().await;
         for r in recent {
             jobs.post_back(&r);
@@ -178,7 +178,7 @@ impl Media {
             let me = me.clone();
             async move {
                 let Some(jobs) = me.upgrade() else { return false };
-                jobs.expire_approvals_async().await;
+                jobs.expire_approvals().await;
                 true
             }
         });
@@ -193,26 +193,26 @@ impl Media {
         self.host.find_media_job(id.to_string()).await?.map(decode_row).transpose()
     }
 
-    pub(super) async fn found_async(&self, id: &str) -> Result<Record, ApiError> {
+    pub(super) async fn found(&self, id: &str) -> Result<Record, ApiError> {
         self.read_job(id).await?.ok_or_else(|| refused("missing"))
     }
 
-    async fn recent_async(&self) -> Result<Vec<Record>, ApiError> {
+    async fn recent(&self) -> Result<Vec<Record>, ApiError> {
         let rows = self.host.list_recent_media_jobs(100).await?;
         decode_rows(rows)
     }
 
-    async fn waiting_jobs_async(&self) -> Result<Vec<Record>, ApiError> {
+    async fn waiting_jobs(&self) -> Result<Vec<Record>, ApiError> {
         let rows = self.host.list_media_jobs_by_phases(WAITING_PHASES, true).await?;
         decode_rows(rows)
     }
 
-    async fn active_jobs_async(&self) -> Result<Vec<Record>, ApiError> {
+    async fn active_jobs(&self) -> Result<Vec<Record>, ApiError> {
         let rows = self.host.list_media_jobs_by_phases(ACTIVE_PHASES, false).await?;
         decode_rows(rows)
     }
 
-    pub(super) async fn authorized_jobs_async(&self) -> Result<Vec<Record>, ApiError> {
+    pub(super) async fn authorized_jobs(&self) -> Result<Vec<Record>, ApiError> {
         let rows = self.host.list_media_jobs_by_phases(&["authorized"], false).await?;
         decode_rows(rows)
     }
@@ -221,8 +221,8 @@ impl Media {
         self.host.now()
     }
 
-    async fn publish_async(&self) {
-        match self.recent_async().await {
+    async fn publish(&self) {
+        match self.recent().await {
             Ok(jobs) => {
                 let views: Vec<MediaJob> = jobs.iter().map(Record::view).collect();
                 self.job_updates.send(views);
@@ -232,7 +232,7 @@ impl Media {
         }
     }
 
-    pub(super) async fn change_async<'a>(&self, id: &str, before: &[Phase], patch: impl FnOnce(&mut Record) + Send + 'a) -> Result<bool, ApiError> {
+    pub(super) async fn change<'a>(&self, id: &str, before: &[Phase], patch: impl FnOnce(&mut Record) + Send + 'a) -> Result<bool, ApiError> {
         if self.closed.load(Ordering::SeqCst) {
             return Ok(false);
         }
@@ -258,13 +258,13 @@ impl Media {
             )
             .await?;
         if changed {
-            self.publish_async().await;
+            self.publish().await;
         }
         Ok(changed)
     }
 
-    pub(super) async fn note_async<'a>(&self, id: &str, patch: impl FnOnce(&mut Record) + Send + 'a) -> Result<bool, ApiError> {
-        self.change_async(id, &Phase::ALL, patch).await
+    pub(super) async fn note<'a>(&self, id: &str, patch: impl FnOnce(&mut Record) + Send + 'a) -> Result<bool, ApiError> {
+        self.change(id, &Phase::ALL, patch).await
     }
 
     pub(super) fn open_for_work(&self) -> Result<(), ApiError> {
@@ -274,14 +274,14 @@ impl Media {
         Ok(())
     }
 
-    pub(super) async fn known_async(&self, ask: &Ask, alike: impl FnOnce(&Record) -> bool) -> Result<Option<Record>, ApiError> {
+    pub(super) async fn known(&self, ask: &Ask, alike: impl FnOnce(&Record) -> bool) -> Result<Option<Record>, ApiError> {
         match self.read_job(ask.id()).await? {
             Some(old) if old.ask != *ask || !alike(&old) => Err(refused("reusedId")),
             old => Ok(old),
         }
     }
 
-    pub(super) async fn admit_async(&self, mut r: Record, held: Option<Held>) -> Result<Record, ApiError> {
+    pub(super) async fn admit(&self, mut r: Record, held: Option<Held>) -> Result<Record, ApiError> {
         self.open_for_work()?;
         let (record, admitted) = {
             let _schedule = self.scheduling.lock().await;
@@ -322,7 +322,7 @@ impl Media {
         if !admitted {
             return Ok(record);
         }
-        self.publish_async().await;
+        self.publish().await;
         self.schedule_async().await;
         Ok(record)
     }
@@ -331,7 +331,7 @@ impl Media {
         self.held.put(id.to_string(), held);
     }
 
-    pub async fn image_async(&self, request: MediaImageRequest, source: MediaSource) -> Result<MediaImageJob, ApiError> {
+    pub async fn image(&self, request: MediaImageRequest, source: MediaSource) -> Result<MediaImageJob, ApiError> {
         Moss::validate_image_request(&request).map_err(|_| refused("invalid"))?;
         if let MediaSource::Orchestrator { agent, channel } = &source
             && (agent.is_empty() || channel.is_empty())
@@ -340,7 +340,7 @@ impl Media {
         }
         self.open_for_work()?;
         let ask = Ask::Image(request);
-        if let Some(old) = self.known_async(&ask, |old| old.source == source).await? {
+        if let Some(old) = self.known(&ask, |old| old.source == source).await? {
             return Ok(image_view(&old));
         }
         let Ask::Image(request) = &ask else { unreachable!() };
@@ -358,7 +358,7 @@ impl Media {
             account.fingerprint.clone(),
             self.now_ms(),
         );
-        self.admit_async(r, Some(Held::Image { account, body })).await.map(|r| image_view(&r))
+        self.admit(r, Some(Held::Image { account, body })).await.map(|r| image_view(&r))
     }
 
     pub(super) fn bound(&self, scene: ProviderScene) -> Result<Account, ApiError> {
@@ -390,7 +390,7 @@ impl Media {
             .ok_or_else(|| refused(r.ask.words().account_changed))
     }
 
-    pub async fn speech_async(&self, request: MediaSpeechRequest, source: MediaSource) -> Result<MediaSpeechJob, ApiError> {
+    pub async fn speech(&self, request: MediaSpeechRequest, source: MediaSource) -> Result<MediaSpeechJob, ApiError> {
         self.open_for_work()?;
         let streaming = request.streaming == Some(true);
         if streaming && (!matches!(source, MediaSource::User {}) || request.asynchronous == Some(true) || request.format != MediaAudioFormat::Pcm) {
@@ -400,7 +400,7 @@ impl Media {
             return Err(refused("speechInvalid"));
         }
         let ask = Ask::Speech(request.clone());
-        if let Some(old) = self.known_async(&ask, |old| old.source == source).await? {
+        if let Some(old) = self.known(&ask, |old| old.source == source).await? {
             return Ok(speech_view(&old));
         }
         let account = self.bound(ProviderScene::Speech)?;
@@ -421,7 +421,7 @@ impl Media {
             account.fingerprint.clone(),
             self.now_ms(),
         );
-        self.admit_async(r, Some(Held::Speech { account, body })).await.map(|r| speech_view(&r))
+        self.admit(r, Some(Held::Speech { account, body })).await.map(|r| speech_view(&r))
     }
 
     pub(super) fn schedule_async(&self) -> MediaBoxFuture<'_, ()> {
@@ -431,7 +431,7 @@ impl Media {
             }
             let Some(me) = self.me.get().and_then(Weak::upgrade) else { return };
             let _one = self.scheduling.lock().await;
-            let waiting = match self.waiting_jobs_async().await {
+            let waiting = match self.waiting_jobs().await {
                 Ok(w) => w,
                 Err(e) => {
                     tracing::warn!(error = %e.message, "failed to load waiting media jobs");
@@ -463,7 +463,7 @@ impl Media {
                 let id = r.id().to_string();
                 let work = me.clone();
                 self.host.task_group().spawn_named("media.job.run", async move {
-                    work.work_async(&id, &stop).await;
+                    work.work(&id, &stop).await;
                     {
                         let mut runs = work.runs();
                         if runs.get(&id).is_some_and(|x| x.stop.same_as(&stop)) {
@@ -476,78 +476,78 @@ impl Media {
         })
     }
 
-    async fn work_async(self: &Arc<Self>, id: &str, stop: &Stop) {
-        let Ok(r) = self.found_async(id).await else { return };
+    async fn work(self: &Arc<Self>, id: &str, stop: &Stop) {
+        let Ok(r) = self.found(id).await else { return };
         match r.phase {
-            Phase::Queued => self.generate_async(r, stop).await,
-            Phase::Downloading => self.download_async(id, stop).await,
-            Phase::Generating if r.remote_task.is_some() => self.poll_async(id, stop).await,
+            Phase::Queued => self.generate(r, stop).await,
+            Phase::Downloading => self.download(id, stop).await,
+            Phase::Generating if r.remote_task.is_some() => self.poll(id, stop).await,
             _ => {}
         }
-        self.settle_async(id).await;
+        self.settle(id).await;
     }
 
-    async fn settle_async(&self, id: &str) {
+    async fn settle(&self, id: &str) {
         if self.closed.load(Ordering::SeqCst) {
             return;
         }
-        if self.found_async(id).await.is_ok_and(|r| r.ask.is_audio()) {
-            self.tidy_audio_async(id).await;
+        if self.found(id).await.is_ok_and(|r| r.ask.is_audio()) {
+            self.tidy_audio(id).await;
         }
     }
 
-    async fn generate_async(self: &Arc<Self>, r: Record, stop: &Stop) {
+    async fn generate(self: &Arc<Self>, r: Record, stop: &Stop) {
         let id = r.id().to_string();
         let held = self.held.forget(&id);
         let first = r.initial_work_phase();
-        if !matches!(self.change_async(&id, &[Phase::Queued], |r| r.phase = first).await, Ok(true)) {
+        if !matches!(self.change(&id, &[Phase::Queued], |r| r.phase = first).await, Ok(true)) {
             return;
         }
         match (held, &r.ask) {
-            (Some(Held::Account(account)), Ask::Understanding(request)) => self.understand_async(&r, request, &account, stop).await,
-            (Some(Held::Account(account)), ask) if ask.is_audio() => self.generate_audio_async(&r, &account, stop).await,
+            (Some(Held::Account(account)), Ask::Understanding(request)) => self.understand(&r, request, &account, stop).await,
+            (Some(Held::Account(account)), ask) if ask.is_audio() => self.generate_audio(&r, &account, stop).await,
             (Some(Held::Image { account, body }), Ask::Image(request)) => {
-                self.generate_image_async(&id, request.width, request.height, &account, &body, stop).await;
+                self.generate_image(&id, request.width, request.height, &account, &body, stop).await;
             }
             (Some(Held::Speech { account, body }), Ask::Speech(request)) => {
                 if request.streaming == Some(true) {
-                    self.receive_async(&id, &account, &body, stop).await;
+                    self.receive(&id, &account, &body, stop).await;
                 } else if request.asynchronous == Some(true) {
                     match self.moss.speech_task(&account.key, &body, stop).await {
                         Ok(task) => {
                             let _ = self
-                                .change_async(&id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| r.remote_task = Some(task))
+                                .change(&id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| r.remote_task = Some(task))
                                 .await;
-                            self.poll_async(&id, stop).await;
+                            self.poll(&id, stop).await;
                         }
-                        Err(e) if !stop.aborted() => self.failed_async(&id, e.outcome).await,
+                        Err(e) if !stop.aborted() => self.failed(&id, e.outcome).await,
                         Err(_) => {}
                     }
                 } else {
                     match self.moss.speech_generate(&account.key, &body, stop).await {
                         Ok(g) if !stop.aborted() => {
-                            if self.made_async(&id, g).await {
-                                self.download_async(&id, stop).await;
+                            if self.made(&id, g).await {
+                                self.download(&id, stop).await;
                             }
                         }
                         Ok(_) => {}
-                        Err(e) if !stop.aborted() => self.failed_async(&id, e.outcome).await,
+                        Err(e) if !stop.aborted() => self.failed(&id, e.outcome).await,
                         Err(_) => {}
                     }
                 }
             }
-            _ => self.failed_async(&id, Outcome::Unknown).await,
+            _ => self.failed(&id, Outcome::Unknown).await,
         }
     }
 
-    async fn generate_image_async(self: &Arc<Self>, id: &str, width: i64, height: i64, account: &Account, body: &MossBody, stop: &Stop) {
+    async fn generate_image(self: &Arc<Self>, id: &str, width: i64, height: i64, account: &Account, body: &MossBody, stop: &Stop) {
         let result = self.moss.image(&account.key, body, width, height, stop).await;
         if stop.aborted() {
             return;
         }
         let moved = match result {
             Ok((url, usage)) => {
-                self.change_async(id, &[Phase::Generating], |r| {
+                self.change(id, &[Phase::Generating], |r| {
                     r.url = Some(url);
                     r.usage = Some(RecordUsage::Image(usage));
                     r.phase = Phase::Downloading;
@@ -555,46 +555,46 @@ impl Media {
                 .await
             }
             Err(e) => {
-                self.failed_async(id, e.outcome).await;
+                self.failed(id, e.outcome).await;
                 return;
             }
         };
         if matches!(moved, Ok(true)) {
-            self.download_async(id, stop).await;
+            self.download(id, stop).await;
         }
     }
 
-    pub(super) async fn failed_async(&self, id: &str, outcome: Outcome) {
-        let Ok(r) = self.found_async(id).await else { return };
+    pub(super) async fn failed(&self, id: &str, outcome: Outcome) {
+        let Ok(r) = self.found(id).await else { return };
         let words = r.ask.words();
         let (phase, key) = match outcome {
             Outcome::Rejected | Outcome::NotSubmitted => (Phase::Failed, words.rejected),
             Outcome::Unknown => (Phase::Unknown, words.unknown),
         };
         let _ = self
-            .change_async(id, &[Phase::Generating], |r| {
+            .change(id, &[Phase::Generating], |r| {
                 r.phase = phase;
                 r.problem = t(&format!("server.media.{key}"), &[]);
             })
             .await;
     }
 
-    pub(super) async fn follow_async(self: &Arc<Self>, id: &str, key: &str, path: &str, body: &MossBody, stop: &Stop) {
+    pub(super) async fn follow(self: &Arc<Self>, id: &str, key: &str, path: &str, body: &MossBody, stop: &Stop) {
         match self.moss.submit(key, path, body, stop).await {
             Ok(task) => {
                 let _ = self
-                    .change_async(id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| r.remote_task = Some(task))
+                    .change(id, &[Phase::Generating, Phase::Canceled, Phase::Unknown], |r| r.remote_task = Some(task))
                     .await;
-                self.poll_async(id, stop).await;
+                self.poll(id, stop).await;
             }
-            Err(e) if !stop.aborted() => self.failed_async(id, e.outcome).await,
+            Err(e) if !stop.aborted() => self.failed(id, e.outcome).await,
             Err(_) => {}
         }
     }
 
-    async fn made_async(&self, id: &str, g: vendor::Generated) -> bool {
+    async fn made(&self, id: &str, g: vendor::Generated) -> bool {
         matches!(
-            self.change_async(id, &[Phase::Generating], |r| {
+            self.change(id, &[Phase::Generating], |r| {
                 r.url = Some(g.url);
                 r.result_format = MediaAudioFormat::ALL.into_iter().find(|f| f.as_str() == g.format);
                 r.content_type = Some(g.content_type);
@@ -607,28 +607,28 @@ impl Media {
         )
     }
 
-    async fn poll_async(self: &Arc<Self>, id: &str, stop: &Stop) {
+    async fn poll(self: &Arc<Self>, id: &str, stop: &Stop) {
         for _ in 0..POLLS {
             if stop.aborted() {
                 return;
             }
-            let Ok(r) = self.found_async(id).await else { return };
+            let Ok(r) = self.found(id).await else { return };
             let (Some(task), Phase::Generating) = (r.remote_task.clone(), r.phase) else {
                 return;
             };
             let Ok(account) = self.account_of(&r) else { break };
             match self.moss.task(&account.key, &task, stop).await {
                 Ok(Task::Waiting) => {}
-                Ok(Task::Failed) => return self.failed_async(id, Outcome::Rejected).await,
+                Ok(Task::Failed) => return self.failed(id, Outcome::Rejected).await,
                 Ok(Task::Audio(kind, g)) if r.ask.task() == Some(kind) => {
-                    if self.made_async(id, g).await {
-                        self.download_async(id, stop).await;
+                    if self.made(id, g).await {
+                        self.download(id, stop).await;
                     }
                     return;
                 }
                 Ok(Task::Transcription { text, segments, usage }) if r.ask.task() == Some(TaskKind::Transcription) => {
                     let _ = self
-                        .change_async(id, &[Phase::Generating], |r| {
+                        .change(id, &[Phase::Generating], |r| {
                             r.made = Some(MediaAudioResult::Transcription { text, segments });
                             r.usage = usage.map(RecordUsage::Audio);
                             r.phase = Phase::Ready;
@@ -637,34 +637,31 @@ impl Media {
                         .await;
                     return;
                 }
-                Ok(_) => return self.failed_async(id, Outcome::Unknown).await,
+                Ok(_) => return self.failed(id, Outcome::Unknown).await,
                 Err(e) if e.retryable() => {}
                 Err(_) => break,
             }
-            if stop.wait_timeout_async(POLL).await {
+            if stop.wait_timeout(POLL).await {
                 return;
             }
         }
         let _ = self
-            .change_async(id, &[Phase::Generating], |r| {
+            .change(id, &[Phase::Generating], |r| {
                 r.phase = Phase::Unknown;
                 r.problem = t(&format!("server.media.{}", r.ask.words().paused), &[]);
             })
             .await;
     }
 
-    async fn download_async(self: &Arc<Self>, id: &str, stop: &Stop) {
-        let Ok(r) = self.found_async(id).await else { return };
+    async fn download(self: &Arc<Self>, id: &str, stop: &Stop) {
+        let Ok(r) = self.found(id).await else { return };
         let (Some(url), Phase::Downloading) = (r.url.clone(), r.phase) else {
             return;
         };
         let (kept, failed_key) = match &r.ask {
-            Ask::Image(request) => (self.fetch_image_async(&url, request.width, request.height, id, stop).await, "downloadFailed"),
+            Ask::Image(request) => (self.fetch_image(&url, request.width, request.height, id, stop).await, "downloadFailed"),
             ask => match ask.audio() {
-                Some(asked) => (
-                    self.fetch_audio_async(&url, r.result_format.unwrap_or(asked), id, stop).await,
-                    "speechDownloadFailed",
-                ),
+                Some(asked) => (self.fetch_audio(&url, r.result_format.unwrap_or(asked), id, stop).await, "speechDownloadFailed"),
                 None => return,
             },
         };
@@ -672,12 +669,12 @@ impl Media {
             return;
         }
         let preview = match (&r.ask, &kept) {
-            (Ask::VoiceDesign(_), Ok((Some(attachment), _, Some(metadata)))) => self.preview_async(&r, attachment, metadata).await,
+            (Ask::VoiceDesign(_), Ok((Some(attachment), _, Some(metadata)))) => self.preview(&r, attachment, metadata).await,
             _ => None,
         };
         let moved = match kept {
             Ok((attachment, input, metadata)) => {
-                self.change_async(id, &[Phase::Downloading], |r| {
+                self.change(id, &[Phase::Downloading], |r| {
                     if metadata.is_some() {
                         r.metadata = metadata;
                     }
@@ -692,7 +689,7 @@ impl Media {
             }
             Err(why) => {
                 tracing::warn!(job_id = %id, error = %why, "media download failed");
-                self.change_async(id, &[Phase::Downloading], |r| {
+                self.change(id, &[Phase::Downloading], |r| {
                     r.phase = Phase::DownloadFailed;
                     r.problem = t(&format!("server.media.{failed_key}"), &[]);
                 })
@@ -702,7 +699,7 @@ impl Media {
         if let Err(e) = moved {
             tracing::warn!(job_id = %id, error = %e.message, "failed to update media download state");
         }
-        if let Ok(r) = self.found_async(id).await {
+        if let Ok(r) = self.found(id).await {
             self.post_back(&r);
         }
     }
@@ -762,7 +759,7 @@ impl Media {
         Ok((kind, validated))
     }
 
-    async fn fetch_image_async(&self, url: &str, width: i64, height: i64, id: &str, stop: &Stop) -> Result<Kept, String> {
+    async fn fetch_image(&self, url: &str, width: i64, height: i64, id: &str, stop: &Stop) -> Result<Kept, String> {
         let (_, bytes) = self
             .fetch_public_asset(
                 AssetFetchSpec {
@@ -788,7 +785,7 @@ impl Media {
             .map_err(|e| e.message)
     }
 
-    async fn fetch_audio_async(&self, url: &str, format: MediaAudioFormat, id: &str, stop: &Stop) -> Result<Kept, String> {
+    async fn fetch_audio(&self, url: &str, format: MediaAudioFormat, id: &str, stop: &Stop) -> Result<Kept, String> {
         let types = vendor::audio_mimes(format.as_str());
         let (kind, (bytes, facts)) = self
             .fetch_public_asset(
@@ -814,11 +811,11 @@ impl Media {
             channels: Some(facts.channels as i64),
             bit_depth: facts.bits.map(i64::from),
         };
-        let (attachment, input) = self.keep_bytes_async(id, bytes, &name, &kind).await?;
+        let (attachment, input) = self.keep_bytes(id, bytes, &name, &kind).await?;
         Ok((attachment, input, Some(metadata)))
     }
 
-    async fn preview_async(&self, r: &Record, attachment: &Attachment, metadata: &MediaAudioMetadata) -> Option<String> {
+    async fn preview(&self, r: &Record, attachment: &Attachment, metadata: &MediaAudioMetadata) -> Option<String> {
         let short = metadata.duration.is_some_and(|d| d.0 <= 30.0) && attachment.size <= 10_000_000;
         let cloneable = matches!(r.result_format, Some(MediaAudioFormat::Wav | MediaAudioFormat::Mp3 | MediaAudioFormat::Flac));
         if !short || !cloneable {
@@ -829,7 +826,7 @@ impl Media {
         Some(input.id)
     }
 
-    async fn keep_bytes_async(&self, id: &str, bytes: Vec<u8>, name: &str, kind: &str) -> Result<(Option<Attachment>, Option<MediaInputReference>), String> {
+    async fn keep_bytes(&self, id: &str, bytes: Vec<u8>, name: &str, kind: &str) -> Result<(Option<Attachment>, Option<MediaInputReference>), String> {
         if bytes.len() <= ATTACHMENT_MAX {
             let a = self
                 .host
@@ -863,7 +860,7 @@ impl Media {
         ))
     }
 
-    async fn emit_async(&self, id: &str, event: Value, stop: &Stop) -> bool {
+    async fn emit(&self, id: &str, event: Value, stop: &Stop) -> bool {
         let Some(tx) = self.streams.lock().get(id).map(|s| s.tx.clone()) else {
             return false;
         };
@@ -879,9 +876,7 @@ impl Media {
     }
 
     pub(super) async fn record_remote_task(&self, id: &str, task: String) {
-        let _ = self
-            .change_async(id, &[Phase::Generating, Phase::Canceled], |r| r.remote_task = Some(task))
-            .await;
+        let _ = self.change(id, &[Phase::Generating, Phase::Canceled], |r| r.remote_task = Some(task)).await;
     }
 
     pub(super) fn spawn_vendor_stream<E, P, PFut>(&self, task_name: &'static str, produce: P) -> VendorStream<E>
@@ -895,7 +890,7 @@ impl Media {
         VendorStream { rx, task }
     }
 
-    async fn receive_async(self: &Arc<Self>, id: &str, account: &Account, body: &MossBody, stop: &Stop) {
+    async fn receive(self: &Arc<Self>, id: &str, account: &Account, body: &MossBody, stop: &Stop) {
         let mut pcm: Vec<u8> = Vec::new();
         let mut pending: Vec<u8> = Vec::new();
         let mut sequence = 0i64;
@@ -924,7 +919,7 @@ impl Media {
                         break;
                     }
                     format = Some((sample_rate, channels));
-                    self.emit_async(id, speech_format_event(sample_rate, channels), stop).await;
+                    self.emit(id, speech_format_event(sample_rate, channels), stop).await;
                 }
                 vendor::SpeechEvent::Delta(audio) => {
                     let Some((_, channels)) = format else {
@@ -941,7 +936,7 @@ impl Media {
                     let available = pending.len() - pending.len() % block;
                     let step = 32768 / block * block;
                     for part in pending[..available].chunks(step) {
-                        self.emit_async(id, speech_audio_event(sequence, part), stop).await;
+                        self.emit(id, speech_audio_event(sequence, part), stop).await;
                         sequence += 1;
                     }
                     pending.drain(..available);
@@ -959,26 +954,26 @@ impl Media {
         }
         let streamed = stream.finish(mine_error).await;
         let saved = match format {
-            Some((rate, channels)) => Some(self.keep_stream_async(id, &pcm, rate, channels, complete, duration).await),
+            Some((rate, channels)) => Some(self.keep_stream(id, &pcm, rate, channels, complete, duration).await),
             None => None,
         };
         match (streamed, saved) {
             (_, Some(Ok(()))) if !stop.aborted() || complete => {
                 if complete {
-                    let _ = self.change_async(id, &[Phase::Ready], |r| r.usage = usage.take().map(RecordUsage::Audio)).await;
-                    self.emit_async(id, speech_done_event(), stop).await;
+                    let _ = self.change(id, &[Phase::Ready], |r| r.usage = usage.take().map(RecordUsage::Audio)).await;
+                    self.emit(id, speech_done_event(), stop).await;
                 } else {
-                    self.emit_async(id, speech_failed_event(), stop).await;
+                    self.emit(id, speech_failed_event(), stop).await;
                 }
             }
             (Err(_), _) | (_, Some(Err(_))) | (_, None) => {
                 let _ = self
-                    .change_async(id, &[Phase::Generating], |r| {
+                    .change(id, &[Phase::Generating], |r| {
                         r.phase = Phase::Unknown;
                         r.problem = t("server.media.speechUnknown", &[]);
                     })
                     .await;
-                self.emit_async(id, speech_failed_event(), stop).await;
+                self.emit(id, speech_failed_event(), stop).await;
             }
             _ => {}
         }
@@ -997,7 +992,7 @@ impl Media {
         });
     }
 
-    async fn keep_stream_async(&self, id: &str, pcm: &[u8], rate: i64, channels: i64, complete: bool, duration: Option<f64>) -> Result<(), String> {
+    async fn keep_stream(&self, id: &str, pcm: &[u8], rate: i64, channels: i64, complete: bool, duration: Option<f64>) -> Result<(), String> {
         let block = channels as usize * 2;
         let length = pcm.len() - pcm.len() % block;
         if length == 0 {
@@ -1006,7 +1001,7 @@ impl Media {
         let mut wav = vibevalley_core::audio::wav_with_header_pcm16(rate as u32, channels as u16, length as u32);
         wav.extend_from_slice(&pcm[..length]);
         let name = format!("moss-{id}{}.wav", if complete { "" } else { "-partial" });
-        let (attachment, input) = self.keep_bytes_async(id, wav, &name, "audio/wav").await?;
+        let (attachment, input) = self.keep_bytes(id, wav, &name, "audio/wav").await?;
         let seconds = match (complete, duration) {
             (true, Some(d)) => d,
             _ => length as f64 / (rate as f64 * block as f64),
@@ -1030,7 +1025,7 @@ impl Media {
             r.metadata = Some(metadata.clone());
         };
         let moved = self
-            .change_async(id, &[Phase::Generating], |r| {
+            .change(id, &[Phase::Generating], |r| {
                 patch(r);
                 if complete {
                     r.phase = Phase::Ready;
@@ -1043,7 +1038,7 @@ impl Media {
             .await
             .map_err(|e| e.message)?;
         if !moved {
-            self.change_async(id, &[Phase::Canceled], patch).await.map_err(|e| e.message)?;
+            self.change(id, &[Phase::Canceled], patch).await.map_err(|e| e.message)?;
         }
         Ok(())
     }
@@ -1054,10 +1049,10 @@ impl Media {
         }
     }
 
-    async fn pick_up_async(&self) -> Result<(), ApiError> {
-        for r in self.active_jobs_async().await? {
+    async fn pick_up(&self) -> Result<(), ApiError> {
+        for r in self.active_jobs().await? {
             let id = r.id();
-            self.note_async(id, |r| {
+            self.note(id, |r| {
                 for file in r.remote.iter_mut().filter(|f| f.state == RemoteState::Uploading) {
                     file.state = RemoteState::Unknown;
                 }
@@ -1068,7 +1063,7 @@ impl Media {
                 (Phase::Generating, Some(_)) if !r.ask.streamed() => {}
                 (phase, _) => {
                     let unsent = matches!(phase, Phase::Queued | Phase::Authorized);
-                    self.change_async(id, &[phase], |r| {
+                    self.change(id, &[phase], |r| {
                         r.phase = if unsent { Phase::Canceled } else { Phase::Unknown };
                         r.problem = t("server.media.restarted", &[]);
                         if unsent && r.cleanup.is_some() {
@@ -1085,12 +1080,12 @@ impl Media {
         Ok(())
     }
 
-    pub async fn list_async(&self) -> Result<Vec<MediaJob>, ApiError> {
-        Ok(self.recent_async().await?.iter().map(Record::view).collect())
+    pub async fn list(&self) -> Result<Vec<MediaJob>, ApiError> {
+        Ok(self.recent().await?.iter().map(Record::view).collect())
     }
 
-    pub async fn get_async(&self, id: &str) -> Result<MediaJob, ApiError> {
-        Ok(self.found_async(id).await?.view())
+    pub async fn get(&self, id: &str) -> Result<MediaJob, ApiError> {
+        Ok(self.found(id).await?.view())
     }
 
     fn stop_run(&self, id: &str) {
@@ -1099,12 +1094,12 @@ impl Media {
         }
     }
 
-    pub async fn cancel_async(&self, id: &str) -> Result<MediaJob, ApiError> {
-        let r = self.found_async(id).await?;
+    pub async fn cancel(&self, id: &str) -> Result<MediaJob, ApiError> {
+        let r = self.found(id).await?;
         if active(r.phase) {
             let unsent = matches!(r.ask, Ask::Understanding(_)) && matches!(r.phase, Phase::Authorized | Phase::Queued);
             let moved = self
-                .change_async(id, &[r.phase], |r| {
+                .change(id, &[r.phase], |r| {
                     r.phase = Phase::Canceled;
                     r.problem = t("server.media.canceled", &[]);
                     if unsent {
@@ -1118,30 +1113,30 @@ impl Media {
             self.held.forget(id);
             self.stop_run(id);
             self.schedule_async().await;
-            self.settle_async(id).await;
+            self.settle(id).await;
         }
-        self.get_async(id).await
+        self.get(id).await
     }
 
-    pub async fn retry_download_async(&self, id: &str) -> Result<MediaJob, ApiError> {
+    pub async fn retry_download(&self, id: &str) -> Result<MediaJob, ApiError> {
         self.open_for_work()?;
-        let r = self.found_async(id).await?;
+        let r = self.found(id).await?;
         if matches!(r.phase, Phase::Ready | Phase::Downloading) {
             return Ok(r.view());
         }
         if !r.can_retry_download() {
             return Err(refused("noDownload"));
         }
-        self.change_async(id, &[r.phase], |r| {
+        self.change(id, &[r.phase], |r| {
             r.phase = Phase::Downloading;
             r.problem.clear();
         })
         .await?;
         self.schedule_async().await;
-        self.get_async(id).await
+        self.get(id).await
     }
 
-    pub(super) async fn resumed_async(&self, r: Record) -> Result<Record, ApiError> {
+    pub(super) async fn resumed(&self, r: Record) -> Result<Record, ApiError> {
         if r.phase == Phase::Ready || active(r.phase) {
             return Ok(r);
         }
@@ -1151,27 +1146,27 @@ impl Media {
         self.account_of(&r)?;
         let updated = {
             let _schedule = self.scheduling.lock().await;
-            self.change_async(r.id(), &[r.phase], |r| {
+            self.change(r.id(), &[r.phase], |r| {
                 r.phase = Phase::Generating;
                 r.problem.clear();
             })
             .await?;
-            self.found_async(r.id()).await?
+            self.found(r.id()).await?
         };
         self.schedule_async().await;
         Ok(updated)
     }
 
-    pub async fn resume_async(&self, id: &str) -> Result<MediaSpeechJob, ApiError> {
-        let r = self.found_async(id).await?;
+    pub async fn resume(&self, id: &str) -> Result<MediaSpeechJob, ApiError> {
+        let r = self.found(id).await?;
         if !matches!(r.ask, Ask::Speech(_)) {
             return Err(refused("missing"));
         }
-        Ok(speech_view(&self.resumed_async(r).await?))
+        Ok(speech_view(&self.resumed(r).await?))
     }
 
-    pub async fn preview_release_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let r = self.found_async(id).await?;
+    pub async fn preview_release(&self, id: &str) -> Result<Preview, ApiError> {
+        let r = self.found(id).await?;
         if active(r.phase) || !r.releasable() {
             return Err(refused("releaseUnavailable"));
         }
@@ -1187,8 +1182,8 @@ impl Media {
         Ok(Preview { does })
     }
 
-    pub async fn release_async(&self, id: &str) -> Result<MediaJob, ApiError> {
-        let r = self.found_async(id).await?;
+    pub async fn release(&self, id: &str) -> Result<MediaJob, ApiError> {
+        let r = self.found(id).await?;
         if active(r.phase) || !r.releasable() {
             return Err(refused("releaseUnavailable"));
         }
@@ -1197,7 +1192,7 @@ impl Media {
             for input in r.result_input.iter().map(|i| &i.id).chain(&r.preview_input) {
                 let _ = self.host.delete_input(input.clone()).await;
             }
-            self.change_async(id, &[r.phase], |r| {
+            self.change(id, &[r.phase], |r| {
                 r.released = true;
                 r.attachment = None;
                 r.result_input = None;
@@ -1206,7 +1201,7 @@ impl Media {
             })
             .await?;
         }
-        self.get_async(id).await
+        self.get(id).await
     }
 
     pub fn close(&self) {
@@ -1221,36 +1216,36 @@ impl Media {
         self.runs().clear();
     }
 
-    pub async fn create_image_for_caller_async(&self, caller: Caller, request: MediaImageRequest) -> Result<MediaImageJob, ApiError> {
+    pub async fn create_image_for_caller(&self, caller: Caller, request: MediaImageRequest) -> Result<MediaImageJob, ApiError> {
         let source = match caller {
             Caller::User | Caller::Session => MediaSource::User {},
             _ => return Err(refused("userRequired")),
         };
-        self.image_async(request, source).await
+        self.image(request, source).await
     }
 
-    pub async fn create_speech_for_caller_async(&self, caller: Caller, request: MediaSpeechRequest) -> Result<MediaSpeechJob, ApiError> {
+    pub async fn create_speech_for_caller(&self, caller: Caller, request: MediaSpeechRequest) -> Result<MediaSpeechJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
-        self.speech_async(request, MediaSource::User {}).await
+        self.speech(request, MediaSource::User {}).await
     }
 
-    pub async fn create_speakers_for_caller_async(&self, caller: Caller, request: MediaSpeakersRequest) -> Result<MediaAudioJob, ApiError> {
+    pub async fn create_speakers_for_caller(&self, caller: Caller, request: MediaSpeakersRequest) -> Result<MediaAudioJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
-        self.speakers_async(request, MediaSource::User {}).await
+        self.speakers(request, MediaSource::User {}).await
     }
 
-    pub async fn create_voice_design_for_caller_async(&self, caller: Caller, request: MediaVoiceDesignRequest) -> Result<MediaAudioJob, ApiError> {
+    pub async fn create_voice_design_for_caller(&self, caller: Caller, request: MediaVoiceDesignRequest) -> Result<MediaAudioJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
-        self.voice_design_async(request, MediaSource::User {}).await
+        self.voice_design(request, MediaSource::User {}).await
     }
 
-    pub async fn start_understanding_for_caller_with_agent_async(
+    pub async fn start_understanding_for_caller_with_agent(
         &self,
         caller: Caller,
         id: &str,
@@ -1259,7 +1254,7 @@ impl Media {
         if caller != Caller::Orchestrator {
             return Err(refused("authorizationRequired"));
         }
-        self.start_understanding_with_agent_async(id, resolve_agent).await
+        self.start_understanding_with_agent(id, resolve_agent).await
     }
 }
 
@@ -1283,7 +1278,7 @@ impl SpeechStreams for Media {
                 let host = me.host.clone();
                 host.task_group().spawn_named("media.speech.cancel_on_drop", async move {
                     let _ = me
-                        .change_async(&job, &[Phase::Queued, Phase::Generating], |r| {
+                        .change(&job, &[Phase::Queued, Phase::Generating], |r| {
                             r.phase = Phase::Canceled;
                             r.problem = t("server.media.canceled", &[]);
                         })
@@ -1300,11 +1295,11 @@ mod tests {
     use super::*;
     use crate::test_host::FakeMediaHost;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn regression_speech_claim_gone_does_not_block_tokio_worker_on_drop() {
         let dir = tempfile::tempdir().unwrap();
         let host = FakeMediaHost::new(dir.path().to_path_buf(), vibevalley_kit::core::time::system_clock());
-        let jobs = Media::open_with_host_async(host.clone()).await.unwrap();
+        let jobs = Media::open_with_host(host.clone()).await.unwrap();
 
         let job_id = "speech-drop-1";
         let req = MediaSpeechRequest {
@@ -1351,7 +1346,7 @@ mod tests {
 
             let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
             loop {
-                if jobs_async.found_async(job_id).await.unwrap().phase == Phase::Canceled {
+                if jobs_async.found(job_id).await.unwrap().phase == Phase::Canceled {
                     break;
                 }
                 assert!(tokio::time::Instant::now() < deadline, "SpeechClaim::gone must cancel the job asynchronously");

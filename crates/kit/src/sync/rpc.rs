@@ -263,7 +263,7 @@ impl<K: Eq + Hash + Clone, V: Send> Drop for PendingRpcGuard<K, V> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn register_resolve_and_await() {
         let table = PendingRpcTable::<String, u32>::with_capacity(4);
         assert!(table.is_empty());
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(guard.await, Ok(42));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn drop_timeout_and_cancel_auto_remove_entry() {
         let table = PendingRpcTable::<u64, String>::new();
 
@@ -319,7 +319,7 @@ mod tests {
         assert!(table.is_empty());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn fail_all_and_duplicate_key_replacement() {
         let table = PendingRpcTable::<String, &'static str>::new();
         let g1 = table.register("a".into());
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(current.await, Ok("fresh"));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn resolve_all_with_and_into_receiver() {
         let table = PendingRpcTable::<String, String>::new();
         let g1 = table.register("k1".into());

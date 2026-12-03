@@ -2,40 +2,46 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus, type BaseRow, type ChatMessage, type Issue, type IssueTimeline, type Milestone, type Note, type Run } from "@vibevalley/protocol";
+import {
+  isClosedIssueStatus,
+  type BaseRow,
+  type Issue,
+  type IssueComment,
+  type IssueTimeline,
+  type Milestone,
+  type Note,
+  type Run,
+} from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { UserAvatar } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
+import { IconButton } from "../../../design/IconButton";
 import { Banner } from "../../../design/layout";
 import { Markdown } from "../../../design/Markdown";
 import { Dot } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
+import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
-import { channelOf } from "../../../infra/channelMeta";
-import { useCollabSlice } from "../../../infra/frame";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../../infra/query";
+import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useEndpointMutation, useQuery, useQueryClient } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
-import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
+import { Attachments } from "../../channel";
 import { BaseRowPicker, NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
 import { DictateButton, useDictateInto } from "../../voice";
 import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
-import { useIssueRuns, useIssueTimeline } from "../model/history";
+import { useIssueRuns, useIssueTimeline, useNameOf } from "../model/history";
 import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
-const conversationQuery = defineQuery({
-  key: (id: string) => ["issues", "conversation", id],
-  fetch: (id, context) => api.issue.conversation.get({ id }, context),
-  ...retryRead,
-});
+const commentsEndpoint = defineEndpointQuery("issue.comment.list", retryRead);
+const commentsQuery = (id: string) => commentsEndpoint({ id });
 
 const milestoneTone = (kind: Milestone["kind"]) =>
   kind === "failed" || kind === "rejected" ? "berry" : kind === "asked" ? "wheat" : kind === "closed" || kind === "accepted" ? "leaf" : "muted";
@@ -46,13 +52,7 @@ function runMeta(run: Run, now: number): string {
   return parts.join(" · ");
 }
 
-function MilestoneRow(props: {
-  item: Extract<ActivityItem, { kind: "milestone" }>;
-  nextIsMilestone: boolean;
-  isLast: boolean;
-  headSessionId: string | undefined;
-  now: number;
-}) {
+function MilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }>; hasNext: boolean; headSessionId: string | undefined; now: number }) {
   const m = () => props.item.milestone;
   const saidInfo = computed(() => {
     const raw = m().said;
@@ -64,40 +64,40 @@ function MilestoneRow(props: {
   const runId = computed(() => (props.item.attachRunSteps ? m().run : undefined));
 
   return (
-    <View testID="milestone" class="flex-row items-stretch gap-3">
-      <View class="w-3 shrink-0 items-center">
+    <View testID="milestone" class="flex-row items-stretch gap-2.5">
+      <View class="w-4 shrink-0 items-center">
         <View class="mt-1.5">
           <Dot tone={milestoneTone(m().kind)} size={6} ring={false} />
         </View>
-        <If when={props.nextIsMilestone}>
+        <If when={props.hasNext}>
           <View class="mt-1 w-px flex-1 bg-line" />
         </If>
       </View>
-      <View class={`min-w-0 flex-1 ${props.isLast ? "pb-0.5" : props.nextIsMilestone ? "pb-3" : "pb-2"}`}>
-        <View class="flex-row flex-wrap items-baseline gap-2">
-          <View tooltip={<Bubble text={momentText(m().at)} />} class="shrink-0">
-            <Text class="text-xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>
-          </View>
+      <View class={`min-w-0 flex-1 ${props.hasNext ? "pb-2" : "pb-0.5"}`}>
+        <View class="flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <Text
+            class={[
+              "min-w-0 shrink text-xs leading-snug",
+              m().kind === "failed" || m().kind === "rejected" ? "font-medium text-berry" : "text-ink",
+              m().kind === "asked" ? "font-semibold" : "",
+            ].join(" ")}
+          >
+            {plainText(m().text)}
+          </Text>
           <If when={m().who}>
-            <Text class="min-w-0 truncate text-xs font-medium text-muted">{m().who}</Text>
+            <Text class="min-w-0 truncate text-2xs font-medium text-muted">{m().who}</Text>
           </If>
           <If when={props.item.attachRunSteps ? props.item.run : undefined}>
             {(run) => <Text class="shrink-0 text-2xs text-faint tabular-nums">{runMeta(run(), props.now)}</Text>}
           </If>
+          <View tooltip={<Bubble text={momentText(m().at)} />} class="ml-auto shrink-0">
+            <Text class="text-2xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>
+          </View>
         </View>
-        <Text
-          class={[
-            "mt-0.5 text-sm leading-snug",
-            m().kind === "failed" || m().kind === "rejected" ? "text-berry" : "text-ink",
-            m().kind === "asked" ? "font-semibold" : "",
-          ].join(" ")}
-        >
-          {plainText(m().text)}
-        </Text>
         <If when={saidInfo()}>
           {(info) => (
-            <View testID="milestone-said" class="mt-1 gap-1">
-              <Text class="text-xs leading-relaxed text-muted">{info().text}</Text>
+            <View testID="milestone-said" class="mt-0.5 gap-0.5">
+              <Text class="text-xs leading-snug text-muted">{info().text}</Text>
               <If when={info().settingsHref}>
                 {(href) => (
                   <TextLink href={href()} testid="activity-error-settings">
@@ -116,7 +116,7 @@ function MilestoneRow(props: {
   );
 }
 
-/** An image posted in the issue thread can become the before shot of an acceptance row. */
+/** An image posted in an issue comment can become the before shot of an acceptance row. */
 function BeforeShotPicker(props: { issue: Issue; attachmentId: string }) {
   const attach = (row: BaseRow) =>
     void api.issue.evidence
@@ -147,32 +147,60 @@ function BeforeShotPicker(props: { issue: Issue; attachmentId: string }) {
   );
 }
 
-function MessageRow(props: { message: ChatMessage; issue: Issue; notes: readonly Note[]; now: number }) {
-  const images = computed(() => props.message.attachments.filter((a) => a.type.startsWith("image/")));
-  const resolved = computed(() => resolveDescriptionNoteLinks(props.message.text, props.notes));
-  const agentId = () => (props.message.actor?.kind === "agent" ? props.message.actor.id : undefined);
-  // Same timeline as milestones: an avatar in the rail column, no card border around each comment.
+function CommentRow(props: {
+  comment: IssueComment;
+  issue: Issue;
+  notes: readonly Note[];
+  authorName: string;
+  canDelete: boolean;
+  deleting: boolean;
+  onDelete: (commentId: string) => void;
+  hasNext: boolean;
+  now: number;
+}) {
+  const images = computed(() => props.comment.attachments.filter((a) => a.type.startsWith("image/")));
+  const resolved = computed(() => resolveDescriptionNoteLinks(props.comment.body, props.notes));
+  const agentId = () => (props.comment.author.kind === "agent" ? props.comment.author.id : undefined);
   return (
-    <View testID="issue-message" class="min-w-0 flex-row items-start gap-3 py-1">
-      <View class="w-5 shrink-0 items-center pt-0.5">
-        <If when={agentId()} else={<UserAvatar size={20} rounded="full" />}>
-          {(id) => <AgentFaceOf agent={id()} size={20} />}
+    <View testID={`issue-comment-${props.comment.id}`} class="group min-w-0 flex-row items-stretch gap-2.5">
+      <View class="w-4 shrink-0 items-center">
+        <View class="mt-0.5">
+          <If when={agentId()} else={<UserAvatar size={16} rounded="full" />}>
+            {(id) => <AgentFaceOf agent={id()} size={16} />}
+          </If>
+        </View>
+        <If when={props.hasNext}>
+          <View class="mt-1 w-px flex-1 bg-line" />
         </If>
       </View>
-      <View class="min-w-0 flex-1 gap-1">
-        <View class="flex-row items-baseline gap-2">
-          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.message.name}</Text>
-          <View tooltip={<Bubble text={momentText(props.message.at)} />} class="shrink-0">
-            <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.message.at, props.now)}</Text>
+      <View class={`min-w-0 flex-1 gap-0.5 ${props.hasNext ? "pb-2.5" : "pb-0.5"}`}>
+        <View class="relative flex-row items-center gap-2">
+          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.authorName}</Text>
+          <View tooltip={<Bubble text={momentText(props.comment.createdAt)} />} class="ml-auto shrink-0">
+            <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.comment.createdAt, props.now)}</Text>
           </View>
+          <If when={props.canDelete}>
+            <View class="absolute top-0 right-0 rounded-sm bg-page/95 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
+              <IconButton
+                icon="delete"
+                size={12}
+                label={verb("delete")}
+                testid={`issue-comment-delete-${props.comment.id}`}
+                disabled={props.deleting}
+                onClick={() => props.onDelete(props.comment.id)}
+              />
+            </View>
+          </If>
         </View>
-        <If when={props.message.text.trim() !== "" || props.message.attachments.length === 0}>
+        <If when={props.comment.body.trim() !== "" || props.comment.attachments.length === 0}>
           <View testID="issue-message-body" class="min-w-0">
             <Markdown size="sm" text={resolved().markdown} />
             <NoteLinkPills links={resolved().links} />
           </View>
         </If>
-        <If when={remainingMessageAttachments(props.message)}>{(files) => <Attachments files={files()} />}</If>
+        <If when={remainingMessageAttachments({ text: props.comment.body, attachments: props.comment.attachments })}>
+          {(files) => <Attachments files={files()} />}
+        </If>
         <If when={images().length > 0}>
           <View class="flex-row flex-wrap gap-1">
             <Each of={images()} key={(a) => a.id}>
@@ -185,19 +213,26 @@ function MessageRow(props: { message: ChatMessage; issue: Issue; notes: readonly
   );
 }
 
-function QuietMilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }>; now: number }) {
+function QuietMilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }>; hasNext: boolean; now: number }) {
   const m = () => props.item.milestone;
   return (
-    <View testID="milestone" class="flex-row items-center gap-3 py-0.5">
-      <View class="w-5 shrink-0 items-center">
-        <Dot tone={milestoneTone(m().kind)} size={5} ring={false} />
+    <View testID="milestone" class="flex-row items-stretch gap-2.5">
+      <View class="w-4 shrink-0 items-center">
+        <View class="mt-1.5">
+          <Dot tone={milestoneTone(m().kind)} size={4} ring={false} />
+        </View>
+        <If when={props.hasNext}>
+          <View class="mt-1 w-px flex-1 bg-line" />
+        </If>
       </View>
-      <Text class="min-w-0 shrink truncate text-xs text-muted">
-        {m().who ? `${m().who} · ` : ""}
-        {plainText(m().text)}
-      </Text>
-      <View tooltip={<Bubble text={momentText(m().at)} />} class="shrink-0">
-        <Text class="text-2xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>
+      <View class={`min-w-0 flex-1 flex-row items-baseline gap-2 ${props.hasNext ? "pb-1.5" : "pb-0.5"}`}>
+        <Text class="min-w-0 shrink truncate text-xs text-muted">
+          {m().who ? `${m().who} · ` : ""}
+          {plainText(m().text)}
+        </Text>
+        <View tooltip={<Bubble text={momentText(m().at)} />} class="ml-auto shrink-0">
+          <Text class="text-2xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>
+        </View>
       </View>
     </View>
   );
@@ -216,12 +251,12 @@ function dayLabel(at: number, now: number): string {
 }
 
 const asMilestone = (entry: ActivityItem) => (entry.kind === "milestone" ? entry : undefined);
-const asMessage = (entry: ActivityItem) => (entry.kind === "message" ? entry : undefined);
+const asComment = (entry: ActivityItem) => (entry.kind === "comment" ? entry : undefined);
 const asItemRow = (row: ActivityRow) => (row.kind === "item" ? row : undefined);
 const asFoldRow = (row: ActivityRow) => (row.kind === "fold" ? row : undefined);
 const asDayRow = (row: ActivityRow) => (row.kind === "day" ? row : undefined);
 
-/** Unified chronological activity stream merging milestones, discussion comments, and expandable per-run steps. */
+/** Unified chronological activity stream merging milestones, standalone comments, and expandable per-run steps. */
 export function IssueActivity(props: {
   issue: Issue;
   headSessionId?: string | undefined;
@@ -230,10 +265,11 @@ export function IssueActivity(props: {
   rounds?: number | undefined;
   runsVersion?: string | undefined;
 }) {
-  const collab = useCollabSlice();
   const now = useNow();
   const queries = useQueryClient();
+  const nameOf = useNameOf();
   const act = createAct((msg) => toast(msg, "bad"));
+  const deleteCommentMut = useEndpointMutation("issue.comment.delete");
   const notesQuery = useNotes(() => ({}));
   const allNotes = computed(() => ready(notesQuery, []));
   const commentDraft = signal("");
@@ -253,16 +289,23 @@ export function IssueActivity(props: {
   const runsQuery = useIssueRuns(() => props.issue.id, runsVersion);
   const runs = computed(() => ready(runsQuery, []));
 
-  const location = useQuery(() => conversationQuery(props.issue.id));
-  const threadChannel = computed(() => issueThreadOf(collab()?.chat, props.issue.id) ?? channelOf(collab()?.chat, ready(location, undefined) ?? undefined));
-  const thread = computed(() => threadChannel()?.id ?? ready(location, undefined) ?? undefined);
-  const feed = useFollowed(thread);
+  const commentsRes = useQuery(() => commentsQuery(props.issue.id));
+  const commentsError = computed(() => {
+    const err = commentsRes.error();
+    return err !== undefined ? reasonOf(err) : undefined;
+  });
 
-  const items = computed(() => mergeIssueActivity(timeline()?.milestones ?? [], feed().messages, runs()));
+  const items = computed(() => mergeIssueActivity(timeline()?.milestones ?? [], ready(commentsRes, []), runs()));
   const filter = signal<"all" | "comments">("all");
   const expandedFolds = signal<ReadonlySet<string>>(new Set());
-  const rows = computed(() => arrangeActivity(items(), { filter: filter(), expanded: expandedFolds() }));
-  const commentCount = computed(() => items().filter((i) => i.kind === "message").length);
+  const rows = computed(() => {
+    const raw = arrangeActivity(items(), { filter: filter(), expanded: expandedFolds() });
+    return raw.map((row, idx) => ({
+      row,
+      hasNext: idx + 1 < raw.length && raw[idx + 1].kind !== "day",
+    }));
+  });
+  const commentCount = computed(() => items().filter((i) => i.kind === "comment").length);
   const timelineLoading = computed(() => (props.timeline === undefined ? ownTimelineQuery.status() === "pending" : props.timelinePending === true));
   const chrome = IssueChromeContext();
 
@@ -284,9 +327,7 @@ export function IssueActivity(props: {
     commentDraft.set("");
     void act
       .run(async () => {
-        await api.issue.comment.create({ id: props.issue.id, text, sendKey });
-        await queries.invalidate({ prefix: ["issues", "conversation", props.issue.id] });
-        await queries.invalidate({ prefix: ["issues", "timeline", props.issue.id] });
+        await mutateEndpoint(queries, "issue.comment.create", { id: props.issue.id, text, sendKey });
         return true;
       })
       .then((ok) => {
@@ -319,21 +360,7 @@ export function IssueActivity(props: {
           </Each>
         </View>
       </View>
-      <If when={feed().error}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
-      <If when={thread() && feed().ready && !feed().complete}>
-        <Button
-          tone="quiet"
-          icon="clock"
-          class="mb-3 self-start"
-          disabled={act.busy()}
-          onPress={() => {
-            const id = thread();
-            if (id) void act.run(() => followed.loadOlder(id));
-          }}
-        >
-          {t("web.issue.conversation.older")}
-        </Button>
-      </If>
+      <If when={commentsError()}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
       <If
         when={items().length > 0}
         else={
@@ -343,27 +370,36 @@ export function IssueActivity(props: {
           </View>
         }
       >
-        <View class="gap-1.5">
-          <Each of={rows()} key={(row) => row.key}>
-            {(row) => (
+        <View class="gap-0">
+          <Each of={rows()} key={(entry) => entry.row.key}>
+            {(entry) => (
               <If
-                when={asItemRow(row())}
+                when={asItemRow(entry().row)}
                 else={
                   <If
-                    when={asFoldRow(row())}
-                    else={<If when={asDayRow(row())}>{(d) => <Text class="pt-2 pb-0.5 text-2xs font-semibold text-faint">{dayLabel(d().at, now())}</Text>}</If>}
+                    when={asFoldRow(entry().row)}
+                    else={
+                      <If when={asDayRow(entry().row)}>{(d) => <Text class="pt-2 pb-1 text-2xs font-medium text-faint">{dayLabel(d().at, now())}</Text>}</If>
+                    }
                   >
                     {(f) => (
                       <View
                         role="button"
                         testID="issue-activity-fold"
                         onPress={() => expandedFolds.set(new Set([...untracked(expandedFolds), f().key]))}
-                        class="flex-row items-center gap-3 rounded-md py-0.5 hover:bg-hover"
+                        class="flex-row items-stretch gap-2.5 rounded-md hover:bg-hover"
                       >
-                        <View class="w-5 shrink-0 items-center">
-                          <Icon name="more" size={12} tone="faint" />
+                        <View class="w-4 shrink-0 items-center">
+                          <View class="mt-1">
+                            <Icon name="more" size={11} tone="faint" />
+                          </View>
+                          <If when={entry().hasNext}>
+                            <View class="mt-0.5 w-px flex-1 bg-line" />
+                          </If>
                         </View>
-                        <Text class="text-xs text-faint">{t("web.issue.activity.folded", { n: f().items.length })}</Text>
+                        <Text class={`text-2xs text-faint ${entry().hasNext ? "pb-1.5" : "pb-0.5"}`}>
+                          {t("web.issue.activity.folded", { n: f().items.length })}
+                        </Text>
                       </View>
                     )}
                   </If>
@@ -373,12 +409,26 @@ export function IssueActivity(props: {
                   <If
                     when={asMilestone(r().item)}
                     else={
-                      <If when={asMessage(r().item)}>{(msg) => <MessageRow message={msg().message} issue={props.issue} notes={allNotes()} now={now()} />}</If>
+                      <If when={asComment(r().item)}>
+                        {(cmt) => (
+                          <CommentRow
+                            comment={cmt().comment}
+                            issue={props.issue}
+                            notes={allNotes()}
+                            authorName={cmt().comment.author.kind === "agent" ? nameOf()(cmt().comment.author.id) : t("web.note.blocks.user")}
+                            canDelete={cmt().comment.author.kind === "user" && !closedForComments()}
+                            deleting={deleteCommentMut.pending()}
+                            onDelete={(commentId) => void deleteCommentMut.mutate({ id: props.issue.id, commentId })}
+                            hasNext={entry().hasNext}
+                            now={now()}
+                          />
+                        )}
+                      </If>
                     }
                   >
                     {(ms) => (
-                      <If when={!r().quiet} else={<QuietMilestoneRow item={ms()} now={now()} />}>
-                        <MilestoneRow item={ms()} nextIsMilestone={false} isLast headSessionId={props.headSessionId} now={now()} />
+                      <If when={!r().quiet} else={<QuietMilestoneRow item={ms()} hasNext={entry().hasNext} now={now()} />}>
+                        <MilestoneRow item={ms()} hasNext={entry().hasNext} headSessionId={props.headSessionId} now={now()} />
                       </If>
                     )}
                   </If>

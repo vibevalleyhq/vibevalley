@@ -281,7 +281,7 @@ mod tests {
         let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
         let due_at = t0 + 60_000;
         let cron = scheduler
-            .add_resolved_async(
+            .add_resolved(
                 CronRequest {
                     name: "nightly".into(),
                     text: "run report".into(),
@@ -302,9 +302,9 @@ mod tests {
 
         clock.advance(Duration::from_millis(60_000));
         // Advance last_run + enqueue outbox atomically, then simulate crash BEFORE any outbox drain.
-        let due = scheduler.take_due_async().await;
+        let due = scheduler.take_due().await;
         assert_eq!(due.len(), 1);
-        let stored = scheduler.list_async().await.unwrap().into_iter().find(|c| c.id == cron.id).unwrap();
+        let stored = scheduler.list().await.unwrap().into_iter().find(|c| c.id == cron.id).unwrap();
         assert_eq!(stored.last_run, Some(due_at));
         assert!(!stored.enabled);
 
@@ -334,7 +334,7 @@ mod tests {
         // Next tick & drain do not re-fire the completed once cron.
         let scheduler2 = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
         clock.advance(Duration::from_secs(60));
-        assert!(scheduler2.take_due_async().await.is_empty());
+        assert!(scheduler2.take_due().await.is_empty());
         assert_eq!(ctx.outbox.drain_once_now().await.unwrap(), 0);
         assert_eq!(fired.load(Ordering::SeqCst), 1);
 

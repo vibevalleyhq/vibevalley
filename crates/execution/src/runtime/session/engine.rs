@@ -183,7 +183,7 @@ pub(super) struct Inner {
 }
 
 impl SessionEngine {
-    pub async fn new_async(
+    pub async fn new(
         host: Arc<dyn RuntimeHost>,
         write_lock: Arc<AsyncMutex<()>>,
         drivers: Arc<dyn SessionDriver>,
@@ -254,7 +254,7 @@ impl SessionEngine {
     }
 
     /// Resolves a repository hint to a remote URL when available, otherwise keeps the hint verbatim.
-    pub(super) async fn resolve_remote_repo_ref_async(&self, repo_ref: &str) -> String {
+    pub(super) async fn resolve_remote_repo_ref(&self, repo_ref: &str) -> String {
         if let Some(repo) = &self.0.config.repo
             && let Some(url) = repo.origin_url_async(repo_ref).await
         {
@@ -263,7 +263,7 @@ impl SessionEngine {
         repo_ref.to_string()
     }
 
-    async fn house_rules_async(&self) -> String {
+    async fn house_rules(&self) -> String {
         if let Some(repo) = &self.0.config.repo {
             return repo.house_rules_async().await;
         }
@@ -311,7 +311,7 @@ impl SessionEngine {
     }
 
     /// Keeps a tool's images as attachments and records them on its result.
-    async fn keep_tool_images_async(&self, session_id: &str, from: Vec<String>, call: String, images: Vec<vibevalley_oar::ImageData>) {
+    async fn keep_tool_images(&self, session_id: &str, from: Vec<String>, call: String, images: Vec<vibevalley_oar::ImageData>) {
         use base64::Engine as _;
         let mut kept = Vec::new();
         for (i, image) in images.into_iter().enumerate() {
@@ -326,7 +326,7 @@ impl SessionEngine {
             }
         }
         if !kept.is_empty() {
-            self.record_async(session_id, Step::ToolImages { call, from, attachments: kept }).await;
+            self.record(session_id, Step::ToolImages { call, from, attachments: kept }).await;
         }
     }
 
@@ -338,7 +338,7 @@ impl SessionEngine {
         }
     }
 
-    pub async fn session_async(&self, id: &str) -> Option<Session> {
+    pub async fn session(&self, id: &str) -> Option<Session> {
         let stored = self.0.host.session_get(id).await.ok().flatten()?;
         match self.0.host.live_session_overlay(id) {
             Some(overlay) => {
@@ -349,7 +349,7 @@ impl SessionEngine {
         }
     }
 
-    pub(crate) async fn session_with_telemetry_async(&self, id: &str) -> Option<Session> {
+    pub(crate) async fn session_with_telemetry(&self, id: &str) -> Option<Session> {
         let mut stored = self.0.host.session_get(id).await.ok().flatten()?;
         if let Ok(Some(tel)) = self.0.host.session_telemetry_for_session(id).await {
             stored.telemetry = Some(tel);
@@ -363,32 +363,32 @@ impl SessionEngine {
         }
     }
 
-    pub(super) async fn session_cwd_async(&self, id: &str) -> String {
+    pub(super) async fn session_cwd(&self, id: &str) -> String {
         if let Some(cwd) = self.0.slots.lock().get(id).and_then(|s| s.cwd.clone()) {
             return cwd;
         }
-        let cwd = self.session_async(id).await.and_then(|s| s.cwd).unwrap_or_default();
+        let cwd = self.session(id).await.and_then(|s| s.cwd).unwrap_or_default();
         if self.is_live(id) {
             self.0.slots.lock().entry(id.to_owned()).or_default().cwd = Some(cwd.clone());
         }
         cwd
     }
 
-    pub async fn get_async(&self, id: &str) -> Option<Session> {
-        self.session_async(id).await
+    pub async fn get(&self, id: &str) -> Option<Session> {
+        self.session(id).await
     }
 
-    pub async fn past_session_async(&self, id: &str) -> Option<Session> {
+    pub async fn past_session(&self, id: &str) -> Option<Session> {
         self.0.host.session_past(id).await.ok().flatten()
     }
 
-    pub async fn sessions_async(&self) -> Result<Vec<Session>> {
+    pub async fn sessions(&self) -> Result<Vec<Session>> {
         let stored = self.0.host.session_all().await.map_err(RuntimeError::Store)?;
         let overlays = self.0.host.live_core_session_overlays();
         Ok(overlay_sessions(&stored, &overlays))
     }
 
-    pub(crate) async fn sessions_with_telemetry_async(&self) -> Result<Vec<Session>> {
+    pub(crate) async fn sessions_with_telemetry(&self) -> Result<Vec<Session>> {
         let (mut stored, mut telemetry_map) =
             tokio::try_join!(self.0.host.session_all(), self.0.host.session_telemetry_by_session(),).map_err(RuntimeError::Store)?;
         for s in &mut stored {
@@ -400,8 +400,8 @@ impl SessionEngine {
         Ok(overlay_sessions(&stored, &overlays))
     }
 
-    pub async fn list_async(&self) -> Vec<Session> {
-        self.sessions_async().await.unwrap_or_default()
+    pub async fn list(&self) -> Vec<Session> {
+        self.sessions().await.unwrap_or_default()
     }
 
     /// Whether this process drives the session now.
@@ -424,7 +424,7 @@ impl SessionEngine {
 
     /// What the helper hands back at the end of its round (`issue_report`),
     /// read when the round ends.
-    pub async fn report_async(&self, session: &str, report: &Report) -> Result<()> {
+    pub async fn report(&self, session: &str, report: &Report) -> Result<()> {
         let path = self.report_path(session);
         vibevalley_kit::fs::write_json(&path, report)
             .await
@@ -440,7 +440,7 @@ impl SessionEngine {
             let me = self.clone();
             let fut = async move {
                 for id in ids {
-                    if let Err(e) = me.restore_generation_async(&id).await {
+                    if let Err(e) = me.restore_generation(&id).await {
                         tracing::warn!(session_id = %id, error = %e, "failed to restore session generation");
                         me.0.recovering.lock().push(id);
                     }
@@ -459,12 +459,12 @@ impl SessionEngine {
         self.0.door.who(token)
     }
 
-    /// Snapshot of a session currently being opened before `go_live_async` commits it to the DB.
+    /// Snapshot of a session currently being opened before `go_live` commits it to the DB.
     pub fn opening_session(&self, session: &str) -> Option<Session> {
         self.0.door.opening_session(session)
     }
 
-    pub(super) async fn open_runtime_for_session_async(
+    pub(super) async fn open_runtime_for_session(
         &self,
         runtime: &dyn vibevalley_oar::Runtime,
         session: &Session,
@@ -495,7 +495,7 @@ impl SessionEngine {
         self.0.slots.lock().get(session).map(|s| s.extra.clone()).unwrap_or_default()
     }
 
-    pub(super) async fn set_extra_async(&self, session: &str, change: impl FnOnce(&mut SessionExtra)) -> Result<()> {
+    pub(super) async fn set_extra(&self, session: &str, change: impl FnOnce(&mut SessionExtra)) -> Result<()> {
         let _guard = self.0.extra_lock.lock().await;
         let extra = {
             let mut slots = self.0.slots.lock();
@@ -512,9 +512,9 @@ impl SessionEngine {
         self.extra(session).base
     }
 
-    pub(crate) async fn record_interrupted_async(&self, runs: Vec<(String, String)>) {
+    pub(crate) async fn record_interrupted(&self, runs: Vec<(String, String)>) {
         for (session, run) in runs {
-            self.record_async(
+            self.record(
                 &session,
                 Step::RunEnded {
                     run,
@@ -526,7 +526,7 @@ impl SessionEngine {
     }
 
     /// Resolves the issue ID attached to `session_id` (worker, drafting, or readonly helper).
-    pub async fn session_issue_id_async(&self, session_id: &str) -> Option<String> {
+    pub async fn session_issue_id(&self, session_id: &str) -> Option<String> {
         if let Some(id) = self.0.slots.lock().get(session_id).and_then(|s| s.issue_id.clone()) {
             return Some(id);
         }
@@ -538,7 +538,7 @@ impl SessionEngine {
     }
 
     /// Resolves the execution mode of `session`, consulting persisted helper-mode metadata before issue fallback.
-    pub async fn helper_mode_async(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
+    pub async fn helper_mode(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
         if let Some(mode) = self.0.slots.lock().get(&session.id).and_then(|s| s.helper_mode) {
             return mode;
         }
@@ -552,13 +552,13 @@ impl SessionEngine {
     }
 
     /// A new session on an issue, its agent opened and its first prompt sent.
-    pub async fn hire_async(&self, h: Hire<'_>) -> Result<String> {
+    pub async fn hire(&self, h: Hire<'_>) -> Result<String> {
         self.hire_with_mode(h, TurnMode::Standard).await
     }
 
     /// Dispatches an isolated readonly helper session (`ReadOnlyReview` or `ReadOnlyCollaborator`)
     /// bound to an issue without mutating primary assignments.
-    pub async fn hire_readonly_async(&self, h: Hire<'_>, mode: RunMode) -> Result<String> {
+    pub async fn hire_readonly(&self, h: Hire<'_>, mode: RunMode) -> Result<String> {
         self.hire_with_mode(h, TurnMode::ReadOnly(mode)).await
     }
 
@@ -613,7 +613,7 @@ impl SessionEngine {
             slot.issue_id = Some(h.issue.id.clone());
             slot.helper_mode = helper_mode;
         }
-        let started = self.start_with_hook_async(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await;
+        let started = self.start_with_hook(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await;
         if started.is_err() {
             self.0.slots.lock().remove(&id);
         }
@@ -621,7 +621,7 @@ impl SessionEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn start_with_hook_async(
+    async fn start_with_hook(
         &self,
         drive: Drive,
         session: Session,
@@ -631,13 +631,13 @@ impl SessionEngine {
         trigger: RunTrigger,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<String> {
-        self.start_with_hook_with_heard_async(drive, session, issue, prompt, resume, trigger, Vec::new(), tx_hook)
+        self.start_with_hook_with_heard(drive, session, issue, prompt, resume, trigger, Vec::new(), tx_hook)
             .await
             .map(|(sid, _)| sid)
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn start_with_hook_with_heard_async(
+    async fn start_with_hook_with_heard(
         &self,
         drive: Drive,
         mut session: Session,
@@ -651,12 +651,12 @@ impl SessionEngine {
         let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
         self.0.slots.lock().entry(session.id.clone()).or_default().issue_id = Some(issue.id.clone());
         let is_remote = !drive.is_local;
-        let (agent, prompt) = self.open_for_async(drive, &session, issue, prompt, resume).await?;
+        let (agent, prompt) = self.open_for(drive, &session, issue, prompt, resume).await?;
         session.phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-        self.go_live_async(agent.clone(), session.clone(), tx_hook).await?;
-        let run = self.begin_run_with_heard_async(&session.id, trigger, heard).await?;
-        let prompt = self.with_recall_async(&session, prompt).await;
-        self.record_async(
+        self.go_live(agent.clone(), session.clone(), tx_hook).await?;
+        let run = self.begin_run_with_heard(&session.id, trigger, heard).await?;
+        let prompt = self.with_recall(&session, prompt).await;
+        self.record(
             &session.id,
             Step::Asked {
                 text: prompt.clone(),
@@ -665,8 +665,8 @@ impl SessionEngine {
             },
         )
         .await;
-        if let Err(e) = Self::prompt_run_async(&agent, is_remote, &run, &prompt).await {
-            let _ = self.dismiss_async(&session.id).await;
+        if let Err(e) = Self::prompt_run(&agent, is_remote, &run, &prompt).await {
+            let _ = self.dismiss(&session.id).await;
             return Err(e.into());
         }
         if let Some(pgid) = agent.process_group_id() {
@@ -675,7 +675,7 @@ impl SessionEngine {
         Ok((session.id, run))
     }
 
-    async fn prompt_run_async(agent: &Arc<dyn vibevalley_oar::Session>, is_remote: bool, run: &str, prompt: &str) -> vibevalley_oar::Result<()> {
+    async fn prompt_run(agent: &Arc<dyn vibevalley_oar::Session>, is_remote: bool, run: &str, prompt: &str) -> vibevalley_oar::Result<()> {
         if !is_remote && agent.runtime_id() != vibevalley_agent::runtime::ID {
             return agent.prompt(text(prompt)).await;
         }
@@ -691,13 +691,10 @@ impl SessionEngine {
         self.0.recovering.lock().extend(ids);
     }
 
-    async fn restore_generation_async(&self, id: &str) -> Result<()> {
-        let session = self
-            .session_async(id)
-            .await
-            .ok_or_else(|| RuntimeError::Other(format!("missing session {id}")))?;
+    async fn restore_generation(&self, id: &str) -> Result<()> {
+        let session = self.session(id).await.ok_or_else(|| RuntimeError::Other(format!("missing session {id}")))?;
         let issue_id = self
-            .session_issue_id_async(id)
+            .session_issue_id(id)
             .await
             .ok_or_else(|| RuntimeError::Other(format!("missing issue for {id}")))?;
         let rounds = self
@@ -717,14 +714,12 @@ impl SessionEngine {
         let sub = self
             .0
             .durable
-            .read_with_async((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
-                Box::pin(tx.submission_by_request_async(conv, req))
-            })
+            .read_with((conv.as_str(), req.as_str()), |tx, &(conv, req)| Box::pin(tx.submission_by_request(conv, req)))
             .await?
             .ok_or_else(|| RuntimeError::Other(format!("missing generation for {run}")))?;
         let is_remote = session.machine.is_some();
         let drive = self.0.drivers.drive(session.profile_id(), &issue).await?;
-        let (agent, _) = self.open_for_async(drive, &session, &issue, String::new(), true).await?;
+        let (agent, _) = self.open_for(drive, &session, &issue, String::new(), true).await?;
         let mut history = agent.events_with_history();
         let mut turn_attached = false;
         while let Ok(e) = history.try_recv() {
@@ -732,14 +727,14 @@ impl SessionEngine {
                 turn_attached = true;
             }
         }
-        self.go_live_async(agent.clone(), session, None).await?;
+        self.go_live(agent.clone(), session, None).await?;
         if !turn_attached {
-            Self::prompt_run_async(&agent, is_remote, &run, sub.payload["text"].as_str().unwrap_or_default()).await?;
+            Self::prompt_run(&agent, is_remote, &run, sub.payload["text"].as_str().unwrap_or_default()).await?;
         }
         Ok(())
     }
 
-    async fn open_for_async(
+    async fn open_for(
         &self,
         drive: Drive,
         session: &Session,
@@ -752,13 +747,13 @@ impl SessionEngine {
             None if drive.is_local => std::env::temp_dir(),
             None => PathBuf::new(),
         };
-        let mode = self.helper_mode_async(session, Some(issue)).await;
+        let mode = self.helper_mode(session, Some(issue)).await;
         let place = HelperPlace {
             repo: session.repo_name().unwrap_or("").to_string(),
             cwd: session.cwd.clone().unwrap_or_default(),
             id: session.id.clone(),
             pull_request: issue.deliver == Deliverable::PullRequest || !drive.is_local,
-            house: self.house_rules_async().await,
+            house: self.house_rules().await,
         };
         let instructions = match mode {
             RunMode::Drafting => self.0.drivers.draft_rules(&place),
@@ -783,7 +778,7 @@ impl SessionEngine {
             None
         } else {
             let repo_ref = match issue.repo.as_deref() {
-                Some(r) => Some(self.resolve_remote_repo_ref_async(r).await),
+                Some(r) => Some(self.resolve_remote_repo_ref(r).await),
                 None => None,
             };
             Some(vibevalley_oar::RemoteDispatchMeta {
@@ -835,7 +830,7 @@ impl SessionEngine {
             trace_id,
             ..Default::default()
         };
-        let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), session, opts).await?;
+        let agent = self.open_runtime_for_session(drive.runtime.as_ref(), session, opts).await?;
         Ok((agent, prompt))
     }
 
@@ -843,7 +838,7 @@ impl SessionEngine {
     /// pumped into live state and durable checkpoints. Optional `tx_hook` runs
     /// atomically inside the same database commit.
     #[doc(hidden)]
-    pub async fn go_live_async(&self, agent: Arc<dyn vibevalley_oar::Session>, session: Session, tx_hook: Option<Box<dyn AtomicTxHook>>) -> Result<()> {
+    pub async fn go_live(&self, agent: Arc<dyn vibevalley_oar::Session>, session: Session, tx_hook: Option<Box<dyn AtomicTxHook>>) -> Result<()> {
         let events = agent.events_with_history();
         let extra = {
             let mut slots = self.0.slots.lock();
@@ -915,7 +910,7 @@ impl SessionEngine {
             let session_id = id.clone();
             let reconcile = async move {
                 let mut after = before.clone();
-                let changed = super::subagent::read_back_async(
+                let changed = super::subagent::read_back(
                     &mut after,
                     |thread, turn| {
                         let agent = agent.clone();
@@ -926,7 +921,7 @@ impl SessionEngine {
                 .await;
                 if changed
                     && me.current(&session_id, generation)
-                    && let Err(err) = me.reconcile_subagents_async(&session_id, &before, after).await
+                    && let Err(err) = me.reconcile_subagents(&session_id, &before, after).await
                 {
                     tracing::warn!(session_id = %session_id, error = %err, "failed to reconcile subagents");
                 }
@@ -936,7 +931,7 @@ impl SessionEngine {
         let me = self.clone();
         let cancel = self.0.host.task().child_token();
         let pump = async move {
-            me.pump_async(id, generation, events, cancel).await;
+            me.pump(id, generation, events, cancel).await;
         };
         self.0.host.task().spawn(pump.in_current_span().with_current_subscriber());
         Ok(())
@@ -960,7 +955,7 @@ impl SessionEngine {
     }
 
     /// `withRecall`: what the agent remembers, set apart before the input.
-    pub(super) async fn with_recall_async(&self, session: &Session, input: String) -> String {
+    pub(super) async fn with_recall(&self, session: &Session, input: String) -> String {
         let Some(profile) = session.profile_id() else { return input };
         let block = self.0.drivers.recall(profile, &session.id, session.repo_name().unwrap_or(""), &input).await;
         if block.is_empty() { input } else { format!("{block}\n\n---\n\n{input}") }
@@ -971,7 +966,7 @@ impl SessionEngine {
     /// told `again`). `on_live_turn` runs atomically when prompting a live agent;
     /// `on_reopen` runs atomically when reopening a cold session.
     #[allow(clippy::too_many_arguments)]
-    pub async fn next_round_async(
+    pub async fn next_round(
         &self,
         issue: &Issue,
         session: &Session,
@@ -986,7 +981,7 @@ impl SessionEngine {
     }
 
     /// Runs another turn on an existing readonly collaborator/reviewer session without mutating the bound issue.
-    pub async fn next_readonly_round_async(
+    pub async fn next_readonly_round(
         &self,
         issue: &Issue,
         session: &Session,
@@ -1050,9 +1045,9 @@ impl SessionEngine {
                     };
                     self.0.host.mark_dirty(written_dirty);
                 }
-                let run = self.begin_run_with_heard_async(&session.id, trigger, heard).await?;
-                let words = self.with_recall_async(session, words).await;
-                self.record_async(
+                let run = self.begin_run_with_heard(&session.id, trigger, heard).await?;
+                let words = self.with_recall(session, words).await;
+                self.record(
                     &session.id,
                     Step::Asked {
                         text: words.clone(),
@@ -1061,7 +1056,7 @@ impl SessionEngine {
                     },
                 )
                 .await;
-                Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
+                Self::prompt_run(&agent, session.machine.is_some(), &run, &words).await?;
                 if let Some(pgid) = agent.process_group_id() {
                     let _ = self.0.host.session_run_set_pgid(&run, Some(pgid)).await;
                 }
@@ -1071,7 +1066,7 @@ impl SessionEngine {
                 let drive = self.0.drivers.drive(session.profile_id().filter(|a| !a.is_empty()), issue).await?;
                 let resume = drive.runtime.capabilities().resume && self.extra(&session.id).agent_session.is_some();
                 let prompt = if resume { words } else { again(&words) };
-                self.start_with_hook_with_heard_async(drive, session.clone(), issue, prompt, resume, trigger, heard, on_reopen)
+                self.start_with_hook_with_heard(drive, session.clone(), issue, prompt, resume, trigger, heard, on_reopen)
                     .await
             }
         }
@@ -1080,12 +1075,12 @@ impl SessionEngine {
     /// Words into the running turn of a working session this process
     /// drives (queued for after it when the runtime cannot steer); none when
     /// it is not working here.
-    pub async fn steer_async(&self, session: &Session, words: &str) -> Option<Result<()>> {
+    pub async fn steer(&self, session: &Session, words: &str) -> Option<Result<()>> {
         if !session.phase.is_working() {
             return None;
         }
         let agent = self.0.live.get(&session.id)?;
-        self.record_async(
+        self.record(
             &session.id,
             Step::Asked {
                 text: words.to_string(),
@@ -1101,7 +1096,7 @@ impl SessionEngine {
     }
 
     /// Aborts the running turn of `session`.
-    pub async fn abort_turn_async(&self, session: &str) -> Result<()> {
+    pub async fn abort_turn(&self, session: &str) -> Result<()> {
         let agent = self.0.live.get(session);
         let agent = agent.ok_or_else(|| RuntimeError::Other("nothing is running".into()))?;
         agent.abort().await?;
@@ -1109,36 +1104,36 @@ impl SessionEngine {
     }
 
     /// Attaches a context reference to an existing session.
-    pub async fn attach_binding_async(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
+    pub async fn attach_binding(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
         let mut session = self
-            .session_async(&input.id)
+            .session(&input.id)
             .await
             .ok_or_else(|| RuntimeError::Api(missing(t("server.helperRef", &[("id", input.id.clone().into())]), LookIn::Session)))?;
         if session.attach_binding(input.binding) {
-            self.persist_session_update_async(&session).await?;
+            self.persist_session_update(&session).await?;
         }
-        Ok(self.session_async(&session.id).await.unwrap_or(session))
+        Ok(self.session(&session.id).await.unwrap_or(session))
     }
 
     /// Detaches a context reference from an existing session.
-    pub async fn detach_binding_async(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
+    pub async fn detach_binding(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
         let mut session = self
-            .session_async(&input.id)
+            .session(&input.id)
             .await
             .ok_or_else(|| RuntimeError::Api(missing(t("server.helperRef", &[("id", input.id.clone().into())]), LookIn::Session)))?;
         if session.detach_binding(&input.binding) {
-            self.persist_session_update_async(&session).await?;
+            self.persist_session_update(&session).await?;
         }
-        Ok(self.session_async(&session.id).await.unwrap_or(session))
+        Ok(self.session(&session.id).await.unwrap_or(session))
     }
 
     /// Upserts an orchestrator session row and updates live state.
-    pub async fn upsert_orchestrator_async(&self, session: &Session) -> std::result::Result<(), ApiError> {
-        self.persist_session_update_async(session).await.map_err(super::types::session_error)
+    pub async fn upsert_orchestrator(&self, session: &Session) -> std::result::Result<(), ApiError> {
+        self.persist_session_update(session).await.map_err(super::types::session_error)
     }
 
     #[doc(hidden)]
-    pub async fn persist_session_update_async(&self, session: &Session) -> Result<()> {
+    pub async fn persist_session_update(&self, session: &Session) -> Result<()> {
         let _write = self.0.write_lock.lock().await;
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
         let written_dirty = self.0.host.tx_put_session(session.clone(), dirty).await.map_err(RuntimeError::Store)?;
@@ -1164,26 +1159,26 @@ impl SessionEngine {
     }
 
     /// Stops a session's live agent and drops it, keeping the session (its next launch resumes the conversation).
-    pub(super) async fn retire_live_agent_async(&self, session_id: &str) {
+    pub(super) async fn retire_live_agent(&self, session_id: &str) {
         if let Some(agent) = self.0.live.remove_any(session_id) {
             agent.dispose().await;
         }
     }
 
     /// Lets a session go: stops its agent, ends any open round, and marks it departed.
-    pub async fn dismiss_async(&self, session_id: &str) -> Result<()> {
-        self.dismiss_with_close_async(session_id, None).await
+    pub async fn dismiss(&self, session_id: &str) -> Result<()> {
+        self.dismiss_with_close(session_id, None).await
     }
 
     /// Lets a session go with an explicit [`SessionClose`] reason for lifecycle events.
-    pub async fn dismiss_with_close_async(&self, session_id: &str, closed: Option<SessionClose>) -> Result<()> {
+    pub async fn dismiss_with_close(&self, session_id: &str, closed: Option<SessionClose>) -> Result<()> {
         if let Some(agent) = self.0.live.remove_any(session_id) {
             let _ = agent.abort().await;
             agent.dispose().await;
         }
-        let session = self.session_async(session_id).await;
+        let session = self.session(session_id).await;
         if session.as_ref().is_some_and(|s| s.phase.is_working()) {
-            self.end_run_async(session_id, Outcome::Interrupted, "", None).await?;
+            self.end_run(session_id, Outcome::Interrupted, "", None).await?;
         }
         let _ = tokio::fs::remove_file(self.report_path(session_id)).await;
         self.0.door.revoke_session(session_id);
@@ -1207,7 +1202,7 @@ impl SessionEngine {
         }
         self.0.slots.lock().remove(session_id);
         if let Some(tr) = &self.0.trajectory {
-            tr.finish_async(session_id).await;
+            tr.finish(session_id).await;
         }
         Ok(())
     }
@@ -1218,7 +1213,7 @@ impl SessionEngine {
 
     /// Turns the agent's events into live state and checkpoints until the session
     /// ends or leaves, without pinning an OS thread while idle between events.
-    async fn pump_async(&self, session_id: String, generation: u64, mut events: mpsc::Receiver<vibevalley_oar::Event>, cancel: CancellationToken) {
+    async fn pump(&self, session_id: String, generation: u64, mut events: mpsc::Receiver<vibevalley_oar::Event>, cancel: CancellationToken) {
         let span = tracing::debug_span!("session.pump", session_id = %session_id, generation);
         async move {
             let quiet_after = self.0.config.quiet_after;
@@ -1237,7 +1232,7 @@ impl SessionEngine {
                                 return;
                             }
                             if last_event.elapsed() >= quiet_after {
-                                self.set_quiet_async(&session_id, Some(self.0.host.now())).await;
+                                self.set_quiet(&session_id, Some(self.0.host.now())).await;
                             }
                             continue;
                         }
@@ -1247,7 +1242,7 @@ impl SessionEngine {
                     return;
                 }
                 last_event = tokio::time::Instant::now();
-                let ended = self.handle_pump_event_async(&session_id, generation, event, &mut state).await;
+                let ended = self.handle_pump_event(&session_id, generation, event, &mut state).await;
                 if ended {
                     break;
                 }
@@ -1258,11 +1253,12 @@ impl SessionEngine {
             if self.0.live.remove_if_current(&session_id, generation).is_some() {
                 if !state.turn_settled
                     && self.extra(&session_id).run.is_some()
-                    && let Some(session) = self.session_async(&session_id).await
+                    && let Some(session) = self.session(&session_id).await
                     && session.controller != vibevalley_protocol::SessionController::User
                 {
-                    let disconnect_error = state.failure.trimmed_non_empty().unwrap_or("会话连接在未结束前意外断开");
-                    self.finish_async(
+                    let fallback_disconnect = t("server.session.disconnect.unexpected", &[]);
+                    let disconnect_error = state.failure.trimmed_non_empty().unwrap_or(&fallback_disconnect);
+                    self.finish(
                         &session_id,
                         StopReason::Error,
                         None,
@@ -1276,7 +1272,7 @@ impl SessionEngine {
                         rounds.after().await;
                     }
                 } else {
-                    self.on_workspace_pump_exited_async(&session_id).await;
+                    self.on_workspace_pump_exited(&session_id).await;
                 }
                 if !self.is_live(&session_id)
                     && let Some(slot) = self.0.slots.lock().get_mut(&session_id)
@@ -1289,30 +1285,30 @@ impl SessionEngine {
         .await
     }
 
-    async fn handle_pump_event_async(&self, session_id: &str, generation: u64, event: vibevalley_oar::Event, state: &mut PumpState) -> bool {
+    async fn handle_pump_event(&self, session_id: &str, generation: u64, event: vibevalley_oar::Event, state: &mut PumpState) -> bool {
         if !self.current(session_id, generation) {
             return true;
         }
-        self.set_quiet_async(session_id, None).await;
+        self.set_quiet(session_id, None).await;
         let root = event.agent_path.is_empty();
         if state.observed_run.is_none() || (root && matches!(event.kind, EventKind::TurnStarted { .. })) {
             state.observed_run = self.extra(session_id).run;
         }
         if let Some(run) = state.observed_run.as_deref()
             && super::subagent::relevant(&event)
-            && let Err(error) = self.observe_subagents_async(session_id, generation, run, &event).await
+            && let Err(error) = self.observe_subagents(session_id, generation, run, &event).await
         {
             tracing::warn!(session_id = %session_id, error = %error, "failed to record subagent progress");
         }
         if let EventKind::ToolImages { id, images } = event.kind {
-            self.keep_tool_images_async(session_id, event.agent_path, id, images).await;
+            self.keep_tool_images(session_id, event.agent_path, id, images).await;
             return false;
         }
-        self.record_async(session_id, Step::Agent(event.clone())).await;
+        self.record(session_id, Step::Agent(event.clone())).await;
         match event.kind {
             EventKind::SessionStarted { session_id: vendor, model } if root => {
-                let _ = self.set_extra_async(session_id, |e| e.agent_session = Some(vendor)).await;
-                self.on_workspace_session_started_async(session_id, model).await;
+                let _ = self.set_extra(session_id, |e| e.agent_session = Some(vendor)).await;
+                self.on_workspace_session_started(session_id, model).await;
             }
             EventKind::TurnStarted { .. } if root => {
                 state.said.clear();
@@ -1321,7 +1317,7 @@ impl SessionEngine {
                 state.failure_fix = None;
                 state.turn_settled = false;
                 let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-                let _ = self.persist_phase_change_async(session_id, phase, None, None).await;
+                let _ = self.persist_phase_change(session_id, phase, None, None).await;
             }
             EventKind::TextDelta { text } if root => state.said.push_str(&text),
             EventKind::ToolCallStarted { name, input, .. } if root => {
@@ -1332,7 +1328,7 @@ impl SessionEngine {
                 } else {
                     detail.chars().take(512).collect()
                 };
-                self.set_doing_async(session_id, Doing { action: action.into(), label }).await;
+                self.set_doing(session_id, Doing { action: action.into(), label }).await;
             }
             EventKind::Question { text } if root => {
                 state.asked.push(Question {
@@ -1346,7 +1342,7 @@ impl SessionEngine {
                 input,
                 summary,
             } => {
-                if let Some(session) = self.session_async(session_id).await
+                if let Some(session) = self.session(session_id).await
                     && session.controller == vibevalley_protocol::SessionController::User
                 {
                     self.on_workspace_permission_requested(&session, request_id, tool, input, summary);
@@ -1360,7 +1356,7 @@ impl SessionEngine {
                 self.on_workspace_permission_resolved(session_id, &request_id);
             }
             EventKind::PlanProposed { request_id, plan } => {
-                if let Some(session) = self.session_async(session_id).await
+                if let Some(session) = self.session(session_id).await
                     && session.controller == vibevalley_protocol::SessionController::User
                 {
                     self.on_workspace_plan_proposed(&session, request_id, plan);
@@ -1371,7 +1367,7 @@ impl SessionEngine {
                 }
             }
             EventKind::PermissionModeChanged { mode } if root => {
-                self.on_workspace_permission_mode_changed_async(session_id, mode).await;
+                self.on_workspace_permission_mode_changed(session_id, mode).await;
             }
             EventKind::CommandsAvailable { commands } if root => self.on_workspace_commands(session_id, commands),
             EventKind::InteractionRequested {
@@ -1383,7 +1379,7 @@ impl SessionEngine {
                 multi_select,
             } => {
                 if self
-                    .session_async(session_id)
+                    .session(session_id)
                     .await
                     .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User)
                 {
@@ -1444,13 +1440,13 @@ impl SessionEngine {
                     self.0.host.mark_dirty(SliceMask::SESSIONS);
                 }
                 let is_user = self
-                    .session_async(session_id)
+                    .session(session_id)
                     .await
                     .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User);
                 if is_user {
                     self.on_workspace_turn_finished(session_id, &usage);
                 }
-                self.finish_async(
+                self.finish(
                     session_id,
                     reason,
                     spent,
@@ -1470,13 +1466,13 @@ impl SessionEngine {
         false
     }
 
-    async fn observe_subagents_async(&self, session_id: &str, generation: u64, run: &str, event: &vibevalley_oar::Event) -> Result<()> {
+    async fn observe_subagents(&self, session_id: &str, generation: u64, run: &str, event: &vibevalley_oar::Event) -> Result<()> {
         if !self.current(session_id, generation) {
             return Ok(());
         }
         let Some(root) = self.extra(session_id).agent_session else { return Ok(()) };
         let _write = self.0.write_lock.lock().await;
-        let Some(current_session) = self.session_async(session_id).await else {
+        let Some(current_session) = self.session(session_id).await else {
             return Ok(());
         };
         let Some(summary) = super::subagent::observe(&current_session, run, &root, event) else {
@@ -1502,13 +1498,13 @@ impl SessionEngine {
         Ok(())
     }
 
-    async fn reconcile_subagents_async(&self, session: &str, before: &SessionSubagents, after: SessionSubagents) -> Result<()> {
+    async fn reconcile_subagents(&self, session: &str, before: &SessionSubagents, after: SessionSubagents) -> Result<()> {
         let _write = self.0.write_lock.lock().await;
         let stored = self.0.host.session_run(&before.run).await.map_err(RuntimeError::Store)?;
         if !stored.is_some_and(|r| r.session == session && r.subagents.as_ref() == Some(before)) {
             return Ok(());
         }
-        let matches_live = self.session_async(session).await.is_some_and(|s| s.subagents.as_ref() == Some(before));
+        let matches_live = self.session(session).await.is_some_and(|s| s.subagents.as_ref() == Some(before));
         self.0
             .host
             .tx_reconcile_subagents(&self.0.durable, after.clone())
@@ -1529,7 +1525,7 @@ impl SessionEngine {
     }
 
     /// Persists a lifecycle phase transition on `session` and updates `LiveState`.
-    pub(super) async fn persist_phase_change_async(&self, id: &str, phase: Phase, brief: Option<String>, spent: Option<Spent>) -> Result<()> {
+    pub(super) async fn persist_phase_change(&self, id: &str, phase: Phase, brief: Option<String>, spent: Option<Spent>) -> Result<()> {
         let at = self.0.host.now();
         let updated = {
             let _write = self.0.write_lock.lock().await;
@@ -1569,21 +1565,21 @@ impl SessionEngine {
         Ok(())
     }
 
-    async fn working_async(&self, session_id: &str) -> Option<PhaseWorking> {
+    async fn working(&self, session_id: &str) -> Option<PhaseWorking> {
         if let Some(phase) = self.0.host.live_session_phase(session_id) {
             return match phase {
                 Phase::Working(p) => Some(p),
                 _ => None,
             };
         }
-        self.session_async(session_id).await.and_then(|s| match s.phase {
+        self.session(session_id).await.and_then(|s| match s.phase {
             Phase::Working(p) => Some(p),
             _ => None,
         })
     }
 
-    async fn set_doing_async(&self, session_id: &str, doing: Doing) {
-        let Some(p) = self.working_async(session_id).await else { return };
+    async fn set_doing(&self, session_id: &str, doing: Doing) {
+        let Some(p) = self.working(session_id).await else { return };
         let at = self.0.host.now();
         let phase = Phase::Working(PhaseWorking {
             doing: doing.clone(),
@@ -1601,8 +1597,8 @@ impl SessionEngine {
         self.0.host.mark_dirty(SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM);
     }
 
-    async fn set_quiet_async(&self, session_id: &str, quiet: Option<Millis>) {
-        let Some(p) = self.working_async(session_id).await else { return };
+    async fn set_quiet(&self, session_id: &str, quiet: Option<Millis>) {
+        let Some(p) = self.working(session_id).await else { return };
         if p.quiet_since.is_some() == quiet.is_some() {
             return;
         }
@@ -1619,15 +1615,15 @@ impl SessionEngine {
 
     /// Returns the active built-in vendor session/run/report snapshot for grading without
     /// querying issue tables directly.
-    pub async fn active_run_snapshot_async(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
+    pub async fn active_run_snapshot(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
         let Some(run) = self.0.host.session_run(run_id).await.map_err(RuntimeError::Store)? else {
             return Ok(None);
         };
-        let Some(session) = self.session_async(&run.session).await else {
+        let Some(session) = self.session(&run.session).await else {
             return Ok(None);
         };
         let extra = self.extra(&run.session);
-        let drafting = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
+        let drafting = matches!(self.helper_mode(&session, None).await, RunMode::Drafting);
         if drafting
             || run.outcome.is_some()
             || session.runtime != vibevalley_agent::runtime::ID
@@ -1636,22 +1632,22 @@ impl SessionEngine {
         {
             return Ok(None);
         }
-        let report = Report::read_async(&self.report_path(&run.session)).await;
+        let report = Report::read(&self.report_path(&run.session)).await;
         Ok(Some(ActiveRunSnapshot { session, run, report }))
     }
 
-    pub async fn finish_run_record_async(&self, session_id: &str, run_id: Option<&str>, outcome: Outcome) {
+    pub async fn finish_run_record(&self, session_id: &str, run_id: Option<&str>, outcome: Outcome) {
         if let Some(id) = run_id {
             if let Some(slot) = self.0.slots.lock().get_mut(session_id)
                 && slot.extra.run.as_deref() == Some(id)
             {
                 slot.extra.run = None;
             }
-            self.record_async(session_id, Step::RunEnded { run: id.to_owned(), outcome }).await;
+            self.record(session_id, Step::RunEnded { run: id.to_owned(), outcome }).await;
         }
     }
 
-    pub async fn enqueue_remember_notes_async(&self, session: &Session, report: &Report) {
+    pub async fn enqueue_remember_notes(&self, session: &Session, report: &Report) {
         if report.remember.is_empty() {
             return;
         }
@@ -1677,7 +1673,7 @@ impl SessionEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn settle_report_async(
+    pub async fn settle_report(
         &self,
         session: &Session,
         outcome: Outcome,
@@ -1761,7 +1757,7 @@ impl SessionEngine {
     /// A round's end: a workspace turn, a talk's answer, or an issue-bound round
     /// delegated to [`Rounds::round_ended`].
     #[allow(clippy::too_many_arguments)]
-    async fn finish_async(
+    async fn finish(
         &self,
         session_id: &str,
         reason: StopReason,
@@ -1771,28 +1767,28 @@ impl SessionEngine {
         failure: Option<&str>,
         failure_fix: Option<vibevalley_protocol::Missing>,
     ) {
-        let Some(session) = self.session_async(session_id).await else { return };
+        let Some(session) = self.session(session_id).await else { return };
         if session.controller == vibevalley_protocol::SessionController::User && !session.is_board_worker() {
-            self.finish_workspace_async(&session, reason, spent, said, failure).await;
+            self.finish_workspace(&session, reason, spent, said, failure).await;
             return;
         }
         if session.is_direct_talker() {
-            self.finish_talk_async(&session, reason, said, spent).await;
+            self.finish_talk(&session, reason, said, spent).await;
             return;
         }
-        let issue_id = self.session_issue_id_async(session_id).await;
+        let issue_id = self.session_issue_id(session_id).await;
         if issue_id.is_none() && self.0.rounds.get().is_some() {
             if session.controller == vibevalley_protocol::SessionController::User {
-                self.finish_workspace_async(&session, reason, spent, said, failure).await;
+                self.finish_workspace(&session, reason, spent, said, failure).await;
             }
             return;
         }
         let extra = self.extra(session_id);
-        let refining = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
+        let refining = matches!(self.helper_mode(&session, None).await, RunMode::Drafting);
         let graded_output = if refining {
             None
         } else {
-            match self.graded_output_async(&session, &extra).await {
+            match self.graded_output(&session, &extra).await {
                 Ok(output) => output,
                 Err(e) => {
                     tracing::warn!(session_id = %session_id, error = %e, "failed to read session outcome");
@@ -1802,7 +1798,7 @@ impl SessionEngine {
         };
         let report = (!refining).then(|| self.report_path(session_id));
         let report = match report {
-            Some(path) => Report::read_async(&path).await,
+            Some(path) => Report::read(&path).await,
             None => None,
         };
         let run_id = extra.run;
@@ -1849,13 +1845,13 @@ impl SessionEngine {
             });
         let failed = matches!(reason, StopReason::Error | StopReason::MaxTurns);
         if failed {
-            let error_fact = failure.trimmed_non_empty().or_else(|| {
+            let error_fact = failure.trimmed_non_empty().map(str::to_owned).or_else(|| {
                 report.as_ref().map(|_| match reason {
-                    StopReason::MaxTurns => "达到最大轮次",
-                    _ => "会话连接异常断开",
+                    StopReason::MaxTurns => t("server.session.disconnect.maxTurns", &[]),
+                    _ => t("server.session.disconnect.abnormal", &[]),
                 })
             });
-            if let Some(error) = error_fact {
+            if let Some(error) = error_fact.as_deref() {
                 summary = combine_report_and_failure(report.as_ref(), error);
             }
         } else if let Some(error) = failure.trimmed_non_empty()
@@ -1863,16 +1859,13 @@ impl SessionEngine {
         {
             summary = combine_report_and_failure(report.as_ref(), error);
         }
-        self.finish_run_record_async(session_id, run_id.as_deref(), outcome).await;
-        if let Err(error) = self
-            .settle_report_async(&session, outcome, summary, spent, None, run_id, failure_fix, None)
-            .await
-        {
+        self.finish_run_record(session_id, run_id.as_deref(), outcome).await;
+        if let Err(error) = self.settle_report(&session, outcome, summary, spent, None, run_id, failure_fix, None).await {
             tracing::warn!(session_id = %session_id, error = %error, "failed to settle session report");
             return;
         }
         if let Some(r) = report.as_ref() {
-            self.enqueue_remember_notes_async(&session, r).await;
+            self.enqueue_remember_notes(&session, r).await;
         }
     }
 }
@@ -1893,14 +1886,18 @@ pub fn combine_report_and_failure(report: Option<&Report>, error: &str) -> Strin
         if error.is_empty() {
             return vibevalley_core::text::clip(rep_summary, 400);
         }
-        let joined = format!("{rep_summary}（连接异常：{error}）");
+        let joined = t(
+            "server.session.disconnect.withError",
+            &[("summary", rep_summary.into()), ("error", error.into())],
+        );
         if joined.encode_utf16().count() <= 400 {
             joined
         } else {
-            format!(
-                "{}（连接异常：{}）",
-                vibevalley_core::text::clip(rep_summary, 240),
-                vibevalley_core::text::clip(error, 140)
+            let clipped_summary = vibevalley_core::text::clip(rep_summary, 240);
+            let clipped_error = vibevalley_core::text::clip(error, 140);
+            t(
+                "server.session.disconnect.withError",
+                &[("summary", clipped_summary.as_str().into()), ("error", clipped_error.as_str().into())],
             )
         }
     } else {

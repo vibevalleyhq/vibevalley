@@ -160,7 +160,7 @@ impl<D> TracedRpcDispatcher<D> {
         self.observer.set(observer);
     }
 
-    pub async fn call_async<Ctx>(&self, ctx: Ctx, method: impl Into<String>, payload: serde_json::Value) -> (u64, Result<D::Output, D::Error>)
+    pub async fn call<Ctx>(&self, ctx: Ctx, method: impl Into<String>, payload: serde_json::Value) -> (u64, Result<D::Output, D::Error>)
     where
         D: RpcDispatcher<Ctx>,
     {
@@ -219,14 +219,14 @@ mod tests {
         let sink = Arc::new(MemorySink::<RpcInvocation>::new(NonZeroUsize::new(8).unwrap()));
         dispatcher.set_observer(Some(sink.clone()));
 
-        let (t1, ok) = dispatcher.call_async("local", "ping", json!({ "n": 1 })).await;
+        let (t1, ok) = dispatcher.call("local", "ping", json!({ "n": 1 })).await;
         assert_eq!(t1, 1);
         let env = RpcEnvelope::from_result(ok).with_trace_id(t1);
         assert!(env.ok);
         assert_eq!(env.trace_id, Some(1));
         assert_eq!(env.data.unwrap()["method"], "ping");
 
-        let (t2, err) = dispatcher.call_async("local", "fail", json!({})).await;
+        let (t2, err) = dispatcher.call("local", "fail", json!({})).await;
         assert_eq!(t2, 2);
         let env = RpcEnvelope::from_result(err).with_trace_id(t2);
         assert!(!env.ok);

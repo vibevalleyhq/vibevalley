@@ -13,7 +13,7 @@ import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { useAttachmentUrl } from "../../../infra/attachmentFile";
 import { useOpsSlice } from "../../../infra/frame";
-import { useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, useQueryClient } from "../../../infra/query";
 
 export interface AiImageCardProps {
   readonly note: Note;
@@ -146,19 +146,22 @@ export function AiImageCard(props: AiImageCardProps) {
     if (!job || job.phase !== "ready" || untracked(importing)) return;
     errorMsg.set(undefined);
     await importAct.run(async () => {
-      const res = await api.note.asset.import({
-        id: props.note.id,
-        mediaJobId: job.id,
-        appendMediaBlock: opts.appendBlock,
-        ...(opts.appendBlock && props.afterBlockId !== undefined ? { afterBlockId: props.afterBlockId } : {}),
-        setAsCover: opts.setAsCover,
-        source: "ai",
-        prompt: job.prompt,
-        caption: job.prompt,
-      });
+      const res = await mutateEndpoint(
+        queries,
+        "note.asset.import",
+        {
+          id: props.note.id,
+          mediaJobId: job.id,
+          appendMediaBlock: opts.appendBlock,
+          ...(opts.appendBlock && props.afterBlockId !== undefined ? { afterBlockId: props.afterBlockId } : {}),
+          setAsCover: opts.setAsCover,
+          source: "ai",
+          prompt: job.prompt,
+          caption: job.prompt,
+        },
+        { awaitInvalidation: false },
+      );
       importedDone.set(true);
-      void queries.invalidate({ prefix: ["note-doc", props.note.id] });
-      void queries.invalidate({ prefix: ["notes"] });
       toast(opts.setAsCover && !opts.appendBlock ? t("web.note.cover.saved") : t("web.note.aiImage.imported"));
       props.onImported?.(res);
     });

@@ -8,8 +8,11 @@ mod acceptance;
 mod actions;
 pub mod board;
 mod body;
+mod comment;
 pub mod edit;
+pub mod execution_port;
 pub mod family;
+pub(crate) mod phrases;
 pub mod pull;
 pub mod refine;
 pub mod starter;
@@ -19,7 +22,11 @@ mod tests;
 pub mod types;
 
 pub use actions::next_steps;
-pub use board::{Board, IssueThreadPort, NewIssue, Sent};
+pub use board::{Board, NewIssue, Sent};
+pub use execution_port::{
+    ClaimedIssueWords, DispatchIssueRun, DispatchedRun, IssueAfterRoundHook, IssueAgentInfo, IssueExecutionPort, IssueMessageDelivery, NoopIssueExecutionPort,
+    StartRefineRun, StartedRefinement,
+};
 pub use family::{ChildDraft, MAX_CHILDREN};
 pub use pull::{
     Answer, GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, HostRun, HostedRepo, KnownPullEvent, Network, Publisher, Pull, PullRecord,

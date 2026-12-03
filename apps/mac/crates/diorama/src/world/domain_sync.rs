@@ -702,4 +702,17 @@ impl DioramaWorld {
             helper.spring.settle();
         }
     }
+
+    /// Settles all springs, camera motion, lighting transitions, and helper locomotion so
+    /// [`Self::is_static_settled`] becomes `true` immediately.
+    pub fn settle_all(&mut self) {
+        self.settle_view();
+        for helper in &mut self.helpers {
+            helper.path.clear();
+            helper.celebrate_timer = 0.0;
+            helper.yaw_vel = 0.0;
+            helper.walk_phase = 0.0;
+            helper.slope_pitch = 0.0;
+        }
+    }
 }

@@ -39,7 +39,7 @@ fn watch_stopped(sink: &Sink) -> bool {
 impl SessionEngine {
     pub async fn list_settled(&self, profile: Option<String>, controller: Option<SessionController>) -> Result<Vec<Session>, ApiError> {
         let profile = profile.unwrap_or_default();
-        let all = self.sessions_with_telemetry_async().await?;
+        let all = self.sessions_with_telemetry().await?;
         let mut out: Vec<_> = all
             .into_iter()
             .filter(|x| (profile.is_empty() || x.profile_id() == Some(profile.as_str())) && controller.is_none_or(|c| x.controller == c))
@@ -50,23 +50,23 @@ impl SessionEngine {
     }
 
     pub async fn get_settled(&self, id: &str) -> Result<Session, ApiError> {
-        self.session_with_telemetry_async(id).await.map(settled).ok_or_else(|| helper_ref(id))
+        self.session_with_telemetry(id).await.map(settled).ok_or_else(|| helper_ref(id))
     }
 
     pub async fn event_list(&self, input: &SessionEventListInput) -> SessionEventPage {
         let Some(tr) = &self.0.trajectory else {
             return SessionEventPage::default();
         };
-        tr.events_page_async(input).await.unwrap_or_default()
+        tr.events_page(input).await.unwrap_or_default()
     }
 
     /// Aborts any active turn on a live session and returns its current snapshot.
-    pub async fn stop_async(&self, id: &str) -> Result<Session, ApiError> {
-        let Some(session) = self.session_async(id).await.filter(|s| self.is_live(&s.id)) else {
+    pub async fn stop(&self, id: &str) -> Result<Session, ApiError> {
+        let Some(session) = self.session(id).await.filter(|s| self.is_live(&s.id)) else {
             return Err(helper_ref(id));
         };
         if session.phase.is_working() {
-            let _ = self.abort_turn_async(&session.id).await;
+            let _ = self.abort_turn(&session.id).await;
         }
         Ok(session)
     }
@@ -94,8 +94,8 @@ impl SessionEngine {
             .map(|vendor| vibevalley_agent::harness::worker_conversation(&vendor))
     }
 
-    pub(crate) async fn watch_session_async(&self, input: SessionWatchPayload, sink: Sink) -> Result<(), ApiError> {
-        let initial = self.session_async(&input.id).await.ok_or_else(|| helper_ref(&input.id))?;
+    pub(crate) async fn watch_session(&self, input: SessionWatchPayload, sink: Sink) -> Result<(), ApiError> {
+        let initial = self.session(&input.id).await.ok_or_else(|| helper_ref(&input.id))?;
         let live = self.0.host.live_subscribe();
         let sessions_sub = self.0.host.subscribe_sessions_slice();
         let workspace_updates = self.watch_workspace(&initial.id);
@@ -109,8 +109,8 @@ impl SessionEngine {
     }
 }
 
-async fn workspace_state_event_async(session: Session, sessions: &SessionEngine) -> SessionWatchEvent {
-    let title = sessions.session_title_async(&session.id).await;
+async fn workspace_state_event(session: Session, sessions: &SessionEngine) -> SessionWatchEvent {
+    let title = sessions.session_title(&session.id).await;
     let snap = sessions.workspace_snapshot(&session.id);
     let swarm = sessions.swarm_snapshot(&session.id);
     SessionWatchEvent::State {
@@ -127,8 +127,8 @@ async fn workspace_state_event_async(session: Session, sessions: &SessionEngine)
     }
 }
 
-async fn emit_watch_state_async(id: &str, sessions: &SessionEngine, sink: &Sink, cancel: &CancellationToken, previous: &mut Option<SessionWatchEvent>) -> bool {
-    let current = sessions.session_async(id).await;
+async fn emit_watch_state(id: &str, sessions: &SessionEngine, sink: &Sink, cancel: &CancellationToken, previous: &mut Option<SessionWatchEvent>) -> bool {
+    let current = sessions.session(id).await;
     let Some(session) = current else {
         let missing = SessionWatchEvent::Missing { session: id.to_owned() };
         if previous.as_ref() != Some(&missing) {
@@ -139,7 +139,7 @@ async fn emit_watch_state_async(id: &str, sessions: &SessionEngine, sink: &Sink,
         }
         return true;
     };
-    let state = workspace_state_event_async(session, sessions).await;
+    let state = workspace_state_event(session, sessions).await;
     if watch_stopped(sink) || cancel.is_cancelled() {
         return false;
     }
@@ -167,8 +167,8 @@ async fn watch_session(
     let id = initial.id.clone();
     let history: Vec<_> = match &sessions.0.trajectory {
         Some(tr) => match after_seq {
-            Some(after) => tr.events_after_async(&id, None, after, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
-            None => tr.events_tail_async(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
+            Some(after) => tr.events_after(&id, None, after, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
+            None => tr.events_tail(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
         },
         None => Vec::new(),
     };
@@ -184,7 +184,7 @@ async fn watch_session(
     ) {
         return;
     }
-    let first_state = workspace_state_event_async(initial, &sessions).await;
+    let first_state = workspace_state_event(initial, &sessions).await;
     if watch_stopped(&sink) || cancel.is_cancelled() || !send_watch_event(&sink, &first_state) {
         return;
     }
@@ -245,7 +245,7 @@ async fn watch_session(
                 if matches!(&previous, Some(SessionWatchEvent::State { swarm, .. }) if *swarm == next_swarm) {
                     continue;
                 }
-                if !emit_watch_state_async(&id, &sessions, &sink, &cancel, &mut previous).await {
+                if !emit_watch_state(&id, &sessions, &sink, &cancel, &mut previous).await {
                     return;
                 }
             }
@@ -253,7 +253,7 @@ async fn watch_session(
                 if matches!(got, Msg::WorkspaceDropped) {
                     workspace_open = false;
                 }
-                if !emit_watch_state_async(&id, &sessions, &sink, &cancel, &mut previous).await {
+                if !emit_watch_state(&id, &sessions, &sink, &cancel, &mut previous).await {
                     return;
                 }
             }

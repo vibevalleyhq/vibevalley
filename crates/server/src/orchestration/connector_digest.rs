@@ -18,7 +18,7 @@ use crate::context::text::{clip_plain, plain_text, within};
 /// More than this many waiting go out as one digest.
 pub const DIGEST_OVER: usize = 3;
 
-static PAIR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i:配对|pair)").expect("a pattern"));
+static PAIR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(&crate::issue::phrases::issue_phrases().pair_regex).expect("a pattern"));
 
 /// The user sees one chat, the farm has many threads: each line says who speaks and where.
 pub fn user_line(m: &ChatMessage, place: &Channel) -> String {

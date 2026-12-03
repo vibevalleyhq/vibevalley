@@ -53,12 +53,12 @@ impl Board {
                 None => was.repo.clone(),
                 Some("") => None,
                 Some(hint) => {
-                    let norm = self.normalize_repo_hint_async(hint).await;
+                    let norm = self.normalize_repo_hint(hint).await;
                     (!norm.is_empty()).then_some(norm)
                 }
             };
             if let Some(agent) = upd.agent.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-                self.runtime.driver().check(agent)?;
+                self.execution.check_agent(agent)?;
             }
             let at = self.ctx.now();
             let mut issue = was.clone();
@@ -81,7 +81,7 @@ impl Board {
                 issue.machine_id = (!machine.is_empty()).then(|| machine.to_string());
             }
             if let Some(ids) = &upd.attachments {
-                issue.attachments = self.resolve_attachments_async(ids).await?;
+                issue.attachments = self.resolve_attachments(ids).await?;
             }
             let touch_dag = upd.parent.is_some() || upd.blocked_by.is_some();
             let touch_relations = upd.relations.is_some();
@@ -151,7 +151,7 @@ impl Board {
                 issue.due_at = super::board::normalize_timestamp(Some(due_at));
             }
             if let Some(owner) = upd.owner.clone() {
-                issue.owner = super::board::normalize_owner_with_driver(self.runtime.driver().as_ref(), Some(owner));
+                issue.owner = super::board::normalize_owner_with_port(self.execution.as_ref(), Some(owner));
             }
             let updated_id = was.id.clone();
             let updated_desc = issue.description.clone();
@@ -159,7 +159,7 @@ impl Board {
             let update_repo = upd.repo.is_some();
             let mut edited = vec![issue];
             if let Some(before) = &upd.before {
-                for placed in self.placed_async(&was.id, before).await? {
+                for placed in self.placed(&was.id, before).await? {
                     if let Some(earlier) = edited.iter_mut().find(|m| m.id == placed.id) {
                         earlier.rank = placed.rank;
                     } else {
@@ -174,7 +174,7 @@ impl Board {
                     self.read_body_note_markdown_async(&edited[0]).await
                 };
                 if let Err(err) = self
-                    .write_body_note_markdown_async(&was.body_note_id, &edited[0].title, &body_md, was.acceptance_note_id.as_deref(), at)
+                    .write_body_note_markdown(&was.body_note_id, &edited[0].title, &body_md, was.acceptance_note_id.as_deref(), at)
                     .await
                 {
                     tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to write body note");
@@ -186,8 +186,7 @@ impl Board {
             let next_number = edited[0].number;
             self.state.put_issues_async(&edited).await?;
             if let Some(standards) = &upd.acceptance {
-                self.replace_acceptance_standards_async(&was, &vibevalley_core::refine::kept(standards), at)
-                    .await?;
+                self.replace_acceptance_standards(&was, &vibevalley_core::refine::kept(standards), at).await?;
             }
             if next_assignee != prev_assignee
                 && let Some(assignee) = next_assignee
@@ -220,7 +219,7 @@ impl Board {
             let should_refresh_queue = upd.blocked_by.is_some() && was.status == IssueStatus::Todo && was.queued_at.is_some();
             drop(_work);
             if should_refresh_queue {
-                self.refresh_queue_unlocked_async().await;
+                self.refresh_queue_unlocked().await;
             }
             if upd.description.is_some() {
                 let links = vibevalley_note::links::extract_markdown_links(&updated_desc);
@@ -240,7 +239,7 @@ impl Board {
 
     /// The unsent issues reranked so `id` stands before `before` ("" or
     /// unknown: last). Only those whose rank changes.
-    async fn placed_async(&self, id: &str, before: &str) -> Result<Vec<Issue>> {
+    async fn placed(&self, id: &str, before: &str) -> Result<Vec<Issue>> {
         let mut unsent: Vec<Issue> = self.issues_async().await?.into_iter().filter(|i| i.executions().next().is_none()).collect();
         unsent.sort_by(vibevalley_core::issue_order);
         let Some(from) = unsent.iter().position(|i| i.id == id) else {
@@ -284,14 +283,15 @@ impl Board {
             return Err(refused("server.issue.started", &[]));
         }
         if let Some(r) = &issue.refining {
-            self.session_engine().dismiss_async(&r.session).await?;
+            self.execution.dismiss_session(&r.session, None).await?;
         }
         let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
+        let _ = self.ctx.service.issue.delete_comments_for_issue(&issue.id).await;
         self.state.remove_issue_async(&issue.id).await?;
         if let Some(acceptance) = &issue.acceptance_note_id {
-            self.cleanup_acceptance_note_async(acceptance).await;
+            self.cleanup_acceptance_note(acceptance).await;
         }
-        self.cleanup_orphan_body_note_async(&issue.body_note_id).await;
+        self.cleanup_orphan_body_note(&issue.body_note_id).await;
         Ok(())
     }
 
@@ -373,7 +373,7 @@ impl Board {
             let _work = self.work.lock().await;
             let issue = self.stored_async(reference).await?;
             let agent = agent.trim();
-            self.runtime.driver().check(agent)?;
+            self.execution.check_agent(agent)?;
             let words = words.map(str::trim).filter(|w| !w.is_empty()).map(String::from);
             let mv = if issue.status == IssueStatus::Todo {
                 vibevalley_core::Move::Start
@@ -413,8 +413,8 @@ impl Board {
                 send_words = Some(failed_text(&all, if findings.is_empty() { text } else { "" }));
                 self.change_async(&issue.id, IssueChange::Failed { findings: all }).await?;
             }
-            if let Some(s) = self.on_board_async(&issue).await {
-                self.session_engine().dismiss_async(&s.id).await?;
+            if let Some(s) = self.on_board(&issue).await {
+                self.execution.dismiss_session(&s.id, None).await?;
             }
             self.change_async(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
             if issue.mandate.is_paused() {
@@ -428,7 +428,7 @@ impl Board {
                 vibevalley_protocol::RunTriggerKind::Comment
             };
             self.send_async(&issue.id, send_words, kind).await?;
-            self.refresh_queue_locked_async().await;
+            self.refresh_queue_locked().await;
             Ok(mv)
         })
     }

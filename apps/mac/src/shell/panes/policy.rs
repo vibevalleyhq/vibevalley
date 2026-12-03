@@ -9,7 +9,7 @@ pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>)
     let Some(directory) = cwd.canonicalize().ok().filter(|p| p.is_dir()) else {
         return Err(format!("{} {}", vibevalley_i18n::t("desktop.terminal.missingFolder", &[]), cwd.display()));
     };
-    let repo = Repo::discover(&directory).ok().flatten();
+    let repo = Repo::discover_blocking(&directory).ok().flatten();
     let root = repo.as_ref().map(|r| r.root()).unwrap_or(&directory);
     let target = known_roots
         .into_iter()

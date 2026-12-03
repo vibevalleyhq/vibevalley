@@ -52,7 +52,7 @@ impl TypedTool for ReadFile {
             if ctx.cancel.is_cancelled() {
                 return Err("aborted by the user".into());
             }
-            let path = self.0.resolve(&args.path);
+            let path = self.0.resolve_confined(&args.path)?;
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let total_bytes = text.len();
             let lines: Vec<&str> = text.lines().collect();

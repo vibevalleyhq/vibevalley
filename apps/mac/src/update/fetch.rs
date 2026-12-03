@@ -806,7 +806,8 @@ pub(super) async fn staged_app(
     let said = signature(&app)
         .await
         .map_err(|err| UpdateError::signature(format!("{}: its signature does not hold: {}", build.file, err.why)))?;
-    if !releases::same_signer(releases::team_of(&running), releases::team_of(&said)) {
+    let allow_adhoc = vibevalley_protocol::env::var_flag("VIBEVALLEY_UPDATE_ALLOW_ADHOC");
+    if !releases::same_signer_with_adhoc(releases::team_of(&running), releases::team_of(&said), allow_adhoc) {
         return Err(UpdateError::signature(format!("{}: not signed by the team that signed this app", build.file)));
     }
     Ok(app)

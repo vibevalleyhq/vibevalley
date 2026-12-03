@@ -13,7 +13,7 @@ use super::dispatch::parse_args;
 use super::shared::{IssueFields, RequiredIdArgs};
 use super::toolset::{Role, allows, can_role, toolset_of};
 use super::{Route, RouteSource, Who, helper, orchestrator, unrun};
-use crate::{Config, create_app};
+use crate::Config;
 
 #[test]
 fn lenient_ids_accept_strings_and_integers_across_shared_args() {
@@ -160,16 +160,9 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
 
     let mut reg = Registry::new();
     reg.register(Arc::new(ScriptedRuntime::demo()));
-    let app = create_app(Config {
-        registry: Some(Arc::new(reg)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir.path())
-    })
-    .await
-    .unwrap();
+    let app = crate::app::create_app_with_overrides(Config::for_test(dir.path()), crate::app::TestOverrides::new().with_registry(Arc::new(reg)))
+        .await
+        .unwrap();
     let tools = app.test_internals().agent.tool.clone();
     let crons = app.test_internals().cron.clone();
     let channel = app.test_internals().channel.default_channel();
@@ -280,7 +273,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
 
     // Unapproved agent-created Once lookback cron MUST be denied for start/update/done.
     let lookback_cron = crons
-        .add_resolved_async(
+        .add_resolved(
             CronRequest {
                 name: "lookback".into(),
                 text: "check".into(),
@@ -323,7 +316,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
 
     // User-approved recurring cron permits Tier 1 (create+start) & Tier 3 (update), but still denies Tier 4 (done)!
     let pending_cron = crons
-        .add_resolved_async(
+        .add_resolved(
             CronRequest {
                 name: "recurring".into(),
                 text: "nightly check".into(),
@@ -357,7 +350,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
             .is_err()
     );
     // Approve via user `cron.update`.
-    crons.update_endpoint_async(&pending_cron.id, Some(true)).await.unwrap();
+    crons.update_endpoint(&pending_cron.id, Some(true)).await.unwrap();
 
     // Now approved cron permits Tier 3 update and Tier 1 create(start=true).
     let updated = run_orch("issue_update", pending_route.clone(), json!({ "id": inferred_issue.id, "priority": "high" }))
@@ -424,15 +417,11 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn entity_link_governance_and_parsed_preservation() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut cfg = Config::under(tmp.path());
     let mut reg = Registry::new();
     reg.register(Arc::new(ScriptedRuntime::demo()));
-    cfg.registry = Some(Arc::new(reg));
-    cfg.probe_runtimes = false;
-    cfg.tick_crons = false;
-    cfg.link_previews = false;
-
-    let app = create_app(cfg).await.unwrap();
+    let app = crate::app::create_app_with_overrides(Config::for_test(tmp.path()), crate::app::TestOverrides::new().with_registry(Arc::new(reg)))
+        .await
+        .unwrap();
     let intern = app.test_internals();
     let tools = intern.agent.tool.clone();
     let board = Arc::clone(intern.board);
@@ -548,7 +537,7 @@ async fn entity_link_governance_and_parsed_preservation() {
     // Note edit (same-tx parsed extraction) preserves existing agent links on the note!
     let note = intern
         .note
-        .create_async(
+        .create(
             &maker,
             &vibevalley_protocol::NoteRequest {
                 markdown: None,

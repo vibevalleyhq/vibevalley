@@ -22,7 +22,7 @@ pub async fn refresh(pulls: &Pull) {
     let open = pulls.open_pulls_async().await;
     let mut targets: Vec<(PullRecord, HostedRepo, HostRunner)> = Vec::with_capacity(open.len());
     for row in open {
-        let Ok(hosted) = pulls.hosted_repo_of_async(&row.repo, Some(row.platform)).await else {
+        let Ok(hosted) = pulls.hosted_repo_of(&row.repo, Some(row.platform)).await else {
             continue;
         };
         let runner = match hosted.platform {
@@ -80,7 +80,7 @@ pub async fn poll(pulls: &Pull) {
     let open = pulls.open_pulls_async().await;
     let mut targets: Vec<(PullRecord, String)> = Vec::new();
     for row in open.into_iter().filter(|row| row.platform == PublishPlatform::Github) {
-        let Ok(remote) = pulls.github_remote_async(&row.repo).await else {
+        let Ok(remote) = pulls.github_remote(&row.repo).await else {
             continue;
         };
         targets.push((row, remote));
@@ -139,7 +139,7 @@ fn check_status_label(check: &GitHubCheck) -> &str {
     }
 }
 
-async fn format_ci_report_async(gh: &HostRunner, github_rest: Option<&GitHubRest>, remote: &str, checks: &[GitHubCheck], failed: &[&GitHubCheck]) -> String {
+async fn format_ci_report(gh: &HostRunner, github_rest: Option<&GitHubRest>, remote: &str, checks: &[GitHubCheck], failed: &[&GitHubCheck]) -> String {
     if failed.is_empty() {
         return checks
             .iter()
@@ -163,14 +163,14 @@ async fn format_ci_report_async(gh: &HostRunner, github_rest: Option<&GitHubRest
         .join("\n")
 }
 
-async fn observe_checks_async(pulls: &Pull, row: &PullRecord, remote: &str, current: &GitHubPullSnapshot, linked_issue_id: Option<&str>, at: i64) {
+async fn observe_checks(pulls: &Pull, row: &PullRecord, remote: &str, current: &GitHubPullSnapshot, linked_issue_id: Option<&str>, at: i64) {
     let fingerprint = checks_fingerprint(&current.head, &current.checks);
     if fingerprint == row.check_fingerprint {
         return;
     }
     let revision = row.check_revision + 1;
     let (failed, finished) = checks_verdict(&current.checks);
-    if let Err(err) = pulls.observe_checks_async(&row.id, &fingerprint, revision, at).await {
+    if let Err(err) = pulls.observe_checks(&row.id, &fingerprint, revision, at).await {
         tracing::warn!(pull_id = %row.id, revision, error = %err, "pull.poll failed to persist observed CI checks");
     }
 
@@ -180,7 +180,7 @@ async fn observe_checks_async(pulls: &Pull, row: &PullRecord, remote: &str, curr
     if failed.is_empty() && !finished {
         return;
     }
-    let text = format_ci_report_async(&pulls.gh, pulls.publisher.github_rest(), remote, &current.checks, &failed).await;
+    let text = format_ci_report(&pulls.gh, pulls.publisher.github_rest(), remote, &current.checks, &failed).await;
     let key = format!("{}#{}:ci:{revision}", row.repo, row.number);
     if let Err(err) = board.tell_message_async(issue_id, &text, &key).await {
         tracing::warn!(pull_id = %row.id, issue_id, key = %key, error = %err, "pull.poll failed to notify issue of CI verdict");
@@ -260,7 +260,7 @@ impl KnownPollState {
         Self { seen_keys, rounds, bot_round }
     }
 
-    async fn record_and_notify_async(&mut self, pulls: &Pull, row: &PullRecord, viewer: &str, linked_issue_id: Option<&str>, event: PollEvent) {
+    async fn record_and_notify(&mut self, pulls: &Pull, row: &PullRecord, viewer: &str, linked_issue_id: Option<&str>, event: PollEvent) {
         if self.seen_keys.contains(&event.key) || (!viewer.is_empty() && event.author.eq_ignore_ascii_case(viewer)) {
             return;
         }
@@ -292,7 +292,7 @@ async fn poll_one(pulls: &Pull, row: &PullRecord, remote: &str, current: GitHubP
     };
     let linked_issue_id = linked_open.as_ref().map(|issue| issue.id.as_str());
 
-    observe_checks_async(pulls, row, remote, &current, linked_issue_id, at).await;
+    observe_checks(pulls, row, remote, &current, linked_issue_id, at).await;
 
     let Ok(known) = pulls.known_events_async(&row.id).await else {
         return;
@@ -300,7 +300,7 @@ async fn poll_one(pulls: &Pull, row: &PullRecord, remote: &str, current: GitHubP
     let mut state = KnownPollState::from_known(known);
     let events = collect_sorted_poll_events(row, &current);
     for event in events {
-        state.record_and_notify_async(pulls, row, &current.viewer, linked_issue_id, event).await;
+        state.record_and_notify(pulls, row, &current.viewer, linked_issue_id, event).await;
     }
 }
 
