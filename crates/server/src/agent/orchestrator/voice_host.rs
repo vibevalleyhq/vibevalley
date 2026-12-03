@@ -73,6 +73,17 @@ struct ActiveVoiceJob {
     cancel: CancellationToken,
 }
 
+struct JobGuard {
+    jobs: Arc<Mutex<HashMap<String, ActiveVoiceJob>>>,
+    job_id: String,
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        self.jobs.lock().remove(&self.job_id);
+    }
+}
+
 #[derive(Deserialize)]
 struct AskOrchestratorArgs {
     question: String,
@@ -81,14 +92,14 @@ struct AskOrchestratorArgs {
 /// Server-side [`VoiceToolHost`] connecting [`VoiceAgent`] to [`Orchestrator`], `Board`, and `Runtime`.
 pub struct VoiceAgentHost {
     orchestrator: Arc<Orchestrator>,
-    jobs: Mutex<HashMap<String, ActiveVoiceJob>>,
+    jobs: Arc<Mutex<HashMap<String, ActiveVoiceJob>>>,
 }
 
 impl VoiceAgentHost {
     pub fn new(orchestrator: Arc<Orchestrator>) -> Self {
         Self {
             orchestrator,
-            jobs: Mutex::new(HashMap::new()),
+            jobs: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -196,6 +207,7 @@ impl VoiceToolHost for VoiceAgentHost {
             );
 
             let orchestrator = self.orchestrator.clone();
+            let jobs_bg = self.jobs.clone();
             let job_id_bg = job_id.clone();
             let cancel_bg = cancel.clone();
             let summary = vibevalley_core::text::clip(&question, 120);
@@ -203,6 +215,10 @@ impl VoiceToolHost for VoiceAgentHost {
             let tool_name = call.name;
 
             self.orchestrator.ctx.spawn("orchestrator.voice_job", async move {
+                let _guard = JobGuard {
+                    jobs: jobs_bg,
+                    job_id: job_id_bg.clone(),
+                };
                 let _ = events
                     .send(VoiceBackgroundEvent::WorkerStarted {
                         job_id: job_id_bg.clone(),
