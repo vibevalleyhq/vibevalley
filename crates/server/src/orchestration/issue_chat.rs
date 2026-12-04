@@ -12,9 +12,11 @@ use std::time::Duration;
 use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_kit::sync::{CancellationToken, Mutex};
-use vibevalley_protocol::{ActorRef, ApiError, Caller, ChannelType, IssueComment, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session};
+use vibevalley_protocol::{
+    ActorRef, ApiError, Caller, ChannelType, IssueComment, IssueCommentCreateInput, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session,
+};
 
-use crate::channel::{Chat, Committed, QueuedDelivery, Seat, meta_of};
+use crate::channel::{Chat, Committed, Noticing, QueuedDelivery, Seat, meta_of};
 use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
 use crate::issue::Board;
@@ -68,6 +70,23 @@ fn line_of(channel: &Chat, c: &Committed) -> String {
         c.row.number,
         c.row.body.trim().replace('\n', "\n  │ ")
     )
+}
+
+/// Extracts `@#<positive-number>` issue references outside code blocks/inline code
+/// (e.g. `"@#381 fix this"` -> `["#381"]`).
+pub(crate) fn extract_at_issue_refs(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for tok in crate::channel::words::extract_at_tokens(body) {
+        if let Some(digits) = tok.strip_prefix('#')
+            && !digits.is_empty()
+            && digits.chars().all(|c| c.is_ascii_digit())
+            && digits.parse::<i64>().is_ok_and(|n| n > 0)
+            && !out.iter().any(|existing: &String| existing == &tok)
+        {
+            out.push(tok);
+        }
+    }
+    out
 }
 
 /// Orchestrates standalone issue comments, durable session report comments,
@@ -145,12 +164,13 @@ impl IssueChat {
         }
     }
 
-    /// Routes a persisted standalone `issue_comment` to `@mention` readonly collaborators
-    /// and/or the issue's primary worker session without creating any hidden channel.
+    /// Routes a persisted standalone `issue_comment` to `@<agent>` primary dispatch /
+    /// readonly collaborators and/or the issue's primary worker session without creating
+    /// any hidden channel.
     pub(crate) async fn deliver_comment(&self, comment: &IssueComment, caller: Caller, inserted: bool) -> Result<(), ApiError> {
-        let on = self.on_issue(&comment.issue_id).await.map(|s| s.id);
+        let primary = self.on_issue(&comment.issue_id).await;
         if let Some(suppressed) = self
-            .dispatch_mentioned_collaborators(&comment.issue_id, &comment.id, &comment.body, on.as_deref(), inserted)
+            .route_comment_mentions(&comment.issue_id, &comment.id, &comment.body, primary.as_ref(), inserted)
             .await
             && suppressed
         {
@@ -168,6 +188,63 @@ impl IssueChat {
             .tell_comment(&comment.issue_id, &comment.body, &comment.id, from_user)
             .await
             .map_err(ApiError::from)
+    }
+
+    /// Unified Chat UI `@#<number>` dispatch entry point: when a direct chat message
+    /// addressed to `profile` mentions `@#<number>` for one or more open issues, records
+    /// an idempotent cross-reference comment on each issue and routes it through the exact
+    /// same [`Self::deliver_comment`] pipeline as issue comments.
+    ///
+    /// Returns `Some(issue_numbers)` when at least one open issue was dispatched, or `None`
+    /// when the message should continue as normal direct chat.
+    pub(crate) async fn dispatch_from_chat(&self, profile: &str, channel_id: &str, message_id: &str, body: &str) -> Option<Vec<i64>> {
+        let refs = extract_at_issue_refs(body);
+        if refs.is_empty() {
+            return None;
+        }
+        let mut dispatched = Vec::new();
+        for issue_ref in refs {
+            let Ok(issue) = self.board.get(&issue_ref).await else {
+                continue;
+            };
+            if issue.status.is_closed() {
+                continue;
+            }
+            let comment_body = format!("@{profile} {}", body.trim());
+            let input = IssueCommentCreateInput {
+                id: issue.id.clone(),
+                text: comment_body,
+                send_key: Some(format!("chat:{message_id}")),
+                attachments: None,
+            };
+            match self.board.create_comment_with_status(Caller::User, &input).await {
+                Ok((comment, inserted)) => {
+                    if let Err(err) = self.deliver_comment(&comment, Caller::User, inserted).await {
+                        warn(&format!("chat dispatch #{}: deliver_comment", issue.number), &err);
+                        self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, err.to_string());
+                    }
+                    dispatched.push(issue.number);
+                }
+                Err(err) => {
+                    warn(&format!("chat dispatch #{}: create_comment", issue.number), &err);
+                    self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, err.to_string());
+                }
+            }
+        }
+        if dispatched.is_empty() {
+            return None;
+        }
+        let nums = dispatched.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ");
+        let _ = self
+            .channel
+            .notice(Noticing {
+                channel: channel_id.to_string(),
+                text: format!("Dispatched {nums} to @{profile}."),
+                code: "issue_dispatched".into(),
+                ..Noticing::default()
+            })
+            .await;
+        Some(dispatched)
     }
 
     /// Seats an active issue worker directly in its parent public channel (e.g. `#general`)
@@ -223,24 +300,28 @@ impl IssueChat {
         Ok(())
     }
 
-    /// Parses `@<agent>` mentions and dispatches readonly collaborator sessions.
-    /// Returns `None` if no collaborators matched, `Some(true)` if handled without waking
-    /// the primary worker, or `Some(false)` if collaborators were dispatched alongside primary delivery.
-    async fn dispatch_mentioned_collaborators(
-        &self,
-        issue_id: &str,
-        source_id: &str,
-        body: &str,
-        primary_session_id: Option<&str>,
-        dispatch_now: bool,
-    ) -> Option<bool> {
+    /// Parses `@<agent>` mentions in a standalone issue comment:
+    /// - When the issue has NO actively working primary worker, the first mentioned `@<agent>`
+    ///   is dispatched as the primary worker via [`Board::dispatch_to_agent_async`], and any
+    ///   additional `@<other_agent>` joins as a readonly collaborator.
+    /// - When the issue ALREADY has an actively working primary worker, `@<same_agent>` wakes/steers
+    ///   the primary worker while `@<other_agent>` joins as a readonly collaborator (preventing
+    ///   concurrent writable sessions from colliding in the same worktree).
+    ///
+    /// Returns `None` if no explicit `@<agent>` dispatch/collaboration occurred (caller falls
+    /// through to normal primary delivery), `Some(true)` if handled without an extra `tell_comment`,
+    /// or `Some(false)` if collaborators were dispatched alongside primary delivery.
+    async fn route_comment_mentions(&self, issue_id: &str, source_id: &str, body: &str, primary_session: Option<&Session>, dispatch_now: bool) -> Option<bool> {
         let tokens = crate::channel::words::extract_at_tokens(body);
         if tokens.is_empty() {
             return None;
         }
         let issue = self.board.issue(issue_id).await.ok().flatten();
+        let primary_session_id = primary_session.map(|s| s.id.as_str());
+        let primary_working = primary_session.is_some_and(|s| s.phase.is_working());
         let primary_agent = issue.as_ref().and_then(|i| i.assigned_agent()).map(str::to_string);
         let driver = self.runtime.driver();
+        let mut primary_dispatch_agent: Option<String> = None;
         let mut collaborators = Vec::new();
         let mut explicit_primary_wake = false;
         for tok in &tokens {
@@ -255,18 +336,35 @@ impl IssueChat {
                 continue;
             }
             if let Some(agent) = driver.resolve_mention_agent(tok) {
-                if primary_session_id.is_some() && primary_agent.as_deref() == Some(agent.id.as_str()) {
+                if !primary_working {
+                    if primary_dispatch_agent.is_none() {
+                        primary_dispatch_agent = Some(agent.id);
+                    } else if primary_dispatch_agent.as_deref() != Some(agent.id.as_str())
+                        && !collaborators.iter().any(|existing: &String| existing == &agent.id)
+                    {
+                        collaborators.push(agent.id);
+                    }
+                } else if primary_agent.as_deref() == Some(agent.id.as_str()) {
                     explicit_primary_wake = true;
                 } else if !collaborators.iter().any(|existing: &String| existing == &agent.id) {
                     collaborators.push(agent.id);
                 }
             }
         }
-        if collaborators.is_empty() {
+        if primary_dispatch_agent.is_none() && collaborators.is_empty() {
             return None;
         }
         if !dispatch_now {
-            return Some(!explicit_primary_wake);
+            return Some(primary_dispatch_agent.is_some() || !explicit_primary_wake);
+        }
+        let mut primary_dispatched = false;
+        if let Some(agent_id) = primary_dispatch_agent {
+            match self.board.dispatch_to_agent_async(issue_id, &agent_id, body).await {
+                Ok(_) => primary_dispatched = true,
+                Err(e) => {
+                    self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
+                }
+            }
         }
         let mut all_ok = true;
         for agent_id in &collaborators {
@@ -275,7 +373,7 @@ impl IssueChat {
                 self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
         }
-        Some(all_ok && !explicit_primary_wake)
+        Some(primary_dispatched || (all_ok && !explicit_primary_wake))
     }
 
     async fn issue_sessions(&self) -> Vec<Session> {
@@ -340,6 +438,7 @@ impl IssueChat {
         let mut settled_ids: Vec<(i64, String)> = Vec::new();
         let mut lines: Vec<String> = Vec::new();
         let mut from_user = false;
+        let primary_session = self.board.session(session_id).await;
         for d in pending {
             let loaded = if d.id == delivery.id {
                 match committed.clone() {
@@ -354,7 +453,7 @@ impl IssueChat {
                     let skip_collaborator_check = matches!(ec.row.kind.as_str(), "report" | "dispatch" | "notice");
                     if !skip_collaborator_check
                         && let Some(suppressed) = self
-                            .dispatch_mentioned_collaborators(issue_id, &ec.row.id, &ec.row.body, Some(session_id), true)
+                            .route_comment_mentions(issue_id, &ec.row.id, &ec.row.body, primary_session.as_ref(), true)
                             .await
                         && suppressed
                     {
@@ -534,6 +633,59 @@ mod tests {
         assert_eq!(first.id, second.id);
         assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
         assert!(channel.issue_thread_id(&issue.id).is_none());
+
+        ic.close().await;
+        board.close().await;
+        let _ = ctx.shutdown(Duration::from_secs(1)).await;
+    }
+
+    #[test]
+    fn extract_at_issue_refs_parses_explicit_at_hash_tokens_only() {
+        assert_eq!(extract_at_issue_refs("@#381 帮我重构"), vec!["#381"]);
+        assert_eq!(extract_at_issue_refs("先看 @#12 再看 @#34，重复 @#12"), vec!["#12", "#34"]);
+        assert!(extract_at_issue_refs("顺便提一下 #381 的背景").is_empty());
+        assert!(extract_at_issue_refs("@#0 `@#99` ```\n@#88\n``` email@#77").is_empty());
+    }
+
+    #[tokio::test]
+    async fn chat_at_issue_dispatch_records_idempotent_comment_and_skips_plain_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, board, channel, ic) = test_issue_chat(dir.path()).await;
+
+        let issue = board
+            .create(crate::issue::NewIssue {
+                title: "Dispatch via chat @#1".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let ch = channel.default_channel();
+
+        // Plain DM without @#number returns None so normal direct chat continues.
+        assert_eq!(ic.dispatch_from_chat("claude", &ch, "m-plain", "聊聊 #1 的想法").await, None);
+        assert!(board.list_comments(&issue.id, None, None).await.unwrap().is_empty());
+
+        // Explicit @#1 records a cross-reference comment on #1 and returns dispatched issue numbers.
+        assert_eq!(
+            ic.dispatch_from_chat("claude", &ch, "m-dispatch-1", "@#1 帮我处理这个工单").await,
+            Some(vec![issue.number])
+        );
+        let comments = board.list_comments(&issue.id, None, None).await.unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].body, "@claude @#1 帮我处理这个工单");
+
+        // Replaying the same chat message_id is idempotent on `chat:<message_id>`.
+        assert_eq!(
+            ic.dispatch_from_chat("claude", &ch, "m-dispatch-1", "@#1 帮我处理这个工单").await,
+            Some(vec![issue.number])
+        );
+        assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
+
+        // Moving Backlog -> Todo is pure status tracking (Move::Track) with zero implicit session spawn.
+        let mv = board.move_to_async(&issue.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
+        assert_eq!(mv, vibevalley_core::Move::Track);
+        assert_eq!(board.get(&issue.id).await.unwrap().status, vibevalley_protocol::IssueStatus::Todo);
+        assert!(board.get(&issue.id).await.unwrap().latest_session_id().is_none());
 
         ic.close().await;
         board.close().await;

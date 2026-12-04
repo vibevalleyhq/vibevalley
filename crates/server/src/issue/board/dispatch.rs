@@ -182,6 +182,49 @@ impl Board {
         self.send_for_issue_async(id, None, RunTriggerKind::Issue).await.map(Some)
     }
 
+    /// Explicit primary-worker dispatch for an open issue (invoked by comment `@agent`
+    /// and Chat UI `@#<number>` orchestration). Assigns `agent` if needed, clears any
+    /// pause, transitions backlog/todo into queued work, and starts or continues the
+    /// primary worker run with `words`.
+    pub async fn dispatch_to_agent_async(&self, reference: &str, agent: &str, words: &str) -> Result<Sent> {
+        let agent = agent.trim();
+        let words = words.trim();
+        let initial = self.stored(reference).await?;
+        let _issue_guard = self.issue_lock(&initial.id).await;
+        let issue_id = {
+            let _work = self.work.lock().await;
+            let issue = self.stored(&initial.id).await?;
+            if issue.status.is_closed() {
+                return Err(BoardError::Api(ApiError::new(
+                    BizCode::IssueRefused,
+                    vibevalley_i18n::t("server.issue.closedReopen", &[]),
+                )));
+            }
+            self.execution.check_agent(agent)?;
+            if issue.assigned_agent() != Some(agent) {
+                if let Some(s) = self.on_board(&issue).await
+                    && !s.phase.is_working()
+                {
+                    self.execution.dismiss_session(&s.id, None).await?;
+                }
+                self.change_async(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
+            }
+            if issue.mandate.is_paused() {
+                self.change_async(&issue.id, IssueChange::Resumed).await?;
+            }
+            if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
+                self.change_async(&issue.id, IssueChange::Queued).await?;
+            } else {
+                self.room_for_round(&issue).await?;
+                self.change_async(&issue.id, IssueChange::Reopened).await?;
+            }
+            issue.id
+        };
+        let prompt = (!words.is_empty()).then(|| words.to_string());
+        let kind = if prompt.is_some() { RunTriggerKind::Comment } else { RunTriggerKind::Issue };
+        self.send_for_issue_async(&issue_id, prompt, kind).await
+    }
+
     pub(in crate::issue) fn send_for_issue_async<'a>(
         &'a self,
         id: &'a str,

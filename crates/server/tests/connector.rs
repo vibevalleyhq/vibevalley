@@ -1171,7 +1171,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     .unwrap();
 
     // 1. Asking pushes immediately and deduplicates identical board refreshes.
-    vibevalley_kit::rt::block_on(board.move_to_async(&issue.id, IssueStatus::Todo, None)).unwrap();
+    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&issue.id, "ask", "")).unwrap();
     wait_stage(&board, &issue.id, StageKind::Asking);
     vibevalley_kit::rt::block_on(s.ctx().feed.flush());
 
@@ -1202,7 +1202,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
         ..Default::default()
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(board.move_to_async(&i2.id, IssueStatus::Todo, None)).unwrap();
+    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&i2.id, "fail", "")).unwrap();
     wait_stage(&board, &i2.id, StageKind::Stuck);
     vibevalley_kit::rt::block_on(s.ctx().feed.flush());
     status_is(&s, "weixin", "restricted push pending in connector_outbox", |st| {
@@ -1294,7 +1294,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
             ..Default::default()
         }))
         .unwrap();
-        vibevalley_kit::rt::block_on(board.move_to_async(&done_issue.id, IssueStatus::Todo, None)).unwrap();
+        vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&done_issue.id, "done", "")).unwrap();
         wait_stage(&board, &done_issue.id, StageKind::Reviewing);
         vibevalley_kit::rt::block_on(board.move_to_async(&done_issue.id, IssueStatus::Done, None)).unwrap();
 
@@ -1482,7 +1482,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
         ..Default::default()
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(board.move_to_async(&i1.id, IssueStatus::Todo, None)).unwrap();
+    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&i1.id, "qa_flow", "")).unwrap();
     wait_stage(&board, &i1.id, StageKind::Asking);
     vibevalley_kit::rt::block_on(s.ctx().feed.flush());
 
@@ -1538,7 +1538,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
         ..Default::default()
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(board.move_to_async(&i2.id, IssueStatus::Todo, None)).unwrap();
+    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&i2.id, "fail_then_fix", "")).unwrap();
     wait_stage(&board, &i2.id, StageKind::Stuck);
     vibevalley_kit::rt::block_on(s.ctx().feed.flush());
 

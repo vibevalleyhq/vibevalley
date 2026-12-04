@@ -359,7 +359,7 @@ impl Board {
             let agent = agent.trim();
             self.execution.check_agent(agent)?;
             let words = words.map(str::trim).filter(|w| !w.is_empty()).map(String::from);
-            let mv = if issue.status == IssueStatus::Todo {
+            let mv = if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
                 vibevalley_core::Move::Start
             } else {
                 vibevalley_core::status_move(&issue, IssueStatus::Todo).map_err(BoardError::Refused)?

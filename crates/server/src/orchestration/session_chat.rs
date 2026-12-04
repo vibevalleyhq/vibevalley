@@ -25,6 +25,7 @@ pub struct SessionChat {
     board: Arc<Board>,
     runtime: Arc<Runtime>,
     channel: Arc<Chat>,
+    issue_chat: Option<std::sync::Weak<IssueChat>>,
     cancel: CancellationToken,
     subscribers: Mutex<Vec<ScheduledHandle>>,
 }
@@ -37,6 +38,7 @@ impl SessionChat {
             board: board.clone(),
             runtime: runtime.clone(),
             channel: channel.clone(),
+            issue_chat: issue_chat.as_ref().map(Arc::downgrade),
             cancel,
             subscribers: Mutex::new(Vec::new()),
         });
@@ -258,6 +260,15 @@ impl SessionChat {
             Some(vc) => format!("{}\n{}", format_note_view_context(&vc), c.row.body),
             None => c.row.body.clone(),
         };
+        if let Some(ic) = self.issue_chat.as_ref().and_then(std::sync::Weak::upgrade)
+            && ic.dispatch_from_chat(profile, &d.channel_id, &d.message_id, &words).await.is_some()
+        {
+            if let Some(id) = settle_id {
+                let _ = sessions.settle_mailbox(id, true, None).await;
+            }
+            let _ = self.channel.settle_delivery(d.id, true).await;
+            return;
+        }
         enum TalkOutcome {
             Ok(String),
             Err(String),
