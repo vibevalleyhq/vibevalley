@@ -10,6 +10,7 @@ mod codegraph;
 mod deps;
 mod deps_budget;
 mod flow;
+mod health;
 mod map;
 mod qa;
 mod ratchets;
@@ -66,6 +67,9 @@ enum Cmd {
     /// Architectural metrics, hotspots and diagnostics.
     #[command(disable_help_flag = true)]
     Diagnose(Passthrough),
+    /// Rust AST system health checkup (locked state machines, LCOM4, risky async fns, single-impl traits, swallowed errors).
+    #[command(disable_help_flag = true)]
+    Health(Passthrough),
     /// Trace a contract symbol, op or slice across the layers.
     #[command(disable_help_flag = true)]
     Trace(Passthrough),
@@ -194,6 +198,7 @@ fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
         Cmd::Loom { package } => loom(root, package.as_deref()),
         Cmd::ArchAudit(p) => arch_audit::run(root, &p.args),
         Cmd::Diagnose(p) => arch_metrics::run(root, &p.args),
+        Cmd::Health(p) => Ok(health::run(root, &p.args)),
         Cmd::Trace(p) => trace::run(root, &p.args),
         Cmd::Map(p) => map::run(root, &p.args),
         Cmd::Deps(p) => deps::run(root, &p.args),

@@ -76,6 +76,7 @@ struct Checkpoint {
     rubric: Option<Rubric>,
     parked: Option<String>,
     park_signal: Option<String>,
+    park_until_ms: Option<i64>,
     approved: Option<String>,
     pre_denied: BTreeMap<String, PreDenied>,
     follow_up_submissions: Vec<String>,
@@ -395,6 +396,7 @@ impl Engine {
 
     async fn settle_failed(&self, tc: &TaskContext, cp: &Checkpoint, err: &Error) {
         let payload = json!({ "error": err.to_string() });
+        let conv = tc.task.conversation_id.clone();
         let submission = cp.submission.clone();
         let follow_ups = cp.follow_up_submissions.clone();
         let _ = self
@@ -404,6 +406,12 @@ impl Engine {
                     tx.settle(&submission, SubmissionStatus::Unanswered, &payload).await?;
                     for fid in &follow_ups {
                         tx.settle(fid, SubmissionStatus::Unanswered, &payload).await?;
+                    }
+                    for queued in inbox::take_pending_steers(tx, &conv).await? {
+                        tx.settle(&queued.id, SubmissionStatus::Unanswered, &payload).await?;
+                    }
+                    for queued in inbox::take_pending_follow_ups(tx, &conv).await? {
+                        tx.settle(&queued.id, SubmissionStatus::Unanswered, &payload).await?;
                     }
                     Ok(())
                 })
@@ -580,13 +588,20 @@ impl Engine {
         };
 
         let cancel = CancelToken::from_tokio(tc.cancel_token());
-        let mut stream_delta = |delta: Delta| match delta {
-            Delta::Text(text) => self.emit(conv, &tc.task.id, AgentEvent::TextDelta { delta: text }),
-            Delta::Reasoning(r) => self.emit(conv, &tc.task.id, AgentEvent::ReasoningDelta { delta: r }),
+        let mut emitted_any_delta = false;
+        let first_resp = {
+            let mut stream_delta = |delta: Delta| {
+                emitted_any_delta = true;
+                match delta {
+                    Delta::Text(text) => self.emit(conv, &tc.task.id, AgentEvent::TextDelta { delta: text }),
+                    Delta::Reasoning(r) => self.emit(conv, &tc.task.id, AgentEvent::ReasoningDelta { delta: r }),
+                }
+            };
+            brain.client.complete_cancellable(&req, &cancel, &mut stream_delta).await
         };
 
-        let resp = match brain.client.complete_cancellable(&req, &cancel, &mut stream_delta).await {
-            Err(BrainError::ContextOverflow(_)) => {
+        let resp = match first_resp {
+            Err(BrainError::ContextOverflow(_)) if !emitted_any_delta => {
                 let compactor = self.effective_compactor(&brain);
                 if let Some(entry) = compactor.compact(conv, Level::Overflow, None).await? {
                     let summary = entry.payload["summary"].as_str().unwrap_or_default().to_owned();
@@ -601,7 +616,11 @@ impl Engine {
                 }
                 let tr2 = Transcript::load(&self.store, conv).await?;
                 req.messages = convert_to_llm(transform_context(tr2.agent_messages(), &runner, &hook_ctx).await?);
-                brain.client.complete_cancellable(&req, &cancel, &mut stream_delta).await
+                let mut retry_delta = |delta: Delta| match delta {
+                    Delta::Text(text) => self.emit(conv, &tc.task.id, AgentEvent::TextDelta { delta: text }),
+                    Delta::Reasoning(r) => self.emit(conv, &tc.task.id, AgentEvent::ReasoningDelta { delta: r }),
+                };
+                brain.client.complete_cancellable(&req, &cancel, &mut retry_delta).await
             }
             other => other,
         }
@@ -622,6 +641,7 @@ impl Engine {
         cp.batch_calls.clear();
         cp.parked = None;
         cp.park_signal = None;
+        cp.park_until_ms = None;
         cp.approved = None;
         cp.pre_denied.clear();
 
@@ -717,14 +737,16 @@ impl Engine {
 
             if let Some(parked_id) = cp.parked.clone() {
                 let signal_name = cp.park_signal.clone().unwrap_or_else(|| PERMISSION_SIGNAL.into());
+                let until_ms = cp.park_until_ms;
                 match &tc.signal {
                     Some(sig) if sig.signal_name == PERMISSION_SIGNAL => {
                         let decision: PermissionDecisionPayload = serde_json::from_value(sig.payload.clone())?;
                         if decision.tool_call_id != parked_id {
-                            return Ok(sleep(PHASE_TOOL_DISPATCH, cp, &signal_name, None));
+                            return Ok(sleep(PHASE_TOOL_DISPATCH, cp, &signal_name, until_ms));
                         }
                         cp.parked = None;
                         cp.park_signal = None;
+                        cp.park_until_ms = None;
                         if decision.approved {
                             cp.approved = Some(parked_id);
                         } else {
@@ -740,8 +762,9 @@ impl Engine {
                     Some(sig) if sig.signal_name == signal_name => {
                         cp.parked = None;
                         cp.park_signal = None;
+                        cp.park_until_ms = None;
                     }
-                    _ => return Ok(sleep(PHASE_TOOL_DISPATCH, cp, &signal_name, None)),
+                    _ => return Ok(sleep(PHASE_TOOL_DISPATCH, cp, &signal_name, until_ms)),
                 }
             }
 
@@ -773,6 +796,7 @@ impl Engine {
                     crate::core::extension::HookOutcome::Park { signal, until_ms } => {
                         cp.parked = Some(call.id.clone());
                         cp.park_signal = Some(signal.clone());
+                        cp.park_until_ms = until_ms;
                         tc.checkpoint(&json!(cp)).await?;
                         return Ok(sleep(PHASE_TOOL_DISPATCH, cp, &signal, until_ms));
                     }
@@ -811,10 +835,11 @@ impl Engine {
                         crate::core::extension::HookOutcome::Continue => {
                             batch.push((next_call.clone(), next_args));
                         }
-                        crate::core::extension::HookOutcome::Park { signal, .. } => {
+                        crate::core::extension::HookOutcome::Park { signal, until_ms } => {
                             // Wait for already-approved prefix batch; resume directly into Park without re-evaluating.
                             cp.parked = Some(next_call.id.clone());
                             cp.park_signal = Some(signal);
+                            cp.park_until_ms = until_ms;
                             break;
                         }
                         crate::core::extension::HookOutcome::Deny { reason, overridable } => {
@@ -1143,6 +1168,7 @@ impl Engine {
                         cp_write.index = 0;
                         cp_write.parked = None;
                         cp_write.park_signal = None;
+                        cp_write.park_until_ms = None;
                         cp_write.approved = None;
                         cp_write.pre_denied.clear();
                         PHASE_PREPARE
@@ -1394,23 +1420,27 @@ impl Engine {
             }
 
             if tc.task.checkpoint["parked"] == true {
-                if let Some(signal) = &tc.signal
-                    && signal.signal_name == PERMISSION_SIGNAL
-                {
-                    let decision: PermissionDecisionPayload = serde_json::from_value(signal.payload.clone())?;
-                    if decision.tool_call_id != tc.task.id {
-                        return Ok(park(PERMISSION_SIGNAL, None));
+                let park_signal = tc.task.checkpoint["parkSignal"].as_str().unwrap_or(PERMISSION_SIGNAL);
+                let park_until = tc.task.checkpoint["parkUntilMs"].as_i64();
+                match &tc.signal {
+                    Some(signal) if signal.signal_name == PERMISSION_SIGNAL => {
+                        let decision: PermissionDecisionPayload = serde_json::from_value(signal.payload.clone())?;
+                        if decision.tool_call_id != tc.task.id {
+                            return Ok(park(park_signal, park_until));
+                        }
+                        if !decision.approved {
+                            return Err(Error::Invalid(if decision.reason.is_empty() {
+                                "permission denied".into()
+                            } else {
+                                decision.reason
+                            }));
+                        }
+                        tc.memo("approved", || async { Ok(json!(true)) }).await?;
                     }
-                    if !decision.approved {
-                        return Err(Error::Invalid(if decision.reason.is_empty() {
-                            "permission denied".into()
-                        } else {
-                            decision.reason
-                        }));
+                    Some(signal) if signal.signal_name == park_signal => {
+                        tc.memo("approved", || async { Ok(json!(true)) }).await?;
                     }
-                    tc.memo("approved", || async { Ok(json!(true)) }).await?;
-                } else {
-                    return Ok(park(PERMISSION_SIGNAL, None));
+                    _ => return Ok(park(park_signal, park_until)),
                 }
             } else {
                 let tr = Transcript::load(&self.store, conv).await?;
@@ -1432,11 +1462,14 @@ impl Engine {
                     crate::core::extension::HookOutcome::Deny { reason, .. } => return Err(Error::Invalid(reason)),
                     crate::core::extension::HookOutcome::Park { signal, until_ms } => {
                         let tc_write = tc.clone();
+                        let sig_write = signal.clone();
                         self.store
                             .write(move |tx| {
                                 Box::pin(async move {
                                     let mut t = running(&tc_write, tx).await?;
                                     t.checkpoint["parked"] = json!(true);
+                                    t.checkpoint["parkSignal"] = json!(sig_write);
+                                    t.checkpoint["parkUntilMs"] = json!(until_ms);
                                     tx.update_task(&t).await?;
                                     Ok(())
                                 })

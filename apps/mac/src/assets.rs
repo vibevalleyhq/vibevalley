@@ -20,14 +20,14 @@ fn resolve_assets_dir(override_path: Option<&OsStr>, manifest_dir: &Path) -> Pat
 /// Canonicalized so `nsh`'s `file://` media loader accepts paths under `fs.read` without `..`.
 pub fn assets_dir() -> PathBuf {
     resolve_assets_dir(
-        vibevalley_protocol::env::var_os("VIBEVALLEY_ASSETS").as_deref(),
+        vibevalley_env::env::var_os("VIBEVALLEY_ASSETS").as_deref(),
         Path::new(env!("CARGO_MANIFEST_DIR")),
     )
 }
 
 /// Compiled papercraft diorama bundle directory (`manifest.json`, `meshes.bin`, `print/`, `stock/`).
 pub fn diorama_dir() -> PathBuf {
-    if let Some(dir) = vibevalley_protocol::env::var_path("VIBEVALLEY_DIORAMA_DIST")
+    if let Some(dir) = vibevalley_env::env::var_path("VIBEVALLEY_DIORAMA_DIST")
         && dir.join("manifest.json").is_file()
     {
         return canonicalize_or_raw(dir);

@@ -338,6 +338,8 @@ const LEGACY_SERVER_DIRS: &[&str] = &[
 const FORBIDDEN_KIT_WORKSPACE_CRATES: &[&str] = &[
     "vibevalley-protocol",
     "vibevalley_protocol",
+    "vibevalley-env",
+    "vibevalley_env",
     "vibevalley-core",
     "vibevalley_core",
     "vibevalley-i18n",

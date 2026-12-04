@@ -103,8 +103,7 @@ impl OarInner {
             }
         }
         for entry in removed {
-            let _ = entry.session.abort().await;
-            entry.session.dispose().await;
+            abort_and_dispose(&entry.session, &entry.task_id, "reap_stale").await;
         }
     }
 }
@@ -362,10 +361,11 @@ impl TypedTool for OarStop {
     fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
         Box::pin(async move {
             let removed = remove_active_session(&self.inner.active, &args.target).ok_or_else(|| format!("no active OAR session matching `{}`", args.target))?;
-            let _ = removed.session.abort().await;
-            removed.session.dispose().await;
-            if let Some(scheduler) = &ctx.scheduler {
-                let _ = scheduler.abort(&removed.task_id).await;
+            abort_and_dispose(&removed.session, &removed.task_id, "oar_stop").await;
+            if let Some(scheduler) = &ctx.scheduler
+                && let Err(err) = scheduler.abort(&removed.task_id).await
+            {
+                tracing::warn!(task_id = %removed.task_id, error = %err, "agent.oar failed to abort durable scheduler task");
             }
             let details = OarStopDetails {
                 task_id: removed.task_id,
@@ -450,8 +450,7 @@ impl Extension for OarExtension {
         }
         self.inner.tasks.spawn_named("agent.oar.abort_cleanup", async move {
             for entry in removed {
-                let _ = entry.session.abort().await;
-                entry.session.dispose().await;
+                abort_and_dispose(&entry.session, &entry.task_id, "abort_cleanup").await;
             }
         });
     }
@@ -653,8 +652,7 @@ impl OarExtension {
         let session = runtime.open(opts).await.map_err(|e| Error::Invalid(e.to_string()))?;
 
         if tc.is_cancelled() {
-            let _ = session.abort().await;
-            session.dispose().await;
+            abort_and_dispose(&session, &tc.task.id, "phase_open_cancelled").await;
             return Ok(Transition::Fail("aborted".into()));
         }
 
@@ -666,20 +664,10 @@ impl OarExtension {
             permission_mode: permission_mode_str(cp.permission_mode).into(),
             status: "opened".into(),
         };
-        let tid = tc.task.id.clone();
-        engine
-            .store()
-            .write(move |tx| {
-                Box::pin(async move {
-                    write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &state).await?;
-                    Ok(())
-                })
-            })
-            .await?;
+        persist_oar_doc(engine, &tc.task.id, &state).await?;
 
         if tc.is_cancelled() {
-            let _ = session.abort().await;
-            session.dispose().await;
+            abort_and_dispose(&session, &tc.task.id, "phase_open_post_persist_cancelled").await;
             return Ok(Transition::Fail("aborted".into()));
         }
 
@@ -729,6 +717,188 @@ impl OarExtension {
         })
     }
 
+    async fn complete_interrupted_run(
+        &self,
+        tc: &TaskContext,
+        engine: &Engine,
+        cp: &OarRunCheckpoint,
+        doc: &mut OarSessionState,
+        child_conv_label: String,
+    ) -> durable::Result<Transition> {
+        let removed = self.inner.active.lock().remove(&tc.task.id);
+        if let Some(removed) = removed {
+            removed.entry.session.dispose().await;
+        }
+        let git_status = git_status_summary(Some(Path::new(&doc.cwd))).await;
+        doc.status = "interrupted".into();
+        persist_oar_doc(engine, &tc.task.id, doc).await?;
+        engine.emit(
+            &cp.parent_conv_id,
+            &cp.parent_tool_task_id,
+            AgentEvent::SubagentStatusChanged {
+                child_conversation_id: child_conv_label,
+                task_id: tc.task.id.clone(),
+                status: "interrupted".into(),
+                message: git_status.clone().unwrap_or_default(),
+            },
+        );
+        let result = json!({
+            "interrupted": true,
+            "runtimeId": doc.runtime_id,
+            "vendorSessionId": doc.vendor_session_id,
+            "cwd": doc.cwd,
+            "gitStatus": git_status,
+        });
+        let result_memo = result.clone();
+        tc.memo("turnResult", || async move { Ok(result_memo) }).await?;
+        Ok(Transition::Complete(result))
+    }
+
+    async fn acquire_or_reopen_session(
+        &self,
+        tc: &TaskContext,
+        engine: &Engine,
+        cp: &OarRunCheckpoint,
+        doc: &mut OarSessionState,
+    ) -> durable::Result<Arc<dyn Session>> {
+        if let Some(entry) = self.inner.active.lock().get(&tc.task.id).map(|r| r.entry.clone()) {
+            return Ok(entry.session);
+        }
+        let runtime = self.inner.registry.require(&cp.runtime).map_err(|e| Error::Invalid(e.to_string()))?;
+        let resume = if runtime.capabilities().resume && !doc.vendor_session_id.is_empty() {
+            Some(doc.vendor_session_id.clone())
+        } else {
+            cp.resume.clone()
+        };
+        let reopened = runtime.open(session_options(cp, resume)).await.map_err(|e| Error::Invalid(e.to_string()))?;
+        let new_vid = resolve_session_id(&reopened);
+        if !new_vid.is_empty() && doc.vendor_session_id != new_vid {
+            doc.vendor_session_id = new_vid;
+            persist_oar_doc(engine, &tc.task.id, doc).await?;
+        }
+        self.inner.active.lock().insert(
+            tc.task.id.clone(),
+            ActiveRecord {
+                store: engine.store().clone(),
+                entry: ActiveOarSession {
+                    task_id: tc.task.id.clone(),
+                    conversation_id: cp.parent_conv_id.clone(),
+                    runtime_id: cp.runtime.clone(),
+                    vendor_session_id: doc.vendor_session_id.clone(),
+                    cwd: PathBuf::from(&cp.cwd),
+                    canonical_cwd: PathBuf::from(&cp.canonical_cwd),
+                    permission_mode: cp.permission_mode,
+                    session: reopened.clone(),
+                },
+            },
+        );
+        Ok(reopened)
+    }
+
+    async fn abort_active_run(
+        &self,
+        tc: &TaskContext,
+        engine: &Engine,
+        cp: &OarRunCheckpoint,
+        session: &Arc<dyn Session>,
+        doc: &mut OarSessionState,
+        child_conv_label: String,
+    ) -> Transition {
+        abort_and_dispose(session, &tc.task.id, "phase_run_cancelled").await;
+        doc.status = "aborted".into();
+        persist_oar_doc_best_effort(engine, &tc.task.id, doc, "aborted").await;
+        engine.emit(
+            &cp.parent_conv_id,
+            &cp.parent_tool_task_id,
+            AgentEvent::SubagentStatusChanged {
+                child_conversation_id: child_conv_label,
+                task_id: tc.task.id.clone(),
+                status: "aborted".into(),
+                message: String::new(),
+            },
+        );
+        Transition::Fail("aborted".into())
+    }
+
+    async fn fail_session_run(
+        &self,
+        tc: &TaskContext,
+        engine: &Engine,
+        session: &Arc<dyn Session>,
+        doc: &mut OarSessionState,
+        err_msg: String,
+        phase: &'static str,
+    ) -> durable::Result<Transition> {
+        session.dispose().await;
+        doc.status = "errored".into();
+        persist_oar_doc_best_effort(engine, &tc.task.id, doc, phase).await;
+        Err(Error::Invalid(err_msg))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn finish_turn_run(
+        &self,
+        tc: &TaskContext,
+        engine: &Engine,
+        cp: &OarRunCheckpoint,
+        session: &Arc<dyn Session>,
+        doc: &mut OarSessionState,
+        child_conv_label: String,
+        reason: StopReason,
+        usage: vibevalley_oar::Usage,
+        output: String,
+        last_error: Option<String>,
+    ) -> durable::Result<Transition> {
+        session.dispose().await;
+        let status = match reason {
+            StopReason::Completed => "completed",
+            StopReason::Aborted => "aborted",
+            StopReason::MaxTurns | StopReason::Error => "errored",
+        };
+        doc.status = status.into();
+        let totals = UsageTotals {
+            input_tokens: usage.input_tokens.unwrap_or_default() as i64,
+            output_tokens: usage.output_tokens.unwrap_or_default() as i64,
+            cost_micros: usage.cost_usd.map(|c| (c * 1_000_000.0).round() as i64),
+            ..Default::default()
+        };
+        let tid = tc.task.id.clone();
+        let doc_write = doc.clone();
+        engine
+            .store()
+            .write(move |tx| {
+                Box::pin(async move {
+                    totals.record_task(tx, &tid).await?;
+                    write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
+                    Ok(())
+                })
+            })
+            .await?;
+
+        let result = json!({
+            "interrupted": false,
+            "runtimeId": doc.runtime_id,
+            "vendorSessionId": doc.vendor_session_id,
+            "stopReason": reason,
+            "output": output,
+            "usage": usage,
+            "error": last_error,
+        });
+        let result_memo = result.clone();
+        tc.memo("turnResult", || async move { Ok(result_memo) }).await?;
+        engine.emit(
+            &cp.parent_conv_id,
+            &cp.parent_tool_task_id,
+            AgentEvent::SubagentStatusChanged {
+                child_conversation_id: child_conv_label,
+                task_id: tc.task.id.clone(),
+                status: status.into(),
+                message: output,
+            },
+        );
+        Ok(Transition::Complete(result))
+    }
+
     async fn phase_run(&self, tc: &TaskContext, engine: &Engine) -> durable::Result<Transition> {
         if let Some(saved) = tc.task.memo.get("turnResult") {
             self.inner.active.lock().remove(&tc.task.id);
@@ -749,96 +919,14 @@ impl OarExtension {
         let child_conv_label = format!("oar:{}", doc.vendor_session_id);
 
         if tc.task.memo.get("turnStarted").and_then(Value::as_bool) == Some(true) {
-            let removed = self.inner.active.lock().remove(&tc.task.id);
-            if let Some(removed) = removed {
-                removed.entry.session.dispose().await;
-            }
-            let git_status = git_status_summary(Some(Path::new(&doc.cwd))).await;
-            doc.status = "interrupted".into();
-            let tid = tc.task.id.clone();
-            let doc_write = doc.clone();
-            engine
-                .store()
-                .write(move |tx| {
-                    Box::pin(async move {
-                        write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                        Ok(())
-                    })
-                })
-                .await?;
-            engine.emit(
-                &cp.parent_conv_id,
-                &cp.parent_tool_task_id,
-                AgentEvent::SubagentStatusChanged {
-                    child_conversation_id: child_conv_label,
-                    task_id: tc.task.id.clone(),
-                    status: "interrupted".into(),
-                    message: git_status.clone().unwrap_or_default(),
-                },
-            );
-            let result = json!({
-                "interrupted": true,
-                "runtimeId": doc.runtime_id,
-                "vendorSessionId": doc.vendor_session_id,
-                "cwd": doc.cwd,
-                "gitStatus": git_status,
-            });
-            let result_memo = result.clone();
-            tc.memo("turnResult", || async move { Ok(result_memo) }).await?;
-            return Ok(Transition::Complete(result));
+            return self.complete_interrupted_run(tc, engine, &cp, &mut doc, child_conv_label).await;
         }
-
         if tc.is_cancelled() {
             self.inner.active.lock().remove(&tc.task.id);
             return Ok(Transition::Fail("aborted".into()));
         }
 
-        let active_session = self.inner.active.lock().get(&tc.task.id).map(|r| r.entry.clone());
-        let session = match active_session {
-            Some(entry) => entry.session,
-            None => {
-                let runtime = self.inner.registry.require(&cp.runtime).map_err(|e| Error::Invalid(e.to_string()))?;
-                let resume = if runtime.capabilities().resume && !doc.vendor_session_id.is_empty() {
-                    Some(doc.vendor_session_id.clone())
-                } else {
-                    cp.resume.clone()
-                };
-                let reopened = runtime.open(session_options(&cp, resume)).await.map_err(|e| Error::Invalid(e.to_string()))?;
-                let new_vid = resolve_session_id(&reopened);
-                if !new_vid.is_empty() && doc.vendor_session_id != new_vid {
-                    doc.vendor_session_id = new_vid.clone();
-                    let tid = tc.task.id.clone();
-                    let doc_write = doc.clone();
-                    engine
-                        .store()
-                        .write(move |tx| {
-                            Box::pin(async move {
-                                write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                                Ok(())
-                            })
-                        })
-                        .await?;
-                }
-                self.inner.active.lock().insert(
-                    tc.task.id.clone(),
-                    ActiveRecord {
-                        store: engine.store().clone(),
-                        entry: ActiveOarSession {
-                            task_id: tc.task.id.clone(),
-                            conversation_id: cp.parent_conv_id.clone(),
-                            runtime_id: cp.runtime.clone(),
-                            vendor_session_id: doc.vendor_session_id.clone(),
-                            cwd: PathBuf::from(&cp.cwd),
-                            canonical_cwd: PathBuf::from(&cp.canonical_cwd),
-                            permission_mode: cp.permission_mode,
-                            session: reopened.clone(),
-                        },
-                    },
-                );
-                reopened
-            }
-        };
-
+        let session = self.acquire_or_reopen_session(tc, engine, &cp, &mut doc).await?;
         let _guard = ActiveSessionGuard {
             active: self.inner.active.clone(),
             task_id: tc.task.id.clone(),
@@ -847,20 +935,9 @@ impl OarExtension {
         let mut events = session.events();
         tc.memo("turnStarted", || async { Ok(json!(true)) }).await?;
         if let Err(err) = session.prompt(vec![ContentBlock::Text(cp.prompt.clone())]).await {
-            session.dispose().await;
-            doc.status = "errored".into();
-            let tid = tc.task.id.clone();
-            let doc_write = doc.clone();
-            let _ = engine
-                .store()
-                .write(move |tx| {
-                    Box::pin(async move {
-                        write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                        Ok(())
-                    })
-                })
+            return self
+                .fail_session_run(tc, engine, &session, &mut doc, format!("OAR prompt failed: {err}"), "prompt_failed")
                 .await;
-            return Err(Error::Invalid(format!("OAR prompt failed: {err}")));
         }
 
         let cancel_token = tc.cancel_token();
@@ -874,31 +951,7 @@ impl OarExtension {
 
         loop {
             if tc.is_cancelled() {
-                let _ = session.abort().await;
-                session.dispose().await;
-                doc.status = "aborted".into();
-                let tid = tc.task.id.clone();
-                let doc_write = doc.clone();
-                let _ = engine
-                    .store()
-                    .write(move |tx| {
-                        Box::pin(async move {
-                            write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                            Ok(())
-                        })
-                    })
-                    .await;
-                engine.emit(
-                    &cp.parent_conv_id,
-                    &cp.parent_tool_task_id,
-                    AgentEvent::SubagentStatusChanged {
-                        child_conversation_id: child_conv_label,
-                        task_id: tc.task.id.clone(),
-                        status: "aborted".into(),
-                        message: String::new(),
-                    },
-                );
-                return Ok(Transition::Fail("aborted".into()));
+                return Ok(self.abort_active_run(tc, engine, &cp, &session, &mut doc, child_conv_label).await);
             }
 
             let next = tokio::select! {
@@ -910,21 +963,8 @@ impl OarExtension {
             match next {
                 LoopItem::Cancelled => continue,
                 LoopItem::Event(None) => {
-                    session.dispose().await;
                     let err_msg = last_error.unwrap_or_else(|| "OAR event stream closed unexpectedly".into());
-                    doc.status = "errored".into();
-                    let tid = tc.task.id.clone();
-                    let doc_write = doc.clone();
-                    let _ = engine
-                        .store()
-                        .write(move |tx| {
-                            Box::pin(async move {
-                                write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                                Ok(())
-                            })
-                        })
-                        .await;
-                    return Err(Error::Invalid(err_msg));
+                    return self.fail_session_run(tc, engine, &session, &mut doc, err_msg, "stream_closed").await;
                 }
                 LoopItem::Event(Some(ev)) => match ev.kind {
                     EventKind::TextDelta { text } => {
@@ -953,81 +993,27 @@ impl OarExtension {
                     }
                     EventKind::PermissionRequested { request_id, tool, input, .. } => {
                         let decision = decide_headless_permission(cp.permission_mode, &tool, &input);
-                        let _ = session.respond_permission(&request_id, decision).await;
+                        if let Err(err) = session.respond_permission(&request_id, decision).await {
+                            tracing::warn!(task_id = %tc.task.id, request_id = %request_id, error = %err, "agent.oar failed to respond to permission request");
+                        }
                     }
                     EventKind::PlanProposed { request_id, .. } => {
                         let decision = decide_headless_permission(cp.permission_mode, "ExitPlanMode", &serde_json::Value::Null);
-                        let _ = session.respond_permission(&request_id, decision).await;
+                        if let Err(err) = session.respond_permission(&request_id, decision).await {
+                            tracing::warn!(task_id = %tc.task.id, request_id = %request_id, error = %err, "agent.oar failed to respond to plan proposal");
+                        }
                     }
                     EventKind::Error { message, .. } => {
                         last_error = Some(message);
                     }
                     EventKind::TurnFinished { reason, usage } => {
-                        session.dispose().await;
-                        let status = match reason {
-                            StopReason::Completed => "completed",
-                            StopReason::Aborted => "aborted",
-                            StopReason::MaxTurns | StopReason::Error => "errored",
-                        };
-                        doc.status = status.into();
-                        let totals = UsageTotals {
-                            input_tokens: usage.input_tokens.unwrap_or_default() as i64,
-                            output_tokens: usage.output_tokens.unwrap_or_default() as i64,
-                            cost_micros: usage.cost_usd.map(|c| (c * 1_000_000.0).round() as i64),
-                            ..Default::default()
-                        };
-                        let tid = tc.task.id.clone();
-                        let doc_write = doc.clone();
-                        engine
-                            .store()
-                            .write(move |tx| {
-                                Box::pin(async move {
-                                    totals.record_task(tx, &tid).await?;
-                                    write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                                    Ok(())
-                                })
-                            })
-                            .await?;
-
-                        let result = json!({
-                            "interrupted": false,
-                            "runtimeId": doc.runtime_id,
-                            "vendorSessionId": doc.vendor_session_id,
-                            "stopReason": reason,
-                            "output": output,
-                            "usage": usage,
-                            "error": last_error,
-                        });
-                        let result_memo = result.clone();
-                        tc.memo("turnResult", || async move { Ok(result_memo) }).await?;
-                        engine.emit(
-                            &cp.parent_conv_id,
-                            &cp.parent_tool_task_id,
-                            AgentEvent::SubagentStatusChanged {
-                                child_conversation_id: child_conv_label,
-                                task_id: tc.task.id.clone(),
-                                status: status.into(),
-                                message: output,
-                            },
-                        );
-                        return Ok(Transition::Complete(result));
+                        return self
+                            .finish_turn_run(tc, engine, &cp, &session, &mut doc, child_conv_label, reason, usage, output, last_error)
+                            .await;
                     }
                     EventKind::SessionEnded => {
-                        session.dispose().await;
-                        doc.status = "errored".into();
-                        let tid = tc.task.id.clone();
-                        let doc_write = doc.clone();
-                        let _ = engine
-                            .store()
-                            .write(move |tx| {
-                                Box::pin(async move {
-                                    write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
-                                    Ok(())
-                                })
-                            })
-                            .await;
                         let err_msg = last_error.unwrap_or_else(|| "OAR session ended before TurnFinished".into());
-                        return Err(Error::Invalid(err_msg));
+                        return self.fail_session_run(tc, engine, &session, &mut doc, err_msg, "session_ended").await;
                     }
                     EventKind::SessionStarted { .. }
                     | EventKind::TurnStarted { .. }
@@ -1051,6 +1037,33 @@ impl OarExtension {
                 },
             }
         }
+    }
+}
+
+async fn abort_and_dispose(session: &Arc<dyn Session>, task_id: &str, reason: &'static str) {
+    if let Err(err) = session.abort().await {
+        tracing::debug!(task_id = %task_id, reason, error = %err, "agent.oar session abort returned error before dispose");
+    }
+    session.dispose().await;
+}
+
+async fn persist_oar_doc(engine: &Engine, task_id: &str, doc: &OarSessionState) -> durable::Result<()> {
+    let tid = task_id.to_owned();
+    let doc_write = doc.clone();
+    engine
+        .store()
+        .write(move |tx| {
+            Box::pin(async move {
+                write_doc::<OarSessionDoc>(tx, TASK_SCOPE, &tid, &doc_write).await?;
+                Ok(())
+            })
+        })
+        .await
+}
+
+async fn persist_oar_doc_best_effort(engine: &Engine, task_id: &str, doc: &OarSessionState, phase: &'static str) {
+    if let Err(err) = persist_oar_doc(engine, task_id, doc).await {
+        tracing::warn!(task_id = %task_id, phase, error = %err, "agent.oar failed to persist session state");
     }
 }
 

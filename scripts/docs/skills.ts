@@ -9,13 +9,12 @@ const ACCEPTANCE = "vv-acceptance";
 
 /** L1 always-on skill description byte ceilings (injected into every turn). */
 const SKILL_DESC_MAX_BYTES = 300;
-const SKILL_DESC_TOTAL_MAX_BYTES = 3_000;
+const SKILL_DESC_TOTAL_MAX_BYTES = 1_200;
 /** L2 on-demand skill file & aggregate byte ceilings (prevents bloat and file-splitting). */
 const SKILL_MD_MAX_BYTES = 5_000;
 const SKILL_REF_MAX_BYTES = 6_000;
-const SKILLS_TOTAL_MAX_BYTES = 65_000;
-const BUDGET_FIX =
-  "Fix: read the whole file and rewrite/compact via vv-docs (do not trim words around the limit or split files to dodge caps). See docs/AGENTS.md";
+const SKILLS_TOTAL_MAX_BYTES = 25_000;
+const BUDGET_FIX = "Fix: read the whole file and rewrite/compact (do not trim words around the limit or split files to dodge caps). See docs/AGENTS.md";
 
 const errors: string[] = [];
 

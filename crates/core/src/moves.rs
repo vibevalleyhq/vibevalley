@@ -47,7 +47,7 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
         return Ok(match (from, to) {
             (Backlog, Todo) => match &issue.refining {
                 Some(r) => return Err(Refusal::Drafting { name: r.name.clone() }),
-                None => start_or_track(issue),
+                None => Move::Track,
             },
             (Todo, Backlog) => Move::Unqueue,
             (_, Done) => Move::Complete,
@@ -59,7 +59,7 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
     Ok(match (from, to) {
         (Backlog, Todo) => match &issue.refining {
             Some(r) => return Err(Refusal::Drafting { name: r.name.clone() }),
-            None => start_or_track(issue),
+            None => Move::Track,
         },
         (Todo, Backlog) => Move::Unqueue,
         (InProgress | InReview, Todo) => Move::Round,
@@ -69,12 +69,6 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
         (_, Backlog | InProgress | InReview) => Move::Track,
         (Todo, Todo) => unreachable!(),
     })
-}
-
-/// Moving to todo starts the assigned agent; with no agent the issue only changes lane and waits for one,
-/// so a drag never bounces back for want of an assignee.
-fn start_or_track(issue: &Issue) -> Move {
-    if issue.assigned_agent().is_some() { Move::Start } else { Move::Track }
 }
 
 /// Every status the issue may move to, with what each move does.
@@ -142,7 +136,8 @@ mod tests {
         assert_eq!(status_move(&issue, IssueStatus::Canceled), Ok(Move::Drop));
         assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Track));
         assign(&mut issue, "claude");
-        assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Start));
+        // Moving Backlog -> Todo is pure status tracking; explicit dispatch happens via comment `@agent` or Chat `@#issue`.
+        assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Track));
 
         issue.status = IssueStatus::Todo;
         assert_eq!(status_move(&issue, IssueStatus::Done), Ok(Move::Complete));

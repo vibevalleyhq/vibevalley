@@ -11798,11 +11798,11 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "vibevalley-env",
  "vibevalley-git",
  "vibevalley-kit",
  "vibevalley-oar",
  "vibevalley-protocol",
- "vibevalley-realtime",
 ]
 
 [[package]]
@@ -11820,6 +11820,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-kit",
  "vibevalley-note",
  "vibevalley-oar",
@@ -11854,6 +11855,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-env"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vibevalley-protocol",
+]
+
+[[package]]
 name = "vibevalley-execution"
 version = "0.1.0"
 dependencies = [
@@ -11873,6 +11884,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-git",
  "vibevalley-i18n",
  "vibevalley-kit",
@@ -11996,6 +12008,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "nsh-base",
+ "nsh-core",
  "nsh-engine",
  "nsh-platform-gpui",
  "objc2 0.6.5",
@@ -12019,11 +12032,13 @@ dependencies = [
  "uuid",
  "vibevalley-core",
  "vibevalley-diorama",
+ "vibevalley-env",
  "vibevalley-files",
  "vibevalley-git",
  "vibevalley-i18n",
  "vibevalley-kit",
  "vibevalley-protocol",
+ "vibevalley-raster",
  "vibevalley-realtime",
  "vibevalley-rich",
  "vibevalley-server",
@@ -12110,6 +12125,7 @@ dependencies = [
  "url",
  "uuid",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-i18n",
  "vibevalley-kit",
  "vibevalley-protocol",
@@ -12170,6 +12186,15 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "uuid",
+]
+
+[[package]]
+name = "vibevalley-raster"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
 ]
 
 [[package]]
@@ -12249,6 +12274,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-execution",
  "vibevalley-export",
  "vibevalley-farm",
@@ -12294,6 +12320,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-execution",
  "vibevalley-kit",
  "vibevalley-note",
@@ -12321,7 +12348,6 @@ name = "vibevalley-whiteboard"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "nsh-base",
  "nsh-core",
  "quick-xml 0.42.0",
  "resvg 0.48.1",
@@ -12336,6 +12362,7 @@ dependencies = [
  "vibevalley-motion",
  "vibevalley-note",
  "vibevalley-protocol",
+ "vibevalley-raster",
  "vibevalley-rich",
 ]
 
@@ -14051,6 +14078,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

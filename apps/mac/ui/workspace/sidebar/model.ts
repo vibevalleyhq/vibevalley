@@ -1,6 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type HostRailProject, type HostRailRunningState, type HostRailTab, type RepoSummary, type SliceMap } from "@vibevalley/protocol";
 
+import { coreBridge } from "../../infra/rich";
 import { worktreeShortHash } from "../chrome";
 import type { GitWorktree } from "../GitPanel";
 import type { RepoDetailTarget } from "../RepoDetailPanel";
@@ -108,6 +109,10 @@ export function summarizeRepo(repo: RepoNode): RailTally {
 }
 
 export function disambiguatorMap(repos: RepoNode[]): Map<string, string> {
+  const native = coreBridge()?.disambiguateRepoPaths;
+  if (native) {
+    return new Map(native(repos.map((r) => ({ name: r.name, path: r.path }))).map((e) => [e.path, e.hint]));
+  }
   const byName = new Map<string, RepoNode[]>();
   for (const r of repos) {
     const list = byName.get(r.name) ?? [];
@@ -214,6 +219,47 @@ export function buildRepoTree(args: {
   const byPath = new Map<string, RailProject>();
   for (const proj of projects) {
     byPath.set(normPath(proj.path), proj);
+  }
+
+  const nativeProject = coreBridge()?.projectSidebarTree;
+  if (nativeProject) {
+    const projected = nativeProject(
+      projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        path: p.path,
+        mainRoot: p.mainRoot ?? null,
+        branch: p.branch ?? null,
+        worktrees: p.worktrees ? p.worktrees.map((w) => ({ path: w.path, branch: w.branch ?? null, main: w.main })) : null,
+      })),
+      [...vvRepos],
+      [...sessions],
+      [...issues],
+      gitWorktrees ? gitWorktrees.map((w) => ({ path: w.path, branch: w.branch ?? null, main: w.main })) : null,
+      curPath,
+    );
+    return projected.map((node) => ({
+      ...(node.projectId !== undefined && node.projectId !== null ? { projectId: node.projectId } : {}),
+      name: node.name,
+      path: node.path,
+      ...(node.branch !== undefined ? { branch: node.branch } : {}),
+      active: node.active,
+      vibevalley: node.vibevalley,
+      groups: node.groups.map((g) => ({
+        id: g.id,
+        label: g.label,
+        ...(g.branch !== undefined ? { branch: g.branch } : {}),
+        path: g.path,
+        isMain: g.isMain,
+        active: g.active,
+        ...(g.sessionAgent !== undefined && g.sessionAgent !== null ? { sessionAgent: g.sessionAgent } : {}),
+        sessionRunning: g.sessionRunning,
+        ...(g.agentName !== undefined && g.agentName !== null ? { agentName: g.agentName } : {}),
+        ...(g.issueLabel !== undefined && g.issueLabel !== null ? { issueLabel: g.issueLabel } : {}),
+        ...(g.shortHash !== undefined && g.shortHash !== null ? { shortHash: g.shortHash } : {}),
+        tabs: byPath.get(g.path)?.tabs ?? [],
+      })),
+    }));
   }
 
   const worktreePaths = new Set<string>();

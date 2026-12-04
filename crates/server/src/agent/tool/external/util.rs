@@ -38,7 +38,7 @@ macro_rules! external_tool {
             name: $name,
             op: $op,
             description: $desc,
-            schema: vibevalley_protocol::mcp_input_schema::<$args>,
+            schema: crate::agent::tool::shared::mcp_input_schema::<$args>,
             call,
         }
     }};

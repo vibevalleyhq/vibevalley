@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -231,6 +231,26 @@ export interface VvLinkPressEvent {
   modifiers: Modifiers;
 }
 
+/** One extracted inline attachment image returned by `VvCore::split_attachment_images`. */
+export interface VvMarkdownAttachmentImage {
+  /** Attachment ID decoded from `/api/v1/attachment/<id>`. */
+  id: string;
+  /** Trimmed, unescaped alt text. */
+  alt: string;
+  /** Original URL token from the Markdown or HTML image tag. */
+  rawUrl: string;
+}
+
+/** One segment produced by `VvCore::split_attachment_images`. */
+export interface VvMarkdownSegment {
+  /** Segment kind (`"markdown"` or `"images"`). */
+  kind: string;
+  /** Markdown text when `kind == "markdown"`. */
+  text?: string | null;
+  /** Consecutive attachment images when `kind == "images"`. */
+  items: VvMarkdownAttachmentImage[];
+}
+
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
 
@@ -248,6 +268,35 @@ export interface VvMentionPressEvent {
   name: string;
 }
 
+/** Ranked palette matches returned by `VvCore::rank_palette_entities`. */
+export interface VvPaletteRanking {
+  /** Indices into the input `issues` slice, best first. */
+  issueIndices: number[];
+  /** Indices into the input `notes` slice, best first. */
+  noteIndices: number[];
+  /** Session IDs across merged `sessions` + `live_sessions`, best first. */
+  runIds: string[];
+}
+
+/** Prepared syntax-highlighted tool output returned by `VvCore::prepare_tool_output_code`. */
+export interface VvPreparedToolOutputCode {
+  code: string;
+  language?: string | null;
+  meta?: string | null;
+}
+
+/** One `(path, hint)` entry returned by `VvCore::disambiguate_repo_paths`. */
+export interface VvRepoDisambiguator {
+  path: string;
+  hint: string;
+}
+
+/** One `(name, path)` pair passed into `VvCore::disambiguate_repo_paths`. */
+export interface VvRepoNamePath {
+  name: string;
+  path: string;
+}
+
 /** Typed SVG & optional retina PNG export result returned by `VvRichExport`. */
 export interface VvRichExportResult {
   /** Whether rendering succeeded. */
@@ -262,6 +311,49 @@ export interface VvRichExportResult {
   height?: number | null;
   /** Human-readable error message when `ok` is `false`. */
   error?: string | null;
+}
+
+/** Minimal host rail project passed into `VvCore::project_sidebar_tree`. */
+export interface VvSidebarProjectInput {
+  id: number;
+  name: string;
+  path: string;
+  mainRoot?: string | null;
+  branch?: string | null;
+  worktrees?: VvSidebarWorktreeInput[] | null;
+}
+
+/** One projected repository node returned by `VvCore::project_sidebar_tree`. */
+export interface VvSidebarRepoNode {
+  projectId?: number | null;
+  name: string;
+  path: string;
+  branch?: string | null;
+  active: boolean;
+  groups: VvSidebarWorktreeGroup[];
+  vibevalley: boolean;
+}
+
+/** One projected worktree/session group returned by `VvCore::project_sidebar_tree`. */
+export interface VvSidebarWorktreeGroup {
+  id: string;
+  label: string;
+  branch?: string | null;
+  path: string;
+  isMain: boolean;
+  active: boolean;
+  sessionAgent?: string | null;
+  sessionRunning: boolean;
+  agentName?: string | null;
+  issueLabel?: string | null;
+  shortHash?: string | null;
+}
+
+/** Minimal worktree entry passed into `VvCore::project_sidebar_tree`. */
+export interface VvSidebarWorktreeInput {
+  path: string;
+  branch?: string | null;
+  main: boolean;
 }
 
 /** Payload emitted when a user clicks an annotated node inside `VvSvgStage`. */
@@ -716,6 +808,10 @@ export interface VvCoreModule {
   githubRepositoryName: (input: string) => string | null;
   /** What a permission request for `tool` with JSON `input` asks to do: a command line, the patch, the path, or key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more. */
   permissionPreview: (tool: string, input?: string | null) => ToolPreview | null;
+  /** Parses a compact JSON object (1..=6 flat scalar keys) into key/value rows for tool call cards. */
+  parseCompactInputFields: (raw: string) => ToolField[] | null;
+  /** Prepares tool output text for syntax-highlighted rendering (header/line-number stripping and language inference). */
+  prepareToolOutputCode: (raw: string, headline: string, targetPath?: string | null) => VvPreparedToolOutputCode | null;
   /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
   /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */
@@ -760,6 +856,16 @@ export interface VvCoreModule {
   closedText: (status: IssueStatus, delivered?: Landing | null, canceled?: IssueCanceled | null) => string;
   /** UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`. */
   boundaryAtX: (line: string, x: number, xHeight: number) => number;
+  /** Extracts a VibeValley attachment ID from `/api/v1/attachment/<id>` or `http(s)://.../api/v1/attachment/<id>`. */
+  extractAttachmentId: (rawUrl: string) => string | null;
+  /** Splits Markdown text around inline `/api/v1/attachment/<id>` images outside fenced/inline code blocks. */
+  splitAttachmentImages: (text: string) => VvMarkdownSegment[];
+  /** Filters and ranks issues, notes, and agent runs for the workspace command palette using Rust pinyin matching. */
+  rankPaletteEntities: (issues: Issue[], notes: Note[], sessions: Session[], liveSessions: SessionView[], query: string, max: number) => VvPaletteRanking;
+  /** Computes parent/grandparent disambiguation hints for repositories sharing the same basename. */
+  disambiguateRepoPaths: (repos: VvRepoNamePath[]) => VvRepoDisambiguator[];
+  /** Projects the workspace sidebar repository & worktree tree in pure Rust. */
+  projectSidebarTree: (projects: VvSidebarProjectInput[], vvRepos: RepoSummary[], sessions: SessionView[], issues: Issue[], gitWorktrees: VvSidebarWorktreeInput[] | null | undefined, activePath: string) => VvSidebarRepoNode[];
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */

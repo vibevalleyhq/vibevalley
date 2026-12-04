@@ -493,7 +493,7 @@ pub struct MediaInput {
 }
 
 crate::wire_enum! {
-    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum MediaImageFormat {
         Text => "text",
         Layout => "layout",

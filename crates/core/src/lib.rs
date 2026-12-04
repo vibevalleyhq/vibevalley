@@ -17,9 +17,9 @@ pub mod game;
 pub mod github;
 pub mod health;
 mod inbox;
-pub mod issue_dispatch;
 pub mod links;
 pub mod moves;
+pub mod palette;
 pub mod pr;
 pub mod projection;
 pub mod prompts;
@@ -30,6 +30,7 @@ pub mod rules;
 #[cfg(any(test, feature = "scenarios"))]
 pub mod scenario;
 pub mod schedule;
+pub mod sidebar;
 pub mod status;
 pub mod telemetry;
 pub mod text;
@@ -47,7 +48,6 @@ pub use crate::events::{
     OutboxSessionReported,
 };
 pub use crate::health::{MorningDigestInput, RepoHealthInput, assess_repo_health, assess_repos_health, build_morning_digest, suggest_backlog_triage};
-pub use crate::issue_dispatch::{DispatchAction, DispatchReason, DispatchRule, IssueEvent};
 pub use crate::moves::{Move, Refusal, status_move, status_moves};
 pub use crate::projection::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, CollabInput, FarmInput, InboxInput, LiveSessionOverlay, LiveSnapshot, OpsInput, SessionInput,

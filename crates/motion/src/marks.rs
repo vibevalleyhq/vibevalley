@@ -463,7 +463,8 @@ pub fn rough_rect(rect: Rect2, opts: &RoughOptions, rng: &mut RoughRng) -> Vec<C
 
 /// Generates rough double-stroke segments for a rounded rectangle.
 pub fn rough_rounded_rect(rect: Rect2, radius: f64, opts: &RoughOptions, rng: &mut RoughRng) -> Vec<CubicSegment> {
-    let r = radius.clamp(0.0, (rect.w * 0.5).min(rect.h * 0.5));
+    let max_r = (rect.w * 0.5).min(rect.h * 0.5).max(0.0);
+    let r = if radius.is_finite() { radius.clamp(0.0, max_r) } else { 0.0 };
     if r <= 2.5 {
         return rough_rect(rect, opts, rng);
     }
@@ -740,7 +741,8 @@ pub fn ellipse_polygon(cx: f64, cy: f64, rx: f64, ry: f64, steps: usize) -> Vec<
 
 /// Samples a closed polygon approximating a rounded rectangle (for hachure clipping).
 pub fn rounded_rect_polygon(rect: Rect2, radius: f64) -> Vec<Point2> {
-    let r = radius.clamp(0.0, (rect.w * 0.5).min(rect.h * 0.5));
+    let max_r = (rect.w * 0.5).min(rect.h * 0.5).max(0.0);
+    let r = if radius.is_finite() { radius.clamp(0.0, max_r) } else { 0.0 };
     if r <= 2.5 {
         return vec![
             Point2::new(rect.x, rect.y),
@@ -842,5 +844,14 @@ mod tests {
             assert!(seg.p3.x >= -4.0 && seg.p3.x <= 124.0);
             assert!(seg.p3.y >= -4.0 && seg.p3.y <= 84.0);
         }
+    }
+
+    #[test]
+    fn rounded_rect_handles_negative_dimensions_and_nan_radius_without_panicking() {
+        let opts = RoughOptions::default();
+        let neg = Rect2::new(0.0, 0.0, -10.0, 20.0);
+        assert_eq!(rounded_rect_polygon(neg, 4.0).len(), 4);
+        assert_eq!(rounded_rect_polygon(neg, f64::NAN).len(), 4);
+        assert_eq!(rough_rounded_rect(neg, 4.0, &opts, &mut RoughRng::from_id("neg")).len(), 8);
     }
 }

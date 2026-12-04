@@ -2,7 +2,7 @@ import "../infra/polyfill";
 import { cleanup, computed, effect, ErrorBoundary, host, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { setLocale, t } from "@vibevalley/i18n";
-import type { HostLiveVoiceState, InboxItem } from "@vibevalley/protocol";
+import type { InboxItem } from "@vibevalley/protocol";
 
 import { OrchestratorFace } from "../design/domain/Face";
 import { TextArea } from "../design/Field";
@@ -11,12 +11,13 @@ import type { IconName } from "../design/icons";
 import { motionClass, motionEnter } from "../design/motion";
 import { Bubble } from "../design/Tip";
 import { createAct } from "../infra/act";
-import { api, newSendKey, reasonOf } from "../infra/api";
+import { api, newSendKey } from "../infra/api";
 import { useInterval } from "../infra/base/timer";
 import { frame } from "../infra/bridge";
 import { useFollowed } from "../infra/channelFollow";
 import { useCollabSlice } from "../infra/frame";
 import { readFarmPhoneParams, readHostLocale, type FarmCalls } from "../infra/hostParams";
+import { useLiveVoice } from "../infra/liveVoice";
 import { Root } from "../infra/Root";
 import { GameIcon, GamePad, PhoneGame, type GameId } from "./PhoneGames";
 
@@ -251,9 +252,13 @@ function Handset(props: { calls: () => Calls }) {
   const app = signal<Screen>("home");
   const unfolded = signal(readFarmPhoneParams().unfolded);
   const large = signal(false);
-  const activeCall = signal<HostLiveVoiceState>({ phase: "idle", muted: false, micLevel: 0, problem: null, heard: "", said: "" });
-  const voiceId = crypto.randomUUID();
   const error = signal("");
+  const voice = useLiveVoice({
+    id: crypto.randomUUID(),
+    pollMs: 500,
+    onError: (why) => error.set(why),
+  });
+  const activeCall = voice.state;
   const clock = signal(new Date());
   useInterval(() => clock.set(new Date()), 15000);
   cleanup(host.on("frame:unfold", () => unfolded.set(true)));
@@ -263,35 +268,11 @@ function Handset(props: { calls: () => Calls }) {
     return !ringing() && isGame(s) ? s : undefined;
   };
   const chatOnly = () => unfolded() && props.calls().narrow;
-  const active = () => activeCall().phase !== "idle";
-  const voice = async (op: "voiceState" | "voiceStart" | "voiceStop") => {
-    try {
-      activeCall.set(await api.host[op]({ id: voiceId }));
-    } catch (e) {
-      error.set(reasonOf(e));
-    }
-  };
-  let poll = false;
-  let disposed = false;
-  let starting = false;
-  useInterval(() => {
-    if (active() && !poll) {
-      poll = true;
-      void voice("voiceState").finally(() => (poll = false));
-    }
-  }, 500);
-  cleanup(() => {
-    disposed = true;
-    if (active() || starting) void voice("voiceStop");
-  });
+  const active = voice.active;
   const dial = async () => {
     app.set("orchestrator");
     unfolded.set(true);
-    if (active() || starting) return;
-    starting = true;
-    await voice("voiceStart");
-    starting = false;
-    if (disposed) await voice("voiceStop");
+    await voice.start();
   };
   const back = () => {
     if (ringing()) {
@@ -445,7 +426,7 @@ function Handset(props: { calls: () => Calls }) {
                           <Label tone={error() || activeCall().problem ? "error" : "muted"} class="text-center">
                             {error() || activeCall().problem || t(active() ? "web.farm.phone.phase.live" : "web.farm.phone.phase.idle")}
                           </Label>
-                          <Press selected={!active()} run={() => (active() ? void voice("voiceStop") : void dial())}>
+                          <Press selected={!active()} run={() => (active() ? void voice.stop() : void dial())}>
                             {t(active() ? "web.farm.phone.hangUp" : "web.farm.phone.callOrchestrator")}
                           </Press>
                         </View>

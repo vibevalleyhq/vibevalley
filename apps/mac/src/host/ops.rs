@@ -142,8 +142,8 @@ pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalle
     }
 }
 
-fn channel_icon_names(channel: vibevalley_protocol::home::ReleaseChannel) -> (&'static str, &'static str) {
-    use vibevalley_protocol::home::ReleaseChannel;
+fn channel_icon_names(channel: vibevalley_env::home::ReleaseChannel) -> (&'static str, &'static str) {
+    use vibevalley_env::home::ReleaseChannel;
     match channel {
         ReleaseChannel::Release => ("icon.icns", "appicon-release.png"),
         ReleaseChannel::Beta => ("icon-beta.icns", "appicon-beta.png"),
@@ -166,12 +166,7 @@ fn bundled_resources_icon(exe: Option<&Path>) -> Option<PathBuf> {
     is_app.then(|| contents.join("Resources/icon.icns"))
 }
 
-pub(super) fn app_icon_candidates(
-    channel: vibevalley_protocol::home::ReleaseChannel,
-    exe: Option<&Path>,
-    manifest_dir: &Path,
-    assets_dir: &Path,
-) -> Vec<PathBuf> {
+pub(super) fn app_icon_candidates(channel: vibevalley_env::home::ReleaseChannel, exe: Option<&Path>, manifest_dir: &Path, assets_dir: &Path) -> Vec<PathBuf> {
     let (icns, appicon_png) = channel_icon_names(channel);
     let mut candidates = Vec::with_capacity(5);
     if let Some(bundled) = bundled_resources_icon(exe) {
@@ -192,7 +187,7 @@ pub fn set_app_icon() {
     let exe = std::env::current_exe().ok();
     let dir = crate::assets::assets_dir();
     let candidate = app_icon_candidates(
-        vibevalley_protocol::home::current_channel(),
+        vibevalley_env::home::current_channel(),
         exe.as_deref(),
         Path::new(env!("CARGO_MANIFEST_DIR")),
         &dir,

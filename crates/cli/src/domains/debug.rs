@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use url::Url;
+use vibevalley_env::home;
 use vibevalley_kit::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
 use vibevalley_kit::ws::{WsError, WsFrame, WsWriter};
 use vibevalley_protocol::{
@@ -18,7 +19,7 @@ use vibevalley_protocol::{
     VdpMouseButton, VdpMouseEventKind, VdpNotification, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpServerInvokeParams, VdpServerSliceParams,
     VdpShellNavigateParams, VdpShellResizeParams, VdpShellSetThemeParams, VdpTarget, VdpTargetListResult, VdpTypeTextParams, VdpUiBounds,
     VdpUiDumpLayoutParams, VdpUiDumpLayoutResult, VdpUiGetTreeParams, VdpUiInspectAtParams, VdpUiInspectAtResult, VdpUiNode, VdpUiPressParams,
-    VdpUiPressResult, VdpUiQueryParams, VdpUiQueryResult, VdpUiTreeResult, VdpUiWaitForParams, VdpUiWaitForResult, VdpVersionInfo, VdpWireMessage, home,
+    VdpUiPressResult, VdpUiQueryParams, VdpUiQueryResult, VdpUiTreeResult, VdpUiWaitForParams, VdpUiWaitForResult, VdpVersionInfo, VdpWireMessage,
 };
 
 use crate::auth::Secret;

@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{
-    BlockKind, ColumnAlign, CompareImage, CompareSpec, DocBlock, DocMutationOp, DocView, EntityKind, JsNumber, MediaKind, NoteLinkRef, RelationKind,
-    parse_compare_spec,
+    BlockKind, ColumnAlign, CompareImage, CompareSpec, DocBlock, DocView, EntityKind, JsNumber, MediaKind, NoteLinkRef, RelationKind, parse_compare_spec,
 };
 
 use crate::annotation::{doc_annotation_summary, extract_annotation_links};
@@ -1207,125 +1206,6 @@ fn insert_block_rec(blocks: &mut Vec<DocBlock>, block: &DocBlock, after_id: &str
     false
 }
 
-fn remove_block_rec(blocks: &mut Vec<DocBlock>, target_id: &str) -> Option<DocBlock> {
-    if let Some(pos) = blocks.iter().position(|b| b.id == target_id) {
-        return Some(blocks.remove(pos));
-    }
-    for block in blocks.iter_mut() {
-        if let Some(children) = &mut block.children
-            && let Some(found) = remove_block_rec(children, target_id)
-        {
-            return Some(found);
-        }
-    }
-    None
-}
-
-/// Inserts `block` as a child of `parent_id` (or at the top level) right after `after_block_id`, or first when
-/// `after_block_id` is none; false when the parent is missing.
-fn insert_at_target(blocks: &mut Vec<DocBlock>, block: DocBlock, parent_id: Option<&str>, after_block_id: Option<&str>) -> bool {
-    let Some(pid) = parent_id else {
-        match after_block_id {
-            Some(aid) => {
-                if let Some(pos) = blocks.iter().position(|b| b.id == aid) {
-                    blocks.insert(pos + 1, block);
-                } else if !insert_block_rec(blocks, &block, aid) {
-                    blocks.push(block);
-                }
-            }
-            None => blocks.insert(0, block),
-        }
-        return true;
-    };
-    let mut block = Some(block);
-    let mut inserted = false;
-    visit_blocks_mut(blocks, &mut |cur| {
-        if inserted || cur.id != pid {
-            return;
-        }
-        let Some(block) = block.take() else { return };
-        let children = cur.children.get_or_insert_with(Vec::new);
-        match after_block_id.map(|aid| children.iter().position(|b| b.id == aid)) {
-            Some(Some(pos)) => children.insert(pos + 1, block),
-            Some(None) => children.push(block),
-            None => children.insert(0, block),
-        }
-        inserted = true;
-    });
-    inserted
-}
-
-/// Applies granular [`DocMutationOp`]s onto `blocks` in place.
-pub fn apply_doc_ops_to_blocks(blocks: &mut Vec<DocBlock>, ops: &[DocMutationOp]) -> Result<(), String> {
-    for op in ops {
-        match op {
-            DocMutationOp::InsertBlock {
-                block,
-                parent_id,
-                after_block_id,
-            } => {
-                let _ = remove_block_rec(blocks, &block.id);
-                if !insert_at_target(blocks, block.clone(), parent_id.as_deref(), after_block_id.as_deref()) {
-                    return Err(format!("target parent `{}` not found", parent_id.as_deref().unwrap_or("")));
-                }
-            }
-            DocMutationOp::UpdateBlock { block } => {
-                let mut updated = false;
-                visit_blocks_mut(blocks, &mut |cur| {
-                    if !updated && cur.id == block.id {
-                        *cur = block.clone();
-                        updated = true;
-                    }
-                });
-                if !updated {
-                    return Err(format!("block `{}` not found for update", block.id));
-                }
-            }
-            DocMutationOp::MoveBlock {
-                block_id,
-                parent_id,
-                after_block_id,
-            } => {
-                let Some(moved) = remove_block_rec(blocks, block_id) else {
-                    return Err(format!("block `{block_id}` not found for move"));
-                };
-                if !insert_at_target(blocks, moved, parent_id.as_deref(), after_block_id.as_deref()) {
-                    return Err(format!("target parent `{}` not found", parent_id.as_deref().unwrap_or("")));
-                }
-            }
-            DocMutationOp::DeleteBlock { block_id } => {
-                let _ = remove_block_rec(blocks, block_id);
-            }
-            DocMutationOp::TextDiff {
-                block_id,
-                offset,
-                delete_count,
-                insert,
-            } => {
-                let mut found = false;
-                visit_blocks_mut(blocks, &mut |cur| {
-                    if !found
-                        && cur.id == *block_id
-                        && let Some(text) = cur.kind.primary_text_mut()
-                    {
-                        let char_len = text.chars().count();
-                        let start_ch = (*offset as usize).min(char_len);
-                        let end_ch = (start_ch + (*delete_count as usize)).min(char_len);
-                        let start_byte = text.char_indices().nth(start_ch).map_or(text.len(), |(b, _)| b);
-                        let end_byte = text.char_indices().nth(end_ch).map_or(text.len(), |(b, _)| b);
-                        text.replace_range(start_byte..end_byte, insert);
-                        found = true;
-                    }
-                });
-                if !found {
-                    return Err(format!("text block `{block_id}` not found for textDiff"));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Appends `block` after `after_block_id` when found, or at the end of `doc.blocks`.
 pub fn append_block(doc: &mut DocDocument, mut block: DocBlock, after_block_id: Option<&str>) {
     let mut existing = std::collections::HashSet::new();
@@ -1941,35 +1821,6 @@ mod tests {
         let n = |id: &str| blk(id, BlockKind::Numbered { text: id.to_owned() }, Vec::new());
         let siblings = vec![n("a"), n("b"), prose("p", "break"), n("c"), n("d"), n("e")];
         assert_eq!(block_list_ordinals(&siblings), vec![1, 2, 0, 1, 2, 3]);
-    }
-
-    #[test]
-    fn regression_apply_ops_moves_one_list_item_under_another() {
-        let item = |id: &str| blk(id, BlockKind::Bulleted { text: id.to_owned() }, Vec::new());
-        let mut blocks = vec![item("a"), item("b"), item("c")];
-        apply_doc_ops_to_blocks(
-            &mut blocks,
-            &[DocMutationOp::MoveBlock {
-                block_id: "c".to_owned(),
-                parent_id: Some("a".to_owned()),
-                after_block_id: None,
-            }],
-        )
-        .unwrap();
-        assert_eq!(blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-        assert_eq!(blocks[0].children.as_ref().unwrap()[0].id, "c");
-
-        apply_doc_ops_to_blocks(
-            &mut blocks,
-            &[DocMutationOp::MoveBlock {
-                block_id: "c".to_owned(),
-                parent_id: None,
-                after_block_id: Some("b".to_owned()),
-            }],
-        )
-        .unwrap();
-        assert_eq!(blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
-        assert!(blocks[0].children.as_ref().is_none_or(Vec::is_empty));
     }
 
     #[test]

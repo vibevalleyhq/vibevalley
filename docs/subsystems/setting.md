@@ -13,7 +13,7 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/server/src/{main.rs,app.rs,setting.rs}` | 组装 `ServerConfig`（默认仅绑 `127.0.0.1`）；`Setting` 校验、脱敏与就绪态计算 |
-| `crates/protocol/src/home.rs`、`apps/mac/ui/features/setting/` | `ReleaseChannel`、通道目录/端口约定与两级设置页 |
+| `crates/env/src/home.rs`、`apps/mac/ui/features/setting/` | `ReleaseChannel`、通道目录/端口约定与两级设置页 |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`setting.{get,validate,update}`）。
 
@@ -25,7 +25,7 @@
 
 ### 发布通道默认端口与数据目录
 
-`crates/protocol/src/home.rs` 按 `VIBEVALLEY_CHANNEL` → `Info.plist` 版本号 → 默认 `dev` 判定通道（显式 `VIBEVALLEY_PORT`/`HOME`/`STORE` 优先）：
+`crates/env/src/home.rs` 按 `VIBEVALLEY_CHANNEL` → `Info.plist` 版本号 → 默认 `dev` 判定通道（显式 `VIBEVALLEY_PORT`/`HOME`/`STORE` 优先）：
 
 | 发布通道 | 默认端口 | 默认 `VIBEVALLEY_HOME` | macOS `Application Support` |
 |---|---|---|---|

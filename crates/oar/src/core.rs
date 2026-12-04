@@ -197,12 +197,61 @@ fn fanout_mpsc<T: Clone>(subscribers: &mut Vec<mpsc::Sender<T>>, item: &T, sessi
     });
 }
 
-struct CoreState {
-    subscribers: Vec<mpsc::Sender<Event>>,
-    /// The newest `HISTORY_LIMIT` events, for late subscribers. The record
-    /// file, when one is set, keeps everything.
-    event_hub: ReplayHub<Event>,
-    fold: StatusFold,
+/// Explicit compaction state machine replacing the previous `compacting: bool` +
+/// `manual_compaction: bool` pair so `(compacting=false, manual_compaction=true)` is
+/// unrepresentable by construction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum CompactionState {
+    #[default]
+    Idle,
+    Auto,
+    Manual,
+}
+
+impl CompactionState {
+    fn is_active(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    fn is_manual(self) -> bool {
+        matches!(self, Self::Manual)
+    }
+}
+
+/// Session termination, disposal, and exit/error state.
+#[derive(Default)]
+struct SessionLifecycle {
+    ended: bool,
+    disposed: bool,
+    unresumable: bool,
+    last_error: Option<String>,
+    process_exit: Option<(i32, String)>,
+    exit_error: Option<String>,
+}
+
+impl SessionLifecycle {
+    fn rejection(&self) -> Option<AgentError> {
+        if self.disposed {
+            Some(rejected(rejection::DISPOSED, "the session was disposed"))
+        } else if self.ended {
+            Some(rejected(rejection::RUNTIME_EXITED, "the runtime process has exited"))
+        } else {
+            None
+        }
+    }
+
+    /// Marks the session disposed once; returns `true` on the first transition.
+    fn mark_disposed(&mut self) -> bool {
+        if self.disposed {
+            return false;
+        }
+        self.disposed = true;
+        true
+    }
+}
+
+/// Disk/RAM voyage record persistence, live record fan-out, and per-thread raw frame buffer.
+struct RecordState {
     recorder: Option<Recorder>,
     /// Disk backing file and sequence offset when `record_to` is set; avoids
     /// duplicating every raw wire frame into RAM when no live consumer reads `records()`.
@@ -210,27 +259,88 @@ struct CoreState {
     record_base: u64,
     next_record_seq: u64,
     record_hub: ReplayHub<crate::voyage::Record>,
-    last_usage: Option<crate::TokenTotals>,
     frames: std::collections::HashMap<std::thread::ThreadId, crate::voyage::Record>,
     record_subscribers: Vec<mpsc::Sender<crate::voyage::Record>>,
-    ended: bool,
-    disposed: bool,
-    unresumable: bool,
-    queue: VecDeque<QueuedInput>,
+}
+
+impl RecordState {
+    fn new(recorder: Option<Recorder>) -> Self {
+        let record_path = recorder.as_ref().map(|r| r.path().to_path_buf());
+        let record_base = recorder.as_ref().map_or(0, Recorder::base);
+        Self {
+            recorder,
+            record_path,
+            record_base,
+            next_record_seq: 0,
+            record_hub: ReplayHub::new(RECORD_HISTORY_LIMIT, RECORD_SUBSCRIBER_CAPACITY),
+            frames: Default::default(),
+            record_subscribers: Vec::new(),
+        }
+    }
+}
+
+/// Token & context-window accounting for the root session and child subagent paths.
+struct AccountingState {
     meter: crate::accounting::Meter,
-    extras: crate::frames::Frames,
-    last_error: Option<String>,
-    process_exit: Option<(i32, String)>,
-    exit_error: Option<String>,
+    child_meters: std::collections::HashMap<Vec<String>, crate::accounting::Meter>,
+    last_usage: Option<crate::TokenTotals>,
     previous_turn: Option<crate::TokenTotals>,
     root_usage_seen: bool,
-    child_meters: std::collections::HashMap<Vec<String>, crate::accounting::Meter>,
-    compacting: bool,
-    manual_compaction: bool,
+}
+
+impl Default for AccountingState {
+    fn default() -> Self {
+        Self {
+            meter: Default::default(),
+            child_meters: Default::default(),
+            last_usage: None,
+            previous_turn: Some(Default::default()),
+            root_usage_seen: false,
+        }
+    }
+}
+
+/// Active request/span/trace correlation identifiers for the current turn.
+#[derive(Default)]
+struct TraceContext {
     input_id: String,
     span_id: String,
     session_trace_id: Option<String>,
     trace_id: Option<String>,
+}
+
+impl TraceContext {
+    fn set_turn(&mut self, input_id: String, span_id: String, trace_id: Option<String>) {
+        self.input_id = input_id;
+        self.span_id = span_id;
+        self.trace_id = trace_id;
+    }
+
+    fn clear_turn(&mut self) {
+        self.span_id.clear();
+        self.trace_id = None;
+    }
+
+    fn effective_trace_id(&self, explicit: Option<String>) -> Option<String> {
+        normalize_trace_id(explicit)
+            .or_else(|| self.trace_id.clone())
+            .or_else(|| self.session_trace_id.clone())
+    }
+}
+
+struct CoreState {
+    subscribers: Vec<mpsc::Sender<Event>>,
+    /// The newest `HISTORY_LIMIT` events, for late subscribers. The record
+    /// file, when one is set, keeps everything.
+    event_hub: ReplayHub<Event>,
+    fold: StatusFold,
+    queue: VecDeque<QueuedInput>,
+    extras: crate::frames::Frames,
+    compaction: CompactionState,
+    lifecycle: SessionLifecycle,
+    recording: RecordState,
+    accounting: AccountingState,
+    trace: TraceContext,
 }
 
 struct QueuedInput {
@@ -262,8 +372,6 @@ impl Drop for FrameGuard<'_> {
 
 impl SessionCore {
     pub fn new(runtime_id: &str, session_id: &str, recorder: Option<Recorder>) -> Arc<Self> {
-        let record_path = recorder.as_ref().map(|r| r.path().to_path_buf());
-        let record_base = recorder.as_ref().map_or(0, Recorder::base);
         Arc::new(Self {
             runtime_id: runtime_id.to_string(),
             session_id: Mutex::new(session_id.to_string()),
@@ -271,32 +379,13 @@ impl SessionCore {
                 subscribers: Vec::new(),
                 event_hub: ReplayHub::new(HISTORY_LIMIT, EVENT_SUBSCRIBER_CAPACITY),
                 fold: StatusFold::new(),
-                recorder,
-                record_path,
-                record_base,
-                next_record_seq: 0,
-                record_hub: ReplayHub::new(RECORD_HISTORY_LIMIT, RECORD_SUBSCRIBER_CAPACITY),
-                last_usage: None,
-                frames: Default::default(),
-                record_subscribers: vec![],
-                ended: false,
-                disposed: false,
-                unresumable: false,
                 queue: VecDeque::new(),
-                meter: Default::default(),
                 extras: Default::default(),
-                last_error: None,
-                process_exit: None,
-                exit_error: None,
-                previous_turn: Some(Default::default()),
-                root_usage_seen: false,
-                child_meters: Default::default(),
-                compacting: false,
-                manual_compaction: false,
-                input_id: String::new(),
-                span_id: String::new(),
-                session_trace_id: None,
-                trace_id: None,
+                compaction: CompactionState::Idle,
+                lifecycle: SessionLifecycle::default(),
+                recording: RecordState::new(recorder),
+                accounting: AccountingState::default(),
+                trace: TraceContext::default(),
             }),
             after_turn: Mutex::new(None),
             tasks: vibevalley_kit::task::TaskGroup::new(),
@@ -309,7 +398,7 @@ impl SessionCore {
 
     /// Sets the session-level trace id shared by all recorded events and logs when no per-turn trace id overrides it.
     pub fn set_session_trace_id(&self, trace_id: Option<String>) {
-        self.lock().session_trace_id = normalize_trace_id(trace_id);
+        self.lock().trace.session_trace_id = normalize_trace_id(trace_id);
     }
 
     fn lock(&self) -> MutexGuard<'_, CoreState> {
@@ -334,7 +423,7 @@ impl SessionCore {
     }
 
     pub(crate) fn mark_unresumable(&self) {
-        self.lock().unresumable = true;
+        self.lock().lifecycle.unresumable = true;
     }
 
     fn external(&self) -> bool {
@@ -345,50 +434,48 @@ impl SessionCore {
     }
 
     fn emit_locked(&self, state: &mut CoreState, agent_path: Vec<String>, mut kind: EventKind) -> Option<(String, Event)> {
-        if state.ended {
+        if state.lifecycle.ended {
             return None;
         }
         if agent_path.is_empty() && self.external() {
             match &mut kind {
                 EventKind::TurnStarted { .. } => {
-                    state.root_usage_seen = false;
-                    state.meter.turn_local = None;
+                    state.accounting.root_usage_seen = false;
+                    state.accounting.meter.turn_local = None;
                 }
                 EventKind::TurnFinished { usage, .. } => {
-                    let total = state.root_usage_seen.then_some(state.meter.totals).flatten();
+                    let total = state.accounting.root_usage_seen.then_some(state.accounting.meter.totals).flatten();
                     let delta = total.and_then(|total| {
-                        state.meter.turn_local.or_else(|| {
-                            let base = state.previous_turn?;
+                        state.accounting.meter.turn_local.or_else(|| {
+                            let base = state.accounting.previous_turn?;
                             if base == crate::TokenTotals::default() {
                                 return Some(total);
                             }
                             (total.input_tokens >= base.input_tokens && total.output_tokens >= base.output_tokens).then(|| total.subtract(base))
                         })
                     });
-                    *usage = delta.map(|d| d.native_with_context(state.meter.last_context_pair)).unwrap_or_else(|| {
-                        let (context_used_tokens, context_window_tokens) = match state.meter.last_context_pair {
-                            Some((u, w)) if u > 0 && w > 0 => (Some(u), Some(w)),
-                            _ => (None, None),
-                        };
-                        Usage {
-                            context_used_tokens,
-                            context_window_tokens,
-                            ..Default::default()
-                        }
-                    });
-                    state.previous_turn = total;
+                    *usage = delta
+                        .map(|d| d.native_with_context(state.accounting.meter.last_context_pair))
+                        .unwrap_or_else(|| {
+                            let (context_used_tokens, context_window_tokens) = match state.accounting.meter.last_context_pair {
+                                Some((u, w)) if u > 0 && w > 0 => (Some(u), Some(w)),
+                                _ => (None, None),
+                            };
+                            Usage {
+                                context_used_tokens,
+                                context_window_tokens,
+                                ..Default::default()
+                            }
+                        });
+                    state.accounting.previous_turn = total;
                 }
                 _ => {}
             }
         }
-        if state.manual_compaction && agent_path.is_empty() && matches!(kind, EventKind::TurnFinished { .. }) {
-            if state.compacting {
-                self.compact_event(state, false, "completed");
-            }
-            state.compacting = false;
-            state.manual_compaction = false;
-            state.span_id.clear();
-            state.trace_id = None;
+        if state.compaction.is_manual() && agent_path.is_empty() && matches!(kind, EventKind::TurnFinished { .. }) {
+            self.compact_event(state, false, "completed");
+            state.compaction = CompactionState::Idle;
+            state.trace.clear_turn();
             return None;
         }
         let event = Event {
@@ -398,15 +485,15 @@ impl SessionCore {
             kind,
         };
         state.fold.apply(&event);
-        if event.agent_path.is_empty() && matches!(event.kind, EventKind::TurnStarted { .. }) && state.span_id.is_empty() {
-            state.span_id = format!("turn-{}", event.seq);
+        if event.agent_path.is_empty() && matches!(event.kind, EventKind::TurnStarted { .. }) && state.trace.span_id.is_empty() {
+            state.trace.span_id = format!("turn-{}", event.seq);
         }
         let mut envelope = crate::voyage::Record::event(self.session_id(), &event);
         // Lock-free atomic check avoids cloning when no observer is installed; callbacks run after callers drop `state`.
         let observed = has_observer().then(|| (envelope.session_id.clone(), event.clone()));
         if event.agent_path.is_empty() {
             if let EventKind::Error { message, .. } = &event.kind {
-                state.last_error = Some(message.clone());
+                state.lifecycle.last_error = Some(message.clone());
             }
             if matches!(event.kind, EventKind::TurnStarted { .. }) {
                 envelope.frame_type = match self.runtime_id() {
@@ -415,21 +502,21 @@ impl SessionCore {
                     _ => "session/prompt",
                 }
                 .into();
-                if !state.input_id.is_empty() {
-                    envelope.events[0]["requestId"] = serde_json::json!(state.input_id);
+                if !state.trace.input_id.is_empty() {
+                    envelope.events[0]["requestId"] = serde_json::json!(state.trace.input_id);
                 }
-                state.last_error = None;
+                state.lifecycle.last_error = None;
             }
             if matches!(event.kind, EventKind::TurnFinished { reason: StopReason::Error, .. })
                 && let Some(end) = envelope.events.iter_mut().find(|v| v["kind"] == "turn_ended")
             {
-                let reason = state.last_error.as_deref().unwrap_or("runtime failed");
+                let reason = state.lifecycle.last_error.as_deref().unwrap_or("runtime failed");
                 end["outcome"]["reason"] = serde_json::json!(reason);
                 end["outcome"]["failure"] = serde_json::json!(crate::frames::failure(reason));
             }
         }
         if matches!(event.kind, EventKind::SessionEnded)
-            && let Some((code, signal)) = &state.process_exit
+            && let Some((code, signal)) = &state.lifecycle.process_exit
         {
             envelope.frame_type = "exited".into();
             envelope.marker = Some(serde_json::json!({"name":"exited"}));
@@ -442,7 +529,7 @@ impl SessionCore {
             envelope.events.retain(|e| e["kind"] != "usage");
         }
         let producer = std::thread::current().id();
-        if let Some(frame) = state.frames.get_mut(&producer)
+        if let Some(frame) = state.recording.frames.get_mut(&producer)
             && frame.agent_path == event.agent_path
         {
             frame.events.append(&mut envelope.events);
@@ -453,20 +540,19 @@ impl SessionCore {
         } else {
             // A single notification can update the caller and several child paths.
             // Flush earlier native events before writing an event on another path.
-            if state.frames.get(&producer).is_some_and(|frame| !frame.native_events.is_empty()) {
+            if state.recording.frames.get(&producer).is_some_and(|frame| !frame.native_events.is_empty()) {
                 self.flush_frame(state, producer);
             }
             self.record_locked(state, envelope);
         }
         if event.agent_path.is_empty() && matches!(event.kind, EventKind::TurnFinished { .. }) {
-            state.span_id.clear();
-            state.trace_id = None;
+            state.trace.clear_turn();
         }
         fanout_mpsc(&mut state.subscribers, &event, &self.session_id(), event.seq, "event");
         if matches!(event.kind, EventKind::SessionEnded) {
-            state.ended = true;
-            state.recorder.take();
-            state.record_subscribers.clear();
+            state.lifecycle.ended = true;
+            state.recording.recorder.take();
+            state.recording.record_subscribers.clear();
             // Receivers then see the channel close after the last event.
             state.subscribers.clear();
         }
@@ -475,22 +561,20 @@ impl SessionCore {
     }
 
     fn record_locked(&self, state: &mut CoreState, mut record: crate::voyage::Record) {
-        record.seq = state.next_record_seq;
-        state.next_record_seq += 1;
+        record.seq = state.recording.next_record_seq;
+        state.recording.next_record_seq += 1;
         if record.span_id.is_empty() {
-            record.span_id = state.span_id.clone();
+            record.span_id = state.trace.span_id.clone();
         }
-        record.trace_id = normalize_trace_id(record.trace_id)
-            .or_else(|| state.trace_id.clone())
-            .or_else(|| state.session_trace_id.clone());
+        record.trace_id = state.trace.effective_trace_id(record.trace_id);
         if record.agent_path.is_empty() {
             for e in &record.events {
                 if e["kind"] == "usage" {
-                    state.last_usage = serde_json::from_value(e["usage"]["tokens"].clone()).ok();
+                    state.accounting.last_usage = serde_json::from_value(e["usage"]["tokens"].clone()).ok();
                 }
             }
         }
-        if let Some(recorder) = state.recorder.as_mut()
+        if let Some(recorder) = state.recording.recorder.as_mut()
             && let Err(err) = recorder.write(&record)
         {
             tracing::error!(
@@ -499,20 +583,20 @@ impl SessionCore {
                 error = %err,
                 "oar voyage recorder write failed; disabling disk recorder"
             );
-            state.recorder = None;
+            state.recording.recorder = None;
         }
-        if !state.record_subscribers.is_empty() {
-            fanout_mpsc(&mut state.record_subscribers, &record, &self.session_id(), record.seq, "record");
+        if !state.recording.record_subscribers.is_empty() {
+            fanout_mpsc(&mut state.recording.record_subscribers, &record, &self.session_id(), record.seq, "record");
         }
-        if state.record_path.is_none() {
-            state.record_hub.push(record);
+        if state.recording.record_path.is_none() {
+            state.recording.record_hub.push(record);
         }
     }
 
     pub(crate) fn resume_meter(&self, base: &serde_json::Value, reason: &'static str) {
         let mut s = self.lock();
-        s.meter.resume(reason);
-        s.meter.baseline(base);
+        s.accounting.meter.resume(reason);
+        s.accounting.meter.baseline(base);
     }
 
     fn compact_event(&self, state: &mut CoreState, start: bool, why: &str) {
@@ -527,7 +611,7 @@ impl SessionCore {
         self.record_locked(state, rec);
     }
     pub fn span_id(&self) -> String {
-        self.lock().span_id.clone()
+        self.lock().trace.span_id.clone()
     }
     pub(crate) fn child_session(&self, parent: &str, child: &str, path: &[String]) {
         let mut rec = crate::voyage::Record::new(crate::voyage::Kind::Marker, self.session_id(), now_ms());
@@ -543,7 +627,7 @@ impl SessionCore {
         self.record_locked(&mut self.lock(), rec);
     }
     fn flush_frame(&self, state: &mut CoreState, producer: std::thread::ThreadId) {
-        if let Some(mut rec) = state.frames.remove(&producer) {
+        if let Some(mut rec) = state.recording.frames.remove(&producer) {
             rec.events.sort_by_key(|e| e["kind"] == "usage");
             if self.runtime_id() == "codex"
                 && matches!(rec.frame_type.as_str(), "item/started" | "item/completed")
@@ -569,7 +653,7 @@ impl SessionCore {
         let producer = std::thread::current().id();
         let guard = FrameGuard { core: self, producer };
         let mut state = self.lock();
-        if state.ended {
+        if state.lifecycle.ended {
             return guard;
         }
         let mut record = crate::voyage::Record::new(crate::voyage::Kind::Frame, self.session_id(), now_ms());
@@ -577,18 +661,18 @@ impl SessionCore {
             frame.pointer("/item/type").and_then(serde_json::Value::as_str),
             Some("contextCompaction" | "compaction")
         );
-        if (kind == "system/status" && frame["status"] == "compacting" || kind == "item/started" && compact_item) && !state.compacting {
-            state.compacting = true;
+        if (kind == "system/status" && frame["status"] == "compacting" || kind == "item/started" && compact_item) && !state.compaction.is_active() {
+            state.compaction = CompactionState::Auto;
             self.compact_event(&mut state, true, "auto");
         }
         if kind == "system/compact_boundary" || kind == "item/completed" && compact_item {
             self.compact_event(&mut state, false, "completed");
-            state.compacting = false;
+            state.compaction = CompactionState::Idle;
         }
         let meter = if path.is_empty() {
-            &mut state.meter
+            &mut state.accounting.meter
         } else {
-            state.child_meters.entry(path.clone()).or_default()
+            state.accounting.child_meters.entry(path.clone()).or_default()
         };
         let telemetry = match self.runtime_id() {
             "claude" | "qwen" | "qoder" => meter.stream(self.runtime_id(), frame),
@@ -606,7 +690,7 @@ impl SessionCore {
         };
         if let Some(ev) = telemetry {
             if path.is_empty() {
-                state.root_usage_seen = true;
+                state.accounting.root_usage_seen = true;
             }
             record.events.push(ev);
         }
@@ -614,10 +698,10 @@ impl SessionCore {
         record.agent_path = path;
         record.raw = line.as_bytes().to_vec();
         record.frame_type = kind.to_string();
-        record.span_id = state.span_id.clone();
-        record.trace_id = state.trace_id.clone().or_else(|| state.session_trace_id.clone());
+        record.span_id = state.trace.span_id.clone();
+        record.trace_id = state.trace.effective_trace_id(None);
         self.flush_frame(&mut state, producer);
-        state.frames.insert(producer, record);
+        state.recording.frames.insert(producer, record);
         guard
     }
 
@@ -663,7 +747,7 @@ impl SessionCore {
         for (_, event) in history {
             let _ = tx.try_send(event);
         }
-        if !state.ended {
+        if !state.lifecycle.ended {
             state.subscribers.push(tx);
         }
         rx
@@ -673,20 +757,14 @@ impl SessionCore {
     pub(crate) fn subscribe_with_capacity(&self, capacity: usize) -> mpsc::Receiver<Event> {
         let (tx, rx) = mpsc::channel(capacity.max(1));
         let mut state = self.lock();
-        if !state.ended {
+        if !state.lifecycle.ended {
             state.subscribers.push(tx);
         }
         rx
     }
 
     fn unreachable(state: &CoreState) -> Option<AgentError> {
-        if state.disposed {
-            Some(rejected(rejection::DISPOSED, "the session was disposed"))
-        } else if state.ended {
-            Some(rejected(rejection::RUNTIME_EXITED, "the runtime process has exited"))
-        } else {
-            None
-        }
+        state.lifecycle.rejection()
     }
 
     /// Atomically: refuse when unreachable or busy, else record the turn's start.
@@ -704,15 +782,13 @@ impl SessionCore {
             if let Some(error) = Self::unreachable(&state) {
                 return Err(error);
             }
-            if state.compacting {
+            if state.compaction.is_active() {
                 return Err(rejected("compacting", "compaction is running"));
             }
             if state.fold.turn_active() {
                 return Err(rejected(rejection::BUSY, "a turn is running; use steer or queue"));
             }
-            state.span_id = span.into();
-            state.input_id = input_id.into();
-            state.trace_id = normalize_trace_id(trace_id);
+            state.trace.set_turn(input_id.into(), span.into(), normalize_trace_id(trace_id));
             self.emit_locked(&mut state, Vec::new(), EventKind::TurnStarted { prompt: prompt.to_string() })
         };
         if let Some((session_id, event)) = observed {
@@ -729,10 +805,10 @@ impl SessionCore {
             if let Some(error) = Self::unreachable(&state) {
                 return Err(error);
             }
-            if state.compacting && self.runtime_id() == "codex" {
+            if state.compaction.is_active() && self.runtime_id() == "codex" {
                 return Err(rejected("compacting", "manual compaction is running"));
             }
-            if state.compacting || state.fold.turn_active() || !state.queue.is_empty() {
+            if state.compaction.is_active() || state.fold.turn_active() || !state.queue.is_empty() {
                 state.queue.push_back(QueuedInput {
                     content: content.to_vec(),
                     id: id.into(),
@@ -741,9 +817,7 @@ impl SessionCore {
                 });
                 return Ok(false);
             }
-            state.span_id = span.into();
-            state.input_id = id.into();
-            state.trace_id = trace_id;
+            state.trace.set_turn(id.into(), span.into(), trace_id);
             self.emit_locked(&mut state, Vec::new(), EventKind::TurnStarted { prompt: render_text(content) })
         };
         if let Some((session_id, event)) = observed {
@@ -755,13 +829,11 @@ impl SessionCore {
     fn next_queued(&self) -> Option<Vec<ContentBlock>> {
         let (next, observed) = {
             let mut state = self.lock();
-            if state.ended || state.compacting || state.fold.turn_active() {
+            if state.lifecycle.ended || state.compaction.is_active() || state.fold.turn_active() {
                 return None;
             }
             let input = state.queue.pop_front()?;
-            state.span_id = input.span;
-            state.input_id = input.id;
-            state.trace_id = input.trace_id;
+            state.trace.set_turn(input.id, input.span, input.trace_id);
             let next = input.content;
             let observed = self.emit_locked(&mut state, Vec::new(), EventKind::TurnStarted { prompt: render_text(&next) });
             (next, observed)
@@ -776,22 +848,22 @@ impl SessionCore {
     /// Idempotent; whoever notices the end first (dispose or process exit) wins.
     pub(crate) fn observe_exit(&self, status: Option<(i32, String)>) {
         if let Some(status) = status {
-            self.lock().process_exit = Some(status);
+            self.lock().lifecycle.process_exit = Some(status);
         }
     }
     pub fn finish(&self, error: Option<String>) {
         let observed = {
             let mut state = self.lock();
-            if state.ended {
+            if state.lifecycle.ended {
                 return;
             }
             let mut out: [Option<(String, Event)>; 3] = [None, None, None];
-            let disposed = state.disposed;
-            let clean = state.process_exit.as_ref().is_some_and(|(code, _)| *code == 0);
+            let disposed = state.lifecycle.disposed;
+            let clean = state.lifecycle.process_exit.as_ref().is_some_and(|(code, _)| *code == 0);
             if let Some(message) = error.filter(|_| !clean)
                 && !disposed
             {
-                state.exit_error = Some(message.clone());
+                state.lifecycle.exit_error = Some(message.clone());
                 out[0] = self.emit_locked(&mut state, Vec::new(), EventKind::Error { message, code: None });
             }
             if state.fold.turn_active() {
@@ -815,7 +887,7 @@ impl SessionCore {
     }
 
     pub(crate) fn is_disposed(&self) -> bool {
-        self.lock().disposed
+        self.lock().lifecycle.disposed
     }
 }
 
@@ -997,16 +1069,15 @@ impl<D: Driver> CoreSession<D> {
                     let mut state = self.core.lock();
                     if let Some(e) = SessionCore::unreachable(&state) {
                         Err(e)
-                    } else if action == A::Compact && (state.fold.turn_active() || state.compacting) {
+                    } else if action == A::Compact && (state.fold.turn_active() || state.compaction.is_active()) {
                         Err(rejected("busy", "cannot compact during a turn"))
                     } else if action == A::StopTask && arg.trim().is_empty() {
                         Err(rejected("invalid_task_id", "task identifier is empty"))
                     } else {
                         if action == A::Compact {
-                            state.compacting = true;
-                            state.manual_compaction = true;
-                            state.span_id = format!("compact-{}", state.next_record_seq);
-                            state.trace_id = trace_id.clone();
+                            state.compaction = CompactionState::Manual;
+                            state.trace.span_id = format!("compact-{}", state.recording.next_record_seq);
+                            state.trace.trace_id = trace_id.clone();
                             self.core.compact_event(&mut state, true, "manual");
                         }
                         Ok(())
@@ -1018,12 +1089,10 @@ impl<D: Driver> CoreSession<D> {
                         let result = self.driver.compact().await;
                         if result.is_err() || self.runtime_id() == "vivian" {
                             let mut state = self.core.lock();
-                            state.compacting = false;
-                            state.manual_compaction = false;
+                            state.compaction = CompactionState::Idle;
                             let outcome = if result.is_ok() { "completed" } else { "failed" };
                             self.core.compact_event(&mut state, false, outcome);
-                            state.span_id.clear();
-                            state.trace_id = None;
+                            state.trace.clear_turn();
                         }
                         result
                     }
@@ -1053,7 +1122,11 @@ impl<D: Driver> CoreSession<D> {
             Err(_) => return result.map(|_| unreachable!()),
         };
         let mut state = self.core.lock();
-        let span = if !span_id.is_empty() { span_id.to_owned() } else { state.span_id.clone() };
+        let span = if !span_id.is_empty() {
+            span_id.to_owned()
+        } else {
+            state.trace.span_id.clone()
+        };
         let outcome = crate::ControlOutcome {
             action,
             status,
@@ -1064,7 +1137,7 @@ impl<D: Driver> CoreSession<D> {
         };
         let mut rec = crate::voyage::Record::new(crate::voyage::Kind::Control, self.id(), now_ms());
         rec.span_id = span;
-        rec.trace_id = trace_id.or_else(|| state.trace_id.clone()).or_else(|| state.session_trace_id.clone());
+        rec.trace_id = state.trace.effective_trace_id(trace_id);
         let mut control = serde_json::json!({"action":action,"outcome":outcome});
         if !outcome.input_id.is_empty() {
             control["inputId"] = serde_json::json!(outcome.input_id);
@@ -1147,38 +1220,39 @@ impl<D: Driver> Session for CoreSession<D> {
                     break;
                 }
             }
-            match self.core.lock().exit_error.clone() {
+            match self.core.lock().lifecycle.exit_error.clone() {
                 Some(e) => Err(AgentError::Io(e)),
                 None => Ok(()),
             }
         })
     }
     fn usage(&self) -> Option<crate::TokenTotals> {
-        self.core.lock().last_usage
+        self.core.lock().accounting.last_usage
     }
 
     fn records(&self) -> Vec<crate::voyage::Record> {
         let state = self.core.lock();
-        if let Some(path) = state.record_path.clone() {
-            let base = state.record_base;
-            let count = state.next_record_seq;
+        if let Some(path) = state.recording.record_path.clone() {
+            let base = state.recording.record_base;
+            let count = state.recording.next_record_seq;
             drop(state);
             return crate::record::read_session_records(&path, base, count);
         }
-        state.record_hub.snapshot().into_iter().map(|(_, rec)| rec).collect()
+        state.recording.record_hub.snapshot().into_iter().map(|(_, rec)| rec).collect()
     }
 
     fn subscribe_records(&self, after: Option<u64>) -> mpsc::Receiver<crate::voyage::Record> {
         let mut state = self.core.lock();
-        let needs_history = after.is_none_or(|seq| seq + 1 < state.next_record_seq);
+        let needs_history = after.is_none_or(|seq| seq + 1 < state.recording.next_record_seq);
         let history: Vec<crate::voyage::Record> = if needs_history {
-            if let Some(path) = state.record_path.as_deref() {
-                crate::record::read_session_records(path, state.record_base, state.next_record_seq)
+            if let Some(path) = state.recording.record_path.as_deref() {
+                crate::record::read_session_records(path, state.recording.record_base, state.recording.next_record_seq)
                     .into_iter()
                     .filter(|rec| after.is_none_or(|seq| rec.seq > seq))
                     .collect()
             } else {
                 state
+                    .recording
                     .record_hub
                     .snapshot()
                     .into_iter()
@@ -1194,13 +1268,13 @@ impl<D: Driver> Session for CoreSession<D> {
         for rec in history {
             let _ = tx.try_send(rec);
         }
-        if !state.ended {
-            state.record_subscribers.push(tx);
+        if !state.lifecycle.ended {
+            state.recording.record_subscribers.push(tx);
         }
         rx
     }
     fn resume_id(&self) -> Option<String> {
-        if self.core.lock().unresumable {
+        if self.core.lock().lifecycle.unresumable {
             return None;
         }
         let id = self.id();
@@ -1321,12 +1395,8 @@ impl<D: Driver> Session for CoreSession<D> {
 
     fn dispose(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            {
-                let mut state = self.core.lock();
-                if state.disposed {
-                    return;
-                }
-                state.disposed = true;
+            if !self.core.lock().lifecycle.mark_disposed() {
+                return;
             }
             self.driver.dispose().await;
             self.core.finish(None);
@@ -1335,12 +1405,8 @@ impl<D: Driver> Session for CoreSession<D> {
     }
 
     fn signal_dispose(&self) {
-        {
-            let mut state = self.core.lock();
-            if state.disposed {
-                return;
-            }
-            state.disposed = true;
+        if !self.core.lock().lifecycle.mark_disposed() {
+            return;
         }
         self.driver.signal_dispose();
         self.core.finish(None);

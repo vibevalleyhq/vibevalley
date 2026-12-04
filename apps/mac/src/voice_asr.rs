@@ -78,6 +78,31 @@ pub fn stop(owner: Option<&str>) -> State {
     )
 }
 
+/// Aborts any active dictation session and awaits microphone lease release so a MOSS Live call can start unblocked.
+pub async fn preempt_for_call() {
+    let mut rx = dictation().subscribe_idle();
+    if dictation().is_idle(|s| s.phase == Phase::Idle) {
+        return;
+    }
+    let _ = stop(None);
+    let deadline = vibevalley_kit::task::sleep(Duration::from_secs(1));
+    tokio::pin!(deadline);
+    loop {
+        if dictation().is_idle(|s| s.phase == Phase::Idle) && !crate::audio::capture_reserved() {
+            break;
+        }
+        tokio::select! {
+            biased;
+            _ = &mut deadline => break,
+            res = rx.changed() => {
+                if res.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 trait CaptureAudio: Stoppable + Send {
     fn start(&mut self) -> Result<(), String>;
     fn microphone(&mut self) -> Result<Vec<u8>, String>;
@@ -272,7 +297,11 @@ impl ChunkAggregator {
         (self.committed.clone(), ahead)
     }
 
-    fn finish(self) -> Result<String, String> {
+    fn finish(mut self) -> Result<String, String> {
+        // Drain any out-of-order completions that could not advance `next_seq` (e.g. if an earlier chunk task panicked).
+        for piece in self.completed.into_values().flatten() {
+            append_segment(&mut self.committed, &piece);
+        }
         if self.committed.trim().is_empty()
             && let Some(err) = self.last_error
         {
@@ -402,7 +431,13 @@ async fn run_stream(
         NativeCapture { _lease: lease },
         stop_capture,
         StreamHooks {
-            ready: || dictation().with_state(|s| s.phase = Phase::Listening),
+            ready: || {
+                dictation().with_state(|s| {
+                    if s.phase == Phase::Connecting {
+                        s.phase = Phase::Listening;
+                    }
+                });
+            },
             on_mic_level: update_mic_level,
             on_transcript: |event| {
                 dictation().with_state(|s| match event {
@@ -465,6 +500,9 @@ struct SharedStateHooks;
 impl ChunkHooks for SharedStateHooks {
     fn on_phase(&mut self, phase: Phase) {
         dictation().with_state(|s| {
+            if phase == Phase::Listening && s.phase != Phase::Connecting {
+                return;
+            }
             s.phase = phase;
             if phase != Phase::Listening {
                 s.mic_level = 0.0;

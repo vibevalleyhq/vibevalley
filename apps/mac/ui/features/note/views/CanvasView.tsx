@@ -11,6 +11,10 @@ interface CanvasViewProps {
   readonly onRefresh?: (() => void) | undefined;
   readonly onOpenChat?: (() => void) | undefined;
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
+  readonly hideMeetingBar?: boolean | undefined;
+  readonly onCanvasMeta?:
+    | ((meta: { readonly elementCount: number; readonly selectedIds: readonly string[]; readonly selectedLabels: readonly string[] }) => void)
+    | undefined;
   readonly frameClass?: string | undefined;
 }
 
@@ -24,6 +28,8 @@ export function CanvasView(props: CanvasViewProps) {
         version={props.version}
         onOpenChat={props.onOpenChat}
         onOpenNote={props.onOpenNote}
+        hideMeetingBar={props.hideMeetingBar}
+        onCanvasMeta={props.onCanvasMeta}
         onRefresh={props.onRefresh}
         frameClass={props.frameClass}
       />

@@ -53,6 +53,7 @@ vibevalley-machine = { workspace = true, optional = true }
 vibevalley-mcp = { workspace = true, optional = true }
 vibevalley-oar = { workspace = true, optional = true }
 vibevalley-protocol = { workspace = true }
+vibevalley-env = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

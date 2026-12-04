@@ -106,13 +106,6 @@ pub fn parse_embed_url(raw_url: &str) -> Result<EmbedMeta, String> {
     ))
 }
 
-/// Parses OpenGraph / Twitter Card / HTML metadata from an HTML document, resolving relative URLs against `base_url`.
-pub fn parse_opengraph_html(base_url: &str, html: &str) -> Result<EmbedMeta, String> {
-    let mut meta = parse_embed_url(base_url)?;
-    enrich_embed_from_html(&mut meta, base_url, html);
-    Ok(meta)
-}
-
 /// Enriches an existing [`EmbedMeta`] with OpenGraph, Twitter Card, `<title>`, and `<link rel="icon">` fields from `html`.
 pub fn enrich_embed_from_html(meta: &mut EmbedMeta, base_url: &str, html: &str) {
     let base = url::Url::parse(base_url).ok().or_else(|| url::Url::parse(&meta.canonical_url).ok());
@@ -545,7 +538,8 @@ mod tests {
             <meta property="og:image" content="/assets/cover.png" />
             <link rel="icon" href="../favicon.svg" />
         </head></html>"#;
-        let web = parse_opengraph_html("https://docs.example.com/guide/intro", html).unwrap();
+        let mut web = parse_embed_url("https://docs.example.com/guide/intro").unwrap();
+        enrich_embed_from_html(&mut web, "https://docs.example.com/guide/intro", html);
         assert_eq!(web.provider, EmbedKind::Web);
         assert_eq!(web.title.as_deref(), Some("Papertrails & Rust"));
         assert_eq!(web.description.as_deref(), Some("A \"native\" workbench"));

@@ -1,16 +1,15 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { HostLiveVoicePhase, HostLiveVoiceState as LiveVoiceSnapshot } from "@vibevalley/protocol";
+import type { HostLiveVoicePhase } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import { Banner } from "../../../design/layout";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
-import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
 import { useInterval } from "../../../infra/base/timer";
+import { useLiveVoice } from "../../../infra/liveVoice";
 import { providerQuery, ready, useQuery } from "../../../infra/query";
 import { MossVerify } from "./MossVerify";
 import { MicWaveform, VoiceOrb } from "./VoiceVisuals";
@@ -57,15 +56,6 @@ function PhasePill(props: { phase: HostLiveVoicePhase; muted: boolean; elapsed: 
   );
 }
 
-const initialCallState: LiveVoiceSnapshot = {
-  phase: "idle",
-  muted: false,
-  micLevel: 0,
-  problem: null,
-  heard: "",
-  said: "",
-};
-
 export function NativeCall() {
   const providers = useQuery(providerQuery);
   const mossReady = computed(() => {
@@ -75,24 +65,17 @@ export function NativeCall() {
     if (!binding) return false;
     return status.connections.some((c) => c.id === binding.connection && c.enabled && c.key.source !== null);
   });
-  const state = signal<LiveVoiceSnapshot>(initialCallState);
   const error = signal<string | undefined>(undefined);
   const liveSince = signal<number | undefined>(undefined);
   const now = signal(Date.now());
-  const act = createAct((why) => error.set(why));
-  let polling = false;
-  let closed = false;
-  let starting = false;
-  const id = crypto.randomUUID();
-  /** Runs one voice op; `starts`: it is the start, which a close during it must undo. */
-  const command = async (run: () => Promise<LiveVoiceSnapshot>, starts = false) => {
-    if (starts) starting = true;
-    const next = await run().finally(() => {
-      if (starts) starting = false;
-    });
-    if (closed && starts) await api.host.voiceStop({ id }).catch((why: unknown) => console.warn("voice stop:", why));
-    if (!closed) {
-      state.set(next);
+  const voice = useLiveVoice({
+    id: crypto.randomUUID(),
+    pollMs: 120,
+    onError: (why) => error.set(why),
+    onSnapshot: (next) => {
+      if (next.phase !== "idle" && !next.problem && error() !== undefined) {
+        error.set(undefined);
+      }
       if (next.phase === "live") {
         if (liveSince() === undefined) {
           const at = Date.now();
@@ -102,23 +85,13 @@ export function NativeCall() {
       } else if (liveSince() !== undefined) {
         liveSince.set(undefined);
       }
-    }
-  };
+    },
+  });
+  const state = voice.state;
   useInterval(() => {
     if (liveSince() !== undefined) now.set(Date.now());
-    if (polling || state().phase === "idle") return;
-    polling = true;
-    void command(() => api.host.voiceState({ id }))
-      .catch((why: unknown) => error.set(String(why)))
-      .finally(() => {
-        polling = false;
-      });
-  }, 120);
-  cleanup(() => {
-    closed = true;
-    if (starting || state().phase !== "idle") void command(() => api.host.voiceStop({ id })).catch((why: unknown) => console.warn("voice stop:", why));
-  });
-  const active = () => state().phase !== "idle";
+  }, 250);
+  const active = voice.active;
   const elapsed = () => {
     const started = liveSince();
     return started === undefined ? "00:00" : formatElapsed(now() - started);
@@ -164,8 +137,8 @@ export function NativeCall() {
             tone={mossReady() ? "primary" : "plain"}
             icon="call"
             testID="native-call-start"
-            disabled={act.busy() || active() || !mossReady()}
-            onPress={() => void act.run(() => command(() => api.host.voiceStart({ id }), true))}
+            disabled={voice.busy() || active() || !mossReady()}
+            onPress={() => void voice.start()}
           >
             {state().phase === "connecting" ? t("web.voice.moss.connecting") : t("web.voice.moss.talk")}
           </Button>
@@ -175,17 +148,11 @@ export function NativeCall() {
             testID="native-call-mute"
             tooltip={<Bubble text={state().muted ? t("web.voice.moss.unmute") : t("web.voice.moss.mute")} />}
             disabled={state().phase !== "live"}
-            onPress={() => void act.run(() => command(() => api.host.voiceMute({ id, muted: !state().muted })))}
+            onPress={() => void voice.toggleMute()}
           >
             {state().muted ? t("web.voice.moss.unmute") : t("web.voice.moss.mute")}
           </Button>
-          <Button
-            tone="danger"
-            icon="stop"
-            testID="native-call-stop"
-            disabled={!active()}
-            onPress={() => void act.run(() => command(() => api.host.voiceStop({ id })))}
-          >
+          <Button tone="danger" icon="stop" testID="native-call-stop" disabled={!active()} onPress={() => void voice.stop()}>
             {t("web.voice.moss.hangUp")}
           </Button>
         </View>

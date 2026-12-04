@@ -16,6 +16,7 @@ import {
   type IssueScope,
   type IssueStageKind,
   type IssueStatus,
+  type Missing,
   type Priority,
   type Session,
   type SessionView,
@@ -28,8 +29,6 @@ import { matches } from "../../../infra/base/search";
 import { describeSubagents } from "../../session";
 import { endedAt, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
 import { ownerMatches, statusMatches } from "./meta";
-import type { CardMove } from "./moves";
-import { stageTone } from "./overview";
 
 export type Lane = IssueLane;
 
@@ -105,6 +104,26 @@ export const historyKey = (board: BoardSlice | undefined, sessions: readonly Ses
 
 /** The palette's names (src/style.css) a mark or flag is tinted with. */
 export type Tone = "berry" | "wheat" | "water" | "leaf" | "faint" | "muted";
+
+/** Status tone for each issue stage badge. */
+const stageTone: Record<IssueStageKind, Tone> = {
+  draft: "faint",
+  queued: "faint",
+  working: "water",
+  asking: "wheat",
+  reviewing: "wheat",
+  stuck: "berry",
+  done: "leaf",
+  canceled: "faint",
+};
+
+/** A move on its way: `moving` until the frame shows it, `failed` with why until retried or let go. */
+export interface CardMove {
+  readonly key: string;
+  readonly state: "moving" | "failed";
+  readonly reason?: string;
+  readonly fix?: Missing;
+}
 
 /** `move`: the user's move of it on its way (moves.ts), laid over the lane the frame gives. */
 export type BoardCard = (

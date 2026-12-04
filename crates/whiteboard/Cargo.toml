@@ -22,11 +22,10 @@ vibevalley-kit = { workspace = true }
 vibevalley-motion = { workspace = true }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
+vibevalley-raster = { workspace = true }
 vibevalley-rich = { workspace = true }
 
 [dev-dependencies]
-nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
-nsh-core = { workspace = true, features = ["declarations", "svg"] }
 resvg = { workspace = true, features = ["text"] }
 roxmltree = { workspace = true }
 tokio = { workspace = true }

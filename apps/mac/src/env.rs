@@ -196,7 +196,7 @@ pub fn devtools_enabled_from(raw: Option<&str>) -> bool {
 }
 
 pub fn devtools_enabled() -> bool {
-    devtools_enabled_from(vibevalley_protocol::env::var("VIBEVALLEY_DEBUG").as_deref())
+    devtools_enabled_from(vibevalley_env::env::var("VIBEVALLEY_DEBUG").as_deref())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

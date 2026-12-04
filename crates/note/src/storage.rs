@@ -125,7 +125,7 @@ pub fn resolve_preset_asset_subpath(preset: &str) -> Option<&'static str> {
 
 fn find_preset_asset_file(sub: &str) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = vibevalley_protocol::env::var_path("VIBEVALLEY_ASSETS") {
+    if let Some(dir) = vibevalley_env::env::var_path("VIBEVALLEY_ASSETS") {
         candidates.push(dir);
     }
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"));
@@ -358,11 +358,6 @@ impl NoteStorage {
         format!("note_snapshot/{note_id}/{storage_id}/{rel_path}")
     }
 
-    pub fn signed_file_url(&self, note_id: &str, rel_path: &str, expires_secs: u64) -> Option<String> {
-        validate_note_path(rel_path).ok()?;
-        self.backend.signed_url(&Self::object_key(note_id, rel_path), expires_secs)
-    }
-
     fn mirrors_to_remote(&self) -> bool {
         self.backend.kind() != StorageKind::LocalFs
     }
@@ -394,8 +389,11 @@ impl NoteStorage {
             return Ok(0);
         }
         let (prefix, target_root) = match storage_id {
-            Some(sid) => (format!("note_snapshot/{note_id}/{sid}/"), self.snapshot_dir(note_id, sid)),
-            None => (format!("note/{note_id}/"), self.note_dir(note_id)),
+            Some(sid) => (
+                format!("note_snapshot/{note_id}/{sid}/"),
+                self.rooted_snapshot_dir(note_id, sid)?.into_path_buf(),
+            ),
+            None => (format!("note/{note_id}/"), self.rooted_note_dir(note_id)?.into_path_buf()),
         };
         let objects = self.backend.list(&prefix).await.map_err(internal)?;
         let mut restored = 0usize;
@@ -1420,5 +1418,23 @@ mod tests {
             assert_ne!(doc_ino_before, doc_ino_after, "changed doc must be atomically rewritten");
         }
         assert_eq!(std::fs::read(&doc_path).expect("read doc"), b"{\"blocks\":[{\"id\":\"1\"}]}");
+    }
+
+    #[tokio::test]
+    async fn restore_from_backend_rejects_traversal_note_id() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backend = std::sync::Arc::new(vibevalley_kit::storage::MemoryStorage::new());
+        backend
+            .put("note/../escape/structure/doc.json", b"pwned".to_vec(), None)
+            .await
+            .expect("seed memory backend");
+        let storage = NoteStorage::open_with_backend(dir.path(), backend, vibevalley_kit::core::system_clock());
+
+        let err = storage
+            .restore_from_backend("../escape", None)
+            .await
+            .expect_err("path-traversal note_id must be refused");
+        assert_eq!(err.biz_code, vibevalley_protocol::BizCode::Refused);
+        assert!(!dir.path().join("escape").exists());
     }
 }

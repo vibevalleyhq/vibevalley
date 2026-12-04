@@ -50,7 +50,7 @@ pub struct OpenAiClient(OpenAiCompatClient);
 
 impl OpenAiClient {
     pub fn deepseek(key: impl Fn() -> Option<String> + Send + Sync + 'static) -> OpenAiClient {
-        let base_url = vibevalley_protocol::env::var_trimmed("DEEPSEEK_BASE_URL").unwrap_or_else(|| "https://api.deepseek.com".to_string());
+        let base_url = vibevalley_env::env::var_trimmed("DEEPSEEK_BASE_URL").unwrap_or_else(|| "https://api.deepseek.com".to_string());
         OpenAiClient::new(base_url, key)
     }
 

@@ -4,7 +4,6 @@ import { t } from "@vibevalley/i18n";
 import type { HostCodeViewportKind, HostGitCommit, HostGitFileRow, HostPaletteFileMatch } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
-import { useModalOverlay } from "../../design/Dialog";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Popover } from "../../design/Popover";
@@ -67,8 +66,6 @@ export function CodePage(_props: { readonly rest: string }) {
   const wordWrap = signal(false);
   const viewAsSource = signal(false);
   const optionsOpen = signal(false);
-
-  useModalOverlay(optionsOpen);
 
   const repoOptions = computed(() => mergeRepoOptions(railFrame()?.projects ?? [], ready(reposQuery, [])));
   const activeRepo = computed(() => repoOptions().find((r) => r.active) ?? repoOptions()[0]);

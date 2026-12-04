@@ -74,7 +74,8 @@ pub fn build_ink_outline(points: &[StrokePoint], base_width: f32, mode: InkMode)
             1.0
         } else {
             let speed_thinning = (1.0 - (seg_len / 48.0).min(0.45)) * 0.5 + 0.5;
-            (0.55 + f64::from(p.pressure.clamp(0.1, 1.0)) * 0.85) * speed_thinning
+            let pressure = if p.pressure.is_finite() { p.pressure.clamp(0.1, 1.0) } else { 0.5 };
+            (0.55 + f64::from(pressure) * 0.85) * speed_thinning
         };
 
         let half_w = (size * 0.5) * pressure_factor * taper;

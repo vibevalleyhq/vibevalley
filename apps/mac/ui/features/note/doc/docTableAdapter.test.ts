@@ -7,7 +7,6 @@ import {
   DOC_TABLE_MAX_VIEWPORT_HEIGHT,
   estimateDocTableHeight,
   toVvDocTablePayload,
-  toVvDocTableProps,
   type TableBlockData,
 } from "./docTableAdapter";
 
@@ -30,7 +29,7 @@ function makeTable(overrides: Partial<TableBlockData> = {}): TableBlockData {
 
 describe("docTableAdapter (#251 T4 VvDocTable)", () => {
   test("converts TableBlockData into typed VvDocTableProps with auto-numeric alignment, clamped sizes, and normalized rows", () => {
-    const props = toVvDocTableProps(makeTable(), {
+    const { props } = toVvDocTablePayload(makeTable(), {
       selectedRow: 1,
       selectedCol: 2,
       striped: true,
@@ -56,7 +55,7 @@ describe("docTableAdapter (#251 T4 VvDocTable)", () => {
     expect(props.readOnly).toBe(true);
 
     // Header selection (`row === -1`) maps to `selectedRow: null` while preserving `selectedCol`.
-    const headerSel = toVvDocTableProps(makeTable(), { selectedRow: -1, selectedCol: 0 });
+    const { props: headerSel } = toVvDocTablePayload(makeTable(), { selectedRow: -1, selectedCol: 0 });
     expect(headerSel.selectedRow).toBeNull();
     expect(headerSel.selectedCol).toBe(0);
   });

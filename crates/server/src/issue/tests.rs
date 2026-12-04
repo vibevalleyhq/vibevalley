@@ -1115,9 +1115,8 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
 }
 
 #[tokio::test]
-async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime() {
-    use vibevalley_core::IssueEvent;
-    use vibevalley_protocol::{ActorRef, IssueStatus, IssueUpdate};
+async fn work_item_board_runs_crud_status_and_assignment_without_runtime() {
+    use vibevalley_protocol::{IssueStatus, IssueUpdate};
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = Context::test_in(dir.path()).await;
@@ -1126,9 +1125,8 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
     let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
         .await
         .unwrap();
-    let mut events = board.subscribe_events();
 
-    // 1. Create with an assigned agent -> Backlog + emits Assigned event.
+    // 1. Create with an assigned agent -> Backlog.
     let created = board
         .create(NewIssue {
             title: "Pure work item".into(),
@@ -1140,35 +1138,14 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
         .unwrap();
     assert_eq!(created.status, IssueStatus::Backlog);
     assert_eq!(created.assigned_agent(), Some("laozhou"));
-    match events.try_recv().expect("create should emit Assigned") {
-        IssueEvent::Assigned {
-            issue_id, status, assignee, ..
-        } => {
-            assert_eq!(issue_id, created.id);
-            assert_eq!(status, IssueStatus::Backlog);
-            assert_eq!(assignee, ActorRef::Agent { id: "laozhou".into() });
-        }
-        other => panic!("expected Assigned event, got {other:?}"),
-    }
 
-    // 2. Move Backlog -> Todo without invoking any SessionEngine; emits StatusChanged.
+    // 2. Move Backlog -> Todo without invoking any SessionEngine.
     board.move_to_async(&created.id, IssueStatus::Todo, None).await.unwrap();
     let in_todo = board.get(&created.id).await.unwrap();
     assert_eq!(in_todo.status, IssueStatus::Todo);
     assert!(in_todo.latest_session_id().is_none(), "work-item board must not spawn sessions");
-    match events.try_recv().expect("move to Todo should emit StatusChanged") {
-        IssueEvent::StatusChanged {
-            issue_id, from, to, assignee, ..
-        } => {
-            assert_eq!(issue_id, created.id);
-            assert_eq!(from, IssueStatus::Backlog);
-            assert_eq!(to, IssueStatus::Todo);
-            assert_eq!(assignee, Some(ActorRef::Agent { id: "laozhou".into() }));
-        }
-        other => panic!("expected StatusChanged event, got {other:?}"),
-    }
 
-    // 3. Reassign in Todo -> emits Assigned event.
+    // 3. Reassign in Todo.
     let reassigned = board
         .edit_async(
             &created.id,
@@ -1180,27 +1157,10 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
         .await
         .unwrap();
     assert_eq!(reassigned.assigned_agent(), Some("codex"));
-    match events.try_recv().expect("edit agent should emit Assigned") {
-        IssueEvent::Assigned {
-            issue_id, status, assignee, ..
-        } => {
-            assert_eq!(issue_id, created.id);
-            assert_eq!(status, IssueStatus::Todo);
-            assert_eq!(assignee, ActorRef::Agent { id: "codex".into() });
-        }
-        other => panic!("expected Assigned event, got {other:?}"),
-    }
 
     // 4. Complete and cancel/revive transitions work cleanly without Runtime.
     board.move_to_async(&created.id, IssueStatus::Done, None).await.unwrap();
     assert_eq!(board.get(&created.id).await.unwrap().status, IssueStatus::Done);
-    match events.try_recv().expect("move to Done should emit StatusChanged") {
-        IssueEvent::StatusChanged { from, to, .. } => {
-            assert_eq!(from, IssueStatus::Todo);
-            assert_eq!(to, IssueStatus::Done);
-        }
-        other => panic!("expected StatusChanged(Todo->Done), got {other:?}"),
-    }
 
     let disposable = board
         .create(NewIssue {

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/kit",
   "crates/protocol",
+  "crates/env",
   "crates/mcp",
   "crates/i18n",
   "crates/note",
@@ -21,6 +22,7 @@ members = [
   "crates/server",
   "crates/cli",
   "crates/motion",
+  "crates/raster",
   "crates/rich",
   "crates/whiteboard",
   "crates/engines/onig",
@@ -99,6 +101,7 @@ uuid = { version = "1.29.3", features = ["v4", "v7"] }
 vibevalley-agent = { path = "crates/agent" }
 vibevalley-core = { path = "crates/core" }
 vibevalley-diorama = { path = "apps/mac/crates/diorama" }
+vibevalley-env = { path = "crates/env" }
 vibevalley-execution = { path = "crates/execution" }
 vibevalley-export = { path = "crates/engines/export" }
 vibevalley-farm = { path = "crates/farm" }
@@ -115,6 +118,7 @@ vibevalley-oar = { path = "crates/oar" }
 vibevalley-onig = { path = "crates/engines/onig" }
 vibevalley-pele = { path = "crates/engines/pele" }
 vibevalley-protocol = { path = "crates/protocol" }
+vibevalley-raster = { path = "crates/raster" }
 vibevalley-realtime = { path = "crates/realtime" }
 vibevalley-rich = { path = "crates/rich" }
 vibevalley-server = { path = "crates/server" }
@@ -193,6 +197,10 @@ debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-motion]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-raster]
 debug = false
 strip = "none"
 

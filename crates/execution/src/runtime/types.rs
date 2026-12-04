@@ -87,8 +87,8 @@ impl RuntimeConfig {
         RuntimeConfig {
             space_limit: 6,
             per_repo: 3,
-            data_dir: dir.join(vibevalley_protocol::home::ISSUES_DIR),
-            records_dir: vibevalley_protocol::home::records_dir(dir),
+            data_dir: dir.join(vibevalley_env::home::ISSUES_DIR),
+            records_dir: vibevalley_env::home::records_dir(dir),
             permission: PermissionMode::Bypass,
             model: None,
             quiet_after: Duration::from_secs(240),

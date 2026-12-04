@@ -29,8 +29,9 @@
 ```mermaid
 stateDiagram-v2
   [*] --> backlog: create / refine
-  backlog --> todo: start
-  todo --> in_progress: slot free -> Session
+  backlog --> todo: track (pure status, no auto-run)
+  backlog --> in_progress: comment @agent / chat @#issue
+  todo --> in_progress: comment @agent / chat @#issue / explicit start
   in_progress --> in_review: issue_report (no open questions)
   in_review --> todo: reject (findings)
   in_review --> done: user complete + DeliveryReceipt
@@ -42,17 +43,18 @@ stateDiagram-v2
 
 ## 模型和不变量
 
-- **写意图、派生态**：用户只写 `backlog`/`todo`/`done`/`canceled`；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
+- **写意图、派生态，拖卡零副作用**：用户只写 `backlog`/`todo`/`done`/`canceled`；`backlog -> todo` 一律返回 `Move::Track`（纯改状态，不隐式启会话）；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
+- **显式双入口归一派单**：工单评论 `@<agent>` 与 Chat UI 私聊 `@#<number>` 经同一条 `IssueChat::deliver_comment -> Board::dispatch_to_agent_async` 通道执行（Chat 侧自动以 `send_key = "chat:<message_id>"` 幂等落盘来源评论）；已删除闲置的 `issue_dispatch` 隐式规则双轨（由 `xtask` `no-issue-dispatch-dual-track` 零容忍门禁锁死，净减 914 行）。
 - **先落单再派活**：即时派活先落库再启 `Session`，启动失败且干净时撤回；无并发空位时留 `todo`（`queued`），空位释放由 `Board::refresh_queue` 按看板顺序补派。
 - **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
-- **只读协同不抢主会话**：进 `in_review` 时可按配额自动派 `ReadOnlyReview`（`PermissionMode::Plan`）；讨论串 `@<agent>` 派只读协作者回贴，不抢占主会话。
+- **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派 `ReadOnlyReview`（`PermissionMode::Plan`）。
 - **隐藏验收表真源**：建单同步创建隐藏 `base` 验收表（`Issue.acceptanceNoteId`），派发后标准行锁定，`issue_report.checks` 按行 id 回写进度。
-- **串行路由（`IssueChat`）**：消费 `channel_delivery` 按工单串行调用 `Board::tell_message`（运行中插话、歇着开新轮、排队随单交出）。
+- **UI 模型零循环依赖**：`apps/mac/ui/features/issue/model/{cards,moves,overview}.ts` 单向收敛至 `cards.ts`（`apps/mac/ui` Tarjan `cyclicSCCs: 1 -> 0`）。
 
 ## 怎么走
 
 1. **起草（`issue.refine`）**：把最近讨论、正文、验收标准交给 `refining` 只读会话，解析草稿写回正文与验收表；派发后正文、仓库、档案与验收标准行锁定。
-2. **派活与协同**：`todo` 满足前置且有空位即启 `Session` 并开讨论串，交回后由用户验收打回或完成。
+2. **派活与协同**：评论 `@<agent>`、Chat UI `@#<number>` 或显式启动满足前置且有空位即启 `Session`，交回后由用户验收打回或完成。
 
 ### 完成和交付
 
@@ -78,4 +80,4 @@ stateDiagram-v2
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-server --test issue_board --test issue_acceptance --test issue_family --test cron`、`cargo test -p vibevalley-core`。
+- `cargo test -p vibevalley-server --test suite issue_board::`、`cargo test -p vibevalley-core`、`just rust-health`、`just audit-hotspots`。

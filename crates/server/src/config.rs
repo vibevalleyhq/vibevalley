@@ -54,7 +54,7 @@ impl Config {
     }
 
     pub fn default_work_root() -> PathBuf {
-        Self::work_root_from(vibevalley_protocol::env::var_os("VIBEVALLEY_WORK_ROOT"), std::env::var_os("HOME"))
+        Self::work_root_from(vibevalley_env::env::var_os("VIBEVALLEY_WORK_ROOT"), std::env::var_os("HOME"))
     }
 
     /// Config rooted under a single temporary or dedicated directory `dir`.
@@ -93,13 +93,13 @@ impl Config {
     }
 
     /// Strictly decodes the process environment (`VIBEVALLEY_*`, `DEEPSEEK_API_KEY`, `GITHUB_TOKEN`)
-    /// through [`vibevalley_protocol::env::Env`], returning an error on invalid values instead of silently falling back.
-    pub fn try_from_env(home: impl Into<PathBuf>, version: impl Into<String>) -> Result<Config, vibevalley_protocol::env::EnvError> {
-        let env = vibevalley_protocol::env::Env::from_process()?;
+    /// through [`vibevalley_env::env::Env`], returning an error on invalid values instead of silently falling back.
+    pub fn try_from_env(home: impl Into<PathBuf>, version: impl Into<String>) -> Result<Config, vibevalley_env::env::EnvError> {
+        let env = vibevalley_env::env::Env::from_process()?;
         Ok(Self::from_decoded_env(home, version, env))
     }
 
-    fn from_decoded_env(home: impl Into<PathBuf>, version: impl Into<String>, env: vibevalley_protocol::env::Env) -> Config {
+    fn from_decoded_env(home: impl Into<PathBuf>, version: impl Into<String>, env: vibevalley_env::env::Env) -> Config {
         Config {
             work_root: Self::default_work_root(),
             version: version.into(),

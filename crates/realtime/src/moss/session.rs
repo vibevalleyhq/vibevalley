@@ -100,6 +100,12 @@ impl Setup {
         self
     }
 
+    pub fn with_sync_tool(mut self, name: impl Into<String>, description: impl Into<String>, parameters: &impl serde::Serialize) -> Result<Self, Limit> {
+        let tool = Tool::function(name, description, parameters, ExecutionMode::Sync).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;
+        self.session.tools.get_or_insert_with(Vec::new).push(tool);
+        Ok(self)
+    }
+
     pub fn with_async_tool(mut self, name: impl Into<String>, description: impl Into<String>, parameters: &impl serde::Serialize) -> Result<Self, Limit> {
         let tool =
             Tool::function(name, description, parameters, ExecutionMode::AsyncEffect).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;
@@ -242,6 +248,7 @@ impl Playback {
         if self.pending.is_some() {
             return Err(protocol("two audio contexts arrived without audio between them"));
         }
+        self.discard_next = false;
         if self.ended.contains(&ctx.run_id) || !self.seen.insert(format!("{}\n{}", ctx.run_id, ctx.chunk_id)) {
             self.discard_next = true;
             return Ok(());
@@ -370,8 +377,10 @@ impl Calls {
     }
 
     fn cancel(&mut self, call_id: &str) -> bool {
-        self.cancelled.insert(call_id.to_owned());
-        self.open.remove(call_id)
+        let fresh = self.cancelled.insert(call_id.to_owned());
+        let was_open = self.open.remove(call_id);
+        let was_answered = self.answered.remove(call_id);
+        fresh && (was_open || was_answered || self.seen.contains(call_id))
     }
 
     fn answer(&mut self, call_id: &str) -> Result<bool, SessionError> {
@@ -1011,6 +1020,56 @@ mod tests {
         );
         assert!(matches!(&out[..], [Effect::ToolCancelled { call_id, .. }] if call_id == "c9"));
         assert!(s.tool_output("c9", "late").unwrap().is_none());
+        // Duplicate cancel is ignored.
+        assert!(
+            feed(
+                &mut s,
+                json!({ "action": "response.function_call.cancel_requested", "data": { "call_id": "c9", "reason": "user" } }),
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn cancel_after_async_dispatch_ack_still_emits_tool_cancelled_once() {
+        let mut s = live(setup(), json!({}));
+        feed(
+            &mut s,
+            json!({ "action": "response.function_call_arguments.done", "data": { "call_id": "c-async", "name": "t", "arguments": "{}" } }),
+        );
+        assert!(s.tool_output("c-async", r#"{"status":"dispatched"}"#).unwrap().is_some());
+        let out = feed(
+            &mut s,
+            json!({ "action": "response.function_call.cancel_requested", "data": { "call_id": "c-async", "reason": "barge_in" } }),
+        );
+        assert!(matches!(&out[..], [Effect::ToolCancelled { call_id, .. }] if call_id == "c-async"));
+        // Second cancel for the same call is ignored.
+        assert!(
+            feed(
+                &mut s,
+                json!({ "action": "response.function_call.cancel_requested", "data": { "call_id": "c-async", "reason": "barge_in" } }),
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn cut_while_pending_does_not_discard_next_runs_audio_or_break_context_pairing() {
+        let mut s = live(setup(), json!({}));
+        // r1 sends AudioContext, then is stopped before its binary frame arrives.
+        feed(&mut s, context("r1", "c1"));
+        let cut = feed(&mut s, json!({ "action": "response.audio.stop", "data": { "run_id": "r1", "turn_id": "t" } }));
+        assert_eq!(
+            sent(&cut),
+            [json!({ "action": "playback.stopped", "run_id": "r1", "turn_id": "t", "played_audio_ms": 0 })]
+        );
+        // r2 immediately begins with AudioContext + binary + next AudioContext.
+        feed(&mut s, context("r2", "c1"));
+        let played = s.on_binary(&PCM_100MS).unwrap();
+        assert!(matches!(&played[..], [Effect::Play { length, .. }] if *length == Duration::from_millis(100)));
+        feed(&mut s, context("r2", "c2"));
+        let played2 = s.on_binary(&PCM_100MS).unwrap();
+        assert!(matches!(&played2[..], [Effect::Play { length, .. }] if *length == Duration::from_millis(100)));
     }
 
     #[test]

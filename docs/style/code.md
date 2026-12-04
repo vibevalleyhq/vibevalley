@@ -5,8 +5,8 @@
 ## 格式
 
 - 格式交 oxfmt（160 列，`vite.config.ts`），lint 交 oxlint（`vp check --fix --deny-warnings`，钩子与 CI 警告均拦截）；Markdown 不排，表格写 `|---|`。
-- import 自动排五组：Node、第三方、`@vibevalley/*`、`#/`、同目录；文件说明注释放 import 上方；样式用 Tailwind v4 令牌 class（[vv-tailwind](.agents/skills/vv-tailwind/SKILL.md)）。
-- 分隔线与分段标题注释由 `vibevalley/no-comment-divider` 拦截；语义冗余注释由 `vpx scripts/audit/comment-review.ts` 初审，核实删改照 [vv-comments](.agents/skills/vv-comments/SKILL.md)（[理由](docs/subsystems/process.md#为什么这样)）。
+- import 自动排五组：Node、第三方、`@vibevalley/*`、`#/`、同目录；文件说明注释放 import 上方；样式用 `design/tokens.json` 令牌 class（[apps/AGENTS.md](apps/AGENTS.md)）。
+- 分隔线与分段标题注释由 `vibevalley/no-comment-divider` 拦截；语义冗余注释由 `vpx scripts/audit/comment-review.ts` 初审（[理由](docs/subsystems/process.md#为什么这样)）。
 
 ## 叫法
 

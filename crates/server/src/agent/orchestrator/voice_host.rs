@@ -1,18 +1,13 @@
-//! Server-side host adapter wiring [`vibevalley_agent::voice::VoiceAgent`] and
-//! [`vibevalley_agent::orchestrator::LoopDispatcher`] to VibeValley's [`Orchestrator`],
-//! `Runtime` (`SessionEngine`), and `Board`.
+//! Server-side host adapter wiring MOSS Live voice calls to VibeValley's
+//! [`Orchestrator`], `Runtime` (`SessionEngine`), `NoteManager`, and `Board`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::mpsc;
-use vibevalley_agent::orchestrator::{LoopDispatcher, TextLoop, TextLoopDispatchResult, TurnEnvelope};
-use vibevalley_agent::voice::{
-    DispatchedJob, VoiceAgent, VoiceAgentConfig, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec, VoiceViewportContext,
-};
+use tokio::sync::{broadcast, mpsc};
+use vibevalley_agent::voice::{DispatchedJob, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec, VoiceViewportContext};
 use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_note::canvas::format_canvas_snapshot_for_voice;
 use vibevalley_oar::BoxFuture;
@@ -22,7 +17,7 @@ use vibevalley_protocol::{
 };
 
 use super::state::Orchestrator;
-use super::types::Input;
+use crate::context::api::WhiteboardVoiceCommand;
 use crate::note::Maker;
 
 const VOICE_BRIEF_WAIT: Duration = Duration::from_secs(60);
@@ -35,68 +30,16 @@ pub const TOOL_WHITEBOARD_SNAPSHOT: &str = "whiteboard_snapshot";
 pub const TOOL_WHITEBOARD_ADD_STICKY: &str = "whiteboard_add_sticky";
 /// Fast tool name: applies a 4-zone meeting template (`apply`) or reorganizes an existing board into it (`organize`).
 pub const TOOL_WHITEBOARD_APPLY_TEMPLATE: &str = "whiteboard_apply_template";
+/// Fast tool name: smoothly pans and zooms the active whiteboard camera onto target elements, a frame, or the full board.
+pub const TOOL_WHITEBOARD_FOCUS: &str = "whiteboard_focus";
+/// Fast tool name: highlights/spotlights target elements on the active whiteboard (or clears highlights).
+pub const TOOL_WHITEBOARD_HIGHLIGHT: &str = "whiteboard_highlight";
+/// Fast tool name: attaches a concise callout/annotation sticky near a target element and focuses it.
+pub const TOOL_WHITEBOARD_ANNOTATE: &str = "whiteboard_annotate";
 /// Async dispatch tool name: delegates a question or multi-step task to the durable orchestrator.
 pub const TOOL_ASK_ORCHESTRATOR: &str = "ask_orchestrator";
 /// Async dispatch tool name: allocates a non-overlapping Frame and dispatches a local agent to draw flowcharts or pin images.
 pub const TOOL_WHITEBOARD_DISPATCH_AGENT: &str = "whiteboard_dispatch_agent";
-
-/// Adapts [`Orchestrator`] to [`vibevalley_agent::orchestrator::TextLoop`].
-pub struct OrchestratorTextLoop {
-    orchestrator: Arc<Orchestrator>,
-}
-
-impl OrchestratorTextLoop {
-    pub fn new(orchestrator: Arc<Orchestrator>) -> Self {
-        Self { orchestrator }
-    }
-}
-
-impl TextLoop for OrchestratorTextLoop {
-    fn enqueue<'a>(&'a self, envelope: TurnEnvelope) -> BoxFuture<'a, TextLoopDispatchResult> {
-        Box::pin(async move {
-            let accepted = self
-                .orchestrator
-                .hear(Input {
-                    agent: envelope.agent,
-                    channel: envelope.channel,
-                    source: envelope.source,
-                    line: envelope.line,
-                    user: envelope.from_user,
-                    picked: None,
-                    messages: envelope.messages,
-                    port: envelope.port,
-                    cron_id: None,
-                })
-                .await;
-            if accepted {
-                TextLoopDispatchResult::Accepted
-            } else {
-                TextLoopDispatchResult::Rejected
-            }
-        })
-    }
-
-    fn stop<'a>(&'a self, agent_id: Option<&'a str>) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            self.orchestrator.stop(agent_id).await;
-        })
-    }
-}
-
-struct ActiveVoiceJob {
-    cancel: CancellationToken,
-}
-
-struct JobGuard {
-    jobs: Arc<Mutex<HashMap<String, ActiveVoiceJob>>>,
-    job_id: String,
-}
-
-impl Drop for JobGuard {
-    fn drop(&mut self) {
-        self.jobs.lock().remove(&self.job_id);
-    }
-}
 
 #[derive(Deserialize)]
 struct AskOrchestratorArgs {
@@ -158,25 +101,84 @@ fn voice_maker() -> Maker {
     }
 }
 
-/// Server-side [`VoiceToolHost`] connecting [`VoiceAgent`] to [`Orchestrator`], `Board`, `Whiteboard`, and `Runtime`.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct WhiteboardFocusArgs {
+    #[serde(alias = "note_id")]
+    note_id: Option<String>,
+    #[serde(default, alias = "element_ids")]
+    element_ids: Vec<String>,
+    #[serde(alias = "frame_id")]
+    frame_id: Option<String>,
+    query: Option<String>,
+    #[serde(default, alias = "fit_all")]
+    fit_all: bool,
+    zoom: Option<f64>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct WhiteboardHighlightArgs {
+    #[serde(alias = "note_id")]
+    note_id: Option<String>,
+    #[serde(default, alias = "element_ids")]
+    element_ids: Vec<String>,
+    query: Option<String>,
+    #[serde(default, alias = "dim_others")]
+    dim_others: bool,
+    #[serde(default)]
+    clear: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WhiteboardAnnotateArgs {
+    #[serde(alias = "note_id")]
+    note_id: Option<String>,
+    #[serde(alias = "element_id")]
+    element_id: Option<String>,
+    query: Option<String>,
+    label: String,
+    #[serde(default)]
+    category: CanvasStickyCategory,
+}
+
+fn match_elements_by_query(doc: &vibevalley_note::canvas::CanvasDocument, query: &str) -> Vec<String> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    doc.elements
+        .iter()
+        .filter_map(|(id, raw)| {
+            let text_hit = ["title", "body", "label", "text", "name"]
+                .iter()
+                .filter_map(|k| raw.get(*k).and_then(|v| v.as_str()))
+                .any(|s| s.to_ascii_lowercase().contains(&needle));
+            (id.to_ascii_lowercase().contains(&needle) || text_hit).then(|| id.clone())
+        })
+        .collect()
+}
+
+/// Server-side [`VoiceToolHost`] connecting MOSS Live voice calls to [`Orchestrator`], `Board`, `Whiteboard`, and `Runtime`.
 pub struct VoiceAgentHost {
     orchestrator: Arc<Orchestrator>,
-    jobs: Arc<Mutex<HashMap<String, ActiveVoiceJob>>>,
     viewport: Arc<Mutex<Option<VoiceViewportContext>>>,
+    canvas_tx: broadcast::Sender<WhiteboardVoiceCommand>,
 }
 
 impl VoiceAgentHost {
     pub fn new(orchestrator: Arc<Orchestrator>) -> Self {
+        let (canvas_tx, _) = broadcast::channel(32);
         Self {
             orchestrator,
-            jobs: Arc::new(Mutex::new(HashMap::new())),
             viewport: Arc::new(Mutex::new(None)),
+            canvas_tx,
         }
     }
 
-    /// Number of currently tracked background voice jobs.
-    pub fn active_job_count(&self) -> usize {
-        self.jobs.lock().len()
+    pub fn subscribe_canvas_commands(&self) -> broadcast::Receiver<WhiteboardVoiceCommand> {
+        self.canvas_tx.subscribe()
     }
 
     /// Updates or clears the active Whiteboard Meeting viewport/selection context.
@@ -190,7 +192,13 @@ impl VoiceAgentHost {
     }
 
     fn resolve_whiteboard_id(&self, explicit: Option<&str>) -> Result<String, String> {
-        if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        let is_placeholder = |s: &str| {
+            matches!(
+                s.to_ascii_lowercase().as_str(),
+                "current" | "active" | "default" | "this" | "whiteboard" | "board" | "canvas" | "none" | "null"
+            )
+        };
+        if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty() && !is_placeholder(s)) {
             return Ok(id.to_owned());
         }
         if let Some(ctx) = self.viewport.lock().as_ref()
@@ -283,6 +291,50 @@ impl VoiceToolHost for VoiceAgentHost {
                         }
                     },
                     "required": ["template"]
+                }),
+            ),
+            VoiceToolSpec::fast(
+                TOOL_WHITEBOARD_FOCUS,
+                "Smoothly pan and zoom the user's whiteboard camera onto specific elements, a frame, a keyword query match, or the whole board (`fitAll`).",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "noteId": { "type": "string", "description": "Optional canvas note ID; defaults to the active whiteboard." },
+                        "elementIds": { "type": "array", "items": { "type": "string" }, "description": "Target element IDs to frame." },
+                        "frameId": { "type": "string", "description": "Optional frame ID to focus." },
+                        "query": { "type": "string", "description": "Optional keyword matching card titles/text if IDs are unknown." },
+                        "fitAll": { "type": "boolean", "description": "Set true to zoom out and show the entire whiteboard." },
+                        "zoom": { "type": "number", "description": "Optional zoom factor (e.g. 0.8 to 1.5)." }
+                    }
+                }),
+            ),
+            VoiceToolSpec::fast(
+                TOOL_WHITEBOARD_HIGHLIGHT,
+                "Spotlight or highlight specific cards/zones on the whiteboard while discussing them, or clear active highlights.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "noteId": { "type": "string", "description": "Optional canvas note ID; defaults to the active whiteboard." },
+                        "elementIds": { "type": "array", "items": { "type": "string" }, "description": "Element IDs to highlight." },
+                        "query": { "type": "string", "description": "Optional keyword matching card titles/text to highlight." },
+                        "dimOthers": { "type": "boolean", "description": "Dim unrelated parts of the canvas for spotlight focus." },
+                        "clear": { "type": "boolean", "description": "Set true to clear all active highlights." }
+                    }
+                }),
+            ),
+            VoiceToolSpec::fast(
+                TOOL_WHITEBOARD_ANNOTATE,
+                "Pin a short callout annotation next to a specific card on the whiteboard and focus/highlight it immediately.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "noteId": { "type": "string", "description": "Optional canvas note ID; defaults to the active whiteboard." },
+                        "elementId": { "type": "string", "description": "Target element ID to annotate next to." },
+                        "query": { "type": "string", "description": "Optional keyword matching the target card if elementId is unknown." },
+                        "label": { "type": "string", "description": "Short annotation callout text." },
+                        "category": { "type": "string", "enum": ["topic", "decision", "risk", "todo"], "description": "Annotation category tone." }
+                    },
+                    "required": ["label"]
                 }),
             ),
             VoiceToolSpec::async_dispatch(
@@ -479,6 +531,145 @@ impl VoiceToolHost for VoiceAgentHost {
                         Err(e) => VoiceToolResult::err(e.message),
                     }
                 }
+                TOOL_WHITEBOARD_FOCUS => {
+                    let args: WhiteboardFocusArgs = if call.arguments.trim().is_empty() {
+                        WhiteboardFocusArgs::default()
+                    } else {
+                        match call.parse_arguments() {
+                            Ok(parsed) => parsed,
+                            Err(e) => return VoiceToolResult::err(format!("invalid `{TOOL_WHITEBOARD_FOCUS}` arguments: {e}")),
+                        }
+                    };
+                    let note_id = match self.resolve_whiteboard_id(args.note_id.as_deref()) {
+                        Ok(id) => id,
+                        Err(e) => return VoiceToolResult::err(e),
+                    };
+                    let mut target_ids = args.element_ids;
+                    if let Some(fid) = args.frame_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+                        target_ids.push(fid);
+                    }
+                    if target_ids.is_empty()
+                        && let Some(query) = args.query.as_deref()
+                        && let Ok((_, doc)) = self.orchestrator.note.canvas_read_document(&note_id).await
+                    {
+                        target_ids = match_elements_by_query(&doc, query);
+                    }
+                    let fit_all = args.fit_all || target_ids.is_empty();
+                    let _ = self.canvas_tx.send(WhiteboardVoiceCommand::Focus {
+                        note_id: note_id.clone(),
+                        element_ids: target_ids.clone(),
+                        fit_all,
+                        zoom: args.zoom,
+                    });
+                    VoiceToolResult::ok(
+                        json!({
+                            "noteId": note_id,
+                            "focusedIds": target_ids,
+                            "fitAll": fit_all,
+                        })
+                        .to_string(),
+                    )
+                }
+                TOOL_WHITEBOARD_HIGHLIGHT => {
+                    let args: WhiteboardHighlightArgs = if call.arguments.trim().is_empty() {
+                        WhiteboardHighlightArgs::default()
+                    } else {
+                        match call.parse_arguments() {
+                            Ok(parsed) => parsed,
+                            Err(e) => return VoiceToolResult::err(format!("invalid `{TOOL_WHITEBOARD_HIGHLIGHT}` arguments: {e}")),
+                        }
+                    };
+                    let note_id = match self.resolve_whiteboard_id(args.note_id.as_deref()) {
+                        Ok(id) => id,
+                        Err(e) => return VoiceToolResult::err(e),
+                    };
+                    let mut target_ids = if args.clear { Vec::new() } else { args.element_ids };
+                    if !args.clear
+                        && target_ids.is_empty()
+                        && let Some(query) = args.query.as_deref()
+                        && let Ok((_, doc)) = self.orchestrator.note.canvas_read_document(&note_id).await
+                    {
+                        target_ids = match_elements_by_query(&doc, query);
+                    }
+                    let clear = args.clear || target_ids.is_empty();
+                    let _ = self.canvas_tx.send(WhiteboardVoiceCommand::Highlight {
+                        note_id: note_id.clone(),
+                        element_ids: target_ids.clone(),
+                        dim_others: args.dim_others && !clear,
+                        clear,
+                    });
+                    VoiceToolResult::ok(
+                        json!({
+                            "noteId": note_id,
+                            "highlightedIds": target_ids,
+                            "cleared": clear,
+                        })
+                        .to_string(),
+                    )
+                }
+                TOOL_WHITEBOARD_ANNOTATE => {
+                    let args: WhiteboardAnnotateArgs = match call.parse_arguments() {
+                        Ok(parsed) => parsed,
+                        Err(e) => return VoiceToolResult::err(format!("invalid `{TOOL_WHITEBOARD_ANNOTATE}` arguments: {e}")),
+                    };
+                    let note_id = match self.resolve_whiteboard_id(args.note_id.as_deref()) {
+                        Ok(id) => id,
+                        Err(e) => return VoiceToolResult::err(e),
+                    };
+                    let label = args.label.trim().to_owned();
+                    if label.is_empty() {
+                        return VoiceToolResult::err("annotation label must be non-empty");
+                    }
+                    let mut anchor_id = args.element_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                    if anchor_id.is_none()
+                        && let Some(query) = args.query.as_deref()
+                        && let Ok((_, doc)) = self.orchestrator.note.canvas_read_document(&note_id).await
+                    {
+                        anchor_id = match_elements_by_query(&doc, query).into_iter().next();
+                    }
+                    let req = NoteCanvasAddStickyRequest {
+                        id: note_id.clone(),
+                        category: args.category,
+                        title: label,
+                        body: None,
+                        sticky_id: None,
+                        frame_id: None,
+                        near_element_id: anchor_id,
+                        x: None,
+                        y: None,
+                        w: None,
+                        h: None,
+                        agent: Some(voice_presence("标注重点…")),
+                        origin: Some(format!("voice:{DEFAULT_ORCHESTRATOR}")),
+                        summary: Some("Add whiteboard annotation from voice meeting".to_owned()),
+                    };
+                    let maker = voice_maker();
+                    match self.orchestrator.note.canvas_add_sticky(&maker, &req).await {
+                        Ok(res) => {
+                            let _ = self.canvas_tx.send(WhiteboardVoiceCommand::Focus {
+                                note_id: note_id.clone(),
+                                element_ids: res.created_ids.clone(),
+                                fit_all: false,
+                                zoom: None,
+                            });
+                            let _ = self.canvas_tx.send(WhiteboardVoiceCommand::Highlight {
+                                note_id: note_id.clone(),
+                                element_ids: res.created_ids.clone(),
+                                dim_others: false,
+                                clear: false,
+                            });
+                            VoiceToolResult::ok(
+                                json!({
+                                    "noteId": res.note_id,
+                                    "seq": res.seq,
+                                    "createdIds": res.created_ids,
+                                })
+                                .to_string(),
+                            )
+                        }
+                        Err(e) => VoiceToolResult::err(e.message),
+                    }
+                }
                 other => VoiceToolResult::err(format!("unsupported fast voice tool: {other}")),
             }
         })
@@ -500,7 +691,6 @@ impl VoiceToolHost for VoiceAgentHost {
                     Ok(self.spawn_voice_job(
                         "voice-job",
                         "orchestrator.voice_job",
-                        call.name,
                         summary,
                         events,
                         |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
@@ -537,7 +727,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         .to_owned();
 
                     let summary = vibevalley_core::text::clip(&format!("[{agent_label}] {frame_title}: {task}"), 120);
-                    Ok(self.spawn_voice_job("voice-wb", "orchestrator.voice_whiteboard_job", call.name, summary, events, move |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
+                    Ok(self.spawn_voice_job("voice-wb", "orchestrator.voice_whiteboard_job", summary, events, move |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
                         let maker = voice_maker();
                         let alloc_req = NoteCanvasAllocateFrameRequest {
                             id: note_id.clone(),
@@ -572,13 +762,6 @@ impl VoiceToolHost for VoiceAgentHost {
                             }
                         };
 
-                        let _ = events
-                            .send(VoiceBackgroundEvent::WorkerProgress {
-                                job_id: job_id_bg.clone(),
-                                summary: format!("Allocated frame `{}` ({})", frame.title, frame.frame_id),
-                            })
-                            .await;
-
                         let prompt = format!(
                             "Whiteboard collaborative meeting dispatch (job={job_id_bg}, agent={agent_label}):\n\
                              Target whiteboard noteId: `{note_id}`\n\
@@ -595,33 +778,6 @@ impl VoiceToolHost for VoiceAgentHost {
             }
         })
     }
-
-    fn steer_job<'a>(&'a self, job_id: &'a str, instruction: &'a str) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let exists = self.jobs.lock().contains_key(job_id);
-            if !exists {
-                return Err(format!("unknown voice job `{job_id}`"));
-            }
-            let prompt = format!("[steer {job_id}] {}", instruction.trim());
-            if self.orchestrator.brief(prompt).await.is_none() {
-                return Err("orchestrator is unavailable to accept steering instruction".into());
-            }
-            Ok(())
-        })
-    }
-
-    fn cancel_job<'a>(&'a self, job_id: &'a str, _reason: Option<&'a str>) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let job = self.jobs.lock().remove(job_id);
-            if let Some(job) = job {
-                job.cancel.cancel();
-                self.orchestrator.stop(None).await;
-                Ok(())
-            } else {
-                Err(format!("unknown voice job `{job_id}`"))
-            }
-        })
-    }
 }
 
 impl VoiceAgentHost {
@@ -629,7 +785,6 @@ impl VoiceAgentHost {
         &self,
         id_prefix: &str,
         task_name: &'static str,
-        tool_name: String,
         summary: String,
         events: mpsc::Sender<VoiceBackgroundEvent>,
         body: F,
@@ -640,26 +795,13 @@ impl VoiceAgentHost {
     {
         let job_id = format!("{id_prefix}-{}", uuid::Uuid::now_v7());
         let cancel = CancellationToken::new();
-        self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
 
         let orchestrator = self.orchestrator.clone();
-        let jobs_bg = self.jobs.clone();
         let job_id_bg = job_id.clone();
         let cancel_bg = cancel.clone();
         let summary_bg = summary.clone();
 
         self.orchestrator.ctx.spawn(task_name, async move {
-            let _guard = JobGuard {
-                jobs: jobs_bg,
-                job_id: job_id_bg.clone(),
-            };
-            let _ = events
-                .send(VoiceBackgroundEvent::WorkerStarted {
-                    job_id: job_id_bg.clone(),
-                    tool_name,
-                    summary: summary_bg.clone(),
-                })
-                .await;
             body(orchestrator, job_id_bg, summary_bg, cancel_bg, events).await;
         });
 
@@ -716,18 +858,8 @@ async fn run_voice_brief_and_report(
 }
 
 impl Orchestrator {
-    /// Builds a [`LoopDispatcher`] wrapping this orchestrator's durable text loop.
-    pub fn loop_dispatcher(self: &Arc<Self>) -> LoopDispatcher {
-        LoopDispatcher::new(Arc::new(OrchestratorTextLoop::new(self.clone())))
-    }
-
     /// Creates a [`VoiceAgentHost`] wired to this orchestrator, `Board`, and `Runtime`.
     pub fn voice_agent_host(self: &Arc<Self>) -> Arc<VoiceAgentHost> {
         Arc::new(VoiceAgentHost::new(self.clone()))
-    }
-
-    /// Factory constructing a [`VoiceAgent`] connected to this orchestrator's [`VoiceAgentHost`].
-    pub fn build_voice_agent(self: &Arc<Self>, config: VoiceAgentConfig) -> VoiceAgent {
-        VoiceAgent::new(config, self.voice_agent_host())
     }
 }

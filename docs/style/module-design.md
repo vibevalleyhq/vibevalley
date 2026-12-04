@@ -58,7 +58,7 @@
 
 ## 工具
 
-API 细节见 [vv-typescript](.agents/skills/vv-typescript/SKILL.md)，验收见 [开发](docs/development.md) 与 [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md)。
+API 细节见 [apps/AGENTS.md](apps/AGENTS.md)，验收见 [开发](docs/development.md) 与 [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md)。
 
 | 边界 | 工具 | 限制 |
 |---|---|---|

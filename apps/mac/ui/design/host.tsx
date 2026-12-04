@@ -212,6 +212,18 @@ export interface DesignRichNative {
   ) => JSX.Element;
 }
 
+export interface DesignMarkdownAttachmentImage {
+  readonly id: string;
+  readonly alt: string;
+  readonly rawUrl: string;
+}
+
+export interface DesignMarkdownSegment {
+  readonly kind: string;
+  readonly text?: string | null;
+  readonly items: readonly DesignMarkdownAttachmentImage[];
+}
+
 /** The part of the native `VvCore` module design components use (`infra/rich.gen.ts`, generated from crates/rich). */
 export interface DesignCoreBridge {
   readonly parseCompareSpec?: (raw: string) => CompareSpec | null;
@@ -219,6 +231,8 @@ export interface DesignCoreBridge {
   readonly formatCompareBlock?: (spec: CompareSpec) => string;
   readonly isDualCompare?: (spec: CompareSpec) => boolean;
   readonly wikilinkSegments?: (text: string) => WikiSegment[];
+  readonly extractAttachmentId?: (rawUrl: string) => string | null;
+  readonly splitAttachmentImages?: (text: string) => DesignMarkdownSegment[];
 }
 
 type DesignRichModule = DesignRichNative & DesignCoreBridge;

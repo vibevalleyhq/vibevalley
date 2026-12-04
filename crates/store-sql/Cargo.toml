@@ -27,6 +27,7 @@ vibevalley-execution = { workspace = true, features = ["service"] }
 vibevalley-kit = { workspace = true, features = ["db-sql"] }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
+vibevalley-env = { workspace = true }
 vibevalley-work = { workspace = true, features = ["service"] }
 [dev-dependencies]
 sqlx = { workspace = true }

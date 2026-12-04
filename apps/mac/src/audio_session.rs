@@ -337,6 +337,12 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
         let deadline = vibevalley_kit::task::sleep(SETUP_TIMEOUT);
         tokio::pin!(deadline);
         let mut tick = Ticker::periodic(Duration::from_millis(20));
+        let mut tick_count: u64 = 0;
+        let mut mic_bytes_window: usize = 0;
+        let mut mic_frames_sent_window: usize = 0;
+        let mut ws_text_window: usize = 0;
+        let mut ws_audio_frames_window: usize = 0;
+        let mut ws_audio_bytes_window: usize = 0;
 
         loop {
             tokio::select! {
@@ -347,6 +353,9 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                 }
                 next = reader.recv() => match next {
                     Ok(Incoming::Text(raw)) => {
+                        ws_text_window += 1;
+                        let preview: String = raw.chars().take(180).collect();
+                        tracing::debug!(label = H::LABEL, preview = %preview, "moss.ws.rx_text");
                         for ev in handler.before_text(&mut session) {
                             send_event_or_cancel(&mut writer, &cancel, &ev).await?;
                         }
@@ -373,11 +382,14 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                         }
                     }
                     Ok(Incoming::Audio(bytes)) => {
+                        ws_audio_frames_window += 1;
+                        ws_audio_bytes_window += bytes.len();
                         for ev in handler.on_audio(&mut session, &bytes)? {
                             send_event_or_cancel(&mut writer, &cancel, &ev).await?;
                         }
                     }
                     Ok(Incoming::Closed(closed)) => {
+                        tracing::info!(label = H::LABEL, closed = ?closed, "moss.ws.closed");
                         if let Some(err) = closed.into_error(session.is_live()) {
                             return Err(WireError::Failed(err));
                         }
@@ -389,19 +401,40 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                     if let Some(msg) = outbound
                         && let Some(ev) = handler.on_outbound(&mut session, msg)
                     {
+                        tracing::info!(label = H::LABEL, "moss.ws.tx_outbound");
                         send_event_or_cancel(&mut writer, &cancel, &ev).await?;
                     }
                 }
                 _ = tick.tick(), if session.is_live() => {
+                    tick_count += 1;
                     let MossTick { pre_event, mic_bytes, post_events } = handler.on_tick(&mut session)?;
+                    mic_bytes_window += mic_bytes.len();
                     if let Some(ev) = pre_event {
                         send_event_or_cancel(&mut writer, &cancel, &ev).await?;
                     }
                     for tagged in session.push_mic(&mic_bytes) {
+                        mic_frames_sent_window += 1;
                         send_binary_or_cancel(&mut writer, &cancel, tagged).await?;
                     }
                     for ev in post_events {
                         send_event_or_cancel(&mut writer, &cancel, &ev).await?;
+                    }
+                    if tick_count.is_multiple_of(50) {
+                        tracing::debug!(
+                            label = H::LABEL,
+                            sec = tick_count / 50,
+                            mic_bytes = mic_bytes_window,
+                            mic_ws_frames = mic_frames_sent_window,
+                            rx_text = ws_text_window,
+                            rx_audio_frames = ws_audio_frames_window,
+                            rx_audio_bytes = ws_audio_bytes_window,
+                            "moss.pipeline.1s"
+                        );
+                        mic_bytes_window = 0;
+                        mic_frames_sent_window = 0;
+                        ws_text_window = 0;
+                        ws_audio_frames_window = 0;
+                        ws_audio_bytes_window = 0;
                     }
                 }
             }

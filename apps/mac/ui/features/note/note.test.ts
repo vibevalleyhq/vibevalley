@@ -8,7 +8,7 @@ import { type DocBlock, NOTE_TYPE_SPECS, NOTE_TYPES, NoteTypeValues } from "@vib
 import { formatGenUiAction } from "../../design/code/GenUi";
 import { decodeBase64Utf8 } from "../../infra/attachment";
 import { setCoreBridgeForTest } from "../../infra/rich";
-import { buildDocFromMarkdown, entryPathOf, inferNoteFromName, noteSuffixOf } from "./html";
+import { buildDocFromMarkdown, noteSuffixOf } from "./html";
 import { noteTypeIcon, noteTypeLabel } from "./NoteCard";
 import { elapsedText, presenterHref, presenterOf, stepped } from "./slides";
 
@@ -22,8 +22,7 @@ test("covers all 3+1 NoteType metadata entries, labels, icons, suffixes, and ent
     expect(noteTypeLabel(type).length).toBeGreaterThan(0);
     expect(noteTypeIcon[type].length).toBeGreaterThan(0);
     expect(noteSuffixOf({ noteType: type })).toBe(spec.exportSuffix);
-    expect(entryPathOf(type)).toBe(spec.entryPath);
-    expect(entryPathOf(type)).toMatch(/^structure\//u);
+    expect(spec.entryPath).toMatch(/^structure\//u);
   }
 });
 
@@ -41,18 +40,6 @@ test("regression: all 3+1 NoteType labels render localized Chinese without Engli
   } finally {
     setLocale("en");
   }
-});
-
-test("infers all 3+1 note primitives from canonical filenames and standard formats", () => {
-  expect(inferNoteFromName("notes.doc.md")).toEqual({ title: "notes", noteType: "doc" });
-  expect(inferNoteFromName("notes.md")).toEqual({ title: "notes", noteType: "doc" });
-  expect(inferNoteFromName("spec.markdown")).toEqual({ title: "spec", noteType: "doc" });
-  expect(inferNoteFromName("demo.html")).toEqual({ title: "demo", noteType: "doc" });
-  expect(inferNoteFromName("tracker.base.json")).toEqual({ title: "tracker", noteType: "base" });
-  expect(inferNoteFromName("budget.csv")).toEqual({ title: "budget", noteType: "base" });
-  expect(inferNoteFromName("pipeline.canvas.json")).toEqual({ title: "pipeline", noteType: "canvas" });
-  expect(inferNoteFromName("launch.media.json")).toEqual({ title: "launch", noteType: "media" });
-  expect(inferNoteFromName("plain-title")).toEqual({ title: "plain-title", noteType: "doc" });
 });
 
 test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallback", () => {

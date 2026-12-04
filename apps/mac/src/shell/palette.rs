@@ -54,7 +54,7 @@ impl Shell {
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Reclaim the command palette's QuickJS VM immediately when hidden.
         self.overlays.palette = None;
-        if self.chrome.native_workspace {
+        if self.chrome.is_workspace() {
             self.focus_active_pane(window, cx);
         } else if self.chrome.native_diorama.is_some() {
             window.focus(&self.focus, cx);

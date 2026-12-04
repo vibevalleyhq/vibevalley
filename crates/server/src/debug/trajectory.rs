@@ -162,13 +162,13 @@ async fn voyage_record_path(home: &Path, id: &str) -> Option<PathBuf> {
     if !is_safe_id(id) {
         return None;
     }
-    let candidate = vibevalley_protocol::home::records_dir(home).join(format!("{id}.jsonl"));
+    let candidate = vibevalley_env::home::records_dir(home).join(format!("{id}.jsonl"));
     tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_file()).then_some(candidate)
 }
 
 async fn scan_record_ids(home: &Path) -> Vec<String> {
     let mut ids = Vec::new();
-    let dir = vibevalley_protocol::home::records_dir(home);
+    let dir = vibevalley_env::home::records_dir(home);
     let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
         return ids;
     };

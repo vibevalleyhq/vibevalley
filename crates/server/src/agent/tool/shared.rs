@@ -26,6 +26,15 @@ use crate::note::{ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
 pub(super) const DEFAULT_MCP_ORIGIN: &str = "agent:mcp";
 pub(super) const PRIORITIES: &str = include_str!("../../../assets/tools/priorities.txt");
 
+/// Derives a JSON Schema object for an MCP tool's input type `T`, stripping the top-level `$schema` URI.
+pub(super) fn mcp_input_schema<T: JsonSchema>() -> serde_json::Value {
+    let mut value = schemars::schema_for!(T).to_value();
+    if let serde_json::Value::Object(ref mut map) = value {
+        map.remove("$schema");
+    }
+    value
+}
+
 /// Unified caller identity across internal orchestrator, helper session, and external MCP tools.
 #[derive(Clone, Copy)]
 pub(super) enum ToolCaller<'a> {

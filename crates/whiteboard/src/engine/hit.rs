@@ -117,10 +117,11 @@ pub fn hit_test(
     let rotate_offset = cfg.rotate_offset_px / zoom;
     let stroke_tol = cfg.stroke_tolerance_px / zoom;
 
-    // 1. Handles of currently selected elements (top priority).
+    // 1. Handles of currently selected elements (top priority, skipped when locked).
     if selection.len() == 1
         && let Some(sel_id) = selection.first()
         && let Some(el) = doc.element(sel_id)
+        && !el.locked
     {
         match &el.kind {
             ElementKind::Arrow { from, to, bends, curve, .. } => {

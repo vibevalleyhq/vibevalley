@@ -239,7 +239,7 @@ fn a_farm_call_runs_over_moss_live() {
         vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(wait, rx.recv()).await.ok().flatten() })
     };
     assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
-    assert_eq!(update["session"]["tools"][0]["name"], "ask_orchestrator");
+    assert!(update["session"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "ask_orchestrator"));
     assert!(Session::new(setup).is_ok());
 
     // Words for the call wait until MOSS session becomes live.
@@ -256,18 +256,24 @@ fn a_farm_call_runs_over_moss_live() {
         LiveVoiceOutbound::Commentary { content, .. } if content == "后面的直接送到。"
     ));
 
-    // The model's tool call is put to the orchestrator and answered via typed outbound.
+    // The model's async tool call returns an immediate dispatched ack, then speaks the orchestrator's answer as commentary.
     let asked = ToolCall::new("c1", "ask_orchestrator", r#"{"question":"现在有几张工单？"}"#);
     line.on_tool_call(asked.clone());
     line.on_tool_call(asked);
-    let output = recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap();
-    assert_eq!(
-        output,
-        LiveVoiceOutbound::ToolAnswer {
-            call_id: "c1".into(),
-            output: "一共三张，两张在做。".into(),
+    let ack = recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap();
+    match ack {
+        LiveVoiceOutbound::ToolAnswer { call_id, output } => {
+            assert_eq!(call_id, "c1");
+            let parsed: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(parsed["status"], "dispatched");
         }
-    );
+        other => panic!("expected dispatched ToolAnswer, got {other:?}"),
+    }
+    let spoken = recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap();
+    assert!(matches!(
+        spoken,
+        LiveVoiceOutbound::Commentary { content, .. } if content == "一共三张，两张在做。"
+    ));
     // Duplicate call_id is executed once.
     assert!(recv_timeout(&mut outgoing, Duration::from_millis(300)).is_none());
     assert_eq!(f.model.seen.lock().unwrap().len(), 1);

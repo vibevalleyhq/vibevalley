@@ -1,0 +1,14 @@
+[package]
+name = "vibevalley-env"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VibeValley's typed environment variable registry and on-disk home directory conventions"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+vibevalley-protocol = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

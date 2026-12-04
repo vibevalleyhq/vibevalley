@@ -8,13 +8,12 @@ use vibevalley_workspace::{Axis, PaneKind, ProjectId, TabId};
 use crate::panes::PaneEntity;
 use crate::terminal::SpawnSpec;
 
-use super::super::{DioramaSlot, Shell};
+use super::super::{DioramaSlot, NativeRoute, Shell};
 use super::policy::{TabCloseAction, closed_chat_session_id, non_terminal_tab_busy_label, tab_close_action, terminal_history_path};
 
 impl Shell {
     pub(crate) fn navigate_workbench(&mut self, route: &str, cx: &mut Context<Self>) {
-        self.chrome.native_workspace = false;
-        self.chrome.native_diorama = None;
+        self.chrome.set_native_route(NativeRoute::from_path(route));
         self.chrome.explicit_route = true;
         self.chrome.last_route = Some(route.to_string());
         self.sync_devtools_route(route);
@@ -24,11 +23,10 @@ impl Shell {
     }
 
     pub(crate) fn show_workspace(&mut self, cx: &mut Context<Self>) {
-        if self.chrome.native_workspace && self.chrome.native_diorama.is_none() && self.chrome.last_route.as_deref() == Some("/workspace") {
+        if self.chrome.is_workspace() && self.chrome.native_diorama.is_none() && self.chrome.last_route.as_deref() == Some("/workspace") {
             return;
         }
-        self.chrome.native_workspace = true;
-        self.chrome.native_diorama = None;
+        self.chrome.set_native_route(NativeRoute::Workspace);
         self.chrome.last_route = Some("/workspace".to_string());
         self.ensure_workspace_projects_warm(cx);
         self.sync_devtools_route("/workspace");
@@ -41,12 +39,12 @@ impl Shell {
         if props.get("cwd").is_none() {
             props["cwd"] = json!(self.workspace.ws.active().map(|p| p.root().to_path_buf()));
         }
+        self.chrome.set_native_route(NativeRoute::Farm);
         self.chrome.native_diorama = None;
         let view = cx.new(|cx| crate::diorama::DioramaView::new(scene, props, cx));
         let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::diorama::DioramaEvent, window, cx| {
             this.on_diorama_event(event.clone(), window, cx)
         });
-        self.chrome.native_workspace = false;
         window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx);
         self.chrome.native_diorama = Some(DioramaSlot { view, _sub: sub });
         self.publish_host_debug(cx);
@@ -265,14 +263,14 @@ impl Shell {
             window.focus(&self.focus, cx);
             return;
         }
-        if self.chrome.modal_overlay || (!self.chrome.native_workspace && self.chrome.native_diorama.is_none()) {
+        if self.chrome.modal_overlay || (!self.chrome.is_workspace() && self.chrome.native_diorama.is_none()) {
             let wb_focus = self.chrome.workbench.read(cx).focus_handle(cx);
             if !wb_focus.contains_focused(window, cx) {
                 window.focus(&wb_focus, cx);
             }
             return;
         }
-        if self.chrome.native_workspace {
+        if self.chrome.is_workspace() {
             self.focus_active_pane(window, cx);
         }
     }

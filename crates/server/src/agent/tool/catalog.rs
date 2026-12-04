@@ -6,10 +6,10 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 use serde_json::Value;
-use vibevalley_protocol::mcp_input_schema;
 
 use super::dispatch::{Run, Tool, parse_args};
 use super::registry::{ToolRegistry, Who, Words};
+use super::shared::mcp_input_schema;
 use super::{chat, content, issue, memory, plan, schema, shared};
 
 const DESCRIPTIONS_JSON: &str = include_str!("../../../assets/tools/descriptions.json");

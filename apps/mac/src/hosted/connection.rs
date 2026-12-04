@@ -217,7 +217,7 @@ pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>,
         let url = normalize_url(&raw_url)?;
         let token = match non_empty_trimmed(env_token) {
             Some(tok) => Secret::new(tok),
-            None if is_loopback_url(&url) => vibevalley_protocol::home::announced_info(home)
+            None if is_loopback_url(&url) => vibevalley_env::home::announced_info(home)
                 .filter(|info| normalize_url(&info.url).ok().as_deref() == Some(url.as_str()))
                 .and_then(|info| info.token)
                 .unwrap_or_default(),
@@ -271,7 +271,7 @@ pub fn snapshot(home: &Path, active: &Mode) -> Result<DesktopConnectionSnapshot,
 
 /// Resolves a default display name for this Mac when pairing with a remote Control Plane.
 pub fn default_device_name() -> String {
-    vibevalley_protocol::home::computer_name()
+    vibevalley_env::home::computer_name()
 }
 
 /// Exchanges a one-time pairing code against `POST <base_url>/api/v1/remote/pair/exchange`
@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(loopback.source, ConnectionSource::Env);
         assert_eq!(loopback.mode.url(), Some("http://127.0.0.1:8790"));
 
-        let _announced = vibevalley_protocol::home::announce(dir.path(), "http://127.0.0.1:8790", "vv_local_desktop_tok").unwrap();
+        let _announced = vibevalley_env::home::announce(dir.path(), "http://127.0.0.1:8790", "vv_local_desktop_tok").unwrap();
         let loopback_with_token = resolve_from(dir.path(), Some("http://127.0.0.1:8790"), None, None).unwrap();
         assert_eq!(
             loopback_with_token.mode,

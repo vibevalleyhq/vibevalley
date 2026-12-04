@@ -2,19 +2,100 @@
 //!
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
-use nsh_core::prelude::module;
-use vibevalley_core::{brief, compare, repo, rules, status, tool_preview, trajectory};
+use nsh_core::prelude::{JsObject, SharedString, module};
+use vibevalley_core::{brief, compare, palette, repo, rules, sidebar, status, tool_preview, trajectory};
 use vibevalley_note as note;
 
 use crate::inline_spans::{self, VvInlineSpan};
 use crate::issue_chip;
+use crate::markdown_attachments::{self, VvMarkdownSegment};
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
     CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation,
-    MediaAnnotationRect, SessionEventType, SwitchTarget, ToolPreview, WikiSegment,
+    MediaAnnotationRect, Note, RepoSummary, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview, WikiSegment,
 };
 
 use crate::wire::Wire;
+
+/// Ranked palette matches returned by [`VvCore::rank_palette_entities`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvPaletteRanking {
+    /// Indices into the input `issues` slice, best first.
+    pub issue_indices: Vec<u32>,
+    /// Indices into the input `notes` slice, best first.
+    pub note_indices: Vec<u32>,
+    /// Session IDs across merged `sessions` + `live_sessions`, best first.
+    pub run_ids: Vec<SharedString>,
+}
+
+/// Minimal worktree entry passed into [`VvCore::project_sidebar_tree`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvSidebarWorktreeInput {
+    pub path: SharedString,
+    pub branch: Option<SharedString>,
+    pub main: bool,
+}
+
+/// Minimal host rail project passed into [`VvCore::project_sidebar_tree`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvSidebarProjectInput {
+    pub id: u32,
+    pub name: SharedString,
+    pub path: SharedString,
+    pub main_root: Option<SharedString>,
+    pub branch: Option<SharedString>,
+    pub worktrees: Option<Vec<VvSidebarWorktreeInput>>,
+}
+
+/// One projected worktree/session group returned by [`VvCore::project_sidebar_tree`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvSidebarWorktreeGroup {
+    pub id: SharedString,
+    pub label: SharedString,
+    pub branch: Option<SharedString>,
+    pub path: SharedString,
+    pub is_main: bool,
+    pub active: bool,
+    pub session_agent: Option<SharedString>,
+    pub session_running: bool,
+    pub agent_name: Option<SharedString>,
+    pub issue_label: Option<SharedString>,
+    pub short_hash: Option<SharedString>,
+}
+
+/// One projected repository node returned by [`VvCore::project_sidebar_tree`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvSidebarRepoNode {
+    pub project_id: Option<u32>,
+    pub name: SharedString,
+    pub path: SharedString,
+    pub branch: Option<SharedString>,
+    pub active: bool,
+    pub groups: Vec<VvSidebarWorktreeGroup>,
+    pub vibevalley: bool,
+}
+
+/// One `(path, hint)` entry returned by [`VvCore::disambiguate_repo_paths`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvRepoDisambiguator {
+    pub path: SharedString,
+    pub hint: SharedString,
+}
+
+/// One `(name, path)` pair passed into [`VvCore::disambiguate_repo_paths`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvRepoNamePath {
+    pub name: SharedString,
+    pub path: SharedString,
+}
+
+/// Prepared syntax-highlighted tool output returned by [`VvCore::prepare_tool_output_code`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvPreparedToolOutputCode {
+    pub code: SharedString,
+    pub language: Option<SharedString>,
+    pub meta: Option<SharedString>,
+}
 
 /// Synchronous core computation and projection helpers exported on `"vibevalley/rich"`.
 #[module]
@@ -72,6 +153,20 @@ impl VvCore {
     /// key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more.
     pub fn permission_preview(tool: String, input: Option<String>) -> Option<Wire<ToolPreview>> {
         tool_preview::permission_preview(&tool, input.as_deref()).map(Wire)
+    }
+
+    /// Parses a compact JSON object (1..=6 flat scalar keys) into key/value rows for tool call cards.
+    pub fn parse_compact_input_fields(raw: String) -> Option<Wire<Vec<vibevalley_protocol::ToolField>>> {
+        tool_preview::parse_compact_input_fields(&raw).map(Wire)
+    }
+
+    /// Prepares tool output text for syntax-highlighted rendering (header/line-number stripping and language inference).
+    pub fn prepare_tool_output_code(raw: String, headline: String, target_path: Option<String>) -> Option<VvPreparedToolOutputCode> {
+        tool_preview::prepare_tool_output_code(&raw, &headline, target_path.as_deref()).map(|p| VvPreparedToolOutputCode {
+            code: p.code.into(),
+            language: p.language.map(SharedString::from),
+            meta: p.meta.map(SharedString::from),
+        })
     }
 
     /// Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a
@@ -198,5 +293,102 @@ impl VvCore {
     /// UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`.
     pub fn boundary_at_x(line: String, x: f64, x_height: f64) -> u32 {
         crate::engine::chart::measure::boundary_at_x(&line, x, x_height)
+    }
+
+    /// Extracts a VibeValley attachment ID from `/api/v1/attachment/<id>` or `http(s)://.../api/v1/attachment/<id>`.
+    pub fn extract_attachment_id(raw_url: String) -> Option<String> {
+        markdown_attachments::extract_attachment_id(&raw_url)
+    }
+
+    /// Splits Markdown text around inline `/api/v1/attachment/<id>` images outside fenced/inline code blocks.
+    pub fn split_attachment_images(text: String) -> Vec<VvMarkdownSegment> {
+        markdown_attachments::split_attachment_images(&text)
+    }
+
+    /// Filters and ranks issues, notes, and agent runs for the workspace command palette using Rust pinyin matching.
+    pub fn rank_palette_entities(
+        issues: Wire<Vec<Issue>>,
+        notes: Wire<Vec<Note>>,
+        sessions: Wire<Vec<Session>>,
+        live_sessions: Wire<Vec<SessionView>>,
+        query: String,
+        max: u32,
+    ) -> VvPaletteRanking {
+        let ranked = palette::rank_palette_entities(&issues.0, &notes.0, &sessions.0, &live_sessions.0, &query, max as usize, |text, q| {
+            text.to_lowercase().contains(q) || crate::engine::pinyin::match_continuous(text, q)
+        });
+        VvPaletteRanking {
+            issue_indices: ranked.issue_indices,
+            note_indices: ranked.note_indices,
+            run_ids: ranked.run_ids.into_iter().map(SharedString::from).collect(),
+        }
+    }
+
+    /// Computes parent/grandparent disambiguation hints for repositories sharing the same basename.
+    pub fn disambiguate_repo_paths(repos: Vec<VvRepoNamePath>) -> Vec<VvRepoDisambiguator> {
+        let pairs: Vec<(String, String)> = repos.into_iter().map(|r| (r.name.to_string(), r.path.to_string())).collect();
+        sidebar::disambiguate_repo_paths(&pairs)
+            .into_iter()
+            .map(|(path, hint)| VvRepoDisambiguator {
+                path: path.into(),
+                hint: hint.into(),
+            })
+            .collect()
+    }
+
+    /// Projects the workspace sidebar repository & worktree tree in pure Rust.
+    pub fn project_sidebar_tree(
+        projects: Vec<VvSidebarProjectInput>,
+        vv_repos: Wire<Vec<RepoSummary>>,
+        sessions: Wire<Vec<SessionView>>,
+        issues: Wire<Vec<Issue>>,
+        git_worktrees: Option<Vec<VvSidebarWorktreeInput>>,
+        active_path: String,
+    ) -> Vec<VvSidebarRepoNode> {
+        let to_wt = |w: VvSidebarWorktreeInput| sidebar::SidebarWorktreeInput {
+            path: w.path.to_string(),
+            branch: w.branch.map(|b| b.to_string()),
+            main: w.main,
+        };
+        let core_projects: Vec<sidebar::SidebarProjectInput> = projects
+            .into_iter()
+            .map(|p| sidebar::SidebarProjectInput {
+                id: p.id,
+                name: p.name.to_string(),
+                path: p.path.to_string(),
+                main_root: p.main_root.map(|m| m.to_string()),
+                branch: p.branch.map(|b| b.to_string()),
+                worktrees: p.worktrees.map(|ws| ws.into_iter().map(&to_wt).collect()),
+            })
+            .collect();
+        let core_wts: Option<Vec<sidebar::SidebarWorktreeInput>> = git_worktrees.map(|ws| ws.into_iter().map(to_wt).collect());
+        sidebar::project_sidebar_tree(&core_projects, &vv_repos.0, &sessions.0, &issues.0, core_wts.as_deref(), &active_path)
+            .into_iter()
+            .map(|node| VvSidebarRepoNode {
+                project_id: node.project_id,
+                name: node.name.into(),
+                path: node.path.into(),
+                branch: node.branch.map(SharedString::from),
+                active: node.active,
+                groups: node
+                    .groups
+                    .into_iter()
+                    .map(|g| VvSidebarWorktreeGroup {
+                        id: g.id.into(),
+                        label: g.label.into(),
+                        branch: g.branch.map(SharedString::from),
+                        path: g.path.into(),
+                        is_main: g.is_main,
+                        active: g.active,
+                        session_agent: g.session_agent.map(SharedString::from),
+                        session_running: g.session_running,
+                        agent_name: g.agent_name.map(SharedString::from),
+                        issue_label: g.issue_label.map(SharedString::from),
+                        short_hash: g.short_hash.map(SharedString::from),
+                    })
+                    .collect(),
+                vibevalley: node.vibevalley,
+            })
+            .collect()
     }
 }

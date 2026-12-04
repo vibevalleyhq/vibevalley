@@ -36,13 +36,13 @@ import {
   type DesignTaskPressEvent,
 } from "./host";
 import { Icon } from "./Icon";
-import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject, type DesignJsonRecord } from "./json";
+import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject } from "./json";
 import { Lightbox, type Picture } from "./Lightbox";
 import { RichPreviewModal, type RichPreviewPayload } from "./RichPreviewModal";
 
 const ATTACHMENT_PATH_RE = /^(?:https?:\/\/[^/?#]+)?\/api\/v1\/attachment\/([^/?#\s]+)(?:[?#][^\s]*)?$/iu;
-const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/u;
-const HTML_IMG_RE = /^<img\b([^>]*?)>/iu;
+const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})/u;
+const INLINE_IMG_OR_CODE_RE = /(`+)|!\[([^[\]]*)\]\(([^)\s]+)(?:[^)]*)\)|<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/giu;
 
 interface MarkdownAttachmentImageSpec {
   readonly key: string;
@@ -56,290 +56,111 @@ type MarkdownSegment =
   | { readonly kind: "compare"; readonly raw: string; readonly spec: CompareSpec }
   | { readonly kind: "images"; readonly items: readonly MarkdownAttachmentImageSpec[] };
 
-/** Extracts a VibeValley attachment id from `/api/v1/attachment/<id>` or `http(s)://.../api/v1/attachment/<id>`. */
+/** Extracts a VibeValley attachment id via Rust `VvCore` (with a regex fallback for headless `nsh test`). */
 function extractAttachmentId(rawUrl: string): string | undefined {
+  const native = getDesignCoreBridge()?.extractAttachmentId;
+  if (native) return native(rawUrl) ?? undefined;
   let trimmed = rawUrl.trim();
-  if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) {
-    trimmed = trimmed.slice(1, -1).trim();
-  }
-  const match = ATTACHMENT_PATH_RE.exec(trimmed);
-  if (!match) return undefined;
-  const rawId = match[1] ?? "";
-  if (rawId === "") return undefined;
+  if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) trimmed = trimmed.slice(1, -1).trim();
+  const rawId = ATTACHMENT_PATH_RE.exec(trimmed)?.[1];
+  if (!rawId) return undefined;
   try {
-    const decoded = decodeURIComponent(rawId).trim();
-    return decoded === "" ? undefined : decoded;
+    return decodeURIComponent(rawId).trim() || undefined;
   } catch {
     return rawId;
   }
-}
-
-function isClosingFence(line: string, markerChar: string, minLength: number): boolean {
-  const trimmed = line.replace(/^[ \t]{0,3}/u, "").replace(/[ \t]+$/u, "");
-  if (trimmed.length < minLength) return false;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    if (trimmed[i] !== markerChar) return false;
-  }
-  return true;
-}
-
-function isEscaped(text: string, index: number): boolean {
-  let backslashes = 0;
-  for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 1;
-}
-
-function findInlineCodeEnd(line: string, start: number): { tickLen: number; end: number } | undefined {
-  let tickLen = 0;
-  while (start + tickLen < line.length && line[start + tickLen] === "`") {
-    tickLen += 1;
-  }
-  if (tickLen === 0) return undefined;
-  let pos = start + tickLen;
-  while (pos < line.length) {
-    if (line[pos] === "`") {
-      let run = 0;
-      while (pos + run < line.length && line[pos + run] === "`") run += 1;
-      if (run === tickLen) return { tickLen, end: pos + run };
-      pos += run;
-      continue;
-    }
-    pos += 1;
-  }
-  return undefined;
-}
-
-function extractImageDest(inner: string): string | undefined {
-  const trimmed = inner.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.startsWith("<")) {
-    const close = trimmed.indexOf(">");
-    return close > 1 ? trimmed.slice(1, close).trim() : undefined;
-  }
-  const match = /^(\S+)/u.exec(trimmed);
-  return match?.[1];
-}
-
-function parseMarkdownImageAt(line: string, start: number): { end: number; alt: string; rawUrl: string; attachmentId: string } | undefined {
-  if (line[start] !== "!" || line[start + 1] !== "[" || isEscaped(line, start)) return undefined;
-  let altEnd = -1;
-  for (let i = start + 2; i < line.length; i += 1) {
-    if (line[i] === "\\" && i + 1 < line.length) {
-      i += 1;
-      continue;
-    }
-    if (line[i] === "[") return undefined;
-    if (line[i] === "]") {
-      altEnd = i;
-      break;
-    }
-  }
-  if (altEnd < 0 || line[altEnd + 1] !== "(") return undefined;
-
-  let depth = 1;
-  let quote: string | undefined;
-  let closeParen = -1;
-  for (let i = altEnd + 2; i < line.length; i += 1) {
-    const ch = line[i] ?? "";
-    if (ch === "\\" && i + 1 < line.length) {
-      i += 1;
-      continue;
-    }
-    if (quote !== undefined) {
-      if (ch === quote) quote = undefined;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (ch === "(") {
-      depth += 1;
-      continue;
-    }
-    if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        closeParen = i;
-        break;
-      }
-    }
-  }
-  if (closeParen < 0) return undefined;
-
-  const rawUrl = extractImageDest(line.slice(altEnd + 2, closeParen));
-  if (rawUrl === undefined) return undefined;
-  const attachmentId = extractAttachmentId(rawUrl);
-  if (attachmentId === undefined) return undefined;
-  const alt = line
-    .slice(start + 2, altEnd)
-    .replace(/\\([\\[\]()!*_`])/gu, "$1")
-    .trim();
-  return { end: closeParen + 1, alt, rawUrl, attachmentId };
-}
-
-function parseHtmlAttr(attrs: string, name: string): string | undefined {
-  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "iu");
-  const match = re.exec(attrs);
-  return match ? (match[1] ?? match[2] ?? match[3] ?? "") : undefined;
-}
-
-function parseHtmlAttachmentImageAt(line: string, start: number): { end: number; alt: string; rawUrl: string; attachmentId: string } | undefined {
-  if (line[start] !== "<") return undefined;
-  const match = HTML_IMG_RE.exec(line.slice(start));
-  if (!match) return undefined;
-  const attrs = match[1] ?? "";
-  const rawUrl = parseHtmlAttr(attrs, "src");
-  if (rawUrl === undefined) return undefined;
-  const attachmentId = extractAttachmentId(rawUrl);
-  if (attachmentId === undefined) return undefined;
-  const alt = (parseHtmlAttr(attrs, "alt") ?? "").trim();
-  return { end: start + match[0].length, alt, rawUrl, attachmentId };
-}
-
-type InlineImagePiece =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "image"; readonly id: string; readonly alt: string; readonly rawUrl: string };
-
-function splitLineAttachmentImages(line: string): InlineImagePiece[] {
-  const pieces: InlineImagePiece[] = [];
-  let cursor = 0;
-  let chunkStart = 0;
-
-  const flushText = (end: number) => {
-    if (end > chunkStart) {
-      pieces.push({ kind: "text", text: line.slice(chunkStart, end) });
-    }
-  };
-
-  while (cursor < line.length) {
-    if (line[cursor] === "`") {
-      const codeSpan = findInlineCodeEnd(line, cursor);
-      if (codeSpan) {
-        cursor = codeSpan.end;
-        continue;
-      }
-      while (cursor < line.length && line[cursor] === "`") cursor += 1;
-      continue;
-    }
-
-    if (line[cursor] === "!" && line[cursor + 1] === "[") {
-      const parsed = parseMarkdownImageAt(line, cursor);
-      if (parsed) {
-        flushText(cursor);
-        pieces.push({ kind: "image", id: parsed.attachmentId, alt: parsed.alt, rawUrl: parsed.rawUrl });
-        cursor = parsed.end;
-        chunkStart = cursor;
-        continue;
-      }
-    }
-
-    if (line[cursor] === "<") {
-      const parsed = parseHtmlAttachmentImageAt(line, cursor);
-      if (parsed) {
-        flushText(cursor);
-        pieces.push({ kind: "image", id: parsed.attachmentId, alt: parsed.alt, rawUrl: parsed.rawUrl });
-        cursor = parsed.end;
-        chunkStart = cursor;
-        continue;
-      }
-    }
-
-    cursor += 1;
-  }
-
-  flushText(line.length);
-  return pieces;
 }
 
 function appendMarkdownText(out: MarkdownSegment[], text: string): void {
   const normalized = text.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/gu, "");
   if (normalized.trim() === "") return;
   const last = out.at(-1);
-  if (last?.kind === "markdown") {
-    out[out.length - 1] = { kind: "markdown", text: `${last.text}\n${normalized}` };
-  } else {
-    out.push({ kind: "markdown", text: normalized });
-  }
+  if (last?.kind === "markdown") out[out.length - 1] = { kind: "markdown", text: `${last.text}\n${normalized}` };
+  else out.push({ kind: "markdown", text: normalized });
 }
 
+function pushImageSegment(out: MarkdownSegment[], spec: MarkdownAttachmentImageSpec): void {
+  const last = out.at(-1);
+  if (last?.kind === "images") out[out.length - 1] = { kind: "images", items: [...last.items, spec] };
+  else out.push({ kind: "images", items: [spec] });
+}
+
+/** Splits Markdown around inline attachment images via Rust `VvCore` (with a lightweight fallback for headless `nsh test`). */
 function splitMarkdownAttachmentImages(text: string, counter: { next: number }): MarkdownSegment[] {
   if (text === "") return [];
   if (!text.includes("/api/v1/attachment/")) return [{ kind: "markdown", text }];
+  const native = getDesignCoreBridge()?.splitAttachmentImages;
+  if (native) {
+    return native(text).flatMap<MarkdownSegment>((seg) => {
+      if (seg.kind === "images" && seg.items.length > 0) {
+        return [{ kind: "images", items: seg.items.map((it) => ({ key: `img:${counter.next++}`, id: it.id, alt: it.alt, rawUrl: it.rawUrl })) }];
+      }
+      return seg.text ? [{ kind: "markdown", text: seg.text }] : [];
+    });
+  }
 
-  const lines = text.split(/\r?\n/u);
+  // Headless `nsh test` fallback when native `VvCore` is unavailable.
   const out: MarkdownSegment[] = [];
   let mdLines: string[] = [];
   let fenceChar: string | undefined;
   let fenceLen = 0;
-
-  const flushMarkdownLines = () => {
+  const flushMd = () => {
     if (mdLines.length === 0) return;
     appendMarkdownText(out, mdLines.join("\n"));
     mdLines = [];
   };
 
-  const pushImage = (img: { id: string; alt: string; rawUrl: string }) => {
-    const spec: MarkdownAttachmentImageSpec = { key: `img:${counter.next++}`, id: img.id, alt: img.alt, rawUrl: img.rawUrl };
-    const last = out.at(-1);
-    if (last?.kind === "images") {
-      out[out.length - 1] = { kind: "images", items: [...last.items, spec] };
-    } else {
-      out.push({ kind: "images", items: [spec] });
-    }
-  };
-
-  for (const line of lines) {
-    if (fenceChar === undefined) {
-      const open = FENCE_OPEN_RE.exec(line);
-      if (open) {
-        const marker = open[1] ?? "";
-        fenceChar = marker[0];
-        fenceLen = marker.length;
-        mdLines.push(line);
-        continue;
-      }
-    } else {
+  for (const line of text.split(/\r?\n/u)) {
+    if (fenceChar !== undefined) {
       mdLines.push(line);
-      if (isClosingFence(line, fenceChar, fenceLen)) {
-        fenceChar = undefined;
-        fenceLen = 0;
-      }
+      const tLine = line.trim();
+      if (tLine.length >= fenceLen && [...tLine].every((c) => c === fenceChar)) fenceChar = undefined;
       continue;
     }
-
+    const open = FENCE_OPEN_RE.exec(line);
+    if (open?.[1]) {
+      fenceChar = open[1][0];
+      fenceLen = open[1].length;
+      mdLines.push(line);
+      continue;
+    }
     if (!line.includes("/api/v1/attachment/")) {
       mdLines.push(line);
       continue;
     }
 
-    const pieces = splitLineAttachmentImages(line);
-    if (!pieces.some((p) => p.kind === "image")) {
-      mdLines.push(line);
-      continue;
-    }
-
+    let cursor = 0;
     let lineBuf = "";
-    for (const piece of pieces) {
-      if (piece.kind === "text") {
-        lineBuf += piece.text;
+    let found = false;
+    let inCodeTicks = 0;
+    INLINE_IMG_OR_CODE_RE.lastIndex = 0;
+    for (let m = INLINE_IMG_OR_CODE_RE.exec(line); m !== null; m = INLINE_IMG_OR_CODE_RE.exec(line)) {
+      const ticks = m[1];
+      if (ticks !== undefined) {
+        if (inCodeTicks === 0) inCodeTicks = ticks.length;
+        else if (ticks.length === inCodeTicks) inCodeTicks = 0;
         continue;
       }
-      if (lineBuf.trim() !== "") {
-        mdLines.push(lineBuf.trimEnd());
-      }
-      flushMarkdownLines();
+      if (inCodeTicks > 0) continue;
+      const rawUrl = m[3] ?? m[4] ?? m[5] ?? m[6];
+      const id = rawUrl ? extractAttachmentId(rawUrl) : undefined;
+      if (!rawUrl || !id) continue;
+      found = true;
+      lineBuf += line.slice(cursor, m.index);
+      if (lineBuf.trim() !== "") mdLines.push(lineBuf.trimEnd());
+      flushMd();
       lineBuf = "";
-      pushImage(piece);
+      pushImageSegment(out, { key: `img:${counter.next++}`, id, alt: (m[2] ?? "").trim(), rawUrl });
+      cursor = m.index + m[0].length;
     }
-    if (lineBuf.trim() !== "") {
-      mdLines.push(lineBuf.trimStart());
+    if (!found) {
+      mdLines.push(line);
+    } else {
+      const tail = lineBuf + line.slice(cursor);
+      if (tail.trim() !== "") mdLines.push(tail.trimStart());
     }
   }
-
-  flushMarkdownLines();
+  flushMd();
   return out;
 }
 
@@ -560,71 +381,41 @@ function MarkdownAttachmentImage(props: {
   );
 }
 
-function isCompareAnnotationSide(value: string): value is CompareAnnotationSide {
-  return (CompareAnnotationSideValues as readonly string[]).includes(value);
-}
-
-function isCompareAnnotationTone(value: string): value is CompareAnnotationTone {
-  return (CompareAnnotationToneValues as readonly string[]).includes(value);
-}
-
-function parseCompareImageFallback(raw: DesignJsonRecord[string]): CompareImage | undefined {
-  const obj = asDesignJsonObject(raw);
-  if (!obj) return undefined;
-  const attachment = designJsonStr(obj, "attachment")?.trim();
-  const url = designJsonStr(obj, "url")?.trim();
-  if (!attachment && !url) return undefined;
-  const label = designJsonStr(obj, "label");
-  return {
-    ...(attachment ? { attachment } : {}),
-    ...(url ? { url } : {}),
-    ...(label !== undefined ? { label } : {}),
-  };
-}
-
-function parseCompareAnnotationFallback(raw: DesignJsonRecord[string]): CompareAnnotation | undefined {
-  const obj = asDesignJsonObject(raw);
-  if (!obj) return undefined;
-  const n = obj.n;
-  const note = designJsonStr(obj, "note");
-  const rectRaw = designJsonArr(obj, "rect");
-  if (typeof n !== "number" || !Number.isFinite(n) || note === undefined || !rectRaw || rectRaw.length !== 4) return undefined;
-  const [r0, r1, r2, r3] = rectRaw;
-  if (typeof r0 !== "number" || typeof r1 !== "number" || typeof r2 !== "number" || typeof r3 !== "number") return undefined;
-  const sideRaw = designJsonStr(obj, "side");
-  const toneRaw = designJsonStr(obj, "tone");
-  return {
-    n,
-    rect: [r0, r1, r2, r3],
-    note,
-    ...(sideRaw !== undefined && isCompareAnnotationSide(sideRaw) ? { side: sideRaw } : {}),
-    ...(toneRaw !== undefined && isCompareAnnotationTone(toneRaw) ? { tone: toneRaw } : {}),
-  };
-}
-
 function parseCompareJsonForFallback(raw: string): CompareSpec | undefined {
   const fromRust = parseCompareSpec(raw);
   if (fromRust) return fromRust;
   const parsed = parseDesignJsonObject(raw);
   if (!parsed) return undefined;
-  const before = parseCompareImageFallback(parsed.before);
-  const after = parseCompareImageFallback(parsed.after);
-  const image = parseCompareImageFallback(parsed.image);
+  const readImg = (v: unknown): CompareImage | undefined => {
+    const o = asDesignJsonObject(v);
+    const attachment = o ? designJsonStr(o, "attachment")?.trim() : undefined;
+    const url = o ? designJsonStr(o, "url")?.trim() : undefined;
+    if (!attachment && !url) return undefined;
+    const label = o ? designJsonStr(o, "label") : undefined;
+    return { ...(attachment ? { attachment } : {}), ...(url ? { url } : {}), ...(label !== undefined ? { label } : {}) };
+  };
+  const before = readImg(parsed.before);
+  const after = readImg(parsed.after);
+  const image = readImg(parsed.image);
   if (!before && !after && !image) return undefined;
   const title = designJsonStr(parsed, "title");
-  const rawAnnotations = designJsonArr(parsed, "annotations");
-  const annotations = rawAnnotations
-    ? rawAnnotations.flatMap((entry) => {
-        const ann = parseCompareAnnotationFallback(entry);
-        return ann ? [ann] : [];
-      })
-    : undefined;
+  const annotations = designJsonArr(parsed, "annotations")?.flatMap<CompareAnnotation>((entry) => {
+    const o = asDesignJsonObject(entry);
+    const rect = o ? designJsonArr(o, "rect") : undefined;
+    const note = o ? designJsonStr(o, "note") : undefined;
+    if (!o || typeof o.n !== "number" || !Number.isFinite(o.n) || note === undefined || rect?.length !== 4) return [];
+    const [r0, r1, r2, r3] = rect;
+    if (typeof r0 !== "number" || typeof r1 !== "number" || typeof r2 !== "number" || typeof r3 !== "number") return [];
+    const side = CompareAnnotationSideValues.find((s): s is CompareAnnotationSide => s === designJsonStr(o, "side"));
+    const tone = CompareAnnotationToneValues.find((x): x is CompareAnnotationTone => x === designJsonStr(o, "tone"));
+    return [{ n: o.n, rect: [r0, r1, r2, r3], note, ...(side ? { side } : {}), ...(tone ? { tone } : {}) }];
+  });
   return {
     ...(title !== undefined ? { title } : {}),
-    ...(before !== undefined ? { before } : {}),
-    ...(after !== undefined ? { after } : {}),
-    ...(image !== undefined ? { image } : {}),
-    ...(annotations !== undefined ? { annotations } : {}),
+    ...(before ? { before } : {}),
+    ...(after ? { after } : {}),
+    ...(image ? { image } : {}),
+    ...(annotations ? { annotations } : {}),
   };
 }
 
@@ -818,31 +609,30 @@ export function Markdown(props: MarkdownProps) {
     lightboxAt.set(at);
   };
 
+  const Chunk = (p: { readonly text: string; readonly class?: string | undefined }) => (
+    <MarkdownChunk
+      text={p.text}
+      class={p.class}
+      size={size()}
+      baseDir={props.baseDir ?? undefined}
+      mentions={props.mentions}
+      streaming={props.streaming}
+      selectable={props.selectable}
+      onIssuePress={props.onIssuePress}
+      onMentionPress={props.onMentionPress}
+      onTaskPress={props.onTaskPress}
+      onCodeCopy={props.onCodeCopy}
+      onGenUiAction={handleGenUiAction}
+      onDiagramPress={handleDiagramPress}
+      onOpenLink={openLink}
+      onDefaultIssuePress={openIssue}
+      onOpenFallbackImage={openFallbackImage}
+    />
+  );
+
   return (
     <>
-      <If
-        when={hasRichSegments()}
-        else={
-          <MarkdownChunk
-            text={props.text}
-            class={props.class}
-            size={size()}
-            baseDir={props.baseDir ?? undefined}
-            mentions={props.mentions}
-            streaming={props.streaming}
-            selectable={props.selectable}
-            onIssuePress={props.onIssuePress}
-            onMentionPress={props.onMentionPress}
-            onTaskPress={props.onTaskPress}
-            onCodeCopy={props.onCodeCopy}
-            onGenUiAction={handleGenUiAction}
-            onDiagramPress={handleDiagramPress}
-            onOpenLink={openLink}
-            onDefaultIssuePress={openIssue}
-            onOpenFallbackImage={openFallbackImage}
-          />
-        }
-      >
+      <If when={hasRichSegments()} else={<Chunk text={props.text} class={props.class} />}>
         <View testID="markdown-compare-flow" class={`min-w-0 gap-2 ${props.class ?? ""}`}>
           <Each of={keyedSegments()} key={(seg) => seg.key}>
             {(seg) => (
@@ -858,25 +648,11 @@ export function Markdown(props: MarkdownProps) {
                       return s.kind === "images" ? s.items : undefined;
                     })()}
                     else={
-                      <MarkdownChunk
+                      <Chunk
                         text={(() => {
                           const s = seg();
                           return s.kind === "markdown" ? s.text : "";
                         })()}
-                        size={size()}
-                        baseDir={props.baseDir ?? undefined}
-                        mentions={props.mentions}
-                        streaming={props.streaming}
-                        selectable={props.selectable}
-                        onIssuePress={props.onIssuePress}
-                        onMentionPress={props.onMentionPress}
-                        onTaskPress={props.onTaskPress}
-                        onCodeCopy={props.onCodeCopy}
-                        onGenUiAction={handleGenUiAction}
-                        onDiagramPress={handleDiagramPress}
-                        onOpenLink={openLink}
-                        onDefaultIssuePress={openIssue}
-                        onOpenFallbackImage={openFallbackImage}
                       />
                     }
                   >

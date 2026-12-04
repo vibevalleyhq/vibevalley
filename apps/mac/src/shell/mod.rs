@@ -23,7 +23,9 @@ mod tests;
 pub use devtools::devtools_enabled;
 pub use menus::{Hide, HideOthers, Quit, ShowAll, bind_keys, update_menus};
 pub use pane_layout::{numbered_titles, tab_title};
-pub use slots::{ChatTabStatus, CodeViewportSlot, DioramaSlot, GitSummary, InspectorSlot, Palette, PaneSlot, ProjectView, TerminalSlot};
+pub use slots::{
+    ChatTabStatus, CodeViewportSlot, DioramaSlot, GitSummary, InspectorSlot, Palette, PaneSlot, ProjectView, TerminalSlot, WhiteboardViewportSlot,
+};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -71,6 +73,34 @@ pub struct WorkspaceProjects {
     pub(super) summaries_gen: u64,
 }
 
+/// Which route currently owns the native GPUI overlay slot above the hosted workbench.
+/// Enforces mutual exclusion so leaving a route can never leave a stale native surface behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NativeRoute {
+    #[default]
+    None,
+    Workspace,
+    Code,
+    Notes,
+    Farm,
+}
+
+impl NativeRoute {
+    pub fn from_path(path: &str) -> Self {
+        if path == "/workspace" {
+            Self::Workspace
+        } else if path == "/code" || path.starts_with("/code/") {
+            Self::Code
+        } else if path == "/notes" || path.starts_with("/notes/") || path == "/library" || path.starts_with("/library/") {
+            Self::Notes
+        } else if path == "/farm" || path.starts_with("/farm/") {
+            Self::Farm
+        } else {
+            Self::None
+        }
+    }
+}
+
 /// Hosted chrome surfaces, layout visibility/widths, active route, and drag/resize tracking.
 pub struct HostChrome {
     pub main_window: AnyWindowHandle,
@@ -80,9 +110,9 @@ pub struct HostChrome {
     pub inspector: Option<InspectorSlot>,
     pub(super) inspector_retention: inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
-    pub native_workspace: bool,
-    pub native_code: bool,
+    pub native_route: NativeRoute,
     pub code_viewport: CodeViewportSlot,
+    pub whiteboard_viewport: WhiteboardViewportSlot,
     pub native_diorama: Option<DioramaSlot>,
     pub modal_overlay: bool,
     pub global_rail_width: f32,
@@ -123,10 +153,75 @@ pub struct Shell {
     pub(super) _subs: Vec<Subscription>,
 }
 
+/// The single native GPUI surface (if any) rendered above the hosted workbench on this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveNativeSurface {
+    None,
+    Workspace,
+    Code,
+    Whiteboard,
+    Farm,
+}
+
+impl HostChrome {
+    pub fn is_workspace(&self) -> bool {
+        self.native_route == NativeRoute::Workspace
+    }
+
+    pub fn is_code(&self) -> bool {
+        self.native_route == NativeRoute::Code
+    }
+
+    /// Resolves the single active native GPUI surface for this frame.
+    pub fn active_native_surface(&self) -> ActiveNativeSurface {
+        match self.native_route {
+            NativeRoute::None => ActiveNativeSurface::None,
+            NativeRoute::Workspace => ActiveNativeSurface::Workspace,
+            NativeRoute::Code if self.code_viewport.has_view() => ActiveNativeSurface::Code,
+            NativeRoute::Notes if self.whiteboard_viewport.has_view() => ActiveNativeSurface::Whiteboard,
+            NativeRoute::Farm if self.native_diorama.is_some() => ActiveNativeSurface::Farm,
+            _ => ActiveNativeSurface::None,
+        }
+    }
+
+    /// Returns true if `(x, y)` falls inside the active native GPUI surface (outside the global rail).
+    pub fn point_in_native_surface(&self, x: f32, y: f32) -> bool {
+        if x < self.global_rail_width {
+            return false;
+        }
+        match self.active_native_surface() {
+            ActiveNativeSurface::None => false,
+            ActiveNativeSurface::Workspace | ActiveNativeSurface::Farm => true,
+            ActiveNativeSurface::Code => x >= self.code_viewport.left && y >= self.code_viewport.top,
+            ActiveNativeSurface::Whiteboard => self.whiteboard_viewport.contains_point(x, y),
+        }
+    }
+
+    /// Switches `native_route` and eagerly deactivates any native GPUI slot that does not belong to it.
+    /// Returns `true` if a whiteboard or code viewport slot was cleared.
+    pub fn set_native_route(&mut self, next: NativeRoute) -> bool {
+        self.native_route = next;
+        let mut cleared = false;
+        if next != NativeRoute::Notes && self.whiteboard_viewport.active {
+            self.whiteboard_viewport.active = false;
+            cleared = true;
+        }
+        if next != NativeRoute::Code && self.code_viewport.active {
+            self.code_viewport.active = false;
+            cleared = true;
+        }
+        if next != NativeRoute::Farm && self.native_diorama.is_some() {
+            self.native_diorama = None;
+            cleared = true;
+        }
+        cleared
+    }
+}
+
 impl Shell {
     /// The sidebar view while the native workspace sidebar is shown; when hidden it stays briefly before resetting to deferred.
     pub(super) fn shown_sidebar(&self) -> Option<&Entity<HostedView>> {
-        should_start_sidebar(self.chrome.native_workspace, self.chrome.sidebar_visible).then_some(&self.chrome.sidebar)
+        should_start_sidebar(self.chrome.is_workspace(), self.chrome.sidebar_visible).then_some(&self.chrome.sidebar)
     }
 
     /// The inspector slot while the inspector is mounted in the native workspace; a hidden one may still be kept alive briefly.
@@ -134,7 +229,7 @@ impl Shell {
         self.chrome
             .inspector
             .as_ref()
-            .filter(|_| self.chrome.native_workspace && self.chrome.inspector_open)
+            .filter(|_| self.chrome.is_workspace() && self.chrome.inspector_open)
     }
 }
 
@@ -177,8 +272,9 @@ pub(super) fn visible_pane_tabs(
 }
 
 impl Shell {
-    /// Native web views in HTML previews ignore GPUI's draw order, so every file viewer that is not drawn this frame is told to hide.
-    pub(super) fn sync_file_viewer_occlusion(&self, workspace_shown: bool, cx: &mut gpui::Context<Self>) {
+    /// Native web views in HTML previews ignore GPUI's draw order, so every file viewer (both workspace
+    /// panes and `/code`'s native file viewport) that is not drawn this frame is told to hide.
+    pub(super) fn sync_file_viewer_occlusion(&self, workspace_shown: bool, code_file_shown: bool, cx: &mut gpui::Context<Self>) {
         let active = self.workspace.ws.active();
         let active_pid = active.map(|p| p.id());
         let visible = visible_pane_tabs(active.map(|p| &p.layout), workspace_shown);
@@ -193,6 +289,9 @@ impl Shell {
             .collect();
         for (viewer, shown) in viewers {
             viewer.update(cx, |v, cx| v.set_occluded(!shown, cx));
+        }
+        if let Some((_, viewer)) = &self.chrome.code_viewport.file {
+            viewer.update(cx, |v, cx| v.set_occluded(!code_file_shown, cx));
         }
     }
 }

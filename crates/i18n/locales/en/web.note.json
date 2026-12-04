@@ -113,7 +113,11 @@
     "bookmarkOpen": "Open URL",
     "bookmarkEdit": "Edit bookmark",
     "titleOptional": "Title (optional)",
-    "mediaKind": { "image": "Image", "video": "Video", "audio": "Audio" },
+    "mediaKind": {
+      "image": "Image",
+      "video": "Video",
+      "audio": "Audio"
+    },
     "descOptional": "Description (optional)",
     "columnsCount": "{n} Columns",
     "slideLabel": "Slide {n}",
@@ -154,7 +158,12 @@
     "diagramPreviewError": "Syntax error; showing last valid render",
     "diagramEmpty": "No diagram source yet. Edit it from the top right.",
     "kpiDelta": "Change",
-    "kpiTones": { "info": "Neutral", "ok": "Better", "warn": "Watch", "bad": "Worse" },
+    "kpiTones": {
+      "info": "Neutral",
+      "ok": "Better",
+      "warn": "Watch",
+      "bad": "Worse"
+    },
     "baseRowsAll": "All rows",
     "baseRowsLimit": "{n} rows",
     "reviewTemplateTitle": "Visual Review Matrix",
@@ -204,41 +213,146 @@
     "slashMore": "More blocks ({n})",
     "slashLess": "Fewer blocks",
     "slash": {
-      "prose": { "label": "Text", "desc": "Plain paragraph with wikilinks and #issue refs" },
-      "heading1": { "label": "Heading 1", "desc": "Large section heading" },
-      "heading2": { "label": "Heading 2", "desc": "Medium section heading" },
-      "heading3": { "label": "Heading 3", "desc": "Small subsection heading" },
-      "listBullet": { "label": "Bulleted List", "desc": "Unordered list of items" },
-      "listOrdered": { "label": "Numbered List", "desc": "Ordered list with numbers" },
-      "todo": { "label": "To-do", "desc": "Checkable task item" },
-      "quote": { "label": "Quote", "desc": "Blockquote with optional attribution" },
-      "divider": { "label": "Divider", "desc": "Visual horizontal separator" },
-      "toggle": { "label": "Toggle", "desc": "Collapsible section with nested blocks" },
-      "callout": { "label": "Callout", "desc": "Highlighted notice box with tone" },
-      "code": { "label": "Code", "desc": "Syntax-highlighted code block" },
-      "table": { "label": "Table", "desc": "Editable grid with column alignment" },
-      "bookmark": { "label": "Bookmark", "desc": "Rich web link card" },
-      "embed": { "label": "Rich Embed", "desc": "YouTube, Bilibili, X/Twitter, and Web privacy facade card" },
-      "toc": { "label": "Table of Contents", "desc": "Live outline from document headings" },
-      "math": { "label": "Math Formula", "desc": "LaTeX equation block" },
-      "svgArtifact": { "label": "Interactive SVG Stage", "desc": "Walkthrough SVG architecture diagram with linked widgets" },
-      "motionScene": { "label": "Dolly 2D Motion", "desc": "Deterministic 2D scene tree & SVG animation in WebView" },
-      "columns": { "label": "Columns", "desc": "Side-by-side 2-4 column layout" },
-      "columns3": { "label": "3 Columns", "desc": "Create a 3-column split layout" },
-      "columns4": { "label": "4 Columns", "desc": "Create a 4-column split layout" },
-      "widget": { "label": "QuickJS Widget", "desc": "Sandboxed native interactive calculator, dashboard, or mini-app" },
-      "pageBreak": { "label": "Slide Page Break", "desc": "Split document into presentation slides" },
-      "kpi": { "label": "KPI Metrics", "desc": "Numeric metric summary cards" },
-      "chart": { "label": "Chart", "desc": "Bar or line chart visualization" },
-      "diagram": { "label": "Diagram", "desc": "Mermaid flowchart or architecture diagram" },
-      "compare": { "label": "Before / After Compare", "desc": "Visual side-by-side or slider diff" },
-      "media": { "label": "Media", "desc": "Image, audio, or video embed" },
-      "aiImage": { "label": "AI Image", "desc": "Generate artwork asynchronously without interrupting typing, then import" },
-      "preview": { "label": "Sandbox Preview", "desc": "Isolated HTML prototype preview" },
-      "baseEmbed": { "label": "Base Embed", "desc": "Embed a VibeValley Base table" },
-      "issueCard": { "label": "Issue Card", "desc": "Embed a live Issue card" },
-      "issueList": { "label": "Issue List", "desc": "Filtered live Issue query list" },
-      "reviewTable": { "label": "Visual Review Table", "desc": "Issue, solution, and Before / Proposed / After visual diff table" }
+      "prose": {
+        "label": "Text",
+        "desc": "Plain paragraph with wikilinks and #issue refs"
+      },
+      "heading1": {
+        "label": "Heading 1",
+        "desc": "Large section heading"
+      },
+      "heading2": {
+        "label": "Heading 2",
+        "desc": "Medium section heading"
+      },
+      "heading3": {
+        "label": "Heading 3",
+        "desc": "Small subsection heading"
+      },
+      "listBullet": {
+        "label": "Bulleted List",
+        "desc": "Unordered list of items"
+      },
+      "listOrdered": {
+        "label": "Numbered List",
+        "desc": "Ordered list with numbers"
+      },
+      "todo": {
+        "label": "To-do",
+        "desc": "Checkable task item"
+      },
+      "quote": {
+        "label": "Quote",
+        "desc": "Blockquote with optional attribution"
+      },
+      "divider": {
+        "label": "Divider",
+        "desc": "Visual horizontal separator"
+      },
+      "toggle": {
+        "label": "Toggle",
+        "desc": "Collapsible section with nested blocks"
+      },
+      "callout": {
+        "label": "Callout",
+        "desc": "Highlighted notice box with tone"
+      },
+      "code": {
+        "label": "Code",
+        "desc": "Syntax-highlighted code block"
+      },
+      "table": {
+        "label": "Table",
+        "desc": "Editable grid with column alignment"
+      },
+      "bookmark": {
+        "label": "Bookmark",
+        "desc": "Rich web link card"
+      },
+      "embed": {
+        "label": "Rich Embed",
+        "desc": "YouTube, Bilibili, X/Twitter, and Web privacy facade card"
+      },
+      "toc": {
+        "label": "Table of Contents",
+        "desc": "Live outline from document headings"
+      },
+      "math": {
+        "label": "Math Formula",
+        "desc": "LaTeX equation block"
+      },
+      "svgArtifact": {
+        "label": "Interactive SVG Stage",
+        "desc": "Walkthrough SVG architecture diagram with linked widgets"
+      },
+      "motionScene": {
+        "label": "Dolly 2D Motion",
+        "desc": "Deterministic 2D scene tree & SVG animation in WebView"
+      },
+      "columns": {
+        "label": "Columns",
+        "desc": "Side-by-side 2-4 column layout"
+      },
+      "columns3": {
+        "label": "3 Columns",
+        "desc": "Create a 3-column split layout"
+      },
+      "columns4": {
+        "label": "4 Columns",
+        "desc": "Create a 4-column split layout"
+      },
+      "widget": {
+        "label": "QuickJS Widget",
+        "desc": "Sandboxed native interactive calculator, dashboard, or mini-app"
+      },
+      "pageBreak": {
+        "label": "Slide Page Break",
+        "desc": "Split document into presentation slides"
+      },
+      "kpi": {
+        "label": "KPI Metrics",
+        "desc": "Numeric metric summary cards"
+      },
+      "chart": {
+        "label": "Chart",
+        "desc": "Bar or line chart visualization"
+      },
+      "diagram": {
+        "label": "Diagram",
+        "desc": "Mermaid flowchart or architecture diagram"
+      },
+      "compare": {
+        "label": "Before / After Compare",
+        "desc": "Visual side-by-side or slider diff"
+      },
+      "media": {
+        "label": "Media",
+        "desc": "Image, audio, or video embed"
+      },
+      "aiImage": {
+        "label": "AI Image",
+        "desc": "Generate artwork asynchronously without interrupting typing, then import"
+      },
+      "preview": {
+        "label": "Sandbox Preview",
+        "desc": "Isolated HTML prototype preview"
+      },
+      "baseEmbed": {
+        "label": "Base Embed",
+        "desc": "Embed a VibeValley Base table"
+      },
+      "issueCard": {
+        "label": "Issue Card",
+        "desc": "Embed a live Issue card"
+      },
+      "issueList": {
+        "label": "Issue List",
+        "desc": "Filtered live Issue query list"
+      },
+      "reviewTable": {
+        "label": "Visual Review Table",
+        "desc": "Issue, solution, and Before / Proposed / After visual diff table"
+      }
     },
     "blockEdit": "Edit",
     "issueListFilter": "Filter issues"
@@ -480,49 +594,20 @@
     "saved": "Saved as version {version}"
   },
   "whiteboard": {
-    "pan": "Pan",
-    "select": "Select",
-    "rect": "Rectangle",
     "sticky": "Sticky note",
     "card": "Card",
-    "diamond": "Diamond",
-    "text": "Text",
-    "container": "Container",
-    "pen": "Pen",
-    "sticker": "Sticker",
-    "arrow": "Arrow",
-    "timeline": "Timeline",
     "undo": "Undo",
-    "redo": "Redo",
     "duplicate": "Duplicate",
     "chatWithOrchestrator": "Ask Assistant",
     "templateTimeline": "Timeline template",
     "templateArchitecture": "Architecture template",
     "inspector": "Inspector",
-    "label": "Title / Label",
-    "body": "Body",
-    "noSticker": "None",
     "save": "Save",
-    "entryJson": "Entry JSON",
-    "saveJson": "Save JSON",
     "exportedSvg": "Exported SVG",
-    "exportedPng": "Exported PNG",
-    "exportedJson": "Exported JSON",
-    "exportedJsonCanvas": "Exported JSON Canvas",
     "deleteSelected": "Delete selected",
-    "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out",
     "fitView": "Fit view",
     "elements": "{n} elements",
     "emptyHint": "Place cards, timelines, connectors, and stickers from the bottom bar, or start from a template",
-    "fillDefault": "Default",
-    "fillSun": "Sun",
-    "fillPeach": "Peach",
-    "fillLeaf": "Leaf",
-    "fillWater": "Water",
-    "fillLavender": "Lavender",
-    "fillBerry": "Berry",
-    "fillSide": "Neutral",
     "curveSmooth": "Smooth",
     "curveOrthogonal": "Orthogonal",
     "curveStraight": "Straight",
@@ -531,19 +616,80 @@
     "meeting": {
       "toggle": "Meeting",
       "exit": "End meeting",
-      "statusReady": "MOSS Live ready",
-      "statusConnecting": "Connecting voice…",
       "statusListening": "Listening",
-      "statusSpeaking": "Speaking",
       "statusMuted": "Muted",
       "agentsCount": "{n} teammates active",
-      "selectedCount": "{n} selected",
-      "viewportSynced": "Viewport synced",
       "wrapUp": "Wrap up",
       "wrappingUp": "Wrapping up…",
       "wrapUpDone": "Archived minutes “{title}”",
       "wrapUpDoneWithIssues": "Archived “{title}” and created {n} issues",
       "openMinutes": "Open minutes",
+      "demoPlay": "Play demo",
+      "demoPause": "Pause",
+      "demoResume": "Resume",
+      "demoStop": "Stop",
+      "trajectoryButton": "Trajectory",
+      "liveAssistant": "Live assistant",
+      "trajectoryEmpty": "Start MOSS Live to see live speech turns and tool trajectories here.",
+      "demo": {
+        "hostName": "Host",
+        "act1": "Incident & Goals",
+        "act2": "Plan A Architecture",
+        "act3": "Pushback & Risks",
+        "act4": "Decision & Assignees",
+        "act5": "War-Room Overview",
+        "s1Text": "Morning everyone. Last night's peak hit 3.8% spurious 401 logouts with token refresh P99 stuck at 480ms.",
+        "s1Status": "Logging incident metrics…",
+        "s1Title": "Incident: 3.8% 401 logout spike",
+        "s1Body": "Peak refresh P99 hit 480ms, triggering retry storms",
+        "s2Text": "Pinning our targets on the left: P99 under 60ms at 12k req/s, zero changes to legacy Session Cookies.",
+        "s2Status": "Adding targets & scope…",
+        "s2Title": "Target: P99 < 60ms · 12k req/s",
+        "s2Body": "Zero spurious logouts; legacy cookies untouched",
+        "s3Text": "Sketching Plan A entry: Desktop/Mobile SDK -> API Gateway -> single-flight KeyLock coalescing per user.",
+        "s3Status": "Drawing Gateway & KeyLock…",
+        "nClient": "Desktop / Mobile SDK",
+        "nClientBody": "Auto-refresh & request queue",
+        "nGw": "API Gateway",
+        "nGwBody": "JWT verify + 401 intercept",
+        "nLock": "KeyLock Coalescer",
+        "nLockBody": "Single-flight refresh per user",
+        "nIdp": "OAuth IdP Service",
+        "nIdpBody": "Issue fresh Access / Refresh",
+        "nQueue": "Async Task Queue",
+        "nQueueBody": "Decouple audit & webhooks",
+        "nStore": "Redis / SQLite Store",
+        "nStoreBody": "Token state & idempotency",
+        "eClientGw": "HTTPS Auth",
+        "eGwLock": "401 expired",
+        "eLockIdp": "Single-flight",
+        "eIdpStore": "Persist token",
+        "eGwQueue": "Async fan-out",
+        "eQueueStore": "Idempotent write",
+        "s4Text": "Downstream connects to OAuth IdP and Redis, while slow audit and webhook work branches into the async queue.",
+        "s4Status": "Connecting IdP, store & queue…",
+        "s5Text": "Hold on—I push back on plain KeyLock! A 5s IdP hiccup will stall gateway pools, and legacy clients will hit replay 401s.",
+        "s5Status": "Flagging deadlock & replay risks…",
+        "s5Title": "Risk: KeyLock 2.5s shard timeout",
+        "s5Body": "Fail fast so IdP jitter never stalls gateway pools",
+        "s5Title2": "Risk: Legacy concurrent replay",
+        "s5Body2": "Keep a 15s dual-token grace window before revocation",
+        "s5Title3": "Risk: Async queue backpressure",
+        "s5Body3": "Alert and shed load above 50k queued tasks",
+        "s6Text": "Fair pushback—locked on Plan B: KeyLock + 2.5s timeout + 15s grace window. MOSS Live, assign leads and dates.",
+        "s6Status": "Capturing decisions & assignees…",
+        "s6Dec": "Plan B: KeyLock + 15s grace",
+        "s6DecBody": "2.5s shard timeout keeps main path P99 at 45ms",
+        "s6Todo1": "Build gateway KeyLock middleware",
+        "s6Todo1Body": "@Antigravity · Wed · 2.5s timeout + concurrency tests",
+        "s6Todo2": "Run 12k req/s grace-window load test",
+        "s6Todo2Body": "@Claude Code · Thu · verify zero spurious 401s",
+        "s6Todo3": "Wire 50k queue backpressure alerts",
+        "s6Todo3Body": "@SRE · Fri · includes fast-path circuit breaker",
+        "s7Text": "Converged! Organizing all 20+ elements into the 4-zone Architecture War Room and zooming out for the full picture.",
+        "s7Status": "Organizing into War Room zones…",
+        "s8Text": "Review complete! Toggle Sketch in the top-right HUD or click Wrap up to archive minutes and 3 tracked issues."
+      },
       "templates": {
         "button": "Templates",
         "title": "Meeting templates",

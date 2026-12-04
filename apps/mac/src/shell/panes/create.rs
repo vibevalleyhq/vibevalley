@@ -21,7 +21,7 @@ impl Shell {
     /// Creates the entities for every visible tab of the active project once `/workspace` is shown, and
     /// evicts excess inactive document panes beyond [`MAX_CACHED_DOCUMENT_PANES`].
     pub fn ensure_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !super::super::should_ensure_workspace_panes(self.chrome.native_workspace) {
+        if !super::super::should_ensure_workspace_panes(self.chrome.is_workspace()) {
             return;
         }
         let Some(pid) = self.workspace.ws.active_id() else { return };

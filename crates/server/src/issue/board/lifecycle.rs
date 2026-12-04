@@ -3,8 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::{Mutex as AsyncMutex, broadcast};
-use vibevalley_core::IssueEvent;
+use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_kit::sync::{KeyLock, Mutex, RwLock};
 use vibevalley_protocol::SliceBundle;
 
@@ -96,7 +95,6 @@ impl Board {
             triage: AsyncMutex::new(triage_store),
             issue_locks: KeyLock::new(),
             in_flight: Mutex::new(HashMap::new()),
-            events: broadcast::channel(256).0,
             lock: Mutex::new(Some(tokio::fs::File::from_std(file))),
         });
         board.hydrate_migrated_body_notes().await?;
@@ -141,15 +139,6 @@ impl Board {
     /// (e.g. readonly auto-reviewer dispatch).
     pub fn register_after_round_hook(&self, hook: Arc<dyn IssueAfterRoundHook>) {
         self.after_round_hooks.write().push(hook);
-    }
-
-    /// Subscribes to typed [`IssueEvent`]s emitted when issues are assigned or move status.
-    pub fn subscribe_events(&self) -> broadcast::Receiver<IssueEvent> {
-        self.events.subscribe()
-    }
-
-    pub(in crate::issue) fn emit_event(&self, event: IssueEvent) {
-        let _ = self.events.send(event);
     }
 
     /// After every round: send what waits, retry replies, and run L4 after-round hooks.

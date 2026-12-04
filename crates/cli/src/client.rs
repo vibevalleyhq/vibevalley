@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use vibevalley_env::home::AnnouncedServer;
 use vibevalley_kit::http::{self as kit_http, HttpError};
 use vibevalley_kit::time::DurationExt;
-use vibevalley_protocol::home::AnnouncedServer;
 use vibevalley_protocol::{ApiErrorKind, BizCode, Envelope, Health, Next, Op, Preview, SliceKind, ops};
 
 use crate::auth::{self, AuthConfig, Secret, normalize_server_url_lossy, same_server};
@@ -82,7 +82,7 @@ fn failure_of(status: u16, text: &str) -> Failure {
 
 /// Default loopback URL for the active release channel when no server announcement exists.
 pub fn fallback_server() -> String {
-    format!("http://127.0.0.1:{}", vibevalley_protocol::home::default_port())
+    format!("http://127.0.0.1:{}", vibevalley_env::home::default_port())
 }
 
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
@@ -215,13 +215,13 @@ pub fn resolve_target(
 }
 
 fn detect_terminal_runtime() -> Option<&'static str> {
-    if vibevalley_protocol::env::var_trimmed("ANTIGRAVITY_CLI").is_some() || vibevalley_protocol::env::var_trimmed("AGY_SESSION_ID").is_some() {
+    if vibevalley_env::env::var_trimmed("ANTIGRAVITY_CLI").is_some() || vibevalley_env::env::var_trimmed("AGY_SESSION_ID").is_some() {
         return Some("antigravity");
     }
-    if vibevalley_protocol::env::var_trimmed("CLAUDECODE").is_some() {
+    if vibevalley_env::env::var_trimmed("CLAUDECODE").is_some() {
         return Some("claude");
     }
-    if vibevalley_protocol::env::var_trimmed("CODEX_THREAD_ID").is_some() {
+    if vibevalley_env::env::var_trimmed("CODEX_THREAD_ID").is_some() {
         return Some("codex");
     }
     None
@@ -229,9 +229,9 @@ fn detect_terminal_runtime() -> Option<&'static str> {
 
 fn attach_headers(req: kit_http::RequestBuilder, token: Option<&Secret>) -> kit_http::RequestBuilder {
     let mut req = req.header("x-vibevalley-client", "cli").bearer(token.map(Secret::expose));
-    if let Some(agent) = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_AGENT") {
+    if let Some(agent) = vibevalley_env::env::var_trimmed("VIBEVALLEY_AGENT") {
         req = req.header("x-vibevalley-agent", agent);
-    } else if let Some(runtime) = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_RUNTIME") {
+    } else if let Some(runtime) = vibevalley_env::env::var_trimmed("VIBEVALLEY_RUNTIME") {
         req = req.header("x-vibevalley-runtime", runtime);
     } else if let Some(runtime) = detect_terminal_runtime() {
         req = req.header("x-vibevalley-runtime", runtime);
@@ -257,11 +257,11 @@ pub struct Client {
 
 impl Client {
     pub fn new(server: Option<String>, token: Option<Secret>, dry_run: bool, json: bool) -> Self {
-        let home = vibevalley_protocol::home::home();
-        let env_server = vibevalley_protocol::env::var("VIBEVALLEY_SERVER");
-        let env_token = vibevalley_protocol::env::var_secret("VIBEVALLEY_REMOTE_TOKEN").or_else(|| vibevalley_protocol::env::var_secret("VIBEVALLEY_TOKEN"));
+        let home = vibevalley_env::home::home();
+        let env_server = vibevalley_env::env::var("VIBEVALLEY_SERVER");
+        let env_token = vibevalley_env::env::var_secret("VIBEVALLEY_REMOTE_TOKEN").or_else(|| vibevalley_env::env::var_secret("VIBEVALLEY_TOKEN"));
         let stored_auth = auth::load(&home).ok().flatten();
-        let announced = vibevalley_protocol::home::announced_info(&home);
+        let announced = vibevalley_env::home::announced_info(&home);
         Self::from_parts(home, server, env_server, token, env_token, stored_auth, announced, dry_run, json)
     }
 

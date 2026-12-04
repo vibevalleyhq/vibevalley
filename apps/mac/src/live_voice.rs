@@ -1,3 +1,4 @@
+use std::collections::{HashMap, VecDeque};
 #[cfg(test)]
 use std::future::Future;
 #[cfg(test)]
@@ -5,9 +6,10 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use vibevalley_core::trajectory::project_trajectory;
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_protocol::HostLiveVoicePhase as Phase;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
+use vibevalley_protocol::{HostLiveVoicePhase as Phase, SessionEvent, SessionEventKind, SessionTrajectoryProjection};
 use vibevalley_realtime::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
 #[cfg(test)]
 use vibevalley_realtime::moss::{Incoming, connect};
@@ -21,7 +23,11 @@ fn call() -> &'static OwnerSlot<State> {
 }
 
 pub fn state(owner: &str) -> State {
-    call().state(owner)
+    if owner.is_empty() {
+        call().with_state(|s| s.clone())
+    } else {
+        call().state(owner)
+    }
 }
 
 pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
@@ -52,12 +58,22 @@ pub fn stop(owner: Option<&str>) -> State {
 }
 
 pub fn mute(owner: &str, muted: bool) -> State {
-    call().update_owned(owner, |s| {
-        s.muted = muted;
-        if muted {
-            s.mic_level = 0.0;
-        }
-    })
+    if owner.is_empty() {
+        call().with_state(|s| {
+            s.muted = muted;
+            if muted {
+                s.mic_level = 0.0;
+            }
+            s.clone()
+        })
+    } else {
+        call().update_owned(owner, |s| {
+            s.muted = muted;
+            if muted {
+                s.mic_level = 0.0;
+            }
+        })
+    }
 }
 
 trait Audio: Stoppable + Send {
@@ -106,7 +122,10 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     tokio::select! {
         biased;
         () = cancel.cancelled() => return Ok(()),
-        () = crate::speech_audio::preempt_for_call() => {}
+        () = async {
+            crate::speech_audio::preempt_for_call().await;
+            crate::voice_asr::preempt_for_call().await;
+        } => {}
     }
     let setup_voice = voice.clone();
     let setup_cancel = cancel.clone();
@@ -155,6 +174,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
                 voice: &voice_events,
                 agent_id: &agent_id,
                 line: line.as_ref(),
+                log: VoiceTrajectoryLog::default(),
             },
         )
         .await
@@ -187,6 +207,7 @@ trait CallHooks: Send {
         Ok(())
     }
     fn on_tool_call(&mut self, _call: ToolCall) {}
+    fn on_tool_result(&mut self, _call_id: &str, _output: &str) {}
     fn muted(&self) -> bool {
         false
     }
@@ -194,10 +215,240 @@ trait CallHooks: Send {
     fn on_mic_level(&mut self, _level: f64) {}
 }
 
+fn now_epoch_ms() -> i64 {
+    vibevalley_kit::time::now_ms()
+}
+
+fn looks_like_tool_error(output: &str) -> bool {
+    let lower = output.trim_start().to_ascii_lowercase();
+    lower.starts_with("error")
+        || lower.starts_with("no active whiteboard")
+        || lower.starts_with("invalid `")
+        || lower.starts_with("unsupported ")
+        || lower.starts_with("failed to ")
+        || lower.starts_with("not found")
+        || lower.contains("note not found")
+}
+
+#[derive(Default)]
+struct VoiceTrajectoryLog {
+    events: Vec<SessionEvent>,
+    next_seq: i64,
+    turn_idx: u64,
+    last_time_ms: i64,
+    current_run_has_response: bool,
+    open_user_seq: Option<i64>,
+    open_user_prefix: String,
+    open_assistant_seq: Option<i64>,
+    call_seq_by_id: HashMap<String, i64>,
+}
+
+impl VoiceTrajectoryLog {
+    fn alloc_seq(&mut self) -> i64 {
+        self.next_seq += 1;
+        self.next_seq
+    }
+
+    fn monotonic_now(&mut self) -> i64 {
+        let now = now_epoch_ms().max(self.last_time_ms);
+        self.last_time_ms = now;
+        now
+    }
+
+    fn run_id(&self) -> String {
+        format!("voice-turn-{}", self.turn_idx.max(1))
+    }
+
+    fn trim(&mut self) {
+        const MAX_EVENTS: usize = 240;
+        if self.events.len() > MAX_EVENTS {
+            let drop_n = self.events.len() - MAX_EVENTS;
+            self.events.drain(0..drop_n);
+            let min_seq = self.events.first().map_or(i64::MAX, |e| e.seq);
+            self.call_seq_by_id.retain(|_, seq| *seq >= min_seq);
+        }
+    }
+
+    fn project(&self, now: i64) -> SessionTrajectoryProjection {
+        project_trajectory(&self.events, now)
+    }
+
+    fn upsert_user(&mut self, text: &str, is_final: bool) -> Option<SessionTrajectoryProjection> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let now = self.monotonic_now();
+        if let Some(seq) = self.open_user_seq
+            && let Some(ev) = self.events.iter_mut().rev().find(|e| e.seq == seq)
+        {
+            ev.revision += 1;
+            ev.time = now;
+            let text = if self.open_user_prefix.is_empty() {
+                trimmed.to_owned()
+            } else {
+                format!("{} {trimmed}", self.open_user_prefix)
+            };
+            ev.kind = SessionEventKind::UserMessage {
+                text,
+                attachments: None,
+                send_key: None,
+            };
+            if is_final {
+                self.open_user_seq = None;
+                self.open_user_prefix.clear();
+            }
+            return Some(self.project(now));
+        }
+        // Merge consecutive VAD-split user segments within the same unanswered turn.
+        if !self.current_run_has_response
+            && self.turn_idx > 0
+            && let Some(last) = self.events.last_mut()
+            && let SessionEventKind::UserMessage { text: existing, .. } = &mut last.kind
+        {
+            let prefix = existing.clone();
+            if !existing.is_empty() {
+                existing.push(' ');
+            }
+            existing.push_str(trimmed);
+            last.revision += 1;
+            last.time = now;
+            if !is_final {
+                self.open_user_seq = Some(last.seq);
+                self.open_user_prefix = prefix;
+            }
+            return Some(self.project(now));
+        }
+        self.open_assistant_seq = None;
+        self.open_user_prefix.clear();
+        self.turn_idx += 1;
+        self.current_run_has_response = false;
+        let seq = self.alloc_seq();
+        self.events.push(SessionEvent {
+            seq,
+            revision: 1,
+            time: now,
+            run: Some(self.run_id()),
+            under: None,
+            thread_id: None,
+            kind: SessionEventKind::UserMessage {
+                text: trimmed.to_owned(),
+                attachments: None,
+                send_key: None,
+            },
+        });
+        self.open_user_seq = (!is_final).then_some(seq);
+        self.trim();
+        Some(self.project(now))
+    }
+
+    fn upsert_assistant(&mut self, text: &str, is_final: bool) -> Option<SessionTrajectoryProjection> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let now = self.monotonic_now();
+        if self.turn_idx == 0 {
+            self.turn_idx = 1;
+        }
+        self.current_run_has_response = true;
+        if let Some(seq) = self.open_assistant_seq
+            && let Some(ev) = self.events.iter_mut().rev().find(|e| e.seq == seq)
+        {
+            ev.revision += 1;
+            ev.time = now;
+            ev.kind = SessionEventKind::AssistantMessage { text: trimmed.to_owned() };
+            if is_final {
+                self.open_assistant_seq = None;
+            }
+            return Some(self.project(now));
+        }
+        self.open_user_seq = None;
+        self.open_user_prefix.clear();
+        let seq = self.alloc_seq();
+        self.events.push(SessionEvent {
+            seq,
+            revision: 1,
+            time: now,
+            run: Some(self.run_id()),
+            under: None,
+            thread_id: None,
+            kind: SessionEventKind::AssistantMessage { text: trimmed.to_owned() },
+        });
+        self.open_assistant_seq = (!is_final).then_some(seq);
+        self.trim();
+        Some(self.project(now))
+    }
+
+    fn record_tool_call(&mut self, call_req: &ToolCall) -> SessionTrajectoryProjection {
+        let now = self.monotonic_now();
+        if self.turn_idx == 0 {
+            self.turn_idx = 1;
+        }
+        self.current_run_has_response = true;
+        self.open_user_seq = None;
+        self.open_user_prefix.clear();
+        self.open_assistant_seq = None;
+        let seq = self.alloc_seq();
+        self.call_seq_by_id.insert(call_req.call_id.clone(), seq);
+        let input = (!call_req.arguments.trim().is_empty()).then(|| call_req.arguments.clone());
+        self.events.push(SessionEvent {
+            seq,
+            revision: 1,
+            time: now,
+            run: Some(self.run_id()),
+            under: None,
+            thread_id: None,
+            kind: SessionEventKind::ToolCall {
+                text: call_req.name.clone(),
+                action: None,
+                action_text: None,
+                tool: Some(call_req.name.clone()),
+                input,
+                output: None,
+                ok: None,
+                attachments: None,
+                connection: None,
+            },
+        });
+        self.trim();
+        self.project(now)
+    }
+
+    fn record_tool_result(&mut self, call_id: &str, output: &str) -> SessionTrajectoryProjection {
+        let now = self.monotonic_now();
+        if self.turn_idx == 0 {
+            self.turn_idx = 1;
+        }
+        let call_seq = self.call_seq_by_id.get(call_id).copied();
+        let ok = !looks_like_tool_error(output);
+        let clipped: String = output.chars().take(1200).collect();
+        let seq = self.alloc_seq();
+        self.events.push(SessionEvent {
+            seq,
+            revision: 1,
+            time: now,
+            run: Some(self.run_id()),
+            under: None,
+            thread_id: None,
+            kind: SessionEventKind::ToolResult {
+                call: call_seq,
+                text: String::new(),
+                output: Some(clipped),
+                ok: Some(ok),
+                attachments: None,
+            },
+        });
+        self.trim();
+        self.project(now)
+    }
+}
+
 struct LiveCallHooks<'a> {
     voice: &'a SharedLiveVoice,
     agent_id: &'a str,
     line: &'a dyn vibevalley_server::gateway::api::LiveVoiceLine,
+    log: VoiceTrajectoryLog,
 }
 
 impl CallHooks for LiveCallHooks<'_> {
@@ -205,26 +456,61 @@ impl CallHooks for LiveCallHooks<'_> {
         match heard {
             Heard::Input { text, turn, is_final: false } => {
                 let _ = turn;
-                call().with_state(|s| s.heard = text);
+                let proj = self.log.upsert_user(&text, false);
+                call().with_state(|s| {
+                    s.heard.clone_from(&text);
+                    if let Some(proj) = proj {
+                        s.trajectory = Some(proj);
+                    }
+                });
             }
             Heard::Input { text, turn, is_final: true } => {
                 let turn_ref = turn.as_deref().filter(|t| !t.is_empty());
                 self.voice.heard(self.agent_id, &text, turn_ref).map_err(|e| e.message)?;
-                call().with_state(|s| s.heard = text);
+                let proj = self.log.upsert_user(&text, true);
+                call().with_state(|s| {
+                    s.heard.clone_from(&text);
+                    if let Some(proj) = proj {
+                        s.trajectory = Some(proj);
+                    }
+                });
             }
             Heard::Output { text, is_final: false } => {
-                call().with_state(|s| s.said = text);
+                let proj = self.log.upsert_assistant(&text, false);
+                call().with_state(|s| {
+                    s.said.clone_from(&text);
+                    if let Some(proj) = proj {
+                        s.trajectory = Some(proj);
+                    }
+                });
             }
             Heard::Output { text, is_final: true } => {
                 self.voice.said(self.agent_id, &text).map_err(|e| e.message)?;
-                call().with_state(|s| s.said = text);
+                let proj = self.log.upsert_assistant(&text, true);
+                call().with_state(|s| {
+                    s.said.clone_from(&text);
+                    if let Some(proj) = proj {
+                        s.trajectory = Some(proj);
+                    }
+                });
             }
         }
         Ok(())
     }
 
     fn on_tool_call(&mut self, call_req: ToolCall) {
+        let proj = self.log.record_tool_call(&call_req);
+        call().with_state(|s| {
+            s.trajectory = Some(proj);
+        });
         self.line.on_tool_call(call_req);
+    }
+
+    fn on_tool_result(&mut self, call_id: &str, output: &str) {
+        let proj = self.log.record_tool_result(call_id, output);
+        call().with_state(|s| {
+            s.trajectory = Some(proj);
+        });
     }
 
     fn muted(&self) -> bool {
@@ -233,7 +519,11 @@ impl CallHooks for LiveCallHooks<'_> {
 
     fn ready(&self) {
         self.line.on_ready();
-        call().with_state(|s| s.phase = Phase::Live);
+        call().with_state(|s| {
+            if s.phase == Phase::Connecting {
+                s.phase = Phase::Live;
+            }
+        });
     }
 
     fn on_mic_level(&mut self, raw_level: f64) {
@@ -255,6 +545,63 @@ struct CallMossHandler<A: Audio, C: CallHooks> {
     output_rate: u32,
     played_base: Duration,
     cur_played: Duration,
+    enqueued_frames: u64,
+    pending_audio: VecDeque<Vec<u8>>,
+    pending_bytes: usize,
+    tick_idx: u64,
+    max_rms_window: f64,
+}
+
+impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
+    /// Feeds pending PCM chunks into CoreAudio while keeping hardware lookahead within 4s
+    /// (respecting `audio.m`'s 5s playback queue cap even during fast-than-realtime TTS bursts).
+    fn drain_pending_audio(&mut self) -> Result<(), WireError> {
+        let max_lookahead = u64::from(self.output_rate.max(1)) * 4;
+        while let Some(front) = self.pending_audio.front() {
+            let chunk_frames = (front.len() / 2) as u64;
+            let in_flight = self.enqueued_frames.saturating_sub(self.audio.completed());
+            if in_flight > 0 && in_flight + chunk_frames > max_lookahead {
+                break;
+            }
+            let Some(chunk) = self.pending_audio.pop_front() else {
+                break;
+            };
+            self.pending_bytes = self.pending_bytes.saturating_sub(chunk.len());
+            self.audio.append(&chunk)?;
+            self.enqueued_frames += chunk_frames;
+        }
+        Ok(())
+    }
+
+    fn enqueue_audio(&mut self, bytes: Vec<u8>) -> Result<(), WireError> {
+        if !bytes.is_empty() {
+            let max_pending_bytes = self.output_rate.max(1) as usize * 2 * 60;
+            if self.pending_bytes.saturating_add(bytes.len()) > max_pending_bytes {
+                return Err(WireError::Failed("PCM playback buffer exceeded 60s limit".into()));
+            }
+            // Slice oversized frames into <=1s sub-chunks so a single chunk never exceeds CoreAudio's 5s cap.
+            let slice_bytes = (self.output_rate.max(1) as usize * 2).max(2);
+            if bytes.len() <= slice_bytes {
+                self.pending_bytes += bytes.len();
+                self.pending_audio.push_back(bytes);
+            } else {
+                for sub in bytes.chunks(slice_bytes) {
+                    self.pending_bytes += sub.len();
+                    self.pending_audio.push_back(sub.to_vec());
+                }
+            }
+        }
+        self.drain_pending_audio()
+    }
+
+    fn flush_audio(&mut self, played_delta: Duration) -> Result<(), WireError> {
+        self.played_base += played_delta;
+        self.pending_audio.clear();
+        self.pending_bytes = 0;
+        self.enqueued_frames = 0;
+        self.audio.cut(self.output_rate)?;
+        Ok(())
+    }
 }
 
 impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
@@ -291,19 +638,25 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
 
     fn on_effect(&mut self, effect: Effect) -> Result<(), WireError> {
         match effect {
-            Effect::Play { audio: bytes, .. } => self.audio.append(&bytes)?,
-            Effect::Flush => {
-                self.played_base += self.cur_played;
-                self.audio.cut(self.output_rate)?;
+            Effect::Play { audio: bytes, .. } => self.enqueue_audio(bytes)?,
+            Effect::Flush => self.flush_audio(self.cur_played)?,
+            Effect::ToolCall(tc) => {
+                tracing::info!(call_id = %tc.call_id, name = %tc.name, "MOSS Live tool call");
+                self.hooks.on_tool_call(tc);
             }
-            Effect::ToolCall(tc) => self.hooks.on_tool_call(tc),
             Effect::ToolCancelled { call_id, reason } => {
                 tracing::debug!(call_id = %call_id, reason = ?reason, "MOSS cancelled tool call");
             }
             Effect::InputTranscript { text, turn, is_final } => {
+                if is_final && !text.trim().is_empty() {
+                    tracing::info!(text = %text, "MOSS Live heard");
+                }
                 self.hooks.on_heard(Heard::Input { text, turn, is_final })?;
             }
             Effect::OutputTranscript { text, is_final } => {
+                if is_final && !text.trim().is_empty() {
+                    tracing::info!(text = %text, "MOSS Live said");
+                }
                 self.hooks.on_heard(Heard::Output { text, is_final })?;
             }
             Effect::Send(_) | Effect::Ready { .. } | Effect::Warning { .. } | Effect::Closing { .. } => {}
@@ -315,13 +668,10 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
         let mut to_send = Vec::new();
         for effect in session.on_binary(bytes).map_err(|e| WireError::Failed(e.to_string()))? {
             match effect {
-                Effect::Play { audio: pcm, .. } => self.audio.append(&pcm)?,
+                Effect::Play { audio: pcm, .. } => self.enqueue_audio(pcm)?,
                 Effect::Send(ev) => to_send.push(ev),
-                Effect::Flush => {
-                    self.played_base += pcm16_frames_duration(self.audio.completed(), self.output_rate);
-                    self.audio.cut(self.output_rate)?;
-                }
-                Effect::Ready { .. }
+                Effect::Flush
+                | Effect::Ready { .. }
                 | Effect::ToolCall(_)
                 | Effect::ToolCancelled { .. }
                 | Effect::InputTranscript { .. }
@@ -342,24 +692,43 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                     None
                 }
             },
-            LiveVoiceOutbound::ToolAnswer { call_id, output } => match session.tool_output(&call_id, output) {
-                Ok(ev) => ev,
-                Err(err) => {
-                    tracing::warn!(call_id = %call_id, error = %err, "dropped MOSS tool answer");
-                    None
+            LiveVoiceOutbound::ToolAnswer { call_id, output } => {
+                self.hooks.on_tool_result(&call_id, &output);
+                match session.tool_output(&call_id, output) {
+                    Ok(ev) => ev,
+                    Err(err) => {
+                        tracing::warn!(call_id = %call_id, error = %err, "dropped MOSS tool answer");
+                        None
+                    }
                 }
-            },
+            }
         }
     }
 
     fn on_tick(&mut self, session: &mut Session) -> Result<MossTick, WireError> {
+        self.tick_idx += 1;
+        self.drain_pending_audio()?;
         let is_muted = self.hooks.muted();
         let pre_event = session.set_mic(!is_muted);
         let mic_bytes = self.audio.microphone()?;
         if !mic_bytes.is_empty() {
-            self.hooks.on_mic_level(if is_muted { 0.0 } else { crate::audio::pcm16_rms_level(&mic_bytes) });
+            let rms = if is_muted { 0.0 } else { crate::audio::pcm16_rms_level(&mic_bytes) };
+            if rms > self.max_rms_window {
+                self.max_rms_window = rms;
+            }
+            self.hooks.on_mic_level(rms);
         }
-        let pos = self.played_base + pcm16_frames_duration(self.audio.completed(), self.output_rate);
+        let played_frames = self.audio.completed();
+        if self.tick_idx.is_multiple_of(50) {
+            tracing::debug!(
+                muted = is_muted,
+                max_rms = format_args!("{:.4}", self.max_rms_window),
+                played_frames,
+                "moss.audio.1s"
+            );
+            self.max_rms_window = 0.0;
+        }
+        let pos = self.played_base + pcm16_frames_duration(played_frames, self.output_rate);
         let post_events = session.on_played(pos);
         Ok(MossTick {
             pre_event,
@@ -382,6 +751,11 @@ async fn session_loop<W: LiveSink, R: LiveSource, A: Audio, C: CallHooks>(
         output_rate: 48_000,
         played_base: Duration::ZERO,
         cur_played: Duration::ZERO,
+        enqueued_frames: 0,
+        pending_audio: VecDeque::new(),
+        pending_bytes: 0,
+        tick_idx: 0,
+        max_rms_window: 0.0,
     };
     run_moss_session(writer, reader, driver.setup, driver.cancel, Some(driver.outgoing), handler).await
 }
@@ -784,5 +1158,18 @@ mod tests {
         let result = vibevalley_kit::task::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap();
         assert!(matches!(result, Err(WireError::Cancelled)));
         assert!(!probe.started.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn regression_vad_merged_user_segment_preserves_prior_text_across_interim_updates() {
+        let mut log = VoiceTrajectoryLog::default();
+        log.upsert_user("Check backend", true);
+        log.upsert_user("and also", false);
+        log.upsert_user("and also frontend", true);
+        assert_eq!(log.events.len(), 1);
+        match &log.events[0].kind {
+            SessionEventKind::UserMessage { text, .. } => assert_eq!(text, "Check backend and also frontend"),
+            other => panic!("expected UserMessage, got {other:?}"),
+        }
     }
 }

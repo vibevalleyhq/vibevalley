@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::support::*;
-use vibevalley_protocol::{IssueStageKind as StageKind, IssueStatus, IssueUpdate, MilestoneKind, Outcome, RunTriggerKind};
+use vibevalley_protocol::{IssueStageKind as StageKind, IssueUpdate, MilestoneKind, Outcome, RunTriggerKind};
 use vibevalley_server::issue::{BoardError, NewIssue};
 
 fn new(title: &str, repo: Option<&Path>) -> NewIssue {
@@ -59,7 +59,7 @@ fn a_sent_issue_keeps_what_was_asked_and_its_runs_make_the_timeline() {
     );
     let main = repo(w.dir.path(), "app");
     let issue = block_on(w.board.create(new("Make f", Some(&main)))).unwrap();
-    block_on(w.board.move_to_async(&issue.id, IssueStatus::Todo, None)).unwrap();
+    block_on(w.board.dispatch_to_agent_async(&issue.id, "t", "")).unwrap();
     wait_stage(&w.board, &issue.id, StageKind::Reviewing);
 
     let refused = block_on(w.board.edit_async(

@@ -31,7 +31,7 @@ description: 在 VibeValley 开、改、合 PR：同批改动合一个 PR、分�
 
 ## 4. 开、等、合
 
-1. 推送前跑最窄检查、文档改动跑 `just check --only docs`、新加注释照 [vv-comments](.agents/skills/vv-comments/SKILL.md) 复核；用 `--body-file` 开 PR：
+1. 推送前跑最窄检查、文档改动跑 `just check --only docs`、剔除冗余新注释；用 `--body-file` 开 PR：
 
    ```bash
    git push -u origin <分支>

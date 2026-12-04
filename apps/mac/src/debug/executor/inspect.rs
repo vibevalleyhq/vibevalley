@@ -104,7 +104,7 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
             "db_path": f.db_path,
         })),
         "panel": format!("{:?}", shell.chrome.panel),
-        "native_workspace": shell.chrome.native_workspace,
+        "native_workspace": shell.chrome.is_workspace(),
         "sidebar_visible": shell.chrome.sidebar_visible,
         "inspector_open": shell.chrome.inspector_open,
         "inspector_mounted": shell.chrome.inspector.is_some(),

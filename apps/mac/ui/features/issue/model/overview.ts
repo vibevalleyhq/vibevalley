@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { DoingView, Issue, IssuePromptKind, IssueStageKind, Session, SessionEvent, SessionView } from "@vibevalley/protocol";
+import type { DoingView, Issue, IssuePromptKind, Session, SessionEvent, SessionView } from "@vibevalley/protocol";
 import { sessionId } from "@vibevalley/protocol/schema";
 
 import { roughSpanText, tookText } from "../../../infra/base/format";
@@ -8,17 +8,6 @@ import type { Tone } from "./cards";
 import { endedAt, issueTitle } from "./issue";
 /** An action's words as a sentence starts them (English capitalizes; Chinese has no case). */
 const capitalized = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-export const stageTone: Record<IssueStageKind, Tone> = {
-  draft: "faint",
-  queued: "faint",
-  working: "water",
-  asking: "wheat",
-  reviewing: "wheat",
-  stuck: "berry",
-  done: "leaf",
-  canceled: "faint",
-};
 
 /** The block that asks the user for the one thing: its head and what it says under it. */
 interface UserQuestion {

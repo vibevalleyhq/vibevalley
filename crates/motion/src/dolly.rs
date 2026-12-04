@@ -546,7 +546,7 @@ pub fn use_time(t_secs: f64) -> f64 {
 
 /// Evaluates an easing curve at normalized progress `u` in `[0.0, 1.0]`.
 pub fn eval_easing(ease: EaseKind, u: f64) -> f64 {
-    let u = u.clamp(0.0, 1.0);
+    let u = if u.is_finite() { u.clamp(0.0, 1.0) } else { 0.0 };
     match ease {
         EaseKind::Linear => u,
         EaseKind::EaseInOutCubic => {
@@ -566,21 +566,23 @@ pub fn eval_easing(ease: EaseKind, u: f64) -> f64 {
 
 /// Analytical damped harmonic spring curve evaluated purely as a function of time `t`.
 pub fn eval_spring(spring: &SpringConfig, t_secs: f64) -> f64 {
+    let from = if spring.from.is_finite() { spring.from } else { 0.0 };
+    let to = if spring.to.is_finite() { spring.to } else { from };
     let t = use_time(t_secs);
-    let delay = spring.delay.unwrap_or(0.0).max(0.0);
+    let delay = spring.delay.filter(|d| d.is_finite()).unwrap_or(0.0).max(0.0);
     if t <= delay {
-        return spring.from;
+        return from;
     }
     let dt = t - delay;
-    let m = spring.mass.max(0.001);
-    let k = spring.stiffness.max(0.001);
-    let c = spring.damping.max(0.0);
-    let x0 = spring.from - spring.to;
+    let m = if spring.mass.is_finite() { spring.mass.max(0.001) } else { 1.0 };
+    let k = if spring.stiffness.is_finite() { spring.stiffness.max(0.001) } else { 180.0 };
+    let c = if spring.damping.is_finite() { spring.damping.max(0.0) } else { 18.0 };
+    let x0 = from - to;
     if x0.abs() <= 1e-12 {
-        return spring.to;
+        return to;
     }
     let omega0 = (k / m).sqrt();
-    let zeta = c / (2.0 * (k * m).sqrt());
+    let zeta = (c / (2.0 * (k * m).sqrt())).min(1e6);
     let displacement = if zeta < 1.0 - 1e-6 {
         let omega_d = omega0 * (1.0 - zeta * zeta).sqrt();
         (-zeta * omega0 * dt).exp() * x0 * ((omega_d * dt).cos() + (zeta * omega0 / omega_d) * (omega_d * dt).sin())
@@ -599,15 +601,16 @@ pub fn eval_spring(spring: &SpringConfig, t_secs: f64) -> f64 {
             c1 * (r1 * dt).exp() + c2 * (r2 * dt).exp()
         }
     };
-    spring.to + displacement
+    let out = to + displacement;
+    if out.is_finite() { out } else { to }
 }
 
 /// Evaluates a keyframe list deterministically at `t_secs`.
 pub fn eval_keyframes(keyframes: &[Keyframe], t_secs: f64) -> f64 {
-    if keyframes.is_empty() {
+    let mut sorted: Vec<Keyframe> = keyframes.iter().filter(|k| k.t.is_finite() && k.value.is_finite()).cloned().collect();
+    if sorted.is_empty() {
         return 0.0;
     }
-    let mut sorted = keyframes.to_vec();
     sorted.sort_by(|a, b| a.t.total_cmp(&b.t));
     let t = use_time(t_secs);
     if t <= sorted[0].t {
@@ -721,9 +724,6 @@ pub fn validate_dolly_source(source: &str) -> Result<DollySourceKind, DollyError
     if trimmed.is_empty() {
         return Err(DollyError::EmptySource);
     }
-    if let Some(tok) = detect_unsupported_3d_or_metal(trimmed) {
-        return Err(DollyError::Unsupported3dOrMetal(tok));
-    }
     if trimmed.starts_with('{') {
         let raw_json: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| DollyError::InvalidSpec(e.to_string()))?;
         if let Some(tok) = check_json_value_3d_or_metal(&raw_json) {
@@ -732,6 +732,9 @@ pub fn validate_dolly_source(source: &str) -> Result<DollySourceKind, DollyError
         let spec: DollySceneSpec = serde_json::from_value(raw_json).map_err(|e| DollyError::InvalidSpec(e.to_string()))?;
         validate_node_svgs(&spec.root)?;
         return Ok(DollySourceKind::Json(Box::new(spec)));
+    }
+    if let Some(tok) = detect_unsupported_3d_or_metal(trimmed) {
+        return Err(DollyError::Unsupported3dOrMetal(tok));
     }
     let looks_like_script = [
         "scene(",
@@ -1963,5 +1966,43 @@ mod tests {
         assert!(svg.contains("font-family=\"PingFang SC, SF Pro Text, sans-serif\""));
         assert!(!svg.contains("@font-face"));
         assert!(!svg.contains("https://"));
+    }
+
+    #[test]
+    fn spring_easing_and_keyframes_stay_finite_on_degenerate_inputs() {
+        assert_eq!(eval_easing(EaseKind::Linear, f64::NAN), 0.0);
+        let extreme = SpringConfig {
+            mass: 1.0,
+            stiffness: 1.0,
+            damping: 1e200,
+            from: 0.0,
+            to: 100.0,
+            delay: None,
+        };
+        assert!(eval_spring(&extreme, 1.0).is_finite());
+        let inf_k = SpringConfig {
+            stiffness: f64::INFINITY,
+            ..extreme
+        };
+        assert!(eval_spring(&inf_k, 1.0).is_finite());
+
+        let kfs = [
+            Keyframe {
+                t: 0.0,
+                value: 10.0,
+                ease: EaseKind::Linear,
+            },
+            Keyframe {
+                t: f64::NAN,
+                value: 999.0,
+                ease: EaseKind::Linear,
+            },
+            Keyframe {
+                t: 1.0,
+                value: 20.0,
+                ease: EaseKind::Linear,
+            },
+        ];
+        assert!((eval_keyframes(&kfs, 0.5) - 15.0).abs() < 1e-6);
     }
 }

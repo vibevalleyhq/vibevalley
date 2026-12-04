@@ -159,7 +159,7 @@ impl Shell {
         let extra: Vec<PathBuf> = req.extra_homes.unwrap_or_default().into_iter().map(PathBuf::from).collect();
         Self::bg(
             cx,
-            move || vibevalley_protocol::home::discover_local_debug_endpoints(&extra),
+            move || vibevalley_env::home::discover_local_debug_endpoints(&extra),
             move |_, endpoints, _| reply.send(Envelope::answer::<host_ops::VdpDiscover>(endpoints)),
         );
     }

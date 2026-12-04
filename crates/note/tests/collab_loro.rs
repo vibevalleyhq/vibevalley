@@ -6,11 +6,10 @@ use std::collections::HashSet;
 use serde_json::json;
 use vibevalley_note::collab::doc::block_text_key;
 use vibevalley_note::collab::{
-    CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, HTML_TEXT_KEY, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, SuggestionSpan,
-    coalesce_suggestions, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
+    CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, SuggestionSpan, coalesce_suggestions,
+    decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
 };
 use vibevalley_note::doc::DocDocument;
-use vibevalley_note::{presence_highlight_from_payloads, presence_highlight_script};
 use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp, JsNumber};
 
 fn sample_presence(id: &str, name: &str, updated_at: i64) -> PresencePayload {
@@ -71,14 +70,6 @@ fn presence_hub_syncs_incrementally_evicts_ttl_and_projects_sandbox_highlight() 
     let tombstone = hub_a.remove("session:s1");
     hub_b.apply(&tombstone).unwrap();
     assert!(hub_b.is_empty());
-
-    // Sandbox PresenceHighlight command + CSP-safe script injection.
-    let cmd = presence_highlight_from_payloads(&[p_user, p_agent]);
-    assert_eq!(cmd.vibevalley, "presence-highlight");
-    assert_eq!(cmd.items.len(), 2);
-    assert_eq!(cmd.items[0].selector.as_deref(), Some("[data-slide='2']"));
-    assert!(presence_highlight_script().contains("presence-highlight"));
-    assert!(presence_highlight_script().contains("vv-presence-pulse"));
 }
 
 #[test]
@@ -112,13 +103,11 @@ fn concurrent_two_sessions_and_human_converge_across_text_map_list_and_tree() {
     base.upsert_block("root-a", None, None, "heading", "Title", None).unwrap();
     base.upsert_block("blk-1", Some("root-a"), None, "paragraph", "Hello world", None).unwrap();
     base.upsert_block("blk-2", Some("root-a"), None, "paragraph", "Second item", None).unwrap();
-    base.html_update("<main><h1>Title</h1><p>Body</p></main>").unwrap();
     base.entry_patch_json(
         "elements/card-1",
         &json!({ "id": "card-1", "type": "shape", "x": 100, "y": 200, "style": { "fill": "#ffffff", "stroke": "#111111" } }),
     )
     .unwrap();
-    base.list_push("slides", &json!("s1")).unwrap();
     base.commit(&CommitMeta::user("human", Some("seed".into()), 1_000)).unwrap();
 
     let seed = base.export_snapshot().unwrap();
@@ -126,9 +115,8 @@ fn concurrent_two_sessions_and_human_converge_across_text_map_list_and_tree() {
     let session_a = CollabDoc::from_snapshot_with_peer(&seed, 20).unwrap();
     let session_b = CollabDoc::from_snapshot_with_peer(&seed, 30).unwrap();
 
-    // 1. Concurrent character-level edits to the SAME LoroText ("blk-1") and HTML.
+    // 1. Concurrent character-level edits to the SAME LoroText ("blk-1").
     human.text_insert("blk-1", 0, "Prefix: ").unwrap();
-    human.html_update("<main><h1>Human Title</h1><p>Body</p></main>").unwrap();
     // Human updates coordinates on card-1.
     human.entry_patch_json("elements/card-1", &json!({ "x": 250 })).unwrap();
     // Human creates a child block under root-a.
@@ -143,7 +131,6 @@ fn concurrent_two_sessions_and_human_converge_across_text_map_list_and_tree() {
         .entry_patch_json("elements/card-1", &json!({ "style": { "fill": "#22c55e" } }))
         .unwrap();
     session_a.tree_move("blk-2", Some("blk-1"), None).unwrap();
-    session_a.list_push("slides", &json!("s-a")).unwrap();
     session_a
         .commit(&CommitMeta::session("agent-a", "codex", "sess-a", 1, Some("session A".into()), 2_100))
         .unwrap();
@@ -156,7 +143,6 @@ fn concurrent_two_sessions_and_human_converge_across_text_map_list_and_tree() {
     // Concurrent opposite move: Session A moved blk-2 -> blk-1 while Session B moves blk-1 -> blk-2.
     // Kleppmann's Movable Tree must converge deterministically with ZERO cycles.
     session_b.tree_move("blk-1", Some("blk-2"), None).unwrap();
-    session_b.list_push("slides", &json!("s-b")).unwrap();
     session_b
         .commit(&CommitMeta::session("agent-b", "antigravity", "sess-b", 1, Some("session B".into()), 2_200))
         .unwrap();
@@ -190,13 +176,6 @@ fn concurrent_two_sessions_and_human_converge_across_text_map_list_and_tree() {
     assert_eq!(card["y"], json!(350));
     assert_eq!(card["style"]["fill"], json!("#22c55e"));
     assert_eq!(card["style"]["stroke"], json!("#3b82f6"));
-
-    // Verify list contains all 3 slides.
-    let slides = snap_h.lists.get("slides").expect("slides list");
-    assert_eq!(slides.len(), 3);
-    assert!(slides.contains(&json!("s1")));
-    assert!(slides.contains(&json!("s-a")));
-    assert!(slides.contains(&json!("s-b")));
 
     // Verify LoroTree remained strictly acyclic and preserved all 4 blocks.
     let block_ids: HashSet<&str> = snap_h.blocks.iter().map(|b| b.id.as_str()).collect();
@@ -292,15 +271,15 @@ fn persistent_cursor_survives_upstream_and_downstream_edits_and_coalesces_sugges
 #[test]
 fn time_travel_checkout_fork_restore_and_shallow_snapshot_compaction() {
     let doc = CollabDoc::with_peer_id(1).unwrap();
-    doc.html_update("<h1>v1</h1>").unwrap();
+    doc.text_update_diff("body", "<h1>v1</h1>").unwrap();
     let f1 = doc.commit(&CommitMeta::user("alice", Some("initial".into()), 1_000)).unwrap();
 
-    doc.html_update("<h1>v2</h1><p>draft</p>").unwrap();
+    doc.text_update_diff("body", "<h1>v2</h1><p>draft</p>").unwrap();
     let f2 = doc
         .commit(&CommitMeta::session("coder", "antigravity", "s1", 1, Some("add draft".into()), 2_000))
         .unwrap();
 
-    doc.html_update("<h1>v3</h1><p>final</p>").unwrap();
+    doc.text_update_diff("body", "<h1>v3</h1><p>final</p>").unwrap();
     let _f3 = doc.commit(&CommitMeta::user("alice", Some("finalize".into()), 3_000)).unwrap();
 
     // Encode/decode Frontiers & VersionVector roundtrip.
@@ -318,13 +297,16 @@ fn time_travel_checkout_fork_restore_and_shallow_snapshot_compaction() {
     assert_eq!(history[2].meta.as_ref().unwrap().summary.as_deref(), Some("finalize"));
 
     // Read-only checkout preview at f1 and f2 without mutating latest state.
-    assert_eq!(doc.checkout_snapshot(&f1).unwrap().html.as_deref(), Some("<h1>v1</h1>"));
-    assert_eq!(doc.checkout_snapshot(&f2).unwrap().html.as_deref(), Some("<h1>v2</h1><p>draft</p>"));
-    assert_eq!(doc.html_get().as_deref(), Some("<h1>v3</h1><p>final</p>"));
+    assert_eq!(doc.checkout_snapshot(&f1).unwrap().texts.get("body").map(String::as_str), Some("<h1>v1</h1>"));
+    assert_eq!(
+        doc.checkout_snapshot(&f2).unwrap().texts.get("body").map(String::as_str),
+        Some("<h1>v2</h1><p>draft</p>")
+    );
+    assert_eq!(doc.text_get("body").as_deref(), Some("<h1>v3</h1><p>final</p>"));
 
     // Fork at f2 starts an independent branch at v2.
     let forked = doc.fork_at(&f2).unwrap();
-    assert_eq!(forked.html_get().as_deref(), Some("<h1>v2</h1><p>draft</p>"));
+    assert_eq!(forked.text_get("body").as_deref(), Some("<h1>v2</h1><p>draft</p>"));
     assert_eq!(forked.history().unwrap().len(), 2);
 
     // Shallow snapshot compaction preserves exact latest state.
@@ -334,11 +316,10 @@ fn time_travel_checkout_fork_restore_and_shallow_snapshot_compaction() {
     assert!(compacted.is_shallow());
     assert_eq!(compacted.project_snapshot(), full_before);
 
-    // Forward restore to f1 records a 4th commit and restores HTML cleanly.
+    // Forward restore to f1 records a 4th commit and restores body cleanly.
     doc.restore_to(&f1, &CommitMeta::user("alice", Some("restore v1".into()), 4_000)).unwrap();
-    assert_eq!(doc.html_get().as_deref(), Some("<h1>v1</h1>"));
+    assert_eq!(doc.text_get("body").as_deref(), Some("<h1>v1</h1>"));
     assert_eq!(doc.history().unwrap().len(), 4);
-    assert_eq!(doc.text_get(HTML_TEXT_KEY).as_deref(), Some("<h1>v1</h1>"));
 }
 
 #[test]

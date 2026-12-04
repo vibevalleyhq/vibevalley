@@ -1,6 +1,7 @@
 import { effect, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import type { OpenChangeReason } from "nsh/base";
 
+import { useModalOverlay } from "./Dialog";
 import { useDesignHost } from "./host";
 import { layers, type LayerHandle, type LayerKind, type LayerSpec } from "./layerStack";
 
@@ -115,6 +116,8 @@ function Backdrop(props: { readonly testID?: string | undefined; readonly onPres
  * outside and dismisses it; Escape stays the popup's own. Render it right before the popup's component.
  */
 export function FloatingLayer(props: { readonly name: string; readonly onDismiss: () => void }) {
+  // Raise the hosted workbench above any native GPUI/WebView slot while a Popover/Menu is open.
+  useModalOverlay(() => true);
   const handle = useLayer({
     kind: "floating",
     name: untracked(() => props.name),
@@ -154,6 +157,7 @@ function FloatingPanelBody(props: {
   readonly onClose: () => void;
   readonly children: JSX.Element;
 }) {
+  useModalOverlay(() => true);
   const handle = useLayer({ kind: "floating", name: untracked(() => props.name), outside: () => props.onClose(), escape: () => props.onClose() });
   return (
     <Overlay class="absolute inset-0" onCancel={() => handle.escape()}>

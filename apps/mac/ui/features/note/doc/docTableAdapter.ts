@@ -164,11 +164,6 @@ export function toVvDocTablePayload(block: TableBlockData, options: DocTableAdap
   };
 }
 
-/** Converts a doc `TableBlockData` directly into typed `VvDocTableProps`. */
-export function toVvDocTableProps(block: TableBlockData, options: DocTableAdapterOptions = {}): VvDocTableProps {
-  return toVvDocTablePayload(block, options).props;
-}
-
 /** Applies a native `VvDocTable` column resize event onto `TableBlockData.columnWidths`. */
 export function applyDocTableColumnResize(block: TableBlockData, colIndex: number, rawWidth: number, displayedWidths?: readonly number[]): TableBlockData {
   const colCount = block.headers.length;

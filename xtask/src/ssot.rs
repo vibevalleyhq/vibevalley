@@ -24,7 +24,7 @@ Usage: cargo xtask ssot [--json] [--strict] [--dupes] [--min-lines N] [--rule <i
 Audit Rust <-> TypeScript SSOT invariants and structural clones:
   - ts-enum-mirror          TS string literal arrays duplicating Rust contract enums (>= 3 variants)
   - host-dto-bypass         Serialize/Deserialize DTOs in apps/mac/src/** defined outside crates/protocol
-  - env-registry-drift      Non-standard env vars in Rust/TS missing from crates/protocol/src/home.rs
+  - env-registry-drift      Non-standard env vars in Rust/TS missing from crates/env/src/home.rs
   - doc-blocks-loop         Ad-hoc top-level loops over `.blocks` outside canonical recursive Doc visitors
   - structural-clone-radar  Identifier-normalized structural duplicate detector (with --dupes)";
 
@@ -1100,10 +1100,10 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
     let mut scanned = Vec::new();
     let mut canonical = BTreeSet::new();
 
-    let home_path = root.join("crates/protocol/src/home.rs");
+    let home_path = root.join("crates/env/src/home.rs");
     if home_path.exists() {
         let home_raw = fs::read_to_string(&home_path).map_err(|err| format!("failed to read {}: {err}", home_path.display()))?;
-        scanned.push("crates/protocol/src/home.rs".to_owned());
+        scanned.push("crates/env/src/home.rs".to_owned());
         canonical = extract_canonical_env_keys(&home_raw);
     }
 
@@ -1127,8 +1127,8 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
                 file: file.path.clone(),
                 line: line_index.line_at(offset),
                 symbol: key.clone(),
-                why: format!("env var `{key}` is read via `std::env::var*` without being registered in `crates/protocol/src/home.rs`"),
-                fix_hint: format!("Register `{key}` in `crates/protocol/src/home.rs` (canonical env registry) and share it across crates/scripts"),
+                why: format!("env var `{key}` is read via `std::env::var*` without being registered in `crates/env/src/home.rs`"),
+                fix_hint: format!("Register `{key}` in `crates/env/src/home.rs` (canonical env registry) and share it across crates/scripts"),
             });
         }
     }
@@ -1150,8 +1150,8 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
                 file: file.path.clone(),
                 line: line_index.line_at(offset),
                 symbol: key.clone(),
-                why: format!("env var `{key}` is read via `process.env` without being registered in `crates/protocol/src/home.rs`"),
-                fix_hint: format!("Register `{key}` in `crates/protocol/src/home.rs` so Rust and TypeScript/scripts share one canonical registry"),
+                why: format!("env var `{key}` is read via `process.env` without being registered in `crates/env/src/home.rs`"),
+                fix_hint: format!("Register `{key}` in `crates/env/src/home.rs` so Rust and TypeScript/scripts share one canonical registry"),
             });
         }
     }
@@ -1252,12 +1252,12 @@ fn is_excluded_env_rust_path(rel: &str) -> bool {
         || rel.ends_with("/tests.rs")
         || rel.ends_with("_test.rs")
         || rel.ends_with("/vv_test_fixture.rs")
-        || rel == "crates/protocol/src/home.rs"
+        || rel == "crates/env/src/home.rs"
 }
 
 fn extract_canonical_env_keys(home_raw: &str) -> BTreeSet<String> {
     let no_comments = strip_rust_comments_and_literals(home_raw);
-    let non_test = strip_cfg_test_and_collect_excluded(home_raw, &no_comments, "crates/protocol/src/home.rs").code;
+    let non_test = strip_cfg_test_and_collect_excluded(home_raw, &no_comments, "crates/env/src/home.rs").code;
     let mut keys = BTreeSet::new();
     let consts = collect_rust_string_consts(home_raw, &non_test);
     for (key, _) in find_rust_env_var_keys(home_raw, &non_test, &consts) {
@@ -2135,7 +2135,7 @@ mod tests {
     fn rule3_env_registry_drift_flags_unregistered_vars_and_allows_home_and_standard_vars() {
         let dir = TempDir::new("vv-ssot-r3");
         dir.write(
-            "crates/protocol/src/home.rs",
+            "crates/env/src/home.rs",
             r#"
 pub const CANONICAL_PORT_ENV: &str = "VIBEVALLEY_PORT";
 pub fn channel() -> Option<String> {
@@ -2245,7 +2245,7 @@ const d = process.env["VIBEVALLEY_TS_DRIFT"];
     #[test]
     fn strict_mode_exits_nonzero_when_findings_exist_and_default_exits_zero() {
         let dir = TempDir::new("vv-ssot-strict");
-        dir.write("crates/protocol/src/home.rs", "pub fn ok() {}\n");
+        dir.write("crates/env/src/home.rs", "pub fn ok() {}\n");
         dir.write(
             "crates/server/src/main.rs",
             "fn main() { let _ = std::env::var(\"VIBEVALLEY_UNREGISTERED\"); }\n",
@@ -2325,7 +2325,7 @@ const d = process.env["VIBEVALLEY_TS_DRIFT"];
         assert_eq!(empty_res.summary.files_scanned, 0);
 
         let dirty = TempDir::new("vv-ssot-canary-dirty");
-        dirty.write("crates/protocol/src/home.rs", "pub fn ok() {}\n");
+        dirty.write("crates/env/src/home.rs", "pub fn ok() {}\n");
         dirty.write(
             "crates/server/src/leak.rs",
             "pub fn leak() { let _ = std::env::var(\"VIBEVALLEY_CANARY_DRIFT\"); }\n",

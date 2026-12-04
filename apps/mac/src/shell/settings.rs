@@ -77,7 +77,7 @@ impl Shell {
 
     pub fn adjust_font_size(&mut self, delta: f32, cx: &mut Context<Self>) {
         let mut settings = Ui::get(cx).settings.clone();
-        if self.chrome.native_workspace {
+        if self.chrome.is_workspace() {
             settings.terminal_font_size = (settings.terminal_font_size + delta).clamp(9.0, 32.0);
             Ui::apply(settings, cx);
         } else {
@@ -91,7 +91,7 @@ impl Shell {
 
     pub fn reset_font_size(&mut self, cx: &mut Context<Self>) {
         let mut settings = Ui::get(cx).settings.clone();
-        if self.chrome.native_workspace {
+        if self.chrome.is_workspace() {
             settings.terminal_font_size = 13.0;
             Ui::apply(settings, cx);
         } else {

@@ -1,29 +1,22 @@
-//! Full-flow offline E2E test for VibeValley Issue #367 Phase 3:
-//! Scripted `VoiceTransport` driving the REAL `VoiceAgent` + `VoiceLoop` + `VoiceAgentHost`
-//! + real SQLite/Loro `NoteManager` + `Board` + `NoteWorkflow`:
+//! Full-flow offline E2E test for VibeValley Whiteboard Meeting Mode:
+//! drives the real `VoiceAgentHost` + `Orchestrator` + SQLite/Loro `NoteManager` + `Board`:
 //!
-//! 1. Viewport/selection sync (`VoiceViewportContext` -> `VoiceControl::from_viewport`)
-//! 2. `whiteboard_snapshot` (`Fast`)
-//! 3. `whiteboard_add_sticky` (`Fast`: `topic`, `risk`, `todo`, + duplicate `todo`)
+//! 1. Viewport/selection sync (`VoiceViewportContext`)
+//! 2. `whiteboard_add_sticky` (`Fast`: `topic`, `decision`, `risk`, `todo`, + duplicate `todo`)
+//! 3. `whiteboard_snapshot` (`Fast`)
 //! 4. `whiteboard_dispatch_agent` (`AsyncDispatch`: immediate ack while background job allocates
-//!    a non-overlapping Frame, draws a flowchart into that Frame, and injects `WorkerCompleted`
-//!    back into MOSS Live)
+//!    a non-overlapping Frame, draws a flowchart into that Frame, and emits `WorkerCompleted`)
 //! 5. `note.canvas.meetingWrapUp` (`createIssues: true` -> real Block Doc minutes + deduped Issues)
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use vibevalley_agent::voice::{
-    VoiceAgent, VoiceAgentConfig, VoiceControl, VoiceError, VoiceLoopEvent, VoiceToolHost as _, VoiceToolTier, VoiceTransport, VoiceViewportContext,
-};
+use vibevalley_agent::voice::{VoiceBackgroundEvent, VoiceToolHost as _, VoiceToolInvocation, VoiceToolTier, VoiceViewportContext};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall as AgentToolCall, Usage};
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{Caller, Envelope, NoteType};
-use vibevalley_realtime::moss::{Incoming, LiveFrame, LiveModel};
 use vibevalley_server::Config;
 use vibevalley_server::agent::orchestrator::voice_host::{TOOL_WHITEBOARD_ADD_STICKY, TOOL_WHITEBOARD_DISPATCH_AGENT, TOOL_WHITEBOARD_SNAPSHOT};
 use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
@@ -31,39 +24,6 @@ use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 fn ok(e: Envelope) -> Value {
     assert_eq!(e.biz_code, 0, "{}", e.message);
     e.data.unwrap_or(Value::Null)
-}
-
-struct ScriptedTransport {
-    inbound: mpsc::Receiver<Incoming>,
-    outbound: mpsc::Sender<Value>,
-    closed: Arc<AtomicBool>,
-}
-
-impl VoiceTransport for ScriptedTransport {
-    fn send_frame<'a>(&'a mut self, frame: &'a LiveFrame) -> BoxFuture<'a, Result<(), VoiceError>> {
-        let outbound = self.outbound.clone();
-        let text = frame.to_json();
-        Box::pin(async move {
-            let val: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
-            outbound.send(val).await.map_err(|_| VoiceError::Transport("outbound closed".into()))?;
-            Ok(())
-        })
-    }
-
-    fn send_binary<'a>(&'a mut self, _bytes: Vec<u8>) -> BoxFuture<'a, Result<(), VoiceError>> {
-        Box::pin(async move { Ok(()) })
-    }
-
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Incoming, VoiceError>> {
-        Box::pin(async move { self.inbound.recv().await.ok_or_else(|| VoiceError::Closed("scripted inbound closed".into())) })
-    }
-
-    fn close<'a>(&'a mut self) -> BoxFuture<'a, ()> {
-        let closed = self.closed.clone();
-        Box::pin(async move {
-            closed.store(true, Ordering::SeqCst);
-        })
-    }
 }
 
 /// Scripted orchestrator model that inspects the background `whiteboard_dispatch_agent` prompt,
@@ -145,73 +105,8 @@ impl ModelClient for WhiteboardFlowchartModel {
     }
 }
 
-async fn moss_handshake(inbound_tx: &mpsc::Sender<Incoming>, outbound_rx: &mut mpsc::Receiver<Value>) {
-    let attach = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(attach["action"], "attach_session");
-    inbound_tx
-        .send(Incoming::Text(
-            r#"{"action":"session_attached","data":{"session_id":"wb-meet-1","memory_scope":"session","delegation":"none"}}"#.into(),
-        ))
-        .await
-        .unwrap();
-
-    let update = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(update["action"], "session.update");
-    inbound_tx
-        .send(Incoming::Text(r#"{"action":"session.updated","data":{"error":""}}"#.into()))
-        .await
-        .unwrap();
-
-    let media = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(media["action"], "media.configure");
-    inbound_tx
-        .send(Incoming::Text(
-            r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"input_audio":{"format":"pcm16","sample_rate":16000},"playback":"client"}}"#
-                .into(),
-        ))
-        .await
-        .unwrap();
-
-    let mode = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(mode["action"], "media.mode");
-    let mic = vibevalley_kit::task::timeout(Duration::from_secs(5), outbound_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(mic["action"], "mic_state");
-}
-
-async fn next_outbound_matching(label: &str, outbound_rx: &mut mpsc::Receiver<Value>, pred: impl Fn(&Value) -> bool) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let mut seen = Vec::new();
-    loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        assert!(!remaining.is_zero(), "timed out waiting for `{label}`; seen={seen:?}");
-        let frame = vibevalley_kit::task::timeout(remaining, outbound_rx.recv())
-            .await
-            .unwrap_or_else(|_| panic!("timeout waiting for `{label}`; seen={seen:?}"))
-            .unwrap_or_else(|| panic!("outbound channel closed waiting for `{label}`; seen={seen:?}"));
-        if pred(&frame) {
-            return frame;
-        }
-        seen.push(frame);
-    }
-}
-
 #[test]
-fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
+fn whiteboard_meeting_full_e2e_voice_host_tools_and_wrap_up() {
     vibevalley_kit::rt::block_on(async {
         let dir = tempfile::tempdir().unwrap();
         let mut registry = vibevalley_oar::Registry::new();
@@ -242,7 +137,7 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
             .await);
         let board_id = created_board["id"].as_str().unwrap().to_owned();
 
-        // Build real VoiceAgentHost + VoiceAgent wired to the real Orchestrator, NoteManager, and Board.
+        // Build real VoiceAgentHost wired to the real Orchestrator, NoteManager, and Board.
         let orchestrator = app.test_internals().agent.orchestrator.clone();
         let host = orchestrator.voice_agent_host();
 
@@ -268,43 +163,9 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
             zoom: Some(1.0),
             active_agents: vec!["Claude Code".into()],
         };
-        host.set_viewport_context(Some(viewport.clone()));
+        host.set_viewport_context(Some(viewport));
 
-        let agent = VoiceAgent::new(
-            VoiceAgentConfig::new(LiveModel::Live, "Vibe", "Meeting facilitator", "Keep updates concise."),
-            host.clone(),
-        );
-
-        let (inbound_tx, inbound_rx) = mpsc::channel(64);
-        let (outbound_tx, mut outbound_rx) = mpsc::channel(64);
-        let closed = Arc::new(AtomicBool::new(false));
-        let transport = Box::new(ScriptedTransport {
-            inbound: inbound_rx,
-            outbound: outbound_tx,
-            closed: closed.clone(),
-        });
-
-        let (control_tx, control_rx) = mpsc::channel(32);
-        let (bg_tx, bg_rx) = mpsc::channel(32);
-        let (event_tx, mut event_rx) = mpsc::channel(64);
-        let cancel = CancellationToken::new();
-
-        let loop_task = vibevalley_kit::task::spawn({
-            let cancel = cancel.clone();
-            async move { agent.run_with_transport(transport, control_rx, bg_tx, bg_rx, Some(event_tx), cancel).await }
-        });
-
-        moss_handshake(&inbound_tx, &mut outbound_rx).await;
-
-        // 1. Viewport/selection sync -> MOSS Live commentary frame.
-        control_tx.send(VoiceControl::from_viewport(&viewport)).await.unwrap();
-        let vp_frame = next_outbound_matching("viewport commentary", &mut outbound_rx, |f| {
-            f["action"] == "session.commentary.append" && f["content"].as_str().unwrap_or("").contains("[viewport context]")
-        })
-        .await;
-        assert!(vp_frame["content"].as_str().unwrap().contains("Architecture War Room"));
-
-        // 2. Fast tool: whiteboard_add_sticky (topic, risk, decision, todo, duplicate todo).
+        // 1. Fast tool: whiteboard_add_sticky (topic, decision, risk, todo, duplicate todo).
         for (call_id, category, title, body) in [
             ("call_stk_1", "topic", "Full-duplex voice control", "Keep audio non-blocking"),
             ("call_stk_2", "decision", "Use Loro CRDT per element", "Prevents overwrite conflicts"),
@@ -313,103 +174,76 @@ fn whiteboard_meeting_full_e2e_voice_loop_tools_and_wrap_up() {
             ("call_stk_5", "todo", "TODO: ship meeting wrap-up", "Duplicate title should dedupe"),
             ("call_stk_6", "todo", "Verify dark mode contrast", "Run VDP light and dark"),
         ] {
-            let tool_msg = json!({
-                "action": "response.function_call_arguments.done",
-                "data": {
-                    "call_id": call_id,
-                    "name": TOOL_WHITEBOARD_ADD_STICKY,
-                    "arguments": json!({
+            let res = host
+                .execute_fast(&VoiceToolInvocation {
+                    call_id: call_id.into(),
+                    name: TOOL_WHITEBOARD_ADD_STICKY.into(),
+                    arguments: json!({
                         "category": category,
                         "title": title,
                         "body": body
-                    }).to_string()
-                }
-            });
-            inbound_tx.send(Incoming::Text(tool_msg.to_string())).await.unwrap();
-            let resp = next_outbound_matching(call_id, &mut outbound_rx, |f| {
-                f["action"] == "conversation.item.create" && f["item"]["call_id"] == call_id
-            })
-            .await;
-            let payload: Value = serde_json::from_str(resp["item"]["output"].as_str().unwrap()).unwrap();
+                    })
+                    .to_string(),
+                })
+                .await;
+            assert!(!res.is_error, "{call_id}: {}", res.output);
+            let payload: Value = serde_json::from_str(&res.output).unwrap();
             assert_eq!(payload["noteId"], board_id);
             assert_eq!(payload["createdIds"].as_array().unwrap().len(), 1);
         }
 
-        // 3. Fast tool: whiteboard_snapshot reflects the stickies just created.
-        let snap_msg = json!({
-            "action": "response.function_call_arguments.done",
-            "data": {
-                "call_id": "call_snap_1",
-                "name": TOOL_WHITEBOARD_SNAPSHOT,
-                "arguments": "{}"
-            }
-        });
-        inbound_tx.send(Incoming::Text(snap_msg.to_string())).await.unwrap();
-        let snap_resp = next_outbound_matching("whiteboard_snapshot", &mut outbound_rx, |f| {
-            f["action"] == "conversation.item.create" && f["item"]["call_id"] == "call_snap_1"
-        })
-        .await;
-        let snap_json: Value = serde_json::from_str(snap_resp["item"]["output"].as_str().unwrap()).unwrap();
+        // 2. Fast tool: whiteboard_snapshot reflects the stickies just created.
+        let snap_res = host
+            .execute_fast(&VoiceToolInvocation {
+                call_id: "call_snap_1".into(),
+                name: TOOL_WHITEBOARD_SNAPSHOT.into(),
+                arguments: "{}".into(),
+            })
+            .await;
+        assert!(!snap_res.is_error, "{}", snap_res.output);
+        let snap_json: Value = serde_json::from_str(&snap_res.output).unwrap();
         assert_eq!(snap_json["noteId"], board_id);
         assert_eq!(snap_json["stickies"]["topic"].as_array().unwrap().len(), 1);
         assert_eq!(snap_json["stickies"]["decision"].as_array().unwrap().len(), 1);
         assert_eq!(snap_json["stickies"]["risk"].as_array().unwrap().len(), 1);
         assert_eq!(snap_json["stickies"]["todo"].as_array().unwrap().len(), 3);
 
-        // 4. AsyncDispatch tool: whiteboard_dispatch_agent returns immediate `dispatched` ack
-        // while background worker allocates Frame + draws flowchart + injects WorkerCompleted.
-        let dispatch_msg = json!({
-            "action": "response.function_call_arguments.done",
-            "data": {
-                "call_id": "call_dispatch_1",
-                "name": TOOL_WHITEBOARD_DISPATCH_AGENT,
-                "arguments": json!({
-                    "frameTitle": "System Flowchart",
-                    "task": "Draw MOSS Live to Whiteboard CRDT architecture flow",
-                    "agentProfile": "claude"
-                }).to_string()
-            }
-        });
-        inbound_tx.send(Incoming::Text(dispatch_msg.to_string())).await.unwrap();
+        // 3. AsyncDispatch tool: whiteboard_dispatch_agent returns immediate `dispatched` handle
+        // while background worker allocates Frame + draws flowchart + emits WorkerCompleted.
+        let (bg_tx, mut bg_rx) = mpsc::channel(32);
+        let job = host
+            .dispatch_async(
+                VoiceToolInvocation {
+                    call_id: "call_dispatch_1".into(),
+                    name: TOOL_WHITEBOARD_DISPATCH_AGENT.into(),
+                    arguments: json!({
+                        "frameTitle": "System Flowchart",
+                        "task": "Draw MOSS Live to Whiteboard CRDT architecture flow",
+                        "agentProfile": "claude"
+                    })
+                    .to_string(),
+                },
+                bg_tx,
+            )
+            .await
+            .unwrap();
+        assert!(job.job_id.starts_with("voice-wb-"));
 
-        let ack = next_outbound_matching("whiteboard_dispatch_agent ack", &mut outbound_rx, |f| {
-            f["action"] == "conversation.item.create" && f["item"]["call_id"] == "call_dispatch_1"
-        })
-        .await;
-        let ack_json: Value = serde_json::from_str(ack["item"]["output"].as_str().unwrap()).unwrap();
-        assert_eq!(ack_json["status"], "dispatched");
-        assert!(ack_json["job_id"].as_str().unwrap().starts_with("voice-wb-"));
-
-        // Wait for background worker completion commentary injected into MOSS Live.
-        let completed = next_outbound_matching("worker completed commentary", &mut outbound_rx, |f| {
-            f["action"] == "session.commentary.append" && f["content"].as_str().unwrap_or("").contains("[worker completed]")
-        })
-        .await;
-        assert!(completed["content"].as_str().unwrap().contains("2-node architecture flowchart"));
-
-        // Cleanly shut down the voice loop.
-        control_tx.send(VoiceControl::Shutdown).await.unwrap();
-        let _ = vibevalley_kit::task::timeout(Duration::from_secs(5), loop_task).await.unwrap().unwrap();
-        assert!(closed.load(Ordering::SeqCst));
-
-        // Verify VoiceLoopEvent emitted both FastToolCompleted and AsyncJobDispatched.
-        let mut saw_fast = false;
-        let mut saw_async = false;
-        while let Ok(ev) = event_rx.try_recv() {
-            match ev {
-                VoiceLoopEvent::FastToolCompleted { tool_name, is_error, .. } if tool_name == TOOL_WHITEBOARD_SNAPSHOT && !is_error => {
-                    saw_fast = true;
-                }
-                VoiceLoopEvent::AsyncJobDispatched { tool_name, .. } if tool_name == TOOL_WHITEBOARD_DISPATCH_AGENT => {
-                    saw_async = true;
-                }
-                _ => {}
+        let mut completed_output = None;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while completed_output.is_none() {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let ev = vibevalley_kit::task::timeout(remaining, bg_rx.recv())
+                .await
+                .expect("timed out waiting for WorkerCompleted")
+                .expect("background event channel closed before WorkerCompleted");
+            if let VoiceBackgroundEvent::WorkerCompleted { output, .. } = ev {
+                completed_output = output;
             }
         }
-        assert!(saw_fast, "expected FastToolCompleted for whiteboard_snapshot");
-        assert!(saw_async, "expected AsyncJobDispatched for whiteboard_dispatch_agent");
+        assert!(completed_output.unwrap_or_default().contains("2-node architecture flowchart"));
 
-        // 5. Call note.canvas.meetingWrapUp with createIssues: true.
+        // 4. Call note.canvas.meetingWrapUp with createIssues: true.
         let wrap = ok(router
             .call_as(
                 Caller::User,

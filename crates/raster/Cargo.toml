@@ -1,0 +1,29 @@
+[package]
+name = "vibevalley-raster"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Vello-style 16x16 sparse-strip 2D vector rasterizer with Metal compute backend"
+
+[dependencies]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = [
+  "MTLBuffer",
+  "MTLCommandBuffer",
+  "MTLCommandEncoder",
+  "MTLCommandQueue",
+  "MTLComputeCommandEncoder",
+  "MTLComputePipeline",
+  "MTLDataType",
+  "MTLDevice",
+  "MTLFunctionConstantValues",
+  "MTLLibrary",
+  "MTLPixelFormat",
+  "MTLResource",
+  "MTLSampler",
+  "MTLTexture",
+  "MTLTypes",
+] }

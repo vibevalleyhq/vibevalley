@@ -7,7 +7,6 @@ import type { IssueId, NoteId } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
-import { buildMeetingViewportContext } from "./WhiteboardMeetingBar";
 
 const BOARD_ID = "note-wb-meeting-1" as NoteId;
 const MINUTES_ID = "note-doc-minutes-1" as NoteId;
@@ -143,22 +142,6 @@ async function mountWhiteboardNote(locale: "en" | "zh" = "zh") {
   return { app, fake, wrapUpCalls, templateCalls };
 }
 
-test("buildMeetingViewportContext maps selected elements, viewport, and active agents", () => {
-  const ctx = buildMeetingViewportContext({
-    noteId: "wb-1",
-    title: "War Room",
-    selectedIds: ["stk_1"],
-    selectedLabels: ["Ship Phase 3"],
-    viewport: { x: 10, y: 20, w: 1200, h: 760, zoom: 1.25 },
-    peers: [{ id: "agent:claude", name: "Claude Code" }],
-  });
-  expect(ctx.noteId).toBe("wb-1");
-  expect(ctx.selectedIds).toEqual(["stk_1"]);
-  expect(ctx.selectedLabels).toEqual(["Ship Phase 3"]);
-  expect(ctx.zoom).toBe(1.25);
-  expect(ctx.activeAgents).toEqual(["Claude Code"]);
-});
-
 test("Whiteboard Meeting Mode toggles floating bar, tracks selection sync, and runs wrap-up", async () => {
   const { app, fake, wrapUpCalls } = await mountWhiteboardNote("zh");
 
@@ -166,12 +149,7 @@ test("Whiteboard Meeting Mode toggles floating bar, tracks selection sync, and r
   expect(app.count("id:wb-meeting-bar")).toBe(0);
   await app.press("id:wb-meeting-toggle");
   await fake.pumpUntil(app, () => app.count("id:wb-meeting-bar") === 1);
-  expect(app.count("id:wb-meeting-voice-status")).toBe(1);
-  expect(app.texts().join(" ")).toContain("视口已同步");
-
-  // Select a sticky element on the board -> selection awareness pill updates.
-  await app.press("id:wb-node-stk_todo_1");
-  await fake.pumpUntil(app, () => app.texts().join(" ").includes("已选中 1 个元素"));
+  expect(app.count("id:wb-meeting-trajectory-btn")).toBe(1);
 
   // Click Wrap up -> calls note.canvas.meetingWrapUp with createIssues: true.
   await app.press("id:wb-meeting-wrap-up");

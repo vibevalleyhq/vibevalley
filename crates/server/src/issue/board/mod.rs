@@ -19,8 +19,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tokio::sync::{Mutex as AsyncMutex, broadcast};
-use vibevalley_core::IssueEvent;
+use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard, Mutex, RwLock};
 use vibevalley_protocol::{AppliedIssue, Issue};
 
@@ -33,8 +32,8 @@ use crate::storage::Storage;
 #[cfg(test)]
 pub(super) use helpers::brief;
 pub(super) use helpers::{
-    attachments_brief, clean_tags, default_words, effective_assignee, effective_limits, normalize_owner, normalize_owner_with_port, normalize_timestamp,
-    resolve_blocked_by, resolve_relations,
+    attachments_brief, clean_tags, default_words, effective_limits, normalize_owner, normalize_owner_with_port, normalize_timestamp, resolve_blocked_by,
+    resolve_relations,
 };
 pub(super) use types::TriageStore;
 pub use types::{NewIssue, Sent};
@@ -58,7 +57,6 @@ pub struct Board {
     pub(super) triage: AsyncMutex<TriageStore>,
     issue_locks: KeyLock<String>,
     in_flight: Mutex<HashMap<String, Option<String>>>,
-    events: broadcast::Sender<IssueEvent>,
     lock: Mutex<Option<tokio::fs::File>>,
 }
 

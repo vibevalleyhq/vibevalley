@@ -5,9 +5,9 @@ import { dirname, relative, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "../..");
 
 /** Hard UTF-8 byte ceiling on root `AGENTS.md` to prevent L1 always-on context bloat. */
-const AGENTS_MD_MAX_BYTES = 10_000;
+const AGENTS_MD_MAX_BYTES = 5_000;
 /** Hard UTF-8 byte ceiling on subdirectory `AGENTS.md` files (L1.5 directory rules). */
-const SUBDIR_AGENTS_MD_MAX_BYTES = 5_000;
+const SUBDIR_AGENTS_MD_MAX_BYTES = 3_000;
 /** Soft UTF-8 byte warning threshold on `docs/subsystems/*.md` (advisory only). */
 const SUBSYSTEM_DOC_WARN_BYTES = 8_000;
 /** Soft UTF-8 byte warning threshold on other L3 deep reference docs (advisory only). */
@@ -102,7 +102,7 @@ function agentsDirectoryTreeErrors(): string[] {
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > AGENTS_MD_MAX_BYTES) {
     errors.push(
-      `AGENTS.md: ${bytes} bytes exceeds ${AGENTS_MD_MAX_BYTES}-byte L1 context ceiling. Fix: do not trim words around the limit — read the whole file and rewrite via vv-docs, sinking directory details into crates/AGENTS.md, apps/AGENTS.md, or docs/, and deleting rules already enforced by static checks. See docs/AGENTS.md`,
+      `AGENTS.md: ${bytes} bytes exceeds ${AGENTS_MD_MAX_BYTES}-byte L1 context ceiling. Fix: rewrite whole file, sink directory details into crates/AGENTS.md, apps/AGENTS.md, or docs/, and delete rules already enforced by static checks. See docs/AGENTS.md`,
     );
   }
   const match = /^## 目录\s*\n+```[^\n]*\n([\s\S]*?)\n```/mu.exec(text);

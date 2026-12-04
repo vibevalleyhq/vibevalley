@@ -34,7 +34,8 @@ pub struct IssueRelation {
 
 /// Lightweight typed owner/actor reference on issues (`user` or `agent`).
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(tag = "kind")]
@@ -94,7 +95,7 @@ crate::wire_enum! {
 }
 
 crate::wire_enum! {
-    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
     pub enum Priority {
         Urgent => "urgent",
@@ -105,7 +106,7 @@ crate::wire_enum! {
 }
 
 crate::wire_enum! {
-    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
     #[cfg_attr(feature = "clap", value(rename_all = "snake_case"))]
     pub enum IssueStatus (i18n_prefix = "shared.status.") {
@@ -473,7 +474,8 @@ pub struct AcceptanceProgress {
 
 crate::wire_enum! {
     /// Which columns an acceptance table starts with.
-    #[derive(Default, schemars::JsonSchema)]
+    #[derive(Default)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum AcceptancePreset {
         #[default]
         General => "general",
@@ -483,7 +485,7 @@ crate::wire_enum! {
 
 crate::wire_enum! {
     /// Which side of a before/after pair a piece of evidence fills.
-    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
     pub enum EvidenceSide {
         Before => "before",
