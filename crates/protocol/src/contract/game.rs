@@ -2,11 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
-#[cfg(feature = "ts-gen")]
-use ts_rs::TS;
-
 use super::*;
 use crate::wire::*;
 
@@ -21,148 +16,99 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AchievementTier {
-    pub need: i64,
-    pub title: String,
-    pub coins: i64,
-    pub reached: String,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct AchievementTier {
+        pub need: i64,
+        pub title: String,
+        pub coins: i64,
+        pub reached: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Achievement {
-    pub id: String,
-    pub category: AchievementCategory,
-    pub title: String,
-    pub detail: String,
-    pub unit: Option<String>,
-    pub wearable: bool,
-    pub tiers: Vec<AchievementTier>,
-}
+    pub struct Achievement {
+        pub id: String,
+        pub category: AchievementCategory,
+        pub title: String,
+        pub detail: String,
+        pub unit: Option<String>,
+        pub wearable: bool,
+        pub tiers: Vec<AchievementTier>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AchievementStanding {
-    pub id: String,
-    pub tier: i64,
-    pub count: i64,
-    pub next: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct AchievementStanding {
+        pub id: String,
+        pub tier: i64,
+        pub count: i64,
+        pub next: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AchievementList {
-    pub items: Vec<Achievement>,
-    pub standings: Vec<AchievementStanding>,
-}
+    #[derive(Default)]
+    pub struct AchievementList {
+        pub items: Vec<Achievement>,
+        pub standings: Vec<AchievementStanding>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PlayAction {
-    pub at: i64,
-    pub action: SessionAction,
-    pub label: String,
-}
+    pub struct PlayAction {
+        pub at: i64,
+        pub action: SessionAction,
+        pub label: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PlayActionView {
-    pub at: i64,
-    pub action: SessionAction,
-    pub label: String,
-    pub action_text: String,
-}
+    pub struct PlayActionView {
+        pub at: i64,
+        pub action: SessionAction,
+        pub label: String,
+        pub action_text: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionPlay {
-    pub station: i64,
-    pub tools_this_run: i64,
-    pub counts: BTreeMap<String, i64>,
-    pub files: Vec<String>,
-    pub commands: Vec<String>,
-    pub run_started_at: Option<i64>,
-    pub history: Vec<PlayAction>,
-}
+    #[derive(Default)]
+    pub struct SessionPlay {
+        pub station: i64,
+        pub tools_this_run: i64,
+        pub counts: BTreeMap<String, i64>,
+        pub files: Vec<String>,
+        pub commands: Vec<String>,
+        pub run_started_at: Option<i64>,
+        pub history: Vec<PlayAction>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionPlayView {
-    pub station: i64,
-    pub tools_this_run: i64,
-    pub counts: BTreeMap<String, i64>,
-    pub files: Vec<String>,
-    pub commands: Vec<String>,
-    pub run_started_at: Option<i64>,
-    pub history: Vec<PlayActionView>,
-}
+    #[derive(Default)]
+    pub struct SessionPlayView {
+        pub station: i64,
+        pub tools_this_run: i64,
+        pub counts: BTreeMap<String, i64>,
+        pub files: Vec<String>,
+        pub commands: Vec<String>,
+        pub run_started_at: Option<i64>,
+        pub history: Vec<PlayActionView>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct CommitCount {
-    pub total: i64,
-    pub repos: Vec<Repo>,
-}
+    #[derive(Default)]
+    pub struct CommitCount {
+        pub total: i64,
+        pub repos: Vec<Repo>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Unlock {
-    pub id: String,
-    pub tier: i64,
-    pub at: i64,
-}
+    #[derive(Default)]
+    pub struct Unlock {
+        pub id: String,
+        pub tier: i64,
+        pub at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AgentTally {
-    pub hired: i64,
-    pub harvested: i64,
-    pub failed: i64,
-}
+    #[derive(Default)]
+    pub struct AgentTally {
+        pub hired: i64,
+        pub harvested: i64,
+        pub failed: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProgressTitle {
-    pub id: String,
-    pub tier: i64,
+    #[derive(Default)]
+    pub struct ProgressTitle {
+        pub id: String,
+        pub tier: i64,
+    }
 }
 
 crate::wire_enum! {
@@ -172,48 +118,37 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct YardDecorationPlacement {
-    pub asset: String,
-    pub x: JsNumber,
-    pub z: JsNumber,
-    pub yaw_deg: JsNumber,
-    pub scale: JsNumber,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct YardDecorationPlacement {
+        pub asset: String,
+        pub x: JsNumber,
+        pub z: JsNumber,
+        pub yaw_deg: JsNumber,
+        pub scale: JsNumber,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct YardDecoration {
-    pub id: String,
-    pub asset: String,
-    pub title: String,
-    pub x: JsNumber,
-    pub z: JsNumber,
-    pub yaw_deg: JsNumber,
-    pub scale: JsNumber,
-}
+    #[derive(Default)]
+    pub struct YardDecoration {
+        pub id: String,
+        pub asset: String,
+        pub title: String,
+        pub x: JsNumber,
+        pub z: JsNumber,
+        pub yaw_deg: JsNumber,
+        pub scale: JsNumber,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ShopItem {
-    pub id: String,
-    pub kind: ShopItemKind,
-    pub title: String,
-    pub detail: String,
-    pub price: i64,
-    pub owned: bool,
-    pub decoration: Option<YardDecorationPlacement>,
-    pub template: Option<IssueTemplate>,
+    pub struct ShopItem {
+        pub id: String,
+        pub kind: ShopItemKind,
+        pub title: String,
+        pub detail: String,
+        pub price: i64,
+        pub owned: bool,
+        pub decoration: Option<YardDecorationPlacement>,
+        pub template: Option<IssueTemplate>,
+    }
 }
 
 crate::wire_enum! {
@@ -225,96 +160,69 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DailyTask {
-    pub id: String,
-    pub kind: DailyTaskKind,
-    pub title: String,
-    pub detail: String,
-    pub progress: i64,
-    pub target: i64,
-    pub reward_coins: i64,
-    pub completed: bool,
-    pub settled: bool,
-    pub settled_at: Option<i64>,
-}
+crate::wire_types! {
+    pub struct DailyTask {
+        pub id: String,
+        pub kind: DailyTaskKind,
+        pub title: String,
+        pub detail: String,
+        pub progress: i64,
+        pub target: i64,
+        pub reward_coins: i64,
+        pub completed: bool,
+        pub settled: bool,
+        pub settled_at: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DailyTaskBoard {
-    pub day: String,
-    pub tasks: Vec<DailyTask>,
-    pub settled_coins_today: i64,
-}
+    #[derive(Default)]
+    pub struct DailyTaskBoard {
+        pub day: String,
+        pub tasks: Vec<DailyTask>,
+        pub settled_coins_today: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FarmShopView {
-    pub coins: i64,
-    pub items: Vec<ShopItem>,
-    pub daily: DailyTaskBoard,
-}
+    #[derive(Default)]
+    pub struct FarmShopView {
+        pub coins: i64,
+        pub items: Vec<ShopItem>,
+        pub daily: DailyTaskBoard,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ShopPurchaseRequest {
-    pub id: String,
-}
+    #[derive(Default, Eq)]
+    pub struct ShopPurchaseRequest {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Progress {
-    pub coins: i64,
-    pub streak: i64,
-    pub best_streak: i64,
-    pub counts: BTreeMap<String, i64>,
-    pub unlocked: Vec<Unlock>,
-    pub title: Option<ProgressTitle>,
-    pub agents: BTreeMap<String, AgentTally>,
-    pub multiplier: Option<JsNumber>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>"))]
-    pub purchased: Vec<String>,
-    pub daily: Option<DailyTaskBoard>,
-}
+    #[derive(Default)]
+    pub struct Progress {
+        pub coins: i64,
+        pub streak: i64,
+        pub best_streak: i64,
+        pub counts: BTreeMap<String, i64>,
+        pub unlocked: Vec<Unlock>,
+        pub title: Option<ProgressTitle>,
+        pub agents: BTreeMap<String, AgentTally>,
+        pub multiplier: Option<JsNumber>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>"))]
+        pub purchased: Vec<String>,
+        pub daily: Option<DailyTaskBoard>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProgressNews {
-    pub coins: Option<i64>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
-    pub session: Option<SessionId>,
-    pub unlocked: Vec<Unlock>,
-}
+    #[derive(Default)]
+    pub struct ProgressNews {
+        pub coins: Option<i64>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
+        pub session: Option<SessionId>,
+        pub unlocked: Vec<Unlock>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FarmLevel {
-    pub level: i64,
-    pub xp: i64,
-    pub need: i64,
+    #[derive(Default)]
+    pub struct FarmLevel {
+        pub level: i64,
+        pub xp: i64,
+        pub need: i64,
+    }
 }
 
 crate::wire_enum! {
@@ -344,227 +252,143 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Badge {
-    pub text: String,
-    pub tone: BadgeTone,
-}
+crate::wire_types! {
+    pub struct Badge {
+        pub text: String,
+        pub tone: BadgeTone,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PlotView {
-    pub crop: Crop,
-    pub badge: Option<Badge>,
-}
+    pub struct PlotView {
+        pub crop: Crop,
+        pub badge: Option<Badge>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FarmView {
-    pub level: FarmLevel,
-    /// Each issue's plot, by the issue's id (`plotKeyOf`): a reopened issue's new session draws on the same one.
-    pub plots: BTreeMap<String, PlotView>,
-    /// Each session's station and step history, by the session's id; the farm reads only this.
-    pub plays: BTreeMap<String, SessionPlayView>,
-    /// Unlocked yard decorations rendered in the 3D diorama scene.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<YardDecoration>>"))]
-    pub decorations: Vec<YardDecoration>,
-}
+    pub struct FarmView {
+        pub level: FarmLevel,
+        /// Each issue's plot, by the issue's id (`plotKeyOf`): a reopened issue's new session draws on the same one.
+        pub plots: BTreeMap<String, PlotView>,
+        /// Each session's station and step history, by the session's id; the farm reads only this.
+        pub plays: BTreeMap<String, SessionPlayView>,
+        /// Unlocked yard decorations rendered in the 3D diorama scene.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<YardDecoration>>"))]
+        pub decorations: Vec<YardDecoration>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FarmFrame {
-    pub seq: i64,
-    pub view: FarmView,
-    pub progress: Option<Progress>,
-    pub effects: Vec<GameEffect>,
-}
+    pub struct FarmFrame {
+        pub seq: i64,
+        pub view: FarmView,
+        pub progress: Option<Progress>,
+        pub effects: Vec<GameEffect>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct GameEffectReward {
-    /// The session whose work paid; none for a reward of the farm as a whole.
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
-    pub session_id: Option<SessionId>,
-    pub coins: i64,
-    pub streak: i64,
-}
+    #[derive(Default)]
+    pub struct GameEffectReward {
+        /// The session whose work paid; none for a reward of the farm as a whole.
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
+        pub session_id: Option<SessionId>,
+        pub coins: i64,
+        pub streak: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct GameEffectPenalty {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session_id: SessionId,
-}
+    pub struct GameEffectPenalty {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session_id: SessionId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct GameEffectLevelUp {
-    pub level: i64,
-}
+    #[derive(Default)]
+    pub struct GameEffectLevelUp {
+        pub level: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct GameEffectAchievement {
-    pub achievement: String,
-    pub tier: i64,
-    pub title: String,
-    pub reached: String,
-    pub detail: String,
-    pub coins: i64,
-    pub one_off: bool,
-}
+    #[derive(Default)]
+    pub struct GameEffectAchievement {
+        pub achievement: String,
+        pub tier: i64,
+        pub title: String,
+        pub reached: String,
+        pub detail: String,
+        pub coins: i64,
+        pub one_off: bool,
+    }
 
-/// Told apart by `kind`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum GameEffect {
-    #[serde(rename = "reward")]
-    Reward(GameEffectReward),
-    #[serde(rename = "penalty")]
-    Penalty(GameEffectPenalty),
-    #[serde(rename = "levelUp")]
-    LevelUp(GameEffectLevelUp),
-    #[serde(rename = "achievement")]
-    Achievement(GameEffectAchievement),
-}
+    /// Told apart by `kind`.
+    #[serde(tag = "kind")]
+    pub enum GameEffect {
+        #[serde(rename = "reward")]
+        Reward(GameEffectReward),
+        #[serde(rename = "penalty")]
+        Penalty(GameEffectPenalty),
+        #[serde(rename = "levelUp")]
+        LevelUp(GameEffectLevelUp),
+        #[serde(rename = "achievement")]
+        Achievement(GameEffectAchievement),
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryHarvested {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-    pub agent: Option<String>,
-    pub repo: String,
-    pub runtime: String,
-    pub commits: i64,
-    pub cny: Option<JsNumber>,
-    pub runs: i64,
-}
+    pub struct LedgerEntryHarvested {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+        pub agent: Option<String>,
+        pub repo: String,
+        pub runtime: String,
+        pub commits: i64,
+        pub cny: Option<JsNumber>,
+        pub runs: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryFailed {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-    pub agent: Option<String>,
-}
+    pub struct LedgerEntryFailed {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+        pub agent: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryConflicted {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-}
+    pub struct LedgerEntryConflicted {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryTold {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-}
+    pub struct LedgerEntryTold {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryReviewed {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-}
+    pub struct LedgerEntryReviewed {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryFamily {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue: IssueId,
-    pub merged: i64,
-    pub parallel: bool,
-}
+    pub struct LedgerEntryFamily {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue: IssueId,
+        pub merged: i64,
+        pub parallel: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryHandoff {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-    pub to: String,
-}
+    pub struct LedgerEntryHandoff {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+        pub to: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryCalled {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-}
+    pub struct LedgerEntryCalled {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryHired {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-    pub agent: Option<String>,
+    pub struct LedgerEntryHired {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+        pub agent: Option<String>,
+    }
 }
 
 crate::wire_enum! {
@@ -576,141 +400,102 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryMoment {
-    pub at: i64,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct LedgerEntryMoment {
+        pub at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryLevel {
-    pub at: i64,
-    pub level: i64,
-}
+    #[derive(Default)]
+    pub struct LedgerEntryLevel {
+        pub at: i64,
+        pub level: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryTitled {
-    pub at: i64,
-    pub achievement: Option<String>,
-    pub tier: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct LedgerEntryTitled {
+        pub at: i64,
+        pub achievement: Option<String>,
+        pub tier: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryPurchased {
-    pub at: i64,
-    pub item_id: String,
-    pub item_kind: ShopItemKind,
-    pub price: i64,
-}
+    pub struct LedgerEntryPurchased {
+        pub at: i64,
+        pub item_id: String,
+        pub item_kind: ShopItemKind,
+        pub price: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryDailySettled {
-    pub at: i64,
-    pub day: String,
-    pub task_id: String,
-    pub task_kind: DailyTaskKind,
-    pub coins: i64,
-}
+    pub struct LedgerEntryDailySettled {
+        pub at: i64,
+        pub day: String,
+        pub task_id: String,
+        pub task_kind: DailyTaskKind,
+        pub coins: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryCheckPassed {
-    pub at: i64,
-    pub key: String,
-}
+    pub struct LedgerEntryCheckPassed {
+        pub at: i64,
+        pub key: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryReviewCompleted {
-    pub at: i64,
-    pub key: String,
-    pub passed: bool,
-}
+    pub struct LedgerEntryReviewCompleted {
+        pub at: i64,
+        pub key: String,
+        pub passed: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LedgerEntryDelivered {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue: IssueId,
-    pub clean: bool,
-}
+    pub struct LedgerEntryDelivered {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue: IssueId,
+        pub clean: bool,
+    }
 
-/// Told apart by `kind`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum LedgerEntry {
-    #[serde(rename = "harvested")]
-    Harvested(LedgerEntryHarvested),
-    #[serde(rename = "failed")]
-    Failed(LedgerEntryFailed),
-    #[serde(rename = "conflicted")]
-    Conflicted(LedgerEntryConflicted),
-    #[serde(rename = "told")]
-    Told(LedgerEntryTold),
-    #[serde(rename = "reviewed")]
-    Reviewed(LedgerEntryReviewed),
-    #[serde(rename = "family")]
-    Family(LedgerEntryFamily),
-    #[serde(rename = "handoff")]
-    Handoff(LedgerEntryHandoff),
-    #[serde(rename = "called")]
-    Called(LedgerEntryCalled),
-    #[serde(rename = "hired")]
-    Hired(LedgerEntryHired),
-    #[serde(rename = "opened")]
-    Opened(LedgerEntryMoment),
-    #[serde(rename = "split")]
-    Split(LedgerEntryMoment),
-    #[serde(rename = "voice")]
-    Voice(LedgerEntryMoment),
-    #[serde(rename = "busy6")]
-    Busy6(LedgerEntryMoment),
-    #[serde(rename = "level")]
-    Level(LedgerEntryLevel),
-    #[serde(rename = "titled")]
-    Titled(LedgerEntryTitled),
-    #[serde(rename = "purchased")]
-    Purchased(LedgerEntryPurchased),
-    #[serde(rename = "dailySettled")]
-    DailySettled(LedgerEntryDailySettled),
-    #[serde(rename = "checkPassed")]
-    CheckPassed(LedgerEntryCheckPassed),
-    #[serde(rename = "reviewCompleted")]
-    ReviewCompleted(LedgerEntryReviewCompleted),
-    #[serde(rename = "delivered")]
-    Delivered(LedgerEntryDelivered),
+    /// Told apart by `kind`.
+    #[serde(tag = "kind")]
+    pub enum LedgerEntry {
+        #[serde(rename = "harvested")]
+        Harvested(LedgerEntryHarvested),
+        #[serde(rename = "failed")]
+        Failed(LedgerEntryFailed),
+        #[serde(rename = "conflicted")]
+        Conflicted(LedgerEntryConflicted),
+        #[serde(rename = "told")]
+        Told(LedgerEntryTold),
+        #[serde(rename = "reviewed")]
+        Reviewed(LedgerEntryReviewed),
+        #[serde(rename = "family")]
+        Family(LedgerEntryFamily),
+        #[serde(rename = "handoff")]
+        Handoff(LedgerEntryHandoff),
+        #[serde(rename = "called")]
+        Called(LedgerEntryCalled),
+        #[serde(rename = "hired")]
+        Hired(LedgerEntryHired),
+        #[serde(rename = "opened")]
+        Opened(LedgerEntryMoment),
+        #[serde(rename = "split")]
+        Split(LedgerEntryMoment),
+        #[serde(rename = "voice")]
+        Voice(LedgerEntryMoment),
+        #[serde(rename = "busy6")]
+        Busy6(LedgerEntryMoment),
+        #[serde(rename = "level")]
+        Level(LedgerEntryLevel),
+        #[serde(rename = "titled")]
+        Titled(LedgerEntryTitled),
+        #[serde(rename = "purchased")]
+        Purchased(LedgerEntryPurchased),
+        #[serde(rename = "dailySettled")]
+        DailySettled(LedgerEntryDailySettled),
+        #[serde(rename = "checkPassed")]
+        CheckPassed(LedgerEntryCheckPassed),
+        #[serde(rename = "reviewCompleted")]
+        ReviewCompleted(LedgerEntryReviewCompleted),
+        #[serde(rename = "delivered")]
+        Delivered(LedgerEntryDelivered),
+    }
 }
 
 impl LedgerEntry {
@@ -760,38 +545,27 @@ impl LedgerEntry {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ChooseTitleRequest {
-    pub achievement: Option<String>,
-    pub tier: Option<i64>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct ChooseTitleRequest {
+        pub achievement: Option<String>,
+        pub tier: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactProgressChangedStation {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub station: i64,
-}
+    pub struct FactProgressChangedStation {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub station: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactProgressChanged {
-    pub at: i64,
-    pub progress: Option<Progress>,
-    pub news: Option<ProgressNews>,
-    pub commits: Option<CommitCount>,
-    pub station: Option<FactProgressChangedStation>,
+    #[derive(Default)]
+    pub struct FactProgressChanged {
+        pub at: i64,
+        pub progress: Option<Progress>,
+        pub news: Option<ProgressNews>,
+        pub commits: Option<CommitCount>,
+        pub station: Option<FactProgressChangedStation>,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
@@ -28,76 +27,58 @@ impl RemotePlatform {
     }
 }
 
-/// Public metadata for a paired remote device; never exposes `token_hash`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteDeviceSummary {
-    pub id: String,
-    pub name: String,
-    pub platform: RemotePlatform,
-    pub scope: String,
-    pub created_at: Millis,
-    pub last_seen_at: Option<Millis>,
-    pub expires_at: Option<Millis>,
-    pub revoked_at: Option<Millis>,
-}
+crate::wire_types! {
+    /// Public metadata for a paired remote device; never exposes `token_hash`.
+    #[derive(Eq)]
+    pub struct RemoteDeviceSummary {
+        pub id: String,
+        pub name: String,
+        pub platform: RemotePlatform,
+        pub scope: String,
+        pub created_at: Millis,
+        pub last_seen_at: Option<Millis>,
+        pub expires_at: Option<Millis>,
+        pub revoked_at: Option<Millis>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteStatus {
-    pub enabled: bool,
-    pub listening: bool,
-    pub bind_addr: Option<String>,
-    pub port: u16,
-    pub lan_ip: Option<String>,
-    pub tailscale_ip: Option<String>,
-    pub tailscale_host: Option<String>,
-    pub tailscale_online: bool,
-    pub url: Option<String>,
-    pub devices: Vec<RemoteDeviceSummary>,
-}
+    #[derive(Default, Eq)]
+    pub struct RemoteStatus {
+        pub enabled: bool,
+        pub listening: bool,
+        pub bind_addr: Option<String>,
+        pub port: u16,
+        pub lan_ip: Option<String>,
+        pub tailscale_ip: Option<String>,
+        pub tailscale_host: Option<String>,
+        pub tailscale_online: bool,
+        pub url: Option<String>,
+        pub devices: Vec<RemoteDeviceSummary>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteEnableRequest {
-    pub bind_addr: Option<String>,
-    pub port: Option<u16>,
-    /// Explicitly opts into plaintext RFC1918 LAN / IPv6 ULA binding (disabled by default).
-    pub allow_lan: Option<bool>,
-}
+    #[derive(Default, Eq)]
+    pub struct RemoteEnableRequest {
+        pub bind_addr: Option<String>,
+        pub port: Option<u16>,
+        /// Explicitly opts into plaintext RFC1918 LAN / IPv6 ULA binding (disabled by default).
+        pub allow_lan: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RemotePairCode {
-    pub code: String,
-    pub pair_url: String,
-    pub url: String,
-    pub expires_at: Millis,
-    pub scope: Option<String>,
-}
+    #[derive(Eq)]
+    pub struct RemotePairCode {
+        pub code: String,
+        pub pair_url: String,
+        pub url: String,
+        pub expires_at: Millis,
+        pub scope: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RemotePairExchangeRequest {
-    pub code: String,
-    pub device_name: String,
-    pub platform: RemotePlatform,
-    pub scope: Option<String>,
+    #[derive(Eq)]
+    pub struct RemotePairExchangeRequest {
+        pub code: String,
+        pub device_name: String,
+        pub platform: RemotePlatform,
+        pub scope: Option<String>,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,19 +98,17 @@ pub struct RemoteDeviceRevokeRequest {
     pub id: String,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteWhoami {
-    pub device: Option<RemoteDeviceSummary>,
-    pub caller: String,
-    pub server_name: String,
-    pub version: String,
-    pub channel: String,
-    /// Deterministic 16-hex fingerprint of the protocol endpoint/subscription table for client-server handshake.
-    pub contract_hash: Option<String>,
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct RemoteWhoami {
+        pub device: Option<RemoteDeviceSummary>,
+        pub caller: String,
+        pub server_name: String,
+        pub version: String,
+        pub channel: String,
+        /// Deterministic 16-hex fingerprint of the protocol endpoint/subscription table for client-server handshake.
+        pub contract_hash: Option<String>,
+    }
 }
 
 /// Computes a deterministic 64-bit FNV-1a hex fingerprint of the declared RPC endpoints and subscriptions.

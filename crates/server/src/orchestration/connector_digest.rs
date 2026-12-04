@@ -2,9 +2,6 @@
 //! saying who speaks, cut to what each app takes, and a digest of what
 //! waited.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use vibevalley_core::rules::actor_role_of;
 use vibevalley_i18n::{locale as current_locale, t, t_in};
@@ -13,12 +10,8 @@ use vibevalley_protocol::{
     AgentRole, Channel, ChannelType, ChatMessage, ConnectorID, Issue, IssueStageKind, MessageKind, Millis, Outcome, Session, Spent, StuckReason,
 };
 
-use crate::context::text::{clip_plain, plain_text, within};
-
-/// More than this many waiting go out as one digest.
-pub const DIGEST_OVER: usize = 3;
-
-static PAIR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(&crate::issue::phrases::issue_phrases().pair_regex).expect("a pattern"));
+pub use crate::connector::render::{DIGEST_OVER, DigestEntry, is_pairing, parse_digest_entry, short_id, split_text};
+use crate::context::text::{clip_plain, plain_text};
 
 /// The user sees one chat, the farm has many threads: each line says who speaks and where.
 pub fn user_line(m: &ChatMessage, place: &Channel) -> String {
@@ -46,211 +39,15 @@ pub fn user_line_for_type(m: &ChatMessage, channel_type: ChannelType) -> String 
     format!("{head}\n{}", plain_text(&m.text))
 }
 
-/// `text` in pieces of at most `max` UTF-16 units, preferring paragraph (`\n\n`) then line (`\n`) boundaries.
-pub fn split_text(text: &str, max: usize) -> Vec<String> {
-    if text.is_empty() {
-        return vec![];
-    }
-    let max = max.max(1);
-    let mut pieces = vec![];
-    let mut rest = text;
-    while rest.encode_utf16().count() > max {
-        let window_end = within(rest, max);
-        let window = &rest[..window_end];
-        let para_cut = window
-            .rfind("\n\n")
-            .filter(|&cut| window[..cut].encode_utf16().count() * 3 >= max && !rest[..cut].trim_end().is_empty());
-        let line_cut = window
-            .rfind('\n')
-            .filter(|&cut| window[..cut].encode_utf16().count() * 2 > max && !rest[..cut].trim_end().is_empty());
-        let at = para_cut.or(line_cut).unwrap_or_else(|| {
-            if window_end > 0 {
-                window_end
-            } else {
-                rest.chars().next().map_or(0, char::len_utf8)
-            }
-        });
-        pieces.push(rest[..at].trim_end().to_string());
-        rest = rest[at..].trim_start();
-    }
-    if !rest.is_empty() {
-        pieces.push(rest.to_string());
-    }
-    pieces
-}
-
-/// Structured notification item parsed for grouped digest rendering.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DigestEntry {
-    pub category_label: String,
-    pub target: Option<String>,
-    pub summary: String,
-}
-
-impl DigestEntry {
-    /// Builds a deduplicated [`DigestEntry`] directly from a [`PersonalEvent`].
-    pub fn from_event(locale: &str, event: &PersonalEvent) -> Self {
-        let formatted = format_personal_event_in(locale, event);
-        parse_digest_entry(&event.outbox_message_id(), &formatted)
-    }
-}
-
-/// Parses an outbox notification body into a deduplicated [`DigestEntry`].
-pub fn parse_digest_entry(message_id: &str, body: &str) -> DigestEntry {
-    let trimmed = body.trim();
-    if trimmed.is_empty() {
-        return DigestEntry {
-            category_label: String::new(),
-            target: None,
-            summary: String::new(),
-        };
-    }
-    let (raw_head, rest) = match trimmed.split_once('\n') {
-        Some((h, r)) => (h.trim(), r),
-        None => (trimmed, ""),
-    };
-    let head = strip_heading_wrappers(raw_head);
-    let inner = strip_outer_brackets(head);
-
-    let Some(inner) = inner else {
-        return DigestEntry {
-            category_label: String::new(),
-            target: None,
-            summary: clip_plain(trimmed, 90),
-        };
-    };
-
-    let (category_label, mut target) = match inner.split_once(" · ") {
-        Some((cat, tgt)) => {
-            let tgt = tgt.trim();
-            (cat.trim().to_string(), (!tgt.is_empty()).then(|| tgt.to_string()))
-        }
-        None => (inner.trim().to_string(), None),
-    };
-
-    let first_para_lines = first_paragraph_lines(rest);
-    let is_perm = message_id.starts_with("push:perm:");
-    let raw_summary = if is_perm {
-        first_para_lines.into_iter().take(2).collect::<Vec<_>>().join(" · ")
-    } else {
-        first_para_lines.into_iter().next().unwrap_or("").to_string()
-    };
-
-    let summary = dedupe_summary_against_target(&mut target, &raw_summary);
-    DigestEntry {
-        category_label,
-        target,
-        summary,
-    }
-}
-
-fn strip_heading_wrappers(s: &str) -> &str {
-    let s = s.trim();
-    let s = s.strip_prefix("### ").map(str::trim).unwrap_or(s);
-    s.strip_prefix("**").and_then(|inner| inner.strip_suffix("**")).map(str::trim).unwrap_or(s)
-}
-
-fn strip_outer_brackets(s: &str) -> Option<&str> {
-    let s = s.trim();
-    if let Some(inner) = s.strip_prefix('【').and_then(|rest| rest.strip_suffix('】')) {
-        return Some(inner);
-    }
-    if let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-        return Some(inner);
-    }
-    None
-}
-
-fn first_paragraph_lines(rest: &str) -> Vec<&str> {
-    if rest.starts_with('\n') || rest.starts_with("\r\n") {
-        let after_blank = rest.trim_start_matches(['\r', '\n']);
-        if after_blank.trim_start().starts_with("---") || !after_blank.contains("\n\n") {
-            return Vec::new();
-        }
-    }
-    let mut lines = Vec::new();
-    for line in rest.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed == "---" {
-            if !lines.is_empty() {
-                break;
-            }
-            continue;
-        }
-        lines.push(trimmed);
-    }
-    lines
-}
-
-fn issue_number_prefix(target: &str) -> Option<&str> {
-    let after_hash = target.strip_prefix('#')?;
-    let digits_len = after_hash.bytes().take_while(|b| b.is_ascii_digit()).count();
-    if digits_len == 0 {
-        return None;
-    }
-    let end = 1 + digits_len;
-    if target.as_bytes().get(end) == Some(&b' ') {
-        Some(&target[..end])
-    } else {
-        None
-    }
-}
-
-fn strip_issue_prefix(target: &str) -> &str {
-    match issue_number_prefix(target) {
-        Some(prefix) => target[prefix.len()..].trim_start(),
-        None => target,
-    }
-}
-
-fn dedupe_summary_against_target(target: &mut Option<String>, raw_summary: &str) -> String {
-    let clean_summary = clip_plain(raw_summary, 240);
-    if clean_summary.is_empty() {
-        return String::new();
-    }
-    if let Some(tgt) = target.as_deref() {
-        let clean_tgt = clip_plain(tgt, 240);
-        let title_part = strip_issue_prefix(&clean_tgt);
-        if clean_summary == clean_tgt || (!title_part.is_empty() && clean_summary == title_part) {
-            return String::new();
-        }
-        if title_part.ends_with('…') {
-            let prefix = title_part.trim_end_matches('…').trim_end();
-            if !prefix.is_empty() && clean_summary.starts_with(prefix) {
-                let tail = &clean_summary[prefix.len()..];
-                if !tail.starts_with([':', '：']) {
-                    *target = Some(match issue_number_prefix(&clean_tgt) {
-                        Some(num) => format!("{num} {}", clip_plain(&clean_summary, 72)),
-                        None => clip_plain(&clean_summary, 72),
-                    });
-                    return String::new();
-                }
-            }
-        }
-    }
-    clip_plain(&clean_summary, 100)
-}
-
 /// Many waiting lines as one: grouped, deduplicated, and separated by blank lines.
 pub fn digest(lines: &[String]) -> String {
     crate::connector::render::render_digest_lines(ConnectorID::Weixin, &current_locale(), lines)
 }
 
-/// Spaces and the pairing word in front (配对, or pair) allowed, whatever the locale.
-pub fn is_pairing(text: &str, code: &str) -> bool {
-    let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    PAIR_WORD.replace(&flat, "") == code
-}
-
-/// Enough to recognise, not to copy.
-pub fn short_id(id: &str) -> String {
-    let chars: Vec<char> = id.chars().collect();
-    if chars.len() <= 10 {
-        return id.to_string();
-    }
-    let head: String = chars[..4].iter().collect();
-    let tail: String = chars[chars.len() - 4..].iter().collect();
-    format!("{head}…{tail}")
+/// Builds a deduplicated [`DigestEntry`] directly from a [`PersonalEvent`].
+pub fn digest_entry_from_event(locale: &str, event: &PersonalEvent) -> DigestEntry {
+    let formatted = format_personal_event_in(locale, event);
+    parse_digest_entry(&event.outbox_message_id(), &formatted)
 }
 
 fn short_hash(value: &str) -> String {
@@ -915,7 +712,7 @@ mod tests {
             "[Ready for Review · #83 [UX/工作区] 优化侧栏导航与交互]\n\nReview in VibeValley or reply with feedback."
         );
 
-        let entry = DigestEntry::from_event("zh", &ev);
+        let entry = digest_entry_from_event("zh", &ev);
         assert_eq!(
             entry,
             DigestEntry {
@@ -931,7 +728,7 @@ mod tests {
 
         // Distinct session summaries remain preserved.
         let ev_with_summary = personal_event_for_issue(&issue, Some("补充了快捷键与焦点管理"), 2_000, None).unwrap();
-        let entry_with_summary = DigestEntry::from_event("zh", &ev_with_summary);
+        let entry_with_summary = digest_entry_from_event("zh", &ev_with_summary);
         assert_eq!(entry_with_summary.summary, "补充了快捷键与焦点管理");
     }
 

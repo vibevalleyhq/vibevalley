@@ -1,7 +1,6 @@
 #![allow(clippy::large_enum_variant, clippy::enum_variant_names)]
 
 use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
@@ -17,152 +16,105 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct GitHubStatus {
-    pub installed: bool,
-    /// gh's version, when it says one.
-    pub version: Option<String>,
-    pub logged_in: bool,
-    /// The logged-in account, when logged in.
-    pub account: Option<String>,
-    /// Active GitHub authentication mode (`token`, `gh`, or `none`).
-    pub auth_mode: GitHubAuthMode,
-    /// Why it is not usable, when it is not.
-    pub reason: String,
-    pub checked_at: i64,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct GitHubStatus {
+        pub installed: bool,
+        /// gh's version, when it says one.
+        pub version: Option<String>,
+        pub logged_in: bool,
+        /// The logged-in account, when logged in.
+        pub account: Option<String>,
+        /// Active GitHub authentication mode (`token`, `gh`, or `none`).
+        pub auth_mode: GitHubAuthMode,
+        /// Why it is not usable, when it is not.
+        pub reason: String,
+        pub checked_at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DayCount {
-    pub day: String,
-    pub commits: i64,
-}
+    #[derive(Default)]
+    pub struct DayCount {
+        pub day: String,
+        pub commits: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Author {
-    pub name: String,
-    pub commits: i64,
-}
+    #[derive(Default)]
+    pub struct Author {
+        pub name: String,
+        pub commits: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoActivity {
-    pub repo: String,
-    pub at: i64,
-    pub days: Vec<DayCount>,
-    pub authors: Vec<Author>,
-    pub total: i64,
-    pub first: Option<i64>,
-    pub last: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct RepoActivity {
+        pub repo: String,
+        pub at: i64,
+        pub days: Vec<DayCount>,
+        pub authors: Vec<Author>,
+        pub total: i64,
+        pub first: Option<i64>,
+        pub last: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LanguageCount {
-    pub name: String,
-    pub files: i64,
-    pub code: i64,
-    pub comments: i64,
-    pub blanks: i64,
-}
+    #[derive(Default)]
+    pub struct LanguageCount {
+        pub name: String,
+        pub files: i64,
+        pub code: i64,
+        pub comments: i64,
+        pub blanks: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoLanguages {
-    pub repo: String,
-    pub at: i64,
-    pub languages: Vec<LanguageCount>,
-}
+    #[derive(Default)]
+    pub struct RepoLanguages {
+        pub repo: String,
+        pub at: i64,
+        pub languages: Vec<LanguageCount>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoStack {
-    pub name: String,
-    pub label: String,
-    pub test: Option<String>,
-    pub lint: Option<String>,
-    pub build: Option<String>,
-}
+    #[derive(Default)]
+    pub struct RepoStack {
+        pub name: String,
+        pub label: String,
+        pub test: Option<String>,
+        pub lint: Option<String>,
+        pub build: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TemplateBlank {
-    pub start: JsNumber,
-    pub end: JsNumber,
-}
+    #[derive(Default)]
+    pub struct TemplateBlank {
+        pub start: JsNumber,
+        pub end: JsNumber,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueTemplate {
-    pub id: String,
-    pub title: String,
-    pub done: String,
-    pub text: String,
-    pub blank: Option<TemplateBlank>,
-}
+    #[derive(Default)]
+    pub struct IssueTemplate {
+        pub id: String,
+        pub title: String,
+        pub done: String,
+        pub text: String,
+        pub blank: Option<TemplateBlank>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TemplateKind {
-    pub id: String,
-    pub name: String,
-    pub icon: String,
-    pub templates: Vec<IssueTemplate>,
-}
+    #[derive(Default)]
+    pub struct TemplateKind {
+        pub id: String,
+        pub name: String,
+        pub icon: String,
+        pub templates: Vec<IssueTemplate>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoTemplates {
-    pub repo: String,
-    pub stack: RepoStack,
-    pub recent: Vec<String>,
-    pub kinds: Vec<TemplateKind>,
-}
+    pub struct RepoTemplates {
+        pub repo: String,
+        pub stack: RepoStack,
+        pub recent: Vec<String>,
+        pub kinds: Vec<TemplateKind>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PullRequestCapability {
-    pub available: bool,
-    pub reason: String,
+    #[derive(Default)]
+    pub struct PullRequestCapability {
+        pub available: bool,
+        pub reason: String,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -197,109 +149,78 @@ pub enum RepoHealthReason {
     Healthy,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoHealth {
-    pub repo: String,
-    pub status: RepoHealthStatus,
-    pub reasons: Vec<RepoHealthReason>,
-    pub open_issues: i64,
-    pub in_progress_issues: i64,
-    pub in_review_issues: i64,
-    pub blocked_issues: i64,
-    pub stuck_issues: i64,
-    pub asking_issues: i64,
-    pub failed_checks: i64,
-    pub overdue_issues: i64,
-    pub last_commit_at: Option<i64>,
-    pub evaluated_at: i64,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct RepoHealth {
+        pub repo: String,
+        pub status: RepoHealthStatus,
+        pub reasons: Vec<RepoHealthReason>,
+        pub open_issues: i64,
+        pub in_progress_issues: i64,
+        pub in_review_issues: i64,
+        pub blocked_issues: i64,
+        pub stuck_issues: i64,
+        pub asking_issues: i64,
+        pub failed_checks: i64,
+        pub overdue_issues: i64,
+        pub last_commit_at: Option<i64>,
+        pub evaluated_at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoSummary {
-    pub name: String,
-    pub path: String,
-    pub git: bool,
-    #[serde(default)]
-    pub external: bool,
-    pub last: Option<i64>,
-    pub max_sessions: i64,
-    pub pull_request: PullRequestCapability,
-    #[serde(default)]
-    pub health: Option<RepoHealth>,
-}
+    pub struct RepoSummary {
+        pub name: String,
+        pub path: String,
+        pub git: bool,
+        #[serde(default)]
+        pub external: bool,
+        pub last: Option<i64>,
+        pub max_sessions: i64,
+        pub pull_request: PullRequestCapability,
+        #[serde(default)]
+        pub health: Option<RepoHealth>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct NewRepo {
-    pub name: String,
-    pub github: Option<String>,
-}
+    #[derive(Default)]
+    pub struct NewRepo {
+        pub name: String,
+        pub github: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MountRepo {
-    pub path: String,
-    pub name: Option<String>,
-    pub init_git: Option<bool>,
-}
+    #[derive(Default)]
+    pub struct MountRepo {
+        pub path: String,
+        pub name: Option<String>,
+        pub init_git: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoUnmountInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct RepoUnmountInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Commit {
-    pub hash: String,
-    pub subject: String,
-    pub at: i64,
-}
+    #[derive(Default)]
+    pub struct Commit {
+        pub hash: String,
+        pub subject: String,
+        pub at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct UncommittedItem {
-    pub path: String,
-    pub status: String,
-}
+    #[derive(Default)]
+    pub struct UncommittedItem {
+        pub path: String,
+        pub status: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SubmitBranch {
-    pub cwd: String,
-    pub branch: String,
-    pub sha: String,
-    pub base: String,
-    pub title: String,
-    pub body: String,
-    pub dry_run: Option<bool>,
+    #[derive(Default)]
+    pub struct SubmitBranch {
+        pub cwd: String,
+        pub branch: String,
+        pub sha: String,
+        pub base: String,
+        pub title: String,
+        pub body: String,
+        pub dry_run: Option<bool>,
+    }
 }
 
 crate::wire_enum! {
@@ -323,112 +244,77 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BranchPublication {
-    pub platform: PublishPlatform,
-    pub repository: String,
-    pub branch: String,
-    pub sha: String,
-    pub base: String,
-    pub check: BranchCheck,
-    pub pushed: bool,
-    pub url: Option<String>,
-    pub number: Option<i64>,
-    pub reused: Option<bool>,
-    pub state: Option<BranchPublicationState>,
-}
+crate::wire_types! {
+    pub struct BranchPublication {
+        pub platform: PublishPlatform,
+        pub repository: String,
+        pub branch: String,
+        pub sha: String,
+        pub base: String,
+        pub check: BranchCheck,
+        pub pushed: bool,
+        pub url: Option<String>,
+        pub number: Option<i64>,
+        pub reused: Option<bool>,
+        pub state: Option<BranchPublicationState>,
+    }
 
-/// A repo the farm works in, and how many commits helpers made in it.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Repo {
-    pub path: String,
-    pub commits: i64,
-}
+    /// A repo the farm works in, and how many commits helpers made in it.
+    #[derive(Default)]
+    pub struct Repo {
+        pub path: String,
+        pub commits: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Conflict {
-    pub base: String,
-    pub files: Vec<String>,
-}
+    #[derive(Default)]
+    pub struct Conflict {
+        pub base: String,
+        pub files: Vec<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ChangedFile {
-    pub path: String,
-    pub status: String,
-    pub added: i64,
-    pub removed: i64,
-    pub patch: Option<String>,
-}
+    #[derive(Default)]
+    pub struct ChangedFile {
+        pub path: String,
+        pub status: String,
+        pub added: i64,
+        pub removed: i64,
+        pub patch: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ReviewRevision {
-    pub base_commit: String,
-    pub tree: String,
-}
+    #[derive(Default, Eq)]
+    pub struct ReviewRevision {
+        pub base_commit: String,
+        pub tree: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Changes {
-    pub revision: Option<ReviewRevision>,
-    pub since_review: Option<Vec<ChangedFile>>,
-    pub repo: String,
-    pub base: String,
-    pub branch: Option<String>,
-    pub commits: Vec<Commit>,
-    pub files: Vec<ChangedFile>,
-    pub uncommitted: Vec<UncommittedItem>,
-    pub conflicts: Vec<String>,
-    pub behind: i64,
-}
+    #[derive(Default)]
+    pub struct Changes {
+        pub revision: Option<ReviewRevision>,
+        pub since_review: Option<Vec<ChangedFile>>,
+        pub repo: String,
+        pub base: String,
+        pub branch: Option<String>,
+        pub commits: Vec<Commit>,
+        pub files: Vec<ChangedFile>,
+        pub uncommitted: Vec<UncommittedItem>,
+        pub conflicts: Vec<String>,
+        pub behind: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoLanguageListInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct RepoLanguageListInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoTemplateListInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct RepoTemplateListInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RepoActivityGetInput {
-    pub id: String,
+    #[derive(Default)]
+    pub struct RepoActivityGetInput {
+        pub id: String,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

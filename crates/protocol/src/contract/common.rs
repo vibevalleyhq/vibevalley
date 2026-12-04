@@ -1,7 +1,6 @@
 #![allow(clippy::large_enum_variant, clippy::enum_variant_names)]
 
 use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
@@ -134,14 +133,12 @@ impl TS for ParticipantId {
     }
 }
 
-/// What checking a form before saving it found: the first thing that would be refused, if any.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Validation {
-    pub problem: String,
+crate::wire_types! {
+    /// What checking a form before saving it found: the first thing that would be refused, if any.
+    #[derive(Default)]
+    pub struct Validation {
+        pub problem: String,
+    }
 }
 
 crate::wire_enum! {
@@ -161,23 +158,21 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum Actor {
-    #[serde(rename = "user", rename_all = "camelCase")]
-    User { id: String, name: Option<String> },
-    #[serde(rename = "agent", rename_all = "camelCase")]
-    Agent {
-        id: String,
-        role: AgentRole,
-        name: Option<String>,
-        for_user: Option<bool>,
-    },
-    #[serde(rename = "system", rename_all = "camelCase")]
-    System { id: String, name: Option<String> },
+crate::wire_types! {
+    #[serde(tag = "kind")]
+    pub enum Actor {
+        #[serde(rename = "user", rename_all = "camelCase")]
+        User { id: String, name: Option<String> },
+        #[serde(rename = "agent", rename_all = "camelCase")]
+        Agent {
+            id: String,
+            role: AgentRole,
+            name: Option<String>,
+            for_user: Option<bool>,
+        },
+        #[serde(rename = "system", rename_all = "camelCase")]
+        System { id: String, name: Option<String> },
+    }
 }
 
 crate::wire_enum! {
@@ -188,45 +183,31 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Spent {
-    pub tokens: i64,
-    pub cny: Option<JsNumber>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct Spent {
+        pub tokens: i64,
+        pub cny: Option<JsNumber>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Retry {
-    pub attempt: i64,
-    pub of: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct Retry {
+        pub attempt: i64,
+        pub of: Option<i64>,
+    }
 
-/// What a command that changes things would do, as its dry run answers it (an endpoint's `dryRun`): nothing was changed.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Preview {
-    /// What it would do, in order, one step a line.
-    pub does: Vec<String>,
-}
+    /// What a command that changes things would do, as its dry run answers it (an endpoint's `dryRun`): nothing was changed.
+    #[derive(Default)]
+    pub struct Preview {
+        /// What it would do, in order, one step a line.
+        pub does: Vec<String>,
+    }
 
-/// A change with nothing to answer but when it shows (issue.comment.create).
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Applied {
-    pub seq: i64,
+    /// A change with nothing to answer but when it shows (issue.comment.create).
+    #[derive(Default)]
+    pub struct Applied {
+        pub seq: i64,
+    }
 }
 
 crate::wire_enum! {
@@ -236,16 +217,14 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct KeyStatus {
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub source: Option<KeySource>,
-    pub hint: Option<String>,
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct KeyStatus {
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub source: Option<KeySource>,
+        pub hint: Option<String>,
+    }
 }
 
 crate::wire_enum! {
@@ -272,53 +251,38 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct CompareImage {
-    pub attachment: Option<String>,
-    pub url: Option<String>,
-    pub label: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Default, Eq)]
+    pub struct CompareImage {
+        pub attachment: Option<String>,
+        pub url: Option<String>,
+        pub label: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct CompareAnnotation {
-    pub n: i64,
-    pub side: Option<CompareAnnotationSide>,
-    pub rect: [f64; 4],
-    pub tone: Option<CompareAnnotationTone>,
-    pub note: String,
-}
+    pub struct CompareAnnotation {
+        pub n: i64,
+        pub side: Option<CompareAnnotationSide>,
+        pub rect: [f64; 4],
+        pub tone: Option<CompareAnnotationTone>,
+        pub note: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct CompareSpec {
-    pub title: Option<String>,
-    pub before: Option<CompareImage>,
-    pub after: Option<CompareImage>,
-    pub image: Option<CompareImage>,
-    pub annotations: Option<Vec<CompareAnnotation>>,
-}
+    #[derive(Default)]
+    pub struct CompareSpec {
+        pub title: Option<String>,
+        pub before: Option<CompareImage>,
+        pub after: Option<CompareImage>,
+        pub image: Option<CompareImage>,
+        pub annotations: Option<Vec<CompareAnnotation>>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum CompareMarkdownSegment {
-    #[serde(rename_all = "camelCase")]
-    Markdown { text: String },
-    #[serde(rename_all = "camelCase")]
-    Compare { raw: String, spec: CompareSpec },
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum CompareMarkdownSegment {
+        #[serde(rename_all = "camelCase")]
+        Markdown { text: String },
+        #[serde(rename_all = "camelCase")]
+        Compare { raw: String, spec: CompareSpec },
+    }
 }
 
 #[cfg(feature = "ts-gen")]

@@ -1,4 +1,4 @@
-import { computed, Image, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, Image, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -7,7 +7,7 @@ import { Icon } from "../Icon";
 import { IconButton } from "../IconButton";
 import { Slider } from "../Slider";
 import { mix, tone } from "../tone";
-import { annotationToken, clamp, sideLabel, SPLIT_PRESETS, type OverlaySide } from "./shared";
+import { annotationToken, sideLabel, SPLIT_PRESETS, useSplitStageDrag, type OverlaySide } from "./shared";
 
 function AnnotationOverlay(props: {
   readonly annotations: readonly CompareAnnotation[];
@@ -182,43 +182,11 @@ export function CompareSliderView(props: {
   readonly onZoomBefore: () => void;
   readonly onZoomAfter: () => void;
 }) {
-  const stageWidth = signal(0);
-  const stageHeight = signal(0);
-  let stageRef: ViewRef | undefined;
-  let stageLeft = 0;
-  let stageSpan = 0;
-
-  const emitAtX = (pageX: number) => {
-    const w = stageSpan > 0 ? stageSpan : untracked(stageWidth);
-    if (w <= 0) return;
-    const next = Math.round(clamp((pageX - stageLeft) / w, 0, 1) * 100);
-    if (next !== untracked(() => props.split)) props.onSplit(next);
-  };
-
-  const refreshBounds = (after?: () => void) => {
-    void stageRef?.measure().then(
-      (measured) => {
-        if (measured) {
-          stageLeft = measured.pagePosition.x;
-          stageSpan = measured.bounds.size.width;
-          after?.();
-        }
-      },
-      () => {},
-    );
-  };
-
-  const pan = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (_e, g) => {
-      if (stageSpan > 0) emitAtX(g.x0);
-      refreshBounds(() => emitAtX(g.x0));
-    },
-    onPanResponderMove: (_e, g) => {
-      emitAtX(g.moveX);
-    },
-  });
+  const drag = useSplitStageDrag(
+    () => props.split,
+    (next) => props.onSplit(next),
+  );
+  const { stageWidth, stageHeight } = drag;
 
   const effectiveWidth = () => (stageWidth() > 0 ? stageWidth() : 480);
   const clipWidth = () => Math.round((props.split / 100) * effectiveWidth());
@@ -226,16 +194,10 @@ export function CompareSliderView(props: {
   return (
     <View testID="compare-slider" class="gap-2 p-2.5">
       <View
-        ref={(r) => {
-          stageRef = r;
-        }}
-        {...pan.panHandlers}
+        ref={drag.setRef}
+        {...drag.panHandlers}
         testID="compare-slider-stage"
-        onLayout={(e) => {
-          stageWidth.set(e.bounds.size.width);
-          stageHeight.set(e.bounds.size.height);
-          refreshBounds();
-        }}
+        onLayout={drag.onLayout}
         class="relative h-64 w-full overflow-hidden rounded-md border border-line bg-side"
       >
         <CompareStageLayer

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
@@ -20,30 +19,25 @@ pub enum IssueRelationKind {
     Related,
 }
 
-/// Non-blocking link from one issue to another (`duplicate` or `related`).
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRelation {
-    pub kind: IssueRelationKind,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue: IssueId,
-}
+crate::wire_types! {
+    /// Non-blocking link from one issue to another (`duplicate` or `related`).
+    #[derive(Eq, Hash, PartialOrd, Ord)]
+    pub struct IssueRelation {
+        pub kind: IssueRelationKind,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue: IssueId,
+    }
 
-/// Lightweight typed owner/actor reference on issues (`user` or `agent`).
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum ActorRef {
-    #[serde(rename = "user", rename_all = "camelCase")]
-    User { id: String },
-    #[serde(rename = "agent", rename_all = "camelCase")]
-    Agent { id: String },
+    /// Lightweight typed owner/actor reference on issues (`user` or `agent`).
+    #[derive(Eq, Hash, PartialOrd, Ord)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    #[serde(tag = "kind")]
+    pub enum ActorRef {
+        #[serde(rename = "user", rename_all = "camelCase")]
+        User { id: String },
+        #[serde(rename = "agent", rename_all = "camelCase")]
+        Agent { id: String },
+    }
 }
 
 crate::wire_enum! {
@@ -56,35 +50,34 @@ crate::wire_enum! {
     }
 }
 
-/// Polymorphic delivery proof recorded by an autonomous agent or user.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum DeliveryReceipt {
-    #[serde(rename_all = "camelCase")]
-    PullRequest {
-        url: String,
-        number: Option<i64>,
-        branch: Option<String>,
-        summary: Option<String>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Commit {
-        sha: String,
-        branch: Option<String>,
-        summary: Option<String>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Note {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-        note_id: NoteId,
-        title: Option<String>,
-        summary: Option<String>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Answer { summary: String },
+crate::wire_types! {
+    /// Polymorphic delivery proof recorded by an autonomous agent or user.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    pub enum DeliveryReceipt {
+        #[serde(rename_all = "camelCase")]
+        PullRequest {
+            url: String,
+            number: Option<i64>,
+            branch: Option<String>,
+            summary: Option<String>,
+        },
+        #[serde(rename_all = "camelCase")]
+        Commit {
+            sha: String,
+            branch: Option<String>,
+            summary: Option<String>,
+        },
+        #[serde(rename_all = "camelCase")]
+        Note {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+            note_id: NoteId,
+            title: Option<String>,
+            summary: Option<String>,
+        },
+        #[serde(rename_all = "camelCase")]
+        Answer { summary: String },
+    }
 }
 
 crate::wire_enum! {
@@ -277,18 +270,16 @@ impl IssueScope {
     }
 }
 
-/// How a person or agent names one issue: its id (`i12`), its number (`12`), or `#12`.
-/// [`IssueRef::parse`] is the one reading of such a reference; an issue matches when its id or its number does.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRef {
-    /// The reference without surrounding space and leading `#`, compared with issue ids as is.
-    pub id: String,
-    /// Set when `id` is a plain decimal issue number (`12`, not `012`, `i12` or `issue-12`).
-    pub number: Option<i64>,
+crate::wire_types! {
+    /// How a person or agent names one issue: its id (`i12`), its number (`12`), or `#12`.
+    /// [`IssueRef::parse`] is the one reading of such a reference; an issue matches when its id or its number does.
+    #[derive(Eq)]
+    pub struct IssueRef {
+        /// The reference without surrounding space and leading `#`, compared with issue ids as is.
+        pub id: String,
+        /// Set when `id` is a plain decimal issue number (`12`, not `012`, `i12` or `issue-12`).
+        pub number: Option<i64>,
+    }
 }
 
 impl IssueRef {
@@ -315,15 +306,12 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PullRequest {
-    pub url: String,
-    pub number: i64,
-    pub state: PullRequestState,
+crate::wire_types! {
+    pub struct PullRequest {
+        pub url: String,
+        pub number: i64,
+        pub state: PullRequestState,
+    }
 }
 
 /// What a GitHub link on an issue points at.
@@ -367,63 +355,47 @@ pub struct GitHubChecks {
     pub pending: u32,
 }
 
-/// A GitHub pull request or issue as a card. `repo` and `number` always come from the link; the rest is
-/// what GitHub answered and stays absent when `gh` is missing, signed out or offline.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct GitHubRef {
-    pub kind: GitHubRefKind,
-    pub origin: GitHubRefOrigin,
-    pub url: String,
-    /// `owner/name`.
-    pub repo: String,
-    pub number: i64,
-    pub title: Option<String>,
-    pub state: Option<GitHubRefState>,
-    pub author: Option<String>,
-    /// Pull requests only: the branch it brings in, and the one it goes into.
-    pub head: Option<String>,
-    pub base: Option<String>,
-    pub additions: Option<i64>,
-    pub deletions: Option<i64>,
-    pub checks: Option<GitHubChecks>,
-    pub labels: Option<Vec<String>>,
-}
+crate::wire_types! {
+    /// A GitHub pull request or issue as a card. `repo` and `number` always come from the link; the rest is
+    /// what GitHub answered and stays absent when `gh` is missing, signed out or offline.
+    pub struct GitHubRef {
+        pub kind: GitHubRefKind,
+        pub origin: GitHubRefOrigin,
+        pub url: String,
+        /// `owner/name`.
+        pub repo: String,
+        pub number: i64,
+        pub title: Option<String>,
+        pub state: Option<GitHubRefState>,
+        pub author: Option<String>,
+        /// Pull requests only: the branch it brings in, and the one it goes into.
+        pub head: Option<String>,
+        pub base: Option<String>,
+        pub additions: Option<i64>,
+        pub deletions: Option<i64>,
+        pub checks: Option<GitHubChecks>,
+        pub labels: Option<Vec<String>>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Finding {
-    pub id: String,
-    pub text: String,
-    pub at: i64,
-    pub resolved: bool,
-}
+    #[derive(Default)]
+    pub struct Finding {
+        pub id: String,
+        pub text: String,
+        pub at: i64,
+        pub resolved: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRefining {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-    pub name: String,
-}
+    pub struct IssueRefining {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+        pub name: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Question {
-    pub question: String,
-    pub options: Vec<String>,
+    #[derive(Default)]
+    pub struct Question {
+        pub question: String,
+        pub options: Vec<String>,
+    }
 }
 
 crate::wire_enum! {
@@ -444,20 +416,17 @@ impl AcceptanceResult {
     }
 }
 
-/// A worker's verdict on one acceptance table row, keyed by the row id from the dispatch brief.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AcceptanceCheck {
-    pub row: String,
-    pub result: AcceptanceResult,
-    pub proof: String,
-    /// Before/after shots for the row's 对比 column; each replaces the pair with the same label.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<ComparePair>>", optional))]
-    pub compare: Vec<ComparePair>,
+crate::wire_types! {
+    /// A worker's verdict on one acceptance table row, keyed by the row id from the dispatch brief.
+    pub struct AcceptanceCheck {
+        pub row: String,
+        pub result: AcceptanceResult,
+        pub proof: String,
+        /// Before/after shots for the row's 对比 column; each replaces the pair with the same label.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<ComparePair>>", optional))]
+        pub compare: Vec<ComparePair>,
+    }
 }
 
 /// How far an issue's acceptance table is: counts of rows by 结果, over the rows that are standards or findings.
@@ -493,23 +462,20 @@ crate::wire_enum! {
     }
 }
 
-/// Puts an image on one side of a compare pair in an acceptance table row. Exactly one source is given.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueEvidenceInput {
-    /// Issue id, number or `#n`.
-    pub id: String,
-    pub row: String,
-    pub side: EvidenceSide,
-    /// The pair's group, such as 浅色 or 深色; omitted means the row's first pair, or 默认 when it has none.
-    pub label: Option<String>,
-    /// A local image file, such as a VDP screenshot.
-    pub source_path: Option<String>,
-    /// An uploaded attachment, such as a screenshot pasted into the issue thread.
-    pub attachment_id: Option<String>,
+crate::wire_types! {
+    /// Puts an image on one side of a compare pair in an acceptance table row. Exactly one source is given.
+    pub struct IssueEvidenceInput {
+        /// Issue id, number or `#n`.
+        pub id: String,
+        pub row: String,
+        pub side: EvidenceSide,
+        /// The pair's group, such as 浅色 or 深色; omitted means the row's first pair, or 默认 when it has none.
+        pub label: Option<String>,
+        /// A local image file, such as a VDP screenshot.
+        pub source_path: Option<String>,
+        /// An uploaded attachment, such as a screenshot pasted into the issue thread.
+        pub attachment_id: Option<String>,
+    }
 }
 
 crate::wire_enum! {
@@ -559,35 +525,28 @@ crate::wire_enum! {
     }
 }
 
-/// `move` dispatches `issue.status.update`, `say` dispatches `issue.comment.create`, `stop` dispatches `session.stop`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "does")]
-pub enum IssueAction {
-    #[serde(rename = "move", rename_all = "camelCase")]
-    Move { act: IssueAct, status: IssueStatus, words: ActWords },
-    #[serde(rename = "say", rename_all = "camelCase")]
-    Say { act: IssueAct },
-    #[serde(rename = "stop", rename_all = "camelCase")]
-    Stop { act: IssueAct },
-}
+crate::wire_types! {
+    /// `move` dispatches `issue.status.update`, `say` dispatches `issue.comment.create`, `stop` dispatches `session.stop`.
+    #[serde(tag = "does")]
+    pub enum IssueAction {
+        #[serde(rename = "move", rename_all = "camelCase")]
+        Move { act: IssueAct, status: IssueStatus, words: ActWords },
+        #[serde(rename = "say", rename_all = "camelCase")]
+        Say { act: IssueAct },
+        #[serde(rename = "stop", rename_all = "camelCase")]
+        Stop { act: IssueAct },
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueStage {
-    pub state: IssueStageKind,
-    pub since: Option<i64>,
-    pub stuck: Option<StuckReason>,
-    /// Primary action highlighted for the user, if any.
-    pub lead: Option<IssueAct>,
-    pub acts: Vec<IssueAction>,
-    /// What the user is asked for at this stage, if anything.
-    pub prompt: Option<IssuePromptKind>,
+    pub struct IssueStage {
+        pub state: IssueStageKind,
+        pub since: Option<i64>,
+        pub stuck: Option<StuckReason>,
+        /// Primary action highlighted for the user, if any.
+        pub lead: Option<IssueAct>,
+        pub acts: Vec<IssueAction>,
+        /// What the user is asked for at this stage, if anything.
+        pub prompt: Option<IssuePromptKind>,
+    }
 }
 
 crate::wire_enum! {
@@ -616,37 +575,36 @@ crate::wire_enum! {
     }
 }
 
-/// Structured durable record of a property or status mutation on an issue.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum IssueActivityPayload {
-    #[serde(rename_all = "camelCase")]
-    StatusChanged { from: IssueStatus, to: IssueStatus },
-    #[serde(rename_all = "camelCase")]
-    StartAtChanged { from: Option<i64>, to: Option<i64> },
-    #[serde(rename_all = "camelCase")]
-    DueAtChanged { from: Option<i64>, to: Option<i64> },
-    #[serde(rename_all = "camelCase")]
-    AssigneeChanged { from: Option<String>, to: Option<String> },
-    #[serde(rename_all = "camelCase")]
-    OwnerChanged { from: Option<ActorRef>, to: Option<ActorRef> },
-    #[serde(rename_all = "camelCase")]
-    PriorityChanged { from: Priority, to: Priority },
-    #[serde(rename_all = "camelCase")]
-    TagsChanged { added: Vec<String>, removed: Vec<String> },
-    #[serde(rename_all = "camelCase")]
-    ParentChanged { from: Option<String>, to: Option<String> },
-    #[serde(rename_all = "camelCase")]
-    DependenciesChanged { added: Vec<String>, removed: Vec<String> },
-    #[serde(rename_all = "camelCase")]
-    RelationsChanged { added: Vec<IssueRelation>, removed: Vec<IssueRelation> },
-    #[serde(rename_all = "camelCase")]
-    TitleChanged { from: String, to: String },
-    #[serde(rename_all = "camelCase")]
-    RepoChanged { from: Option<String>, to: Option<String> },
+crate::wire_types! {
+    /// Structured durable record of a property or status mutation on an issue.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    pub enum IssueActivityPayload {
+        #[serde(rename_all = "camelCase")]
+        StatusChanged { from: IssueStatus, to: IssueStatus },
+        #[serde(rename_all = "camelCase")]
+        StartAtChanged { from: Option<i64>, to: Option<i64> },
+        #[serde(rename_all = "camelCase")]
+        DueAtChanged { from: Option<i64>, to: Option<i64> },
+        #[serde(rename_all = "camelCase")]
+        AssigneeChanged { from: Option<String>, to: Option<String> },
+        #[serde(rename_all = "camelCase")]
+        OwnerChanged { from: Option<ActorRef>, to: Option<ActorRef> },
+        #[serde(rename_all = "camelCase")]
+        PriorityChanged { from: Priority, to: Priority },
+        #[serde(rename_all = "camelCase")]
+        TagsChanged { added: Vec<String>, removed: Vec<String> },
+        #[serde(rename_all = "camelCase")]
+        ParentChanged { from: Option<String>, to: Option<String> },
+        #[serde(rename_all = "camelCase")]
+        DependenciesChanged { added: Vec<String>, removed: Vec<String> },
+        #[serde(rename_all = "camelCase")]
+        RelationsChanged { added: Vec<IssueRelation>, removed: Vec<IssueRelation> },
+        #[serde(rename_all = "camelCase")]
+        TitleChanged { from: String, to: String },
+        #[serde(rename_all = "camelCase")]
+        RepoChanged { from: Option<String>, to: Option<String> },
+    }
 }
 
 impl IssueActivityPayload {
@@ -667,83 +625,65 @@ impl IssueActivityPayload {
     }
 }
 
-/// Durable persisted row in `issue_activity`, projected into [`IssueTimeline`] milestones.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueActivityRecord {
-    pub id: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue_id: IssueId,
-    pub actor: ActorRef,
-    pub payload: IssueActivityPayload,
-    pub created_at: i64,
-}
+crate::wire_types! {
+    /// Durable persisted row in `issue_activity`, projected into [`IssueTimeline`] milestones.
+    #[derive(Eq)]
+    pub struct IssueActivityRecord {
+        pub id: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue_id: IssueId,
+        pub actor: ActorRef,
+        pub payload: IssueActivityPayload,
+        pub created_at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Milestone {
-    pub at: i64,
-    pub kind: MilestoneKind,
-    /// Session name; absent for user or system milestones.
-    pub who: Option<String>,
-    pub text: String,
-    /// Plain-text summary from the run that produced this milestone, if any.
-    pub said: Option<String>,
-    /// Run id that produced this milestone, if any.
-    pub run: Option<String>,
-    /// Settings fix target propagated from a failed run, when actionable.
-    #[serde(default)]
-    pub fix: Option<Missing>,
-}
+    pub struct Milestone {
+        pub at: i64,
+        pub kind: MilestoneKind,
+        /// Session name; absent for user or system milestones.
+        pub who: Option<String>,
+        pub text: String,
+        /// Plain-text summary from the run that produced this milestone, if any.
+        pub said: Option<String>,
+        /// Run id that produced this milestone, if any.
+        pub run: Option<String>,
+        /// Settings fix target propagated from a failed run, when actionable.
+        #[serde(default)]
+        pub fix: Option<Missing>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueTimeline {
-    pub milestones: Vec<Milestone>,
-    pub spent: Option<Spent>,
-}
+    #[derive(Default)]
+    pub struct IssueTimeline {
+        pub milestones: Vec<Milestone>,
+        pub spent: Option<Spent>,
+    }
 
-/// Lightweight descriptor of one entry in a merged issue activity stream, passed to Rust's milestone folder
-/// (`vibevalley_core::brief::fold_activity`) so heavy message/run payloads never cross the native bridge.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ActivityFoldEntry {
-    pub key: String,
-    pub at: i64,
-    /// Calendar day bucket (e.g. local `YYYY-M-D`) used to insert day headers and break folds across days.
-    pub day_key: String,
-    pub is_message: bool,
-    pub milestone_kind: Option<MilestoneKind>,
-    pub has_said: bool,
-    pub attach_run_steps: bool,
-}
+    /// Lightweight descriptor of one entry in a merged issue activity stream, passed to Rust's milestone folder
+    /// (`vibevalley_core::brief::fold_activity`) so heavy message/run payloads never cross the native bridge.
+    #[derive(Eq)]
+    pub struct ActivityFoldEntry {
+        pub key: String,
+        pub at: i64,
+        /// Calendar day bucket (e.g. local `YYYY-M-D`) used to insert day headers and break folds across days.
+        pub day_key: String,
+        pub is_message: bool,
+        pub milestone_kind: Option<MilestoneKind>,
+        pub has_said: bool,
+        pub attach_run_steps: bool,
+    }
 
-/// One display row emitted by Rust's issue activity folder (`vibevalley_core::brief::fold_activity`).
-/// Indices refer back to the input `ActivityFoldEntry` slice.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ActivityFoldRow {
-    #[serde(rename_all = "camelCase")]
-    Day { key: String, at: i64 },
-    #[serde(rename_all = "camelCase")]
-    Item { key: String, index: u32, quiet: bool },
-    #[serde(rename_all = "camelCase")]
-    Fold { key: String, indices: Vec<u32> },
+    /// One display row emitted by Rust's issue activity folder (`vibevalley_core::brief::fold_activity`).
+    /// Indices refer back to the input `ActivityFoldEntry` slice.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum ActivityFoldRow {
+        #[serde(rename_all = "camelCase")]
+        Day { key: String, at: i64 },
+        #[serde(rename_all = "camelCase")]
+        Item { key: String, index: u32, quiet: bool },
+        #[serde(rename_all = "camelCase")]
+        Fold { key: String, indices: Vec<u32> },
+    }
 }
 
 crate::wire_enum! {
@@ -755,36 +695,29 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum Execution {
-    #[serde(rename = "worker", rename_all = "camelCase")]
-    Worker {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-        started_at: i64,
-    },
-    #[serde(rename = "orchestrator", rename_all = "camelCase")]
-    Orchestrator { session: String, started_at: i64 },
-}
+crate::wire_types! {
+    #[serde(tag = "kind")]
+    pub enum Execution {
+        #[serde(rename = "worker", rename_all = "camelCase")]
+        Worker {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+            started_at: i64,
+        },
+        #[serde(rename = "orchestrator", rename_all = "camelCase")]
+        Orchestrator { session: String, started_at: i64 },
+    }
 
-/// Retained across execution contexts and ended only by reassignment or unassignment.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Assignment {
-    pub id: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue: IssueId,
-    pub agent: String,
-    pub assigned_at: i64,
-    pub ended_at: Option<i64>,
-    pub executions: Vec<Execution>,
+    /// Retained across execution contexts and ended only by reassignment or unassignment.
+    pub struct Assignment {
+        pub id: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue: IssueId,
+        pub agent: String,
+        pub assigned_at: i64,
+        pub ended_at: Option<i64>,
+        pub executions: Vec<Execution>,
+    }
 }
 
 crate::wire_enum! {
@@ -807,31 +740,24 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HumanPause {
-    pub source: HumanPauseSource,
-    pub clear_condition: ResumeCondition,
-    pub paused_at: i64,
-    pub session_id: Option<String>,
-    pub note: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct HumanPause {
+        pub source: HumanPauseSource,
+        pub clear_condition: ResumeCondition,
+        pub paused_at: i64,
+        pub session_id: Option<String>,
+        pub note: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueMandate {
-    pub origin_trigger_id: Option<String>,
-    pub strength: MandateStrength,
-    pub max_bot_review_rounds: i64,
-    pub auto_submit_pr: bool,
-    #[serde(default)]
-    pub pause: Option<HumanPause>,
+    pub struct IssueMandate {
+        pub origin_trigger_id: Option<String>,
+        pub strength: MandateStrength,
+        pub max_bot_review_rounds: i64,
+        pub auto_submit_pr: bool,
+        #[serde(default)]
+        pub pause: Option<HumanPause>,
+    }
 }
 
 crate::wire_enum! {
@@ -841,62 +767,43 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueReportMemory {
-    pub text: String,
-    pub scope: IssueReportMemoryScope,
-}
+crate::wire_types! {
+    pub struct IssueReportMemory {
+        pub text: String,
+        pub scope: IssueReportMemoryScope,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueReport {
-    pub summary: String,
-    pub questions: Vec<Question>,
-    pub checks: Vec<AcceptanceCheck>,
-    pub remember: Vec<IssueReportMemory>,
-    pub pr_submit: bool,
-    pub answer: Option<IssueAnswer>,
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-}
+    #[derive(Default)]
+    pub struct IssueReport {
+        pub summary: String,
+        pub questions: Vec<Question>,
+        pub checks: Vec<AcceptanceCheck>,
+        pub remember: Vec<IssueReportMemory>,
+        pub pr_submit: bool,
+        pub answer: Option<IssueAnswer>,
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueConstraints {
-    pub check: Option<String>,
-    pub scope: Vec<String>,
-    pub acceptance: bool,
-}
+    #[derive(Default)]
+    pub struct IssueConstraints {
+        pub check: Option<String>,
+        pub scope: Vec<String>,
+        pub acceptance: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueLastRun {
-    pub started_at: i64,
-    pub ended_at: Option<i64>,
-    pub outcome: Option<Outcome>,
-}
+    #[derive(Default)]
+    pub struct IssueLastRun {
+        pub started_at: i64,
+        pub ended_at: Option<i64>,
+        pub outcome: Option<Outcome>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct CodeReview {
-    pub at: i64,
-    pub revision: ReviewRevision,
+    #[derive(Default, Eq)]
+    pub struct CodeReview {
+        pub at: i64,
+        pub revision: ReviewRevision,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -908,194 +815,178 @@ pub enum ProjectCheckStatus {
     NotConfigured,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectCheckReceipt {
-    pub target_branch: String,
-    pub target_commit: String,
-    pub source_tree: String,
-    pub candidate_commit: String,
-    pub candidate_tree: String,
-    pub status: ProjectCheckStatus,
-    pub command: Option<String>,
-    pub output: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct ProjectCheckReceipt {
+        pub target_branch: String,
+        pub target_commit: String,
+        pub source_tree: String,
+        pub candidate_commit: String,
+        pub candidate_tree: String,
+        pub status: ProjectCheckStatus,
+        pub command: Option<String>,
+        pub output: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DeliveryEvidence {
-    pub reviews: Vec<CodeReview>,
-    pub check: Option<ProjectCheckReceipt>,
-    pub merged_commit: Option<String>,
-}
+    #[derive(Default, Eq)]
+    pub struct DeliveryEvidence {
+        pub reviews: Vec<CodeReview>,
+        pub check: Option<ProjectCheckReceipt>,
+        pub merged_commit: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Issue {
-    pub constraints: Option<IssueConstraints>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub id: IssueId,
-    pub number: i64,
-    pub title: String,
-    pub description: String,
-    pub mandate: IssueMandate,
-    pub conflict: Option<Conflict>,
-    pub repo: Option<String>,
-    /// Target execution host id when pinned to a specific machine; omitted lets the control plane route.
-    #[serde(default)]
-    pub machine_id: Option<String>,
-    pub assignments: Vec<Assignment>,
-    /// The open assignment's agent: `assignments` read for clients.
-    #[serde(default)]
-    pub assigned_agent: Option<String>,
-    /// The worker sessions that executed it, oldest first: `assignments` read for clients.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::SessionId>>", optional))]
-    pub sessions: Vec<SessionId>,
-    pub priority: Priority,
-    pub rank: Option<i64>,
-    pub created_at: i64,
-    pub queued_at: Option<i64>,
-    pub closed_at: Option<i64>,
-    pub delivered: Option<Landing>,
-    pub canceled: Option<IssueCanceled>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
-    pub parent: Option<IssueId>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::IssueId>"))]
-    pub blocked_by: Vec<IssueId>,
-    pub cron: Option<String>,
-    pub status: IssueStatus,
-    pub moves: Vec<IssueMoveOption>,
-    pub pull_request: Option<PullRequest>,
-    pub deliver: Deliverable,
-    pub reviewed_at: Option<i64>,
-    pub delivery_evidence: Option<DeliveryEvidence>,
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-    pub findings: Vec<Finding>,
-    pub questions: Vec<Question>,
-    pub refining: Option<IssueRefining>,
-    /// Tracks runs executed without a worker session (e.g. in-process orchestrator); active while `endedAt` is absent.
-    pub last_run: Option<IssueLastRun>,
-    pub answer: Option<IssueAnswer>,
-    pub stage: IssueStage,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<Attachment>>", optional))]
-    pub attachments: Vec<Attachment>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
-    pub tags: Vec<String>,
-    #[serde(default)]
-    pub start_at: Option<JsNumber>,
-    #[serde(default)]
-    pub due_at: Option<JsNumber>,
-    #[serde(default)]
-    pub owner: Option<ActorRef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<IssueRelation>>", optional))]
-    pub relations: Vec<IssueRelation>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
-    pub projects: Vec<String>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-    pub body_note_id: NoteId,
-    /// The issue's acceptance table (`NoteType::Base`, a child of the body note) that its body embeds.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
-    pub acceptance_note_id: Option<NoteId>,
-    /// The acceptance table's tally, kept in step with every write to the table.
-    #[serde(default)]
-    pub acceptance: Option<AcceptanceProgress>,
-}
+    pub struct Issue {
+        pub constraints: Option<IssueConstraints>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub id: IssueId,
+        pub number: i64,
+        pub title: String,
+        pub description: String,
+        pub mandate: IssueMandate,
+        pub conflict: Option<Conflict>,
+        pub repo: Option<String>,
+        /// Target execution host id when pinned to a specific machine; omitted lets the control plane route.
+        #[serde(default)]
+        pub machine_id: Option<String>,
+        pub assignments: Vec<Assignment>,
+        /// The open assignment's agent: `assignments` read for clients.
+        #[serde(default)]
+        pub assigned_agent: Option<String>,
+        /// The worker sessions that executed it, oldest first: `assignments` read for clients.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::SessionId>>", optional))]
+        pub sessions: Vec<SessionId>,
+        pub priority: Priority,
+        pub rank: Option<i64>,
+        pub created_at: i64,
+        pub queued_at: Option<i64>,
+        pub closed_at: Option<i64>,
+        pub delivered: Option<Landing>,
+        pub canceled: Option<IssueCanceled>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
+        pub parent: Option<IssueId>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::IssueId>"))]
+        pub blocked_by: Vec<IssueId>,
+        pub cron: Option<String>,
+        pub status: IssueStatus,
+        pub moves: Vec<IssueMoveOption>,
+        pub pull_request: Option<PullRequest>,
+        pub deliver: Deliverable,
+        pub reviewed_at: Option<i64>,
+        pub delivery_evidence: Option<DeliveryEvidence>,
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+        pub findings: Vec<Finding>,
+        pub questions: Vec<Question>,
+        pub refining: Option<IssueRefining>,
+        /// Tracks runs executed without a worker session (e.g. in-process orchestrator); active while `endedAt` is absent.
+        pub last_run: Option<IssueLastRun>,
+        pub answer: Option<IssueAnswer>,
+        pub stage: IssueStage,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<Attachment>>", optional))]
+        pub attachments: Vec<Attachment>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+        pub tags: Vec<String>,
+        #[serde(default)]
+        pub start_at: Option<JsNumber>,
+        #[serde(default)]
+        pub due_at: Option<JsNumber>,
+        #[serde(default)]
+        pub owner: Option<ActorRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<IssueRelation>>", optional))]
+        pub relations: Vec<IssueRelation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+        pub projects: Vec<String>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        pub body_note_id: NoteId,
+        /// The issue's acceptance table (`NoteType::Base`, a child of the body note) that its body embeds.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
+        pub acceptance_note_id: Option<NoteId>,
+        /// The acceptance table's tally, kept in step with every write to the table.
+        #[serde(default)]
+        pub acceptance: Option<AcceptanceProgress>,
+    }
 
-/// Includes the Core fold `seq` that applied the mutation so clients can await state convergence.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AppliedIssue {
-    pub constraints: Option<IssueConstraints>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub id: IssueId,
-    pub number: i64,
-    pub title: String,
-    pub description: String,
-    pub mandate: IssueMandate,
-    pub conflict: Option<Conflict>,
-    pub repo: Option<String>,
-    /// Target execution host id when pinned to a specific machine; omitted lets the control plane route.
-    #[serde(default)]
-    pub machine_id: Option<String>,
-    pub assignments: Vec<Assignment>,
-    /// The open assignment's agent: `assignments` read for clients.
-    #[serde(default)]
-    pub assigned_agent: Option<String>,
-    /// The worker sessions that executed it, oldest first: `assignments` read for clients.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::SessionId>>", optional))]
-    pub sessions: Vec<SessionId>,
-    pub priority: Priority,
-    pub rank: Option<i64>,
-    pub created_at: i64,
-    pub queued_at: Option<i64>,
-    pub closed_at: Option<i64>,
-    pub delivered: Option<Landing>,
-    pub canceled: Option<IssueCanceled>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
-    pub parent: Option<IssueId>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::IssueId>"))]
-    pub blocked_by: Vec<IssueId>,
-    pub cron: Option<String>,
-    pub status: IssueStatus,
-    pub moves: Vec<IssueMoveOption>,
-    pub pull_request: Option<PullRequest>,
-    pub deliver: Deliverable,
-    pub reviewed_at: Option<i64>,
-    pub delivery_evidence: Option<DeliveryEvidence>,
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-    pub findings: Vec<Finding>,
-    pub questions: Vec<Question>,
-    pub refining: Option<IssueRefining>,
-    pub last_run: Option<IssueLastRun>,
-    pub answer: Option<IssueAnswer>,
-    pub stage: IssueStage,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<Attachment>>", optional))]
-    pub attachments: Vec<Attachment>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
-    pub tags: Vec<String>,
-    #[serde(default)]
-    pub start_at: Option<JsNumber>,
-    #[serde(default)]
-    pub due_at: Option<JsNumber>,
-    #[serde(default)]
-    pub owner: Option<ActorRef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<IssueRelation>>", optional))]
-    pub relations: Vec<IssueRelation>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
-    pub projects: Vec<String>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-    pub body_note_id: NoteId,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
-    pub acceptance_note_id: Option<NoteId>,
-    #[serde(default)]
-    pub acceptance: Option<AcceptanceProgress>,
-    pub seq: i64,
+    /// Includes the Core fold `seq` that applied the mutation so clients can await state convergence.
+    pub struct AppliedIssue {
+        pub constraints: Option<IssueConstraints>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub id: IssueId,
+        pub number: i64,
+        pub title: String,
+        pub description: String,
+        pub mandate: IssueMandate,
+        pub conflict: Option<Conflict>,
+        pub repo: Option<String>,
+        /// Target execution host id when pinned to a specific machine; omitted lets the control plane route.
+        #[serde(default)]
+        pub machine_id: Option<String>,
+        pub assignments: Vec<Assignment>,
+        /// The open assignment's agent: `assignments` read for clients.
+        #[serde(default)]
+        pub assigned_agent: Option<String>,
+        /// The worker sessions that executed it, oldest first: `assignments` read for clients.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::SessionId>>", optional))]
+        pub sessions: Vec<SessionId>,
+        pub priority: Priority,
+        pub rank: Option<i64>,
+        pub created_at: i64,
+        pub queued_at: Option<i64>,
+        pub closed_at: Option<i64>,
+        pub delivered: Option<Landing>,
+        pub canceled: Option<IssueCanceled>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
+        pub parent: Option<IssueId>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::IssueId>"))]
+        pub blocked_by: Vec<IssueId>,
+        pub cron: Option<String>,
+        pub status: IssueStatus,
+        pub moves: Vec<IssueMoveOption>,
+        pub pull_request: Option<PullRequest>,
+        pub deliver: Deliverable,
+        pub reviewed_at: Option<i64>,
+        pub delivery_evidence: Option<DeliveryEvidence>,
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+        pub findings: Vec<Finding>,
+        pub questions: Vec<Question>,
+        pub refining: Option<IssueRefining>,
+        pub last_run: Option<IssueLastRun>,
+        pub answer: Option<IssueAnswer>,
+        pub stage: IssueStage,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<Attachment>>", optional))]
+        pub attachments: Vec<Attachment>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+        pub tags: Vec<String>,
+        #[serde(default)]
+        pub start_at: Option<JsNumber>,
+        #[serde(default)]
+        pub due_at: Option<JsNumber>,
+        #[serde(default)]
+        pub owner: Option<ActorRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<IssueRelation>>", optional))]
+        pub relations: Vec<IssueRelation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+        pub projects: Vec<String>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        pub body_note_id: NoteId,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
+        pub acceptance_note_id: Option<NoteId>,
+        #[serde(default)]
+        pub acceptance: Option<AcceptanceProgress>,
+        pub seq: i64,
+    }
 }
 
 impl AppliedIssue {
@@ -1152,296 +1043,233 @@ impl AppliedIssue {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueUpdate {
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub repo: Option<String>,
-    pub agent: Option<String>,
-    #[serde(default)]
-    pub machine_id: Option<String>,
-    pub priority: Option<Priority>,
-    /// Replaces the acceptance table's 标准 rows; valid only before dispatch.
-    #[serde(default)]
-    pub acceptance: Option<Vec<String>>,
-    pub deliver: Option<Deliverable>,
-    /// Board placement before this issue id; "" places it last. Valid only before dispatch.
-    pub before: Option<String>,
-    #[serde(default)]
-    pub attachments: Option<Vec<String>>,
-    /// Parent issue id or number; "" clears the parent.
-    #[serde(default)]
-    pub parent: Option<String>,
-    /// Blocker issue ids or numbers; `[]` clears all blockers.
-    #[serde(default)]
-    pub blocked_by: Option<Vec<String>>,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
-    /// Start date timestamp (ms); 0 or negative clears it.
-    #[serde(default)]
-    pub start_at: Option<JsNumber>,
-    /// Target due timestamp (ms); 0 or negative clears it.
-    #[serde(default)]
-    pub due_at: Option<JsNumber>,
-    /// Final owner (`user` or `agent`); empty `id` clears it.
-    #[serde(default)]
-    pub owner: Option<ActorRef>,
-    /// Non-blocking links (`duplicate` / `related`) maintained bidirectionally; `[]` clears all relations.
-    #[serde(default)]
-    pub relations: Option<Vec<IssueRelation>>,
-    /// Polymorphic delivery receipt recorded by an agent or user.
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct IssueUpdate {
+        pub title: Option<String>,
+        pub description: Option<String>,
+        pub repo: Option<String>,
+        pub agent: Option<String>,
+        #[serde(default)]
+        pub machine_id: Option<String>,
+        pub priority: Option<Priority>,
+        /// Replaces the acceptance table's 标准 rows; valid only before dispatch.
+        #[serde(default)]
+        pub acceptance: Option<Vec<String>>,
+        pub deliver: Option<Deliverable>,
+        /// Board placement before this issue id; "" places it last. Valid only before dispatch.
+        pub before: Option<String>,
+        #[serde(default)]
+        pub attachments: Option<Vec<String>>,
+        /// Parent issue id or number; "" clears the parent.
+        #[serde(default)]
+        pub parent: Option<String>,
+        /// Blocker issue ids or numbers; `[]` clears all blockers.
+        #[serde(default)]
+        pub blocked_by: Option<Vec<String>>,
+        #[serde(default)]
+        pub tags: Option<Vec<String>>,
+        /// Start date timestamp (ms); 0 or negative clears it.
+        #[serde(default)]
+        pub start_at: Option<JsNumber>,
+        /// Target due timestamp (ms); 0 or negative clears it.
+        #[serde(default)]
+        pub due_at: Option<JsNumber>,
+        /// Final owner (`user` or `agent`); empty `id` clears it.
+        #[serde(default)]
+        pub owner: Option<ActorRef>,
+        /// Non-blocking links (`duplicate` / `related`) maintained bidirectionally; `[]` clears all relations.
+        #[serde(default)]
+        pub relations: Option<Vec<IssueRelation>>,
+        /// Polymorphic delivery receipt recorded by an agent or user.
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueHistory {
-    pub issue: Issue,
-    /// The board's per-issue projection, also for closed issues the board slice no longer keeps.
-    pub summary: BoardIssueSummary,
-    pub sessions: Vec<Session>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::SessionId>"))]
-    pub missing_sessions: Vec<SessionId>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRefineRequest {
-    pub text: Option<String>,
-    /// Unsaved field edits applied atomically before refining starts.
-    pub edit: Option<IssueUpdate>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRequest {
-    pub constraints: Option<IssueConstraints>,
-    pub title: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
-    pub parent: Option<IssueId>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::IssueId>>"))]
-    pub blocked_by: Option<Vec<IssueId>>,
-    pub description: Option<String>,
-    pub repo: Option<String>,
-    pub agent: Option<String>,
-    #[serde(default)]
-    pub machine_id: Option<String>,
-    pub priority: Option<Priority>,
-    pub deliver: Option<Deliverable>,
-    pub auto_submit_pr: Option<bool>,
-    /// The acceptance table's first 标准 rows, one per standard.
-    #[serde(default)]
-    pub acceptance: Option<Vec<String>>,
-    #[serde(default)]
-    pub acceptance_preset: Option<AcceptancePreset>,
-    #[serde(default)]
-    pub attachments: Option<Vec<String>>,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
-    #[serde(default)]
-    pub start_at: Option<JsNumber>,
-    #[serde(default)]
-    pub due_at: Option<JsNumber>,
-    #[serde(default)]
-    pub owner: Option<ActorRef>,
-    #[serde(default)]
-    pub relations: Option<Vec<IssueRelation>>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
-    pub body_note_id: Option<NoteId>,
-    /// Idempotency key deduplicating retries after a lost response.
-    pub request_key: Option<String>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct CommentRequest {
-    pub text: String,
-    pub send_key: Option<String>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueReviewRequest {
-    pub revision: Option<ReviewRevision>,
-    pub pass: bool,
-    pub findings: Option<Vec<String>>,
-    pub text: Option<String>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueFilter {
-    /// Includes closed issues when set to `done` or `canceled`.
-    pub status: Option<IssueStatus>,
-    pub text: Option<String>,
-    pub repo: Option<String>,
-    /// Keeps issues carrying this tag.
-    pub tag: Option<String>,
-    pub limit: Option<i64>,
-    pub closed: Option<bool>,
-    /// Filters to issues waiting on the user, ordered longest-waiting first.
-    pub wants_user: Option<bool>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueChildDraft {
-    pub id: String,
-    pub title: Option<String>,
-    pub brief: String,
-    pub needs: Option<Vec<String>>,
-    /// Profile id or name; "" lets the server assign one.
-    pub agent: Option<String>,
-    pub check: Option<String>,
-    pub scope: Option<Vec<String>>,
-    pub acceptance: Option<bool>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueSplitRequest {
-    pub title: Option<String>,
-    pub tasks: Vec<IssueChildDraft>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueStatusRequest {
-    pub revision: Option<ReviewRevision>,
-    pub status: IssueStatus,
-    /// Follow-up instructions or review findings when moving back to `todo`.
-    pub text: Option<String>,
-    pub agent: Option<String>,
-    /// Unsaved field edits applied atomically before the status transition.
-    pub edit: Option<IssueUpdate>,
-    /// Optional polymorphic delivery proof recorded when moving an issue to `done`.
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-    /// Idempotency key deduplicating retries after a lost response.
-    pub request_key: Option<String>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionReported {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub run: Option<String>,
-    pub outcome: Outcome,
-    /// Set when a turn rests waiting on external feedback without handing off to the user.
-    pub phase: Option<PhaseRestingOnly>,
-    pub summary: String,
-    pub runs: i64,
-    pub spent: Option<Spent>,
-    pub questions: Vec<Question>,
-    pub answer: Option<IssueAnswer>,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactIssueChanged {
-    pub at: i64,
-    pub issue: Issue,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactIssueRemoved {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub id: IssueId,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum IssueWatch {
-    #[serde(rename = "history", rename_all = "camelCase")]
-    History {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-        events: Vec<SessionEvent>,
-    },
-    #[serde(rename = "state", rename_all = "camelCase")]
-    State {
-        issue: Issue,
-        sessions: Vec<Session>,
+    pub struct IssueHistory {
+        pub issue: Issue,
+        /// The board's per-issue projection, also for closed issues the board slice no longer keeps.
+        pub summary: BoardIssueSummary,
+        pub sessions: Vec<Session>,
         #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::SessionId>"))]
-        session_ids: Vec<SessionId>,
-        settled: bool,
-        omitted_sessions: i64,
-    },
-    #[serde(rename = "event", rename_all = "camelCase")]
-    Event {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-        event: SessionEvent,
-    },
-    #[serde(rename = "gap", rename_all = "camelCase")]
-    Gap {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-        before: Option<i64>,
-    },
-    #[serde(rename = "missing", rename_all = "camelCase")]
-    Missing {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-        issue: IssueId,
-    },
-}
+        pub missing_sessions: Vec<SessionId>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueConversationGetInput {
-    pub id: String,
+    #[derive(Default)]
+    pub struct IssueRefineRequest {
+        pub text: Option<String>,
+        /// Unsaved field edits applied atomically before refining starts.
+        pub edit: Option<IssueUpdate>,
+    }
+
+    #[derive(Default)]
+    pub struct IssueRequest {
+        pub constraints: Option<IssueConstraints>,
+        pub title: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
+        pub parent: Option<IssueId>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::IssueId>>"))]
+        pub blocked_by: Option<Vec<IssueId>>,
+        pub description: Option<String>,
+        pub repo: Option<String>,
+        pub agent: Option<String>,
+        #[serde(default)]
+        pub machine_id: Option<String>,
+        pub priority: Option<Priority>,
+        pub deliver: Option<Deliverable>,
+        pub auto_submit_pr: Option<bool>,
+        /// The acceptance table's first 标准 rows, one per standard.
+        #[serde(default)]
+        pub acceptance: Option<Vec<String>>,
+        #[serde(default)]
+        pub acceptance_preset: Option<AcceptancePreset>,
+        #[serde(default)]
+        pub attachments: Option<Vec<String>>,
+        #[serde(default)]
+        pub tags: Option<Vec<String>>,
+        #[serde(default)]
+        pub start_at: Option<JsNumber>,
+        #[serde(default)]
+        pub due_at: Option<JsNumber>,
+        #[serde(default)]
+        pub owner: Option<ActorRef>,
+        #[serde(default)]
+        pub relations: Option<Vec<IssueRelation>>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
+        pub body_note_id: Option<NoteId>,
+        /// Idempotency key deduplicating retries after a lost response.
+        pub request_key: Option<String>,
+    }
+
+    #[derive(Default)]
+    pub struct CommentRequest {
+        pub text: String,
+        pub send_key: Option<String>,
+    }
+
+    #[derive(Default)]
+    pub struct IssueReviewRequest {
+        pub revision: Option<ReviewRevision>,
+        pub pass: bool,
+        pub findings: Option<Vec<String>>,
+        pub text: Option<String>,
+    }
+
+    #[derive(Default)]
+    pub struct IssueFilter {
+        /// Includes closed issues when set to `done` or `canceled`.
+        pub status: Option<IssueStatus>,
+        pub text: Option<String>,
+        pub repo: Option<String>,
+        /// Keeps issues carrying this tag.
+        pub tag: Option<String>,
+        pub limit: Option<i64>,
+        pub closed: Option<bool>,
+        /// Filters to issues waiting on the user, ordered longest-waiting first.
+        pub wants_user: Option<bool>,
+    }
+
+    #[derive(Default)]
+    pub struct IssueChildDraft {
+        pub id: String,
+        pub title: Option<String>,
+        pub brief: String,
+        pub needs: Option<Vec<String>>,
+        /// Profile id or name; "" lets the server assign one.
+        pub agent: Option<String>,
+        pub check: Option<String>,
+        pub scope: Option<Vec<String>>,
+        pub acceptance: Option<bool>,
+    }
+
+    #[derive(Default)]
+    pub struct IssueSplitRequest {
+        pub title: Option<String>,
+        pub tasks: Vec<IssueChildDraft>,
+    }
+
+    pub struct IssueStatusRequest {
+        pub revision: Option<ReviewRevision>,
+        pub status: IssueStatus,
+        /// Follow-up instructions or review findings when moving back to `todo`.
+        pub text: Option<String>,
+        pub agent: Option<String>,
+        /// Unsaved field edits applied atomically before the status transition.
+        pub edit: Option<IssueUpdate>,
+        /// Optional polymorphic delivery proof recorded when moving an issue to `done`.
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+        /// Idempotency key deduplicating retries after a lost response.
+        pub request_key: Option<String>,
+    }
+
+    pub struct FactSessionReported {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub run: Option<String>,
+        pub outcome: Outcome,
+        /// Set when a turn rests waiting on external feedback without handing off to the user.
+        pub phase: Option<PhaseRestingOnly>,
+        pub summary: String,
+        pub runs: i64,
+        pub spent: Option<Spent>,
+        pub questions: Vec<Question>,
+        pub answer: Option<IssueAnswer>,
+    }
+
+    pub struct FactIssueChanged {
+        pub at: i64,
+        pub issue: Issue,
+    }
+
+    pub struct FactIssueRemoved {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub id: IssueId,
+    }
+
+    #[serde(tag = "kind")]
+    pub enum IssueWatch {
+        #[serde(rename = "history", rename_all = "camelCase")]
+        History {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+            events: Vec<SessionEvent>,
+        },
+        #[serde(rename = "state", rename_all = "camelCase")]
+        State {
+            issue: Issue,
+            sessions: Vec<Session>,
+            #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::SessionId>"))]
+            session_ids: Vec<SessionId>,
+            settled: bool,
+            omitted_sessions: i64,
+        },
+        #[serde(rename = "event", rename_all = "camelCase")]
+        Event {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+            event: SessionEvent,
+        },
+        #[serde(rename = "gap", rename_all = "camelCase")]
+        Gap {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+            before: Option<i64>,
+        },
+        #[serde(rename = "missing", rename_all = "camelCase")]
+        Missing {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+            issue: IssueId,
+        },
+    }
+
+    #[derive(Default)]
+    pub struct IssueConversationGetInput {
+        pub id: String,
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1451,200 +1279,144 @@ pub struct IssueGithubListInput {
     pub id: String,
 }
 
-/// A standalone comment owned directly by an [`Issue`] (independent of `channel`).
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueComment {
-    pub id: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue_id: IssueId,
-    pub author: ActorRef,
-    pub body: String,
-    #[serde(default)]
-    pub attachments: Vec<Attachment>,
-    pub send_key: Option<String>,
-    pub created_at: i64,
-    pub updated_at: Option<i64>,
-}
+crate::wire_types! {
+    /// A standalone comment owned directly by an [`Issue`] (independent of `channel`).
+    pub struct IssueComment {
+        pub id: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue_id: IssueId,
+        pub author: ActorRef,
+        pub body: String,
+        #[serde(default)]
+        pub attachments: Vec<Attachment>,
+        pub send_key: Option<String>,
+        pub created_at: i64,
+        pub updated_at: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueCommentListInput {
-    pub id: String,
-    pub limit: Option<JsNumber>,
-    pub before: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct IssueCommentListInput {
+        pub id: String,
+        pub limit: Option<JsNumber>,
+        pub before: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueCommentCreateInput {
-    pub id: String,
-    pub text: String,
-    pub send_key: Option<String>,
-    pub attachments: Option<Vec<String>>,
-}
+    #[derive(Default)]
+    pub struct IssueCommentCreateInput {
+        pub id: String,
+        pub text: String,
+        pub send_key: Option<String>,
+        pub attachments: Option<Vec<String>>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueCommentDeleteInput {
-    pub id: String,
-    pub comment_id: String,
-}
+    #[derive(Default)]
+    pub struct IssueCommentDeleteInput {
+        pub id: String,
+        pub comment_id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueDiffGetInput {
-    pub id: String,
-    pub since_tree: Option<String>,
-}
+    #[derive(Default)]
+    pub struct IssueDiffGetInput {
+        pub id: String,
+        pub since_tree: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueReviewInput {
-    pub revision: Option<ReviewRevision>,
-    pub id: String,
-    pub pass: bool,
-    pub findings: Option<Vec<String>>,
-    pub text: Option<String>,
-}
+    #[derive(Default)]
+    pub struct IssueReviewInput {
+        pub revision: Option<ReviewRevision>,
+        pub id: String,
+        pub pass: bool,
+        pub findings: Option<Vec<String>>,
+        pub text: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueSplitInput {
-    pub id: String,
-    pub title: Option<String>,
-    pub tasks: Vec<IssueChildDraft>,
-}
+    #[derive(Default)]
+    pub struct IssueSplitInput {
+        pub id: String,
+        pub title: Option<String>,
+        pub tasks: Vec<IssueChildDraft>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueGetInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct IssueGetInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRunListInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct IssueRunListInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueTimelineGetInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct IssueTimelineGetInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueUpdateInput {
-    pub id: String,
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub repo: Option<String>,
-    pub agent: Option<String>,
-    #[serde(default)]
-    pub machine_id: Option<String>,
-    pub priority: Option<Priority>,
-    /// Replaces the acceptance table's 标准 rows; valid only before dispatch.
-    #[serde(default)]
-    pub acceptance: Option<Vec<String>>,
-    pub deliver: Option<Deliverable>,
-    pub before: Option<String>,
-    #[serde(default)]
-    pub attachments: Option<Vec<String>>,
-    /// Parent issue id or number; "" clears the parent.
-    #[serde(default)]
-    pub parent: Option<String>,
-    /// Blocker issue ids or numbers; `[]` clears all blockers.
-    #[serde(default)]
-    pub blocked_by: Option<Vec<String>>,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
-    /// Start date timestamp (ms); 0 or negative clears it.
-    #[serde(default)]
-    pub start_at: Option<JsNumber>,
-    /// Target due timestamp (ms); 0 or negative clears it.
-    #[serde(default)]
-    pub due_at: Option<JsNumber>,
-    /// Final owner (`user` or `agent`); empty `id` clears it.
-    #[serde(default)]
-    pub owner: Option<ActorRef>,
-    /// Non-blocking links (`duplicate` / `related`) maintained bidirectionally; `[]` clears all relations.
-    #[serde(default)]
-    pub relations: Option<Vec<IssueRelation>>,
-    /// Polymorphic delivery receipt recorded by an agent or user.
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-}
+    #[derive(Default)]
+    pub struct IssueUpdateInput {
+        pub id: String,
+        pub title: Option<String>,
+        pub description: Option<String>,
+        pub repo: Option<String>,
+        pub agent: Option<String>,
+        #[serde(default)]
+        pub machine_id: Option<String>,
+        pub priority: Option<Priority>,
+        /// Replaces the acceptance table's 标准 rows; valid only before dispatch.
+        #[serde(default)]
+        pub acceptance: Option<Vec<String>>,
+        pub deliver: Option<Deliverable>,
+        pub before: Option<String>,
+        #[serde(default)]
+        pub attachments: Option<Vec<String>>,
+        /// Parent issue id or number; "" clears the parent.
+        #[serde(default)]
+        pub parent: Option<String>,
+        /// Blocker issue ids or numbers; `[]` clears all blockers.
+        #[serde(default)]
+        pub blocked_by: Option<Vec<String>>,
+        #[serde(default)]
+        pub tags: Option<Vec<String>>,
+        /// Start date timestamp (ms); 0 or negative clears it.
+        #[serde(default)]
+        pub start_at: Option<JsNumber>,
+        /// Target due timestamp (ms); 0 or negative clears it.
+        #[serde(default)]
+        pub due_at: Option<JsNumber>,
+        /// Final owner (`user` or `agent`); empty `id` clears it.
+        #[serde(default)]
+        pub owner: Option<ActorRef>,
+        /// Non-blocking links (`duplicate` / `related`) maintained bidirectionally; `[]` clears all relations.
+        #[serde(default)]
+        pub relations: Option<Vec<IssueRelation>>,
+        /// Polymorphic delivery receipt recorded by an agent or user.
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueDeleteInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct IssueDeleteInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueStatusUpdateInput {
-    pub revision: Option<ReviewRevision>,
-    pub id: String,
-    pub status: IssueStatus,
-    pub text: Option<String>,
-    pub agent: Option<String>,
-    pub edit: Option<IssueUpdate>,
-    #[serde(default)]
-    pub delivery_receipt: Option<DeliveryReceipt>,
-    pub request_key: Option<String>,
-}
+    pub struct IssueStatusUpdateInput {
+        pub revision: Option<ReviewRevision>,
+        pub id: String,
+        pub status: IssueStatus,
+        pub text: Option<String>,
+        pub agent: Option<String>,
+        pub edit: Option<IssueUpdate>,
+        #[serde(default)]
+        pub delivery_receipt: Option<DeliveryReceipt>,
+        pub request_key: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueRefineInput {
-    pub id: String,
-    pub text: Option<String>,
-    pub edit: Option<IssueUpdate>,
+    #[derive(Default)]
+    pub struct IssueRefineInput {
+        pub id: String,
+        pub text: Option<String>,
+        pub edit: Option<IssueUpdate>,
+    }
 }
 
 crate::wire_enum! {
@@ -1682,223 +1454,159 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardLaneCounts {
-    pub backlog: i64,
-    pub todo: i64,
-    pub in_progress: i64,
-    pub in_review: i64,
-    pub done: i64,
-    pub canceled: i64,
-}
+crate::wire_types! {
+    #[derive(Default, Eq)]
+    pub struct BoardLaneCounts {
+        pub backlog: i64,
+        pub todo: i64,
+        pub in_progress: i64,
+        pub in_review: i64,
+        pub done: i64,
+        pub canceled: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardCardPreview {
-    pub attachment_id: Option<String>,
-    pub url: Option<String>,
-    pub is_compare: bool,
-}
+    #[derive(Default, Eq)]
+    pub struct BoardCardPreview {
+        pub attachment_id: Option<String>,
+        pub url: Option<String>,
+        pub is_compare: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueScheduleSpan {
-    pub start_ms: i64,
-    pub end_ms: i64,
-    pub duration_days: i64,
-    pub has_explicit_start: bool,
-    pub has_explicit_due: bool,
-    pub rolled_up: bool,
-    pub overdue: bool,
-}
+    #[derive(Eq)]
+    pub struct IssueScheduleSpan {
+        pub start_ms: i64,
+        pub end_ms: i64,
+        pub duration_days: i64,
+        pub has_explicit_start: bool,
+        pub has_explicit_due: bool,
+        pub rolled_up: bool,
+        pub overdue: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardScheduleEntry {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue_id: IssueId,
-    pub span: IssueScheduleSpan,
-    pub depth: i64,
-    pub is_parent: bool,
-    pub child_count: i64,
-}
+    #[derive(Eq)]
+    pub struct BoardScheduleEntry {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue_id: IssueId,
+        pub span: IssueScheduleSpan,
+        pub depth: i64,
+        pub is_parent: bool,
+        pub child_count: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardSchedule {
-    pub today_day_ms: i64,
-    pub scheduled: Vec<BoardScheduleEntry>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::IssueId>"))]
-    pub unscheduled_ids: Vec<IssueId>,
-}
+    #[derive(Default, Eq)]
+    pub struct BoardSchedule {
+        pub today_day_ms: i64,
+        pub scheduled: Vec<BoardScheduleEntry>,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::IssueId>"))]
+        pub unscheduled_ids: Vec<IssueId>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardIssueSummary {
-    pub lane: IssueLane,
-    pub card_kind: IssueCardKind,
-    pub family_done: i64,
-    pub family_total: i64,
-    pub preview: Option<BoardCardPreview>,
-    pub schedule: Option<IssueScheduleSpan>,
-}
+    #[derive(Eq)]
+    pub struct BoardIssueSummary {
+        pub lane: IssueLane,
+        pub card_kind: IssueCardKind,
+        pub family_done: i64,
+        pub family_total: i64,
+        pub preview: Option<BoardCardPreview>,
+        pub schedule: Option<IssueScheduleSpan>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardSummary {
-    pub lane_counts: BoardLaneCounts,
-    pub running_slots: i64,
-    pub max_running: i64,
-    pub by_issue: BTreeMap<String, BoardIssueSummary>,
-    pub schedule: BoardSchedule,
-    /// Every tag the issues use, most used first, then most recently used: what tag pickers suggest.
-    pub tags: Vec<String>,
-}
+    #[derive(Default, Eq)]
+    pub struct BoardSummary {
+        pub lane_counts: BoardLaneCounts,
+        pub running_slots: i64,
+        pub max_running: i64,
+        pub by_issue: BTreeMap<String, BoardIssueSummary>,
+        pub schedule: BoardSchedule,
+        /// Every tag the issues use, most used first, then most recently used: what tag pickers suggest.
+        pub tags: Vec<String>,
+    }
 
-/// Partial field updates proposed for a backlog issue, applied only after explicit user confirmation.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TriagePatch {
-    pub priority: Option<Priority>,
-    pub repo: Option<String>,
-    pub agent: Option<String>,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
-    pub status: Option<IssueStatus>,
-    #[serde(default)]
-    pub relations: Option<Vec<IssueRelation>>,
-    #[serde(default)]
-    pub due_at: Option<JsNumber>,
-}
+    /// Partial field updates proposed for a backlog issue, applied only after explicit user confirmation.
+    #[derive(Default)]
+    pub struct TriagePatch {
+        pub priority: Option<Priority>,
+        pub repo: Option<String>,
+        pub agent: Option<String>,
+        #[serde(default)]
+        pub tags: Option<Vec<String>>,
+        pub status: Option<IssueStatus>,
+        #[serde(default)]
+        pub relations: Option<Vec<IssueRelation>>,
+        #[serde(default)]
+        pub due_at: Option<JsNumber>,
+    }
 
-/// Confirmable triage recommendation for a backlog issue (never auto-overwrites issue fields).
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BacklogTriageSuggestion {
-    pub id: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub issue_id: IssueId,
-    pub issue_number: i64,
-    pub issue_title: String,
-    pub reason: String,
-    pub summary: String,
-    pub source: ActorKind,
-    pub patch: TriagePatch,
-    pub created_at: i64,
-}
+    /// Confirmable triage recommendation for a backlog issue (never auto-overwrites issue fields).
+    pub struct BacklogTriageSuggestion {
+        pub id: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub issue_id: IssueId,
+        pub issue_number: i64,
+        pub issue_title: String,
+        pub reason: String,
+        pub summary: String,
+        pub source: ActorKind,
+        pub patch: TriagePatch,
+        pub created_at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DigestIssueRef {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub id: IssueId,
-    pub number: i64,
-    pub title: String,
-    pub detail: String,
-    pub stuck: Option<StuckReason>,
-}
+    #[derive(Eq)]
+    pub struct DigestIssueRef {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub id: IssueId,
+        pub number: i64,
+        pub title: String,
+        pub detail: String,
+        pub stuck: Option<StuckReason>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DigestProgressSummary {
-    pub asking: Vec<DigestIssueRef>,
-    pub reviewing: Vec<DigestIssueRef>,
-    pub stuck: Vec<DigestIssueRef>,
-    pub working: Vec<DigestIssueRef>,
-    pub completed_recent: Vec<DigestIssueRef>,
-    pub runs_total: i64,
-    pub runs_completed: i64,
-    pub runs_failed: i64,
-    pub runs_interrupted: i64,
-    pub tokens_spent: i64,
-}
+    #[derive(Default, Eq)]
+    pub struct DigestProgressSummary {
+        pub asking: Vec<DigestIssueRef>,
+        pub reviewing: Vec<DigestIssueRef>,
+        pub stuck: Vec<DigestIssueRef>,
+        pub working: Vec<DigestIssueRef>,
+        pub completed_recent: Vec<DigestIssueRef>,
+        pub runs_total: i64,
+        pub runs_completed: i64,
+        pub runs_failed: i64,
+        pub runs_interrupted: i64,
+        pub tokens_spent: i64,
+    }
 
-/// Three-part morning digest: (1) overnight progress, (2) repo health, (3) confirmable backlog triage.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MorningDigest {
-    pub generated_at: i64,
-    pub window_start: i64,
-    pub window_end: i64,
-    pub progress: DigestProgressSummary,
-    pub repo_health: Vec<RepoHealth>,
-    pub triage: Vec<BacklogTriageSuggestion>,
-}
+    /// Three-part morning digest: (1) overnight progress, (2) repo health, (3) confirmable backlog triage.
+    pub struct MorningDigest {
+        pub generated_at: i64,
+        pub window_start: i64,
+        pub window_end: i64,
+        pub progress: DigestProgressSummary,
+        pub repo_health: Vec<RepoHealth>,
+        pub triage: Vec<BacklogTriageSuggestion>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueDigestGetInput {
-    pub window_hours: Option<i64>,
-}
+    #[derive(Default, Eq)]
+    pub struct IssueDigestGetInput {
+        pub window_hours: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BacklogTriageSuggestInput {
-    pub issue_id: String,
-    pub reason: String,
-    pub summary: Option<String>,
-    pub patch: TriagePatch,
-}
+    #[derive(Default)]
+    pub struct BacklogTriageSuggestInput {
+        pub issue_id: String,
+        pub reason: String,
+        pub summary: Option<String>,
+        pub patch: TriagePatch,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BacklogTriageConfirmInput {
-    pub id: String,
-}
+    #[derive(Default, Eq)]
+    pub struct BacklogTriageConfirmInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BacklogTriageDismissInput {
-    pub id: String,
+    #[derive(Default, Eq)]
+    pub struct BacklogTriageDismissInput {
+        pub id: String,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

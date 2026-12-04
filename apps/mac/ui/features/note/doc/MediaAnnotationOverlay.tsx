@@ -1,9 +1,10 @@
-import { computed, effect, Image, PanResponder, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { computed, Image, PanResponder, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue, IssueId, MediaAnnotation, MediaAnnotationRect, MediaAnnotationSeverity, NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { useImageNaturalSize } from "../../../design/compare/shared";
 import { TextArea, TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -523,28 +524,12 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   const stageEditingId = signal<string | undefined>(undefined);
   const wrapWidth = signal(0);
   const bounds = signal({ width: 0, height: 0 });
-  const natural = signal<{ readonly src: string; readonly width: number; readonly height: number } | undefined>(undefined);
   const resolvedMediaSrc = useResolvedNoteMediaSrc(
     () => props.src,
     () => props.noteId,
   );
   const displaySrc = computed(() => resolvedMediaSrc() ?? props.src);
-
-  effect(() => {
-    const src = displaySrc();
-    if (!src) {
-      natural.set(undefined);
-      return;
-    }
-    let active = true;
-    void Image.getSize(src).then(
-      (size) => active && natural.set({ src, width: size.width, height: size.height }),
-      () => active && natural.set(undefined),
-    );
-    return () => {
-      active = false;
-    };
-  });
+  const natural = useImageNaturalSize(displaySrc);
 
   const activeSelectedId = computed(() => (props.onSelectAnnotation !== undefined ? props.selectedAnnotationId : localSelectedId()));
   const selectedAnnotation = computed(() => {

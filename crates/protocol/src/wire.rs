@@ -594,6 +594,49 @@ macro_rules! wire_enum {
     };
 }
 
+/// Declares camelCase wire DTO structs and enums with `skip_serializing_none`,
+/// `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`, and `ts-gen` `TS`
+/// + `optional_fields` derives in one place.
+#[macro_export]
+macro_rules! wire_types {
+    () => {};
+    (
+        $(#[$meta:meta])*
+        $vis:vis struct $name:ident {
+            $($body:tt)*
+        }
+        $($rest:tt)*
+    ) => {
+        #[serde_with::skip_serializing_none]
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
+        #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+        #[serde(rename_all = "camelCase")]
+        $(#[$meta])*
+        $vis struct $name {
+            $($body)*
+        }
+        $crate::wire_types! { $($rest)* }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $($body:tt)*
+        }
+        $($rest:tt)*
+    ) => {
+        #[serde_with::skip_serializing_none]
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
+        #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+        $(#[$meta])*
+        $vis enum $name {
+            $($body)*
+        }
+        $crate::wire_types! { $($rest)* }
+    };
+}
+
 macro_rules! wire_mirror_from {
     ($src:ty => $dst:ty { $($variant:ident),+ $(,)? }) => {
         impl From<$src> for $dst {

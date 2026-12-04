@@ -10,18 +10,18 @@ const root = resolve(import.meta.dirname, "../..");
 
 describe("crates/rich/src/icon.rs SSOT icon generator", () => {
   const rustSource = readFileSync(resolve(root, "crates/rich/src/icon.rs"), "utf8");
-  const macIconsSource = readFileSync(resolve(root, "apps/mac/ui/design/icons.ts"), "utf8");
+  const sharedIconsSource = readFileSync(resolve(root, "packages/protocol/src/ui/index.ts"), "utf8");
 
-  it("extracts all 98 icons with non-empty SVG paths and exact parity with apps/mac/ui/design/icons.ts", () => {
+  it("extracts all 98 icons with non-empty SVG paths and exact parity with packages/protocol/src/ui/index.ts", () => {
     const entries = parseRustIcons(rustSource);
-    const tsNames = parseTsIconNames(macIconsSource);
+    const tsNames = parseTsIconNames(sharedIconsSource);
 
     expect(entries).toHaveLength(EXPECTED_ICON_COUNT);
     expect(tsNames).toHaveLength(EXPECTED_ICON_COUNT);
     assertIconNameParity(
       entries.map((e) => e.name),
       tsNames,
-      "apps/mac/ui/design/icons.ts",
+      "packages/protocol/src/ui/index.ts",
     );
 
     const byName = new Map(entries.map((e) => [e.name, e.shapes]));
@@ -109,11 +109,11 @@ describe("crates/rich/src/icon.rs SSOT icon generator", () => {
     const tempDir = mkdtempSync(join(tmpdir(), "vv-icons-gen-"));
     try {
       mkdirSync(join(tempDir, "crates/rich/src"), { recursive: true });
+      mkdirSync(join(tempDir, "packages/protocol/src/ui"), { recursive: true });
       mkdirSync(join(tempDir, "apps/mac/ui/design"), { recursive: true });
       mkdirSync(join(tempDir, "apps/mobile/design"), { recursive: true });
       writeFileSync(join(tempDir, "crates/rich/src/icon.rs"), rustSource, "utf8");
-      writeFileSync(join(tempDir, "apps/mac/ui/design/icons.ts"), macIconsSource, "utf8");
-      writeFileSync(join(tempDir, "apps/mobile/design/icons.ts"), macIconsSource, "utf8");
+      writeFileSync(join(tempDir, "packages/protocol/src/ui/index.ts"), sharedIconsSource, "utf8");
 
       const initialDrift = runIconsGen(true, tempDir);
       expect(initialDrift).toEqual([join(tempDir, "apps/mac/ui/design/iconPaths.gen.ts"), join(tempDir, "apps/mobile/design/iconPaths.gen.ts")]);

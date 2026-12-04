@@ -10,26 +10,19 @@ use ts_rs::TS;
 use super::*;
 use crate::wire::*;
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeQuota {
-    pub left: Option<JsNumber>,
-    pub text: String,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct RuntimeQuota {
+        pub left: Option<JsNumber>,
+        pub text: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimePreset {
-    pub id: String,
-    pub label: String,
-    pub blurb: String,
-    pub look: Look,
+    pub struct RuntimePreset {
+        pub id: String,
+        pub label: String,
+        pub blurb: String,
+        pub look: Look,
+    }
 }
 
 crate::wire_enum! {
@@ -60,20 +53,18 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeSupport {
-    pub steer: bool,
-    /// The options this runtime refuses, each with why.
-    pub refused: BTreeMap<SessionOption, String>,
-    pub capabilities: Vec<RuntimeCapability>,
-    pub in_process: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub in_session_config: bool,
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct RuntimeSupport {
+        pub steer: bool,
+        /// The options this runtime refuses, each with why.
+        pub refused: BTreeMap<SessionOption, String>,
+        pub capabilities: Vec<RuntimeCapability>,
+        pub in_process: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub in_session_config: bool,
+    }
 }
 
 crate::wire_enum! {
@@ -83,17 +74,14 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InstallationAvailable {
-    pub via: Via,
-    pub command: String,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub version: Option<String>,
+crate::wire_types! {
+    pub struct InstallationAvailable {
+        pub via: Via,
+        pub command: String,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub version: Option<String>,
+    }
 }
 
 #[skip_serializing_none]
@@ -110,33 +98,27 @@ pub struct InstallationNotFound {}
 #[serde(rename_all = "camelCase")]
 pub struct InstallationChecking {}
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InstallationUnsupported {
-    pub reason: String,
-    pub sign_in_command: Option<String>,
-    #[serde(default)]
-    pub fix: Option<Missing>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct InstallationUnsupported {
+        pub reason: String,
+        pub sign_in_command: Option<String>,
+        #[serde(default)]
+        pub fix: Option<Missing>,
+    }
 
-/// Told apart by `status`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "status")]
-pub enum Installation {
-    #[serde(rename = "available")]
-    Available(InstallationAvailable),
-    #[serde(rename = "not_found")]
-    NotFound(InstallationNotFound),
-    #[serde(rename = "checking")]
-    Checking(InstallationChecking),
-    #[serde(rename = "unsupported")]
-    Unsupported(InstallationUnsupported),
+    /// Told apart by `status`.
+    #[serde(tag = "status")]
+    pub enum Installation {
+        #[serde(rename = "available")]
+        Available(InstallationAvailable),
+        #[serde(rename = "not_found")]
+        NotFound(InstallationNotFound),
+        #[serde(rename = "checking")]
+        Checking(InstallationChecking),
+        #[serde(rename = "unsupported")]
+        Unsupported(InstallationUnsupported),
+    }
 }
 
 /// How hard a model thinks before answering, as engines name it; `ModelEntry.effort_levels` lists the ones a model takes.
@@ -157,63 +139,45 @@ pub enum EffortLevel {
     Max,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ModelEntry {
-    pub id: String,
-    pub name: String,
-    pub effort_levels: Vec<String>,
-    pub default_effort: Option<String>,
-    pub is_default: bool,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct ModelEntry {
+        pub id: String,
+        pub name: String,
+        pub effort_levels: Vec<String>,
+        pub default_effort: Option<String>,
+        pub is_default: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct UsageWindow {
-    pub label: String,
-    pub used_percent: JsNumber,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub resets_at: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct UsageWindow {
+        pub label: String,
+        pub used_percent: JsNumber,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub resets_at: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Balance {
-    pub currency: String,
-    pub amount: JsNumber,
-}
+    #[derive(Default)]
+    pub struct Balance {
+        pub currency: String,
+        pub amount: JsNumber,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AccountUsageOk {
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub subscription: Option<String>,
-    pub windows: Vec<UsageWindow>,
-}
+    #[derive(Default)]
+    pub struct AccountUsageOk {
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub subscription: Option<String>,
+        pub windows: Vec<UsageWindow>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AccountUsageBalance {
-    pub provider: String,
-    pub available: bool,
-    pub balances: Vec<Balance>,
+    #[derive(Default)]
+    pub struct AccountUsageBalance {
+        pub provider: String,
+        pub available: bool,
+        pub balances: Vec<Balance>,
+    }
 }
 
 #[skip_serializing_none]
@@ -223,117 +187,90 @@ pub struct AccountUsageBalance {
 #[serde(rename_all = "camelCase")]
 pub struct AccountUsageLoginRequired {}
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AccountUsageUnavailable {
-    pub reason: String,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct AccountUsageUnavailable {
+        pub reason: String,
+    }
 
-/// Told apart by `status`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "status")]
-pub enum AccountUsage {
-    #[serde(rename = "ok")]
-    Ok(AccountUsageOk),
-    #[serde(rename = "balance")]
-    Balance(AccountUsageBalance),
-    #[serde(rename = "login_required")]
-    LoginRequired(AccountUsageLoginRequired),
-    #[serde(rename = "unavailable")]
-    Unavailable(AccountUsageUnavailable),
-}
+    /// Told apart by `status`.
+    #[serde(tag = "status")]
+    pub enum AccountUsage {
+        #[serde(rename = "ok")]
+        Ok(AccountUsageOk),
+        #[serde(rename = "balance")]
+        Balance(AccountUsageBalance),
+        #[serde(rename = "login_required")]
+        LoginRequired(AccountUsageLoginRequired),
+        #[serde(rename = "unavailable")]
+        Unavailable(AccountUsageUnavailable),
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InventoryEntry {
-    pub name: String,
-    pub description: String,
-    pub source: String,
-    pub enabled: bool,
-}
+    #[derive(Default)]
+    pub struct InventoryEntry {
+        pub name: String,
+        pub description: String,
+        pub source: String,
+        pub enabled: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeSettings {
-    pub enabled: bool,
-    pub bin_path: String,
-    pub default_model: String,
-    pub default_effort: String,
-    pub env: BTreeMap<String, String>,
-    pub daily_budget: Option<JsNumber>,
-    pub max_working: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct RuntimeSettings {
+        pub enabled: bool,
+        pub bin_path: String,
+        pub default_model: String,
+        pub default_effort: String,
+        pub env: BTreeMap<String, String>,
+        pub daily_budget: Option<JsNumber>,
+        pub max_working: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeInfo {
-    pub id: String,
-    /// Execution host id (`"local"` or omitted for the server's own machine).
-    #[serde(default)]
-    pub machine_id: Option<String>,
-    pub preset: RuntimePreset,
-    pub support: RuntimeSupport,
-    pub installation: Installation,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub models: Option<Vec<ModelEntry>>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub usage: Option<AccountUsage>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub skills: Option<Vec<InventoryEntry>>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub mcp_servers: Option<Vec<InventoryEntry>>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub tools: Option<Vec<InventoryEntry>>,
-    pub settings: RuntimeSettings,
-    pub spent_today: Option<JsNumber>,
-    pub quota: Option<RuntimeQuota>,
-    pub stop: String,
-    pub checked_at: i64,
-}
+    pub struct RuntimeInfo {
+        pub id: String,
+        /// Execution host id (`"local"` or omitted for the server's own machine).
+        #[serde(default)]
+        pub machine_id: Option<String>,
+        pub preset: RuntimePreset,
+        pub support: RuntimeSupport,
+        pub installation: Installation,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub models: Option<Vec<ModelEntry>>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub usage: Option<AccountUsage>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub skills: Option<Vec<InventoryEntry>>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub mcp_servers: Option<Vec<InventoryEntry>>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub tools: Option<Vec<InventoryEntry>>,
+        pub settings: RuntimeSettings,
+        pub spent_today: Option<JsNumber>,
+        pub quota: Option<RuntimeQuota>,
+        pub stop: String,
+        pub checked_at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeRefreshInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct RuntimeRefreshInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeSettingUpdateInput {
-    pub id: String,
-    pub enabled: bool,
-    pub bin_path: String,
-    pub default_model: String,
-    pub default_effort: String,
-    pub env: BTreeMap<String, String>,
-    pub daily_budget: Option<JsNumber>,
-    pub max_working: Option<i64>,
+    #[derive(Default)]
+    pub struct RuntimeSettingUpdateInput {
+        pub id: String,
+        pub enabled: bool,
+        pub bin_path: String,
+        pub default_model: String,
+        pub default_effort: String,
+        pub env: BTreeMap<String, String>,
+        pub daily_budget: Option<JsNumber>,
+        pub max_working: Option<i64>,
+    }
 }
 
 crate::wire_enum! {
@@ -359,154 +296,99 @@ crate::wire_enum! {
     }
 }
 
-/// Told apart by `kind`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum McpInstallStatus {
-    NotInstalled,
-    Installed { transport: McpServerTransportKind },
-    Outdated { current: McpServerTransportKind, reason: String },
-    Unsupported { reason: String },
-}
+crate::wire_types! {
+    /// Told apart by `kind`.
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum McpInstallStatus {
+        NotInstalled,
+        Installed { transport: McpServerTransportKind },
+        Outdated { current: McpServerTransportKind, reason: String },
+        Unsupported { reason: String },
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpHostInfo {
-    pub id: McpHostId,
-    pub label: String,
-    pub installed: bool,
-    pub config_path: Option<String>,
-    pub project_rel_path: Option<String>,
-    pub status: McpInstallStatus,
-    pub supports_http: bool,
-    pub http_snippet: Option<String>,
-}
+    pub struct McpHostInfo {
+        pub id: McpHostId,
+        pub label: String,
+        pub installed: bool,
+        pub config_path: Option<String>,
+        pub project_rel_path: Option<String>,
+        pub status: McpInstallStatus,
+        pub supports_http: bool,
+        pub http_snippet: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpListInput {
-    pub repo_path: Option<String>,
-}
+    #[derive(Default)]
+    pub struct McpListInput {
+        pub repo_path: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpListResult {
-    pub server_name: String,
-    pub http_url: Option<String>,
-    pub repo_path: Option<String>,
-    pub legacy_global_hosts: Option<Vec<McpHostId>>,
-    pub hosts: Vec<McpHostInfo>,
-}
+    #[derive(Default)]
+    pub struct McpListResult {
+        pub server_name: String,
+        pub http_url: Option<String>,
+        pub repo_path: Option<String>,
+        pub legacy_global_hosts: Option<Vec<McpHostId>>,
+        pub hosts: Vec<McpHostInfo>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpInstallInput {
-    pub host: McpHostId,
-    pub repo_path: Option<String>,
-    pub git_exclude: Option<bool>,
-}
+    pub struct McpInstallInput {
+        pub host: McpHostId,
+        pub repo_path: Option<String>,
+        pub git_exclude: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpUninstallInput {
-    pub host: McpHostId,
-    pub repo_path: Option<String>,
-    pub cleanup_legacy_global: Option<bool>,
-}
+    pub struct McpUninstallInput {
+        pub host: McpHostId,
+        pub repo_path: Option<String>,
+        pub cleanup_legacy_global: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerEntry {
-    pub host: McpHostId,
-    pub name: String,
-    pub transport: McpServerTransportKind,
-    pub command: Option<String>,
-    pub args: Vec<String>,
-    pub env: BTreeMap<String, String>,
-    pub url: Option<String>,
-    pub headers: BTreeMap<String, String>,
-    pub enabled: bool,
-    pub config_path: String,
-}
+    pub struct McpServerEntry {
+        pub host: McpHostId,
+        pub name: String,
+        pub transport: McpServerTransportKind,
+        pub command: Option<String>,
+        pub args: Vec<String>,
+        pub env: BTreeMap<String, String>,
+        pub url: Option<String>,
+        pub headers: BTreeMap<String, String>,
+        pub enabled: bool,
+        pub config_path: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerListInput {
-    pub host: McpHostId,
-}
+    pub struct McpServerListInput {
+        pub host: McpHostId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerListResult {
-    pub host: McpHostId,
-    pub config_path: Option<String>,
-    pub servers: Vec<McpServerEntry>,
-}
+    pub struct McpServerListResult {
+        pub host: McpHostId,
+        pub config_path: Option<String>,
+        pub servers: Vec<McpServerEntry>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerSaveInput {
-    pub host: McpHostId,
-    pub previous_name: Option<String>,
-    pub name: String,
-    pub transport: McpServerTransportKind,
-    pub command: Option<String>,
-    pub args: Vec<String>,
-    pub env: BTreeMap<String, String>,
-    pub url: Option<String>,
-    pub headers: BTreeMap<String, String>,
-    pub enabled: bool,
-}
+    pub struct McpServerSaveInput {
+        pub host: McpHostId,
+        pub previous_name: Option<String>,
+        pub name: String,
+        pub transport: McpServerTransportKind,
+        pub command: Option<String>,
+        pub args: Vec<String>,
+        pub env: BTreeMap<String, String>,
+        pub url: Option<String>,
+        pub headers: BTreeMap<String, String>,
+        pub enabled: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerToggleInput {
-    pub host: McpHostId,
-    pub name: String,
-    pub enabled: bool,
-}
+    pub struct McpServerToggleInput {
+        pub host: McpHostId,
+        pub name: String,
+        pub enabled: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerRemoveInput {
-    pub host: McpHostId,
-    pub name: String,
+    pub struct McpServerRemoveInput {
+        pub host: McpHostId,
+        pub name: String,
+    }
 }
 
 #[cfg(feature = "ts-gen")]
