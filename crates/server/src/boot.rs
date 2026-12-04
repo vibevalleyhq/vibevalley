@@ -16,14 +16,11 @@ pub use overrides::{Overrides, TestOverrides};
 pub(crate) use skin_bridge::spawn_skin_event_bridge;
 pub(crate) use stages::{BoardStack, Foundation, open_board_stack, open_foundation};
 
-use crate::agent::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime};
-use crate::agent::{Agent, Profile};
+use crate::agent::Profile;
 use crate::channel::Chat;
 use crate::config::{Config, StartError, failed};
 use crate::context::{Context, Fetch, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-use crate::game::Game;
 use crate::issue::Board;
-use crate::orchestration::{ConnectorWorkflow, IssueChat, SessionChat};
 use crate::service::Service;
 use crate::setting::Setting;
 
@@ -136,53 +133,4 @@ pub(crate) async fn seat_orchestrators_and_watch(ctx: &Context, profile: &Arc<Pr
         }
         Ok(())
     }));
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn register_session_reported_outbox(
-    ctx: &Context,
-    issue_chat: &Arc<IssueChat>,
-    session_chat: &Arc<SessionChat>,
-    agent: &Arc<Agent>,
-    game: &Arc<Game>,
-    runtime: &Arc<Runtime>,
-    connector: &Arc<ConnectorWorkflow>,
-) {
-    let targets = (
-        Arc::downgrade(issue_chat),
-        Arc::downgrade(session_chat),
-        Arc::downgrade(agent),
-        Arc::downgrade(game),
-        Arc::downgrade(runtime),
-        Arc::downgrade(connector),
-    );
-    ctx.outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
-        let (ic, sc, ag, g, rt, conn) = targets.clone();
-        async move {
-            let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
-            if let Some(ic) = ic.upgrade() {
-                ic.handle_report(&report).await.map_err(|e| e.message)?;
-            }
-            if let Some(sc) = sc.upgrade() {
-                sc.handle_report(&report).await;
-            }
-            if let Some(rt) = rt.upgrade()
-                && let Some(reported) = rt.session(&report.id).await
-            {
-                if let Some(ag) = ag.upgrade() {
-                    ag.memory.keep_session_reported(&reported).await;
-                    ag.profile
-                        .fleet
-                        .on_session_reported(&reported.runtime, report.spent.as_ref().and_then(|s| s.cny).map(|n| n.0));
-                }
-                if let Some(g) = g.upgrade() {
-                    g.record_session_report(&reported, report.outcome).await;
-                }
-            }
-            if let Some(conn) = conn.upgrade() {
-                conn.on_session_reported(&report).await;
-            }
-            Ok::<(), String>(())
-        }
-    });
 }

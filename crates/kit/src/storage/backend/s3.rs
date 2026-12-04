@@ -280,6 +280,7 @@ impl S3Storage {
             return Err(StorageError::Config("S3 credentials must not be empty".into()));
         }
         let endpoint = EndpointSpec::from_config(&config)?;
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         #[allow(clippy::disallowed_methods, reason = "vibevalley-kit S3 storage backend")]
         let client = reqwest::Client::builder()

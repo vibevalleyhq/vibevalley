@@ -14,7 +14,7 @@ use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ChannelType, MessageKind, Outcome, Session};
 
 use super::issue_chat::{CHAT_CLOSE_GRACE, IssueChat, REPORT_MAX, view_context_of};
-use crate::agent::runtime::{MailboxSource, MailboxStatus, OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
+use crate::agent::runtime::{MailboxSource, MailboxStatus, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Seat, agent_seat_id};
 use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
@@ -73,24 +73,14 @@ impl SessionChat {
             });
         }
 
-        {
-            let ic = issue_chat.as_ref().map(Arc::downgrade);
-            let sc_weak = Arc::downgrade(&sc);
-            ctx.outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
-                let ic = ic.clone();
-                let sc_weak = sc_weak.clone();
-                async move {
-                    let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
-                    if let Some(ic) = ic.as_ref().and_then(std::sync::Weak::upgrade) {
-                        ic.handle_report(&report).await.map_err(|e| e.to_string())?;
-                    }
-                    if let Some(sc) = sc_weak.upgrade() {
-                        sc.handle_report(&report).await;
-                    }
-                    Ok::<(), String>(())
-                }
-            });
-        }
+        super::outbox::register_session_reported_outbox(
+            &ctx,
+            super::outbox::SessionReportedTargets {
+                issue_chat: issue_chat.as_ref().map(Arc::downgrade),
+                session_chat: Some(Arc::downgrade(&sc)),
+                ..Default::default()
+            },
+        );
 
         let w_rem = Arc::downgrade(&sc);
         let removals_sub = subscribe("session_chat.removals", removals)

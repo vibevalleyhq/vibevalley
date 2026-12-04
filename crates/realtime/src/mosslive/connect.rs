@@ -161,9 +161,23 @@ impl SocketSender {
 
     pub async fn close_socket(&self) {
         let (reply, rx) = oneshot::channel();
-        if self.tx.send(SocketWrite::Close { reply }).is_ok() {
-            let _ = rx.await;
+        if self.tx.send(SocketWrite::Close { reply }).is_ok()
+            && let Err(err) = rx.await
+        {
+            tracing::debug!(error = %err, "mosslive socket writer stopped before acknowledging close");
         }
+    }
+}
+
+async fn close_bridge_logged(bridge: &DelegationBridge, reason: &str) {
+    if let Err(err) = bridge.close().await {
+        tracing::warn!(reason, error = %err, "failed to close mosslive delegation bridge");
+    }
+}
+
+async fn close_stream_logged(stream: &mut WsStream, reason: &str) {
+    if let Err(err) = stream.close().await {
+        tracing::warn!(reason, error = %err, "failed to close mosslive websocket stream");
     }
 }
 
@@ -257,7 +271,11 @@ fn attach_delegation_with_backlog(
                     let _ = reply.send(res);
                 }
                 SocketWrite::Close { reply } => {
-                    let _ = timeout(Duration::from_millis(500), ws_sender.close()).await;
+                    match timeout(Duration::from_millis(500), ws_sender.close()).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(err)) => tracing::warn!(error = %err, "mosslive websocket close failed"),
+                        Err(_) => tracing::warn!("mosslive websocket close timed out after 500ms"),
+                    }
                     let _ = reply.send(());
                     break;
                 }
@@ -284,7 +302,7 @@ fn attach_delegation_with_backlog(
                         if let Some(observer) = &on_error {
                             observer(LiveError::new(LiveErrorCode::InvalidPublicEvent));
                         }
-                        let _ = reader_bridge.close().await;
+                        close_bridge_logged(&reader_bridge, "invalid_public_event").await;
                         break;
                     }
                 },
@@ -294,19 +312,19 @@ fn attach_delegation_with_backlog(
                 Some(Ok(WsFrame::Ping(_) | WsFrame::Pong(_))) => {}
                 Some(Ok(WsFrame::Close(frame))) => {
                     let _ = passthrough_tx.send(PassthroughFrame::Closed(frame));
-                    let _ = reader_bridge.close().await;
+                    close_bridge_logged(&reader_bridge, "ws_close_frame").await;
                     break;
                 }
                 None => {
                     let _ = passthrough_tx.send(PassthroughFrame::Closed(None));
-                    let _ = reader_bridge.close().await;
+                    close_bridge_logged(&reader_bridge, "ws_eof").await;
                     break;
                 }
                 Some(Err(_)) => {
                     if let Some(observer) = &on_error {
                         observer(LiveError::new(LiveErrorCode::ConnectionFailed));
                     }
-                    let _ = reader_bridge.close().await;
+                    close_bridge_logged(&reader_bridge, "ws_read_error").await;
                     break;
                 }
             }
@@ -375,7 +393,7 @@ pub async fn connect_live(options: ConnectOptions) -> Result<LiveConnection, Liv
         delegation: (),
     };
     if let Err(err) = stream.send_text(attach_frame.to_json()).await {
-        let _ = stream.close().await;
+        close_stream_logged(&mut stream, "attach_send_failed").await;
         return Err(LiveError::with_detail(LiveErrorCode::SendFailed, err.to_string()));
     }
 
@@ -428,11 +446,11 @@ pub async fn connect_live(options: ConnectOptions) -> Result<LiveConnection, Liv
     let session_id = match timeout(options.connect_timeout, wait_attached).await {
         Ok(Ok(id)) => id,
         Ok(Err(err)) => {
-            let _ = stream.close().await;
+            close_stream_logged(&mut stream, "attach_failed").await;
             return Err(err);
         }
         Err(_) => {
-            let _ = stream.close().await;
+            close_stream_logged(&mut stream, "attach_timeout").await;
             return Err(LiveError::new(LiveErrorCode::AttachTimeout));
         }
     };

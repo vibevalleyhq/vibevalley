@@ -16,7 +16,7 @@ use vibevalley_protocol::{
     ActorRef, ApiError, Caller, ChannelType, IssueComment, IssueCommentCreateInput, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session,
 };
 
-use crate::agent::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
+use crate::agent::runtime::{OutboxSessionReported, Runtime, SessionLifecycleEvent};
 use crate::channel::{Chat, Committed, Noticing, QueuedDelivery, Seat, meta_of};
 use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
@@ -112,15 +112,13 @@ impl IssueChat {
             coordinator: Mutex::new(None),
         });
 
-        let w = Arc::downgrade(&ic);
-        ctx.outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
-            let w = w.clone();
-            async move {
-                let Some(ic) = w.upgrade() else { return Ok::<(), String>(()) };
-                let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
-                ic.handle_report(&report).await.map_err(|e| e.to_string())
-            }
-        });
+        super::outbox::register_session_reported_outbox(
+            &ctx,
+            super::outbox::SessionReportedTargets {
+                issue_chat: Some(Arc::downgrade(&ic)),
+                ..Default::default()
+            },
+        );
 
         let w_start = Arc::downgrade(&ic);
         let w_lag = Arc::downgrade(&ic);
