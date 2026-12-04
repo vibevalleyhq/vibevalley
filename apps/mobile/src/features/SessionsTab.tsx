@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, List, signal, Text, untracked, View } from "nsh";
+import { computed, effect, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { PHASE_TONES, type PhaseTone, type PhaseView, type SessionEvent, type SessionPermissionDecision, type SessionView } from "@vibevalley/protocol";
@@ -6,21 +6,10 @@ import { PHASE_TONES, type PhaseTone, type PhaseView, type SessionEvent, type Se
 import type { IconName } from "../../design/icons";
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
-import {
-  EmptyPanel,
-  FieldInput,
-  MarkdownText,
-  PillButton,
-  SearchInput,
-  SectionCard,
-  SplitPane,
-  StatusTag,
-  TopBar,
-  useTimeout,
-  type TagTone,
-} from "../design/ui";
+import { EmptyPanel, MarkdownText, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, type TagTone } from "../design/ui";
 import { createAction } from "../infra/action";
 import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
+import { CopyPillButton, createDraftMap, InteractionRequestCard, MobileComposerBar, PermissionRequestCard } from "./shared";
 
 interface OptimisticSessionEvent {
   readonly sessionId: string;
@@ -85,10 +74,10 @@ export function SessionsTab(props: {
   readonly selectedSessionId: () => string | undefined;
   readonly onSelectSession: (id: string | undefined) => void;
 }) {
-  const promptDrafts = signal<Readonly<Record<string, string>>>({});
+  const { drafts: promptDrafts, setDraft: setPromptDraft } = createDraftMap();
   const searchQuery = signal("");
   const busyAction = signal<string | undefined>(undefined);
-  const interactionDrafts = signal<Readonly<Record<string, string>>>({});
+  const { drafts: interactionDrafts, setDraft: setInteractionDraft } = createDraftMap();
   const actionError = signal<string | undefined>(undefined);
   const sayError = (msg: string) => {
     actionError.set(msg);
@@ -98,22 +87,10 @@ export function SessionsTab(props: {
   const stopAct = createAction({ isOffline: () => props.session.connectionState() !== "connected", onError: sayError });
   const sending = sendAct.pending;
   const stopping = stopAct.pending;
-  const copiedSessionId = signal<string | undefined>(undefined);
-  const resetCopied = useTimeout();
   const pendingEvents = signal<readonly OptimisticSessionEvent[]>([]);
   // Keyed by `${sessionId}:${seq}` so confirming seq N in one session never suppresses deduplication in another.
   const confirmedSeqKeys = new Set<string>();
   let localEventSeq = 0;
-
-  const setPromptDraft = (sessionId: string, value: string) => {
-    if ((untracked(promptDrafts)[sessionId] ?? "") === value) return;
-    promptDrafts.update((prev) => ({ ...prev, [sessionId]: value }));
-  };
-
-  const setInteractionDraft = (requestId: string, value: string) => {
-    if ((untracked(interactionDrafts)[requestId] ?? "") === value) return;
-    interactionDrafts.update((prev) => ({ ...prev, [requestId]: value }));
-  };
 
   const isDual = computed(() => props.layout().mode === "dual_pane");
 
@@ -131,18 +108,6 @@ export function SessionsTab(props: {
   const clearSearch = () => {
     hapticSelection();
     searchQuery.set("");
-  };
-  const copySessionId = (id: string) => {
-    void Clipboard.writeText(id).then(
-      () => {
-        hapticImpact("light");
-        copiedSessionId.set(id);
-        resetCopied(() => {
-          if (untracked(copiedSessionId) === id) copiedSessionId.set(undefined);
-        }, 1500);
-      },
-      () => undefined,
-    );
   };
   const selectedView = computed(() => {
     const id = props.selectedSessionId();
@@ -404,91 +369,34 @@ export function SessionsTab(props: {
 
       <Each of={pendingPermissions()} key={(req) => req.requestId}>
         {(req) => (
-          <SectionCard testID={`session-permission-${req().requestId}`} class="gap-2.5">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-warn-ink">{req().tool}</Text>
-              <StatusTag label={req().tool} tone="wait" icon="lock" />
-            </View>
-            <Text class="text-sm text-ink">{req().summary}</Text>
-            <View class="flex-row items-center gap-2">
-              <PillButton
-                testID={`session-approve-${req().requestId}`}
-                tone="ok"
-                size="sm"
-                icon="check"
-                label={t("web.remote.inbox.approve")}
-                disabled={busyAction() === req().requestId}
-                onPress={() => {
-                  void respondPermission(req().requestId, "allowOnce");
-                }}
-                class="flex-1"
-              />
-              <PillButton
-                testID={`session-deny-${req().requestId}`}
-                tone="danger"
-                size="sm"
-                icon="cross"
-                label={t("web.remote.inbox.deny")}
-                disabled={busyAction() === req().requestId}
-                onPress={() => {
-                  void respondPermission(req().requestId, "deny");
-                }}
-                class="flex-1"
-              />
-            </View>
-          </SectionCard>
+          <PermissionRequestCard
+            testIDPrefix="session"
+            title={req().tool}
+            titleClass="text-xs font-semibold text-warn-ink"
+            request={req()}
+            busy={busyAction() === req().requestId}
+            onRespond={(decision) => {
+              void respondPermission(req().requestId, decision);
+            }}
+          />
         )}
       </Each>
 
       <Each of={pendingInteractions()} key={(req) => req.requestId}>
-        {(req) => {
-          const draft = computed(() => interactionDrafts()[req().requestId] ?? "");
-          const canAnswer = computed(() => busyAction() !== req().requestId && draft().trim() !== "");
-          return (
-            <SectionCard testID={`session-interaction-${req().requestId}`} class="gap-2.5">
-              <Text class="text-sm font-medium text-ink">{req().question}</Text>
-              <If when={req().options.length > 0}>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={req().options} key={(opt) => opt.id}>
-                    {(opt) => (
-                      <PillButton
-                        testID={`session-option-${req().requestId}-${opt().id}`}
-                        tone="plain"
-                        size="sm"
-                        label={opt().label}
-                        disabled={busyAction() === req().requestId}
-                        onPress={() => {
-                          void respondInteraction(req().requestId, { optionId: opt().id });
-                        }}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </If>
-              <If when={req().allowCustom}>
-                <View class="flex-row items-center gap-2">
-                  <FieldInput
-                    testID={`session-interaction-input-${req().requestId}`}
-                    placeholder={t("web.remote.inbox.answer")}
-                    value={draft()}
-                    onInput={(v) => setInteractionDraft(req().requestId, v)}
-                    class="min-w-0 flex-1"
-                  />
-                  <PillButton
-                    testID={`session-interaction-send-${req().requestId}`}
-                    tone="primary"
-                    size="sm"
-                    label={t("web.remote.inbox.answer")}
-                    disabled={!canAnswer()}
-                    onPress={() => {
-                      void respondInteraction(req().requestId, { text: draft().trim() });
-                    }}
-                  />
-                </View>
-              </If>
-            </SectionCard>
-          );
-        }}
+        {(req) => (
+          <InteractionRequestCard
+            testIDPrefix="session"
+            inputTestID={`session-interaction-input-${req().requestId}`}
+            submitTestID={`session-interaction-send-${req().requestId}`}
+            request={req()}
+            draft={interactionDrafts()[req().requestId] ?? ""}
+            busy={busyAction() === req().requestId}
+            onDraft={(v) => setInteractionDraft(req().requestId, v)}
+            onRespond={(payload) => {
+              void respondInteraction(req().requestId, payload);
+            }}
+          />
+        )}
       </Each>
 
       <Text class="text-xs font-semibold tracking-wide text-muted">{t("web.remote.session.events")}</Text>
@@ -505,17 +413,7 @@ export function SessionsTab(props: {
         onBack={isDual() ? undefined : () => props.onSelectSession(undefined)}
         right={
           <View class="flex-row items-center gap-1.5">
-            <PillButton
-              testID="session-copy-id"
-              size="sm"
-              tone={copiedSessionId() === props.selectedSessionId() ? "ok" : "plain"}
-              icon={copiedSessionId() === props.selectedSessionId() ? "check" : "copy"}
-              label={copiedSessionId() === props.selectedSessionId() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
-              onPress={() => {
-                const id = props.selectedSessionId();
-                if (id !== undefined) copySessionId(id);
-              }}
-            />
+            <CopyPillButton testID="session-copy-id" copyKey={props.selectedSessionId()} text={props.selectedSessionId()} label={t("web.base.rich.copy")} />
             <If when={isWorking()}>
               <PillButton
                 testID="session-stop-button"
@@ -590,32 +488,21 @@ export function SessionsTab(props: {
         }}
       </List>
 
-      <View class="flex-row items-center gap-2 border-t border-line bg-side px-3.5 py-2.5">
-        <FieldInput
-          testID="session-prompt-input"
-          placeholder={t("web.remote.session.promptPlaceholder")}
-          value={currentPromptDraft()}
-          onInput={(v) => {
-            const id = props.selectedSessionId();
-            if (id !== undefined) setPromptDraft(id, v);
-          }}
-          onSubmit={() => {
-            void sendPrompt();
-          }}
-          class="min-w-0 flex-1"
-        />
-        <PillButton
-          testID="session-prompt-send"
-          tone="primary"
-          size="sm"
-          icon="send"
-          label={t("web.remote.session.send")}
-          disabled={!canSend()}
-          onPress={() => {
-            void sendPrompt();
-          }}
-        />
-      </View>
+      <MobileComposerBar
+        inputTestID="session-prompt-input"
+        sendTestID="session-prompt-send"
+        placeholder={t("web.remote.session.promptPlaceholder")}
+        sendLabel={t("web.remote.session.send")}
+        value={currentPromptDraft()}
+        canSend={canSend()}
+        onInput={(v) => {
+          const id = props.selectedSessionId();
+          if (id !== undefined) setPromptDraft(id, v);
+        }}
+        onSend={() => {
+          void sendPrompt();
+        }}
+      />
     </View>
   );
 

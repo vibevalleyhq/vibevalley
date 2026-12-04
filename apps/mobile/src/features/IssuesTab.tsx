@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, List, platform, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, List, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { isAvailable as mobileAvailable, SegmentedControl } from "nsh/mobile";
 
 import { t } from "@vibevalley/i18n";
@@ -16,11 +16,12 @@ import {
 
 import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
-import { EmptyPanel, FieldInput, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, useTimeout, type TagTone } from "../design/ui";
+import { EmptyPanel, FieldInput, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, type TagTone } from "../design/ui";
 import { WidgetMarkdownText } from "../design/WidgetCard";
 import { createAction } from "../infra/action";
 import { createMobileIssueStatusIntents } from "../infra/intent";
 import { hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
+import { CopyPillButton } from "./shared";
 
 const FILTERS = IssueScopeValues;
 
@@ -89,8 +90,6 @@ export function IssuesTab(props: {
   });
   const busy = act.pending;
   const statusIntents = createMobileIssueStatusIntents(() => props.session);
-  const copiedIssueId = signal<string | undefined>(undefined);
-  const resetCopied = useTimeout();
   const isDual = computed(() => props.layout().mode === "dual_pane");
   // `SegmentedControl` in nsh/mobile maps to UISegmentedControl (iOS only); Android uses the pill filter bar.
   const useNativeSegmented = mobileAvailable && platform.os === "ios";
@@ -106,18 +105,6 @@ export function IssuesTab(props: {
     hapticSelection();
     filter.set("all");
     searchQuery.set("");
-  };
-  const copyIssueRef = (issue: Issue) => {
-    void Clipboard.writeText(`#${String(issue.number)}`).then(
-      () => {
-        hapticImpact("light");
-        copiedIssueId.set(issue.id);
-        resetCopied(() => {
-          if (untracked(copiedIssueId) === issue.id) copiedIssueId.set(undefined);
-        }, 1500);
-      },
-      () => undefined,
-    );
   };
   const selectedIssue = computed(() => {
     const id = props.selectedIssueId();
@@ -303,16 +290,7 @@ export function IssuesTab(props: {
             title={`#${String(issue().number)} ${issue().title}`}
             subtitle={issue().repo}
             onBack={isDual() ? undefined : () => props.onSelectIssue(undefined)}
-            right={
-              <PillButton
-                testID="issue-copy-id"
-                size="sm"
-                tone={copiedIssueId() === issue().id ? "ok" : "plain"}
-                icon={copiedIssueId() === issue().id ? "check" : "copy"}
-                label={copiedIssueId() === issue().id ? t("web.base.rich.copied") : `#${String(issue().number)}`}
-                onPress={() => copyIssueRef(issue())}
-              />
-            }
+            right={<CopyPillButton testID="issue-copy-id" copyKey={issue().id} text={`#${String(issue().number)}`} label={`#${String(issue().number)}`} />}
           />
 
           <If when={actionError()}>

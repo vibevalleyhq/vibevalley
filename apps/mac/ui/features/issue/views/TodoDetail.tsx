@@ -50,21 +50,10 @@ import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
-import {
-  BlockedByChips,
-  BlockedByPicker,
-  DatePropertyEditor,
-  OwnerMark,
-  OwnerPicker,
-  ParentPicker,
-  RelationChips,
-  RelationsPicker,
-  SubIssuesSection,
-  TagEditor,
-} from "./IssueMetaControls";
+import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, SubIssuesSection } from "./IssueMetaControls";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
 import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, useIssueDanger } from "./Sheet";
-import { NewRepoPopoverBody, TodoTitle } from "./TodoSections";
+import { IssueRelationProperties, NewRepoPopoverBody, TodoTitle } from "./TodoSections";
 
 interface Draft {
   title: string;
@@ -644,53 +633,24 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           options={deliverOptions()}
         />
       </Property>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
-        <ParentPicker issueId={props.item.id} parentId={d().parent} allIssues={allIssues()} disabled={closed()} onChange={(parent) => edit({ parent })} />
-      </Property>
-      <Property align="start" label={t("web.issue.deps.blockedBy")} icon={<Icon name="lock" size={13} tone="muted" />} inset>
-        <BlockedByPicker
-          issueId={props.item.id}
-          blockedBy={d().blockedBy}
-          allIssues={allIssues()}
-          disabled={closed()}
-          onOpen={(id) => props.onDone(id)}
-          onChange={(blockedBy) => edit({ blockedBy })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.relations.title")} icon={<Icon name="branch" size={13} tone="muted" />} inset>
-        <RelationsPicker
-          issueId={props.item.id}
-          relations={d().relations}
-          allIssues={allIssues()}
-          disabled={closed()}
-          onOpen={(id) => props.onDone(id)}
-          onChange={(relations) => edit({ relations })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.tags.label")} icon={<Icon name="catalog" size={13} tone="muted" />} inset>
-        <TagEditor tags={d().tags} disabled={closed()} onChange={(tags) => edit({ tags })} />
-      </Property>
-      <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
-        <DatePropertyEditor
-          label={t("web.issue.dates.startAt")}
-          value={d().startAt}
-          disabled={closed()}
-          testid="issue-start-at"
-          maxMs={d().dueAt}
-          onCommit={(ms) => edit({ startAt: ms > 0 ? ms : undefined })}
-        />
-      </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
-        <DatePropertyEditor
-          label={t("web.issue.dates.dueAt")}
-          value={d().dueAt}
-          disabled={closed()}
-          testid="issue-due-at"
-          minMs={d().startAt}
-          onCommit={(ms) => edit({ dueAt: ms > 0 ? ms : undefined })}
-        />
-      </Property>
+      <IssueRelationProperties
+        issueId={props.item.id}
+        parentId={d().parent}
+        blockedBy={d().blockedBy}
+        relations={d().relations}
+        tags={d().tags}
+        startAt={d().startAt}
+        dueAt={d().dueAt}
+        allIssues={allIssues()}
+        disabled={closed()}
+        onOpen={(id) => props.onDone(id)}
+        onParent={(parent) => edit({ parent })}
+        onBlockedBy={(blockedBy) => edit({ blockedBy })}
+        onRelations={(relations) => edit({ relations })}
+        onTags={(tags) => edit({ tags })}
+        onStartAt={(ms) => edit({ startAt: ms > 0 ? ms : undefined })}
+        onDueAt={(ms) => edit({ dueAt: ms > 0 ? ms : undefined })}
+      />
       <More>
         <Property label={t("web.issue.task.written")}>
           <Text class="text-sm text-muted tabular-nums">{shortMomentText(props.item.createdAt)}</Text>

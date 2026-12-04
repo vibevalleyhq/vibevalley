@@ -30,22 +30,10 @@ import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
-import {
-  BlockedByChips,
-  BlockedByPicker,
-  DatePropertyEditor,
-  OwnerMark,
-  OwnerPicker,
-  ParentPicker,
-  RelationChips,
-  RelationsPicker,
-  TagEditor,
-  TagPills,
-  useOwnerLabel,
-} from "./IssueMetaControls";
+import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, TagPills, useOwnerLabel } from "./IssueMetaControls";
 import { StatusMark } from "./Marks";
 import { IssueChromeContext, IssueSheet, IssueTrail, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
-import { TodoTitle } from "./TodoSections";
+import { IssueRelationProperties, TodoTitle } from "./TodoSections";
 
 type FamilyGroupMode = "status" | "owner" | "blocker";
 
@@ -474,62 +462,25 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           }}
         />
       </Property>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
-        <ParentPicker
-          issueId={live().id}
-          parentId={live().parent ?? ""}
-          allIssues={allIssues()}
-          disabled={!open()}
-          state={labeled().state("parent")}
-          onChange={(parent) => setLabel({ parent })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.deps.blockedBy")} icon={<Icon name="lock" size={13} tone="muted" />} inset>
-        <BlockedByPicker
-          issueId={live().id}
-          blockedBy={live().blockedBy}
-          allIssues={allIssues()}
-          disabled={!open()}
-          state={labeled().state("blockedBy")}
-          onOpen={props.onOpen}
-          onChange={(blockedBy) => setLabel({ blockedBy })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.relations.title")} icon={<Icon name="branch" size={13} tone="muted" />} inset>
-        <RelationsPicker
-          issueId={live().id}
-          relations={live().relations ?? []}
-          allIssues={allIssues()}
-          disabled={!open()}
-          state={labeled().state("relations")}
-          onOpen={props.onOpen}
-          onChange={(relations) => setLabel({ relations })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.tags.label")} icon={<Icon name="catalog" size={13} tone="muted" />} inset>
-        <TagEditor tags={live().tags ?? []} disabled={!open()} onChange={(tags) => setLabel({ tags })} />
-      </Property>
-      <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
-        <DatePropertyEditor
-          label={t("web.issue.dates.startAt")}
-          value={live().startAt}
-          disabled={!open()}
-          testid="issue-start-at"
-          maxMs={live().dueAt}
-          onCommit={(startAt) => setLabel({ startAt })}
-        />
-      </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
-        <DatePropertyEditor
-          label={t("web.issue.dates.dueAt")}
-          value={live().dueAt}
-          disabled={!open()}
-          testid="issue-due-at"
-          minMs={live().startAt}
-          onCommit={(dueAt) => setLabel({ dueAt })}
-        />
-      </Property>
+      <IssueRelationProperties
+        issueId={live().id}
+        parentId={live().parent ?? ""}
+        blockedBy={live().blockedBy}
+        relations={live().relations ?? []}
+        tags={live().tags ?? []}
+        startAt={live().startAt}
+        dueAt={live().dueAt}
+        allIssues={allIssues()}
+        disabled={!open()}
+        fieldState={(f) => labeled().state(f)}
+        onOpen={props.onOpen}
+        onParent={(parent) => setLabel({ parent })}
+        onBlockedBy={(blockedBy) => setLabel({ blockedBy })}
+        onRelations={(relations) => setLabel({ relations })}
+        onTags={(tags) => setLabel({ tags })}
+        onStartAt={(startAt) => setLabel({ startAt })}
+        onDueAt={(dueAt) => setLabel({ dueAt })}
+      />
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
         <Text class="text-sm text-muted tabular-nums">{dateClockText(props.issue.createdAt)}</Text>
       </Property>

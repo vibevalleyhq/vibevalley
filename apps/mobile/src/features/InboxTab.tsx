@@ -8,6 +8,7 @@ import { EmptyPanel, FieldInput, MarkdownText, PillButton, SectionCard, SplitPan
 import { createAction } from "../infra/action";
 import { createMobileIssueStatusIntents } from "../infra/intent";
 import { hapticImpact, hapticNotification, type PendingInteractionItem, type PendingPermissionItem, type RemoteSession } from "../infra/session";
+import { createDraftMap, InteractionRequestCard, PermissionRequestCard } from "./shared";
 
 type InboxEntry =
   | { readonly kind: "permission"; readonly key: string; readonly item: PendingPermissionItem }
@@ -74,9 +75,9 @@ export function InboxTab(props: {
   readonly onNavigateTarget: (target: InboxItem["target"]) => void;
 }) {
   const activeKey = signal<string | undefined>(undefined);
-  const answerDrafts = signal<Readonly<Record<string, string>>>({});
+  const { drafts: answerDrafts, setDraft } = createDraftMap();
   const rejectOpenId = signal<string | undefined>(undefined);
-  const rejectDrafts = signal<Readonly<Record<string, string>>>({});
+  const { drafts: rejectDrafts, setDraft: setRejectDraft } = createDraftMap();
   const act = createAction({ onError: () => hapticNotification("error") });
   const busyKey = computed(() => (act.pending() ? activeKey() : undefined));
   const actionError = () => act.error();
@@ -120,16 +121,6 @@ export function InboxTab(props: {
       props.onSelectKey(undefined);
     }
   });
-
-  const setDraft = (key: string, value: string) => {
-    if ((untracked(answerDrafts)[key] ?? "") === value) return;
-    answerDrafts.update((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const setRejectDraft = (itemId: string, value: string) => {
-    if ((untracked(rejectDrafts)[itemId] ?? "") === value) return;
-    rejectDrafts.update((prev) => ({ ...prev, [itemId]: value }));
-  };
 
   const issueIdOf = (item: InboxItem): string | undefined => {
     switch (item.target.kind) {
@@ -202,46 +193,16 @@ export function InboxTab(props: {
     const req = computed(() => entry().request);
     const isBusy = computed(() => busyKey() === `perm:${req().requestId}`);
     return (
-      <SectionCard testID={`inbox-permission-${req().requestId}`} class="gap-3">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{entry().sessionName}</Text>
-          <StatusTag label={req().tool} tone="wait" icon="lock" />
-        </View>
-        <Text class="text-sm text-ink">{req().summary}</Text>
-        <If when={req().input}>
-          {(inputText) => (
-            <View class="rounded-md bg-code-bg px-2.5 py-2">
-              <Text class="font-mono text-xs text-code-ink">{inputText()}</Text>
-            </View>
-          )}
-        </If>
-        <View class="flex-row items-center gap-2">
-          <PillButton
-            testID={`inbox-approve-${req().requestId}`}
-            tone="ok"
-            size="sm"
-            icon="check"
-            label={t("web.remote.inbox.approve")}
-            disabled={isBusy()}
-            onPress={() => {
-              void respondPermission(entry().sessionId, req().requestId, "allowOnce");
-            }}
-            class="flex-1"
-          />
-          <PillButton
-            testID={`inbox-deny-${req().requestId}`}
-            tone="danger"
-            size="sm"
-            icon="cross"
-            label={t("web.remote.inbox.deny")}
-            disabled={isBusy()}
-            onPress={() => {
-              void respondPermission(entry().sessionId, req().requestId, "deny");
-            }}
-            class="flex-1"
-          />
-        </View>
-      </SectionCard>
+      <PermissionRequestCard
+        testIDPrefix="inbox"
+        title={entry().sessionName}
+        request={req()}
+        showInput
+        busy={isBusy()}
+        onRespond={(decision) => {
+          void respondPermission(entry().sessionId, req().requestId, decision);
+        }}
+      />
     );
   };
 
@@ -249,55 +210,20 @@ export function InboxTab(props: {
     const req = computed(() => entry().request);
     const isBusy = computed(() => busyKey() === `inter:${req().requestId}`);
     const draft = computed(() => answerDrafts()[req().requestId] ?? "");
-    const canSubmit = computed(() => !isBusy() && draft().trim() !== "");
     return (
-      <SectionCard testID={`inbox-interaction-${req().requestId}`} class="gap-3">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{entry().sessionName}</Text>
-          <StatusTag label={t("web.remote.inbox.answer")} tone="info" icon="chat" />
-        </View>
-        <Text class="text-sm text-ink">{req().question}</Text>
-        <If when={req().options.length > 0}>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={req().options} key={(opt) => opt.id}>
-              {(opt) => (
-                <PillButton
-                  testID={`inbox-option-${req().requestId}-${opt().id}`}
-                  tone="plain"
-                  size="sm"
-                  label={opt().label}
-                  disabled={isBusy()}
-                  onPress={() => {
-                    void respondInteraction(entry().sessionId, req().requestId, { optionId: opt().id });
-                  }}
-                />
-              )}
-            </Each>
-          </View>
-        </If>
-        <If when={req().allowCustom}>
-          <View class="flex-row items-center gap-2">
-            <FieldInput
-              testID={`inbox-answer-input-${req().requestId}`}
-              placeholder={t("web.remote.inbox.answer")}
-              value={draft()}
-              onInput={(v) => setDraft(req().requestId, v)}
-              disabled={isBusy()}
-              class="min-w-0 flex-1"
-            />
-            <PillButton
-              testID={`inbox-answer-submit-${req().requestId}`}
-              tone="primary"
-              size="sm"
-              label={t("web.remote.inbox.answer")}
-              disabled={!canSubmit()}
-              onPress={() => {
-                void respondInteraction(entry().sessionId, req().requestId, { text: draft().trim() });
-              }}
-            />
-          </View>
-        </If>
-      </SectionCard>
+      <InteractionRequestCard
+        testIDPrefix="inbox"
+        inputTestID={`inbox-answer-input-${req().requestId}`}
+        submitTestID={`inbox-answer-submit-${req().requestId}`}
+        headerTitle={entry().sessionName}
+        request={req()}
+        draft={draft()}
+        busy={isBusy()}
+        onDraft={(v) => setDraft(req().requestId, v)}
+        onRespond={(payload) => {
+          void respondInteraction(entry().sessionId, req().requestId, payload);
+        }}
+      />
     );
   };
 

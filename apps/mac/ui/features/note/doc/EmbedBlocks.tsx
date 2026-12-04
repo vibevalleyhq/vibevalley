@@ -32,15 +32,14 @@ import { Segmented } from "../../../design/Segmented";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
-import { mix } from "../../../design/tone";
-import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { createAction } from "../../../infra/action";
 import { reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { mutateEndpoint, ready, useQuery, useQueryClient } from "../../../infra/query";
 import { coreBridge } from "../../../infra/rich";
 import { noteBaseQuery } from "../store";
-import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
+import { BaseMediaThumb, SelectPill, urlDomainOf } from "../views/baseCellPrimitives";
+import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
 import { BlockFrame } from "./BlockFrame";
 import { resolveIssueRef } from "./docOps";
@@ -627,48 +626,6 @@ function PreviewBlockFrame(props: {
   );
 }
 
-function BaseEmbedMediaThumb(props: {
-  readonly rawSrc: string;
-  readonly extraCount?: number | undefined;
-  readonly baseNoteId: NoteId;
-  readonly rowId: string;
-  readonly colId: string;
-  readonly label: string;
-  readonly onOpen: () => void;
-}) {
-  const resolved = useResolvedNoteMediaSrc(
-    () => props.rawSrc,
-    () => props.baseNoteId,
-  );
-  const src = computed(() => resolved() ?? (props.rawSrc.trim() !== "" ? props.rawSrc.trim() : undefined));
-
-  return (
-    <If when={props.rawSrc.trim() !== ""} else={<Text class="truncate text-2xs text-faint">—</Text>}>
-      <View
-        role="button"
-        testID={`doc-base-embed-media-${props.rowId}-${props.colId}`}
-        accessibilityLabel={props.label}
-        onPress={() => props.onOpen()}
-        class="relative h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90"
-      >
-        <VvResolvedMedia
-          testID={`doc-base-embed-media-img-${props.rowId}-${props.colId}`}
-          src={() => src()}
-          accessibilityLabel={props.label}
-          class="h-8 w-12"
-          imageClass="object-cover"
-          fallback={<Icon name="image" size={14} tone="muted" />}
-        />
-        <If when={(props.extraCount ?? 0) > 0}>
-          <View class="pointer-events-none absolute right-0.5 bottom-0.5 rounded-xs bg-ink/80 px-1">
-            <Text class="text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount ?? 0}`}</Text>
-          </View>
-        </If>
-      </View>
-    </If>
-  );
-}
-
 function renderBaseEmbedCell(
   col: BaseColumn,
   cell: BaseCellValue | undefined,
@@ -687,14 +644,15 @@ function renderBaseEmbedCell(
   if (col.kind === "media") {
     const items = baseCellItems(cell);
     const primarySrc = items[0] ?? "";
-    const extraCount = Math.max(0, items.length - 1);
+    if (primarySrc.trim() === "") return <Text class="truncate text-2xs text-faint">—</Text>;
     return (
-      <BaseEmbedMediaThumb
+      <BaseMediaThumb
+        testID={`doc-base-embed-media-${row.id}-${col.id}`}
+        imgTestID={`doc-base-embed-media-img-${row.id}-${col.id}`}
+        sizeClass="h-8 w-12"
         rawSrc={primarySrc}
-        extraCount={extraCount}
+        extraCount={Math.max(0, items.length - 1)}
         baseNoteId={ctx.baseNoteId}
-        rowId={row.id}
-        colId={col.id}
         label={col.name}
         onOpen={() => ctx.onOpenMediaRow?.(row.id)}
       />
@@ -730,22 +688,12 @@ function renderBaseEmbedCell(
     );
   }
   if (col.kind === "url") {
-    const trimmed = raw.trim();
-    const label = trimmed.replace(/^https?:\/\//iu, "").split("/")[0] ?? trimmed;
-    return <Text class="truncate text-2xs text-ink underline">{label || "—"}</Text>;
+    return <Text class="truncate text-2xs text-ink underline">{urlDomainOf(raw) || "—"}</Text>;
   }
   if (col.kind === "select") {
-    const opt = findSelectOption(col, raw);
-    const look = optionToneLook(opt?.color);
     if (!raw) return <Text class="truncate text-2xs text-faint">—</Text>;
-    return (
-      <View
-        class={`h-5 max-w-full flex-row items-center self-start rounded-sm px-1.5 ${look.bgClass}`}
-        style={look.mixToken !== undefined ? { backgroundColor: mix(look.mixToken ?? "water", 0.14) } : undefined}
-      >
-        <Text class={`truncate text-2xs font-medium ${look.textClass}`}>{opt?.label ?? raw}</Text>
-      </View>
-    );
+    const opt = findSelectOption(col, raw);
+    return <SelectPill label={opt?.label ?? raw} color={opt?.color} class="self-start" />;
   }
   if (col.kind === "multiSelect") {
     const items = baseCellItems(cell).map((val) => findSelectOption(col, val)?.label ?? val);

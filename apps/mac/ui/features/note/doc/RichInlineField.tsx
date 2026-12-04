@@ -356,93 +356,39 @@ function RichInlineEditor(props: RichInlineEditorProps) {
 
   const callbacks = createEditorCallbackRelease();
   const pluginPrefix = untracked(() => props.testID);
-  const popupPlugin = new RichEditorPlugin(`vv-popup-${pluginPrefix}`);
-  popupPlugin.captureKeys(
-    ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"],
-    callbacks.wrap((key) => {
-      props.onCapturedPopupKey?.(key);
-    }, undefined),
-  );
-
-  const backspacePlugin = new RichEditorPlugin(`vv-bs-${pluginPrefix}`);
-  backspacePlugin.captureKeys(
-    ["Backspace"],
-    callbacks.wrap(() => {
-      props.onMergeBackward?.();
-    }, undefined),
-  );
-
-  const upPlugin = new RichEditorPlugin(`vv-up-${pluginPrefix}`);
-  upPlugin.captureKeys(
-    ["ArrowUp"],
-    callbacks.wrap(() => {
-      props.onFocusAdjacent?.("prev");
-    }, undefined),
-  );
-
-  const downPlugin = new RichEditorPlugin(`vv-down-${pluginPrefix}`);
-  downPlugin.captureKeys(
-    ["ArrowDown"],
-    callbacks.wrap(() => {
-      props.onFocusAdjacent?.("next");
-    }, undefined),
-  );
-
-  const submitPlugin = new RichEditorPlugin(`vv-submit-${pluginPrefix}`);
-  submitPlugin.captureKeys(
-    ["Enter"],
-    callbacks.wrap(() => {
-      props.onSubmit?.();
-    }, undefined),
-  );
-
-  const tabPlugin = new RichEditorPlugin(`vv-tab-${pluginPrefix}`);
-  tabPlugin.captureKeys(
-    ["Tab", "Shift-Tab"],
-    callbacks.wrap((key) => {
-      const outdent = key === "Shift-Tab";
-      if (props.onTab) props.onTab(outdent);
-      else if (props.blockId) bridge?.onIndent?.(props.blockId, outdent);
-    }, undefined),
-  );
-
-  const shiftUpPlugin = new RichEditorPlugin(`vv-sup-${pluginPrefix}`);
-  shiftUpPlugin.captureKeys(
-    ["Shift-ArrowUp"],
-    callbacks.wrap(() => {
-      if (props.onExtendSelection) props.onExtendSelection("prev");
-      else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
-    }, undefined),
-  );
-
-  const shiftDownPlugin = new RichEditorPlugin(`vv-sdown-${pluginPrefix}`);
-  shiftDownPlugin.captureKeys(
-    ["Shift-ArrowDown"],
-    callbacks.wrap(() => {
-      if (props.onExtendSelection) props.onExtendSelection("next");
-      else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
-    }, undefined),
-  );
-
+  const makeKeyPlugin = (suffix: string, keys: string[], handler: (key: string) => void) => {
+    const p = new RichEditorPlugin(`vv-${suffix}-${pluginPrefix}`);
+    p.captureKeys(keys, callbacks.wrap(handler, undefined));
+    return p;
+  };
+  const popupPlugin = makeKeyPlugin("popup", ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"], (key) => props.onCapturedPopupKey?.(key));
+  const backspacePlugin = makeKeyPlugin("bs", ["Backspace"], () => props.onMergeBackward?.());
+  const upPlugin = makeKeyPlugin("up", ["ArrowUp"], () => props.onFocusAdjacent?.("prev"));
+  const downPlugin = makeKeyPlugin("down", ["ArrowDown"], () => props.onFocusAdjacent?.("next"));
+  const submitPlugin = makeKeyPlugin("submit", ["Enter"], () => props.onSubmit?.());
+  const tabPlugin = makeKeyPlugin("tab", ["Tab", "Shift-Tab"], (key) => {
+    const outdent = key === "Shift-Tab";
+    if (props.onTab) props.onTab(outdent);
+    else if (props.blockId) bridge?.onIndent?.(props.blockId, outdent);
+  });
+  const shiftUpPlugin = makeKeyPlugin("sup", ["Shift-ArrowUp"], () => {
+    if (props.onExtendSelection) props.onExtendSelection("prev");
+    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
+  });
+  const shiftDownPlugin = makeKeyPlugin("sdown", ["Shift-ArrowDown"], () => {
+    if (props.onExtendSelection) props.onExtendSelection("next");
+    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
+  });
   // With a doc-level history, Mod-z always goes there: the editor's own History would undo
   // first, and its undo would reach the doc as a fresh edit that the next Mod-z re-applies.
-  const undoFallbackPlugin = new RichEditorPlugin(`vv-undo-${pluginPrefix}`);
-  undoFallbackPlugin.captureKeys(
-    ["Mod-z"],
-    callbacks.wrap(() => {
-      if (props.onUndoFallback) props.onUndoFallback();
-      else bridge?.onUndoFallback?.();
-    }, undefined),
-  );
-
-  const redoFallbackPlugin = new RichEditorPlugin(`vv-redo-${pluginPrefix}`);
-  redoFallbackPlugin.captureKeys(
-    ["Mod-Shift-z"],
-    callbacks.wrap(() => {
-      if (props.onRedoFallback) props.onRedoFallback();
-      else bridge?.onRedoFallback?.();
-    }, undefined),
-  );
+  const undoFallbackPlugin = makeKeyPlugin("undo", ["Mod-z"], () => {
+    if (props.onUndoFallback) props.onUndoFallback();
+    else bridge?.onUndoFallback?.();
+  });
+  const redoFallbackPlugin = makeKeyPlugin("redo", ["Mod-Shift-z"], () => {
+    if (props.onRedoFallback) props.onRedoFallback();
+    else bridge?.onRedoFallback?.();
+  });
 
   const pastePlugin = new RichEditorPlugin(`vv-paste-${pluginPrefix}`);
   pastePlugin.handlePaste(
@@ -567,9 +513,8 @@ function RichInlineEditor(props: RichInlineEditorProps) {
     });
   };
 
-  const syncCaptureFlags = (ctx: RichInlineCaretContext) => {
+  const syncCaptureFlags = (ctx: RichInlineCaretContext, isFocused = untracked(focused)) => {
     const isOpen = props.popupOpen === true;
-    const isFocused = untracked(focused);
     const hasExtend = props.onExtendSelection !== undefined || (props.blockId !== undefined && bridge?.onExtendSelection !== undefined);
     const hasUndo = props.onUndoFallback !== undefined || bridge?.onUndoFallback !== undefined;
     const hasRedo = props.onRedoFallback !== undefined || bridge?.onRedoFallback !== undefined;
@@ -586,24 +531,10 @@ function RichInlineEditor(props: RichInlineEditorProps) {
   };
 
   effect(() => {
-    const isOpen = props.popupOpen === true;
     const isFocused = focused();
     const sel = selState();
     docRevision();
-    const ctx = buildCaretContext(editor.doc, sel);
-    const hasExtend = props.onExtendSelection !== undefined || (props.blockId !== undefined && bridge?.onExtendSelection !== undefined);
-    const hasUndo = props.onUndoFallback !== undefined || bridge?.onUndoFallback !== undefined;
-    const hasRedo = props.onRedoFallback !== undefined || bridge?.onRedoFallback !== undefined;
-    popupPlugin.capturing = isFocused && isOpen;
-    submitPlugin.capturing = isFocused && !isOpen && props.enterBehavior === "submit";
-    tabPlugin.capturing = isFocused && !isOpen && (props.onTab !== undefined || (props.blockId !== undefined && bridge?.onIndent !== undefined));
-    backspacePlugin.capturing = isFocused && !isOpen && ctx.atStart && props.onMergeBackward !== undefined;
-    upPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onFirstLine && props.onFocusAdjacent !== undefined;
-    downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
-    shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
-    shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
-    undoFallbackPlugin.capturing = isFocused && hasUndo;
-    redoFallbackPlugin.capturing = isFocused && hasRedo;
+    syncCaptureFlags(buildCaretContext(editor.doc, sel), isFocused);
   });
 
   effect(() => {
@@ -629,27 +560,21 @@ function RichInlineEditor(props: RichInlineEditorProps) {
   // Moving a block (Tab, Shift-Tab) unmounts its editor while a focus queued here is still pending.
   let disposed = false;
   const focusWithCaret = (caret?: CaretTarget) => {
-    pendingCaretTarget = caret;
-    queueMicrotask(() => {
-      if (disposed || hasOpenModal()) return;
-      focused.set(true);
-      editor.focus();
-      const targetPos = resolveCaretPmPos(editor.doc, caret);
-      editor.run(setTextSelection(targetPos));
-      const ctx = buildCaretContext(editor.doc, editor.selection);
-      syncCaptureFlags(ctx);
-      emitTelemetry(ctx);
-    });
-    focusRetryTimer(() => {
-      if (disposed || hasOpenModal() || editor.isFocused) return;
+    const applyFocus = () => {
       pendingCaretTarget = caret;
       focused.set(true);
       editor.focus();
-      const targetPos = resolveCaretPmPos(editor.doc, caret);
-      editor.run(setTextSelection(targetPos));
+      editor.run(setTextSelection(resolveCaretPmPos(editor.doc, caret)));
       const ctx = buildCaretContext(editor.doc, editor.selection);
       syncCaptureFlags(ctx);
       emitTelemetry(ctx);
+    };
+    pendingCaretTarget = caret;
+    queueMicrotask(() => {
+      if (!disposed && !hasOpenModal()) applyFocus();
+    });
+    focusRetryTimer(() => {
+      if (!disposed && !hasOpenModal() && !editor.isFocused) applyFocus();
     }, 16);
   };
 
@@ -801,26 +726,23 @@ function RichInlineEditor(props: RichInlineEditorProps) {
     });
   });
 
-  const isBoldActive = computed(() => {
+  const isMarkActive = (mark: "bold" | "italic" | "strike" | "code") => {
     selState();
     docRevision();
-    return editor.isActive("bold");
-  });
-  const isItalicActive = computed(() => {
-    selState();
-    docRevision();
-    return editor.isActive("italic");
-  });
-  const isCodeActive = computed(() => {
-    selState();
-    docRevision();
-    return editor.isActive("code");
-  });
-  const isStrikeActive = computed(() => {
-    selState();
-    docRevision();
-    return editor.isActive("strike");
-  });
+    return editor.isActive(mark);
+  };
+  const FORMAT_MARKS: readonly {
+    readonly mark: "bold" | "italic" | "strike" | "code";
+    readonly labelKey: "web.note.doc.bold" | "web.note.doc.italic" | "web.note.doc.strike" | "web.note.doc.inlineCode";
+    readonly shortcut: "mod+b" | "mod+i" | "mod+shift+s" | "mod+e";
+    readonly glyph?: string;
+    readonly textClass?: string;
+  }[] = [
+    { mark: "bold", labelKey: "web.note.doc.bold", shortcut: "mod+b", glyph: "B", textClass: "font-bold" },
+    { mark: "italic", labelKey: "web.note.doc.italic", shortcut: "mod+i", glyph: "I", textClass: "italic" },
+    { mark: "strike", labelKey: "web.note.doc.strike", shortcut: "mod+shift+s", glyph: "S", textClass: "line-through" },
+    { mark: "code", labelKey: "web.note.doc.inlineCode", shortcut: "mod+e" },
+  ];
 
   return (
     <View ref={(el) => props.hostRef(el)} testID={RICH_INLINE_EDITOR_TEST_ID} class={props.class ?? "w-full min-w-0"}>
@@ -853,50 +775,27 @@ function RichInlineEditor(props: RichInlineEditorProps) {
                     </View>
                     <View class="mx-0.5 h-3.5 w-px bg-line" />
                   </If>
-                  <View
-                    role="button"
-                    focusable={false}
-                    testID={props.blockId ? `doc-fmt-bold-${props.blockId}` : undefined}
-                    accessibilityLabel={t("web.note.doc.bold")}
-                    tooltip={<Bubble text={`${t("web.note.doc.bold")} (${keymap.label("mod+b")})`} />}
-                    onPress={() => api.applyMark("bold")}
-                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isBoldActive() ? "bg-selected" : ""}`}
-                  >
-                    <Text class={`text-xs font-bold ${isBoldActive() ? "text-accent" : "text-ink"}`}>B</Text>
-                  </View>
-                  <View
-                    role="button"
-                    focusable={false}
-                    testID={props.blockId ? `doc-fmt-italic-${props.blockId}` : undefined}
-                    accessibilityLabel={t("web.note.doc.italic")}
-                    tooltip={<Bubble text={`${t("web.note.doc.italic")} (${keymap.label("mod+i")})`} />}
-                    onPress={() => api.applyMark("italic")}
-                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isItalicActive() ? "bg-selected" : ""}`}
-                  >
-                    <Text class={`text-xs italic ${isItalicActive() ? "text-accent" : "text-ink"}`}>I</Text>
-                  </View>
-                  <View
-                    role="button"
-                    focusable={false}
-                    testID={props.blockId ? `doc-fmt-strike-${props.blockId}` : undefined}
-                    accessibilityLabel={t("web.note.doc.strike")}
-                    tooltip={<Bubble text={`${t("web.note.doc.strike")} (${keymap.label("mod+shift+s")})`} />}
-                    onPress={() => api.applyMark("strike")}
-                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isStrikeActive() ? "bg-selected" : ""}`}
-                  >
-                    <Text class={`text-xs line-through ${isStrikeActive() ? "text-accent" : "text-ink"}`}>S</Text>
-                  </View>
-                  <View
-                    role="button"
-                    focusable={false}
-                    testID={props.blockId ? `doc-fmt-code-${props.blockId}` : undefined}
-                    accessibilityLabel={t("web.note.doc.inlineCode")}
-                    tooltip={<Bubble text={`${t("web.note.doc.inlineCode")} (${keymap.label("mod+e")})`} />}
-                    onPress={() => api.applyMark("code")}
-                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isCodeActive() ? "bg-selected" : ""}`}
-                  >
-                    <Icon name="terminal" size={13} tone={isCodeActive() ? "accent" : "ink"} />
-                  </View>
+                  <Each of={FORMAT_MARKS} key={(m) => m.mark}>
+                    {(item) => {
+                      const active = () => isMarkActive(item().mark);
+                      const label = () => t(item().labelKey);
+                      return (
+                        <View
+                          role="button"
+                          focusable={false}
+                          testID={props.blockId ? `doc-fmt-${item().mark}-${props.blockId}` : undefined}
+                          accessibilityLabel={label()}
+                          tooltip={<Bubble text={`${label()} (${keymap.label(item().shortcut)})`} />}
+                          onPress={() => api.applyMark(item().mark)}
+                          class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${active() ? "bg-selected" : ""}`}
+                        >
+                          <If when={item().glyph !== undefined} else={<Icon name="terminal" size={13} tone={active() ? "accent" : "ink"} />}>
+                            <Text class={`text-xs ${item().textClass ?? ""} ${active() ? "text-accent" : "text-ink"}`}>{item().glyph ?? ""}</Text>
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </Each>
                   <View class="mx-0.5 h-3.5 w-px bg-line" />
                   <View
                     role="button"
