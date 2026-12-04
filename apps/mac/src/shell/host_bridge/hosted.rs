@@ -25,7 +25,7 @@ impl Shell {
     /// Starts the sidebar's QuickJS engine lazily the first time `/workspace` shows it, and resets it
     /// back to an unstarted deferred view after staying hidden or off-workspace for [`SURFACE_KEEP_ALIVE`].
     pub(in crate::shell) fn sync_sidebar(&mut self, cx: &mut Context<Self>) {
-        let should_mount = should_start_sidebar(self.chrome.native_workspace, self.chrome.sidebar_visible);
+        let should_mount = should_start_sidebar(self.chrome.is_workspace(), self.chrome.sidebar_visible);
         let is_started = self.chrome.sidebar.read(cx).is_started();
         match surface_sync_decision(should_mount, is_started) {
             SurfaceSyncDecision::Idle => {}
@@ -83,11 +83,7 @@ impl Shell {
     /// Makes the inspector QuickJS view the first time the workspace inspector is visible at a wide enough viewport.
     /// Any hidden inspector (toggled closed, off `/workspace`, or narrow viewport) drops its VM after [`SURFACE_KEEP_ALIVE`].
     pub(in crate::shell) fn sync_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let should_mount = should_mount_inspector(
-            self.chrome.native_workspace,
-            self.chrome.inspector_open,
-            f32::from(window.viewport_size().width),
-        );
+        let should_mount = should_mount_inspector(self.chrome.is_workspace(), self.chrome.inspector_open, f32::from(window.viewport_size().width));
         match surface_sync_decision(should_mount, self.chrome.inspector.is_some()) {
             SurfaceSyncDecision::Idle => {}
             SurfaceSyncDecision::ScheduleRelease => self.schedule_inspector_close(cx),

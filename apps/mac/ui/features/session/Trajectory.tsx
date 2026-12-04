@@ -55,7 +55,7 @@ function NativeTrajectoryHost(props: {
       onSelectStep={props.onSelectStep}
       onToggleExpand={props.onToggleExpand}
       onToggleGroup={props.onToggleGroup}
-      class="min-h-60 w-full flex-1 overflow-hidden rounded-lg border border-line bg-elevated"
+      class="h-full min-h-60 w-full flex-1"
     />
   );
 }
@@ -298,10 +298,10 @@ export function Trajectory(props: {
         }}
         onPick={show}
       />
-      <Scroll class="mt-2 min-h-0 flex-1" contentClass="pb-2">
-        <If
-          when={groups().length > 0}
-          else={
+      <If
+        when={groups().length > 0}
+        else={
+          <View class="mt-2 min-h-0 flex-1">
             <View class="items-start gap-2 rounded-lg border border-line bg-elevated px-3.5 py-4">
               <Text testID="steps-empty" class="text-sm text-muted">
                 {t("web.session.trajectory.noMatch")}
@@ -312,11 +312,13 @@ export function Trajectory(props: {
                 </Button>
               </If>
             </View>
-          }
-        >
-          <If
-            when={nativeTrajectory()}
-            else={
+          </View>
+        }
+      >
+        <If
+          when={nativeTrajectory()}
+          else={
+            <Scroll class="mt-2 min-h-0 flex-1" contentClass="pb-2">
               <Each of={groups()} key={(g) => g.key}>
                 {(group) => {
                   const singleStep = () => group().rows.length === 1;
@@ -408,18 +410,20 @@ export function Trajectory(props: {
                   );
                 }}
               </Each>
-            }
-          >
-            {(NativeTrajectory) => {
-              const payload = createMemo(() =>
-                toVvTrajectorySteps(groups(), {
-                  openSeqs: open(),
-                  collapsedGroups: collapsedRuns(),
-                  selectedSeq: marked(),
-                  hasActiveFilter: hasActiveFilter(),
-                }),
-              );
-              return (
+            </Scroll>
+          }
+        >
+          {(NativeTrajectory) => {
+            const payload = createMemo(() =>
+              toVvTrajectorySteps(groups(), {
+                openSeqs: open(),
+                collapsedGroups: collapsedRuns(),
+                selectedSeq: marked(),
+                hasActiveFilter: hasActiveFilter(),
+              }),
+            );
+            return (
+              <View class="mt-2 min-h-0 flex-1">
                 <NativeTrajectoryHost
                   component={NativeTrajectory()}
                   steps={payload().steps}
@@ -428,11 +432,11 @@ export function Trajectory(props: {
                   onToggleExpand={(ev) => toggle(ev.seq)}
                   onToggleGroup={(ev) => toggleRun(ev.groupId)}
                 />
-              );
-            }}
-          </If>
+              </View>
+            );
+          }}
         </If>
-      </Scroll>
+      </If>
       <View class="shrink-0 border-t border-line pt-2">
         <Text testID="trajectory-summary" class="text-xs text-muted tabular-nums">
           {summary()}

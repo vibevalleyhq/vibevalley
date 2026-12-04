@@ -23,6 +23,7 @@ import { readHostParams } from "../infra/hostParams";
 import { NavLink, useLocation, useMatches, useRouter } from "../infra/router";
 import { useUpdates } from "../infra/settings";
 import { safeLastContentPath } from "../infra/state/contentNav";
+import { nativeCanvasActive } from "../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 import { dashboardPlace, type Place, places, settingsPlace } from "./places";
 
@@ -422,7 +423,7 @@ export function Shell(props: { children: JSX.Element }) {
   const transparentOverlay = () =>
     readHostParams().globalShell &&
     hasOpenModal() &&
-    (inFarm() || location().pathname === "/workspace" || location().pathname === "/code" || location().pathname.startsWith("/code/"));
+    (inFarm() || nativeCanvasActive() || location().pathname === "/workspace" || location().pathname === "/code" || location().pathname.startsWith("/code/"));
   // Ctrl+J (⌘J on a Mac) opens the channel quick switcher without colliding with global ⌘K command palette.
   keymap.bind("mod+j", () => switcher.toggle(), { when: "always" });
   return (

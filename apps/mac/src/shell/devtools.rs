@@ -500,7 +500,7 @@ impl Shell {
             let ox = ((vp_w - palette_w) * 0.5).max(0.0);
             views.push(("palette".to_string(), ox, palette_top, palette.view.clone()));
         }
-        if self.chrome.native_workspace {
+        if self.chrome.is_workspace() {
             if let Some(view) = self.shown_sidebar() {
                 views.push(("sidebar".to_string(), self.chrome.global_rail_width, 0.0, view.clone()));
             }
@@ -580,7 +580,7 @@ impl Shell {
             );
         }
 
-        if self.chrome.native_workspace {
+        if self.chrome.is_workspace() {
             if self.chrome.sidebar_visible {
                 let div_x = rail_w + self.chrome.sidebar_width;
                 push_hit(

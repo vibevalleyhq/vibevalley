@@ -14,6 +14,7 @@ vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-ws"] }
 vibevalley-protocol = { workspace = true, features = ["host"] }
+vibevalley-raster = { workspace = true }
 vibevalley-realtime = { workspace = true }
 vibevalley-rich = { workspace = true }
 vibevalley-whiteboard = { workspace = true }
@@ -28,6 +29,7 @@ indexmap = { workspace = true }
 jiff = { workspace = true }
 mimalloc = { workspace = true }
 nsh-base = { workspace = true, features = ["rich-editor"] }
+nsh-core = { workspace = true }
 nsh-engine = { version = "0.7.2", default-features = false }
 nsh-platform-gpui = { version = "0.7.2", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }
 objc2 = "0.6.5"

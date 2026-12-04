@@ -1,8 +1,7 @@
-import { computed, effect, Image, signal, Text, View, type ViewRef } from "nsh";
+import { computed, Image, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type {
-  HostLiveVoicePhase,
   NoteCanvasApplyTemplateResult,
   NoteCanvasMeetingWrapUpResult,
   NoteId,
@@ -22,10 +21,10 @@ import { Dot } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
-import { useInterval } from "../../infra/base/timer";
-import { reportIgnored } from "../../infra/uiLogger";
+import { toggleVoiceHud, voiceHudOpen, voiceHudState, voiceHudStepCount } from "../../infra/state/voiceHud";
 import { useVdpNode } from "../../infra/vdpProbe";
 import type { PresenceBadgePeer } from "./PresenceBadges";
+import type { MeetingDemoProgress } from "./whiteboardMeetingDemo";
 
 /** Structured viewport & selection snapshot matching Rust `VoiceViewportContext`. */
 export interface MeetingViewportContext {
@@ -65,29 +64,6 @@ export function buildMeetingViewportContext(input: {
       : {}),
     activeAgents: input.peers.map((p) => p.name),
   };
-}
-
-interface VoiceBadgeMeta {
-  readonly dot: "leaf" | "wheat" | "berry" | "idle";
-  readonly bgClass: string;
-  readonly textClass: string;
-  readonly label: string;
-}
-
-function voiceBadgeMeta(phase: HostLiveVoicePhase, muted: boolean, speaking: boolean): VoiceBadgeMeta {
-  if (phase === "connecting" || phase === "stopping") {
-    return { dot: "wheat", bgClass: "bg-warn-soft", textClass: "text-warn-ink", label: t("web.note.whiteboard.meeting.statusConnecting") };
-  }
-  if (phase === "live") {
-    if (muted) {
-      return { dot: "berry", bgClass: "bg-bad-soft", textClass: "text-berry", label: t("web.note.whiteboard.meeting.statusMuted") };
-    }
-    if (speaking) {
-      return { dot: "leaf", bgClass: "bg-ok-soft", textClass: "text-ok-ink", label: t("web.note.whiteboard.meeting.statusSpeaking") };
-    }
-    return { dot: "leaf", bgClass: "bg-ok-soft", textClass: "text-ok-ink", label: t("web.note.whiteboard.meeting.statusListening") };
-  }
-  return { dot: "idle", bgClass: "bg-side", textClass: "text-muted", label: t("web.note.whiteboard.meeting.statusReady") };
 }
 
 export interface MeetingTemplateItem {
@@ -131,15 +107,19 @@ export interface WhiteboardMeetingBarProps {
   readonly noteId: NoteId;
   readonly title: string;
   readonly active: boolean;
+  readonly inline?: boolean | undefined;
   readonly readOnly?: boolean | undefined;
   readonly elementCount?: number | undefined;
   readonly peers: readonly PresenceBadgePeer[];
   readonly selectedIds: readonly string[];
   readonly selectedLabels: readonly string[];
   readonly viewport?: ViewportRect | undefined;
+  readonly demoProgress?: MeetingDemoProgress | undefined;
   readonly onToggle: () => void;
+  readonly onPlayDemo?: (() => void) | undefined;
+  readonly onPauseDemo?: (() => void) | undefined;
+  readonly onStopDemo?: (() => void) | undefined;
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
-  readonly onViewportContextSync?: ((ctx: MeetingViewportContext) => void) | undefined;
   readonly onWrappedUp?: ((result: NoteCanvasMeetingWrapUpResult) => void) | undefined;
   readonly onTemplateApplied?: ((result: NoteCanvasApplyTemplateResult) => void) | undefined;
 }
@@ -148,54 +128,11 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
   const designHost = useDesignHost();
   const assetsDir = designHost.useAssetsDir();
   const act = createAct();
-  const voicePhase = signal<HostLiveVoicePhase>("idle");
-  const voiceMuted = signal(false);
-  const voiceSpeaking = signal(false);
   const templatesOpen = signal(false);
-  const voiceSessionId = () => `wb-meeting-${String(props.noteId)}`;
-  let polling = false;
+  const voiceActive = () => voiceHudState().phase !== "idle";
+  const trajectoryCount = () => voiceHudStepCount();
 
-  useInterval(() => {
-    if (!props.active || polling) return;
-    polling = true;
-    void api.host
-      .voiceState({ id: voiceSessionId() })
-      .then((snap) => {
-        voicePhase.set(snap.phase);
-        voiceMuted.set(snap.muted);
-        voiceSpeaking.set(snap.said.trim().length > 0 && snap.phase === "live");
-      })
-      .catch((err: unknown) => {
-        reportIgnored("whiteboard-meeting-voice-state", err);
-      })
-      .finally(() => {
-        polling = false;
-      });
-  }, 600);
-
-  const viewportContext = computed(() =>
-    buildMeetingViewportContext({
-      noteId: String(props.noteId),
-      title: props.title,
-      selectedIds: props.selectedIds,
-      selectedLabels: props.selectedLabels,
-      viewport: props.viewport,
-      peers: props.peers,
-    }),
-  );
-
-  effect(() => {
-    if (!props.active) return;
-    props.onViewportContextSync?.(viewportContext());
-  });
-
-  const voiceBadge = computed(() => voiceBadgeMeta(voicePhase(), voiceMuted(), voiceSpeaking()));
   const visiblePeers = computed(() => props.peers.slice(0, 3));
-  const selectionLabel = computed(() =>
-    props.selectedIds.length > 0
-      ? t("web.note.whiteboard.meeting.selectedCount", { n: props.selectedIds.length })
-      : t("web.note.whiteboard.meeting.viewportSynced"),
-  );
 
   const runWrapUp = () => {
     if (props.readOnly === true || act.busy()) return;
@@ -317,7 +254,6 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
 
   let toggleRef: ViewRef | undefined;
   let barRef: ViewRef | undefined;
-  let selectionRef: ViewRef | undefined;
   let wrapUpRef: ViewRef | undefined;
   let templatesMenuRef: ViewRef | undefined;
 
@@ -332,12 +268,6 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
     testId: "wb-meeting-bar",
     role: "region",
     getRef: () => barRef,
-  });
-  useVdpNode({
-    testId: "wb-meeting-selection",
-    role: "status",
-    text: () => selectionLabel(),
-    getRef: () => selectionRef,
   });
   useVdpNode({
     testId: "wb-meeting-wrap-up",
@@ -372,6 +302,18 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
               {t("web.note.whiteboard.meeting.toggle")}
             </Button>
           </View>
+          <If when={props.onPlayDemo !== undefined}>
+            <Button
+              size="compact"
+              tone="primary"
+              icon="play"
+              testID="wb-meeting-demo-play"
+              disabled={props.readOnly === true}
+              onPress={() => props.onPlayDemo?.()}
+            >
+              {t("web.note.whiteboard.meeting.demoPlay")}
+            </Button>
+          </If>
           {renderTemplatePopover()}
         </View>
       }
@@ -381,11 +323,25 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
           barRef = el;
         }}
         testID="wb-meeting-bar"
-        class="pointer-events-auto flex-row items-center gap-2 rounded-full border border-line bg-elevated py-1 pr-1.5 pl-2.5 shadow-float"
+        class={
+          props.inline === true
+            ? "pointer-events-auto flex-row items-center gap-1.5"
+            : "pointer-events-auto flex-row items-center gap-2 rounded-full border border-line bg-elevated py-1 pr-1.5 pl-2.5 shadow-float"
+        }
       >
-        <View testID="wb-meeting-voice-status" class={`h-6 flex-row items-center gap-1.5 rounded-full px-2 ${voiceBadge().bgClass}`}>
-          <Dot tone={voiceBadge().dot} size={6} ring={false} />
-          <Text class={`text-2xs font-semibold ${voiceBadge().textClass}`}>{voiceBadge().label}</Text>
+        <View
+          role="button"
+          testID="wb-meeting-trajectory-btn"
+          onPress={toggleVoiceHud}
+          class={`h-6 shrink-0 flex-row items-center gap-1 rounded-full px-2 ${voiceHudOpen() ? "bg-selected" : "bg-side hover:bg-hover"}`}
+        >
+          <If when={voiceActive()} else={<Icon name="realtime" size={11} tone={trajectoryCount() > 0 ? "accent" : "muted"} />}>
+            <Dot tone={voiceHudState().muted ? "berry" : "leaf"} size={6} ring={false} />
+          </If>
+          <Text class="text-2xs font-medium text-ink">{t("web.note.whiteboard.meeting.trajectoryButton")}</Text>
+          <If when={trajectoryCount() > 0}>
+            <Text class="text-2xs text-faint tabular-nums">{trajectoryCount()}</Text>
+          </If>
         </View>
 
         <If when={props.peers.length > 0}>
@@ -412,18 +368,27 @@ export function WhiteboardMeetingBar(props: WhiteboardMeetingBarProps) {
 
         <View class="h-3.5 w-px bg-line" />
 
-        <View
-          ref={(el) => {
-            selectionRef = el;
-          }}
-          testID="wb-meeting-selection"
-          class={`h-6 flex-row items-center gap-1 rounded-full px-2 ${props.selectedIds.length > 0 ? "bg-selected" : "bg-side"}`}
-        >
-          <Icon name="realtime" size={11} tone={props.selectedIds.length > 0 ? "accent" : "muted"} />
-          <Text class={`text-2xs font-medium tabular-nums ${props.selectedIds.length > 0 ? "text-ink" : "text-muted"}`}>{selectionLabel()}</Text>
-        </View>
-
         {renderTemplatePopover()}
+
+        <If when={props.demoProgress?.running === true}>
+          <Button
+            size="compact"
+            tone="plain"
+            icon={props.demoProgress?.paused === true ? "play" : "clock"}
+            testID="wb-meeting-demo-pause"
+            onPress={() => props.onPauseDemo?.()}
+          >
+            {props.demoProgress?.paused === true ? t("web.note.whiteboard.meeting.demoResume") : t("web.note.whiteboard.meeting.demoPause")}
+          </Button>
+          <Button size="compact" tone="plain" icon="stop" testID="wb-meeting-demo-stop" onPress={() => props.onStopDemo?.()}>
+            {t("web.note.whiteboard.meeting.demoStop")}
+          </Button>
+        </If>
+        <If when={props.demoProgress?.running !== true && props.onPlayDemo !== undefined}>
+          <Button size="compact" tone="plain" icon="play" testID="wb-meeting-demo-play" disabled={props.readOnly === true} onPress={() => props.onPlayDemo?.()}>
+            {t("web.note.whiteboard.meeting.demoPlay")}
+          </Button>
+        </If>
 
         <View
           ref={(el) => {

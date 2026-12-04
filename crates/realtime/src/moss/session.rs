@@ -100,6 +100,12 @@ impl Setup {
         self
     }
 
+    pub fn with_sync_tool(mut self, name: impl Into<String>, description: impl Into<String>, parameters: &impl serde::Serialize) -> Result<Self, Limit> {
+        let tool = Tool::function(name, description, parameters, ExecutionMode::Sync).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;
+        self.session.tools.get_or_insert_with(Vec::new).push(tool);
+        Ok(self)
+    }
+
     pub fn with_async_tool(mut self, name: impl Into<String>, description: impl Into<String>, parameters: &impl serde::Serialize) -> Result<Self, Limit> {
         let tool =
             Tool::function(name, description, parameters, ExecutionMode::AsyncEffect).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;

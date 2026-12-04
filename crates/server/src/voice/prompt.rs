@@ -37,6 +37,30 @@ pub fn moss_instructions(greeting: &str) -> String {
     }
 }
 
+/// Persona used when MOSS Live is started inside an active Whiteboard Meeting.
+pub fn whiteboard_meeting_persona(title: &str) -> String {
+    let board = if title.trim().is_empty() { "当前白板" } else { title.trim() };
+    format!(
+        "你是 VibeValley 白板实时会议助手，正在和用户一起对着白板「{board}」进行头脑风暴与方案评审。\
+         你说话自然、简短、直奔主题，像坐在旁边的资深架构师搭档；不要提及农场、帮工或与当前白板无关的角色。"
+    )
+}
+
+/// Scenario-driven tool-calling rubric injected for Whiteboard Meeting sessions.
+pub fn whiteboard_meeting_instructions(title: &str, note_id: &str) -> String {
+    let board = if title.trim().is_empty() { "当前白板" } else { title.trim() };
+    format!(
+        "当前活跃白板：「{board}」（noteId={note_id}；调用白板工具时可省略 noteId，默认作用于当前白板）。\n\
+         【工具调用时机】\n\
+         1. 读取白板：用户问画板上有什么、或你还不清楚画布内容时，先调用 `whiteboard_snapshot`。它是同步快工具，拿到结果后直接讲重点，不要说“稍等一下/正在读”。\n\
+         2. 镜头引导与高亮：当你们讨论某个具体卡片、风险或分区时，主动调用 `whiteboard_focus` 把画面平滑缩放过去，并调用 `whiteboard_highlight` 高亮对应元素（讲完或切话题时可 clear）。\n\
+         3. 即时记录与标注：达成结论、识别风险或拆出待办时，直接调用 `whiteboard_add_sticky` 贴便签，或用 `whiteboard_annotate` 在目标元素旁挂轻量标注。\n\
+         4. 整理与模板：需要铺设会议分区或整理画布时调用 `whiteboard_apply_template`。\n\
+         5. 后台派发：只有需要画复杂流程图、生成图片或查代码库时，才调用 `whiteboard_dispatch_agent` 或 `ask_orchestrator`。\n\
+         【口语风格】每次回答控制在 2-4 句，先给结论再补关键点，绝不念出工具名或 JSON 字段。"
+    )
+}
+
 /// What the MOSS model reads of its one tool.
 pub const ASK_ORCHESTRATOR: &str =
     "Consult the farm's orchestrator whenever the user asks about farm status, issues, helpers, memories, notes, or wants work dispatched.";

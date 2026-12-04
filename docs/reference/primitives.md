@@ -206,6 +206,7 @@
 | `createWriteKey` | `issueActions.ts` | The request key of the issue a box writes: the same words written again after a failure (a lost reply) are the same issue, made once. |
 | `writeIssue` | `issueActions.ts` | The plus: an issue made at once in the backlog. With words, they are its title and its draft starts from them. |
 | `libraryQuery` | `libraryQuery.ts` | The items whose names hold text, in the order sort names; the rail filters and counts them on the page. |
+| `useLiveVoice` | `liveVoice.ts` | Shared MOSS Live voice call controller used by WhiteboardMeetingBar, NativeCall, and FarmPhone. |
 | `retryRead` | `query.ts` |  |
 | `refetchOnRelink` | `query.ts` |  |
 | `agentsQuery` | `query.ts` |  |
@@ -353,6 +354,15 @@
 | `isStorageHydrated` | `state/storage.ts` | Reactive flag that turns `true` once boot hydration from native `Storage` settles. |
 | `defineStored` | `state/stored.ts` | A choice kept on this machine, read and set as the page's value; `name` is unique across the page. |
 | `orFallback` | `state/stored.ts` | A field of a stored struct that reads as `fallback` when it is missing or does not decode, so one bad field does not throw away the others. |
+| `voiceHudOpen` | `state/voiceHud.ts` | Global floating voice trajectory HUD open state. |
+| `voiceHudState` | `state/voiceHud.ts` | Latest live voice snapshot observed globally across all surfaces. |
+| `openVoiceHud` | `state/voiceHud.ts` |  |
+| `closeVoiceHud` | `state/voiceHud.ts` |  |
+| `toggleVoiceHud` | `state/voiceHud.ts` |  |
+| `voiceHudStepCount` | `state/voiceHud.ts` |  |
+| `setVoiceHudState` | `state/voiceHud.ts` |  |
+| `setNativeCanvasLease` | `state/voiceHud.ts` | Ref-counted tracker for mounted native Metal whiteboard viewports (safe across keep-alive tabs). |
+| `nativeCanvasActive` | `state/voiceHud.ts` | True while at least one native Metal whiteboard viewport is active on screen. |
 | `transport` | `transport.ts` | The typed transport over the current link; every link here is in-process or a fixture, so it is trusted. |
 | `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
 | `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |

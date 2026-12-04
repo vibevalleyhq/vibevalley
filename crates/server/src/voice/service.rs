@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
+use vibevalley_agent::voice::VoiceToolSpec;
 use vibevalley_i18n::t;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
@@ -110,7 +111,8 @@ struct State {
 /// Inbound MOSS Live tool call emitted by [`MossLine`] for orchestration handling.
 pub struct MossToolRequest {
     pub call_id: String,
-    pub question: String,
+    pub name: String,
+    pub arguments: String,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
     out: mpsc::Sender<LiveVoiceOutbound>,
@@ -412,7 +414,11 @@ impl Voice {
 
     /// Opens a MOSS Live session handle along with a stream of inbound
     /// MOSS tool-call requests to be answered by the caller (e.g. `orchestration::voice`).
-    pub fn moss_line(self: &Arc<Self>) -> Result<(MossLine, mpsc::Receiver<MossToolRequest>), ApiError> {
+    pub fn moss_line(
+        self: &Arc<Self>,
+        tool_specs: Vec<VoiceToolSpec>,
+        whiteboard: Option<(String, String)>,
+    ) -> Result<(MossLine, mpsc::Receiver<MossToolRequest>), ApiError> {
         let account = self.live_account()?;
         let model = Self::live_model(&account)?;
         let (out, outgoing) = mpsc::channel(MOSS_OUTGOING_CAP);
@@ -440,6 +446,8 @@ impl Voice {
                 voice: self.clone(),
                 shared,
                 tools: Arc::default(),
+                tool_specs,
+                whiteboard,
                 tool_tx,
             },
             tool_rx,
@@ -531,6 +539,8 @@ pub struct MossLine {
     voice: Arc<Voice>,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
+    tool_specs: Vec<VoiceToolSpec>,
+    whiteboard: Option<(String, String)>,
     tool_tx: mpsc::Sender<MossToolRequest>,
 }
 
@@ -539,10 +549,11 @@ impl MossLine {
         self.outgoing.lock().take()
     }
 
-    /// The session's typed setup: model endpoint, voice page persona/greeting, and `ask_orchestrator`.
+    /// The session's typed setup: model endpoint, scene-aware persona/instructions, and all `VoiceAgentHost` tools.
     pub fn setup(&self) -> Setup {
         let voice = self.voice.setting.voice();
-        moss::call_setup(self.model, &voice.persona, &voice.greeting)
+        let wb = self.whiteboard.as_ref().map(|(id, title)| (id.as_str(), title.as_str()));
+        moss::call_setup(self.model, &voice.persona, &voice.greeting, &self.tool_specs, wb)
     }
 
     pub fn closed(&self) -> bool {
@@ -563,9 +574,9 @@ impl MossLine {
 
     /// Validates and dispatches one inbound MOSS Live tool call to orchestration.
     pub fn on_tool_call(&self, call: ToolCall) {
-        let Some(question) = moss::parse_ask_orchestrator(&call) else {
+        if !moss::validate_tool_call(&call) {
             return;
-        };
+        }
         {
             let mut tools = self.tools.lock();
             if self.closed() || !tools.enabled || tools.executed.contains(&call.call_id) {
@@ -580,7 +591,8 @@ impl MossLine {
         }
         let req = MossToolRequest {
             call_id: call.call_id,
-            question,
+            name: call.name,
+            arguments: call.arguments,
             shared: self.shared.clone(),
             tools: self.tools.clone(),
             out: self.out.clone(),

@@ -475,6 +475,23 @@ pub enum HostAction {
         #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
         word_wrap: bool,
     },
+    /// Synchronizes the native GPUI Metal whiteboard viewport hosted inside `/notes`.
+    WhiteboardViewport {
+        active: bool,
+        left: f32,
+        top: f32,
+        width: f32,
+        height: f32,
+        #[serde(default)]
+        note_id: Option<String>,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        seq: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        read_only: bool,
+    },
 
     PaletteQuery {
         query: String,
@@ -1098,6 +1115,9 @@ pub struct HostLiveVoiceState {
     pub problem: Option<String>,
     pub heard: String,
     pub said: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-gen", ts(optional))]
+    pub trajectory: Option<crate::SessionTrajectoryProjection>,
 }
 
 /// Native ASR dictation phase (`host.asr*`).

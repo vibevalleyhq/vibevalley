@@ -2837,6 +2837,17 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   ignore_whitespace: z.exactOptional(z.boolean()),
   word_wrap: z.exactOptional(z.boolean()),
 }), z.object({
+  type: z.literal("whiteboard_viewport"),
+  active: z.boolean(),
+  left: z.number(),
+  top: z.number(),
+  width: z.number(),
+  height: z.number(),
+  note_id: z.exactOptional(z.string()),
+  title: z.exactOptional(z.string()),
+  seq: z.number(),
+  read_only: z.exactOptional(z.boolean()),
+}), z.object({
   type: z.literal("palette_query"),
   query: z.string(),
 }), z.object({
@@ -3047,6 +3058,56 @@ export const HostLocalFolder = z.object({
   git: z.boolean(),
 }) satisfies Codec<T.HostLocalFolder>;
 export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
+export const TrajectorySummary = z.object({
+  runs: z.number(),
+  steps: z.number(),
+  modelMs: z.number(),
+  toolMs: z.number(),
+  input: z.number(),
+  cacheRead: z.number(),
+  output: z.number(),
+}) satisfies Codec<T.TrajectorySummary>;
+export const TrajectoryRunView = z.object({
+  run: z.exactOptional(z.string()),
+  asked: z.exactOptional(SessionEvent),
+  steps: z.array(SessionEvent),
+  summary: TrajectorySummary,
+}) satisfies Codec<T.TrajectoryRunView>;
+export const TrajectoryStepDuration = z.object({
+  seq: z.number(),
+  durationMs: z.number(),
+}) satisfies Codec<T.TrajectoryStepDuration>;
+export const TrajectoryStepMeta = z.object({
+  seq: z.number(),
+  durationMs: z.number(),
+  readableInput: z.exactOptional(z.string()),
+  collapsedSummary: z.exactOptional(z.string()),
+}) satisfies Codec<T.TrajectoryStepMeta>;
+export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
+export const TrajectoryLaneSpan = z.object({
+  lane: TrajectoryWaterfallLane,
+  start: z.number(),
+  end: z.number(),
+  seq: z.number(),
+}) satisfies Codec<T.TrajectoryLaneSpan>;
+export const TrajectoryWaterfallRun = z.object({
+  start: z.number(),
+  end: z.number(),
+  share: z.number(),
+}) satisfies Codec<T.TrajectoryWaterfallRun>;
+export const TrajectoryWaterfall = z.object({
+  runs: z.array(TrajectoryWaterfallRun),
+  spans: z.array(TrajectoryLaneSpan),
+}) satisfies Codec<T.TrajectoryWaterfall>;
+export const SessionTrajectoryProjection = z.object({
+  shown: z.array(SessionEvent),
+  runs: z.array(TrajectoryRunView),
+  waterfall: TrajectoryWaterfall,
+  summary: TrajectorySummary,
+  stepDurations: z.array(TrajectoryStepDuration),
+  stepMeta: z.array(TrajectoryStepMeta),
+  telemetry: SessionTelemetry,
+}) satisfies Codec<T.SessionTrajectoryProjection>;
 export const HostLiveVoiceState = z.object({
   phase: HostLiveVoicePhase,
   muted: z.boolean(),
@@ -3054,6 +3115,7 @@ export const HostLiveVoiceState = z.object({
   problem: z.string().nullable(),
   heard: z.string(),
   said: z.string(),
+  trajectory: z.exactOptional(SessionTrajectoryProjection),
 }) satisfies Codec<T.HostLiveVoiceState>;
 export const HostAsrPhase = z.enum(T.HostAsrPhaseValues) satisfies Codec<T.HostAsrPhase>;
 export const HostAsrState = z.object({
@@ -6300,56 +6362,6 @@ export const SessionEventListInput = z.object({
   afterSeq: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionEventListInput>;
-export const TrajectorySummary = z.object({
-  runs: z.number(),
-  steps: z.number(),
-  modelMs: z.number(),
-  toolMs: z.number(),
-  input: z.number(),
-  cacheRead: z.number(),
-  output: z.number(),
-}) satisfies Codec<T.TrajectorySummary>;
-export const TrajectoryRunView = z.object({
-  run: z.exactOptional(z.string()),
-  asked: z.exactOptional(SessionEvent),
-  steps: z.array(SessionEvent),
-  summary: TrajectorySummary,
-}) satisfies Codec<T.TrajectoryRunView>;
-export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
-export const TrajectoryLaneSpan = z.object({
-  lane: TrajectoryWaterfallLane,
-  start: z.number(),
-  end: z.number(),
-  seq: z.number(),
-}) satisfies Codec<T.TrajectoryLaneSpan>;
-export const TrajectoryWaterfallRun = z.object({
-  start: z.number(),
-  end: z.number(),
-  share: z.number(),
-}) satisfies Codec<T.TrajectoryWaterfallRun>;
-export const TrajectoryWaterfall = z.object({
-  runs: z.array(TrajectoryWaterfallRun),
-  spans: z.array(TrajectoryLaneSpan),
-}) satisfies Codec<T.TrajectoryWaterfall>;
-export const TrajectoryStepDuration = z.object({
-  seq: z.number(),
-  durationMs: z.number(),
-}) satisfies Codec<T.TrajectoryStepDuration>;
-export const TrajectoryStepMeta = z.object({
-  seq: z.number(),
-  durationMs: z.number(),
-  readableInput: z.exactOptional(z.string()),
-  collapsedSummary: z.exactOptional(z.string()),
-}) satisfies Codec<T.TrajectoryStepMeta>;
-export const SessionTrajectoryProjection = z.object({
-  shown: z.array(SessionEvent),
-  runs: z.array(TrajectoryRunView),
-  waterfall: TrajectoryWaterfall,
-  summary: TrajectorySummary,
-  stepDurations: z.array(TrajectoryStepDuration),
-  stepMeta: z.array(TrajectoryStepMeta),
-  telemetry: SessionTelemetry,
-}) satisfies Codec<T.SessionTrajectoryProjection>;
 export const ActivityStep = z.object({
   step: SessionEvent,
   durationMs: z.exactOptional(z.number()),

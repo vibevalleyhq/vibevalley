@@ -139,7 +139,7 @@ impl Shell {
                 .collect();
             frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open))
         });
-        let code_ready = workbench_ready && self.chrome.native_code;
+        let code_ready = workbench_ready && self.chrome.is_code();
         let inspector_rail = (inspector_ready && topics.rail).then(|| frames::rail(&[], self.chrome.panel, Some(self.chrome.inspector_open)));
         let active_pv = (inspector_ready || code_ready)
             .then(|| self.workspace.ws.active_id().and_then(|id| self.workspace.projects.get(&id)))

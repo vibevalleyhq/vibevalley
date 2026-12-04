@@ -8,7 +8,7 @@ use crate::hosted::frames::PaletteMode;
 use crate::theme::Ui;
 
 use super::menus::*;
-use super::{Shell, should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay};
+use super::{ActiveNativeSurface, Shell, should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay};
 
 /// The inspector page's tab bar height (`h-11` in `ui/workspace/sidebar/InspectorPane.tsx`).
 const INSPECTOR_TAB_BAR_HEIGHT: f32 = 44.0;
@@ -21,7 +21,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vdp_on = crate::vdp_bus::vdp_enabled();
         let frame_start = std::time::Instant::now();
-        if should_ensure_workspace_panes(self.chrome.native_workspace) {
+        if should_ensure_workspace_panes(self.chrome.is_workspace()) {
             self.ensure_panes(window, cx);
         }
         self.sync_sidebar(cx);
@@ -29,7 +29,7 @@ impl Render for Shell {
         self.ensure_devtools_overlay(window, cx);
         let colors = Ui::get(cx).colors.clone();
         let sidebar_w: Pixels = px(self.chrome.sidebar_width);
-        let main = self.chrome.native_workspace.then(|| super::pane_layout::render_main(self, window, cx));
+        let main = self.chrome.is_workspace().then(|| super::pane_layout::render_main(self, window, cx));
         let palette = self.overlays.palette.as_ref().filter(|p| p.open).map(|p| {
             let vp = window.viewport_size();
             let palette_w = (f32::from(vp.width) - 32.0).clamp(280.0, 620.0);
@@ -77,20 +77,25 @@ impl Render for Shell {
         let inspector_overlay = self.render_inspector_overlay(window, cx);
         let devtools_overlay = self.render_devtools_overlay(cx);
         let devtools_capsule = self.render_devtools_capsule(cx);
-        let show_inspector = should_mount_inspector(
-            self.chrome.native_workspace,
-            self.chrome.inspector_open,
-            f32::from(window.viewport_size().width),
-        );
+        let show_inspector = should_mount_inspector(self.chrome.is_workspace(), self.chrome.inspector_open, f32::from(window.viewport_size().width));
         let inspector_view = show_inspector
             .then(|| self.chrome.inspector.as_ref().map(|slot| (slot.view.clone(), slot.revealed(cx))))
             .flatten();
+        let palette_open = self.overlays.palette.as_ref().is_some_and(|p| p.open);
+        let active_surface = self.chrome.active_native_surface();
         let raise_workbench = should_raise_workbench_overlay(
             self.chrome.modal_overlay,
-            self.chrome.native_workspace,
-            self.chrome.native_diorama.is_some() || (self.chrome.native_code && self.chrome.code_viewport.has_view()),
+            active_surface == ActiveNativeSurface::Workspace,
+            matches!(
+                active_surface,
+                ActiveNativeSurface::Code | ActiveNativeSurface::Whiteboard | ActiveNativeSurface::Farm
+            ),
         );
-        self.sync_file_viewer_occlusion(launch.is_none() && self.chrome.native_workspace && !raise_workbench, cx);
+        let unoccluded = launch.is_none() && !palette_open && !raise_workbench;
+        let code_file_shown = unoccluded
+            && active_surface == ActiveNativeSurface::Code
+            && matches!(self.chrome.code_viewport.kind, vibevalley_protocol::HostCodeViewportKind::File);
+        self.sync_file_viewer_occlusion(unoccluded && active_surface == ActiveNativeSurface::Workspace, code_file_shown, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
         let divider = |id: &'static str, sidebar: bool, cx: &mut Context<Self>| {
             div()
@@ -113,67 +118,90 @@ impl Render for Shell {
                     }),
                 )
         };
-        let native_workspace_layer = main.map(|main| {
-            let inspector_w: Pixels = px(self.chrome.inspector_width);
-            let sidebar_view = self.shown_sidebar().cloned();
-            div()
-                .id("workspace")
-                .key_context("Workspace")
-                .occlude()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right_0()
-                .left(px(self.chrome.global_rail_width))
-                .flex()
-                .flex_row()
-                .bg(colors.bg)
-                .children(sidebar_view.as_ref().map(|view| div().w(sidebar_w).h_full().flex_none().child(view.clone())))
-                .children(sidebar_view.is_some().then(|| divider("sidebar-divider", true, cx)))
-                .child(div().flex_1().h_full().min_w_0().child(main))
-                .children(inspector_view.is_some().then(|| divider("inspector-divider", false, cx)))
-                .children(inspector_view.map(|(view, revealed)| {
-                    // Until a new view draws its first pushed frame, a panel-coloured placeholder with the tab bar's rule
-                    // covers it: the view still lays out at its width underneath, and no empty or page-coloured panel shows.
-                    div().relative().w(inspector_w).h_full().flex_none().child(view).children((!revealed).then(|| {
-                        div()
-                            .id("inspector-placeholder")
-                            .absolute()
-                            .inset_0()
-                            .occlude()
-                            .bg(colors.surface)
-                            .child(div().h(px(INSPECTOR_TAB_BAR_HEIGHT)).border_b_1().border_color(colors.border))
+        let native_surface_layer = match active_surface {
+            ActiveNativeSurface::None => None,
+            ActiveNativeSurface::Workspace => main.map(|main| {
+                let inspector_w: Pixels = px(self.chrome.inspector_width);
+                let sidebar_view = self.shown_sidebar().cloned();
+                div()
+                    .id("workspace")
+                    .key_context("Workspace")
+                    .occlude()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .left(px(self.chrome.global_rail_width))
+                    .flex()
+                    .flex_row()
+                    .bg(colors.bg)
+                    .children(sidebar_view.as_ref().map(|view| div().w(sidebar_w).h_full().flex_none().child(view.clone())))
+                    .children(sidebar_view.is_some().then(|| divider("sidebar-divider", true, cx)))
+                    .child(div().flex_1().h_full().min_w_0().child(main))
+                    .children(inspector_view.is_some().then(|| divider("inspector-divider", false, cx)))
+                    .children(inspector_view.map(|(view, revealed)| {
+                        // Until a new view draws its first pushed frame, a panel-coloured placeholder with the tab bar's rule
+                        // covers it: the view still lays out at its width underneath, and no empty or page-coloured panel shows.
+                        div().relative().w(inspector_w).h_full().flex_none().child(view).children((!revealed).then(|| {
+                            div()
+                                .id("inspector-placeholder")
+                                .absolute()
+                                .inset_0()
+                                .occlude()
+                                .bg(colors.surface)
+                                .child(div().h(px(INSPECTOR_TAB_BAR_HEIGHT)).border_b_1().border_color(colors.border))
+                        }))
                     }))
-                }))
-        });
-        let native_diorama_layer = self.chrome.native_diorama.as_ref().map(|slot| {
-            div()
-                .occlude()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right_0()
-                .left(px(self.chrome.global_rail_width))
-                .child(slot.view.clone())
-        });
-        let native_code_layer = (self.chrome.native_code && self.chrome.code_viewport.has_view()).then(|| {
-            let vp = &self.chrome.code_viewport;
-            let content = match vp.kind {
-                vibevalley_protocol::HostCodeViewportKind::Diff => vp.diff.as_ref().map(|v| div().size_full().child(v.clone())),
-                vibevalley_protocol::HostCodeViewportKind::File => vp.file.as_ref().map(|(_, v)| div().size_full().child(v.clone())),
-                vibevalley_protocol::HostCodeViewportKind::Empty => None,
-            };
-            div()
-                .id("native-code-viewport")
-                .occlude()
-                .absolute()
-                .top(px(vp.top))
-                .bottom_0()
-                .right_0()
-                .left(px(vp.left))
-                .bg(colors.bg)
-                .children(content)
-        });
+                    .into_any_element()
+            }),
+            ActiveNativeSurface::Farm => self.chrome.native_diorama.as_ref().map(|slot| {
+                div()
+                    .occlude()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .left(px(self.chrome.global_rail_width))
+                    .child(slot.view.clone())
+                    .into_any_element()
+            }),
+            ActiveNativeSurface::Code => {
+                let vp = &self.chrome.code_viewport;
+                let content = match vp.kind {
+                    vibevalley_protocol::HostCodeViewportKind::Diff => vp.diff.as_ref().map(|v| div().size_full().child(v.clone())),
+                    vibevalley_protocol::HostCodeViewportKind::File => vp.file.as_ref().map(|(_, v)| div().size_full().child(v.clone())),
+                    vibevalley_protocol::HostCodeViewportKind::Empty => None,
+                };
+                Some(
+                    div()
+                        .id("native-code-viewport")
+                        .occlude()
+                        .absolute()
+                        .top(px(vp.top))
+                        .bottom_0()
+                        .right_0()
+                        .left(px(vp.left))
+                        .bg(colors.bg)
+                        .children(content)
+                        .into_any_element(),
+                )
+            }
+            ActiveNativeSurface::Whiteboard => {
+                let vp = &self.chrome.whiteboard_viewport;
+                Some(
+                    div()
+                        .id("native-whiteboard-viewport")
+                        .occlude()
+                        .absolute()
+                        .left(px(vp.left))
+                        .top(px(vp.top))
+                        .w(px(vp.width))
+                        .h(px(vp.height))
+                        .children(vp.view.clone())
+                        .into_any_element(),
+                )
+            }
+        };
         let (workbench_below, workbench_above) = if raise_workbench {
             (None, Some(workbench_layer))
         } else {
@@ -198,14 +226,8 @@ impl Render for Shell {
                                 s.handle_inspector_click(f32::from(e.position.x), f32::from(e.position.y), window, cx);
                                 return;
                             }
-                            let in_native_code = s.chrome.native_code
-                                && s.chrome.code_viewport.has_view()
-                                && f32::from(e.position.x) >= s.chrome.code_viewport.left
-                                && f32::from(e.position.y) >= s.chrome.code_viewport.top;
                             if e.button == MouseButton::Left
-                                && (s.chrome.modal_overlay
-                                    || (!s.chrome.native_workspace && s.chrome.native_diorama.is_none() && !in_native_code)
-                                    || f32::from(e.position.x) < s.chrome.global_rail_width)
+                                && (s.chrome.modal_overlay || !s.chrome.point_in_native_surface(f32::from(e.position.x), f32::from(e.position.y)))
                             {
                                 let wb_focus = s.chrome.workbench.read(cx).focus_handle(cx);
                                 if !wb_focus.contains_focused(window, cx) {
@@ -360,9 +382,7 @@ impl Render for Shell {
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
             .child(window_mouse_bridge)
             .children(workbench_below)
-            .children(native_workspace_layer)
-            .children(native_code_layer)
-            .children(native_diorama_layer)
+            .children(native_surface_layer)
             .children(workbench_above)
             .children(palette)
             .children(self.workspace.terminal_notice.as_ref().map(|message| {

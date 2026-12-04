@@ -29,6 +29,7 @@ mod update;
 mod vdp_bus;
 mod viewer;
 mod voice_asr;
+mod whiteboard;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -48,11 +48,12 @@ pub use ops::{
     apply_remote_entries, make_sticky_or_shape,
 };
 pub use paint::{
-    FillTone, FramePaintInput, LayerPaintInput, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, RoughArrowPaths, RoughOptions, RoughRng,
-    ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, WhiteboardPalette, double_line, paint_board_frame, paint_board_frame_painter,
-    paint_board_into_painter, paint_board_into_painter_ex, paint_grid, paint_minimap, paint_minimap_painter, paint_overlay_layer, paint_overlay_layer_painter,
-    paint_overlay_layer_painter_filtered, paint_presences_into_painter, paint_static_layer, paint_static_layer_painter, rough_arrow, rough_diamond,
-    rough_ellipse, rough_hachure_fill, rough_polyline, rough_rect, rough_rounded_rect, seed_from_id, split_text_runs, trim_cubic_chain, visible_pieces,
+    DrawingReplayBuffers, FillTone, FramePaintInput, LayerPaintInput, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, RoughArrowPaths,
+    RoughOptions, RoughRng, ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, WhiteboardPalette, double_line, paint_board_frame,
+    paint_board_frame_painter, paint_board_into_painter, paint_board_into_painter_ex, paint_grid, paint_minimap, paint_minimap_painter, paint_overlay_layer,
+    paint_overlay_layer_painter, paint_overlay_layer_painter_filtered, paint_presences_into_painter, paint_static_layer, paint_static_layer_painter,
+    replay_drawing_into_scene, rough_arrow, rough_diamond, rough_ellipse, rough_hachure_fill, rough_polyline, rough_rect, rough_rounded_rect, seed_from_id,
+    split_text_runs, trim_cubic_chain, visible_pieces,
 };
 pub use snap::{
     AlignOp, DistributeAxis, SnapAxis, SnapConfig, SnapGuide, compute_align_deltas, compute_distribute_deltas, compute_move_snap, compute_resize_snap,

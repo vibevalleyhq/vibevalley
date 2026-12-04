@@ -11996,6 +11996,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "nsh-base",
+ "nsh-core",
  "nsh-engine",
  "nsh-platform-gpui",
  "objc2 0.6.5",
@@ -12024,6 +12025,7 @@ dependencies = [
  "vibevalley-i18n",
  "vibevalley-kit",
  "vibevalley-protocol",
+ "vibevalley-raster",
  "vibevalley-realtime",
  "vibevalley-rich",
  "vibevalley-server",
@@ -12170,6 +12172,15 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "uuid",
+]
+
+[[package]]
+name = "vibevalley-raster"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
 ]
 
 [[package]]
@@ -12336,6 +12347,7 @@ dependencies = [
  "vibevalley-motion",
  "vibevalley-note",
  "vibevalley-protocol",
+ "vibevalley-raster",
  "vibevalley-rich",
 ]
 

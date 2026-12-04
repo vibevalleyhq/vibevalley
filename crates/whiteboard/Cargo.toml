@@ -22,6 +22,7 @@ vibevalley-kit = { workspace = true }
 vibevalley-motion = { workspace = true }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
+vibevalley-raster = { workspace = true }
 vibevalley-rich = { workspace = true }
 
 [dev-dependencies]

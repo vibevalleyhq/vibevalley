@@ -314,6 +314,25 @@ pub trait LiveVoiceLine: Send + Sync {
     fn on_tool_call(&self, call: vibevalley_realtime::moss::ToolCall);
 }
 
+pub use vibevalley_agent::voice::VoiceViewportContext;
+
+/// Real-time visual-guidance command emitted by voice tools to drive the active native whiteboard.
+#[derive(Debug, Clone)]
+pub enum WhiteboardVoiceCommand {
+    Focus {
+        note_id: String,
+        element_ids: Vec<String>,
+        fit_all: bool,
+        zoom: Option<f64>,
+    },
+    Highlight {
+        note_id: String,
+        element_ids: Vec<String>,
+        dim_others: bool,
+        clear: bool,
+    },
+}
+
 /// Narrow live voice controller port consumed by the desktop host.
 pub trait LiveVoicePort: Send + Sync {
     fn grant(&self) -> Result<vibevalley_protocol::VoiceGrant, ApiError>;
@@ -326,6 +345,10 @@ pub trait LiveVoicePort: Send + Sync {
     fn heard(&self, agent_id: &str, text: &str, turn: Option<&str>) -> Result<(), ApiError>;
     fn said(&self, agent_id: &str, text: &str) -> Result<(), ApiError>;
     fn stop(&self, agent_id: &str);
+    fn set_viewport_context(&self, _ctx: Option<VoiceViewportContext>) {}
+    fn subscribe_canvas_commands(&self) -> Option<tokio::sync::broadcast::Receiver<WhiteboardVoiceCommand>> {
+        None
+    }
 }
 
 pub type SharedLiveVoice = Arc<dyn LiveVoicePort>;

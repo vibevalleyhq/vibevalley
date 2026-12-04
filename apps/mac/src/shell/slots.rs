@@ -123,6 +123,30 @@ impl CodeViewportSlot {
     }
 }
 
+/// Native GPUI Metal whiteboard viewport hosted inside `/notes`.
+#[derive(Default)]
+pub struct WhiteboardViewportSlot {
+    pub active: bool,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+    pub loaded: Option<(String, i64)>,
+    pub fetch_gen: u64,
+    pub view: Option<Entity<crate::whiteboard::WhiteboardView>>,
+    pub(super) _sub: Option<Subscription>,
+}
+
+impl WhiteboardViewportSlot {
+    pub fn has_view(&self) -> bool {
+        self.active && self.width > 1.0 && self.height > 1.0 && self.view.is_some()
+    }
+
+    pub fn contains_point(&self, x: f32, y: f32) -> bool {
+        self.has_view() && x >= self.left && y >= self.top && x <= self.left + self.width && y <= self.top + self.height
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ChatTabStatus {
     pub status: String,
@@ -186,7 +210,7 @@ impl Shell {
         let routes = vibevalley_protocol::DebugRouteState {
             current: Some(self.chrome.last_route.as_deref().unwrap_or("/issues").to_owned()),
             loaded: Some(self.workspace.loaded),
-            native_workspace: Some(self.chrome.native_workspace),
+            native_workspace: Some(self.chrome.is_workspace()),
             panel: Some(self.chrome.panel.as_str().to_owned()),
             sidebar_visible: Some(self.chrome.sidebar_visible),
             inspector_open: Some(self.chrome.inspector_open),

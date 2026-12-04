@@ -167,9 +167,9 @@ impl Shell {
                 inspector: None,
                 inspector_retention: Default::default(),
                 workbench,
-                native_workspace: false,
-                native_code: false,
+                native_route: super::NativeRoute::None,
                 code_viewport: super::CodeViewportSlot::default(),
+                whiteboard_viewport: super::WhiteboardViewportSlot::default(),
                 native_diorama: None,
                 modal_overlay: false,
                 global_rail_width: 76.0,
@@ -347,7 +347,7 @@ impl Shell {
                     }
                     this.workspace.store = Some(store);
                     this.workspace.loaded = true;
-                    if super::should_warm_workspace_projects(this.chrome.native_workspace || this.chrome.native_code) {
+                    if super::should_warm_workspace_projects(this.chrome.is_workspace() || this.chrome.is_code()) {
                         this.ensure_workspace_projects_warm(cx);
                     }
                     this.sync_chat_watches(cx);

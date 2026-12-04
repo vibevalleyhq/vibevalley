@@ -3,6 +3,7 @@ mod elements;
 mod overlay;
 mod palette;
 mod primitives;
+mod raster_bridge;
 pub mod rough;
 mod text_runs;
 
@@ -23,6 +24,7 @@ pub use overlay::{
 };
 pub use palette::{FillTone, WhiteboardPalette, parse_hex_hsla};
 pub use primitives::paint_grid;
+pub use raster_bridge::{DrawingReplayBuffers, replay_drawing_into_scene};
 pub use rough::{
     RoughArrowPaths, RoughOptions, RoughRng, double_line, rough_arrow, rough_diamond, rough_ellipse, rough_hachure_fill, rough_polyline, rough_rect,
     rough_rounded_rect, seed_from_id, trim_cubic_chain,

@@ -17,6 +17,7 @@ import { ContentShell, NotePage, PresenterPage, StandaloneNotePage } from "../fe
 import { OrchestratorPage, PendingApprovals } from "../features/orchestrator";
 import { ReposPage } from "../features/repo";
 import { RuntimesPage } from "../features/runtime";
+import { GlobalVoiceTrajectory } from "../features/session/GlobalVoiceTrajectory";
 import { SettingsPage } from "../features/setting";
 import { Keyed } from "../infra/base/dom";
 import { act } from "../infra/bridge";
@@ -30,6 +31,7 @@ import { safeLastContentPath } from "../infra/state/contentNav";
 import { prefsNow } from "../infra/state/prefs";
 import { isStorageHydrated } from "../infra/state/storage";
 import { defineStored } from "../infra/state/stored";
+import { nativeCanvasActive } from "../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 import { WorkbenchDesignHost } from "./DesignHost";
 import { places } from "./places";
@@ -188,7 +190,7 @@ function isNativeSurfacePath(pathname: string): boolean {
 function WorkbenchSurface() {
   let pageRef: ViewRef | undefined;
   const location = useLocation();
-  const transparentOverlay = () => readHostParams().globalShell && hasOpenModal() && isNativeSurfacePath(location().pathname);
+  const transparentOverlay = () => readHostParams().globalShell && hasOpenModal() && (isNativeSurfacePath(location().pathname) || nativeCanvasActive());
   useVdpNode({
     testId: "workbench-page",
     role: "main",
@@ -222,6 +224,7 @@ function WorkbenchSurface() {
         class={transparentOverlay() ? "flex-1 bg-transparent" : "flex-1 bg-page"}
       >
         <Routes routes={routes} fallback={() => <MissingPage />} invalid={() => <MissingPage invalid />} />
+        <GlobalVoiceTrajectory />
         <ToastHost />
       </View>
     </>

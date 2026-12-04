@@ -3144,19 +3144,82 @@ export const catalogs = {
         meeting: {
           toggle: "会议模式",
           exit: "结束会议",
-          statusReady: "MOSS Live 待命",
-          statusConnecting: "语音连接中…",
           statusListening: "语音聆听中",
-          statusSpeaking: "语音播报中",
           statusMuted: "已静音",
           agentsCount: "{n} 位队友在线",
-          selectedCount: "已选中 {n} 个元素",
-          viewportSynced: "视口已同步",
           wrapUp: "散会归档",
           wrappingUp: "正在归档…",
           wrapUpDone: "已生成纪要「{title}」",
           wrapUpDoneWithIssues: "已生成纪要「{title}」并创建 {n} 条工单",
           openMinutes: "打开纪要",
+          demoPlay: "模拟开会",
+          demoPause: "暂停",
+          demoResume: "继续",
+          demoStop: "停止",
+          transcriptTitle: "实时语音转写",
+          transcriptAct: "第 {act} 幕 · {title}",
+          trajectoryButton: "轨迹",
+          liveAssistant: "实时助手",
+          trajectoryEmpty: "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
+          demo: {
+            hostName: "主持人",
+            act1: "现状复盘与目标",
+            act2: "绘制方案 A 主链路",
+            act3: "质疑与风险 PK",
+            act4: "拍板与排期认领",
+            act5: "作战室归位全景",
+            s1Text: "各位早，今天 30 分钟评审 OAuth 刷新雪崩。昨晚早高峰 401 误登出率飙到 3.8%，P99 卡在 480ms。",
+            s1Status: "记录线上故障指标…",
+            s1Title: "线上故障：401 误登出率 3.8%",
+            s1Body: "早高峰并发刷新 P99 480ms，触发连锁重登",
+            s2Text: "我把目标和边界钉在左边：P99 压到 60ms 内，峰值扛 12k req/s，本期不动老版 Session Cookie。",
+            s2Status: "补充量化目标与边界…",
+            s2Title: "目标：P99 < 60ms · 峰值 12k",
+            s2Body: "零误登出；本期不改动老版 Session Cookie",
+            s3Text: "我来画方案 A 入口：桌面与移动端请求进 API 网关，遇到过期先走单飞 KeyLock 合并器，同用户只放一条请求。",
+            s3Status: "绘制入口与 KeyLock 合并器…",
+            nClient: "桌面 / 移动端 SDK",
+            nClientBody: "双端自动续期与请求队列",
+            nGw: "API 网关",
+            nGwBody: "JWT 验签 + 401 拦截分发",
+            nLock: "KeyLock 单飞合并器",
+            nLockBody: "同用户并发刷新合并为 1 次",
+            nIdp: "OAuth IdP 服务",
+            nIdpBody: "签发新 Access / Refresh",
+            nQueue: "异步任务队列",
+            nQueueBody: "解耦审计、通知与 Webhook",
+            nStore: "Redis / SQLite 存储",
+            nStoreBody: "令牌黑名单与幂等状态",
+            eClientGw: "HTTPS 鉴权",
+            eGwLock: "401 过期",
+            eLockIdp: "单飞续期",
+            eIdpStore: "写新令牌",
+            eGwQueue: "旁路异步",
+            eQueueStore: "幂等落盘",
+            s4Text: "下游接 OAuth IdP 签发新令牌落 Redis，同时把慢通知和审计日志从网关旁路切到异步队列。",
+            s4Status: "补全 IdP、存储与异步队列…",
+            s5Text: "等一下，我反对纯单飞锁！如果 IdP 抖动 5 秒，KeyLock 会把网关工作池拖垮；而且旧客户端并发重放会被误踢！",
+            s5Status: "提出反驳并标注高危风险…",
+            s5Title: "风险：KeyLock 必须 2.5s 分片超时",
+            s5Body: "防 IdP 抖动拖死网关连接池，超时快速失败",
+            s5Title2: "风险：旧客户端并发重放误踢",
+            s5Body2: "必须留 15s 双令牌宽限窗口，不能立刻作废旧票",
+            s5Title3: "风险：异步队列积压雪崩",
+            s5Body3: "超 50k 堆积自动触发背压告警与降级通道",
+            s6Text: "好，反驳很有道理——拍板采纳折中方案 B：单飞 KeyLock + 2.5s 超时 + 15s 双令牌宽限。MOSS Live 把排期和负责人挂出来。",
+            s6Status: "记录拍板结论与负责人排期…",
+            s6Dec: "拍板方案 B：KeyLock + 15s 宽限",
+            s6DecBody: "2.5s 分片超时护航，主链路 P99 稳在 45ms",
+            s6Todo1: "实现网关单飞 KeyLock 中间件",
+            s6Todo1Body: "@Antigravity · 周三前 · 含 2.5s 超时与并发单测",
+            s6Todo2: "补齐 15s 宽限期 12k 压测脚本",
+            s6Todo2Body: "@Claude Code · 周四前 · 验证零 401 误踢",
+            s6Todo3: "接入异步队列 50k 背压告警看板",
+            s6Todo3Body: "@SRE · 周五前 · 含自动降级开关",
+            s7Text: "讨论收敛完毕，我按「技术架构作战室」四分区把全部 20+ 元素整理归位，镜头拉远看全景。",
+            s7Status: "整理归位至四分区作战室…",
+            s8Text: "评审会演播结束！你可以切右上角「✏️ 手绘」看草图风，或点「散会归档」一键生成笔记纪要与 3 条工单。",
+          },
           templates: {
             button: "模板",
             title: "会议模板",
@@ -8054,19 +8117,82 @@ export const catalogs = {
         meeting: {
           toggle: "Meeting",
           exit: "End meeting",
-          statusReady: "MOSS Live ready",
-          statusConnecting: "Connecting voice…",
           statusListening: "Listening",
-          statusSpeaking: "Speaking",
           statusMuted: "Muted",
           agentsCount: "{n} teammates active",
-          selectedCount: "{n} selected",
-          viewportSynced: "Viewport synced",
           wrapUp: "Wrap up",
           wrappingUp: "Wrapping up…",
           wrapUpDone: "Archived minutes “{title}”",
           wrapUpDoneWithIssues: "Archived “{title}” and created {n} issues",
           openMinutes: "Open minutes",
+          demoPlay: "Play demo",
+          demoPause: "Pause",
+          demoResume: "Resume",
+          demoStop: "Stop",
+          transcriptTitle: "Live transcript",
+          transcriptAct: "Act {act} · {title}",
+          trajectoryButton: "Trajectory",
+          liveAssistant: "Live assistant",
+          trajectoryEmpty: "Start MOSS Live to see live speech turns and tool trajectories here.",
+          demo: {
+            hostName: "Host",
+            act1: "Incident & Goals",
+            act2: "Plan A Architecture",
+            act3: "Pushback & Risks",
+            act4: "Decision & Assignees",
+            act5: "War-Room Overview",
+            s1Text: "Morning everyone. Last night's peak hit 3.8% spurious 401 logouts with token refresh P99 stuck at 480ms.",
+            s1Status: "Logging incident metrics…",
+            s1Title: "Incident: 3.8% 401 logout spike",
+            s1Body: "Peak refresh P99 hit 480ms, triggering retry storms",
+            s2Text: "Pinning our targets on the left: P99 under 60ms at 12k req/s, zero changes to legacy Session Cookies.",
+            s2Status: "Adding targets & scope…",
+            s2Title: "Target: P99 < 60ms · 12k req/s",
+            s2Body: "Zero spurious logouts; legacy cookies untouched",
+            s3Text: "Sketching Plan A entry: Desktop/Mobile SDK -> API Gateway -> single-flight KeyLock coalescing per user.",
+            s3Status: "Drawing Gateway & KeyLock…",
+            nClient: "Desktop / Mobile SDK",
+            nClientBody: "Auto-refresh & request queue",
+            nGw: "API Gateway",
+            nGwBody: "JWT verify + 401 intercept",
+            nLock: "KeyLock Coalescer",
+            nLockBody: "Single-flight refresh per user",
+            nIdp: "OAuth IdP Service",
+            nIdpBody: "Issue fresh Access / Refresh",
+            nQueue: "Async Task Queue",
+            nQueueBody: "Decouple audit & webhooks",
+            nStore: "Redis / SQLite Store",
+            nStoreBody: "Token state & idempotency",
+            eClientGw: "HTTPS Auth",
+            eGwLock: "401 expired",
+            eLockIdp: "Single-flight",
+            eIdpStore: "Persist token",
+            eGwQueue: "Async fan-out",
+            eQueueStore: "Idempotent write",
+            s4Text: "Downstream connects to OAuth IdP and Redis, while slow audit and webhook work branches into the async queue.",
+            s4Status: "Connecting IdP, store & queue…",
+            s5Text: "Hold on—I push back on plain KeyLock! A 5s IdP hiccup will stall gateway pools, and legacy clients will hit replay 401s.",
+            s5Status: "Flagging deadlock & replay risks…",
+            s5Title: "Risk: KeyLock 2.5s shard timeout",
+            s5Body: "Fail fast so IdP jitter never stalls gateway pools",
+            s5Title2: "Risk: Legacy concurrent replay",
+            s5Body2: "Keep a 15s dual-token grace window before revocation",
+            s5Title3: "Risk: Async queue backpressure",
+            s5Body3: "Alert and shed load above 50k queued tasks",
+            s6Text: "Fair pushback—locked on Plan B: KeyLock + 2.5s timeout + 15s grace window. MOSS Live, assign leads and dates.",
+            s6Status: "Capturing decisions & assignees…",
+            s6Dec: "Plan B: KeyLock + 15s grace",
+            s6DecBody: "2.5s shard timeout keeps main path P99 at 45ms",
+            s6Todo1: "Build gateway KeyLock middleware",
+            s6Todo1Body: "@Antigravity · Wed · 2.5s timeout + concurrency tests",
+            s6Todo2: "Run 12k req/s grace-window load test",
+            s6Todo2Body: "@Claude Code · Thu · verify zero spurious 401s",
+            s6Todo3: "Wire 50k queue backpressure alerts",
+            s6Todo3Body: "@SRE · Fri · includes fast-path circuit breaker",
+            s7Text: "Converged! Organizing all 20+ elements into the 4-zone Architecture War Room and zooming out for the full picture.",
+            s7Status: "Organizing into War Room zones…",
+            s8Text: "Review complete! Toggle Sketch in the top-right HUD or click Wrap up to archive minutes and 3 tracked issues.",
+          },
           templates: {
             button: "Templates",
             title: "Meeting templates",
@@ -13120,14 +13246,72 @@ export interface Messages {
   "web.note.whiteboard.inspector": undefined;
   "web.note.whiteboard.label": undefined;
   "web.note.whiteboard.meeting.agentsCount": { readonly n: string | number };
+  "web.note.whiteboard.meeting.demo.act1": undefined;
+  "web.note.whiteboard.meeting.demo.act2": undefined;
+  "web.note.whiteboard.meeting.demo.act3": undefined;
+  "web.note.whiteboard.meeting.demo.act4": undefined;
+  "web.note.whiteboard.meeting.demo.act5": undefined;
+  "web.note.whiteboard.meeting.demo.eClientGw": undefined;
+  "web.note.whiteboard.meeting.demo.eGwLock": undefined;
+  "web.note.whiteboard.meeting.demo.eGwQueue": undefined;
+  "web.note.whiteboard.meeting.demo.eIdpStore": undefined;
+  "web.note.whiteboard.meeting.demo.eLockIdp": undefined;
+  "web.note.whiteboard.meeting.demo.eQueueStore": undefined;
+  "web.note.whiteboard.meeting.demo.hostName": undefined;
+  "web.note.whiteboard.meeting.demo.nClient": undefined;
+  "web.note.whiteboard.meeting.demo.nClientBody": undefined;
+  "web.note.whiteboard.meeting.demo.nGw": undefined;
+  "web.note.whiteboard.meeting.demo.nGwBody": undefined;
+  "web.note.whiteboard.meeting.demo.nIdp": undefined;
+  "web.note.whiteboard.meeting.demo.nIdpBody": undefined;
+  "web.note.whiteboard.meeting.demo.nLock": undefined;
+  "web.note.whiteboard.meeting.demo.nLockBody": undefined;
+  "web.note.whiteboard.meeting.demo.nQueue": undefined;
+  "web.note.whiteboard.meeting.demo.nQueueBody": undefined;
+  "web.note.whiteboard.meeting.demo.nStore": undefined;
+  "web.note.whiteboard.meeting.demo.nStoreBody": undefined;
+  "web.note.whiteboard.meeting.demo.s1Body": undefined;
+  "web.note.whiteboard.meeting.demo.s1Status": undefined;
+  "web.note.whiteboard.meeting.demo.s1Text": undefined;
+  "web.note.whiteboard.meeting.demo.s1Title": undefined;
+  "web.note.whiteboard.meeting.demo.s2Body": undefined;
+  "web.note.whiteboard.meeting.demo.s2Status": undefined;
+  "web.note.whiteboard.meeting.demo.s2Text": undefined;
+  "web.note.whiteboard.meeting.demo.s2Title": undefined;
+  "web.note.whiteboard.meeting.demo.s3Status": undefined;
+  "web.note.whiteboard.meeting.demo.s3Text": undefined;
+  "web.note.whiteboard.meeting.demo.s4Status": undefined;
+  "web.note.whiteboard.meeting.demo.s4Text": undefined;
+  "web.note.whiteboard.meeting.demo.s5Body": undefined;
+  "web.note.whiteboard.meeting.demo.s5Body2": undefined;
+  "web.note.whiteboard.meeting.demo.s5Body3": undefined;
+  "web.note.whiteboard.meeting.demo.s5Status": undefined;
+  "web.note.whiteboard.meeting.demo.s5Text": undefined;
+  "web.note.whiteboard.meeting.demo.s5Title": undefined;
+  "web.note.whiteboard.meeting.demo.s5Title2": undefined;
+  "web.note.whiteboard.meeting.demo.s5Title3": undefined;
+  "web.note.whiteboard.meeting.demo.s6Dec": undefined;
+  "web.note.whiteboard.meeting.demo.s6DecBody": undefined;
+  "web.note.whiteboard.meeting.demo.s6Status": undefined;
+  "web.note.whiteboard.meeting.demo.s6Text": undefined;
+  "web.note.whiteboard.meeting.demo.s6Todo1": undefined;
+  "web.note.whiteboard.meeting.demo.s6Todo1Body": undefined;
+  "web.note.whiteboard.meeting.demo.s6Todo2": undefined;
+  "web.note.whiteboard.meeting.demo.s6Todo2Body": undefined;
+  "web.note.whiteboard.meeting.demo.s6Todo3": undefined;
+  "web.note.whiteboard.meeting.demo.s6Todo3Body": undefined;
+  "web.note.whiteboard.meeting.demo.s7Status": undefined;
+  "web.note.whiteboard.meeting.demo.s7Text": undefined;
+  "web.note.whiteboard.meeting.demo.s8Text": undefined;
+  "web.note.whiteboard.meeting.demoPause": undefined;
+  "web.note.whiteboard.meeting.demoPlay": undefined;
+  "web.note.whiteboard.meeting.demoResume": undefined;
+  "web.note.whiteboard.meeting.demoStop": undefined;
   "web.note.whiteboard.meeting.exit": undefined;
+  "web.note.whiteboard.meeting.liveAssistant": undefined;
   "web.note.whiteboard.meeting.openMinutes": undefined;
-  "web.note.whiteboard.meeting.selectedCount": { readonly n: string | number };
-  "web.note.whiteboard.meeting.statusConnecting": undefined;
   "web.note.whiteboard.meeting.statusListening": undefined;
   "web.note.whiteboard.meeting.statusMuted": undefined;
-  "web.note.whiteboard.meeting.statusReady": undefined;
-  "web.note.whiteboard.meeting.statusSpeaking": undefined;
   "web.note.whiteboard.meeting.templates.appliedToast": { readonly n: string | number; readonly name: string | number };
   "web.note.whiteboard.meeting.templates.apply": undefined;
   "web.note.whiteboard.meeting.templates.architecture.desc": undefined;
@@ -13146,7 +13330,10 @@ export interface Messages {
   "web.note.whiteboard.meeting.templates.subtitle": undefined;
   "web.note.whiteboard.meeting.templates.title": undefined;
   "web.note.whiteboard.meeting.toggle": undefined;
-  "web.note.whiteboard.meeting.viewportSynced": undefined;
+  "web.note.whiteboard.meeting.trajectoryButton": undefined;
+  "web.note.whiteboard.meeting.trajectoryEmpty": undefined;
+  "web.note.whiteboard.meeting.transcriptAct": { readonly act: string | number; readonly title: string | number };
+  "web.note.whiteboard.meeting.transcriptTitle": undefined;
   "web.note.whiteboard.meeting.wrapUp": undefined;
   "web.note.whiteboard.meeting.wrapUpDone": { readonly title: string | number };
   "web.note.whiteboard.meeting.wrapUpDoneWithIssues": { readonly n: string | number; readonly title: string | number };

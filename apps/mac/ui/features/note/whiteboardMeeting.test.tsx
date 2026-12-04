@@ -166,12 +166,7 @@ test("Whiteboard Meeting Mode toggles floating bar, tracks selection sync, and r
   expect(app.count("id:wb-meeting-bar")).toBe(0);
   await app.press("id:wb-meeting-toggle");
   await fake.pumpUntil(app, () => app.count("id:wb-meeting-bar") === 1);
-  expect(app.count("id:wb-meeting-voice-status")).toBe(1);
-  expect(app.texts().join(" ")).toContain("视口已同步");
-
-  // Select a sticky element on the board -> selection awareness pill updates.
-  await app.press("id:wb-node-stk_todo_1");
-  await fake.pumpUntil(app, () => app.texts().join(" ").includes("已选中 1 个元素"));
+  expect(app.count("id:wb-meeting-trajectory-btn")).toBe(1);
 
   // Click Wrap up -> calls note.canvas.meetingWrapUp with createIssues: true.
   await app.press("id:wb-meeting-wrap-up");

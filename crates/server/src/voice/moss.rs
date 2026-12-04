@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Deserialize;
+use vibevalley_agent::voice::{VoiceToolSpec, VoiceToolTier};
 use vibevalley_media::Stop;
 use vibevalley_media::vendor::{Moss, Reason};
 use vibevalley_protocol::TRANSCRIPTION_MODELS;
@@ -15,32 +15,33 @@ use super::prompt;
 use crate::context::http::Fetch;
 use crate::setting::Secret;
 
-pub const TOOL: &str = "ask_orchestrator";
-const QUESTION_MAX: usize = 16_000;
+const ARGUMENTS_MAX_UTF16: usize = 32_000;
 const CALL_ID_MAX_UTF16: usize = 256;
 
-#[derive(Deserialize)]
-struct AskArguments {
-    question: String,
-}
-
-/// Builds the typed [`Setup`] for a farm voice call over MOSS Live.
-pub fn call_setup(model: LiveModel, persona: &str, greeting: &str) -> Setup {
-    let schema = serde_json::json!({
-        "type": "object",
-        "properties": {
-            "question": {
-                "type": "string",
-                "description": prompt::ASK_ORCHESTRATOR_QUESTION
-            }
-        },
-        "required": ["question"]
-    });
-    Setup::call(model)
-        .with_persona(&prompt::prompts().call_name, persona)
-        .with_instructions(prompt::moss_instructions(greeting))
-        .with_async_tool(TOOL, prompt::ASK_ORCHESTRATOR, &schema)
-        .expect("ask_orchestrator tool schema serializes")
+/// Builds the typed [`Setup`] for a voice call over MOSS Live, registering fast tools as `Sync`
+/// and async dispatch tools as `AsyncEffect`, with scene-aware whiteboard persona when active.
+pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[VoiceToolSpec], whiteboard: Option<(&str, &str)>) -> Setup {
+    let (active_persona, instructions) = match whiteboard {
+        Some((note_id, title)) => (
+            prompt::whiteboard_meeting_persona(title),
+            prompt::whiteboard_meeting_instructions(title, note_id),
+        ),
+        None => (persona.to_owned(), prompt::moss_instructions(greeting)),
+    };
+    let mut setup = Setup::call(model)
+        .with_persona(&prompt::prompts().call_name, &active_persona)
+        .with_instructions(instructions);
+    for spec in tools {
+        setup = match spec.tier {
+            VoiceToolTier::Fast => setup
+                .with_sync_tool(&spec.name, &spec.description, &spec.parameters)
+                .expect("fast voice tool schema serializes"),
+            VoiceToolTier::AsyncDispatch => setup
+                .with_async_tool(&spec.name, &spec.description, &spec.parameters)
+                .expect("async voice tool schema serializes"),
+        };
+    }
+    setup
 }
 
 /// Builds the typed [`Setup`] for dictation-only ASR over MOSS Live (no tools).
@@ -50,17 +51,12 @@ pub fn asr_setup(model: LiveModel) -> Setup {
         .with_instructions(prompt::ASR_INSTRUCTIONS)
 }
 
-/// Extracts a validated orchestrator question from a MOSS Live [`ToolCall`].
-pub fn parse_ask_orchestrator(call: &ToolCall) -> Option<String> {
-    if call.name != TOOL || call.call_id.is_empty() || call.call_id.encode_utf16().count() > CALL_ID_MAX_UTF16 {
-        return None;
-    }
-    let arguments: AskArguments = call.arguments().ok()?;
-    let question = arguments.question.trim().to_string();
-    if question.is_empty() || question.encode_utf16().count() > QUESTION_MAX {
-        return None;
-    }
-    Some(question)
+/// Validates basic bounds on an inbound MOSS Live [`ToolCall`] before dispatching to `VoiceAgentHost`.
+pub fn validate_tool_call(call: &ToolCall) -> bool {
+    !call.name.trim().is_empty()
+        && !call.call_id.is_empty()
+        && call.call_id.encode_utf16().count() <= CALL_ID_MAX_UTF16
+        && call.arguments.encode_utf16().count() <= ARGUMENTS_MAX_UTF16
 }
 
 /// Splits commentary text into MOSS-bounded chunks (at most 2000 characters each).
@@ -159,33 +155,39 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_call_is_validated_and_trimmed() {
-        let valid = make_call("c1", TOOL, json!({ "question": " 现在有几张工单？ " }));
-        assert_eq!(parse_ask_orchestrator(&valid).as_deref(), Some("现在有几张工单？"));
+    fn a_tool_call_is_validated_and_bounded() {
+        let valid = make_call("c1", "whiteboard_add_sticky", json!({ "title": "风险项" }));
+        assert!(validate_tool_call(&valid));
 
         for bad in [
-            make_call("", TOOL, json!({ "question": "q" })),
-            make_call(&"x".repeat(257), TOOL, json!({ "question": "q" })),
-            make_call("c1", "other_tool", json!({ "question": "q" })),
-            make_call("c1", TOOL, json!({ "question": "  " })),
-            make_call("c1", TOOL, json!({ "question": "q".repeat(16_001) })),
-            make_call("c1", TOOL, json!({ "ask": "q" })),
-            ToolCall::new("c1", TOOL, "not json"),
+            make_call("", "ask_orchestrator", json!({ "question": "q" })),
+            make_call(&"x".repeat(257), "ask_orchestrator", json!({ "question": "q" })),
+            make_call("c1", "  ", json!({ "question": "q" })),
+            ToolCall::new("c1", "ask_orchestrator", "q".repeat(32_001)),
         ] {
-            assert_eq!(parse_ask_orchestrator(&bad), None);
+            assert!(!validate_tool_call(&bad));
         }
     }
 
     #[test]
     fn setups_pass_session_limits_and_commentary_chunks_at_append_limit() {
-        let call = call_setup(LiveModel::Live, "你是助手。", "来啦");
+        let specs = vec![
+            VoiceToolSpec::fast("whiteboard_snapshot", "Read whiteboard snapshot", json!({ "type": "object", "properties": {} })),
+            VoiceToolSpec::async_dispatch(
+                "ask_orchestrator",
+                "Ask orchestrator",
+                json!({ "type": "object", "properties": { "question": { "type": "string" } }, "required": ["question"] }),
+            ),
+        ];
+        let call = call_setup(LiveModel::Live, "你是助手。", "来啦", &specs, None);
         assert_eq!(call.url(), "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
         let update = session_update_frame(call);
         assert_eq!(update["session"]["persona"]["name"], "小谷");
         assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
-        assert!(update["session"]["instructions"].as_str().unwrap().contains("ask_orchestrator"));
-        assert_eq!(update["session"]["tools"][0]["name"], "ask_orchestrator");
-        assert_eq!(update["session"]["tools"][0]["execution_mode"], "async_effect");
+        assert_eq!(update["session"]["tools"][0]["name"], "whiteboard_snapshot");
+        assert_eq!(update["session"]["tools"][0]["execution_mode"], "sync");
+        assert_eq!(update["session"]["tools"][1]["name"], "ask_orchestrator");
+        assert_eq!(update["session"]["tools"][1]["execution_mode"], "async_effect");
 
         let asr = asr_setup(LiveModel::Live);
         let asr_update = session_update_frame(asr);

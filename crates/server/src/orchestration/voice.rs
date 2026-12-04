@@ -6,9 +6,12 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use tokio::sync::mpsc;
+use vibevalley_agent::voice::{VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolTier, VoiceViewportContext};
 use vibevalley_protocol::{ApiError, DEFAULT_ORCHESTRATOR, VoiceCall, VoiceGrant};
 
 use crate::agent::Orchestrator;
+use crate::agent::orchestrator::VoiceAgentHost;
 use crate::channel::{Chat, Picked, Posting, Saying};
 use crate::context::Context;
 use crate::context::api::{BoxFuture, LiveVoiceLine, LiveVoicePort};
@@ -24,17 +27,24 @@ pub struct VoiceWorkflow {
     voice: Arc<Voice>,
     chat: Arc<Chat>,
     orchestrator: Arc<Orchestrator>,
+    voice_host: Arc<VoiceAgentHost>,
 }
 
 impl VoiceWorkflow {
     pub fn new(ctx: Arc<Context>, voice: Arc<Voice>, chat: Arc<Chat>, orchestrator: Arc<Orchestrator>) -> Arc<Self> {
+        let voice_host = orchestrator.voice_agent_host();
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             ctx,
             voice,
             chat,
             orchestrator,
+            voice_host,
         })
+    }
+
+    pub fn set_viewport_context(&self, ctx: Option<VoiceViewportContext>) {
+        self.voice_host.set_viewport_context(ctx);
     }
 
     pub fn voice(&self) -> &Arc<Voice> {
@@ -75,7 +85,12 @@ impl VoiceWorkflow {
     }
 
     pub fn moss_line(self: &Arc<Self>) -> Result<MossLine, ApiError> {
-        let (line, mut tool_rx) = self.voice.moss_line()?;
+        let whiteboard = self
+            .voice_host
+            .viewport_context()
+            .filter(|ctx| !ctx.note_id.trim().is_empty())
+            .map(|ctx| (ctx.note_id, ctx.title));
+        let (line, mut tool_rx) = self.voice.moss_line(self.voice_host.tools(), whiteboard)?;
         let workflow = self.clone();
         self.ctx.spawn("voice.moss_tools", async move {
             while let Some(req) = tool_rx.recv().await {
@@ -89,8 +104,60 @@ impl VoiceWorkflow {
     }
 
     async fn answer_moss_tool(&self, req: MossToolRequest) {
-        let answer = self.orchestrator.brief_wait(req.question.clone(), ANSWER_WAIT).await.unwrap_or_default();
-        req.respond(&answer);
+        let tier = self.voice_host.tools().into_iter().find(|t| t.name == req.name).map(|t| t.tier);
+        let invocation = VoiceToolInvocation {
+            call_id: req.call_id.clone(),
+            name: req.name.clone(),
+            arguments: req.arguments.clone(),
+        };
+        match tier {
+            Some(VoiceToolTier::Fast) => {
+                let result = self.voice_host.execute_fast(&invocation).await;
+                if result.is_error {
+                    tracing::warn!(tool = %req.name, output = %result.output, "voice fast tool returned error");
+                } else {
+                    tracing::info!(tool = %req.name, "voice fast tool finished");
+                }
+                req.respond(&result.output);
+            }
+            Some(VoiceToolTier::AsyncDispatch) => {
+                let (bg_tx, mut bg_rx) = mpsc::channel::<VoiceBackgroundEvent>(16);
+                match self.voice_host.dispatch_async(invocation, bg_tx).await {
+                    Ok(job) => {
+                        let ack = serde_json::json!({
+                            "status": "dispatched",
+                            "jobId": job.job_id,
+                            "summary": job.summary,
+                        })
+                        .to_string();
+                        req.respond(&ack);
+                        let voice = self.voice.clone();
+                        self.ctx.spawn("voice.tool_bg", async move {
+                            while let Some(ev) = bg_rx.recv().await {
+                                match ev {
+                                    VoiceBackgroundEvent::WorkerCompleted { output: Some(output), .. } if !output.trim().is_empty() => {
+                                        voice.speak(&output);
+                                    }
+                                    VoiceBackgroundEvent::WorkerFailed { error, .. } if !error.trim().is_empty() => {
+                                        voice.speak(&error);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        tracing::warn!(tool = %req.name, error = %err, "voice async tool dispatch failed");
+                        req.respond(&err);
+                    }
+                }
+            }
+            None => {
+                tracing::warn!(tool = %req.name, "unknown MOSS Live tool requested");
+                let msg = format!("unsupported voice tool: {}", req.name);
+                req.respond(&msg);
+            }
+        }
     }
 
     fn tell(self: &Arc<Self>, agent: String, line: String) {
@@ -237,5 +304,13 @@ impl LiveVoicePort for VoiceWorkflow {
 
     fn stop(&self, agent_id: &str) {
         let _ = self.voice.stop(agent_id);
+    }
+
+    fn set_viewport_context(&self, ctx: Option<VoiceViewportContext>) {
+        VoiceWorkflow::set_viewport_context(self, ctx);
+    }
+
+    fn subscribe_canvas_commands(&self) -> Option<tokio::sync::broadcast::Receiver<crate::context::api::WhiteboardVoiceCommand>> {
+        Some(self.voice_host.subscribe_canvas_commands())
     }
 }

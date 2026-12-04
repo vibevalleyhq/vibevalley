@@ -298,6 +298,7 @@ impl WhiteboardController {
         // Initial mount loads and full snapshot replacements never flash entrance animations.
         self.doc = next_doc;
         self.element_appear.clear();
+        self.camera_target = None;
         let existing: BTreeSet<ElementId> = self.doc.elements.iter().map(|e| e.id.clone()).collect();
         self.selection.retain(|id| existing.contains(id));
         self.rebuild_index();
@@ -318,7 +319,8 @@ impl WhiteboardController {
     pub fn apply_remote_delta(&mut self, updated: &[WhiteboardEntry], deleted: &[String], seq: i64) -> Vec<ControllerEffect> {
         let prev_ids: BTreeSet<ElementId> = self.doc.elements.iter().map(|e| e.id.clone()).collect();
         let removed = apply_remote_entries(&mut self.doc, updated, deleted, seq);
-        if !removed.is_empty() {
+        let had_removals = !removed.is_empty();
+        if had_removals {
             let rem_set: BTreeSet<ElementId> = removed.into_iter().collect();
             self.selection.retain(|id| !rem_set.contains(id));
             self.element_appear.retain(|id, _| !rem_set.contains(id));
@@ -347,18 +349,38 @@ impl WhiteboardController {
             }
         }
         self.rebuild_index();
+        let new_bounds = self
+            .doc
+            .elements
+            .iter()
+            .filter(|el| !prev_ids.contains(&el.id) && !matches!(el.kind, ElementKind::Arrow { .. }))
+            .map(|el| el.visual_bbox(&self.lookup))
+            .reduce(|a, b| a.union(b));
+        let new_count = self.doc.elements.iter().filter(|el| !prev_ids.contains(&el.id)).count();
         self.sync_presence_targets(!self.smooth_animations);
         let mut effects = Vec::new();
         if !self.user_moved_camera
             && self.follow_actor.is_none()
             && !self.doc.elements.is_empty()
-            && let Some(bounds) = self.doc.content_bounds()
+            && let Some(all_bounds) = self.doc.content_bounds()
         {
-            let mut fitted = self.camera;
-            fitted.fit_bounds(bounds, self.viewport_size.0, self.viewport_size.1, 68.0, 1.0);
-            if !camera_close(self.camera, fitted) {
-                self.camera = fitted;
-                effects.push(ControllerEffect::ViewportChanged { zoom: self.camera.zoom });
+            let mut target = self.camera;
+            if self.smooth_animations
+                && !had_removals
+                && (1..=6).contains(&new_count)
+                && let Some(focus) = new_bounds
+            {
+                target.fit_bounds(focus, self.viewport_size.0, self.viewport_size.1, 160.0, 0.92);
+            } else {
+                target.fit_bounds(all_bounds, self.viewport_size.0, self.viewport_size.1, 68.0, 1.0);
+            }
+            if !camera_close(self.camera, target) {
+                if self.smooth_animations {
+                    self.camera_target = Some(target);
+                } else {
+                    self.camera = target;
+                    effects.push(ControllerEffect::ViewportChanged { zoom: self.camera.zoom });
+                }
             }
         }
         self.sync_follow_camera(&mut effects);

@@ -1,4 +1,4 @@
-import { colorScheme, computed, effect, Scroll, signal, Text, untracked, View, type Accessor, type ViewRef } from "nsh";
+import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, untracked, View, windowSize, type Accessor, type ViewRef } from "nsh";
 
 import { currentLocale, t } from "@vibevalley/i18n";
 import {
@@ -12,6 +12,7 @@ import {
 
 import { Button } from "../../design/Button";
 import { TextInput } from "../../design/Field";
+import { useDesignHost } from "../../design/host";
 import { IconButton } from "../../design/IconButton";
 import { Dot } from "../../design/Tag";
 import { toast } from "../../design/toasts";
@@ -20,7 +21,10 @@ import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
+import { act as hostAct } from "../../infra/bridge";
 import { useSessionsSlice } from "../../infra/frame";
+import { readHostParams } from "../../infra/hostParams";
+import { setNativeCanvasLease } from "../../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import {
   whiteboardNative,
@@ -33,7 +37,8 @@ import {
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveBase64File, saveTextFile, useNoteDirectory } from "./views/noteFiles";
-import { MEETING_TEMPLATES, type MeetingViewportContext, templateCopy, WhiteboardMeetingBar } from "./WhiteboardMeetingBar";
+import { MEETING_TEMPLATES, templateCopy, WhiteboardMeetingBar } from "./WhiteboardMeetingBar";
+import { startWhiteboardMeetingDemo, type MeetingDemoController, type MeetingDemoProgress } from "./whiteboardMeetingDemo";
 
 const BOARD_FILE_PATH = "structure/board.json";
 
@@ -43,7 +48,10 @@ interface WhiteboardViewerProps {
   readonly onOpenChat?: (() => void) | undefined;
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onRefresh?: (() => void) | undefined;
-  readonly onViewportContextSync?: ((ctx: MeetingViewportContext) => void) | undefined;
+  readonly hideMeetingBar?: boolean | undefined;
+  readonly onCanvasMeta?:
+    | ((meta: { readonly elementCount: number; readonly selectedIds: readonly string[]; readonly selectedLabels: readonly string[] }) => void)
+    | undefined;
   readonly frameClass?: string | undefined;
 }
 
@@ -240,6 +248,33 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const act = createAct();
   const selectedIds = signal<readonly string[]>([]);
   const meetingActive = signal(false);
+  const demoProgress = signal<MeetingDemoProgress | undefined>(undefined);
+  let demoController: MeetingDemoController | undefined;
+
+  const stopMeetingDemo = () => {
+    demoController?.stop();
+    demoController = undefined;
+  };
+  const playMeetingDemo = () => {
+    if (props.version !== undefined) return;
+    stopMeetingDemo();
+    meetingActive.set(true);
+    demoController = startWhiteboardMeetingDemo(
+      props.note.id,
+      (progress) => {
+        demoProgress.set(progress);
+      },
+      () => {
+        demoController = undefined;
+      },
+    );
+  };
+  const togglePauseMeetingDemo = () => {
+    demoController?.togglePause();
+  };
+  cleanup(() => {
+    stopMeetingDemo();
+  });
   const liveViewport = signal<ViewportRect | undefined>(undefined);
 
   const seq = () => (snapshot().seq > 0 ? snapshot().seq : props.note.seq);
@@ -252,6 +287,14 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       return (el ? labelOfElement(el) : "") || id;
     }),
   );
+
+  effect(() => {
+    props.onCanvasMeta?.({
+      elementCount: Object.keys(boardDoc().elements).length,
+      selectedIds: selectedIds(),
+      selectedLabels: selectedLabels(),
+    });
+  });
 
   const presences = computed((): PresenceWire[] => {
     const out: PresenceWire[] = [];
@@ -413,6 +456,65 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     };
 
     const stageSize = signal({ w: 1180, h: 740 });
+    const stageBounds = signal({ left: 0, top: 0, width: 0, height: 0 });
+    let stageRef: ViewRef | undefined;
+    const useNativeMetalSlot = readHostParams().globalShell;
+
+    const refreshStageBounds = () => {
+      if (!useNativeMetalSlot || !stageRef || typeof stageRef.measure !== "function") return;
+      void stageRef.measure().then((measured) => {
+        if (!measured) return;
+        const { x, y } = measured.pagePosition;
+        const { width, height } = measured.bounds.size;
+        if (width > 120 && height > 120) {
+          stageSize.set({ w: width, h: height });
+          stageBounds.set({ left: x, top: y, width, height });
+        }
+      });
+    };
+
+    if (useNativeMetalSlot) {
+      const pageActive = useDesignHost().useActive();
+
+      effect(() => {
+        void windowSize();
+        void props.note.id;
+        if (pageActive()) refreshStageBounds();
+      });
+
+      const canvasLeaseToken = `wb-${Math.random().toString(36).slice(2, 10)}`;
+      effect(() => {
+        const active = pageActive();
+        const box = stageBounds();
+        const ready = active && boardReady() && box.width > 120 && box.height > 120;
+        setNativeCanvasLease(canvasLeaseToken, ready);
+        hostAct({
+          type: "whiteboard_viewport",
+          active: ready,
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+          note_id: props.note.id,
+          title: props.note.title,
+          seq: seq(),
+          read_only: props.version !== undefined,
+        });
+      });
+
+      cleanup(() => {
+        setNativeCanvasLease(canvasLeaseToken, false);
+        hostAct({
+          type: "whiteboard_viewport",
+          active: false,
+          left: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+          seq: 0,
+        });
+      });
+    }
     const liveCam = signal<{ readonly panX: number; readonly panY: number; readonly zoom: number } | undefined>(undefined);
     effect(() => {
       void props.note.id;
@@ -486,35 +588,50 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     return (
       <View
         testID="whiteboard-view"
-        onLayout={(e) => {
-          const { width, height } = e.bounds.size;
-          if (width > 120 && height > 120) {
-            stageSize.set({ w: width, h: height });
-          }
-        }}
-        class="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-line bg-side"
+        class={
+          useNativeMetalSlot
+            ? "relative min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent"
+            : "relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-line bg-page"
+        }
       >
-        <If when={boardReady()} else={<View testID="wb-loading" class="min-h-0 min-w-0 flex-1 bg-side" />}>
-          <Keyed key={nativeMountKey()}>
-            {() => (
-              <VvWhiteboard
-                boardJson={boardRaw() ?? ""}
-                presences={presences()}
-                seq={seq()}
-                readOnly={props.version !== undefined}
-                title={props.note.title}
-                locale={currentLocale()}
-                onBatch={handleNativeBatch}
-                onSelectionChange={handleNativeSelection}
-                onCursorMove={handleNativeCursorMove}
-                onViewportChange={handleNativeViewportChange}
-                onOpenChat={() => props.onOpenChat?.()}
-                onExport={handleNativeExport}
-                class={`min-h-0 min-w-0 flex-1 ${props.frameClass ?? ""}`}
-              />
-            )}
-          </Keyed>
-        </If>
+        <View
+          ref={(el) => {
+            stageRef = el;
+            refreshStageBounds();
+          }}
+          onLayout={(e) => {
+            const { width, height } = e.bounds.size;
+            if (width > 120 && height > 120) {
+              stageSize.set({ w: width, h: height });
+            }
+            refreshStageBounds();
+          }}
+          class="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+        >
+          <If when={boardReady()} else={<View testID="wb-loading" class="min-h-0 min-w-0 flex-1 bg-side" />}>
+            <If when={!useNativeMetalSlot} else={<View testID="wb-metal-slot" class="min-h-0 min-w-0 flex-1" />}>
+              <Keyed key={nativeMountKey()}>
+                {() => (
+                  <VvWhiteboard
+                    boardJson={boardRaw() ?? ""}
+                    presences={presences()}
+                    seq={seq()}
+                    readOnly={props.version !== undefined}
+                    title={props.note.title}
+                    locale={currentLocale()}
+                    onBatch={handleNativeBatch}
+                    onSelectionChange={handleNativeSelection}
+                    onCursorMove={handleNativeCursorMove}
+                    onViewportChange={handleNativeViewportChange}
+                    onOpenChat={() => props.onOpenChat?.()}
+                    onExport={handleNativeExport}
+                    class={`min-h-0 min-w-0 flex-1 ${props.frameClass ?? ""}`}
+                  />
+                )}
+              </Keyed>
+            </If>
+          </If>
+        </View>
         <If when={badgePeers().length > 0}>
           <Each of={badgePeers()} key={(peer) => peer.id}>
             {(peer) => {
@@ -531,22 +648,86 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             }}
           </Each>
         </If>
-        <View class="pointer-events-none absolute top-3 right-3 left-3 z-20 items-start">
-          <WhiteboardMeetingBar
-            noteId={props.note.id}
-            title={props.note.title}
-            active={meetingActive()}
-            readOnly={props.version !== undefined}
-            elementCount={elementIds().length}
-            peers={badgePeers()}
-            selectedIds={selectedIds()}
-            selectedLabels={selectedLabels()}
-            viewport={liveViewport()}
-            onToggle={() => meetingActive.set(!untracked(meetingActive))}
-            onOpenNote={props.onOpenNote}
-            onViewportContextSync={props.onViewportContextSync}
-          />
-        </View>
+        <If when={!useNativeMetalSlot && props.hideMeetingBar !== true}>
+          <View class="pointer-events-none absolute top-3 right-3 left-3 z-20 items-start">
+            <WhiteboardMeetingBar
+              noteId={props.note.id}
+              title={props.note.title}
+              active={meetingActive()}
+              readOnly={props.version !== undefined}
+              elementCount={elementIds().length}
+              peers={badgePeers()}
+              selectedIds={selectedIds()}
+              selectedLabels={selectedLabels()}
+              viewport={liveViewport()}
+              demoProgress={demoProgress()}
+              onToggle={() => meetingActive.set(!untracked(meetingActive))}
+              onPlayDemo={playMeetingDemo}
+              onPauseDemo={togglePauseMeetingDemo}
+              onStopDemo={() => {
+                stopMeetingDemo();
+                demoProgress.set(undefined);
+              }}
+              onOpenNote={props.onOpenNote}
+            />
+          </View>
+        </If>
+        <If when={demoProgress() && (demoProgress()?.transcript.length ?? 0) > 0}>
+          {() => {
+            const prog = () => demoProgress()!;
+            const recentLines = () => prog().transcript.slice(-4);
+            return (
+              <View
+                testID="wb-meeting-transcript"
+                class="pointer-events-auto absolute bottom-18 left-3 z-20 w-96 gap-2 rounded-xl border border-line bg-elevated p-3 shadow-float"
+              >
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="min-w-0 flex-row items-center gap-1.5">
+                    <Dot tone={prog().running ? (prog().paused ? "wheat" : "leaf") : "idle"} size={6} ring={false} />
+                    <Text class="text-2xs font-semibold text-ink">{t("web.note.whiteboard.meeting.transcriptTitle")}</Text>
+                    <Text class="truncate text-2xs text-muted">
+                      {t("web.note.whiteboard.meeting.transcriptAct", { act: prog().act, title: prog().actTitle })}
+                    </Text>
+                  </View>
+                  <View class="flex-row items-center gap-1.5">
+                    <Text class="text-2xs text-faint tabular-nums">
+                      {prog().stepIndex}/{prog().totalSteps}
+                    </Text>
+                    <IconButton
+                      icon="close"
+                      size={12}
+                      label={t("web.note.whiteboard.meeting.demoStop")}
+                      testid="wb-transcript-close"
+                      onClick={() => {
+                        stopMeetingDemo();
+                        demoProgress.set(undefined);
+                      }}
+                    />
+                  </View>
+                </View>
+                <View class="gap-1.5">
+                  <Each of={recentLines()} key={(entry) => entry.id}>
+                    {(entry) => {
+                      const isLatest = () => entry().id === prog().transcript[prog().transcript.length - 1]?.id;
+                      return (
+                        <View class={`gap-0.5 rounded-lg px-2 py-1.5 ${isLatest() ? "bg-selected" : "bg-side"}`}>
+                          <View class="flex-row items-center justify-between gap-2">
+                            <View class="flex-row items-center gap-1.5">
+                              <Dot tone={entry().tone} size={5} ring={false} />
+                              <Text class="text-2xs font-semibold text-ink">{entry().speakerName}</Text>
+                            </View>
+                            <Text class="font-mono text-2xs text-faint tabular-nums">{entry().timestampLabel}</Text>
+                          </View>
+                          <Text class={`text-xs leading-snug ${isLatest() ? "text-ink" : "text-muted"}`}>{entry().text}</Text>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </View>
+              </View>
+            );
+          }}
+        </If>
         <If when={boardReady() && props.version === undefined && isBlankBoard()}>
           <View class="pointer-events-none absolute right-4 bottom-18 left-4 z-20 items-center">
             <View
@@ -607,7 +788,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       }}
       onOpenChat={props.onOpenChat}
       onOpenNote={props.onOpenNote}
-      onViewportContextSync={props.onViewportContextSync}
+      hideMeetingBar={props.hideMeetingBar}
     />
   );
 }
@@ -634,7 +815,7 @@ interface HeadlessProps {
   readonly onRefresh?: (() => void) | undefined;
   readonly onOpenChat?: (() => void) | undefined;
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
-  readonly onViewportContextSync?: ((ctx: MeetingViewportContext) => void) | undefined;
+  readonly hideMeetingBar?: boolean | undefined;
 }
 
 function WhiteboardHeadlessFallback(props: HeadlessProps) {
@@ -779,23 +960,24 @@ function WhiteboardHeadlessFallback(props: HeadlessProps) {
         </View>
       </View>
 
-      <View class="pointer-events-none absolute top-15 right-3 left-3 z-20 items-center">
-        <WhiteboardMeetingBar
-          noteId={props.noteId}
-          title={props.title}
-          active={props.meetingActive()}
-          readOnly={props.readOnly}
-          elementCount={elements().length}
-          peers={filterRemotePresences(props.presences(), LOCAL_USER_PARTICIPANT)}
-          selectedIds={props.selectedIds()}
-          selectedLabels={props.selectedLabels()}
-          viewport={props.viewport()}
-          onToggle={() => props.meetingActive.set(!untracked(props.meetingActive))}
-          onOpenNote={props.onOpenNote}
-          onViewportContextSync={props.onViewportContextSync}
-          onTemplateApplied={() => props.onRefresh?.()}
-        />
-      </View>
+      <If when={props.hideMeetingBar !== true}>
+        <View class="pointer-events-none absolute top-15 right-3 left-3 z-20 items-center">
+          <WhiteboardMeetingBar
+            noteId={props.noteId}
+            title={props.title}
+            active={props.meetingActive()}
+            readOnly={props.readOnly}
+            elementCount={elements().length}
+            peers={filterRemotePresences(props.presences(), LOCAL_USER_PARTICIPANT)}
+            selectedIds={props.selectedIds()}
+            selectedLabels={props.selectedLabels()}
+            viewport={props.viewport()}
+            onToggle={() => props.meetingActive.set(!untracked(props.meetingActive))}
+            onOpenNote={props.onOpenNote}
+            onTemplateApplied={() => props.onRefresh?.()}
+          />
+        </View>
+      </If>
 
       <View class="min-h-0 min-w-0 flex-1 flex-row">
         <View

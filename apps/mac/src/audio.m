@@ -9,6 +9,7 @@ static AVAudioFormat *pcmFormat;
 static NSUInteger queuedFrames;
 static NSUInteger completedFrames;
 static NSUInteger generation;
+static AVAudioEngine *captureEngine;
 
 static dispatch_queue_t queue(void) {
     static dispatch_once_t once;
@@ -20,17 +21,29 @@ static void failure(char *buffer, size_t capacity, NSString *message) {
     if (capacity) snprintf(buffer, capacity, "%s", message.UTF8String ?: "audio operation failed");
 }
 
-static void stop(void) {
+static void stop_pcm(void) {
     generation++;
     [filePlayer stop];
     filePlayer = nil;
-    [pcmPlayer stop];
-    [pcmEngine stop];
-    pcmPlayer = nil;
-    pcmEngine = nil;
-    pcmFormat = nil;
+    if (pcmPlayer) {
+        [pcmPlayer stop];
+    }
+    if (pcmEngine && pcmEngine != captureEngine) {
+        [pcmEngine stop];
+        pcmPlayer = nil;
+        pcmEngine = nil;
+        pcmFormat = nil;
+    } else if (!captureEngine) {
+        pcmPlayer = nil;
+        pcmEngine = nil;
+        pcmFormat = nil;
+    }
     queuedFrames = 0;
     completedFrames = 0;
+}
+
+static void stop(void) {
+    stop_pcm();
 }
 
 bool vv_audio_play(const char *path, double position, char *error, size_t capacity) {
@@ -78,11 +91,41 @@ void vv_audio_stop(void) { dispatch_sync(queue(), ^{ @autoreleasepool { stop(); 
 bool vv_pcm_start(double rate, unsigned int channels, char *error, size_t capacity) {
     __block bool ok = false;
     dispatch_sync(queue(), ^{ @autoreleasepool {
-        stop();
-        AVAudioEngine *engine = [[AVAudioEngine alloc] init];
-        AVAudioPlayerNode *player = [[AVAudioPlayerNode alloc] init];
+        // Fast barge-in path: reuse the shared VPIO captureEngine + pcmPlayer when format matches.
+        if (captureEngine && pcmEngine == captureEngine && pcmPlayer && pcmFormat &&
+            pcmFormat.sampleRate == rate && pcmFormat.channelCount == channels) {
+            generation++;
+            [pcmPlayer stop];
+            queuedFrames = 0;
+            completedFrames = 0;
+            [pcmPlayer play];
+            ok = true;
+            return;
+        }
+        stop_pcm();
         AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:channels];
         if (!format) { failure(error, capacity, @"invalid PCM format"); return; }
+        AVAudioPlayerNode *player = [[AVAudioPlayerNode alloc] init];
+        if (captureEngine) {
+            // Share the active VPIO engine so macOS acoustic echo cancellation has the playback reference.
+            [captureEngine attachNode:player];
+            [captureEngine connect:player to:captureEngine.mainMixerNode format:format];
+            if (!captureEngine.isRunning) {
+                NSError *problem = nil;
+                if (![captureEngine startAndReturnError:&problem]) {
+                    [captureEngine detachNode:player];
+                    failure(error, capacity, problem.localizedDescription);
+                    return;
+                }
+            }
+            [player play];
+            pcmEngine = captureEngine;
+            pcmPlayer = player;
+            pcmFormat = format;
+            ok = true;
+            return;
+        }
+        AVAudioEngine *engine = [[AVAudioEngine alloc] init];
         [engine attachNode:player];
         [engine connect:player to:engine.mainMixerNode format:format];
         NSError *problem = nil;
@@ -125,7 +168,6 @@ bool vv_pcm_append(const unsigned char *bytes, size_t length, char *error, size_
     return ok;
 }
 
-static AVAudioEngine *captureEngine;
 static NSLock *captureLock;
 static NSMutableData *captured;
 static bool captureOverflow;
@@ -158,11 +200,19 @@ bool vv_capture_start(char *error, size_t capacity) {
         if (![input setVoiceProcessingEnabled:YES error:&voiceProblem]) { failure(error, capacity, voiceProblem.localizedDescription); return; }
         AVAudioFormat *source = [input outputFormatForBus:0];
         if (source.sampleRate <= 0 || source.channelCount == 0) { failure(error, capacity, @"no microphone input is available"); return; }
+        // macOS VoiceProcessingIO exposes a 9-channel (or 3-channel on MacBook Pro) discrete bus;
+        // AVAudioConverter silently outputs all zeros when downmixing discrete multi-channel buses to mono.
+        // Extract channel 0 into a mono buffer at the hardware rate before resampling to 16 kHz.
+        AVAudioFormat *monoSource = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:source.sampleRate channels:1];
         AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:16000 channels:1];
-        AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:source toFormat:format];
+        AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:monoSource toFormat:format];
         if (!converter) { failure(error, capacity, @"microphone format conversion is unavailable"); return; }
         [input installTapOnBus:0 bufferSize:1024 format:source block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
             @autoreleasepool {
+                if (!buffer.floatChannelData || buffer.frameLength == 0) return;
+                AVAudioPCMBuffer *mono = [[AVAudioPCMBuffer alloc] initWithPCMFormat:monoSource frameCapacity:buffer.frameLength];
+                mono.frameLength = buffer.frameLength;
+                memcpy(mono.floatChannelData[0], buffer.floatChannelData[0], buffer.frameLength * sizeof(float));
                 AVAudioFrameCount count = (AVAudioFrameCount)ceil(buffer.frameLength * 16000.0 / source.sampleRate) + 16;
                 AVAudioPCMBuffer *output = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:count];
                 __block bool supplied = false;
@@ -171,7 +221,7 @@ bool vv_capture_start(char *error, size_t capacity) {
                     if (supplied) { *inputStatus = AVAudioConverterInputStatus_NoDataNow; return nil; }
                     supplied = true;
                     *inputStatus = AVAudioConverterInputStatus_HaveData;
-                    return buffer;
+                    return mono;
                 }];
                 [captureLock lock];
                 if (result == AVAudioConverterOutputStatus_Error || captured.length + output.frameLength * 2 > 16000 * 2 * 5) {
@@ -217,8 +267,19 @@ long vv_capture_read(unsigned char *bytes, size_t capacity) {
 void vv_capture_stop(void) {
     dispatch_sync(queue(), ^{ @autoreleasepool {
         if (captureEngine) {
+            if (pcmPlayer) {
+                [pcmPlayer stop];
+            }
             [captureEngine.inputNode removeTapOnBus:0];
             [captureEngine stop];
+            if (pcmEngine == captureEngine) {
+                pcmPlayer = nil;
+                pcmEngine = nil;
+                pcmFormat = nil;
+                queuedFrames = 0;
+                completedFrames = 0;
+                generation++;
+            }
             captureEngine = nil;
         }
         [captureLock lock]; [captured setLength:0]; [captureLock unlock];
