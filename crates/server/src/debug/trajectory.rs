@@ -419,31 +419,7 @@ impl SilentErrorMatcher<'_> {
             match &native.kind {
                 OarEventKind::Error { message, .. } => self.record_raw(message),
                 OarEventKind::TurnFinished { reason: StopReason::Error, .. } => self.record_static("turn_finished: error"),
-                OarEventKind::SessionStarted { .. }
-                | OarEventKind::TurnStarted { .. }
-                | OarEventKind::TextDelta { .. }
-                | OarEventKind::ThinkingDelta { .. }
-                | OarEventKind::ToolCallStarted { .. }
-                | OarEventKind::ToolCallFinished { .. }
-                | OarEventKind::SubagentSpawned { .. }
-                | OarEventKind::SubagentWait { .. }
-                | OarEventKind::SubagentMessage { .. }
-                | OarEventKind::SubagentPlanUpdated { .. }
-                | OarEventKind::SubagentStatusChanged { .. }
-                | OarEventKind::FileChanged { .. }
-                | OarEventKind::PermissionRequested { .. }
-                | OarEventKind::PermissionResolved { .. }
-                | OarEventKind::InteractionRequested { .. }
-                | OarEventKind::InteractionResolved { .. }
-                | OarEventKind::Question { .. }
-                | OarEventKind::PlanProposed { .. }
-                | OarEventKind::PermissionModeChanged { .. }
-                | OarEventKind::CommandsAvailable { .. }
-                | OarEventKind::ContextCompacted { .. }
-                | OarEventKind::ToolImages { .. }
-                | OarEventKind::HookNotice { .. }
-                | OarEventKind::TurnFinished { .. }
-                | OarEventKind::SessionEnded => {}
+                _ => {}
             }
             if self.is_done() {
                 return;
@@ -779,17 +755,16 @@ fn fold_trajectory(
     }
 
     if let Some(loaded) = voyage {
-        if turn_states.is_empty() {
-            let mut active_span: Option<&str> = None;
-            for rec in &loaded.records {
-                let ts = rec.received_at as i64;
+        let mut active_span: Option<&str> = None;
+        for rec in &loaded.records {
+            let ts = rec.received_at as i64;
+            let (voyage_tokens, target_idx) = if turn_states.is_empty() {
                 updated_at = updated_at.max(ts);
-                let voyage_tokens = tokens_from_voyage_record(rec);
-                if let Some(tokens) = &voyage_tokens {
-                    merge_tokens(&mut total_tokens, tokens);
+                let tokens = tokens_from_voyage_record(rec);
+                if let Some(t) = &tokens {
+                    merge_tokens(&mut total_tokens, t);
                 }
-                if let Some((redactor, count)) = &mut detail_redactor {
-                    record_voyage_agent_path(rec, redactor, count, &mut subagent_paths);
+                let idx = detail_redactor.as_mut().map(|(redactor, count)| {
                     let prompt = voyage_turn_prompt(rec).map(|p| redactor.redact_owned(p, count));
                     let span_changed = !rec.span_id.is_empty() && active_span.is_some_and(|s| s != rec.span_id);
                     let start_new = turns.is_empty() || prompt.is_some() || span_changed;
@@ -799,59 +774,45 @@ fn fold_trajectory(
                     if !rec.span_id.is_empty() && (start_new || active_span.is_none()) {
                         active_span = Some(rec.span_id.as_str());
                     }
-                    if let Some(cur) = turns.last_mut() {
-                        cur.ended_at = Some(cur.ended_at.map_or(ts, |end| end.max(ts)));
-                        if let Some(tokens) = &voyage_tokens {
-                            merge_tokens(&mut cur.tokens, tokens);
-                        }
-                        let clean_raw = redacted_raw_text(rec, redactor, count);
-                        SilentErrorMatcher::Collect {
-                            redactor,
-                            redacted_count: count,
-                            out: &mut cur.silent_errors,
-                        }
-                        .scan_voyage_record(rec, clean_raw.as_deref());
-                        if !cur.silent_errors.is_empty() {
-                            has_silent_error = true;
-                        }
-                        cur.raw_entries.push(raw_entry_of(rec, clean_raw, redactor, count));
-                    }
-                } else {
-                    SilentErrorMatcher::Any(&mut has_silent_error).scan_voyage_record(rec, None);
-                }
-            }
-        } else {
-            for rec in &loaded.records {
+                    turns.len() - 1
+                });
+                (tokens, idx)
+            } else {
                 let idx = find_turn_index(&turn_states, &rec.span_id, rec.received_at);
                 let need_tokens = turn_states.get(idx).is_some_and(|st| !st.has_tokens);
-                let voyage_tokens = need_tokens.then(|| tokens_from_voyage_record(rec)).flatten();
-                if let Some(tokens) = &voyage_tokens {
-                    merge_tokens(&mut total_tokens, tokens);
+                let tokens = need_tokens.then(|| tokens_from_voyage_record(rec)).flatten();
+                if let Some(t) = &tokens {
+                    merge_tokens(&mut total_tokens, t);
                     if let Some(st) = turn_states.get_mut(idx) {
                         st.has_tokens = true;
                     }
                 }
-                if let Some((redactor, count)) = &mut detail_redactor {
-                    record_voyage_agent_path(rec, redactor, count, &mut subagent_paths);
-                    if let Some(cur) = turns.get_mut(idx) {
-                        if let Some(tokens) = &voyage_tokens {
-                            merge_tokens(&mut cur.tokens, tokens);
-                        }
-                        let clean_raw = redacted_raw_text(rec, redactor, count);
-                        SilentErrorMatcher::Collect {
-                            redactor,
-                            redacted_count: count,
-                            out: &mut cur.silent_errors,
-                        }
-                        .scan_voyage_record(rec, clean_raw.as_deref());
-                        if !cur.silent_errors.is_empty() {
-                            has_silent_error = true;
-                        }
-                        cur.raw_entries.push(raw_entry_of(rec, clean_raw, redactor, count));
+                (tokens, Some(idx))
+            };
+
+            if let Some((redactor, count)) = &mut detail_redactor {
+                record_voyage_agent_path(rec, redactor, count, &mut subagent_paths);
+                if let Some(cur) = target_idx.and_then(|idx| turns.get_mut(idx)) {
+                    if turn_states.is_empty() {
+                        cur.ended_at = Some(cur.ended_at.map_or(ts, |end| end.max(ts)));
                     }
-                } else {
-                    SilentErrorMatcher::Any(&mut has_silent_error).scan_voyage_record(rec, None);
+                    if let Some(tokens) = &voyage_tokens {
+                        merge_tokens(&mut cur.tokens, tokens);
+                    }
+                    let clean_raw = redacted_raw_text(rec, redactor, count);
+                    SilentErrorMatcher::Collect {
+                        redactor,
+                        redacted_count: count,
+                        out: &mut cur.silent_errors,
+                    }
+                    .scan_voyage_record(rec, clean_raw.as_deref());
+                    if !cur.silent_errors.is_empty() {
+                        has_silent_error = true;
+                    }
+                    cur.raw_entries.push(raw_entry_of(rec, clean_raw, redactor, count));
                 }
+            } else {
+                SilentErrorMatcher::Any(&mut has_silent_error).scan_voyage_record(rec, None);
             }
         }
         updated_at = max_voyage_updated_at(updated_at, loaded);
@@ -918,6 +879,36 @@ fn touch_subagent_time(acc: &mut SubagentNodeAccum, ts: i64) {
     }
 }
 
+fn upsert_subagent_node<'a>(
+    nodes: &'a mut BTreeMap<String, SubagentNodeAccum>,
+    id: &str,
+    parent_id: Option<String>,
+    path: String,
+    label: String,
+    agent_name: Option<String>,
+    default_status: Option<&str>,
+) -> &'a mut SubagentNodeAccum {
+    let parent = parent_id.filter(|p| p != id);
+    let entry = nodes.entry(id.to_owned()).or_insert_with(|| SubagentNodeAccum {
+        parent_id: parent.clone(),
+        path,
+        label: label.clone(),
+        agent_name: agent_name.clone(),
+        status: default_status.map(str::to_owned),
+        ..Default::default()
+    });
+    if entry.parent_id.is_none() {
+        entry.parent_id = parent;
+    }
+    if entry.agent_name.is_none() {
+        entry.agent_name = agent_name;
+    }
+    if entry.label.is_empty() {
+        entry.label = label;
+    }
+    entry
+}
+
 fn build_subagent_nodes(
     meta: Option<&SessionStateMeta>,
     turns: &[DebugTrajectoryTurn],
@@ -940,15 +931,8 @@ fn build_subagent_nodes(
                 prefix.push('/');
             }
             prefix.push_str(&clean_seg);
-            let entry = nodes.entry(prefix.clone()).or_insert_with(|| SubagentNodeAccum {
-                parent_id: parent.clone(),
-                path: prefix.clone(),
-                label: clean_seg.clone(),
-                ..Default::default()
-            });
-            if idx > 0 && entry.parent_id.is_none() {
-                entry.parent_id = parent.clone();
-            }
+            let p = (idx > 0).then(|| parent.clone()).flatten().or_else(|| parent.clone());
+            upsert_subagent_node(nodes, &prefix, p, prefix.clone(), clean_seg, None, None);
             parent = Some(prefix.clone());
         }
         parent
@@ -968,22 +952,7 @@ fn build_subagent_nodes(
                 .map(|p| redactor.redact_str(p, count));
             let agent_name = thread.agent_name.as_deref().map(|n| redactor.redact_str(n, count));
             let label = agent_name.clone().unwrap_or_else(|| id.clone());
-            let entry = nodes.entry(id.clone()).or_insert_with(|| SubagentNodeAccum {
-                parent_id: parent_id.clone(),
-                path: id.clone(),
-                label: label.clone(),
-                agent_name: agent_name.clone(),
-                ..Default::default()
-            });
-            if entry.parent_id.is_none() {
-                entry.parent_id = parent_id;
-            }
-            if entry.agent_name.is_none() {
-                entry.agent_name = agent_name;
-            }
-            if entry.label.is_empty() {
-                entry.label = label;
-            }
+            let entry = upsert_subagent_node(&mut nodes, &id, parent_id, id.clone(), label, agent_name, None);
             if let Some(status) = thread.status {
                 entry.status = Some(subagent_status_str(status).to_string());
             }
@@ -997,12 +966,7 @@ fn build_subagent_nodes(
                 continue;
             };
             let tid = redactor.redact_str(raw_tid, count);
-            let entry = nodes.entry(tid.clone()).or_insert_with(|| SubagentNodeAccum {
-                parent_id: None,
-                path: tid.clone(),
-                label: tid.clone(),
-                ..Default::default()
-            });
+            let entry = upsert_subagent_node(&mut nodes, &tid, None, tid.clone(), tid.clone(), None, None);
             entry.turns.insert(turn.index);
             entry.event_count += 1;
             touch_subagent_time(entry, ev.time);
@@ -1041,20 +1005,9 @@ fn build_subagent_nodes(
                             continue;
                         }
                         let agent_clean = agent_name.as_deref().map(|n| redactor.redact_str(n, count));
-                        let entry = nodes.entry(id.clone()).or_insert_with(|| SubagentNodeAccum {
-                            parent_id: parent_from_rec.clone().filter(|p| p != &id),
-                            path: parent_from_rec.as_ref().map_or_else(|| id.clone(), |p| format!("{p}/{id}")),
-                            label: agent_clean.clone().unwrap_or_else(|| id.clone()),
-                            agent_name: agent_clean.clone(),
-                            status: Some("running".to_string()),
-                            ..Default::default()
-                        });
-                        if entry.parent_id.is_none() {
-                            entry.parent_id = parent_from_rec.clone().filter(|p| p != &id);
-                        }
-                        if entry.agent_name.is_none() {
-                            entry.agent_name = agent_clean;
-                        }
+                        let path = parent_from_rec.as_ref().map_or_else(|| id.clone(), |p| format!("{p}/{id}"));
+                        let label = agent_clean.clone().unwrap_or_else(|| id.clone());
+                        let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), path, label, agent_clean, Some("running"));
                         touch_subagent_time(entry, rec.received_at as i64);
                         if let Some(trace) = rec.trace_id.as_ref() {
                             entry.trace_ids.insert(trace.clone());
@@ -1065,12 +1018,7 @@ fn build_subagent_nodes(
                         if id.is_empty() {
                             continue;
                         }
-                        let entry = nodes.entry(id.clone()).or_insert_with(|| SubagentNodeAccum {
-                            parent_id: parent_from_rec.clone().filter(|p| p != &id),
-                            path: id.clone(),
-                            label: id.clone(),
-                            ..Default::default()
-                        });
+                        let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), id.clone(), id.clone(), None, None);
                         entry.status = Some(oar_subagent_status_str(status).to_string());
                         touch_subagent_time(entry, rec.received_at as i64);
                     }
@@ -1079,12 +1027,7 @@ fn build_subagent_nodes(
                     | OarEventKind::SubagentPlanUpdated { thread_id, .. } => {
                         let id = redactor.redact_str(thread_id.trim(), count);
                         if !id.is_empty() {
-                            let entry = nodes.entry(id.clone()).or_insert_with(|| SubagentNodeAccum {
-                                parent_id: parent_from_rec.clone().filter(|p| p != &id),
-                                path: id.clone(),
-                                label: id.clone(),
-                                ..Default::default()
-                            });
+                            let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), id.clone(), id.clone(), None, None);
                             touch_subagent_time(entry, rec.received_at as i64);
                         }
                     }
