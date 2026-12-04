@@ -542,6 +542,7 @@ impl<'ast> Visit<'ast> for FileCollector<'_> {
                     continue;
                 }
                 self.inspect_fn(format!("{owner}::{}", sig.ident), sig, block);
+                visit::visit_block(self, block);
             }
         }
     }
@@ -551,6 +552,8 @@ impl<'ast> Visit<'ast> for FileCollector<'_> {
             return;
         }
         self.inspect_fn(node.sig.ident.to_string(), &node.sig, &node.block);
+        // Recurse into block so local `impl Trait for LocalStruct` items are counted.
+        visit::visit_block(self, &node.block);
     }
 
     fn visit_item(&mut self, item: &'ast Item) {
@@ -620,6 +623,12 @@ fn compute_lcom4_clusters(field_names: &[String], fn_field_sets: &[BTreeSet<Stri
 pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
     let mut rust_files = Vec::new();
     collect_rust_files(root, &root.join("crates"), opts.crate_filter.as_deref(), &mut rust_files);
+    // When scanning the full workspace, also collect trait impls from `apps/` so host-side
+    // implementations (e.g. `apps/mac` implementing `HostDebugBridge` / `Outlet`) are counted.
+    let mut app_rust_files = Vec::new();
+    if opts.crate_filter.is_none() {
+        collect_rust_files(root, &root.join("apps"), None, &mut app_rust_files);
+    }
 
     let mut files_parsed = 0usize;
     let mut parse_errors = 0usize;
@@ -665,6 +674,20 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         }
         all_functions.extend(collector.functions);
         value_leaks.extend(collector.value_leaks);
+    }
+
+    for rel in &app_rust_files {
+        let Ok(src) = fs::read_to_string(root.join(rel)) else { continue };
+        let Ok(parsed) = syn::parse_file(&src) else { continue };
+        let mut collector = FileCollector::new(rel);
+        collector.visit_file(&parsed);
+        for (trait_name, is_prod) in collector.trait_impls {
+            if is_prod {
+                *trait_prod_impls.entry(trait_name).or_insert(0) += 1;
+            } else {
+                *trait_test_impls.entry(trait_name).or_insert(0) += 1;
+            }
+        }
     }
 
     let total_structs = all_structs.len();
