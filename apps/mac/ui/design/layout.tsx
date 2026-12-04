@@ -636,6 +636,14 @@ export function Region(props: {
   );
 }
 
+/** Resolves `contentClass` for `<Scroll>`, defaulting horizontal scrollers to `flex-row`. */
+export function resolveScrollContentClass(horizontal: boolean | undefined, contentClass: string | undefined): string | undefined {
+  if (horizontal !== true) return contentClass;
+  if (contentClass === undefined || contentClass === "") return "flex-row";
+  if (/\bflex-(?:row|col)\b/u.test(contentClass)) return contentClass;
+  return `flex-row ${contentClass}`;
+}
+
 /** Scroll container whose `testID` auto-registers with VDP as a `region`. */
 export function Scroll(props: BaseScrollProps) {
   let scrollRef: ViewRef | undefined;
@@ -659,7 +667,7 @@ export function Scroll(props: BaseScrollProps) {
       testID={props.testID}
       horizontal={props.horizontal}
       class={props.class}
-      contentClass={props.contentClass}
+      contentClass={resolveScrollContentClass(props.horizontal, props.contentClass)}
       contentStyle={props.contentStyle}
       style={props.style}
       onScroll={props.onScroll}

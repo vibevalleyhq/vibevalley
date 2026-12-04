@@ -2,6 +2,7 @@ import "../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
 import { SCENARIO_NOW } from "../fixtures/scenarios";
+import { resolveScrollContentClass } from "./layout";
 
 test("Empty supports 4-state hierarchy, dual-layer microcopy, shortcut caps, secondary action, and 200ms anti-flash gate", async () => {
   const app = await open("./layout.story.tsx", {
@@ -85,4 +86,13 @@ test("regression: Split edge puts the list's heading on the same line as the det
   const heading = app.layout("id:split-list >> text:Channels")!;
   const card = app.layout("id:split-card")!;
   expect(Math.abs(heading.y - card.y)).toBeLessThanOrEqual(1);
+});
+
+test("resolveScrollContentClass defaults horizontal scroll containers to flex-row", () => {
+  expect(resolveScrollContentClass(undefined, undefined)).toBeUndefined();
+  expect(resolveScrollContentClass(false, "gap-2")).toBe("gap-2");
+  expect(resolveScrollContentClass(true, undefined)).toBe("flex-row");
+  expect(resolveScrollContentClass(true, "gap-2")).toBe("flex-row gap-2");
+  expect(resolveScrollContentClass(true, "min-w-full flex-row")).toBe("min-w-full flex-row");
+  expect(resolveScrollContentClass(true, "flex-col gap-1")).toBe("flex-col gap-1");
 });
