@@ -1,5 +1,4 @@
-import { Clipboard, computed, signal, Text, View, type InputRef, type ViewRef } from "nsh";
-import { Input } from "nsh/base";
+import { Clipboard, computed, signal, Text, View } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
 import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
@@ -10,11 +9,8 @@ import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
-import { EditSession } from "../../../design/Layer";
 import { Markdown } from "../../../design/Markdown";
-import { motionClass } from "../../../design/motion";
 import { TextLink } from "../../../design/TextLink";
-import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
@@ -22,14 +18,12 @@ import { useAgent } from "../../../infra/agents";
 import { api, background } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { dateClockText, shortMomentText } from "../../../infra/base/format";
-import { useTimeout } from "../../../infra/base/timer";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
 import { plainText } from "../../../infra/rich";
 import { Link as A } from "../../../infra/router";
-import { createEffect, createMemo, untrack } from "../../../infra/solid";
+import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
-import { useVdpNode } from "../../../infra/vdpProbe";
 import { SubagentProgress } from "../../agent";
 import { IssueBodyEditor, issueLinksQuery, useNotes } from "../../note";
 import { createIssueActs } from "../model/acts";
@@ -49,22 +43,11 @@ import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
 import { GitHubCard } from "./GitHubCard";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
-import {
-  BlockedByChips,
-  BlockedByPicker,
-  DatePropertyEditor,
-  OwnerMark,
-  OwnerPicker,
-  ParentPicker,
-  RelationChips,
-  RelationsPicker,
-  SubIssuesSection,
-  TagEditor,
-  useOwnerLabel,
-} from "./IssueMetaControls";
+import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, SubIssuesSection, useOwnerLabel } from "./IssueMetaControls";
 import { AnswerView, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
 import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
+import { IssueRelationProperties, TodoTitle } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
 
@@ -172,7 +155,14 @@ export function IssueDetail(props: {
     <View>
       <IssueTrail parentId={live().parent} parent={parent()} onOpenParent={openIssue} />
       <View class="flex-row flex-wrap items-baseline gap-x-2">
-        <IssueTitle shown={s().title} full={live().title} editable={s().open} state={labeled().state("title")} onSave={(title) => setLabel({ title })} />
+        <TodoTitle
+          shown={s().title}
+          value={live().title}
+          editable={s().open}
+          state={labeled().state("title")}
+          showSaveStatus
+          onCommit={(title) => setLabel({ title })}
+        />
       </View>
       {/* The status lives in the panel's status row; the line under the title keeps only what that row does not say. */}
       <View
@@ -664,62 +654,25 @@ export function IssueDetail(props: {
           </Property>
         )}
       </If>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
-        <ParentPicker
-          issueId={props.issue.id}
-          parentId={live().parent ?? ""}
-          allIssues={issues()}
-          disabled={busy() || !s().open}
-          state={labeled().state("parent")}
-          onChange={(parent) => setLabel({ parent })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.deps.blockedBy")} icon={<Icon name="lock" size={13} tone="muted" />} inset>
-        <BlockedByPicker
-          issueId={props.issue.id}
-          blockedBy={live().blockedBy}
-          allIssues={issues()}
-          disabled={busy() || !s().open}
-          state={labeled().state("blockedBy")}
-          onOpen={openIssue}
-          onChange={(blockedBy) => setLabel({ blockedBy })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.relations.title")} icon={<Icon name="branch" size={13} tone="muted" />} inset>
-        <RelationsPicker
-          issueId={props.issue.id}
-          relations={live().relations ?? []}
-          allIssues={issues()}
-          disabled={busy() || !s().open}
-          state={labeled().state("relations")}
-          onOpen={openIssue}
-          onChange={(relations) => setLabel({ relations })}
-        />
-      </Property>
-      <Property align="start" label={t("web.issue.tags.label")} icon={<Icon name="catalog" size={13} tone="muted" />} inset>
-        <TagEditor tags={live().tags ?? []} disabled={busy() || !s().open} onChange={(tags) => setLabel({ tags })} />
-      </Property>
-      <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
-        <DatePropertyEditor
-          label={t("web.issue.dates.startAt")}
-          value={live().startAt}
-          disabled={busy() || !s().open}
-          testid="issue-start-at"
-          maxMs={live().dueAt}
-          onCommit={(startAt) => setLabel({ startAt })}
-        />
-      </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
-        <DatePropertyEditor
-          label={t("web.issue.dates.dueAt")}
-          value={live().dueAt}
-          disabled={busy() || !s().open}
-          testid="issue-due-at"
-          minMs={live().startAt}
-          onCommit={(dueAt) => setLabel({ dueAt })}
-        />
-      </Property>
+      <IssueRelationProperties
+        issueId={props.issue.id}
+        parentId={live().parent ?? ""}
+        blockedBy={live().blockedBy}
+        relations={live().relations ?? []}
+        tags={live().tags ?? []}
+        startAt={live().startAt}
+        dueAt={live().dueAt}
+        allIssues={issues()}
+        disabled={busy() || !s().open}
+        fieldState={(f) => labeled().state(f)}
+        onOpen={openIssue}
+        onParent={(parent) => setLabel({ parent })}
+        onBlockedBy={(blockedBy) => setLabel({ blockedBy })}
+        onRelations={(relations) => setLabel({ relations })}
+        onTags={(tags) => setLabel({ tags })}
+        onStartAt={(startAt) => setLabel({ startAt })}
+        onDueAt={(dueAt) => setLabel({ dueAt })}
+      />
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
         <Text class="text-sm text-muted tabular-nums">{dateClockText(props.issue.createdAt, now())}</Text>
       </Property>
@@ -823,126 +776,4 @@ export function IssueDetail(props: {
     </>
   );
   return <IssueSheet heading={heading} main={main} side={side} />;
-}
-
-/** The issue's title, renamed in place while the issue is open with isomorphic view/edit box model (0px jump). */
-function IssueTitle(props: { shown: string; full: string; editable: boolean; state: "pending" | "failed" | undefined; onSave: (title: string) => void }) {
-  const editing = signal(false);
-  const savedBadge = signal(false);
-  const clearSaved = useTimeout();
-  let wasPending = false;
-  createEffect(
-    () => props.state,
-    (next) => {
-      if (next === "pending") {
-        wasPending = true;
-        savedBadge.set(false);
-      } else if (wasPending && next === undefined) {
-        wasPending = false;
-        savedBadge.set(true);
-        clearSaved(() => savedBadge.set(false), 1800);
-      } else if (next === "failed") {
-        wasPending = false;
-      }
-    },
-    { defer: true },
-  );
-  let titleTrigger: ViewRef | undefined;
-  useVdpNode({ testId: "issue-title-trigger", role: "button", getRef: () => titleTrigger });
-  let typed = "";
-  const finish = (keep: boolean) => {
-    if (!editing()) return;
-    editing.set(false);
-    const title = typed.replace(/[\r\n]+/gu, " ").trim();
-    if (keep && title !== "" && title !== props.full) props.onSave(title);
-  };
-  return (
-    <View class="min-w-0 flex-1">
-      <If
-        when={editing()}
-        else={
-          <View style={props.state === "pending" ? { opacity: 0.72 } : undefined}>
-            <If
-              when={props.editable}
-              else={
-                <View class="-mx-2 w-full rounded-md border border-transparent px-2 py-1">
-                  <Text role="header" testID="issue-title" class="text-2xl leading-snug font-semibold text-ink">
-                    {props.shown}
-                  </Text>
-                </View>
-              }
-            >
-              <View
-                ref={(el) => {
-                  titleTrigger = el;
-                }}
-                role="button"
-                testID="issue-title-trigger"
-                accessibilityLabel={t("web.issue.detail.rename")}
-                tooltip={<Bubble text={t("web.issue.detail.rename")} />}
-                onPress={() => {
-                  typed = props.full;
-                  editing.set(true);
-                }}
-                class="-mx-2 w-full rounded-md border border-transparent px-2 py-1 hover:border-line hover:bg-hover"
-              >
-                <Text role="header" testID="issue-title" class="text-2xl leading-snug font-semibold text-ink">
-                  {props.shown}
-                </Text>
-              </View>
-            </If>
-          </View>
-        }
-      >
-        <TitleInput full={props.full} onInput={(v) => (typed = v)} onFinish={finish} />
-      </If>
-      <View testID="issue-title-save-status" class="mt-1 h-4 flex-row items-center gap-1">
-        <If when={props.state === "pending" || savedBadge()}>
-          <If
-            when={props.state === "pending"}
-            else={
-              <>
-                <Icon name="check" size={11} tone="leaf" />
-                <Text class="text-2xs text-leaf">{t("web.agent.saved")}</Text>
-              </>
-            }
-          >
-            <View class={motionClass("animate-spin")}>
-              <Icon name="wait" size={11} tone="muted" />
-            </View>
-            <Text class="text-2xs text-muted">{t("web.agent.saving")}</Text>
-          </If>
-        </If>
-      </View>
-    </View>
-  );
-}
-
-function TitleInput(props: { full: string; onInput: (v: string) => void; onFinish: (keep: boolean) => void }) {
-  const draft = signal(untrack(() => props.full));
-  let input: InputRef | undefined;
-  // While the field is up, a press outside keeps the new title and Escape lets it go.
-  return (
-    <>
-      <EditSession active name="issue-title" inside={() => input} onCommit={() => props.onFinish(true)} onCancel={() => props.onFinish(false)} />
-      <Input
-        ref={(el) => {
-          input = el;
-        }}
-        multiline
-        submitBehavior="submit"
-        testID="issue-title-input"
-        accessibilityLabel={t("web.issue.detail.rename")}
-        value={draft()}
-        autoFocus
-        class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
-        onChange={(e) => {
-          const clean = e.value.replace(/[\r\n]+/gu, " ");
-          draft.set(clean);
-          props.onInput(clean);
-        }}
-        onSubmit={() => props.onFinish(true)}
-      />
-    </>
-  );
 }

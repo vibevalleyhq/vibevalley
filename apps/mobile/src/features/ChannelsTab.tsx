@@ -8,10 +8,11 @@ import { mergeChannelMessages } from "@vibevalley/protocol/store";
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
-import { EmptyPanel, FieldInput, PillButton, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
+import { EmptyPanel, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
 import { WidgetMarkdownText } from "../design/WidgetCard";
 import { createAction } from "../infra/action";
 import { errorMessage, hapticImpact, hapticNotification, type RemoteSession } from "../infra/session";
+import { MobileComposerBar } from "./shared";
 
 interface OptimisticChannelMessage {
   readonly channelId: string;
@@ -335,29 +336,18 @@ export function ChannelsTab(props: {
         <EmptyPanel testID="channel-messages-empty" icon="chat" message={t("web.remote.channel.empty")} />
       </If>
 
-      <View class="flex-row items-center gap-2 border-t border-line bg-side px-3.5 py-2.5">
-        <FieldInput
-          testID="channel-reply-input"
-          placeholder={t("web.remote.channel.replyPlaceholder")}
-          value={draft()}
-          onInput={(v) => draft.set(v)}
-          onSubmit={() => {
-            void sendReply();
-          }}
-          class="min-w-0 flex-1"
-        />
-        <PillButton
-          testID="channel-reply-send"
-          tone="primary"
-          size="sm"
-          icon="send"
-          label={t("web.remote.channel.send")}
-          disabled={!canSend()}
-          onPress={() => {
-            void sendReply();
-          }}
-        />
-      </View>
+      <MobileComposerBar
+        inputTestID="channel-reply-input"
+        sendTestID="channel-reply-send"
+        placeholder={t("web.remote.channel.replyPlaceholder")}
+        sendLabel={t("web.remote.channel.send")}
+        value={draft()}
+        canSend={canSend()}
+        onInput={(v) => draft.set(v)}
+        onSend={() => {
+          void sendReply();
+        }}
+      />
     </View>
   );
 
