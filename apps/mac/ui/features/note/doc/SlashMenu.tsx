@@ -1,4 +1,4 @@
-import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -6,6 +6,7 @@ import { Icon } from "../../../design/Icon";
 import { FloatingPanel } from "../../../design/Layer";
 import { Kbd } from "../../../design/layout";
 import { useVdpNode } from "../../../infra/vdpProbe";
+import { useFloatingListNav } from "./blockEditorShared";
 import {
   filterSlashCommands,
   groupSlashCommands,
@@ -27,7 +28,6 @@ interface SlashMenuProps {
 }
 
 export function SlashMenu(props: SlashMenuProps) {
-  const activeIndex = signal(0);
   const showMore = signal(false);
 
   const hasQuery = computed(() => props.query.trim().length > 0);
@@ -40,6 +40,17 @@ export function SlashMenu(props: SlashMenuProps) {
   const grouped = computed(() => groupSlashCommands(partitioned().visible));
   const flatItems = computed(() => grouped().flatMap((g) => g.items));
 
+  const activeIndex = useFloatingListNav({
+    open: () => props.open,
+    items: flatItems,
+    resetKey: () => props.query,
+    onSelect: (chosen) => {
+      setPendingSlashColumnCount(chosen.columnCount);
+      props.onSelect(chosen);
+    },
+    onClose: () => props.onClose(),
+  });
+
   effect(() => {
     if (!props.open) {
       showMore.set(false);
@@ -48,56 +59,6 @@ export function SlashMenu(props: SlashMenuProps) {
     }
     const active = flatItems()[activeIndex()];
     setPendingSlashColumnCount(active?.columnCount);
-  });
-
-  effect(() => {
-    const len = flatItems().length;
-    if (len === 0) {
-      activeIndex.set(0);
-    } else if (untracked(activeIndex) >= len) {
-      activeIndex.set(0);
-    }
-  });
-
-  effect(() => {
-    const _q = props.query;
-    void _q;
-    activeIndex.set(0);
-  });
-
-  const isNavActive = computed(() => props.open && flatItems().length > 0);
-  effect(() => {
-    if (!isNavActive()) return;
-    return keymap.bind(
-      {
-        up: () => {
-          const list = untracked(flatItems);
-          if (list.length === 0) return;
-          activeIndex.set((untracked(activeIndex) - 1 + list.length) % list.length);
-        },
-        down: () => {
-          const list = untracked(flatItems);
-          if (list.length === 0) return;
-          activeIndex.set((untracked(activeIndex) + 1) % list.length);
-        },
-        enter: () => {
-          const list = untracked(flatItems);
-          const chosen = list[untracked(activeIndex)];
-          if (chosen !== undefined) {
-            setPendingSlashColumnCount(chosen.columnCount);
-            props.onSelect(chosen);
-          }
-        },
-        escape: () => props.onClose(),
-      },
-      { when: "always" },
-    );
-  });
-
-  const isOpenOnly = computed(() => props.open && flatItems().length === 0);
-  effect(() => {
-    if (!isOpenOnly()) return;
-    return keymap.bind({ escape: () => props.onClose() }, { when: "always" });
   });
 
   let anchor: ViewRef | undefined;

@@ -1,7 +1,3 @@
-use serde::{Deserialize, Serialize};
-#[cfg(feature = "ts-gen")]
-use ts_rs::TS;
-
 use crate::Millis;
 
 /// Default bearer token scope for remote interactive clients (mobile, CLI, remote GUI).
@@ -81,21 +77,19 @@ crate::wire_types! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RemotePairExchangeResult {
-    pub device: RemoteDeviceSummary,
-    pub token: String,
-    pub server_name: String,
-    pub version: String,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct RemotePairExchangeResult {
+        pub device: RemoteDeviceSummary,
+        pub token: String,
+        pub server_name: String,
+        pub version: String,
+    }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteDeviceRevokeRequest {
-    pub id: String,
+    #[derive(Eq)]
+    pub struct RemoteDeviceRevokeRequest {
+        pub id: String,
+    }
 }
 
 crate::wire_types! {
@@ -137,29 +131,25 @@ pub fn contract_fingerprint() -> String {
     format!("{hash:016x}")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteDeviceRotateResult {
-    pub device: RemoteDeviceSummary,
-    pub token: String,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct RemoteDeviceRotateResult {
+        pub device: RemoteDeviceSummary,
+        pub token: String,
+    }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteMediaSignRequest {
-    /// Resource path under `/api/v1/` (e.g. `/api/v1/attachment/<id>`).
-    pub path: String,
-}
+    #[derive(Eq)]
+    pub struct RemoteMediaSignRequest {
+        /// Resource path under `/api/v1/` (e.g. `/api/v1/attachment/<id>`).
+        pub path: String,
+    }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteMediaSignResult {
-    /// Short-lived, resource-scoped signed URL path (`<path>?did=...&exp=...&sig=...`), never containing a long-lived device token.
-    pub url: String,
-    pub expires_at: Millis,
+    #[derive(Eq)]
+    pub struct RemoteMediaSignResult {
+        /// Short-lived, resource-scoped signed URL path (`<path>?did=...&exp=...&sig=...`), never containing a long-lived device token.
+        pub url: String,
+        pub expires_at: Millis,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

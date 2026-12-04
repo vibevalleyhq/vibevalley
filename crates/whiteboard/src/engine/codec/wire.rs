@@ -247,91 +247,67 @@ pub(super) fn encode_endpoint(ep: &ArrowEndpoint) -> WireEndpoint {
     }
 }
 
-pub(super) fn parse_align(raw: Option<&str>) -> TextAlign {
-    match raw.map(str::trim).unwrap_or("center").to_ascii_lowercase().as_str() {
-        "left" => TextAlign::Left,
-        "right" => TextAlign::Right,
-        _ => TextAlign::Center,
-    }
+macro_rules! codec_enum {
+    (
+        $parse_fn:ident / $str_fn:ident : $ty:ty, default = $default:expr => {
+            $( $variant:ident => $wire:literal $(| $alias:literal)* ),+ $(,)?
+        }
+    ) => {
+        pub(super) fn $parse_fn(raw: Option<&str>) -> $ty {
+            match raw.map(str::trim).unwrap_or("").to_ascii_lowercase().as_str() {
+                $( $wire $(| $alias)* => <$ty>::$variant, )+
+                _ => $default,
+            }
+        }
+
+        pub(super) fn $str_fn(v: $ty) -> &'static str {
+            match v {
+                $( <$ty>::$variant => $wire, )+
+            }
+        }
+    };
 }
 
-pub(super) fn align_str(align: TextAlign) -> &'static str {
-    match align {
-        TextAlign::Left => "left",
-        TextAlign::Center => "center",
-        TextAlign::Right => "right",
-    }
-}
+codec_enum!(parse_align / align_str : TextAlign, default = TextAlign::Center => {
+    Left => "left",
+    Center => "center",
+    Right => "right",
+});
 
-pub(super) fn parse_text_variant(raw: Option<&str>) -> TextVariant {
-    match raw.map(str::trim).unwrap_or("body").to_ascii_lowercase().as_str() {
-        "title" => TextVariant::Title,
-        "subtitle" => TextVariant::Subtitle,
-        "callout" => TextVariant::Callout,
-        _ => TextVariant::Body,
-    }
-}
+codec_enum!(parse_text_variant / text_variant_str : TextVariant, default = TextVariant::Body => {
+    Title => "title",
+    Subtitle => "subtitle",
+    Callout => "callout",
+    Body => "body",
+});
 
-pub(super) fn text_variant_str(v: TextVariant) -> &'static str {
-    match v {
-        TextVariant::Title => "title",
-        TextVariant::Subtitle => "subtitle",
-        TextVariant::Callout => "callout",
-        TextVariant::Body => "body",
-    }
-}
+codec_enum!(parse_shape_kind_opt / shape_str : ShapeKind, default = ShapeKind::Card => {
+    Card => "card",
+    Sticky => "sticky",
+    Rect => "rect",
+    Rounded => "rounded",
+    Diamond => "diamond",
+    Ellipse => "ellipse" | "circle",
+    Pill => "pill",
+    Triangle => "triangle",
+    Cylinder => "cylinder",
+});
 
 pub(super) fn parse_shape_kind(raw: &str) -> ShapeKind {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "sticky" => ShapeKind::Sticky,
-        "rect" => ShapeKind::Rect,
-        "rounded" => ShapeKind::Rounded,
-        "diamond" => ShapeKind::Diamond,
-        "ellipse" | "circle" => ShapeKind::Ellipse,
-        "pill" => ShapeKind::Pill,
-        "triangle" => ShapeKind::Triangle,
-        "cylinder" => ShapeKind::Cylinder,
-        _ => ShapeKind::Card,
-    }
+    parse_shape_kind_opt(Some(raw))
 }
 
-pub(super) fn shape_str(s: ShapeKind) -> &'static str {
-    match s {
-        ShapeKind::Card => "card",
-        ShapeKind::Sticky => "sticky",
-        ShapeKind::Rect => "rect",
-        ShapeKind::Rounded => "rounded",
-        ShapeKind::Diamond => "diamond",
-        ShapeKind::Ellipse => "ellipse",
-        ShapeKind::Pill => "pill",
-        ShapeKind::Triangle => "triangle",
-        ShapeKind::Cylinder => "cylinder",
-    }
-}
+codec_enum!(parse_stroke_style / stroke_style_str : StrokeStyle, default = StrokeStyle::Solid => {
+    Solid => "solid",
+    Dashed => "dashed",
+    Dotted => "dotted",
+});
 
-pub(super) fn parse_stroke_style(raw: Option<&str>) -> StrokeStyle {
-    match raw.map(str::trim).unwrap_or("solid").to_ascii_lowercase().as_str() {
-        "dashed" => StrokeStyle::Dashed,
-        "dotted" => StrokeStyle::Dotted,
-        _ => StrokeStyle::Solid,
-    }
-}
-
-pub(super) fn stroke_style_str(s: StrokeStyle) -> &'static str {
-    match s {
-        StrokeStyle::Solid => "solid",
-        StrokeStyle::Dashed => "dashed",
-        StrokeStyle::Dotted => "dotted",
-    }
-}
-
-pub(super) fn parse_arrow_curve(raw: Option<&str>) -> ArrowCurve {
-    match raw.map(str::trim).unwrap_or("smooth").to_ascii_lowercase().as_str() {
-        "orthogonal" | "ortho" => ArrowCurve::Orthogonal,
-        "straight" => ArrowCurve::Straight,
-        _ => ArrowCurve::Smooth,
-    }
-}
+codec_enum!(parse_arrow_curve / arrow_curve_str : ArrowCurve, default = ArrowCurve::Smooth => {
+    Smooth => "smooth",
+    Orthogonal => "orthogonal" | "ortho",
+    Straight => "straight",
+});
 
 pub(super) fn parse_arrow_head(raw: Option<&str>, fallback: ArrowHead) -> ArrowHead {
     match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {

@@ -359,30 +359,28 @@ crate::wire_types! {
     }
 }
 
-/// One message as the channel feed folder needs it (`vibevalley_core::channel::fold_feed`): no text or payloads cross the bridge.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct FeedFoldEntry {
-    /// Who said it; empty for a notice, which never joins a run.
-    pub sender: String,
-    pub at: i64,
-    /// Calendar day bucket (local `YYYY-M-D`): a new day starts with a day line.
-    pub day_key: String,
-    pub is_reply: bool,
-    pub has_reactions: bool,
-    pub starts_thread: bool,
-}
+crate::wire_types! {
+    /// One message as the channel feed folder needs it (`vibevalley_core::channel::fold_feed`): no text or payloads cross the bridge.
+    #[derive(Eq)]
+    pub struct FeedFoldEntry {
+        /// Who said it; empty for a notice, which never joins a run.
+        pub sender: String,
+        pub at: i64,
+        /// Calendar day bucket (local `YYYY-M-D`): a new day starts with a day line.
+        pub day_key: String,
+        pub is_reply: bool,
+        pub has_reactions: bool,
+        pub starts_thread: bool,
+    }
 
-/// How the feed draws one message, in the order the entries came.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct FeedFoldRow {
-    /// Drawn under the previous message's sender header.
-    pub continues: bool,
-    /// A day line goes above it.
-    pub new_day: bool,
+    /// How the feed draws one message, in the order the entries came.
+    #[derive(Copy, Eq)]
+    pub struct FeedFoldRow {
+        /// Drawn under the previous message's sender header.
+        pub continues: bool,
+        /// A day line goes above it.
+        pub new_day: bool,
+    }
 }
 
 /// What a quick-switcher row leads to.
@@ -400,18 +398,18 @@ pub enum SwitchTargetKind {
     Profile,
 }
 
-/// One quick-switcher row (`vibevalley_core::channel::rank_switch_targets` orders them).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct SwitchTarget {
-    pub kind: SwitchTargetKind,
-    /// Channel id, or profile id when no direct channel exists yet.
-    pub id: String,
-    pub label: String,
-    pub hint: String,
-    pub unread: i64,
-    pub at: i64,
+crate::wire_types! {
+    /// One quick-switcher row (`vibevalley_core::channel::rank_switch_targets` orders them).
+    #[derive(Eq)]
+    pub struct SwitchTarget {
+        pub kind: SwitchTargetKind,
+        /// Channel id, or profile id when no direct channel exists yet.
+        pub id: String,
+        pub label: String,
+        pub hint: String,
+        pub unread: i64,
+        pub at: i64,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

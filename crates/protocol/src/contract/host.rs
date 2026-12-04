@@ -1,7 +1,6 @@
 #![allow(clippy::large_enum_variant, clippy::enum_variant_names)]
 
 use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
@@ -766,13 +765,11 @@ crate::wire_types! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostPlaySoundPayload {
-    pub name: HostSoundName,
+crate::wire_types! {
+    #[serde(deny_unknown_fields)]
+    pub struct HostPlaySoundPayload {
+        pub name: HostSoundName,
+    }
 }
 
 crate::wire_types! {
@@ -782,32 +779,25 @@ crate::wire_types! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostSha256Payload {
-    pub text: String,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostSha256Payload {
+        pub text: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostRandomBytesPayload {
-    pub length: u32,
-}
+    #[derive(Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostRandomBytesPayload {
+        pub length: u32,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostQrPayload {
-    pub text: String,
-    pub border: Option<u32>,
+    #[derive(Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostQrPayload {
+        pub text: String,
+        pub border: Option<u32>,
+    }
 }
 
 crate::wire_types! {
@@ -824,28 +814,24 @@ crate::wire_types! {
     }
 }
 
-/// Request payload for `host.appletInstall`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostAppletInstallPayload {
-    pub note_id: String,
-    pub note_type: String,
-    pub app_name: String,
-    #[serde(default)]
-    pub always_on_top: bool,
-}
+crate::wire_types! {
+    /// Request payload for `host.appletInstall`.
+    #[derive(Default, Eq)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostAppletInstallPayload {
+        pub note_id: String,
+        pub note_type: String,
+        pub app_name: String,
+        #[serde(default)]
+        pub always_on_top: bool,
+    }
 
-/// Request payload for `host.appletUninstall` and `host.appletOpen`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostAppletIdPayload {
-    pub note_id: String,
+    /// Request payload for `host.appletUninstall` and `host.appletOpen`.
+    #[derive(Default, Eq)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostAppletIdPayload {
+        pub note_id: String,
+    }
 }
 
 crate::wire_types! {
@@ -858,112 +844,93 @@ crate::wire_types! {
     }
 }
 
-/// Result payload returned by `host.appletOpen`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AppletOpenResult {
-    pub opened: bool,
-    pub bundle_path: String,
-}
+crate::wire_types! {
+    /// Result payload returned by `host.appletOpen`.
+    #[derive(Default, Eq)]
+    pub struct AppletOpenResult {
+        pub opened: bool,
+        pub bundle_path: String,
+    }
 
-/// Request payload for `host.captureWebView`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostCaptureWebViewPayload {
-    pub width: Option<u32>,
-    pub height: Option<u32>,
-}
+    /// Request payload for `host.captureWebView`.
+    #[derive(Default, Eq)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostCaptureWebViewPayload {
+        pub width: Option<u32>,
+        pub height: Option<u32>,
+    }
 
-/// Request payload for `host.vdpDiscover`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostVdpDiscoverPayload {
-    #[serde(default)]
-    pub extra_homes: Option<Vec<String>>,
-}
+    /// Request payload for `host.vdpDiscover`.
+    #[derive(Default, Eq)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostVdpDiscoverPayload {
+        #[serde(default)]
+        pub extra_homes: Option<Vec<String>>,
+    }
 
-/// Request payload for `host.vdpCall`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostVdpCallPayload {
-    #[serde(default)]
-    pub ws_url: Option<String>,
-    #[serde(default)]
-    pub port: Option<u16>,
-    #[serde(default)]
-    pub token: Option<String>,
-    pub method: String,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-gen", ts(optional, type = "unknown"))]
-    pub params: Option<serde_json::Value>,
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub timeout_ms: Option<u64>,
-}
+    /// Request payload for `host.vdpCall`.
+    #[derive(Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct HostVdpCallPayload {
+        #[serde(default)]
+        pub ws_url: Option<String>,
+        #[serde(default)]
+        pub port: Option<u16>,
+        #[serde(default)]
+        pub token: Option<String>,
+        pub method: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(optional, type = "unknown"))]
+        pub params: Option<serde_json::Value>,
+        #[serde(default)]
+        pub session_id: Option<String>,
+        #[serde(default)]
+        pub timeout_ms: Option<u64>,
+    }
 
-/// Captured raster image returned by `host.captureWebView`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostCapturedImage {
-    pub mime: String,
-    pub data: String,
-    pub width: u32,
-    pub height: u32,
-}
+    /// Captured raster image returned by `host.captureWebView`.
+    #[derive(Default, Eq)]
+    pub struct HostCapturedImage {
+        pub mime: String,
+        pub data: String,
+        pub width: u32,
+        pub height: u32,
+    }
 
-/// Status snapshot for the bundled CLI symlink (`host.cliState` / `cliInstall` / `cliRemove`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostCommandLineState {
-    pub command: String,
-    pub link: String,
-    pub installed: bool,
-    pub on_path: bool,
-    pub taken: bool,
-}
+    /// Status snapshot for the bundled CLI symlink (`host.cliState` / `cliInstall` / `cliRemove`).
+    #[derive(Default, Eq)]
+    pub struct HostCommandLineState {
+        pub command: String,
+        pub link: String,
+        pub installed: bool,
+        pub on_path: bool,
+        pub taken: bool,
+    }
 
-/// Encoded QR code grid including its quiet zone (`'1'` = dark, `'0'` = light).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct QrMatrix {
-    pub size: usize,
-    pub rows: Vec<String>,
-}
+    /// Encoded QR code grid including its quiet zone (`'1'` = dark, `'0'` = light).
+    #[derive(Default, Eq)]
+    pub struct QrMatrix {
+        pub size: usize,
+        pub rows: Vec<String>,
+    }
 
-/// Local regular file metadata returned by `host.pickFile`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostLocalFile {
-    pub path: String,
-    pub name: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub size: u64,
-}
+    /// Local regular file metadata returned by `host.pickFile`.
+    #[derive(Default, Eq)]
+    pub struct HostLocalFile {
+        pub path: String,
+        pub name: String,
+        #[serde(rename = "type")]
+        pub kind: String,
+        pub size: u64,
+    }
 
-/// Local directory metadata returned by `host.pickFolder`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostLocalFolder {
-    pub path: String,
-    pub name: String,
-    pub git: bool,
+    /// Local directory metadata returned by `host.pickFolder`.
+    #[derive(Default, Eq)]
+    pub struct HostLocalFolder {
+        pub path: String,
+        pub name: String,
+        pub git: bool,
+    }
 }
 
 /// Native live-voice playback/call phase (`host.voice*`).
@@ -1045,13 +1012,12 @@ pub struct HostSpeechAudioState {
     pub problem: Option<String>,
 }
 
-/// Farm phone call history entry tracked by the diorama shell.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostPhoneCallLog {
-    pub call: super::inbox::InboxItem,
-    pub answered: bool,
+crate::wire_types! {
+    /// Farm phone call history entry tracked by the diorama shell.
+    pub struct HostPhoneCallLog {
+        pub call: super::inbox::InboxItem,
+        pub answered: bool,
+    }
 }
 
 crate::wire_types! {
@@ -1107,30 +1073,25 @@ pub struct HostFarmCalls {
     pub log: Vec<HostPhoneCallLog>,
 }
 
-/// The `host.params` of the farm phone overlay (`farm-phone`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostFarmPhoneParams {
-    pub unfolded: bool,
-    pub calls: HostFarmCalls,
-}
+crate::wire_types! {
+    /// The `host.params` of the farm phone overlay (`farm-phone`).
+    pub struct HostFarmPhoneParams {
+        pub unfolded: bool,
+        pub calls: HostFarmCalls,
+    }
 
-/// The `host.params` of the devtools view: docked in the window or in its own.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostDevToolsParams {
-    pub detached: bool,
-}
+    /// The `host.params` of the devtools view: docked in the window or in its own.
+    #[derive(Default)]
+    pub struct HostDevToolsParams {
+        pub detached: bool,
+    }
 
-/// Where the window's traffic lights leave room for the page's title bar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostTitleBar {
-    pub top: u32,
-    pub left: u32,
+    /// Where the window's traffic lights leave room for the page's title bar.
+    #[derive(Copy, Default, Eq)]
+    pub struct HostTitleBar {
+        pub top: u32,
+        pub left: u32,
+    }
 }
 
 crate::wire_enum! {
@@ -1163,88 +1124,73 @@ crate::wire_enum! {
     }
 }
 
-/// The Dynamic Island settings (`host.island`'s answer, and part of `host.info`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostIslandSettings {
-    pub island_enabled: bool,
-    pub island_trigger_mode: HostIslandTriggerMode,
-    pub island_compact_style: HostIslandCompactStyle,
-    pub island_redact_details: bool,
-    pub island_agent_policies: std::collections::BTreeMap<String, HostIslandAgentPolicy>,
-}
+crate::wire_types! {
+    /// The Dynamic Island settings (`host.island`'s answer, and part of `host.info`).
+    #[derive(Default)]
+    pub struct HostIslandSettings {
+        pub island_enabled: bool,
+        pub island_trigger_mode: HostIslandTriggerMode,
+        pub island_compact_style: HostIslandCompactStyle,
+        pub island_redact_details: bool,
+        pub island_agent_policies: std::collections::BTreeMap<String, HostIslandAgentPolicy>,
+    }
 
-/// What the native host is and the settings it keeps (`host.info`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostInfo {
-    pub version: String,
-    pub title_bar: HostTitleBar,
-    pub mono_font: String,
-    pub mono_fonts: Vec<String>,
-    pub terminal_font_size: f32,
-    pub ui_font_size: f32,
-    pub theme: HostThemeChoice,
-    /// The motion in effect: `off` when the environment turns animation off.
-    pub motion: HostMotionChoice,
-    #[serde(flatten)]
-    pub island: HostIslandSettings,
-    pub capabilities: Vec<HostCapability>,
-}
+    /// What the native host is and the settings it keeps (`host.info`).
+    pub struct HostInfo {
+        pub version: String,
+        pub title_bar: HostTitleBar,
+        pub mono_font: String,
+        pub mono_fonts: Vec<String>,
+        pub terminal_font_size: f32,
+        pub ui_font_size: f32,
+        pub theme: HostThemeChoice,
+        /// The motion in effect: `off` when the environment turns animation off.
+        pub motion: HostMotionChoice,
+        #[serde(flatten)]
+        pub island: HostIslandSettings,
+        pub capabilities: Vec<HostCapability>,
+    }
 
-/// The fonts in effect after `host.font`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostFontSettings {
-    pub mono_font: String,
-    pub terminal_font_size: f32,
-    pub ui_font_size: f32,
-}
+    /// The fonts in effect after `host.font`.
+    #[derive(Default)]
+    pub struct HostFontSettings {
+        pub mono_font: String,
+        pub terminal_font_size: f32,
+        pub ui_font_size: f32,
+    }
 
-/// The terminal pane `host.openTerminal` opened.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostOpenedTerminal {
-    pub terminal_id: String,
-}
+    /// The terminal pane `host.openTerminal` opened.
+    #[derive(Default, Eq)]
+    pub struct HostOpenedTerminal {
+        pub terminal_id: String,
+    }
 
-/// Whether `host.saveFile` wrote the copy (`false`: the user canceled the panel).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostSavedFile {
-    pub saved: bool,
-}
+    /// Whether `host.saveFile` wrote the copy (`false`: the user canceled the panel).
+    #[derive(Copy, Default, Eq)]
+    pub struct HostSavedFile {
+        pub saved: bool,
+    }
 
-/// A local file's bytes (base64), media type and name (`host.readFile`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostFileBytes {
-    pub data: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub name: String,
-}
+    /// A local file's bytes (base64), media type and name (`host.readFile`).
+    #[derive(Default, Eq)]
+    pub struct HostFileBytes {
+        pub data: String,
+        #[serde(rename = "type")]
+        pub kind: String,
+        pub name: String,
+    }
 
-/// VibeValley's bundled Papertrails assets root (`host.assetsDir`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostAssetsDir {
-    pub path: String,
-}
+    /// VibeValley's bundled Papertrails assets root (`host.assetsDir`).
+    #[derive(Default, Eq)]
+    pub struct HostAssetsDir {
+        pub path: String,
+    }
 
-/// Lowercase hex (`host.sha256`, `host.randomBytes`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostHex {
-    pub hex: String,
+    /// Lowercase hex (`host.sha256`, `host.randomBytes`).
+    #[derive(Default, Eq)]
+    pub struct HostHex {
+        pub hex: String,
+    }
 }
 
 /// Why an update has to be installed by hand.
@@ -1324,12 +1270,12 @@ crate::wire_types! {
     }
 }
 
-/// The devtools frame `devtools_visible`: whether the docked overlay is open.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct HostDevToolsVisibility {
-    pub visible: bool,
+crate::wire_types! {
+    /// The devtools frame `devtools_visible`: whether the docked overlay is open.
+    #[derive(Copy, Default, Eq)]
+    pub struct HostDevToolsVisibility {
+        pub visible: bool,
+    }
 }
 
 /// The devtools frame `inspector`: whether the element picker is on, and what it last hit.

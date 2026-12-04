@@ -46,17 +46,17 @@ crate::wire_enum! {
     }
 }
 
-/// Canonical display metadata for one [`PhaseKind`]: semantic tone, default icon, and i18n key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct PhaseSpec {
-    pub kind: PhaseKind,
-    pub tone: PhaseTone,
-    #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
-    pub icon: &'static str,
-    #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
-    pub i18n_key: &'static str,
+crate::wire_types! {
+    /// Canonical display metadata for one [`PhaseKind`]: semantic tone, default icon, and i18n key.
+    #[derive(Copy, Eq)]
+    pub struct PhaseSpec {
+        pub kind: PhaseKind,
+        pub tone: PhaseTone,
+        #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
+        pub icon: &'static str,
+        #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
+        pub i18n_key: &'static str,
+    }
 }
 
 const PHASE_SPECS: [PhaseSpec; 5] = [
@@ -1420,21 +1420,19 @@ crate::wire_types! {
     }
 }
 
-/// One line of command output.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalLine {
-    pub spans: Vec<TerminalSpan>,
-}
+crate::wire_types! {
+    /// One line of command output.
+    #[derive(Eq)]
+    pub struct TerminalLine {
+        pub spans: Vec<TerminalSpan>,
+    }
 
-/// One input field of a tool call as words, for calls the chat has no richer shape for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ToolField {
-    pub key: String,
-    pub value: String,
+    /// One input field of a tool call as words, for calls the chat has no richer shape for.
+    #[derive(Eq)]
+    pub struct ToolField {
+        pub key: String,
+        pub value: String,
+    }
 }
 
 crate::wire_types! {
@@ -1587,31 +1585,27 @@ crate::wire_types! {
     }
 }
 
-/// The visible steps from `from` on, replacing those the projection had there.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatStepSplice {
-    pub from: u32,
-    pub steps: Vec<SessionEvent>,
-}
+crate::wire_types! {
+    /// The visible steps from `from` on, replacing those the projection had there.
+    #[derive(Default)]
+    pub struct ChatStepSplice {
+        pub from: u32,
+        pub steps: Vec<SessionEvent>,
+    }
 
-/// The feed items from `from` on, replacing those the projection had there.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatFeedSplice {
-    pub from: u32,
-    pub items: Vec<ChatFeedItem>,
-}
+    /// The feed items from `from` on, replacing those the projection had there.
+    #[derive(Default)]
+    pub struct ChatFeedSplice {
+        pub from: u32,
+        pub items: Vec<ChatFeedItem>,
+    }
 
-/// The tool entries from `from` on, replacing those the projection had there.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatToolSplice {
-    pub from: u32,
-    pub entries: Vec<ChatToolStepProjection>,
+    /// The tool entries from `from` on, replacing those the projection had there.
+    #[derive(Default)]
+    pub struct ChatToolSplice {
+        pub from: u32,
+        pub entries: Vec<ChatToolStepProjection>,
+    }
 }
 
 crate::wire_types! {
@@ -1876,17 +1870,16 @@ crate::wire_types! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionApproval {
-    pub id: String,
-    pub task_id: String,
-    pub tool_call_id: String,
-    pub tool_name: String,
-    pub arguments_json: String,
-    pub reason: String,
-    pub requested_at_ms: i64,
+crate::wire_types! {
+    pub struct SessionApproval {
+        pub id: String,
+        pub task_id: String,
+        pub tool_call_id: String,
+        pub tool_name: String,
+        pub arguments_json: String,
+        pub reason: String,
+        pub requested_at_ms: i64,
+    }
 }
 
 crate::wire_types! {

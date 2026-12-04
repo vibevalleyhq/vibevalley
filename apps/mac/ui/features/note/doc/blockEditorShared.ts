@@ -1,3 +1,5 @@
+import { computed, effect, keymap, signal, untracked } from "nsh";
+
 import type { DocBlock } from "@vibevalley/protocol";
 
 import { isListItem } from "./docOps";
@@ -78,6 +80,63 @@ const CARD_LIKE_BLOCKS: ReadonlySet<DocBlock["type"]> = new Set([
 
 export function isCardLikeBlock(type: DocBlock["type"]): boolean {
   return CARD_LIKE_BLOCKS.has(type);
+}
+
+/** Shared keyboard navigation state (`activeIndex`, clamping, reset on query change, Up/Down/Enter/Escape bindings) for floating doc pickers. */
+export function useFloatingListNav<T>(opts: {
+  readonly open: () => boolean;
+  readonly items: () => readonly T[];
+  readonly resetKey: () => string;
+  readonly onSelect: (item: T) => void;
+  readonly onClose: () => void;
+}) {
+  const activeIndex = signal(0);
+
+  effect(() => {
+    const len = opts.items().length;
+    if (len === 0 || untracked(activeIndex) >= len) {
+      activeIndex.set(0);
+    }
+  });
+
+  effect(() => {
+    void opts.resetKey();
+    activeIndex.set(0);
+  });
+
+  const isNavActive = computed(() => opts.open() && opts.items().length > 0);
+  effect(() => {
+    if (!isNavActive()) return;
+    return keymap.bind(
+      {
+        up: () => {
+          const list = untracked(opts.items);
+          if (list.length === 0) return;
+          activeIndex.set((untracked(activeIndex) - 1 + list.length) % list.length);
+        },
+        down: () => {
+          const list = untracked(opts.items);
+          if (list.length === 0) return;
+          activeIndex.set((untracked(activeIndex) + 1) % list.length);
+        },
+        enter: () => {
+          const list = untracked(opts.items);
+          const chosen = list[untracked(activeIndex)];
+          if (chosen !== undefined) opts.onSelect(chosen);
+        },
+        escape: () => opts.onClose(),
+      },
+      { when: "always" },
+    );
+  });
+
+  const isEmptyOpen = computed(() => opts.open() && opts.items().length === 0);
+  effect(() => {
+    if (!isEmptyOpen()) return;
+    return keymap.bind({ escape: () => opts.onClose() }, { when: "always" });
+  });
+
+  return activeIndex;
 }
 
 export function outerBlockSpacingClass(block: DocBlock, prevBlock?: DocBlock): string {

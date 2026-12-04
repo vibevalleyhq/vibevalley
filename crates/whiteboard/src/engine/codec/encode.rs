@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::engine::model::{
-    ArrowCurve, ArrowHead, BoardMeta, ElementId, ElementKind, ElementRecord, GridStyle, InkMode, MilestoneKind, Presence, PresenceKind, StrokeStyle, TextAlign,
+    ArrowHead, BoardMeta, ElementId, ElementKind, ElementRecord, GridStyle, InkMode, MilestoneKind, Presence, PresenceKind, StrokeStyle, TextAlign,
 };
 
 use super::wire::{
     GridWire, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput, WireElement, WireMeta, WireMilestone, WirePoint, WirePresence, align_str,
-    compact_json, encode_endpoint, head_str, json_merge_diff, shape_str, stroke_style_str, text_variant_str,
+    arrow_curve_str, compact_json, encode_endpoint, head_str, json_merge_diff, shape_str, stroke_style_str, text_variant_str,
 };
 
 pub fn encode_element_value(el: &ElementRecord) -> Value {
@@ -185,11 +185,7 @@ pub fn encode_element_value(el: &ElementRecord) -> Value {
                         .collect(),
                 );
             }
-            wire.curve = Some(match curve {
-                ArrowCurve::Smooth => "smooth".to_owned(),
-                ArrowCurve::Orthogonal => "orthogonal".to_owned(),
-                ArrowCurve::Straight => "straight".to_owned(),
-            });
+            wire.curve = Some(arrow_curve_str(*curve).to_owned());
             if *style != StrokeStyle::Solid {
                 wire.style = Some(stroke_style_str(*style).to_owned());
             }
