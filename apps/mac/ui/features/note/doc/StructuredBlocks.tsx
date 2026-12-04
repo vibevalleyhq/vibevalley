@@ -512,77 +512,68 @@ export function TableBlockView(props: {
     commitWidths(widths);
   };
 
-  const makeColResizePan = (getColIdx: () => number) => {
-    let baseWidths: readonly number[] | undefined;
+  const makeTableResizePan = (opts: {
+    readonly getIdx: () => number;
+    readonly snapshot: () => readonly number[];
+    readonly activeIdx: typeof activeColResizeIdx;
+    readonly draft: typeof draftWidths;
+    readonly compute: (base: readonly number[], idx: number, g: { readonly dx: number; readonly dy: number }) => readonly number[];
+    readonly commit: (next: readonly number[]) => void;
+  }) => {
+    let baseValues: readonly number[] | undefined;
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
-        const colIdx = getColIdx();
-        baseWidths = [...untracked(displayedColWidths)];
-        activeColResizeIdx.set(colIdx);
+        baseValues = opts.snapshot();
+        opts.activeIdx.set(opts.getIdx());
       },
       onPanResponderMove: (_e, g) => {
-        if (!baseWidths) return;
-        const colIdx = getColIdx();
-        draftWidths.set(computeTableDraggedColumnWidths(baseWidths, colIdx, g.dx, untracked(containerWidth)));
+        if (!baseValues) return;
+        opts.draft.set(opts.compute(baseValues, opts.getIdx(), g));
       },
       onPanResponderRelease: () => {
-        baseWidths = undefined;
-        activeColResizeIdx.set(undefined);
-        const pending = untracked(draftWidths);
-        draftWidths.set(undefined);
+        baseValues = undefined;
+        opts.activeIdx.set(undefined);
+        const pending = untracked(opts.draft);
+        opts.draft.set(undefined);
         suppressNextCellFocus = true;
         queueMicrotask(() => {
           suppressNextCellFocus = false;
         });
-        if (pending) commitWidths(pending);
+        if (pending) opts.commit(pending);
       },
       onPanResponderTerminate: () => {
-        baseWidths = undefined;
-        activeColResizeIdx.set(undefined);
-        draftWidths.set(undefined);
+        baseValues = undefined;
+        opts.activeIdx.set(undefined);
+        opts.draft.set(undefined);
       },
     });
   };
 
-  const makeRowResizePan = (getVisualRowIdx: () => number) => {
-    let baseHeights: readonly number[] | undefined;
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        const visualRowIdx = getVisualRowIdx();
-        baseHeights = snapshotRowHeights();
-        activeRowResizeIdx.set(visualRowIdx);
-      },
-      onPanResponderMove: (_e, g) => {
-        if (!baseHeights) return;
-        const visualRowIdx = getVisualRowIdx();
-        const base = baseHeights[visualRowIdx] ?? DEFAULT_TABLE_ROW_HEIGHT;
-        const nextHeight = Math.max(MIN_TABLE_ROW_HEIGHT, Math.round(base + g.dy));
-        draftRowHeights.set(baseHeights.map((h, idx) => (idx === visualRowIdx ? nextHeight : h)));
-      },
-      onPanResponderRelease: () => {
-        baseHeights = undefined;
-        activeRowResizeIdx.set(undefined);
-        const pending = untracked(draftRowHeights);
-        draftRowHeights.set(undefined);
-        suppressNextCellFocus = true;
-        queueMicrotask(() => {
-          suppressNextCellFocus = false;
-        });
-        if (pending) commitRowHeights(pending);
-      },
-      onPanResponderTerminate: () => {
-        baseHeights = undefined;
-        activeRowResizeIdx.set(undefined);
-        draftRowHeights.set(undefined);
-      },
+  const makeColResizePan = (getColIdx: () => number) =>
+    makeTableResizePan({
+      getIdx: getColIdx,
+      snapshot: () => [...untracked(displayedColWidths)],
+      activeIdx: activeColResizeIdx,
+      draft: draftWidths,
+      compute: (base, colIdx, g) => computeTableDraggedColumnWidths(base, colIdx, g.dx, untracked(containerWidth)),
+      commit: commitWidths,
     });
-  };
+
+  const makeRowResizePan = (getVisualRowIdx: () => number) =>
+    makeTableResizePan({
+      getIdx: getVisualRowIdx,
+      snapshot: snapshotRowHeights,
+      activeIdx: activeRowResizeIdx,
+      draft: draftRowHeights,
+      compute: (base, idx, g) => {
+        const nextHeight = Math.max(MIN_TABLE_ROW_HEIGHT, Math.round((base[idx] ?? DEFAULT_TABLE_ROW_HEIGHT) + g.dy));
+        return base.map((h, i) => (i === idx ? nextHeight : h));
+      },
+      commit: commitRowHeights,
+    });
 
   const stripLeadingPlus = (label: string): string => label.replace(/^\+\s*/u, "");
 

@@ -62,22 +62,6 @@ function compactVersion(raw: string): string {
   return semver ? semver[0] : cleaned;
 }
 
-const statusOf = (entry: MachineRuntimeEntry): string => {
-  const r = entry.info;
-  if (!r) return t("web.runtime.available");
-  const i = r.installation;
-  switch (i.status) {
-    case "available":
-      return r.settings.enabled ? (i.version ?? t("web.runtime.available")) : t("web.runtime.disabled");
-    case "unsupported":
-      return i.signInCommand ? t("web.runtime.quota.signedOut") : i.reason || t("web.runtime.unsupported");
-    case "not_found":
-      return t("web.runtime.notFound");
-    case "checking":
-      return t("web.runtime.checking");
-  }
-};
-
 /** A list row's right column says only the version (the built-in engine's is the app's); its dot says the status. */
 const versionOf = (entry: MachineRuntimeEntry, appVersion: string | undefined): string => {
   const r = entry.info;
@@ -110,11 +94,16 @@ function heroStatusOf(entry: MachineRuntimeEntry): HeroStatus {
   }
 }
 
+const statusOf = (entry: MachineRuntimeEntry): string => {
+  const r = entry.info;
+  if (r?.installation.status === "available" && r.settings.enabled && r.installation.version) return r.installation.version;
+  if (r?.installation.status === "unsupported" && !r.installation.signInCommand && r.installation.reason) return r.installation.reason;
+  return heroStatusOf(entry).label;
+};
+
 const statusDotClass = (entry: MachineRuntimeEntry): string => {
-  if (!entry.info) return "bg-leaf";
-  if (entry.info.installation.status === "available") return entry.info.settings.enabled ? "bg-leaf" : "bg-faint";
-  if (entry.info.installation.status === "unsupported" && entry.info.installation.signInCommand) return "bg-wheat";
-  return "bg-berry";
+  const dot = heroStatusOf(entry).dot;
+  return dot === "water" ? "bg-berry" : `bg-${dot}`;
 };
 
 /** The folder of an absolute command, where a terminal for the runtime opens. */

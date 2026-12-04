@@ -196,6 +196,27 @@ function LinkRowItem(props: {
   );
 }
 
+function updateLayoutMap<T extends { readonly x: number; readonly y: number; readonly width: number; readonly height: number }>(
+  sig: { (): ReadonlyMap<string, T>; set(next: ReadonlyMap<string, T>): void },
+  id: string,
+  bounds: T,
+): boolean {
+  const prev = untracked(sig).get(id);
+  if (
+    prev &&
+    Math.abs(prev.x - bounds.x) <= 0.5 &&
+    Math.abs(prev.y - bounds.y) <= 0.5 &&
+    Math.abs(prev.width - bounds.width) <= 0.5 &&
+    Math.abs(prev.height - bounds.height) <= 0.5
+  ) {
+    return false;
+  }
+  const next = new Map(untracked(sig));
+  next.set(id, bounds);
+  sig.set(next);
+  return true;
+}
+
 export function BlockDocView(props: BlockDocViewProps) {
   const blocks = signal<readonly DocBlock[]>(untracked(() => props.docView?.blocks ?? []));
   const titleDraft = signal(untracked(() => props.note.title));
@@ -1300,24 +1321,16 @@ export function BlockDocView(props: BlockDocViewProps) {
                 return (
                   <View
                     onLayout={(e) => {
-                      const id = b().id;
-                      const x = e.bounds.origin.x;
-                      const y = e.bounds.origin.y;
-                      const width = e.bounds.size.width;
-                      const height = e.bounds.size.height;
-                      const prev = untracked(blockLayouts).get(id);
                       if (
-                        prev &&
-                        Math.abs(prev.x - x) <= 0.5 &&
-                        Math.abs(prev.y - y) <= 0.5 &&
-                        Math.abs(prev.width - width) <= 0.5 &&
-                        Math.abs(prev.height - height) <= 0.5
-                      )
-                        return;
-                      const next = new Map(untracked(blockLayouts));
-                      next.set(id, { x, y, width, height });
-                      blockLayouts.set(next);
-                      refreshListPageOrigin();
+                        updateLayoutMap(blockLayouts, b().id, {
+                          x: e.bounds.origin.x,
+                          y: e.bounds.origin.y,
+                          width: e.bounds.size.width,
+                          height: e.bounds.size.height,
+                        })
+                      ) {
+                        refreshListPageOrigin();
+                      }
                     }}
                     // The focused block's slash and link menus hang over the blocks below it, so it paints above its later siblings.
                     class={`min-w-0 ${focusedBlockId() === b().id ? "z-20" : ""} ${motionClass("transition-opacity duration-200 ease-out")} ${wrapperTransform()}`}
@@ -1368,35 +1381,10 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onRemoveColumn={handleRemoveColumn}
                       onUnstackColumns={handleUnstackColumns}
                       onBlockLayout={(id, bounds) => {
-                        const prev = untracked(nestedBlockLayouts).get(id);
-                        if (
-                          prev &&
-                          Math.abs(prev.x - bounds.x) <= 0.5 &&
-                          Math.abs(prev.y - bounds.y) <= 0.5 &&
-                          Math.abs(prev.width - bounds.width) <= 0.5 &&
-                          Math.abs(prev.height - bounds.height) <= 0.5
-                        ) {
-                          return;
-                        }
-                        const next = new Map(untracked(nestedBlockLayouts));
-                        next.set(id, bounds);
-                        nestedBlockLayouts.set(next);
+                        updateLayoutMap(nestedBlockLayouts, id, bounds);
                       }}
                       onColumnLayout={(columnId, bounds) => {
-                        const key = columnId;
-                        const prev = untracked(columnLayouts).get(key);
-                        if (
-                          prev &&
-                          Math.abs(prev.x - bounds.x) <= 0.5 &&
-                          Math.abs(prev.y - bounds.y) <= 0.5 &&
-                          Math.abs(prev.width - bounds.width) <= 0.5 &&
-                          Math.abs(prev.height - bounds.height) <= 0.5
-                        ) {
-                          return;
-                        }
-                        const next = new Map(untracked(columnLayouts));
-                        next.set(key, bounds);
-                        columnLayouts.set(next);
+                        updateLayoutMap(columnLayouts, columnId, bounds);
                       }}
                       onAcceptSuggestion={handleAcceptSuggestion}
                       onRejectSuggestion={handleRejectSuggestion}
