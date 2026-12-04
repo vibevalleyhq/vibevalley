@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("a data dir"));
     let config = vibevalley_server::Config {
-        deepseek_api_key: vibevalley_protocol::env::var("DEEPSEEK_API_KEY").unwrap_or_default().into(),
+        deepseek_api_key: vibevalley_env::env::var("DEEPSEEK_API_KEY").unwrap_or_default().into(),
         ..vibevalley_server::Config::under(dir)
     };
     let home = config.home.clone();

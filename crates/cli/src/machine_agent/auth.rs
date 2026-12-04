@@ -63,8 +63,7 @@ pub fn machine_ws_url(server_url: &str) -> Result<String, Failure> {
 
 /// Detects the wire `MachinePlatform` for this daemon process.
 pub fn detect_platform(ephemeral: bool) -> MachinePlatform {
-    let in_container =
-        vibevalley_protocol::env::var_flag("VIBEVALLEY_SANDBOX") || Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists();
+    let in_container = vibevalley_env::env::var_flag("VIBEVALLEY_SANDBOX") || Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists();
     if ephemeral || in_container {
         MachinePlatform::Container
     } else if cfg!(target_os = "macos") {

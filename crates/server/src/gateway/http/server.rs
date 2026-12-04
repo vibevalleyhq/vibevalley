@@ -36,13 +36,13 @@ const MAX_JSON_BODY_BYTES: usize = 16 * 1024 * 1024;
 /// True when explicit `VIBEVALLEY_REMOTE_ALLOW_ALL=1` permits binding any IP
 /// (e.g., `0.0.0.0` behind an explicit reverse proxy or LAN deployment).
 pub fn is_remote_allow_all() -> bool {
-    vibevalley_protocol::env::var_flag("VIBEVALLEY_REMOTE_ALLOW_ALL")
+    vibevalley_env::env::var_flag("VIBEVALLEY_REMOTE_ALLOW_ALL")
 }
 
 /// True when explicit `VIBEVALLEY_REMOTE_ALLOW_LAN=1` permits binding plaintext
 /// RFC1918 private LAN IPv4 or IPv6 ULA (`fc00::/7`) addresses.
 pub fn is_remote_allow_lan() -> bool {
-    vibevalley_protocol::env::var_flag("VIBEVALLEY_REMOTE_ALLOW_LAN")
+    vibevalley_env::env::var_flag("VIBEVALLEY_REMOTE_ALLOW_LAN")
 }
 
 /// True for addresses the remote listener is allowed to bind by default:

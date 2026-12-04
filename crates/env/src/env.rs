@@ -9,8 +9,8 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
-use crate::Secret;
 use crate::home::ReleaseChannel;
+use vibevalley_protocol::Secret;
 
 /// Which binaries/subsystems read a given environment variable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -42,6 +42,7 @@ vibevalley-git = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["db-sql", "net-client"] }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true }
+vibevalley-env = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["db-sql", "net-client", "net-web"] }

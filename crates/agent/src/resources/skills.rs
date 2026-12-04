@@ -38,7 +38,7 @@ impl SkillInfo {
 
 pub fn default_skill_dirs(cwd: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(vv_home) = vibevalley_protocol::env::var_path("VIBEVALLEY_HOME") {
+    if let Some(vv_home) = vibevalley_env::env::var_path("VIBEVALLEY_HOME") {
         dirs.push(vv_home.join("skills"));
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();

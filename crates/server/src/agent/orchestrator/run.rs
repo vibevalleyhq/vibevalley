@@ -46,7 +46,7 @@ impl<'a> Run<'a> {
     }
 
     async fn open_recorder(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<vibevalley_oar::record::Recorder> {
-        let dir = vibevalley_protocol::home::records_dir(&o.home);
+        let dir = vibevalley_env::home::records_dir(&o.home);
         tokio::fs::create_dir_all(&dir).await.ok()?;
         let path = dir.join(format!("{id}.jsonl"));
         let id_owned = id.to_string();

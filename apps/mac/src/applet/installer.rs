@@ -57,7 +57,7 @@ pub fn sanitize_app_name(raw: &str) -> String {
 pub fn resolve_shim_binary() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().ok();
     resolve_shim_binary_from(
-        vibevalley_protocol::env::var_os("VIBEVALLEY_SHIM_BIN").as_deref(),
+        vibevalley_env::env::var_os("VIBEVALLEY_SHIM_BIN").as_deref(),
         exe.as_deref(),
         Path::new(env!("CARGO_MANIFEST_DIR")),
     )
@@ -382,7 +382,7 @@ pub fn install(req: &AppletInstallRequest) -> Result<AppletInfo, String> {
     let shim_bin = resolve_shim_binary()?;
     let apps_root = apps_dir();
     let server_home = crate::hosted::server_home();
-    let channel = vibevalley_protocol::home::current_channel().as_str();
+    let channel = vibevalley_env::home::current_channel().as_str();
     let host_app = host_app_path();
     install_in(&apps_root, &shim_bin, &server_home, channel, &host_app, req, true)
 }

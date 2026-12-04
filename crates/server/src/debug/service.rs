@@ -242,9 +242,9 @@ impl DebugKit {
 
     fn build_overview(&self, active_sessions: u32, active_clients: u32, host: &mut HostDebugPayload, runtimes: Vec<DebugRuntimeSummary>) -> DebugOverview {
         DebugOverview {
-            channel: vibevalley_protocol::home::current_channel().as_str().to_string(),
+            channel: vibevalley_env::home::current_channel().as_str().to_string(),
             version: self.version.clone(),
-            loopback_url: host.loopback_url.take().or_else(|| vibevalley_protocol::home::announced(&self.home)),
+            loopback_url: host.loopback_url.take().or_else(|| vibevalley_env::home::announced(&self.home)),
             home_path: self.home.display().to_string(),
             work_root: self.work_root.display().to_string(),
             db_path: self.home.join("server.db").display().to_string(),
@@ -428,7 +428,7 @@ impl DebugKit {
             "version": env!("CARGO_PKG_VERSION"),
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
-            "channel": vibevalley_protocol::home::current_channel().as_str(),
+            "channel": vibevalley_env::home::current_channel().as_str(),
             "status": self.setting.status(),
         });
         let logs_payload = collect_diagnostic_logs(&self.home).await;

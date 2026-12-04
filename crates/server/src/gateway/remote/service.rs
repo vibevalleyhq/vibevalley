@@ -54,7 +54,7 @@ const PAIRING_CONFIG: PairingConfig = PairingConfig {
 };
 
 pub fn default_remote_port() -> u16 {
-    vibevalley_protocol::home::default_port().saturating_add(100)
+    vibevalley_env::home::default_port().saturating_add(100)
 }
 
 fn normalize_scope(scope: Option<&str>) -> Result<Option<RemoteScope>, ApiError> {
@@ -72,7 +72,7 @@ pub(super) fn default_scope_for_platform(platform: vibevalley_protocol::RemotePl
 }
 
 fn env_bind_addr() -> Option<String> {
-    vibevalley_protocol::env::var_trimmed("VIBEVALLEY_REMOTE_BIND")
+    vibevalley_env::env::var_trimmed("VIBEVALLEY_REMOTE_BIND")
 }
 
 enum RemoteState {
@@ -153,7 +153,7 @@ fn generate_device_token() -> String {
 }
 
 fn server_name() -> String {
-    vibevalley_protocol::home::computer_name()
+    vibevalley_env::home::computer_name()
 }
 
 fn bind_failed(addr: &str, why: impl std::fmt::Display) -> ApiError {
@@ -581,7 +581,7 @@ impl Remote {
             caller: caller.as_str().to_string(),
             server_name: server_name(),
             version: self.version.clone(),
-            channel: vibevalley_protocol::home::current_channel().as_str().to_string(),
+            channel: vibevalley_env::home::current_channel().as_str().to_string(),
             contract_hash: Some(vibevalley_protocol::contract_fingerprint()),
         })
     }

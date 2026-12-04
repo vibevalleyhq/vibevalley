@@ -11,6 +11,7 @@ use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use vibevalley_env::home;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
@@ -22,7 +23,7 @@ use vibevalley_kit::web::routing::get;
 use vibevalley_protocol::{
     VDP_PROTOCOL_VERSION, VdpAckResult, VdpCommand, VdpEndpointInfo, VdpError, VdpEvent, VdpInputResult, VdpLogEntry, VdpLogLevel, VdpNotification,
     VdpPageFrameEvent, VdpPageMetrics, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetKind, VdpTargetListResult, VdpUiBounds,
-    VdpUiConsoleEvent, VdpUiDumpLayoutResult, VdpUiNode, VdpUiPressResult, VdpUiQueryResult, VdpUiTreeResult, VdpUiWaitForResult, VdpVersionInfo, home,
+    VdpUiConsoleEvent, VdpUiDumpLayoutResult, VdpUiNode, VdpUiPressResult, VdpUiQueryResult, VdpUiTreeResult, VdpUiWaitForResult, VdpVersionInfo,
 };
 
 #[derive(Clone)]

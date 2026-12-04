@@ -144,7 +144,7 @@ fn next_hint(say: &str, run: Option<&[&str]>) -> Vec<Next> {
 }
 
 pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
-    let channel = vibevalley_protocol::home::current_channel().as_str();
+    let channel = vibevalley_env::home::current_channel().as_str();
     let home = client.home.clone();
     let from = match client.server_source {
         ServerSource::ServerJson => "server.json",

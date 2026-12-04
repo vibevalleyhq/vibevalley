@@ -159,7 +159,7 @@ fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>)
         return url.trim_end_matches('/').to_string();
     }
     if adapter == ProviderConnectionAdapter::DeepSeek
-        && let Some(env_url) = vibevalley_protocol::env::var_trimmed("DEEPSEEK_BASE_URL")
+        && let Some(env_url) = vibevalley_env::env::var_trimmed("DEEPSEEK_BASE_URL")
     {
         let trimmed = env_url.trim_end_matches('/');
         if !trimmed.is_empty() {
@@ -573,7 +573,7 @@ impl Setting {
     /// Reads `<home>/settings.json`; one that cannot be read is set aside
     /// (`settings.json.bad`) and the settings start empty.
     pub async fn open(config: SettingConfig) -> Arc<Setting> {
-        let file = config.home.join(vibevalley_protocol::home::SETTINGS_FILE);
+        let file = config.home.join(vibevalley_env::home::SETTINGS_FILE);
         let stored = match tokio::fs::read_to_string(&file).await {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
                 Ok(parsed) => parsed,

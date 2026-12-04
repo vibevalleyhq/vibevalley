@@ -169,7 +169,7 @@ pub fn remove(home: &Path) -> Result<bool, Failure> {
 
 /// Resolves a default device display name from the system hostname.
 pub fn default_device_name() -> String {
-    vibevalley_protocol::home::computer_name()
+    vibevalley_env::home::computer_name()
 }
 
 #[cfg(test)]

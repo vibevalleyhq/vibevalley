@@ -47,7 +47,7 @@ pub fn start(shell: Entity<Shell>, window: WindowHandle<Shell>, cx: &mut App) {
     let server_bridge = cx.try_global::<crate::hosted::BridgeHub>().map(|b| b.0.server().clone());
     let dispatcher = Arc::new(vdp::GpuiVdpDispatcher::new(cmd_tx, server_bridge));
     let home = crate::env::server_home();
-    let channel = vibevalley_protocol::home::current_channel().as_str().to_string();
+    let channel = vibevalley_env::home::current_channel().as_str().to_string();
     let app_version = crate::env::bundle_version();
 
     match VdpServer::start(port, home, channel, app_version, dispatcher.clone()) {

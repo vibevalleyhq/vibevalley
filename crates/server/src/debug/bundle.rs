@@ -61,7 +61,7 @@ pub async fn export_bundle(
     let zip_entries: Vec<(&str, &[u8])> = prepared.iter().map(|(n, b)| (*n, b.as_slice())).collect();
     let archive = write_zip_deflated(&zip_entries).internal_ctx("build debug bundle zip")?;
 
-    let dir = vibevalley_protocol::home::debug_bundles_dir(home);
+    let dir = vibevalley_env::home::debug_bundles_dir(home);
     let file_name = format!("debug-bundle-{now_ms}.zip");
     let final_path = dir.join(&file_name);
 

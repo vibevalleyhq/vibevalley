@@ -141,7 +141,7 @@ async fn backup_sqlite_before_migration(pool: &SqlPool, db_path: &Path, force_ba
     let Some(home) = db_path.parent() else {
         return Ok(None);
     };
-    let backup_dir = vibevalley_protocol::home::backup_dir(home);
+    let backup_dir = vibevalley_env::home::backup_dir(home);
     tokio::fs::create_dir_all(&backup_dir)
         .await
         .map_err(|e| DbError::custom(format!("create backup dir {}: {e}", backup_dir.display())))?;
@@ -787,7 +787,7 @@ mod tests {
     async fn sqlite_migration_creates_vacuum_into_backup_and_rotates_oldest() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("server.db");
-        let backup_dir = vibevalley_protocol::home::backup_dir(dir.path());
+        let backup_dir = vibevalley_env::home::backup_dir(dir.path());
 
         // Seed an existing SQLite DB with a user table before opening via `Database::open_at`
         // so pending migrations trigger a `VACUUM INTO` backup.

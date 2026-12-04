@@ -102,8 +102,7 @@ fn eval_err(err: impl std::fmt::Display) -> Failure {
 }
 
 fn resolve_deepseek_client() -> Result<Arc<dyn ModelClient>, Failure> {
-    let key =
-        vibevalley_protocol::env::var_trimmed("DEEPSEEK_API_KEY").or_else(|| vibevalley_protocol::home::saved_deepseek_key(&vibevalley_protocol::home::home()));
+    let key = vibevalley_env::env::var_trimmed("DEEPSEEK_API_KEY").or_else(|| vibevalley_env::home::saved_deepseek_key(&vibevalley_env::home::home()));
     let Some(key) = key else {
         return Err(Failure::new(
             exit::REFUSED,
@@ -132,7 +131,7 @@ async fn run(cli: EvalCli) -> Done {
             {
                 return Err(Failure::usage("InvalidValue", "--at-seq must be >= 0"));
             }
-            let source_path = source.unwrap_or_else(|| vibevalley_protocol::home::home().join("server.db"));
+            let source_path = source.unwrap_or_else(|| vibevalley_env::home::home().join("server.db"));
             let store = Store::open_any_read_only(&source_path).await.map_err(eval_err)?;
             let manifest = store
                 .export_conversation_jsonl(

@@ -12,6 +12,7 @@ use gpui::{App, AppContext as _, Entity, WindowHandle};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
+use vibevalley_env::home::{DebugEndpointGuard, write_debug_endpoint};
 use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_kit::sync::{CancellationToken, DropGuard, Mutex, RwLock};
 use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
@@ -22,7 +23,6 @@ use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_kit::web::routing::get;
 use vibevalley_kit::web::ws::{ServerWs, WsFrame};
 use vibevalley_kit::web::{Json, Router};
-use vibevalley_protocol::home::{DebugEndpointGuard, write_debug_endpoint};
 use vibevalley_protocol::{
     SliceKind, VDP_PROTOCOL_VERSION, VdpAckResult, VdpBufferedEvent, VdpCommand, VdpEndpointInfo, VdpError, VdpEvent, VdpLayoutNode, VdpLogEntriesResult,
     VdpNotification, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetAttachResult, VdpTargetListResult, VdpUiBounds, VdpUiCall,

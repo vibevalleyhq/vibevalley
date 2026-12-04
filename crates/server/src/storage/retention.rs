@@ -12,11 +12,11 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use vibevalley_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
+use vibevalley_env::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
 use vibevalley_kit::app::service;
 use vibevalley_kit::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
 use vibevalley_kit::sync::{CancellationToken, Mutex as SyncMutex};
 use vibevalley_protocol::ApiError;
-use vibevalley_protocol::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
 use vibevalley_store_sql::SchemaTable;
 
 use super::attachment::AttachmentStorage;

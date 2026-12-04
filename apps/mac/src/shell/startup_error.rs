@@ -70,8 +70,8 @@ pub fn archive_home_for_reset(db_path: &Path, home_dir: &Path) -> Result<PathBuf
     if !home_dir.exists() {
         return Err(format!("home directory not found: {}", home_dir.display()));
     }
-    let server_file = home_dir.join(vibevalley_protocol::home::SERVER_FILE);
-    if server_file.exists() && vibevalley_protocol::home::announced(home_dir).is_none() {
+    let server_file = home_dir.join(vibevalley_env::home::SERVER_FILE);
+    if server_file.exists() && vibevalley_env::home::announced(home_dir).is_none() {
         let _ = std::fs::remove_file(server_file);
     }
 
@@ -304,7 +304,7 @@ impl Shell {
         }
         let colors = Ui::get(cx).colors.clone();
         let mono = Ui::get(cx).mono();
-        let channel = vibevalley_protocol::home::current_channel().as_str();
+        let channel = vibevalley_env::home::current_channel().as_str();
         let version = crate::update::bundle_version();
         let subtitle = t("desktop.startup.subtitle", &[("channel", channel.into()), ("version", version.as_str().into())]);
 

@@ -153,7 +153,7 @@ crate::wire_enum! {
 }
 
 crate::wire_enum! {
-    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
     pub enum AgentRole {
         Orchestrator => "orchestrator",

@@ -11798,6 +11798,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "vibevalley-env",
  "vibevalley-git",
  "vibevalley-kit",
  "vibevalley-oar",
@@ -11819,6 +11820,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-kit",
  "vibevalley-note",
  "vibevalley-oar",
@@ -11853,6 +11855,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-env"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vibevalley-protocol",
+]
+
+[[package]]
 name = "vibevalley-execution"
 version = "0.1.0"
 dependencies = [
@@ -11872,6 +11884,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-git",
  "vibevalley-i18n",
  "vibevalley-kit",
@@ -12019,6 +12032,7 @@ dependencies = [
  "uuid",
  "vibevalley-core",
  "vibevalley-diorama",
+ "vibevalley-env",
  "vibevalley-files",
  "vibevalley-git",
  "vibevalley-i18n",
@@ -12111,6 +12125,7 @@ dependencies = [
  "url",
  "uuid",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-i18n",
  "vibevalley-kit",
  "vibevalley-protocol",
@@ -12259,6 +12274,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-execution",
  "vibevalley-export",
  "vibevalley-farm",
@@ -12304,6 +12320,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-env",
  "vibevalley-execution",
  "vibevalley-kit",
  "vibevalley-note",

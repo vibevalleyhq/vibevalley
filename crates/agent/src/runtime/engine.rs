@@ -55,11 +55,10 @@ pub struct VibeValleyRuntime {
 impl VibeValleyRuntime {
     /// Reads `DEEPSEEK_API_KEY` or `<home>/settings.json`; conversations under `<home>/conversations`.
     pub fn from_env() -> VibeValleyRuntime {
-        let dir = vibevalley_protocol::home::home().join("conversations");
+        let dir = vibevalley_env::home::home().join("conversations");
         VibeValleyRuntime::new(
             Arc::new(|| {
-                vibevalley_protocol::env::var_trimmed("DEEPSEEK_API_KEY")
-                    .or_else(|| vibevalley_protocol::home::saved_deepseek_key(&vibevalley_protocol::home::home()))
+                vibevalley_env::env::var_trimmed("DEEPSEEK_API_KEY").or_else(|| vibevalley_env::home::saved_deepseek_key(&vibevalley_env::home::home()))
             }),
             dir,
         )

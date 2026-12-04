@@ -32,7 +32,7 @@ fn regression_conflict_files_open_only_inside_the_issue_worktree() {
 #[test]
 fn regression_hosted_views_use_the_same_directory_as_the_host_store() {
     use std::ffi::OsStr;
-    use vibevalley_protocol::home::ReleaseChannel;
+    use vibevalley_env::home::ReleaseChannel;
 
     let root = tempfile::tempdir().unwrap();
     let state = root.path().join("host.db");
@@ -69,7 +69,7 @@ fn regression_hosted_views_use_the_same_directory_as_the_host_store() {
 
 #[test]
 fn app_icon_candidates_prefer_bundle_then_channel_then_fallback() {
-    use vibevalley_protocol::home::ReleaseChannel;
+    use vibevalley_env::home::ReleaseChannel;
 
     let manifest = Path::new("/repo/apps/mac");
     let assets = Path::new("/repo/assets");

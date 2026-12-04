@@ -177,7 +177,7 @@ pub struct DevtoolsSlot {
 
 impl DevtoolsSlot {
     pub fn new(enabled: bool) -> Self {
-        let channel = vibevalley_protocol::home::current_channel();
+        let channel = vibevalley_env::home::current_channel();
         Self {
             state: DevtoolsState::new(enabled, channel.as_str(), channel.default_port()),
             overlay: None,

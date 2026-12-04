@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/kit",
   "crates/protocol",
+  "crates/env",
   "crates/mcp",
   "crates/i18n",
   "crates/note",
@@ -100,6 +101,7 @@ uuid = { version = "1.29.3", features = ["v4", "v7"] }
 vibevalley-agent = { path = "crates/agent" }
 vibevalley-core = { path = "crates/core" }
 vibevalley-diorama = { path = "apps/mac/crates/diorama" }
+vibevalley-env = { path = "crates/env" }
 vibevalley-execution = { path = "crates/execution" }
 vibevalley-export = { path = "crates/engines/export" }
 vibevalley-farm = { path = "crates/farm" }

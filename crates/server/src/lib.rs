@@ -32,7 +32,7 @@ pub mod setting;
 pub mod storage;
 pub mod voice;
 
-pub use vibevalley_protocol::home;
+pub use vibevalley_env::home;
 pub use vibevalley_store_sql::{db, service};
 
 pub use crate::app::{App, Config, StartError, StartErrorKind, TestInternals, create_app};

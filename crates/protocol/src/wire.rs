@@ -58,6 +58,7 @@ impl From<i64> for JsNumber {
     }
 }
 
+#[cfg(feature = "schema")]
 impl schemars::JsonSchema for JsNumber {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         f64::schema_name()

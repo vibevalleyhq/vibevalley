@@ -54,7 +54,7 @@ fn flags() -> Result<Flags, String> {
 }
 
 fn main() {
-    if let Some(raw) = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_IO_WORKERS") {
+    if let Some(raw) = vibevalley_env::env::var_trimmed("VIBEVALLEY_IO_WORKERS") {
         match raw.parse::<usize>() {
             Ok(workers) => vibevalley_kit::rt::configure_io_workers(workers),
             Err(_) => {
@@ -64,7 +64,7 @@ fn main() {
         }
     }
     let home = vibevalley_server::home::home();
-    let verbose = vibevalley_protocol::env::var_flag("VIBEVALLEY_DEBUG");
+    let verbose = vibevalley_env::env::var_flag("VIBEVALLEY_DEBUG");
     if let Err(why) = vibevalley_server::log::init(home.clone(), verbose) {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);
@@ -78,7 +78,7 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let flags = flags()?;
-    let env = vibevalley_protocol::env::Env::from_process().map_err(|e| e.to_string())?;
+    let env = vibevalley_env::env::Env::from_process().map_err(|e| e.to_string())?;
     let home = vibevalley_server::home::home();
     let port: u16 = env.port.unwrap_or_else(vibevalley_server::home::default_port);
     let mut config = vibevalley_server::Config::try_from_env(home.clone(), env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;

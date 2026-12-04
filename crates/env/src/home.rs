@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::vdp::VdpEndpointInfo;
+use vibevalley_protocol::vdp::VdpEndpointInfo;
 
 pub const SERVER_FILE: &str = "server.json";
 pub const LOCK_FILE: &str = "server.lock";
@@ -306,7 +306,7 @@ pub struct AnnouncedServer {
     pub url: String,
     pub pid: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<crate::Secret>,
+    pub token: Option<vibevalley_protocol::Secret>,
 }
 
 #[derive(Deserialize)]
@@ -443,7 +443,7 @@ pub fn announce(home: &Path, url: &str, token: &str) -> std::io::Result<Announce
     let body = serde_json::to_string(&AnnouncedServer {
         url: url.to_string(),
         pid,
-        token: (!trimmed_token.is_empty()).then(|| crate::Secret::new(trimmed_token)),
+        token: (!trimmed_token.is_empty()).then(|| vibevalley_protocol::Secret::new(trimmed_token)),
     })
     .map_err(std::io::Error::other)?;
     let _ = std::fs::remove_file(&tmp);
@@ -609,7 +609,7 @@ pub fn saved_deepseek_key(home: &Path) -> Option<String> {
     let from_providers = said.providers.as_ref().and_then(|p| {
         p.connections
             .iter()
-            .find(|c| c.adapter.as_deref() == Some(crate::ProviderConnectionAdapter::DeepSeek.as_str()) && c.enabled.unwrap_or(true))
+            .find(|c| c.adapter.as_deref() == Some(vibevalley_protocol::ProviderConnectionAdapter::DeepSeek.as_str()) && c.enabled.unwrap_or(true))
             .and_then(|c| c.key.as_deref())
             .map(str::trim)
             .filter(|k| !k.is_empty())
@@ -815,7 +815,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pid = std::process::id();
         let info = VdpEndpointInfo {
-            protocol_version: crate::vdp::VDP_PROTOCOL_VERSION.into(),
+            protocol_version: vibevalley_protocol::vdp::VDP_PROTOCOL_VERSION.into(),
             pid,
             channel: "dev".into(),
             app_version: "0.1.0-alpha.4".into(),
@@ -861,7 +861,7 @@ mod tests {
         std::os::unix::fs::symlink(live_dir.path(), &symlink_dir).unwrap();
 
         let live_info = VdpEndpointInfo {
-            protocol_version: crate::vdp::VDP_PROTOCOL_VERSION.into(),
+            protocol_version: vibevalley_protocol::vdp::VDP_PROTOCOL_VERSION.into(),
             pid: std::process::id(),
             channel: "dev".into(),
             app_version: "0.1.0-alpha.4".into(),

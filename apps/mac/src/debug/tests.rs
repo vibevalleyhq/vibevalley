@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vibevalley_env::home::{debug_json_path, read_debug_endpoint};
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::ws::{WsFrame, WsStream};
-use vibevalley_protocol::home::{debug_json_path, read_debug_endpoint};
 use vibevalley_protocol::{
     HostVdpCallPayload, VDP_PROTOCOL_VERSION, VdpCommand, VdpError, VdpLogEntriesResult, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent,
     VdpRequest, VdpTarget, VdpTargetAttachParams, VdpTargetAttachResult, VdpTargetDetachParams, VdpTargetKind, VdpTargetListResult, VdpUiBounds,

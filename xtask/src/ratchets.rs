@@ -1540,7 +1540,7 @@ fn is_test_only_env_file(path: &str) -> bool {
 fn is_allowed_raw_env_file(path: &str) -> bool {
     matches!(
         path,
-        "crates/protocol/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/oar/src/process.rs" | "apps/mac/build.rs"
+        "crates/env/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/oar/src/process.rs" | "apps/mac/build.rs"
     )
 }
 
@@ -1571,12 +1571,11 @@ fn check_no_scattered_vibevalley_env(file: &SourceFile) -> Vec<RatchetViolation>
                 file: file.path.clone(),
                 line,
                 message: format!(
-                    "direct `std::env::var` for VIBEVALLEY_/DEEPSEEK_ is forbidden outside `crates/protocol/src/env.rs` ({})",
+                    "direct `std::env::var` for VIBEVALLEY_/DEEPSEEK_ is forbidden outside `crates/env/src/env.rs` ({})",
                     index.snippet_at(line)
                 ),
-                fix:
-                    "Decode through `vibevalley_protocol::env::Env` or `vibevalley_protocol::env::{var, var_trimmed, var_os, var_path, var_flag, var_secret}`."
-                        .to_owned(),
+                fix: "Decode through `vibevalley_env::env::Env` or `vibevalley_env::env::{var, var_trimmed, var_os, var_path, var_flag, var_secret}`."
+                    .to_owned(),
                 see: SPINE_DOC,
                 details: Vec::new(),
             });
@@ -2154,12 +2153,12 @@ pub struct Sample {
     fn no_scattered_vibevalley_env_forbids_direct_std_env_var_outside_env_rs() {
         let files = vec![
             SourceFile {
-                path: "crates/protocol/src/env.rs".into(),
+                path: "crates/env/src/env.rs".into(),
                 text: "pub fn ok() { let _ = std::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
             },
             SourceFile {
                 path: "crates/server/src/good.rs".into(),
-                text: "pub fn ok() { let _ = vibevalley_protocol::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
+                text: "pub fn ok() { let _ = vibevalley_env::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
             },
             SourceFile {
                 path: "crates/server/src/bad.rs".into(),

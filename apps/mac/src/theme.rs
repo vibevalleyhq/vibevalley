@@ -17,7 +17,7 @@ fn is_truthy_env(raw: Option<&str>) -> bool {
 /// `VIBEVALLEY_NO_ANIMATION=1` (or `true`) forces animations off for deterministic UI testing
 /// without overwriting persisted `Settings.motion`.
 pub fn env_no_animation() -> bool {
-    is_truthy_env(vibevalley_protocol::env::var("VIBEVALLEY_NO_ANIMATION").as_deref())
+    is_truthy_env(vibevalley_env::env::var("VIBEVALLEY_NO_ANIMATION").as_deref())
 }
 
 const fn default_true() -> bool {

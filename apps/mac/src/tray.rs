@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use gpui::App;
+use vibevalley_env::home::{ReleaseChannel, current_channel};
 use vibevalley_i18n::t;
 pub use vibevalley_protocol::HostTrayPayload as Summary;
-use vibevalley_protocol::home::{ReleaseChannel, current_channel};
 
 use crate::platform::tray_ffi::{NativeTray, TrayEvent};
 

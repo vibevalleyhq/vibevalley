@@ -8,13 +8,14 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use vibevalley_env::home;
 use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
 use vibevalley_mcp::{ContentBlock, ToolCallResult, scrub_tool_result};
 use vibevalley_protocol::{
     AttachmentUpload, Secret, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpInputResult,
     VdpMouseButton, VdpMouseEventKind, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpShellNavigateParams, VdpShellResizeParams,
     VdpShellSetThemeParams, VdpTargetListResult, VdpTypeTextParams, VdpUiPressParams, VdpUiPressResult, VdpUiQueryParams, VdpUiQueryResult, VdpVersionInfo,
-    VdpWireMessage, home,
+    VdpWireMessage,
 };
 
 use super::util::{ExternalTool, ToolResult};

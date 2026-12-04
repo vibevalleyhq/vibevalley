@@ -104,7 +104,7 @@ pub fn init() {
 }
 
 pub fn format_diagnostic_report(failure: Option<&StartupFailure>, lines: &[String], log_path: &Path, extra_note: Option<&str>) -> String {
-    let channel = vibevalley_protocol::home::current_channel();
+    let channel = vibevalley_env::home::current_channel();
     let version = crate::env::bundle_version();
     let home_dir = failure.map(|f| f.home_dir.clone()).unwrap_or_else(crate::env::server_home);
     let store_path = crate::host::Storage::configured().database;

@@ -77,7 +77,8 @@ vibevalley-media = { workspace = true }
 vibevalley-note = { workspace = true, features = ["manager"] }
 vibevalley-oar = { workspace = true }
 vibevalley-export = { workspace = true }
-vibevalley-protocol = { workspace = true }
+vibevalley-protocol = { workspace = true, features = ["schema"] }
+vibevalley-env = { workspace = true }
 vibevalley-realtime = { workspace = true }
 vibevalley-store-sql = { workspace = true }
 vibevalley-work = { workspace = true, features = ["service"] }

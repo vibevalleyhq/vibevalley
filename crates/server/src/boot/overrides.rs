@@ -102,15 +102,11 @@ impl TestOverrides {
 }
 
 pub(crate) fn apply_env_overrides(config: &mut Config, overrides: &mut TestOverrides) {
-    if overrides.registry.is_some() || overrides.model_client.is_some() || !vibevalley_protocol::env::var_flag("VIBEVALLEY_TEST_RUNTIMES") {
+    if overrides.registry.is_some() || overrides.model_client.is_some() || !vibevalley_env::env::var_flag("VIBEVALLEY_TEST_RUNTIMES") {
         return;
     }
     #[cfg(any(test, feature = "fake"))]
-    crate::fake::runtime::configure(
-        config,
-        overrides,
-        vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref(),
-    );
+    crate::fake::runtime::configure(config, overrides, vibevalley_env::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref());
     #[cfg(not(any(test, feature = "fake")))]
     {
         let _ = config;
