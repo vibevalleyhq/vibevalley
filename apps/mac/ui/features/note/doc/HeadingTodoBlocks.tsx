@@ -1,37 +1,23 @@
 import { View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { DocBlock } from "@vibevalley/protocol";
 
 import { Checkbox } from "../../../design/Checkbox";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { type BlockEditorTelemetryPatch, type FocusRequest, headingTextClass } from "./blockEditorShared";
+import { headingTextClass } from "./blockEditorShared";
 import { makeBlockId } from "./docOps";
-import { SlashInlineField } from "./inlineSlash";
+import { type InlineBlockViewProps, SlashInlineField } from "./inlineSlash";
 
 type HeadingBlockData = Extract<DocBlock, { type: "heading" }>;
 type TodoBlockData = Extract<DocBlock, { type: "todo" }>;
 
-export function HeadingBlockView(props: {
-  readonly block: HeadingBlockData;
-  /** It repeats the note's title: one quiet line instead of a second title. */
-  readonly echoesTitle?: boolean | undefined;
-  readonly notes?: readonly Note[] | undefined;
-  readonly issues?: readonly Issue[] | undefined;
-  readonly focused: boolean;
-  readonly focusRequest?: FocusRequest | undefined;
-  readonly onFocus: () => void;
-  readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
-  readonly onSplit?: ((selStart: number, selEnd: number) => void) | undefined;
-  readonly onMergeBackward?: (() => void) | undefined;
-  readonly onUpdate: (next: HeadingBlockData) => void;
-  /** Turns the heading into another block (a `/` pick on an empty heading). */
-  readonly onReplace: (next: DocBlock) => void;
-  readonly onInsertAfter: (newBlock: DocBlock) => void;
-  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
-  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
-  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
-}) {
+export function HeadingBlockView(
+  props: InlineBlockViewProps<HeadingBlockData> & {
+    readonly echoesTitle?: boolean | undefined;
+    readonly onSplit?: ((selStart: number, selEnd: number) => void) | undefined;
+  },
+) {
   return (
     <SlashInlineField
       blockId={props.block.id}
@@ -64,24 +50,11 @@ export function HeadingBlockView(props: {
   );
 }
 
-export function TodoBlockView(props: {
-  readonly block: TodoBlockData;
-  readonly notes?: readonly Note[] | undefined;
-  readonly issues?: readonly Issue[] | undefined;
-  readonly focused: boolean;
-  readonly focusRequest?: FocusRequest | undefined;
-  readonly onFocus: () => void;
-  readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
-  readonly onSplit: (beforeMarkdown: string, afterMarkdown: string) => void;
-  readonly onMergeBackward?: (() => void) | undefined;
-  readonly onUpdate: (next: TodoBlockData) => void;
-  /** Turns the item into another block (a `/` pick on an empty item). */
-  readonly onReplace: (next: DocBlock) => void;
-  readonly onInsertAfter: (newBlock: DocBlock) => void;
-  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
-  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
-  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
-}) {
+export function TodoBlockView(
+  props: InlineBlockViewProps<TodoBlockData> & {
+    readonly onSplit: (beforeMarkdown: string, afterMarkdown: string) => void;
+  },
+) {
   let todoRef: ViewRef | undefined;
   useVdpNode({ testId: `doc-todo-${props.block.id}`, role: "listitem", getRef: () => todoRef });
   return (

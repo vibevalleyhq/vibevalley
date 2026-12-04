@@ -2,11 +2,10 @@ import { Text, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { DocBlock } from "@vibevalley/protocol";
 
 import { useVdpNode } from "../../../infra/vdpProbe";
-import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
-import { SlashInlineField } from "./inlineSlash";
+import { type InlineBlockViewProps, SlashInlineField } from "./inlineSlash";
 
 type ListItemBlockData = Extract<DocBlock, { type: "bulleted" | "numbered" }>;
 type QuoteBlockData = Extract<DocBlock, { type: "quote" }>;
@@ -19,27 +18,13 @@ export function listMarker(block: DocBlock, ordinal: number, depth: number): str
   return BULLETS[depth % BULLETS.length] ?? "•";
 }
 
-export function ListItemBlockView(props: {
-  readonly block: ListItemBlockData;
-  /** This item's number among its siblings (`docListOrdinals`); 0 when it has none to show. */
-  readonly ordinal: number;
-  readonly depth: number;
-  readonly notes?: readonly Note[] | undefined;
-  readonly issues?: readonly Issue[] | undefined;
-  readonly focused: boolean;
-  readonly focusRequest?: FocusRequest | undefined;
-  readonly onFocus: () => void;
-  readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
-  readonly onSplit: (beforeMarkdown: string, afterMarkdown: string) => void;
-  readonly onMergeBackward?: (() => void) | undefined;
-  readonly onUpdate: (next: ListItemBlockData) => void;
-  /** Turns the item into another block (a `/` pick on an empty item). */
-  readonly onReplace: (next: DocBlock) => void;
-  readonly onInsertAfter: (newBlock: DocBlock) => void;
-  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
-  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
-  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
-}) {
+export function ListItemBlockView(
+  props: InlineBlockViewProps<ListItemBlockData> & {
+    readonly ordinal: number;
+    readonly depth: number;
+    readonly onSplit: (beforeMarkdown: string, afterMarkdown: string) => void;
+  },
+) {
   const ordered = () => props.block.type === "numbered";
   const marker = () => listMarker(props.block, props.ordinal, props.depth);
   let itemRef: ViewRef | undefined;
@@ -83,23 +68,7 @@ export function ListItemBlockView(props: {
   );
 }
 
-export function QuoteBlockView(props: {
-  readonly block: QuoteBlockData;
-  readonly notes: readonly Note[];
-  readonly issues: readonly Issue[];
-  readonly focused: boolean;
-  readonly focusRequest?: FocusRequest | undefined;
-  readonly onFocus: () => void;
-  readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
-  readonly onMergeBackward?: (() => void) | undefined;
-  readonly onUpdate: (next: QuoteBlockData) => void;
-  /** Turns the quote into another block (a `/` pick on an empty quote). */
-  readonly onReplace: (next: DocBlock) => void;
-  readonly onInsertAfter: (newBlock: DocBlock) => void;
-  readonly onOpenNote: (id: NoteId) => void;
-  readonly onOpenIssue: (id: IssueId) => void;
-  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
-}) {
+export function QuoteBlockView(props: InlineBlockViewProps<QuoteBlockData>) {
   return (
     <View testID={`doc-quote-${props.block.id}`} class="min-w-0 flex-row gap-2.5 py-1">
       <View class="w-0.5 shrink-0 self-stretch rounded-full bg-accent" />
