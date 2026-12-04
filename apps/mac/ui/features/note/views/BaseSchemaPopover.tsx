@@ -26,6 +26,83 @@ import { createAction } from "../../../infra/action";
 import { columnKindIcon, optionToneLook } from "./baseModel";
 
 const SWATCH_COLORS = ["stone", "water", "leaf", "wheat", "berry"] as const;
+type SwatchColor = (typeof SWATCH_COLORS)[number];
+type PopoverPhase = "closed" | "menu" | "edit" | "confirmKind" | "confirmDelete";
+
+interface ColumnDraft {
+  readonly name: string;
+  readonly kind: BaseColumnKind;
+  readonly description: string;
+  readonly formula: string;
+  readonly agentPrompt: string;
+  readonly required: boolean;
+  readonly unique: boolean;
+  readonly strictOptions: boolean;
+  readonly allowCreateOption: boolean;
+  readonly frozen: boolean;
+  readonly minVal: string;
+  readonly maxVal: string;
+  readonly pattern: string;
+  readonly options: readonly BaseSelectOption[];
+}
+
+function draftFromColumn(col: BaseColumn): ColumnDraft {
+  return {
+    name: col.name,
+    kind: col.kind,
+    description: col.description ?? "",
+    formula: col.formula ?? "",
+    agentPrompt: col.agentConfig?.promptTemplate ?? "",
+    required: col.constraints?.required === true,
+    unique: col.constraints?.unique === true,
+    strictOptions: col.constraints?.strictOptions ?? col.constraints?.allowCreateOption !== true,
+    allowCreateOption: col.constraints?.allowCreateOption === true,
+    frozen: col.frozen === true,
+    minVal: col.constraints?.min !== undefined ? String(col.constraints.min) : "",
+    maxVal: col.constraints?.max !== undefined ? String(col.constraints.max) : "",
+    pattern: col.constraints?.pattern ?? "",
+    options: [...(col.options ?? [])],
+  };
+}
+
+function draftToColumn(col: BaseColumn, d: ColumnDraft): BaseColumn {
+  const isSelect = d.kind === "select" || d.kind === "multiSelect";
+  const isNumber = d.kind === "number" || d.kind === "rating" || d.kind === "progress";
+  const isText = d.kind === "text" || d.kind === "url";
+  const minParsed = Number(d.minVal.trim());
+  const maxParsed = Number(d.maxVal.trim());
+  const constraints: BaseColumnConstraints = {
+    ...(d.required ? { required: true } : {}),
+    ...(d.unique ? { unique: true } : {}),
+    ...(isSelect
+      ? {
+          strictOptions: d.strictOptions,
+          allowCreateOption: d.allowCreateOption,
+        }
+      : {}),
+    ...(isNumber && d.minVal.trim() !== "" && Number.isFinite(minParsed) ? { min: minParsed } : {}),
+    ...(isNumber && d.maxVal.trim() !== "" && Number.isFinite(maxParsed) ? { max: maxParsed } : {}),
+    ...(isText && d.pattern.trim() !== "" ? { pattern: d.pattern.trim() } : {}),
+  };
+  return {
+    ...col,
+    name: d.name.trim() || col.name,
+    kind: d.kind,
+    ...(d.description.trim() !== "" ? { description: d.description.trim() } : {}),
+    frozen: d.frozen,
+    constraints,
+    ...(isSelect ? { options: [...d.options] } : {}),
+    ...(d.kind === "formula" ? { formula: d.formula.trim() } : {}),
+    ...(d.kind === "agentAction"
+      ? {
+          agentConfig: {
+            ...col.agentConfig,
+            promptTemplate: d.agentPrompt.trim(),
+          },
+        }
+      : {}),
+  };
+}
 
 function columnKindLabel(kind: BaseColumnKind): string {
   switch (kind) {
@@ -114,57 +191,29 @@ function ConstraintRow(props: { readonly label: string; readonly hint: string; r
 
 /** Column header configurator popover: rename, safe kind switch, options/swatches, constraints, formula/agent prompt, freeze, delete. */
 export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
-  const open = signal(untracked(() => props.defaultOpen === true));
-  const name = signal("");
-  const kind = signal<BaseColumnKind>("text");
-  const description = signal("");
-  const formula = signal("");
-  const agentPrompt = signal("");
-  const required = signal(false);
-  const unique = signal(false);
-  const strictOptions = signal(true);
-  const allowCreateOption = signal(false);
-  const frozen = signal(false);
-  const minVal = signal("");
-  const maxVal = signal("");
-  const pattern = signal("");
-  const options = signal<readonly BaseSelectOption[]>([]);
-  const newOptionLabel = signal("");
-  const newOptionColor = signal<string>("water");
+  const initialPhase = (): PopoverPhase => (props.quick !== undefined ? "menu" : "edit");
+  const phase = signal<PopoverPhase>(untracked(() => (props.defaultOpen === true ? initialPhase() : "closed")));
+  const draft = signal<ColumnDraft>(draftFromColumn(untracked(() => props.column)));
+  const newOption = signal<{ readonly label: string; readonly color: SwatchColor }>({ label: "", color: "water" });
   const act = createAction();
-  const mode = signal<"menu" | "edit">(untracked(() => (props.quick !== undefined ? "menu" : "edit")));
-  const confirmingDelete = signal(false);
-  // A kind change rewrites every cell in the column, so saving asks once more before it applies.
-  const confirmingKind = signal(false);
 
-  const loadFromColumn = () => {
-    const col = props.column;
-    name.set(col.name);
-    kind.set(col.kind);
-    description.set(col.description ?? "");
-    formula.set(col.formula ?? "");
-    agentPrompt.set(col.agentConfig?.promptTemplate ?? "");
-    required.set(col.constraints?.required === true);
-    unique.set(col.constraints?.unique === true);
-    strictOptions.set(col.constraints?.strictOptions ?? col.constraints?.allowCreateOption !== true);
-    allowCreateOption.set(col.constraints?.allowCreateOption === true);
-    frozen.set(col.frozen === true);
-    minVal.set(col.constraints?.min !== undefined ? String(col.constraints.min) : "");
-    maxVal.set(col.constraints?.max !== undefined ? String(col.constraints.max) : "");
-    pattern.set(col.constraints?.pattern ?? "");
-    options.set([...(col.options ?? [])]);
-    newOptionLabel.set("");
-    confirmingKind.set(false);
+  const patchDraft = (patch: Partial<ColumnDraft>) => draft.set({ ...untracked(draft), ...patch });
+  const resetDraft = () => {
+    draft.set(draftFromColumn(props.column));
+    newOption.set({ label: "", color: untracked(newOption).color });
   };
-  if (untracked(open)) {
-    untracked(() => loadFromColumn());
-  }
 
-  const kindChanged = computed(() => kind() !== props.column.kind);
+  const popoverOpen = computed(() => phase() === "menu" || phase() === "edit" || phase() === "confirmKind");
+  const inEdit = computed(() => phase() === "edit" || phase() === "confirmKind");
+  const kindChanged = computed(() => draft().kind !== props.column.kind);
+  const isSelectKind = computed(() => draft().kind === "select" || draft().kind === "multiSelect");
+  const isNumberKind = computed(() => draft().kind === "number" || draft().kind === "rating" || draft().kind === "progress");
+  const isTextKind = computed(() => draft().kind === "text" || draft().kind === "url");
 
   const closePopover = () => {
-    open.set(false);
-    if (!untracked(confirmingDelete)) props.onDismiss?.();
+    if (untracked(phase) === "confirmDelete") return;
+    phase.set("closed");
+    props.onDismiss?.();
   };
 
   const closeWith = (action: () => void) => {
@@ -186,49 +235,13 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
     closePopover();
   };
 
-  const isSelectKind = computed(() => kind() === "select" || kind() === "multiSelect");
-  const isNumberKind = computed(() => kind() === "number" || kind() === "rating" || kind() === "progress");
-  const isTextKind = computed(() => kind() === "text" || kind() === "url");
-
   const saveChanges = () => {
     if (!props.canMutate || act.pending()) return;
-    if (untracked(kindChanged) && !untracked(confirmingKind)) {
-      confirmingKind.set(true);
+    if (untracked(kindChanged) && untracked(phase) !== "confirmKind") {
+      phase.set("confirmKind");
       return;
     }
-    const minParsed = Number(untracked(minVal).trim());
-    const maxParsed = Number(untracked(maxVal).trim());
-    const constraints: BaseColumnConstraints = {
-      ...(untracked(required) ? { required: true } : {}),
-      ...(untracked(unique) ? { unique: true } : {}),
-      ...(untracked(isSelectKind)
-        ? {
-            strictOptions: untracked(strictOptions),
-            allowCreateOption: untracked(allowCreateOption),
-          }
-        : {}),
-      ...(untracked(isNumberKind) && untracked(minVal).trim() !== "" && Number.isFinite(minParsed) ? { min: minParsed } : {}),
-      ...(untracked(isNumberKind) && untracked(maxVal).trim() !== "" && Number.isFinite(maxParsed) ? { max: maxParsed } : {}),
-      ...(untracked(isTextKind) && untracked(pattern).trim() !== "" ? { pattern: untracked(pattern).trim() } : {}),
-    };
-    const nextCol: BaseColumn = {
-      ...props.column,
-      name: untracked(name).trim() || props.column.name,
-      kind: untracked(kind),
-      ...(untracked(description).trim() !== "" ? { description: untracked(description).trim() } : {}),
-      frozen: untracked(frozen),
-      constraints,
-      ...(untracked(isSelectKind) ? { options: [...untracked(options)] } : {}),
-      ...(untracked(kind) === "formula" ? { formula: untracked(formula).trim() } : {}),
-      ...(untracked(kind) === "agentAction"
-        ? {
-            agentConfig: {
-              ...props.column.agentConfig,
-              promptTemplate: untracked(agentPrompt).trim(),
-            },
-          }
-        : {}),
-    };
+    const nextCol = draftToColumn(props.column, untracked(draft));
     void act.run(async () => {
       await props.onMutateColumn({
         id: props.noteId,
@@ -242,21 +255,21 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
   };
 
   const addOption = () => {
-    const label = untracked(newOptionLabel).trim();
+    const opt = untracked(newOption);
+    const label = opt.label.trim();
     if (!label) return;
     const slug = label
       .toLowerCase()
       .replace(/[^a-z0-9_\u4e00-\u9fa5]+/gu, "_")
       .replace(/^_|_$/gu, "");
     const value = slug || label;
-    options.set([...untracked(options), { value, label, color: untracked(newOptionColor) }]);
-    newOptionLabel.set("");
+    patchDraft({ options: [...untracked(draft).options, { value, label, color: opt.color }] });
+    newOption.set({ label: "", color: opt.color });
   };
 
   const deleteColumn = () => {
     if (!props.canMutate || props.column.isPrimary === true || act.pending()) return;
-    open.set(false);
-    confirmingDelete.set(true);
+    phase.set("confirmDelete");
   };
 
   const confirmDeleteColumn = () => {
@@ -267,7 +280,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
         op: "delete",
         columnId: props.column.id,
       });
-      confirmingDelete.set(false);
+      phase.set("closed");
       props.onDismiss?.();
     });
   };
@@ -277,13 +290,13 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
       <Popover
         layer="base-column"
         triggerTestId={`base-col-header-${props.column.id}`}
-        open={open()}
+        open={popoverOpen()}
         onOpenChange={(e) => {
-          open.set(e.open);
           if (e.open) {
-            loadFromColumn();
-            mode.set(props.quick !== undefined ? "menu" : "edit");
-          } else if (!untracked(confirmingDelete)) {
+            resetDraft();
+            phase.set(initialPhase());
+          } else if (untracked(phase) !== "confirmDelete") {
+            phase.set("closed");
             props.onDismiss?.();
           }
         }}
@@ -291,13 +304,13 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
         align="start"
         offset={4}
         popupClass={
-          mode() === "menu"
+          phase() === "menu"
             ? "w-52 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
             : "w-80 max-h-96 flex-col overflow-hidden rounded-lg border border-line bg-elevated shadow-float"
         }
         trigger={props.trigger}
       >
-        <If when={mode() === "menu" ? props.quick : undefined}>
+        <If when={phase() === "menu" ? props.quick : undefined}>
           {(quick) => (
             <Region testID={`base-col-menu-${props.column.id}`} role="menu" class="gap-0.5">
               <MenuRow
@@ -344,7 +357,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                   icon="edit"
                   label={t("web.note.base.colMenu.edit")}
                   testid={`base-col-menu-edit-${props.column.id}`}
-                  onPress={() => mode.set("edit")}
+                  onPress={() => phase.set("edit")}
                 />
                 <If when={props.column.isPrimary !== true}>
                   <MenuRow
@@ -359,16 +372,16 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
             </Region>
           )}
         </If>
-        <If when={mode() === "edit"}>
+        <If when={inEdit()}>
           {/* nsh does not clip overflow-y-auto children; a Scroll keeps long schemas inside the popup. */}
           <Scroll class="min-h-0 shrink" contentClass="gap-2.5 p-3">
             <Region testID={`base-schema-popover-${props.column.id}`} role="dialog" class="gap-2.5">
               <View class="gap-1">
                 <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnName")}</Text>
                 <Input
-                  value={name()}
+                  value={draft().name}
                   testID={`base-schema-name-${props.column.id}`}
-                  onChange={(e) => name.set(e.value)}
+                  onChange={(e) => patchDraft({ name: e.value })}
                   class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
                 />
               </View>
@@ -378,20 +391,20 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                 <Select<BaseColumnKind>
                   testid={`base-schema-kind-${props.column.id}`}
                   label={t("web.note.base.columnKind")}
-                  value={kind()}
+                  value={draft().kind}
                   disabled={props.column.isPrimary === true}
                   size="control"
                   text="xs"
                   searchable
                   options={BaseColumnKindValues.map((k) => ({ value: k, label: columnKindLabel(k) }))}
                   onChange={(k) => {
-                    kind.set(k);
-                    confirmingKind.set(false);
+                    patchDraft({ kind: k });
+                    if (untracked(phase) === "confirmKind") phase.set("edit");
                   }}
                 />
                 <If when={kindChanged()}>
                   <Text testID={`base-schema-kind-warning-${props.column.id}`} class="text-2xs text-warn-ink">
-                    {t("web.note.base.kindChangeWarning", { from: columnKindLabel(props.column.kind), to: columnKindLabel(kind()) })}
+                    {t("web.note.base.kindChangeWarning", { from: columnKindLabel(props.column.kind), to: columnKindLabel(draft().kind) })}
                   </Text>
                 </If>
               </View>
@@ -399,30 +412,30 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
               <View class="gap-1">
                 <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnDesc")}</Text>
                 <Input
-                  value={description()}
-                  onChange={(e) => description.set(e.value)}
+                  value={draft().description}
+                  onChange={(e) => patchDraft({ description: e.value })}
                   class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
                 />
               </View>
 
-              <If when={kind() === "formula"}>
+              <If when={draft().kind === "formula"}>
                 <View class="gap-1">
                   <Text class="text-2xs font-semibold text-muted">{t("web.note.base.kinds.formula")}</Text>
                   <Input
-                    value={formula()}
+                    value={draft().formula}
                     placeholder={t("web.note.base.formulaPlaceholder", { Price: "Price", Qty: "Qty" })}
-                    onChange={(e) => formula.set(e.value)}
+                    onChange={(e) => patchDraft({ formula: e.value })}
                     class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
                   />
                 </View>
               </If>
 
-              <If when={kind() === "agentAction"}>
+              <If when={draft().kind === "agentAction"}>
                 <View class="gap-1">
                   <Text class="text-2xs font-semibold text-muted">{t("web.note.base.agentPrompt")}</Text>
                   <Input
-                    value={agentPrompt()}
-                    onChange={(e) => agentPrompt.set(e.value)}
+                    value={draft().agentPrompt}
+                    onChange={(e) => patchDraft({ agentPrompt: e.value })}
                     class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
                   />
                 </View>
@@ -432,7 +445,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                 <View class="gap-1.5 rounded-md border border-line bg-page p-2">
                   <Text class="text-2xs font-semibold text-muted">{t("web.note.base.optionsList")}</Text>
                   <View class="gap-1">
-                    <Each of={options()} key={(opt) => opt.value}>
+                    <Each of={draft().options} key={(opt) => opt.value}>
                       {(opt) => {
                         const look = () => optionToneLook(opt().color);
                         return (
@@ -444,7 +457,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                               role="button"
                               accessibilityLabel={t("web.base.chips.remove")}
                               tooltip={<Bubble text={t("web.base.chips.remove")} />}
-                              onPress={() => options.set(untracked(options).filter((o) => o.value !== opt().value))}
+                              onPress={() => patchDraft({ options: untracked(draft).options.filter((o) => o.value !== opt().value) })}
                               class="size-5 items-center justify-center rounded-sm hover:bg-hover"
                             >
                               <Icon name="close" size={11} tone="muted" />
@@ -456,9 +469,9 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                   </View>
                   <View class="flex-row items-center gap-1">
                     <Input
-                      value={newOptionLabel()}
+                      value={newOption().label}
                       placeholder={t("web.note.base.addOptionPlaceholder")}
-                      onChange={(e) => newOptionLabel.set(e.value)}
+                      onChange={(e) => newOption.set({ ...untracked(newOption), label: e.value })}
                       onSubmit={addOption}
                       class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 text-xs text-ink"
                     />
@@ -469,13 +482,13 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                           return (
                             <View
                               role="button"
-                              onPress={() => newOptionColor.set(c())}
+                              onPress={() => newOption.set({ ...untracked(newOption), color: c() })}
                               class={`size-4 items-center justify-center rounded-full border ${
-                                newOptionColor() === c() ? "border-focus" : "border-line"
+                                newOption().color === c() ? "border-focus" : "border-line"
                               } ${look().bgClass}`}
                               style={look().mixToken !== undefined ? { backgroundColor: `var(--vv-${look().mixToken ?? "water"})` } : undefined}
                             >
-                              <If when={newOptionColor() === c()}>
+                              <If when={newOption().color === c()}>
                                 <Icon name="check" size={9} tone="ink" />
                               </If>
                             </View>
@@ -495,42 +508,44 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                 <ConstraintRow
                   label={t("web.note.base.requiredField")}
                   hint={t("web.note.base.requiredHint")}
-                  checked={required()}
-                  onChange={(v) => required.set(v)}
+                  checked={draft().required}
+                  onChange={(v) => patchDraft({ required: v })}
                 />
-                <ConstraintRow label={t("web.note.base.uniqueField")} hint={t("web.note.base.uniqueHint")} checked={unique()} onChange={(v) => unique.set(v)} />
+                <ConstraintRow
+                  label={t("web.note.base.uniqueField")}
+                  hint={t("web.note.base.uniqueHint")}
+                  checked={draft().unique}
+                  onChange={(v) => patchDraft({ unique: v })}
+                />
                 <If when={isSelectKind()}>
                   <ConstraintRow
                     label={t("web.note.base.allowCreateOption")}
                     hint={t("web.note.base.allowCreateHint")}
-                    checked={allowCreateOption()}
-                    onChange={(v) => {
-                      allowCreateOption.set(v);
-                      strictOptions.set(!v);
-                    }}
+                    checked={draft().allowCreateOption}
+                    onChange={(v) => patchDraft({ allowCreateOption: v, strictOptions: !v })}
                   />
                 </If>
                 <If when={isNumberKind()}>
                   <View class="flex-row items-center gap-1.5">
                     <Input
-                      value={minVal()}
+                      value={draft().minVal}
                       placeholder={t("web.note.base.minValue")}
-                      onChange={(e) => minVal.set(e.value)}
+                      onChange={(e) => patchDraft({ minVal: e.value })}
                       class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
                     />
                     <Input
-                      value={maxVal()}
+                      value={draft().maxVal}
                       placeholder={t("web.note.base.maxValue")}
-                      onChange={(e) => maxVal.set(e.value)}
+                      onChange={(e) => patchDraft({ maxVal: e.value })}
                       class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
                     />
                   </View>
                 </If>
                 <If when={isTextKind()}>
                   <Input
-                    value={pattern()}
+                    value={draft().pattern}
                     placeholder={t("web.note.base.pattern")}
-                    onChange={(e) => pattern.set(e.value)}
+                    onChange={(e) => patchDraft({ pattern: e.value })}
                     class="h-6 w-full rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
                   />
                 </If>
@@ -550,7 +565,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                   </Button>
                 </If>
                 <Button size="compact" tone="primary" disabled={act.pending()} testID={`base-schema-save-${props.column.id}`} onPress={saveChanges}>
-                  {confirmingKind() ? t("web.note.base.confirmKindChange") : t("web.base.form.save")}
+                  {phase() === "confirmKind" ? t("web.note.base.confirmKindChange") : t("web.base.form.save")}
                 </Button>
               </View>
             </Region>
@@ -558,9 +573,9 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
         </If>
       </Popover>
       <ConfirmDialog
-        open={confirmingDelete()}
+        open={phase() === "confirmDelete"}
         onClose={() => {
-          confirmingDelete.set(false);
+          phase.set("closed");
           props.onDismiss?.();
         }}
         question={t("web.note.base.deleteColumnAsk", { name: props.column.name })}

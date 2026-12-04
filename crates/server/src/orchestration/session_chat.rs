@@ -223,13 +223,11 @@ impl SessionChat {
             },
         };
         let Some(c) = c else {
-            let _ = sessions.withdraw_mailbox(&mail_key).await;
-            let _ = self.channel.withdraw_delivery(d.id).await;
+            self.withdraw_direct(&mail_key, d.id).await;
             return;
         };
         if c.row.deleted_at.is_some() {
-            let _ = sessions.withdraw_mailbox(&mail_key).await;
-            let _ = self.channel.withdraw_delivery(d.id).await;
+            self.withdraw_direct(&mail_key, d.id).await;
             return;
         }
         let mailbox_owner = sessions
@@ -263,10 +261,7 @@ impl SessionChat {
         if let Some(ic) = self.issue_chat.as_ref().and_then(std::sync::Weak::upgrade)
             && ic.dispatch_from_chat(profile, &d.channel_id, &d.message_id, &words).await.is_some()
         {
-            if let Some(id) = settle_id {
-                let _ = sessions.settle_mailbox(id, true, None).await;
-            }
-            let _ = self.channel.settle_delivery(d.id, true).await;
+            self.settle_direct(settle_id, d.id, true, None).await;
             return;
         }
         enum TalkOutcome {
@@ -282,18 +277,12 @@ impl SessionChat {
         };
         let why = match outcome {
             TalkOutcome::Ok(sid) => {
-                if let Some(id) = settle_id {
-                    let _ = sessions.settle_mailbox(id, true, Some(&sid)).await;
-                }
-                let _ = self.channel.settle_delivery(d.id, true).await;
+                self.settle_direct(settle_id, d.id, true, Some(&sid)).await;
                 return;
             }
             TalkOutcome::Err(why) => why,
         };
-        if let Some(id) = settle_id {
-            let _ = sessions.settle_mailbox(id, false, Some(&why)).await;
-        }
-        let _ = self.channel.settle_delivery(d.id, false).await;
+        self.settle_direct(settle_id, d.id, false, Some(&why)).await;
         self.channel
             .notice(Noticing {
                 channel: d.channel_id,
@@ -302,6 +291,26 @@ impl SessionChat {
                 ..Noticing::default()
             })
             .await;
+    }
+
+    async fn withdraw_direct(&self, mail_key: &str, delivery_id: i64) {
+        if let Err(err) = self.runtime.session_engine().withdraw_mailbox(mail_key).await {
+            tracing::warn!(delivery_id, mail_key, error = %err, "session_chat failed to withdraw direct mailbox");
+        }
+        if let Err(err) = self.channel.withdraw_delivery(delivery_id).await {
+            tracing::warn!(delivery_id, error = %err.message, "session_chat failed to withdraw direct delivery");
+        }
+    }
+
+    async fn settle_direct(&self, settle_id: Option<i64>, delivery_id: i64, ok: bool, note: Option<&str>) {
+        if let Some(id) = settle_id
+            && let Err(err) = self.runtime.session_engine().settle_mailbox(id, ok, note).await
+        {
+            tracing::warn!(delivery_id, mailbox_id = id, ok, error = %err, "session_chat failed to settle direct mailbox");
+        }
+        if let Err(err) = self.channel.settle_delivery(delivery_id, ok).await {
+            tracing::warn!(delivery_id, ok, error = %err.message, "session_chat failed to settle direct delivery");
+        }
     }
 }
 

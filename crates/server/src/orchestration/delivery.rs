@@ -77,7 +77,9 @@ impl AgentAdapter {
                         }
                         Err(err) => {
                             tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %err.message, "agent adapter daemon delivery error");
-                            let _ = self.channel.settle_delivery(delivery.id, false).await;
+                            if let Err(settle_err) = self.channel.settle_delivery(delivery.id, false).await {
+                                tracing::warn!(delivery_id = delivery.id, profile = %profile, error = %settle_err.message, "agent adapter failed to settle failed daemon delivery");
+                            }
                         }
                     }
                 } else {
@@ -111,10 +113,19 @@ struct RouterCore {
 }
 
 impl RouterCore {
+    async fn withdraw_mailbox_and_delivery(&self, delivery_id: i64, message_id: &str, also_delivery: bool) {
+        if let Err(err) = self.ctx.service.session.withdraw_mailbox_by_message(message_id, self.ctx.now()).await {
+            tracing::warn!(delivery_id, message_id, error = %err, "delivery router failed to withdraw mailbox");
+        }
+        if also_delivery && let Err(err) = self.channel.withdraw_delivery(delivery_id).await {
+            tracing::warn!(delivery_id, message_id, error = %err.message, "delivery router failed to withdraw delivery");
+        }
+    }
+
     async fn handle_work(&self, _key: ParticipantId, work: DeliveryWork) {
         let delivery = work.delivery;
         if !self.channel.delivery_is_pending(delivery.id).await.unwrap_or(false) {
-            let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
+            self.withdraw_mailbox_and_delivery(delivery.id, &delivery.message_id, false).await;
             return;
         }
         let committed = match work.committed {
@@ -128,13 +139,11 @@ impl RouterCore {
             },
         };
         let Some(committed) = committed else {
-            let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
-            let _ = self.channel.withdraw_delivery(delivery.id).await;
+            self.withdraw_mailbox_and_delivery(delivery.id, &delivery.message_id, true).await;
             return;
         };
         if committed.row.deleted_at.is_some() {
-            let _ = self.ctx.service.session.withdraw_mailbox_by_message(&delivery.message_id, self.ctx.now()).await;
-            let _ = self.channel.withdraw_delivery(delivery.id).await;
+            self.withdraw_mailbox_and_delivery(delivery.id, &delivery.message_id, true).await;
             return;
         }
         match &delivery.recipient {
@@ -261,7 +270,10 @@ impl DeliveryRouter {
                         continue;
                     }
                     let key = delivery.recipient.clone();
-                    let _ = self.lane.send(key, DeliveryWork { delivery, committed: None }).await;
+                    let delivery_id = delivery.id;
+                    if let Err(err) = self.lane.send(key, DeliveryWork { delivery, committed: None }).await {
+                        tracing::warn!(delivery_id, error = %err, "delivery router lane dropped replay work");
+                    }
                 }
             }
             Err(err) => {
@@ -279,7 +291,8 @@ impl DeliveryRouter {
                 continue;
             }
             let key = delivery.recipient.clone();
-            let _ = self
+            let delivery_id = delivery.id;
+            if let Err(err) = self
                 .lane
                 .send(
                     key,
@@ -288,7 +301,10 @@ impl DeliveryRouter {
                         committed: Some(dispatched.committed.clone()),
                     },
                 )
-                .await;
+                .await
+            {
+                tracing::warn!(delivery_id, error = %err, "delivery router lane dropped live batch work");
+            }
         }
     }
 

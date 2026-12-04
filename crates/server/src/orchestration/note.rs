@@ -78,7 +78,9 @@ impl NoteWorkflow {
             async move {
                 let (ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message)) = ev;
                 let Some(library) = lib.upgrade() else { return false };
-                let _ = library.record_said(&message).await;
+                if let Err(err) = library.record_said(&message).await {
+                    tracing::warn!(message_id = %message.id, error = %err.message, "note.chat_library failed to record message");
+                }
                 true
             }
         });
@@ -111,10 +113,13 @@ impl NoteWorkflow {
                 version: 1,
                 note: req.note.clone().unwrap_or_default(),
             };
-            let _ = self
+            if let Err(err) = self
                 .channel
                 .post_card(&sender, ch, &say, card, maker.run.clone(), format!("note:{}:v1", created.id))
-                .await;
+                .await
+            {
+                tracing::warn!(note_id = %created.id, channel = %ch, error = %err.message, "note.create failed to announce card to channel");
+            }
         }
         Ok(created)
     }
@@ -149,8 +154,7 @@ impl NoteWorkflow {
         {
             let existing_note = self.note.get(&current.body_note_id).await?;
             let proposed_json = serialize_markdown_doc(desc)?;
-            let _ = self
-                .note
+            self.note
                 .create_suggestion_for_caller(
                     ctx,
                     &NoteSuggestionCreateInput {
@@ -180,8 +184,7 @@ impl NoteWorkflow {
 
         if let Some(title) = next_title
             && !title.trim().is_empty()
-        {
-            let _ = self
+            && let Err(err) = self
                 .note
                 .update(&NoteUpdateRequest {
                     id: applied.body_note_id.clone(),
@@ -191,7 +194,9 @@ impl NoteWorkflow {
                     in_tree: None,
                     issue: None,
                 })
-                .await;
+                .await
+        {
+            tracing::warn!(note_id = %applied.body_note_id, error = %err.message, "note.issue_update failed to sync body note title");
         }
 
         Ok(applied)
@@ -227,7 +232,7 @@ impl NoteWorkflow {
             )
             .await?;
 
-        let _ = self
+        if let Err(err) = self
             .entity_link_upsert(
                 ctx,
                 &EntityLinkUpsertRequest {
@@ -240,7 +245,10 @@ impl NoteWorkflow {
                     reason: Some("Meeting minutes archived from whiteboard".to_owned()),
                 },
             )
-            .await;
+            .await
+        {
+            tracing::warn!(doc_id = %created_doc.id, board_id = %prepared.board_note_id, error = %err.message, "note.canvas_meeting_wrap_up failed to link doc to whiteboard");
+        }
 
         let mut created_issues = Vec::new();
         if req.create_issues == Some(true) {
@@ -256,7 +264,7 @@ impl NoteWorkflow {
                     })
                     .await
                 {
-                    let _ = self
+                    if let Err(err) = self
                         .entity_link_upsert(
                             ctx,
                             &EntityLinkUpsertRequest {
@@ -267,7 +275,10 @@ impl NoteWorkflow {
                                 reason: Some("Action item from whiteboard meeting".to_owned()),
                             },
                         )
-                        .await;
+                        .await
+                    {
+                        tracing::warn!(doc_id = %created_doc.id, issue_id = %issue.id, error = %err.message, "note.canvas_meeting_wrap_up failed to link doc to issue");
+                    }
                     created_issues.push(NoteCanvasWrapUpIssue {
                         id: issue.id,
                         number: issue.number,

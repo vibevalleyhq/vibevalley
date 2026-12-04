@@ -825,7 +825,7 @@ impl SessionEngine {
                         .live_agent(&session.id)
                         .ok_or_else(|| refused_session(t("server.session.workspace.notLive", &[])))?,
                     Err(e) => {
-                        let _ = self.settle_mailbox(entry.id, false, Some(&e.to_string())).await;
+                        self.settle_mailbox_logged(entry.id, false, Some(&e.to_string())).await;
                         return Err(e);
                     }
                 }
@@ -853,10 +853,10 @@ impl SessionEngine {
                 Err(_) => agent.queue_with(blocks, turn_opts).await,
             };
             if let Err(e) = sent {
-                let _ = self.settle_mailbox(settle_id, false, Some(&e.to_string())).await;
+                self.settle_mailbox_logged(settle_id, false, Some(&e.to_string())).await;
                 return Err(e.into());
             }
-            let _ = self.settle_mailbox(settle_id, true, None).await;
+            self.settle_mailbox_logged(settle_id, true, None).await;
             return Ok(self.session(&session.id).await.unwrap_or(session));
         }
 
@@ -874,14 +874,22 @@ impl SessionEngine {
         )
         .await;
         if let Err(e) = agent.prompt_with(blocks, turn_opts).await {
-            let _ = self.settle_mailbox(settle_id, false, Some(&e.to_string())).await;
-            let _ = self.persist_phase_change(&session.id, Phase::Failed(PhaseFailed {}), None, None).await;
+            self.settle_mailbox_logged(settle_id, false, Some(&e.to_string())).await;
+            if let Err(phase_err) = self.persist_phase_change(&session.id, Phase::Failed(PhaseFailed {}), None, None).await {
+                tracing::warn!(session_id = %session.id, error = %phase_err, "failed to persist Failed phase after prompt error");
+            }
             self.notify_workspace(&session.id);
             return Err(e.into());
         }
-        let _ = self.settle_mailbox(settle_id, true, None).await;
+        self.settle_mailbox_logged(settle_id, true, None).await;
         self.notify_workspace(&session.id);
         Ok(self.session(&session.id).await.unwrap_or(session))
+    }
+
+    async fn settle_mailbox_logged(&self, id: i64, ok: bool, result: Option<&str>) {
+        if let Err(err) = self.settle_mailbox(id, ok, result).await {
+            tracing::warn!(mailbox_id = id, ok, error = %err, "failed to settle workspace session mailbox");
+        }
     }
 
     /// Answers a pending tool permission request on a live session.
@@ -968,7 +976,9 @@ impl SessionEngine {
             };
             if session.policy != next_policy {
                 session.policy = next_policy;
-                let _ = self.persist_session_update(&session).await;
+                if let Err(err) = self.persist_session_update(&session).await {
+                    tracing::warn!(session_id = %session.id, error = %err, "failed to persist updated workspace permission policy");
+                }
             }
         }
         if relaunch {
@@ -1052,10 +1062,13 @@ impl SessionEngine {
         let mode = self.workspace_snapshot(session_id).permission_mode;
         if mode == SessionPermissionMode::Bypass {
             if let Some(agent) = self.live_agent(session_id) {
+                let sid = session_id.to_owned();
                 self.0.host.spawn(
                     "session.workspace.auto_allow",
                     Box::pin(async move {
-                        let _ = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await;
+                        if let Err(err) = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await {
+                            tracing::warn!(session_id = %sid, request_id = %request_id, error = %err, "failed to auto-allow workspace permission");
+                        }
                     }),
                 );
             }
@@ -1182,7 +1195,9 @@ impl SessionEngine {
                 "Did not finish.".into()
             }
         };
-        let _ = self.settle_report(session, outcome, summary, spent, None, None, None, None).await;
+        if let Err(err) = self.settle_report(session, outcome, summary, spent, None, None, None, None).await {
+            tracing::warn!(session_id = %session.id, error = %err, "failed to settle workspace turn report");
+        }
         self.notify_workspace(&session.id);
     }
 
@@ -1208,7 +1223,9 @@ impl SessionEngine {
             });
         }
         if session.phase.is_working() {
-            let _ = self.persist_phase_change(session_id, Phase::Resting(PhaseResting {}), None, None).await;
+            if let Err(err) = self.persist_phase_change(session_id, Phase::Resting(PhaseResting {}), None, None).await {
+                tracing::warn!(session_id, error = %err, "failed to persist Resting phase after workspace pump exit");
+            }
             self.notify_workspace(session_id);
         } else if had_pending {
             self.notify_workspace(session_id);
