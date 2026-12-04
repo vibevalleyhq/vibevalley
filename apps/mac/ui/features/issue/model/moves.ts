@@ -1,10 +1,10 @@
-import type { AppliedIssue, Changes, DeliveryReceipt, Issue, IssueStatus, IssueUpdate, Missing } from "@vibevalley/protocol";
+import type { AppliedIssue, Changes, DeliveryReceipt, Issue, IssueStatus, IssueUpdate } from "@vibevalley/protocol";
 
 import { api } from "../../../infra/api";
 import { omitUndefined } from "../../../infra/base/omit";
 import { same } from "../../../infra/base/same";
 import { bySeq, defineIntent, type Intent, type Intents, type Sent } from "../../../infra/state/intent";
-import type { BoardCard, Lane } from "./cards";
+import type { BoardCard, CardMove, Lane } from "./cards";
 
 export interface MoveRequest {
   readonly id: string;
@@ -53,14 +53,6 @@ export function sendMove(moves: Intents<MoveRequest, AppliedIssue>, move: MoveRe
   if (kept && same(kept.input, move)) return { key: kept.key, done: kept.phase === "failed" ? moves.retry(kept.key) : Promise.resolve(kept) };
   if (kept) moves.drop(kept.key);
   return moves.send(move);
-}
-
-/** A move on its way: `moving` until the frame shows it, `failed` with why until retried or let go. */
-export interface CardMove {
-  readonly key: string;
-  readonly state: "moving" | "failed";
-  readonly reason?: string;
-  readonly fix?: Missing;
 }
 
 const cardMoveOf = (m: Intent<MoveRequest, AppliedIssue>): CardMove =>
