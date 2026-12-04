@@ -302,7 +302,9 @@ impl Shell {
                             let next_seq = written.seq;
                             let _ = view_weak.update(cx, |v, _| v.mark_persisted_seq(&note_id_owned, next_seq));
                             let _ = shell.update(cx, |s, _| {
-                                s.chrome.whiteboard_viewport.loaded = Some((note_id_owned, next_seq));
+                                if s.chrome.whiteboard_viewport.loaded.as_ref().is_some_and(|(id, _)| id == &note_id_owned) {
+                                    s.chrome.whiteboard_viewport.loaded = Some((note_id_owned, next_seq));
+                                }
                             });
                         }
                     })

@@ -8,12 +8,10 @@
 use gpui::{
     Bounds, ContentMask, DecorationRun, DevicePixels, Font, FontStyle, FontWeight, Hsla, Pixels, TextAlign, TextRun as GpuiTextRun, Window, point, px, size,
 };
-use nsh_core::canvas::{CanvasTextBaseline, Drawing};
+use nsh_core::canvas::Drawing;
 use vibevalley_raster::metal::MetalRasterizer;
 use vibevalley_raster::strip_scene::StripScene;
-use vibevalley_whiteboard::engine::{
-    DrawingReplayBuffers, ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, replay_drawing_into_scene, visible_pieces,
-};
+use vibevalley_whiteboard::engine::{DrawingReplayBuffers, ScreenRect, TextRun, TextRunMetrics, TextSplit, replay_drawing_into_scene, visible_pieces};
 
 /// Reusable Metal rasterizer + GPUI `DynamicTexture` backing one whiteboard canvas or minimap.
 pub struct WhiteboardMetalSurface {
@@ -178,11 +176,7 @@ fn paint_text_run(run: &TextRun, view_rect: ScreenRect, stage_bounds: Bounds<Pix
 
     let origin = point(stage_bounds.origin.x + px(line.x), stage_bounds.origin.y + px(line.y));
     let line_height = px((f32::from(shaped.ascent) + f32::from(shaped.descent)).max(1.0));
-    let align = match run.align {
-        TextRunAlign::Start => TextAlign::Left,
-        TextRunAlign::Center => TextAlign::Left,
-        TextRunAlign::End => TextAlign::Left,
-    };
+    let align = TextAlign::Left;
     let decoration = [DecorationRun {
         len: run.text.len() as u32,
         color,
@@ -190,7 +184,6 @@ fn paint_text_run(run: &TextRun, view_rect: ScreenRect, stage_bounds: Bounds<Pix
         underline: None,
         strikethrough: None,
     }];
-    let _ = CanvasTextBaseline::Top;
 
     if run.covers.is_empty() {
         let _ = shaped.paint(origin, line_height, align, None, &decoration, window, cx);

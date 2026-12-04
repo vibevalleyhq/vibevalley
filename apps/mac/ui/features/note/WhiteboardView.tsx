@@ -455,15 +455,19 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       });
     };
 
+    const boardReady = computed(() => !snapshot().loading || boardRaw() !== undefined);
     const stageSize = signal({ w: 1180, h: 740 });
     const stageBounds = signal({ left: 0, top: 0, width: 0, height: 0 });
     let stageRef: ViewRef | undefined;
+    let disposed = false;
+    let measureSeq = 0;
     const useNativeMetalSlot = readHostParams().globalShell;
 
     const refreshStageBounds = () => {
-      if (!useNativeMetalSlot || !stageRef || typeof stageRef.measure !== "function") return;
+      if (disposed || !useNativeMetalSlot || !stageRef || typeof stageRef.measure !== "function") return;
+      const seqNow = ++measureSeq;
       void stageRef.measure().then((measured) => {
-        if (!measured) return;
+        if (disposed || seqNow !== measureSeq || !measured) return;
         const { x, y } = measured.pagePosition;
         const { width, height } = measured.bounds.size;
         if (width > 120 && height > 120) {
@@ -503,6 +507,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       });
 
       cleanup(() => {
+        disposed = true;
         setNativeCanvasLease(canvasLeaseToken, false);
         hostAct({
           type: "whiteboard_viewport",
@@ -554,7 +559,6 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       });
     };
 
-    const boardReady = computed(() => !snapshot().loading || boardRaw() !== undefined);
     const nativeMountKey = computed(() => `${props.note.id}:${colorScheme()}`);
     const badgePeers = computed(() => filterRemotePresences(presences(), LOCAL_USER_PARTICIPANT));
     const elementIds = computed(() => Object.keys(boardDoc().elements));

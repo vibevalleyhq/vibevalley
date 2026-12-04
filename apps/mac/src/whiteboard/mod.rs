@@ -137,6 +137,11 @@ impl WhiteboardView {
             let _ = self.controller.run_action(BoardAction::FitToContent);
             self.inline_edit = None;
             self.context_menu = None;
+            self.highlighted_ids.clear();
+            self.minimap_dragging = false;
+            self.template_picker_open = false;
+            self.export_menu_open = false;
+            self.space_held = false;
         }
         self.last_seq = seq;
         self.last_board_json = board_json.to_owned();

@@ -157,6 +157,7 @@ function FloatingPanelBody(props: {
   readonly onClose: () => void;
   readonly children: JSX.Element;
 }) {
+  useModalOverlay(() => true);
   const handle = useLayer({ kind: "floating", name: untracked(() => props.name), outside: () => props.onClose(), escape: () => props.onClose() });
   return (
     <Overlay class="absolute inset-0" onCancel={() => handle.escape()}>
