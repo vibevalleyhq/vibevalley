@@ -195,6 +195,11 @@ audit-hotspots *ARGS:
 rust-health *ARGS:
     {{ xtask }} health {{ ARGS }}
 
+# Numerical management LOC & token ledger with -25% battlefield quotas and reclaimable fat breakdown.
+[group('tool')]
+loc-ledger *ARGS:
+    vpx scripts/audit/loc-ledger.ts {{ ARGS }}
+
 [group('audit')]
 deadcode:
     vpx scripts/audit/deadcode.ts
