@@ -21,7 +21,7 @@ import { orchestratorMood, type OrchestratorMood, useCollabSlice, useSessionsSli
 import { ready, settingsQuery, useAgents, useQuery, useRuntimes } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
 import { useRouter } from "../../../infra/router";
-import { runsHref } from "../../session";
+import { runsHref } from "../../agent";
 import { useMarkedChat } from "../model/marks";
 import { archivedOf, type ChatFilter, channelName, chatPath, directPeerOf, sidebarChannelsOf, unreadTotal, unreadUnder } from "../model/places";
 import { Count, Dot, dutyShort, HelperFace, orchestratorDotTone, phaseDot, sessionPhaseText } from "./presence";

@@ -31,9 +31,9 @@ import { momentText, shortMomentText, tookText } from "../../../infra/base/forma
 import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useEndpointMutation, useQuery, useQueryClient } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
+import { RunSteps, runsHref } from "../../agent";
 import { Attachments } from "../../channel";
 import { BaseRowPicker, NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
-import { RunSteps, runsHref } from "../../session";
 import { DictateButton, useDictateInto } from "../../voice";
 import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
 import { useIssueRuns, useIssueTimeline, useNameOf } from "../model/history";

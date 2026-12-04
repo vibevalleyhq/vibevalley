@@ -15,8 +15,8 @@ import { useBoardSlice, useInboxSlice, useSessionsSlice } from "../../infra/fram
 import { ready, useAgents, useQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
+import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, runStatusOf, statusMeta } from "../agent";
 import { waitingOnUser } from "../inbox";
-import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, runStatusOf, statusMeta } from "../session";
 import { KpiCard } from "./Kpi";
 import { MorningDigestPanel } from "./MorningDigestPanel";
 import { RetroView } from "./RetroView";

@@ -26,7 +26,7 @@ import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 import { ago, tookText } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
 import { matches } from "../../../infra/base/search";
-import { describeSubagents } from "../../session";
+import { describeSubagents } from "../../agent";
 import { endedAt, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
 import { ownerMatches, statusMatches } from "./meta";
 

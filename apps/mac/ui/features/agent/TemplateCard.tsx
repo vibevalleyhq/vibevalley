@@ -15,7 +15,7 @@ import { createAct } from "../../infra/act";
 import { sortRuntimes } from "../../infra/agents";
 import { mutateEndpoint, ready, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
-import { useSkills } from "../runtime";
+import { useSkills } from "./runtime";
 
 export type CategoryFilter = "all" | TemplateCategory;
 

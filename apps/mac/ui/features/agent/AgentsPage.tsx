@@ -20,11 +20,11 @@ import { mutateEndpoint, ready, resourceTag, useAgentTemplates, useQueryClient, 
 import { Link as A, useRouter } from "../../infra/router";
 import { createMemo } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { useSkills } from "../runtime";
 import { assignWorkerAvatars, withDefaultWorkerAvatar } from "./AgentLook";
 import { AgentPage } from "./AgentPage";
 import { orchestratorHref } from "./OrchestratorProfile";
 import { agentProblemView, type LocalizedAgentProblem } from "./readiness";
+import { useSkills } from "./runtime";
 import { type CategoryFilter, categoryLabel, matchesTemplateQuery, TemplateCard, templateCategoryOf } from "./TemplateCard";
 import { TemplatesPage } from "./TemplatesPage";
 

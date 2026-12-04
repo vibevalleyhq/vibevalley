@@ -681,7 +681,7 @@ test("SkillsPage renders user-perspective titles and summaries for built-in skil
 });
 
 test("windowLabel localizes Current week (all models) in zh", async () => {
-  const { windowLabel } = await import("../runtime/quota");
+  const { windowLabel } = await import("../agent/runtime/quota");
   setLocale("zh");
   expect(windowLabel("Current week (all models)")).toBe("本周（全部模型）");
   setLocale("en");

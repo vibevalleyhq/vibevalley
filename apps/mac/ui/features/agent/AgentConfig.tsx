@@ -28,9 +28,9 @@ import { api } from "../../infra/api";
 import { providerQuery, providerVoicesQuery, ready, runtimesQuery, useQuery, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { reportIgnored } from "../../infra/uiLogger";
-import { MemoryPanel } from "../memory";
-import { type DisplayMachine, useMergedMachines, useSkills } from "../runtime";
 import { Labeled } from "./AgentLook";
+import { MemoryPanel } from "./memory";
+import { type DisplayMachine, useMergedMachines, useSkills } from "./runtime";
 
 const noSupport: RuntimeSupport = { steer: false, refused: {}, capabilities: [], inProcess: false };
 export const supportOf = (info: RuntimeInfo | undefined) => info?.support ?? noSupport;
