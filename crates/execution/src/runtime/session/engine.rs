@@ -686,7 +686,7 @@ impl SessionEngine {
         }
     }
 
-    async fn record_run_pgid(&self, run: &str, pgid: i32) {
+    async fn record_run_pgid(&self, run: &str, pgid: u32) {
         if let Err(err) = self.0.host.session_run_set_pgid(run, Some(pgid)).await {
             tracing::warn!(run, pgid, error = %err, "failed to persist session run process group id");
         }
