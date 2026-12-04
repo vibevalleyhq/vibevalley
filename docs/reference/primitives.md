@@ -375,4 +375,3 @@
 | `useVdpNode` | `vdpProbe.ts` | Registers an inspectable UI node tied to the current nsh reactive owner lifetime. |
 | `VdpAnchor` | `vdpProbe.ts` | Non-visual reactive anchor that registers a non-interactive VDP region/figure node while mounted inside JSX branches. |
 | `installVdpProbe` | `vdpProbe.ts` | Installs the VDP UI probe on the current hosted view. |
-| `whiteboardNative` | `whiteboard.ts` |  |

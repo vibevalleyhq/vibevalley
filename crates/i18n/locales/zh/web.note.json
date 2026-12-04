@@ -113,7 +113,11 @@
     "bookmarkOpen": "打开链接",
     "bookmarkEdit": "编辑书签",
     "titleOptional": "标题（可选）",
-    "mediaKind": { "image": "图片", "video": "视频", "audio": "音频" },
+    "mediaKind": {
+      "image": "图片",
+      "video": "视频",
+      "audio": "音频"
+    },
     "descOptional": "描述（可选）",
     "columnsCount": "{n} 栏",
     "slideLabel": "第 {n} 页",
@@ -154,7 +158,12 @@
     "diagramPreviewError": "语法有误，保留上次有效渲染",
     "diagramEmpty": "还没有图谱源码，点右上角编辑。",
     "kpiDelta": "变化量",
-    "kpiTones": { "info": "中性", "ok": "向好", "warn": "留意", "bad": "变差" },
+    "kpiTones": {
+      "info": "中性",
+      "ok": "向好",
+      "warn": "留意",
+      "bad": "变差"
+    },
     "baseRowsAll": "全部行",
     "baseRowsLimit": "显示 {n} 行",
     "reviewTemplateTitle": "问题—解法—三态视觉走查表",
@@ -204,41 +213,146 @@
     "slashMore": "更多块（{n}）",
     "slashLess": "收起更多",
     "slash": {
-      "prose": { "label": "正文", "desc": "普通段落，支持双链与 #工单引用" },
-      "heading1": { "label": "一级标题", "desc": "大章节标题" },
-      "heading2": { "label": "二级标题", "desc": "中章节标题" },
-      "heading3": { "label": "三级标题", "desc": "小节标题" },
-      "listBullet": { "label": "无序列表", "desc": "项目符号列表" },
-      "listOrdered": { "label": "有序列表", "desc": "数字编号列表" },
-      "todo": { "label": "待办事项", "desc": "可勾选的任务项" },
-      "quote": { "label": "引用", "desc": "带出处的引述块" },
-      "divider": { "label": "分割线", "desc": "水平分隔线" },
-      "toggle": { "label": "折叠块", "desc": "可展开收起的嵌套内容区" },
-      "callout": { "label": "提示框", "desc": "带语义色调的高亮提示" },
-      "code": { "label": "代码块", "desc": "支持语法高亮的代码段" },
-      "table": { "label": "表格", "desc": "支持列对齐的可编辑表格" },
-      "bookmark": { "label": "网页书签", "desc": "富链接卡片" },
-      "embed": { "label": "外部富嵌入", "desc": "YouTube、B站、X 与网页隐私门面卡片" },
-      "toc": { "label": "目录", "desc": "根据标题实时生成大纲" },
-      "math": { "label": "数学公式", "desc": "LaTeX 公式块" },
-      "svgArtifact": { "label": "交互式架构画布", "desc": "可点击分步导览的 SVG 架构图并联动控件" },
-      "motionScene": { "label": "Dolly 2D 动效", "desc": "WebView 矢量场景树与单帧时间轴动效" },
-      "columns": { "label": "分栏布局", "desc": "并排 2–4 栏排版" },
-      "columns3": { "label": "三栏布局", "desc": "创建三栏并排排版" },
-      "columns4": { "label": "四栏布局", "desc": "创建四栏并排排版" },
-      "widget": { "label": "QuickJS 小程序块", "desc": "在隔离沙箱内原生运行自定义计算器、看板与交互微应用" },
-      "pageBreak": { "label": "幻灯片分页", "desc": "将文档拆分为演示分页" },
-      "kpi": { "label": "指标卡片", "desc": "核心指标与变化趋势卡" },
-      "chart": { "label": "图表", "desc": "柱状图、折线图与面积图" },
-      "diagram": { "label": "架构图", "desc": "Mermaid 流程图与架构图" },
-      "compare": { "label": "前后对比", "desc": "并排或聚焦图片对比" },
-      "media": { "label": "媒体", "desc": "嵌入图片、音频或视频" },
-      "aiImage": { "label": "AI 异步生图", "desc": "后台非阻塞出图，满意后再一键导入正文或封面" },
-      "preview": { "label": "原型预览", "desc": "隔离沙箱 HTML 预览" },
-      "baseEmbed": { "label": "嵌入多维库", "desc": "内嵌多维数据表" },
-      "issueCard": { "label": "工单卡片", "desc": "内嵌实时工单状态卡" },
-      "issueList": { "label": "工单列表", "desc": "按条件筛选的实时工单列表" },
-      "reviewTable": { "label": "走查对比表", "desc": "问题描述、建议解法与 Before / 建议改法 / After 截图对照表" }
+      "prose": {
+        "label": "正文",
+        "desc": "普通段落，支持双链与 #工单引用"
+      },
+      "heading1": {
+        "label": "一级标题",
+        "desc": "大章节标题"
+      },
+      "heading2": {
+        "label": "二级标题",
+        "desc": "中章节标题"
+      },
+      "heading3": {
+        "label": "三级标题",
+        "desc": "小节标题"
+      },
+      "listBullet": {
+        "label": "无序列表",
+        "desc": "项目符号列表"
+      },
+      "listOrdered": {
+        "label": "有序列表",
+        "desc": "数字编号列表"
+      },
+      "todo": {
+        "label": "待办事项",
+        "desc": "可勾选的任务项"
+      },
+      "quote": {
+        "label": "引用",
+        "desc": "带出处的引述块"
+      },
+      "divider": {
+        "label": "分割线",
+        "desc": "水平分隔线"
+      },
+      "toggle": {
+        "label": "折叠块",
+        "desc": "可展开收起的嵌套内容区"
+      },
+      "callout": {
+        "label": "提示框",
+        "desc": "带语义色调的高亮提示"
+      },
+      "code": {
+        "label": "代码块",
+        "desc": "支持语法高亮的代码段"
+      },
+      "table": {
+        "label": "表格",
+        "desc": "支持列对齐的可编辑表格"
+      },
+      "bookmark": {
+        "label": "网页书签",
+        "desc": "富链接卡片"
+      },
+      "embed": {
+        "label": "外部富嵌入",
+        "desc": "YouTube、B站、X 与网页隐私门面卡片"
+      },
+      "toc": {
+        "label": "目录",
+        "desc": "根据标题实时生成大纲"
+      },
+      "math": {
+        "label": "数学公式",
+        "desc": "LaTeX 公式块"
+      },
+      "svgArtifact": {
+        "label": "交互式架构画布",
+        "desc": "可点击分步导览的 SVG 架构图并联动控件"
+      },
+      "motionScene": {
+        "label": "Dolly 2D 动效",
+        "desc": "WebView 矢量场景树与单帧时间轴动效"
+      },
+      "columns": {
+        "label": "分栏布局",
+        "desc": "并排 2–4 栏排版"
+      },
+      "columns3": {
+        "label": "三栏布局",
+        "desc": "创建三栏并排排版"
+      },
+      "columns4": {
+        "label": "四栏布局",
+        "desc": "创建四栏并排排版"
+      },
+      "widget": {
+        "label": "QuickJS 小程序块",
+        "desc": "在隔离沙箱内原生运行自定义计算器、看板与交互微应用"
+      },
+      "pageBreak": {
+        "label": "幻灯片分页",
+        "desc": "将文档拆分为演示分页"
+      },
+      "kpi": {
+        "label": "指标卡片",
+        "desc": "核心指标与变化趋势卡"
+      },
+      "chart": {
+        "label": "图表",
+        "desc": "柱状图、折线图与面积图"
+      },
+      "diagram": {
+        "label": "架构图",
+        "desc": "Mermaid 流程图与架构图"
+      },
+      "compare": {
+        "label": "前后对比",
+        "desc": "并排或聚焦图片对比"
+      },
+      "media": {
+        "label": "媒体",
+        "desc": "嵌入图片、音频或视频"
+      },
+      "aiImage": {
+        "label": "AI 异步生图",
+        "desc": "后台非阻塞出图，满意后再一键导入正文或封面"
+      },
+      "preview": {
+        "label": "原型预览",
+        "desc": "隔离沙箱 HTML 预览"
+      },
+      "baseEmbed": {
+        "label": "嵌入多维库",
+        "desc": "内嵌多维数据表"
+      },
+      "issueCard": {
+        "label": "工单卡片",
+        "desc": "内嵌实时工单状态卡"
+      },
+      "issueList": {
+        "label": "工单列表",
+        "desc": "按条件筛选的实时工单列表"
+      },
+      "reviewTable": {
+        "label": "走查对比表",
+        "desc": "问题描述、建议解法与 Before / 建议改法 / After 截图对照表"
+      }
     },
     "blockEdit": "编辑",
     "issueListFilter": "筛选工单"
@@ -480,49 +594,20 @@
     "saved": "存成了第 {version} 稿"
   },
   "whiteboard": {
-    "pan": "平移",
-    "select": "选择",
-    "rect": "矩形",
     "sticky": "便签",
     "card": "卡片",
-    "diamond": "菱形",
-    "text": "文字",
-    "container": "分区容器",
-    "pen": "画笔",
-    "sticker": "贴纸",
-    "arrow": "连线箭头",
-    "timeline": "时间线",
     "undo": "撤销",
-    "redo": "重做",
     "duplicate": "复制",
     "chatWithOrchestrator": "问助手",
     "templateTimeline": "时间线模板",
     "templateArchitecture": "架构图模板",
     "inspector": "属性检查器",
-    "label": "标题",
-    "body": "正文",
-    "noSticker": "无贴纸",
     "save": "保存",
-    "entryJson": "条目 JSON",
-    "saveJson": "保存 JSON",
     "exportedSvg": "已导出 SVG",
-    "exportedPng": "已导出 PNG",
-    "exportedJson": "已导出 JSON",
-    "exportedJsonCanvas": "已导出 JSON Canvas",
     "deleteSelected": "删除选中",
-    "zoomIn": "放大",
-    "zoomOut": "缩小",
     "fitView": "适应画布",
     "elements": "{n} 个元素",
     "emptyHint": "从底部工具栏放置卡片、时间线、连线与贴纸，或一键载入模板开始协作",
-    "fillDefault": "默认",
-    "fillSun": "暖黄",
-    "fillPeach": "暖橘",
-    "fillLeaf": "叶绿",
-    "fillWater": "湖蓝",
-    "fillLavender": "淡紫",
-    "fillBerry": "莓红",
-    "fillSide": "灰底",
     "curveSmooth": "平滑曲线",
     "curveOrthogonal": "直角折线",
     "curveStraight": "直线",
@@ -543,8 +628,6 @@
       "demoPause": "暂停",
       "demoResume": "继续",
       "demoStop": "停止",
-      "transcriptTitle": "实时语音转写",
-      "transcriptAct": "第 {act} 幕 · {title}",
       "trajectoryButton": "轨迹",
       "liveAssistant": "实时助手",
       "trajectoryEmpty": "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",

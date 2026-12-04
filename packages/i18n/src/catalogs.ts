@@ -3093,49 +3093,20 @@ export const catalogs = {
       },
       edit: { save: "存成新的一稿", saved: "存成了第 {version} 稿" },
       whiteboard: {
-        pan: "平移",
-        select: "选择",
-        rect: "矩形",
         sticky: "便签",
         card: "卡片",
-        diamond: "菱形",
-        text: "文字",
-        container: "分区容器",
-        pen: "画笔",
-        sticker: "贴纸",
-        arrow: "连线箭头",
-        timeline: "时间线",
         undo: "撤销",
-        redo: "重做",
         duplicate: "复制",
         chatWithOrchestrator: "问助手",
         templateTimeline: "时间线模板",
         templateArchitecture: "架构图模板",
         inspector: "属性检查器",
-        label: "标题",
-        body: "正文",
-        noSticker: "无贴纸",
         save: "保存",
-        entryJson: "条目 JSON",
-        saveJson: "保存 JSON",
         exportedSvg: "已导出 SVG",
-        exportedPng: "已导出 PNG",
-        exportedJson: "已导出 JSON",
-        exportedJsonCanvas: "已导出 JSON Canvas",
         deleteSelected: "删除选中",
-        zoomIn: "放大",
-        zoomOut: "缩小",
         fitView: "适应画布",
         elements: "{n} 个元素",
         emptyHint: "从底部工具栏放置卡片、时间线、连线与贴纸，或一键载入模板开始协作",
-        fillDefault: "默认",
-        fillSun: "暖黄",
-        fillPeach: "暖橘",
-        fillLeaf: "叶绿",
-        fillWater: "湖蓝",
-        fillLavender: "淡紫",
-        fillBerry: "莓红",
-        fillSide: "灰底",
         curveSmooth: "平滑曲线",
         curveOrthogonal: "直角折线",
         curveStraight: "直线",
@@ -3156,8 +3127,6 @@ export const catalogs = {
           demoPause: "暂停",
           demoResume: "继续",
           demoStop: "停止",
-          transcriptTitle: "实时语音转写",
-          transcriptAct: "第 {act} 幕 · {title}",
           trajectoryButton: "轨迹",
           liveAssistant: "实时助手",
           trajectoryEmpty: "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
@@ -8066,49 +8035,20 @@ export const catalogs = {
       },
       edit: { save: "Save as a new version", saved: "Saved as version {version}" },
       whiteboard: {
-        pan: "Pan",
-        select: "Select",
-        rect: "Rectangle",
         sticky: "Sticky note",
         card: "Card",
-        diamond: "Diamond",
-        text: "Text",
-        container: "Container",
-        pen: "Pen",
-        sticker: "Sticker",
-        arrow: "Arrow",
-        timeline: "Timeline",
         undo: "Undo",
-        redo: "Redo",
         duplicate: "Duplicate",
         chatWithOrchestrator: "Ask Assistant",
         templateTimeline: "Timeline template",
         templateArchitecture: "Architecture template",
         inspector: "Inspector",
-        label: "Title / Label",
-        body: "Body",
-        noSticker: "None",
         save: "Save",
-        entryJson: "Entry JSON",
-        saveJson: "Save JSON",
         exportedSvg: "Exported SVG",
-        exportedPng: "Exported PNG",
-        exportedJson: "Exported JSON",
-        exportedJsonCanvas: "Exported JSON Canvas",
         deleteSelected: "Delete selected",
-        zoomIn: "Zoom in",
-        zoomOut: "Zoom out",
         fitView: "Fit view",
         elements: "{n} elements",
         emptyHint: "Place cards, timelines, connectors, and stickers from the bottom bar, or start from a template",
-        fillDefault: "Default",
-        fillSun: "Sun",
-        fillPeach: "Peach",
-        fillLeaf: "Leaf",
-        fillWater: "Water",
-        fillLavender: "Lavender",
-        fillBerry: "Berry",
-        fillSide: "Neutral",
         curveSmooth: "Smooth",
         curveOrthogonal: "Orthogonal",
         curveStraight: "Straight",
@@ -8129,8 +8069,6 @@ export const catalogs = {
           demoPause: "Pause",
           demoResume: "Resume",
           demoStop: "Stop",
-          transcriptTitle: "Live transcript",
-          transcriptAct: "Act {act} · {title}",
           trajectoryButton: "Trajectory",
           liveAssistant: "Live assistant",
           trajectoryEmpty: "Start MOSS Live to see live speech turns and tool trajectories here.",
@@ -13216,35 +13154,18 @@ export interface Messages {
   "web.note.types.canvas": undefined;
   "web.note.types.doc": undefined;
   "web.note.types.media": undefined;
-  "web.note.whiteboard.arrow": undefined;
-  "web.note.whiteboard.body": undefined;
   "web.note.whiteboard.card": undefined;
   "web.note.whiteboard.chatWithOrchestrator": undefined;
-  "web.note.whiteboard.container": undefined;
   "web.note.whiteboard.curveOrthogonal": undefined;
   "web.note.whiteboard.curveSmooth": undefined;
   "web.note.whiteboard.curveStraight": undefined;
   "web.note.whiteboard.deleteSelected": undefined;
-  "web.note.whiteboard.diamond": undefined;
   "web.note.whiteboard.duplicate": undefined;
   "web.note.whiteboard.elements": { readonly n: string | number };
   "web.note.whiteboard.emptyHint": undefined;
-  "web.note.whiteboard.entryJson": undefined;
-  "web.note.whiteboard.exportedJson": undefined;
-  "web.note.whiteboard.exportedJsonCanvas": undefined;
-  "web.note.whiteboard.exportedPng": undefined;
   "web.note.whiteboard.exportedSvg": undefined;
-  "web.note.whiteboard.fillBerry": undefined;
-  "web.note.whiteboard.fillDefault": undefined;
-  "web.note.whiteboard.fillLavender": undefined;
-  "web.note.whiteboard.fillLeaf": undefined;
-  "web.note.whiteboard.fillPeach": undefined;
-  "web.note.whiteboard.fillSide": undefined;
-  "web.note.whiteboard.fillSun": undefined;
-  "web.note.whiteboard.fillWater": undefined;
   "web.note.whiteboard.fitView": undefined;
   "web.note.whiteboard.inspector": undefined;
-  "web.note.whiteboard.label": undefined;
   "web.note.whiteboard.meeting.agentsCount": { readonly n: string | number };
   "web.note.whiteboard.meeting.demo.act1": undefined;
   "web.note.whiteboard.meeting.demo.act2": undefined;
@@ -13332,31 +13253,17 @@ export interface Messages {
   "web.note.whiteboard.meeting.toggle": undefined;
   "web.note.whiteboard.meeting.trajectoryButton": undefined;
   "web.note.whiteboard.meeting.trajectoryEmpty": undefined;
-  "web.note.whiteboard.meeting.transcriptAct": { readonly act: string | number; readonly title: string | number };
-  "web.note.whiteboard.meeting.transcriptTitle": undefined;
   "web.note.whiteboard.meeting.wrapUp": undefined;
   "web.note.whiteboard.meeting.wrapUpDone": { readonly title: string | number };
   "web.note.whiteboard.meeting.wrapUpDoneWithIssues": { readonly n: string | number; readonly title: string | number };
   "web.note.whiteboard.meeting.wrappingUp": undefined;
-  "web.note.whiteboard.noSticker": undefined;
-  "web.note.whiteboard.pan": undefined;
-  "web.note.whiteboard.pen": undefined;
-  "web.note.whiteboard.rect": undefined;
-  "web.note.whiteboard.redo": undefined;
   "web.note.whiteboard.save": undefined;
-  "web.note.whiteboard.saveJson": undefined;
-  "web.note.whiteboard.select": undefined;
-  "web.note.whiteboard.sticker": undefined;
   "web.note.whiteboard.sticky": undefined;
   "web.note.whiteboard.styleDashed": undefined;
   "web.note.whiteboard.styleSolid": undefined;
   "web.note.whiteboard.templateArchitecture": undefined;
   "web.note.whiteboard.templateTimeline": undefined;
-  "web.note.whiteboard.text": undefined;
-  "web.note.whiteboard.timeline": undefined;
   "web.note.whiteboard.undo": undefined;
-  "web.note.whiteboard.zoomIn": undefined;
-  "web.note.whiteboard.zoomOut": undefined;
   "web.note.widget.askAgentFix": undefined;
   "web.note.widget.emptySource": undefined;
   "web.note.widget.faultTitle": undefined;

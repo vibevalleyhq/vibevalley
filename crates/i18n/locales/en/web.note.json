@@ -113,7 +113,11 @@
     "bookmarkOpen": "Open URL",
     "bookmarkEdit": "Edit bookmark",
     "titleOptional": "Title (optional)",
-    "mediaKind": { "image": "Image", "video": "Video", "audio": "Audio" },
+    "mediaKind": {
+      "image": "Image",
+      "video": "Video",
+      "audio": "Audio"
+    },
     "descOptional": "Description (optional)",
     "columnsCount": "{n} Columns",
     "slideLabel": "Slide {n}",
@@ -154,7 +158,12 @@
     "diagramPreviewError": "Syntax error; showing last valid render",
     "diagramEmpty": "No diagram source yet. Edit it from the top right.",
     "kpiDelta": "Change",
-    "kpiTones": { "info": "Neutral", "ok": "Better", "warn": "Watch", "bad": "Worse" },
+    "kpiTones": {
+      "info": "Neutral",
+      "ok": "Better",
+      "warn": "Watch",
+      "bad": "Worse"
+    },
     "baseRowsAll": "All rows",
     "baseRowsLimit": "{n} rows",
     "reviewTemplateTitle": "Visual Review Matrix",
@@ -204,41 +213,146 @@
     "slashMore": "More blocks ({n})",
     "slashLess": "Fewer blocks",
     "slash": {
-      "prose": { "label": "Text", "desc": "Plain paragraph with wikilinks and #issue refs" },
-      "heading1": { "label": "Heading 1", "desc": "Large section heading" },
-      "heading2": { "label": "Heading 2", "desc": "Medium section heading" },
-      "heading3": { "label": "Heading 3", "desc": "Small subsection heading" },
-      "listBullet": { "label": "Bulleted List", "desc": "Unordered list of items" },
-      "listOrdered": { "label": "Numbered List", "desc": "Ordered list with numbers" },
-      "todo": { "label": "To-do", "desc": "Checkable task item" },
-      "quote": { "label": "Quote", "desc": "Blockquote with optional attribution" },
-      "divider": { "label": "Divider", "desc": "Visual horizontal separator" },
-      "toggle": { "label": "Toggle", "desc": "Collapsible section with nested blocks" },
-      "callout": { "label": "Callout", "desc": "Highlighted notice box with tone" },
-      "code": { "label": "Code", "desc": "Syntax-highlighted code block" },
-      "table": { "label": "Table", "desc": "Editable grid with column alignment" },
-      "bookmark": { "label": "Bookmark", "desc": "Rich web link card" },
-      "embed": { "label": "Rich Embed", "desc": "YouTube, Bilibili, X/Twitter, and Web privacy facade card" },
-      "toc": { "label": "Table of Contents", "desc": "Live outline from document headings" },
-      "math": { "label": "Math Formula", "desc": "LaTeX equation block" },
-      "svgArtifact": { "label": "Interactive SVG Stage", "desc": "Walkthrough SVG architecture diagram with linked widgets" },
-      "motionScene": { "label": "Dolly 2D Motion", "desc": "Deterministic 2D scene tree & SVG animation in WebView" },
-      "columns": { "label": "Columns", "desc": "Side-by-side 2-4 column layout" },
-      "columns3": { "label": "3 Columns", "desc": "Create a 3-column split layout" },
-      "columns4": { "label": "4 Columns", "desc": "Create a 4-column split layout" },
-      "widget": { "label": "QuickJS Widget", "desc": "Sandboxed native interactive calculator, dashboard, or mini-app" },
-      "pageBreak": { "label": "Slide Page Break", "desc": "Split document into presentation slides" },
-      "kpi": { "label": "KPI Metrics", "desc": "Numeric metric summary cards" },
-      "chart": { "label": "Chart", "desc": "Bar or line chart visualization" },
-      "diagram": { "label": "Diagram", "desc": "Mermaid flowchart or architecture diagram" },
-      "compare": { "label": "Before / After Compare", "desc": "Visual side-by-side or slider diff" },
-      "media": { "label": "Media", "desc": "Image, audio, or video embed" },
-      "aiImage": { "label": "AI Image", "desc": "Generate artwork asynchronously without interrupting typing, then import" },
-      "preview": { "label": "Sandbox Preview", "desc": "Isolated HTML prototype preview" },
-      "baseEmbed": { "label": "Base Embed", "desc": "Embed a VibeValley Base table" },
-      "issueCard": { "label": "Issue Card", "desc": "Embed a live Issue card" },
-      "issueList": { "label": "Issue List", "desc": "Filtered live Issue query list" },
-      "reviewTable": { "label": "Visual Review Table", "desc": "Issue, solution, and Before / Proposed / After visual diff table" }
+      "prose": {
+        "label": "Text",
+        "desc": "Plain paragraph with wikilinks and #issue refs"
+      },
+      "heading1": {
+        "label": "Heading 1",
+        "desc": "Large section heading"
+      },
+      "heading2": {
+        "label": "Heading 2",
+        "desc": "Medium section heading"
+      },
+      "heading3": {
+        "label": "Heading 3",
+        "desc": "Small subsection heading"
+      },
+      "listBullet": {
+        "label": "Bulleted List",
+        "desc": "Unordered list of items"
+      },
+      "listOrdered": {
+        "label": "Numbered List",
+        "desc": "Ordered list with numbers"
+      },
+      "todo": {
+        "label": "To-do",
+        "desc": "Checkable task item"
+      },
+      "quote": {
+        "label": "Quote",
+        "desc": "Blockquote with optional attribution"
+      },
+      "divider": {
+        "label": "Divider",
+        "desc": "Visual horizontal separator"
+      },
+      "toggle": {
+        "label": "Toggle",
+        "desc": "Collapsible section with nested blocks"
+      },
+      "callout": {
+        "label": "Callout",
+        "desc": "Highlighted notice box with tone"
+      },
+      "code": {
+        "label": "Code",
+        "desc": "Syntax-highlighted code block"
+      },
+      "table": {
+        "label": "Table",
+        "desc": "Editable grid with column alignment"
+      },
+      "bookmark": {
+        "label": "Bookmark",
+        "desc": "Rich web link card"
+      },
+      "embed": {
+        "label": "Rich Embed",
+        "desc": "YouTube, Bilibili, X/Twitter, and Web privacy facade card"
+      },
+      "toc": {
+        "label": "Table of Contents",
+        "desc": "Live outline from document headings"
+      },
+      "math": {
+        "label": "Math Formula",
+        "desc": "LaTeX equation block"
+      },
+      "svgArtifact": {
+        "label": "Interactive SVG Stage",
+        "desc": "Walkthrough SVG architecture diagram with linked widgets"
+      },
+      "motionScene": {
+        "label": "Dolly 2D Motion",
+        "desc": "Deterministic 2D scene tree & SVG animation in WebView"
+      },
+      "columns": {
+        "label": "Columns",
+        "desc": "Side-by-side 2-4 column layout"
+      },
+      "columns3": {
+        "label": "3 Columns",
+        "desc": "Create a 3-column split layout"
+      },
+      "columns4": {
+        "label": "4 Columns",
+        "desc": "Create a 4-column split layout"
+      },
+      "widget": {
+        "label": "QuickJS Widget",
+        "desc": "Sandboxed native interactive calculator, dashboard, or mini-app"
+      },
+      "pageBreak": {
+        "label": "Slide Page Break",
+        "desc": "Split document into presentation slides"
+      },
+      "kpi": {
+        "label": "KPI Metrics",
+        "desc": "Numeric metric summary cards"
+      },
+      "chart": {
+        "label": "Chart",
+        "desc": "Bar or line chart visualization"
+      },
+      "diagram": {
+        "label": "Diagram",
+        "desc": "Mermaid flowchart or architecture diagram"
+      },
+      "compare": {
+        "label": "Before / After Compare",
+        "desc": "Visual side-by-side or slider diff"
+      },
+      "media": {
+        "label": "Media",
+        "desc": "Image, audio, or video embed"
+      },
+      "aiImage": {
+        "label": "AI Image",
+        "desc": "Generate artwork asynchronously without interrupting typing, then import"
+      },
+      "preview": {
+        "label": "Sandbox Preview",
+        "desc": "Isolated HTML prototype preview"
+      },
+      "baseEmbed": {
+        "label": "Base Embed",
+        "desc": "Embed a VibeValley Base table"
+      },
+      "issueCard": {
+        "label": "Issue Card",
+        "desc": "Embed a live Issue card"
+      },
+      "issueList": {
+        "label": "Issue List",
+        "desc": "Filtered live Issue query list"
+      },
+      "reviewTable": {
+        "label": "Visual Review Table",
+        "desc": "Issue, solution, and Before / Proposed / After visual diff table"
+      }
     },
     "blockEdit": "Edit",
     "issueListFilter": "Filter issues"
@@ -480,49 +594,20 @@
     "saved": "Saved as version {version}"
   },
   "whiteboard": {
-    "pan": "Pan",
-    "select": "Select",
-    "rect": "Rectangle",
     "sticky": "Sticky note",
     "card": "Card",
-    "diamond": "Diamond",
-    "text": "Text",
-    "container": "Container",
-    "pen": "Pen",
-    "sticker": "Sticker",
-    "arrow": "Arrow",
-    "timeline": "Timeline",
     "undo": "Undo",
-    "redo": "Redo",
     "duplicate": "Duplicate",
     "chatWithOrchestrator": "Ask Assistant",
     "templateTimeline": "Timeline template",
     "templateArchitecture": "Architecture template",
     "inspector": "Inspector",
-    "label": "Title / Label",
-    "body": "Body",
-    "noSticker": "None",
     "save": "Save",
-    "entryJson": "Entry JSON",
-    "saveJson": "Save JSON",
     "exportedSvg": "Exported SVG",
-    "exportedPng": "Exported PNG",
-    "exportedJson": "Exported JSON",
-    "exportedJsonCanvas": "Exported JSON Canvas",
     "deleteSelected": "Delete selected",
-    "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out",
     "fitView": "Fit view",
     "elements": "{n} elements",
     "emptyHint": "Place cards, timelines, connectors, and stickers from the bottom bar, or start from a template",
-    "fillDefault": "Default",
-    "fillSun": "Sun",
-    "fillPeach": "Peach",
-    "fillLeaf": "Leaf",
-    "fillWater": "Water",
-    "fillLavender": "Lavender",
-    "fillBerry": "Berry",
-    "fillSide": "Neutral",
     "curveSmooth": "Smooth",
     "curveOrthogonal": "Orthogonal",
     "curveStraight": "Straight",
@@ -543,8 +628,6 @@
       "demoPause": "Pause",
       "demoResume": "Resume",
       "demoStop": "Stop",
-      "transcriptTitle": "Live transcript",
-      "transcriptAct": "Act {act} · {title}",
       "trajectoryButton": "Trajectory",
       "liveAssistant": "Live assistant",
       "trajectoryEmpty": "Start MOSS Live to see live speech turns and tool trajectories here.",

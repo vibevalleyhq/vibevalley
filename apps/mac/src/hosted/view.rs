@@ -52,7 +52,7 @@ pub struct HostedView {
 pub fn ensure_ui_sets() {
     // nsh serves only nsh/base's core part unless the host names more; register both nsh/base and vibevalley/rich.
     static UI_SETS: std::sync::Once = std::sync::Once::new();
-    UI_SETS.call_once(|| nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry(), vibevalley_rich::registry(), vibevalley_whiteboard::registry()]));
+    UI_SETS.call_once(|| nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry(), vibevalley_rich::registry()]));
 }
 
 impl HostedView {

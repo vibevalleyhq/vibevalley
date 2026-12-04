@@ -12331,7 +12331,6 @@ name = "vibevalley-whiteboard"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "nsh-base",
  "nsh-core",
  "quick-xml 0.42.0",
  "resvg 0.48.1",
