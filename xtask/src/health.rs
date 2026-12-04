@@ -39,6 +39,8 @@ pub struct HealthReport {
     pub value_boundary_leaks: Vec<ValueLeakFinding>,
     pub multi_writer_topics: Vec<MultiWriterFinding>,
     pub implicit_invariants: Vec<ImplicitInvariantFinding>,
+    pub bloated_boundary_fns: Vec<BoundaryFnFinding>,
+    pub variant_clusters: Vec<VariantClusterFinding>,
 }
 
 #[derive(Debug, Serialize)]
@@ -56,6 +58,8 @@ pub struct HealthSummary {
     pub non_edge_value_signatures: usize,
     pub multi_writer_topics: usize,
     pub implicit_invariant_pairs: usize,
+    pub bloated_boundary_fns: usize,
+    pub variant_clusters: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -128,6 +132,25 @@ pub struct ImplicitInvariantFinding {
     pub co_occur: usize,
     pub union_methods: usize,
     pub jaccard_pct: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundaryFnFinding {
+    pub file: String,
+    pub name: String,
+    pub params: usize,
+    pub bools: usize,
+    pub options: usize,
+    pub score: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariantClusterFinding {
+    pub file: String,
+    pub base: String,
+    pub variants: Vec<String>,
 }
 
 fn has_cfg_test(attrs: &[Attribute]) -> bool {
@@ -464,6 +487,8 @@ struct FileCollector<'a> {
     unwrap_or_defaults: usize,
     value_leaks: Vec<ValueLeakFinding>,
     outbox_topics: Vec<String>,
+    boundary_fns: Vec<BoundaryFnFinding>,
+    pub_fn_names: Vec<String>,
 }
 
 impl<'a> FileCollector<'a> {
@@ -481,12 +506,44 @@ impl<'a> FileCollector<'a> {
             unwrap_or_defaults: 0,
             value_leaks: Vec::new(),
             outbox_topics: Vec::new(),
+            boundary_fns: Vec::new(),
+            pub_fn_names: Vec::new(),
         }
     }
 
-    fn inspect_fn(&mut self, name: String, sig: &syn::Signature, block: &syn::Block) {
+    fn inspect_fn(&mut self, name: String, is_pub: bool, sig: &syn::Signature, block: &syn::Block) {
         if self.in_test_mod {
             return;
+        }
+        if is_pub && !self.rel.starts_with("crates/engines/") {
+            self.pub_fn_names.push(name.clone());
+            let mut params = 0usize;
+            let mut bools = 0usize;
+            let mut options = 0usize;
+            for arg in &sig.inputs {
+                if let syn::FnArg::Typed(pt) = arg {
+                    params += 1;
+                    if let Some(ty_name) = last_type_ident(&pt.ty) {
+                        if matches!(ty_name.as_str(), "bool" | "AtomicBool") {
+                            bools += 1;
+                        } else if ty_name == "Option" {
+                            options += 1;
+                        }
+                    }
+                }
+            }
+            let bits = bools + options;
+            if params >= 6 || bits >= 3 {
+                let score = params * 2 + bools * 5 + options * 3;
+                self.boundary_fns.push(BoundaryFnFinding {
+                    file: self.rel.to_string(),
+                    name: name.clone(),
+                    params,
+                    bools,
+                    options,
+                    score,
+                });
+            }
         }
         if !is_json_value_edge_file(self.rel) {
             let has_value_input = sig.inputs.iter().any(|arg| match arg {
@@ -600,11 +657,12 @@ impl<'ast> Visit<'ast> for FileCollector<'_> {
         }
         let owner = last_type_ident(&node.self_ty).unwrap_or_else(|| "impl".to_string());
         for item in &node.items {
-            if let ImplItem::Fn(ImplItemFn { attrs, sig, block, .. }) = item {
+            if let ImplItem::Fn(ImplItemFn { attrs, vis, sig, block, .. }) = item {
                 if has_cfg_test(attrs) {
                     continue;
                 }
-                self.inspect_fn(format!("{owner}::{}", sig.ident), sig, block);
+                let is_pub = !matches!(vis, syn::Visibility::Inherited);
+                self.inspect_fn(format!("{owner}::{}", sig.ident), is_pub, sig, block);
                 visit::visit_block(self, block);
             }
         }
@@ -614,7 +672,8 @@ impl<'ast> Visit<'ast> for FileCollector<'_> {
         if self.in_test_mod || has_cfg_test(&node.attrs) {
             return;
         }
-        self.inspect_fn(node.sig.ident.to_string(), &node.sig, &node.block);
+        let is_pub = !matches!(node.vis, syn::Visibility::Inherited);
+        self.inspect_fn(node.sig.ident.to_string(), is_pub, &node.sig, &node.block);
         // Recurse into block so local `impl Trait for LocalStruct` items are counted.
         visit::visit_block(self, &node.block);
     }
@@ -705,6 +764,8 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
     let mut total_swallowed_awaits = 0usize;
     let mut value_leaks: Vec<ValueLeakFinding> = Vec::new();
     let mut outbox_topic_files: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut bloated_boundary_fns: Vec<BoundaryFnFinding> = Vec::new();
+    let mut variant_clusters: Vec<VariantClusterFinding> = Vec::new();
 
     for rel in &rust_files {
         let Ok(src) = fs::read_to_string(root.join(rel)) else { continue };
@@ -738,8 +799,28 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         }
         all_functions.extend(collector.functions);
         value_leaks.extend(collector.value_leaks);
+        bloated_boundary_fns.extend(collector.boundary_fns);
         for topic in collector.outbox_topics {
             outbox_topic_files.entry(topic).or_default().insert(rel.clone());
+        }
+        // Group pub fns in the same file by base name before `_with_` to spot variant explosion.
+        let mut by_base: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for fn_name in &collector.pub_fn_names {
+            if let Some((base, _)) = fn_name.split_once("_with_") {
+                by_base.entry(base.to_string()).or_default().insert(fn_name.clone());
+            }
+        }
+        for (base, mut vars) in by_base {
+            if collector.pub_fn_names.iter().any(|n| n == &base) {
+                vars.insert(base.clone());
+            }
+            if vars.len() >= 3 {
+                variant_clusters.push(VariantClusterFinding {
+                    file: rel.clone(),
+                    base,
+                    variants: vars.into_iter().collect(),
+                });
+            }
         }
     }
 
@@ -866,6 +947,8 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
             .then_with(|| b.co_occur.cmp(&a.co_occur))
             .then_with(|| a.file.cmp(&b.file))
     });
+    bloated_boundary_fns.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.params.cmp(&a.params)));
+    variant_clusters.sort_by(|a, b| b.variants.len().cmp(&a.variants.len()).then_with(|| a.file.cmp(&b.file)));
 
     let summary = HealthSummary {
         files_parsed,
@@ -880,6 +963,8 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         non_edge_value_signatures: value_leaks.len(),
         multi_writer_topics: multi_writer_topics.len(),
         implicit_invariant_pairs: implicit_invariants.len(),
+        bloated_boundary_fns: bloated_boundary_fns.len(),
+        variant_clusters: variant_clusters.len(),
     };
 
     HealthReport {
@@ -891,6 +976,8 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         value_boundary_leaks: value_leaks,
         multi_writer_topics,
         implicit_invariants,
+        bloated_boundary_fns,
+        variant_clusters,
     }
 }
 
@@ -978,6 +1065,16 @@ pub fn run(root: &Path, args: &[String]) -> i32 {
         badge(s.implicit_invariant_pairs, 10, 30),
         s.implicit_invariant_pairs
     );
+    println!(
+        "  {} High-Cardinality Boundary Fns  : {:>4}",
+        badge(s.bloated_boundary_fns, 15, 50),
+        s.bloated_boundary_fns
+    );
+    println!(
+        "  {} API `_with_*` Variant Clusters : {:>4}",
+        badge(s.variant_clusters, 3, 10),
+        s.variant_clusters
+    );
 
     println!("\n1. Locked & Bloated State Machines + LCOM4 Field Clusters (Top {})", opts.top);
     for st in report.state_machines.iter().take(opts.top) {
@@ -1047,6 +1144,31 @@ pub fn run(root: &Path, args: &[String]) -> i32 {
         println!(
             "   J={:>3}%  co={:>2}/{:<2}  {}::({} <-> {})  ({})",
             inv.jaccard_pct, inv.co_occur, inv.union_methods, inv.struct_name, inv.field_a, inv.field_b, inv.file
+        );
+    }
+
+    println!("\n8a. High-Cardinality / Wide Boundary `pub fn`s (Top {})", opts.top);
+    for bf in report.bloated_boundary_fns.iter().take(opts.top) {
+        println!(
+            "   score={:>2}  params={:>2}  bits={:>2} (bools={}, opts={:>2})  {}  ({})",
+            bf.score,
+            bf.params,
+            bf.bools + bf.options,
+            bf.bools,
+            bf.options,
+            bf.name,
+            bf.file
+        );
+    }
+
+    println!("\n8b. API `_with_*` Variant Explosion Clusters (Top {})", opts.top);
+    for vc in report.variant_clusters.iter().take(opts.top) {
+        println!(
+            "   count={:>2}  base={}  [{}]  ({})",
+            vc.variants.len(),
+            vc.base,
+            vc.variants.join(", "),
+            vc.file
         );
     }
     println!();
