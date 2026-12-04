@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 #[cfg(test)]
 use std::future::Future;
 #[cfg(test)]
@@ -122,7 +122,10 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     tokio::select! {
         biased;
         () = cancel.cancelled() => return Ok(()),
-        () = crate::speech_audio::preempt_for_call() => {}
+        () = async {
+            crate::speech_audio::preempt_for_call().await;
+            crate::voice_asr::preempt_for_call().await;
+        } => {}
     }
     let setup_voice = voice.clone();
     let setup_cancel = cancel.clone();
@@ -235,6 +238,7 @@ struct VoiceTrajectoryLog {
     last_time_ms: i64,
     current_run_has_response: bool,
     open_user_seq: Option<i64>,
+    open_user_prefix: String,
     open_assistant_seq: Option<i64>,
     call_seq_by_id: HashMap<String, i64>,
 }
@@ -280,13 +284,19 @@ impl VoiceTrajectoryLog {
         {
             ev.revision += 1;
             ev.time = now;
+            let text = if self.open_user_prefix.is_empty() {
+                trimmed.to_owned()
+            } else {
+                format!("{} {trimmed}", self.open_user_prefix)
+            };
             ev.kind = SessionEventKind::UserMessage {
-                text: trimmed.to_owned(),
+                text,
                 attachments: None,
                 send_key: None,
             };
             if is_final {
                 self.open_user_seq = None;
+                self.open_user_prefix.clear();
             }
             return Some(self.project(now));
         }
@@ -296,6 +306,7 @@ impl VoiceTrajectoryLog {
             && let Some(last) = self.events.last_mut()
             && let SessionEventKind::UserMessage { text: existing, .. } = &mut last.kind
         {
+            let prefix = existing.clone();
             if !existing.is_empty() {
                 existing.push(' ');
             }
@@ -304,10 +315,12 @@ impl VoiceTrajectoryLog {
             last.time = now;
             if !is_final {
                 self.open_user_seq = Some(last.seq);
+                self.open_user_prefix = prefix;
             }
             return Some(self.project(now));
         }
         self.open_assistant_seq = None;
+        self.open_user_prefix.clear();
         self.turn_idx += 1;
         self.current_run_has_response = false;
         let seq = self.alloc_seq();
@@ -351,6 +364,7 @@ impl VoiceTrajectoryLog {
             return Some(self.project(now));
         }
         self.open_user_seq = None;
+        self.open_user_prefix.clear();
         let seq = self.alloc_seq();
         self.events.push(SessionEvent {
             seq,
@@ -373,6 +387,7 @@ impl VoiceTrajectoryLog {
         }
         self.current_run_has_response = true;
         self.open_user_seq = None;
+        self.open_user_prefix.clear();
         self.open_assistant_seq = None;
         let seq = self.alloc_seq();
         self.call_seq_by_id.insert(call_req.call_id.clone(), seq);
@@ -504,7 +519,11 @@ impl CallHooks for LiveCallHooks<'_> {
 
     fn ready(&self) {
         self.line.on_ready();
-        call().with_state(|s| s.phase = Phase::Live);
+        call().with_state(|s| {
+            if s.phase == Phase::Connecting {
+                s.phase = Phase::Live;
+            }
+        });
     }
 
     fn on_mic_level(&mut self, raw_level: f64) {
@@ -526,8 +545,63 @@ struct CallMossHandler<A: Audio, C: CallHooks> {
     output_rate: u32,
     played_base: Duration,
     cur_played: Duration,
+    enqueued_frames: u64,
+    pending_audio: VecDeque<Vec<u8>>,
+    pending_bytes: usize,
     tick_idx: u64,
     max_rms_window: f64,
+}
+
+impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
+    /// Feeds pending PCM chunks into CoreAudio while keeping hardware lookahead within 4s
+    /// (respecting `audio.m`'s 5s playback queue cap even during fast-than-realtime TTS bursts).
+    fn drain_pending_audio(&mut self) -> Result<(), WireError> {
+        let max_lookahead = u64::from(self.output_rate.max(1)) * 4;
+        while let Some(front) = self.pending_audio.front() {
+            let chunk_frames = (front.len() / 2) as u64;
+            let in_flight = self.enqueued_frames.saturating_sub(self.audio.completed());
+            if in_flight > 0 && in_flight + chunk_frames > max_lookahead {
+                break;
+            }
+            let Some(chunk) = self.pending_audio.pop_front() else {
+                break;
+            };
+            self.pending_bytes = self.pending_bytes.saturating_sub(chunk.len());
+            self.audio.append(&chunk)?;
+            self.enqueued_frames += chunk_frames;
+        }
+        Ok(())
+    }
+
+    fn enqueue_audio(&mut self, bytes: Vec<u8>) -> Result<(), WireError> {
+        if !bytes.is_empty() {
+            let max_pending_bytes = self.output_rate.max(1) as usize * 2 * 60;
+            if self.pending_bytes.saturating_add(bytes.len()) > max_pending_bytes {
+                return Err(WireError::Failed("PCM playback buffer exceeded 60s limit".into()));
+            }
+            // Slice oversized frames into <=1s sub-chunks so a single chunk never exceeds CoreAudio's 5s cap.
+            let slice_bytes = (self.output_rate.max(1) as usize * 2).max(2);
+            if bytes.len() <= slice_bytes {
+                self.pending_bytes += bytes.len();
+                self.pending_audio.push_back(bytes);
+            } else {
+                for sub in bytes.chunks(slice_bytes) {
+                    self.pending_bytes += sub.len();
+                    self.pending_audio.push_back(sub.to_vec());
+                }
+            }
+        }
+        self.drain_pending_audio()
+    }
+
+    fn flush_audio(&mut self, played_delta: Duration) -> Result<(), WireError> {
+        self.played_base += played_delta;
+        self.pending_audio.clear();
+        self.pending_bytes = 0;
+        self.enqueued_frames = 0;
+        self.audio.cut(self.output_rate)?;
+        Ok(())
+    }
 }
 
 impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
@@ -564,11 +638,8 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
 
     fn on_effect(&mut self, effect: Effect) -> Result<(), WireError> {
         match effect {
-            Effect::Play { audio: bytes, .. } => self.audio.append(&bytes)?,
-            Effect::Flush => {
-                self.played_base += self.cur_played;
-                self.audio.cut(self.output_rate)?;
-            }
+            Effect::Play { audio: bytes, .. } => self.enqueue_audio(bytes)?,
+            Effect::Flush => self.flush_audio(self.cur_played)?,
             Effect::ToolCall(tc) => {
                 tracing::info!(call_id = %tc.call_id, name = %tc.name, "MOSS Live tool call");
                 self.hooks.on_tool_call(tc);
@@ -597,13 +668,10 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
         let mut to_send = Vec::new();
         for effect in session.on_binary(bytes).map_err(|e| WireError::Failed(e.to_string()))? {
             match effect {
-                Effect::Play { audio: pcm, .. } => self.audio.append(&pcm)?,
+                Effect::Play { audio: pcm, .. } => self.enqueue_audio(pcm)?,
                 Effect::Send(ev) => to_send.push(ev),
-                Effect::Flush => {
-                    self.played_base += pcm16_frames_duration(self.audio.completed(), self.output_rate);
-                    self.audio.cut(self.output_rate)?;
-                }
-                Effect::Ready { .. }
+                Effect::Flush
+                | Effect::Ready { .. }
                 | Effect::ToolCall(_)
                 | Effect::ToolCancelled { .. }
                 | Effect::InputTranscript { .. }
@@ -639,6 +707,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
 
     fn on_tick(&mut self, session: &mut Session) -> Result<MossTick, WireError> {
         self.tick_idx += 1;
+        self.drain_pending_audio()?;
         let is_muted = self.hooks.muted();
         let pre_event = session.set_mic(!is_muted);
         let mic_bytes = self.audio.microphone()?;
@@ -682,6 +751,9 @@ async fn session_loop<W: LiveSink, R: LiveSource, A: Audio, C: CallHooks>(
         output_rate: 48_000,
         played_base: Duration::ZERO,
         cur_played: Duration::ZERO,
+        enqueued_frames: 0,
+        pending_audio: VecDeque::new(),
+        pending_bytes: 0,
         tick_idx: 0,
         max_rms_window: 0.0,
     };
@@ -1086,5 +1158,18 @@ mod tests {
         let result = vibevalley_kit::task::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap();
         assert!(matches!(result, Err(WireError::Cancelled)));
         assert!(!probe.started.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn regression_vad_merged_user_segment_preserves_prior_text_across_interim_updates() {
+        let mut log = VoiceTrajectoryLog::default();
+        log.upsert_user("Check backend", true);
+        log.upsert_user("and also", false);
+        log.upsert_user("and also frontend", true);
+        assert_eq!(log.events.len(), 1);
+        match &log.events[0].kind {
+            SessionEventKind::UserMessage { text, .. } => assert_eq!(text, "Check backend and also frontend"),
+            other => panic!("expected UserMessage, got {other:?}"),
+        }
     }
 }

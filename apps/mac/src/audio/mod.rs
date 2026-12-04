@@ -10,6 +10,6 @@ mod synth;
 mod tests;
 
 pub use device::{
-    CallAudio, CaptureAudio, PcmFormat, SoundName, append_bytes, capture_read, capture_start, capture_stop, completed_frames, dispatch, output_reserved,
-    pcm16_rms_level, play, play_sound, reserve_capture, reserve_for_call, reserve_output, start_pcm, state, stop, stop_queued,
+    CallAudio, CaptureAudio, PcmFormat, SoundName, append_bytes, capture_read, capture_reserved, capture_start, capture_stop, completed_frames, dispatch,
+    output_reserved, pcm16_rms_level, play, play_sound, reserve_capture, reserve_for_call, reserve_output, start_pcm, state, stop, stop_queued,
 };

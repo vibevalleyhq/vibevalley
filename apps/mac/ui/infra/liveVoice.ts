@@ -47,9 +47,13 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
   let polling = false;
   let disposed = false;
   let starting = false;
+  let activeOwnerId: string | null = null;
+  let mutationSeq = 0;
+  let stopGen = 0;
 
   const apply = (snap: HostLiveVoiceState) => {
     if (disposed) return;
+    if (snap.phase === "idle") activeOwnerId = null;
     state.set(snap);
     options.onSnapshot?.(snap);
   };
@@ -59,16 +63,20 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
   const start = async () => {
     if (busy() || starting || active()) return;
     const id = resolveId();
+    const myStopGen = stopGen;
+    mutationSeq += 1;
+    activeOwnerId = id;
     busy.set(true);
     starting = true;
     try {
       const next = await api.host.voiceStart({ id });
-      if (disposed) {
+      if (disposed || stopGen !== myStopGen) {
         await api.host.voiceStop({ id }).catch((err) => reportIgnored("live-voice-stop-after-dispose", err));
         return;
       }
       apply(next);
     } catch (err) {
+      activeOwnerId = null;
       if (!disposed) options.onError?.(reasonOf(err));
     } finally {
       starting = false;
@@ -78,7 +86,9 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
 
   const stop = async () => {
     if (!starting && !active()) return;
-    const id = resolveId();
+    const id = activeOwnerId ?? resolveId();
+    stopGen += 1;
+    mutationSeq += 1;
     busy.set(true);
     try {
       const next = await api.host.voiceStop({ id });
@@ -92,7 +102,8 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
 
   const setMuted = async (muted: boolean) => {
     if (busy() || state().phase !== "live") return;
-    const id = resolveId();
+    const id = activeOwnerId ?? resolveId();
+    mutationSeq += 1;
     busy.set(true);
     try {
       const next = await api.host.voiceMute({ id, muted });
@@ -109,10 +120,16 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
   useInterval(() => {
     const shouldPoll = active() || (options.pollWhile?.() ?? false);
     if (!shouldPoll || polling || disposed) return;
+    const pollSeq = mutationSeq;
+    const id = activeOwnerId ?? resolveId();
     polling = true;
     void api.host
-      .voiceState({ id: resolveId() })
-      .then((snap) => apply(snap))
+      .voiceState({ id })
+      .then((snap) => {
+        if (mutationSeq !== pollSeq) return;
+        if (snap.phase !== "idle") activeOwnerId = id;
+        apply(snap);
+      })
       .catch((err) => {
         if (!disposed && active()) options.onError?.(reasonOf(err));
         else reportIgnored("live-voice-poll", err);
@@ -124,8 +141,10 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
 
   cleanup(() => {
     disposed = true;
+    stopGen += 1;
     if (starting || active()) {
-      void api.host.voiceStop({ id: resolveId() }).catch((err) => reportIgnored("live-voice-cleanup", err));
+      const id = activeOwnerId ?? resolveId();
+      void api.host.voiceStop({ id }).catch((err) => reportIgnored("live-voice-cleanup", err));
     }
   });
 

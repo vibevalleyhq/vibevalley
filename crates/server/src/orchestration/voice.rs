@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 use vibevalley_agent::voice::{VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolTier, VoiceViewportContext};
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ApiError, DEFAULT_ORCHESTRATOR, VoiceCall, VoiceGrant};
 
 use crate::agent::Orchestrator;
@@ -92,18 +93,21 @@ impl VoiceWorkflow {
             .map(|ctx| (ctx.note_id, ctx.title));
         let (line, mut tool_rx) = self.voice.moss_line(self.voice_host.tools(), whiteboard)?;
         let workflow = self.clone();
+        let line_cancel = CancellationToken::new();
         self.ctx.spawn("voice.moss_tools", async move {
             while let Some(req) = tool_rx.recv().await {
                 let wf = workflow.clone();
+                let cancel = line_cancel.clone();
                 workflow.ctx.spawn("voice.tool", async move {
-                    wf.answer_moss_tool(req).await;
+                    wf.answer_moss_tool(req, cancel).await;
                 });
             }
+            line_cancel.cancel();
         });
         Ok(line)
     }
 
-    async fn answer_moss_tool(&self, req: MossToolRequest) {
+    async fn answer_moss_tool(&self, req: MossToolRequest, line_cancel: CancellationToken) {
         let tier = self.voice_host.tools().into_iter().find(|t| t.name == req.name).map(|t| t.tier);
         let invocation = VoiceToolInvocation {
             call_id: req.call_id.clone(),
@@ -124,6 +128,7 @@ impl VoiceWorkflow {
                 let (bg_tx, mut bg_rx) = mpsc::channel::<VoiceBackgroundEvent>(16);
                 match self.voice_host.dispatch_async(invocation, bg_tx).await {
                     Ok(job) => {
+                        let speaker = req.speaker();
                         let ack = serde_json::json!({
                             "status": "dispatched",
                             "jobId": job.job_id,
@@ -131,17 +136,25 @@ impl VoiceWorkflow {
                         })
                         .to_string();
                         req.respond(&ack);
-                        let voice = self.voice.clone();
                         self.ctx.spawn("voice.tool_bg", async move {
-                            while let Some(ev) = bg_rx.recv().await {
-                                match ev {
-                                    VoiceBackgroundEvent::WorkerCompleted { output: Some(output), .. } if !output.trim().is_empty() => {
-                                        voice.speak(&output);
+                            loop {
+                                tokio::select! {
+                                    biased;
+                                    _ = line_cancel.cancelled() => {
+                                        job.cancel.cancel();
+                                        break;
                                     }
-                                    VoiceBackgroundEvent::WorkerFailed { error, .. } if !error.trim().is_empty() => {
-                                        voice.speak(&error);
+                                    ev = bg_rx.recv() => match ev {
+                                        Some(VoiceBackgroundEvent::WorkerCompleted { output: Some(output), .. }) if !output.trim().is_empty() => {
+                                            speaker.speak(&output);
+                                        }
+                                        Some(VoiceBackgroundEvent::WorkerCompleted { .. }) => {}
+                                        Some(VoiceBackgroundEvent::WorkerFailed { error, .. }) if !error.trim().is_empty() => {
+                                            speaker.speak(&error);
+                                        }
+                                        Some(VoiceBackgroundEvent::WorkerFailed { .. }) => {}
+                                        None => break,
                                     }
-                                    _ => {}
                                 }
                             }
                         });

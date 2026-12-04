@@ -61,11 +61,6 @@ pub fn whiteboard_meeting_instructions(title: &str, note_id: &str) -> String {
     )
 }
 
-/// What the MOSS model reads of its one tool.
-pub const ASK_ORCHESTRATOR: &str =
-    "Consult the farm's orchestrator whenever the user asks about farm status, issues, helpers, memories, notes, or wants work dispatched.";
-pub const ASK_ORCHESTRATOR_QUESTION: &str = "The user's exact request or question for the orchestrator.";
-
 /// Dictation-only persona/instructions so MOSS Live streams input transcripts without replying aloud.
 pub const ASR_PERSONA: &str = include_str!("../../assets/voice/asr_persona.txt");
 pub const ASR_INSTRUCTIONS: &str = include_str!("../../assets/voice/asr_instructions.txt");

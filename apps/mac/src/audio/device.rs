@@ -87,6 +87,10 @@ pub fn reserve_for_call() -> Result<CallAudio, String> {
     Ok(CallAudio { _capture, _output })
 }
 
+pub fn capture_reserved() -> bool {
+    CAPTURE_RESERVED.load(std::sync::atomic::Ordering::Acquire)
+}
+
 pub fn output_reserved() -> bool {
     OUTPUT_RESERVED.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -143,8 +147,13 @@ where
 }
 
 pub fn stop_queued() {
-    if worker().send(Box::new(stop)).is_err() {
-        stop();
+    let stop_if_unreserved = || {
+        if !OUTPUT_RESERVED.load(std::sync::atomic::Ordering::Acquire) {
+            stop();
+        }
+    };
+    if worker().send(Box::new(stop_if_unreserved)).is_err() {
+        stop_if_unreserved();
     }
 }
 

@@ -73,6 +73,9 @@ export function NativeCall() {
     pollMs: 120,
     onError: (why) => error.set(why),
     onSnapshot: (next) => {
+      if (next.phase !== "idle" && !next.problem && error() !== undefined) {
+        error.set(undefined);
+      }
       if (next.phase === "live") {
         if (liveSince() === undefined) {
           const at = Date.now();

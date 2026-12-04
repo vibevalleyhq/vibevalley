@@ -335,9 +335,17 @@ impl Shell {
             {
                 let view_weak = view.downgrade();
                 cx.spawn(async move |_shell, cx| {
-                    while let Ok(cmd) = rx.recv().await {
-                        if view_weak.update(cx, |v, cx| v.apply_voice_command(cmd, cx)).is_err() {
-                            break;
+                    loop {
+                        match rx.recv().await {
+                            Ok(cmd) => {
+                                if view_weak.update(cx, |v, cx| v.apply_voice_command(cmd, cx)).is_err() {
+                                    break;
+                                }
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                                tracing::warn!(skipped, "whiteboard voice command receiver lagged");
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
                     }
                 })

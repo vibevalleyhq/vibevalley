@@ -1,18 +1,13 @@
-//! Server-side host adapter wiring [`vibevalley_agent::voice::VoiceAgent`] and
-//! [`vibevalley_agent::orchestrator::LoopDispatcher`] to VibeValley's [`Orchestrator`],
-//! `Runtime` (`SessionEngine`), and `Board`.
+//! Server-side host adapter wiring MOSS Live voice calls to VibeValley's
+//! [`Orchestrator`], `Runtime` (`SessionEngine`), `NoteManager`, and `Board`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
-use vibevalley_agent::orchestrator::{LoopDispatcher, TextLoop, TextLoopDispatchResult, TurnEnvelope};
-use vibevalley_agent::voice::{
-    DispatchedJob, VoiceAgent, VoiceAgentConfig, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec, VoiceViewportContext,
-};
+use vibevalley_agent::voice::{DispatchedJob, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec, VoiceViewportContext};
 use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_note::canvas::format_canvas_snapshot_for_voice;
 use vibevalley_oar::BoxFuture;
@@ -22,7 +17,6 @@ use vibevalley_protocol::{
 };
 
 use super::state::Orchestrator;
-use super::types::Input;
 use crate::context::api::WhiteboardVoiceCommand;
 use crate::note::Maker;
 
@@ -46,64 +40,6 @@ pub const TOOL_WHITEBOARD_ANNOTATE: &str = "whiteboard_annotate";
 pub const TOOL_ASK_ORCHESTRATOR: &str = "ask_orchestrator";
 /// Async dispatch tool name: allocates a non-overlapping Frame and dispatches a local agent to draw flowcharts or pin images.
 pub const TOOL_WHITEBOARD_DISPATCH_AGENT: &str = "whiteboard_dispatch_agent";
-
-/// Adapts [`Orchestrator`] to [`vibevalley_agent::orchestrator::TextLoop`].
-pub struct OrchestratorTextLoop {
-    orchestrator: Arc<Orchestrator>,
-}
-
-impl OrchestratorTextLoop {
-    pub fn new(orchestrator: Arc<Orchestrator>) -> Self {
-        Self { orchestrator }
-    }
-}
-
-impl TextLoop for OrchestratorTextLoop {
-    fn enqueue<'a>(&'a self, envelope: TurnEnvelope) -> BoxFuture<'a, TextLoopDispatchResult> {
-        Box::pin(async move {
-            let accepted = self
-                .orchestrator
-                .hear(Input {
-                    agent: envelope.agent,
-                    channel: envelope.channel,
-                    source: envelope.source,
-                    line: envelope.line,
-                    user: envelope.from_user,
-                    picked: None,
-                    messages: envelope.messages,
-                    port: envelope.port,
-                    cron_id: None,
-                })
-                .await;
-            if accepted {
-                TextLoopDispatchResult::Accepted
-            } else {
-                TextLoopDispatchResult::Rejected
-            }
-        })
-    }
-
-    fn stop<'a>(&'a self, agent_id: Option<&'a str>) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            self.orchestrator.stop(agent_id).await;
-        })
-    }
-}
-
-struct ActiveVoiceJob {
-    cancel: CancellationToken,
-}
-
-struct JobGuard {
-    jobs: Arc<Mutex<HashMap<String, ActiveVoiceJob>>>,
-    job_id: String,
-}
-
-impl Drop for JobGuard {
-    fn drop(&mut self) {
-        self.jobs.lock().remove(&self.job_id);
-    }
-}
 
 #[derive(Deserialize)]
 struct AskOrchestratorArgs {
@@ -224,10 +160,9 @@ fn match_elements_by_query(doc: &vibevalley_note::canvas::CanvasDocument, query:
         .collect()
 }
 
-/// Server-side [`VoiceToolHost`] connecting [`VoiceAgent`] to [`Orchestrator`], `Board`, `Whiteboard`, and `Runtime`.
+/// Server-side [`VoiceToolHost`] connecting MOSS Live voice calls to [`Orchestrator`], `Board`, `Whiteboard`, and `Runtime`.
 pub struct VoiceAgentHost {
     orchestrator: Arc<Orchestrator>,
-    jobs: Arc<Mutex<HashMap<String, ActiveVoiceJob>>>,
     viewport: Arc<Mutex<Option<VoiceViewportContext>>>,
     canvas_tx: broadcast::Sender<WhiteboardVoiceCommand>,
 }
@@ -237,7 +172,6 @@ impl VoiceAgentHost {
         let (canvas_tx, _) = broadcast::channel(32);
         Self {
             orchestrator,
-            jobs: Arc::new(Mutex::new(HashMap::new())),
             viewport: Arc::new(Mutex::new(None)),
             canvas_tx,
         }
@@ -245,11 +179,6 @@ impl VoiceAgentHost {
 
     pub fn subscribe_canvas_commands(&self) -> broadcast::Receiver<WhiteboardVoiceCommand> {
         self.canvas_tx.subscribe()
-    }
-
-    /// Number of currently tracked background voice jobs.
-    pub fn active_job_count(&self) -> usize {
-        self.jobs.lock().len()
     }
 
     /// Updates or clears the active Whiteboard Meeting viewport/selection context.
@@ -762,7 +691,6 @@ impl VoiceToolHost for VoiceAgentHost {
                     Ok(self.spawn_voice_job(
                         "voice-job",
                         "orchestrator.voice_job",
-                        call.name,
                         summary,
                         events,
                         |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
@@ -799,7 +727,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         .to_owned();
 
                     let summary = vibevalley_core::text::clip(&format!("[{agent_label}] {frame_title}: {task}"), 120);
-                    Ok(self.spawn_voice_job("voice-wb", "orchestrator.voice_whiteboard_job", call.name, summary, events, move |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
+                    Ok(self.spawn_voice_job("voice-wb", "orchestrator.voice_whiteboard_job", summary, events, move |orchestrator, job_id_bg, summary_bg, cancel_bg, events| async move {
                         let maker = voice_maker();
                         let alloc_req = NoteCanvasAllocateFrameRequest {
                             id: note_id.clone(),
@@ -834,13 +762,6 @@ impl VoiceToolHost for VoiceAgentHost {
                             }
                         };
 
-                        let _ = events
-                            .send(VoiceBackgroundEvent::WorkerProgress {
-                                job_id: job_id_bg.clone(),
-                                summary: format!("Allocated frame `{}` ({})", frame.title, frame.frame_id),
-                            })
-                            .await;
-
                         let prompt = format!(
                             "Whiteboard collaborative meeting dispatch (job={job_id_bg}, agent={agent_label}):\n\
                              Target whiteboard noteId: `{note_id}`\n\
@@ -857,33 +778,6 @@ impl VoiceToolHost for VoiceAgentHost {
             }
         })
     }
-
-    fn steer_job<'a>(&'a self, job_id: &'a str, instruction: &'a str) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let exists = self.jobs.lock().contains_key(job_id);
-            if !exists {
-                return Err(format!("unknown voice job `{job_id}`"));
-            }
-            let prompt = format!("[steer {job_id}] {}", instruction.trim());
-            if self.orchestrator.brief(prompt).await.is_none() {
-                return Err("orchestrator is unavailable to accept steering instruction".into());
-            }
-            Ok(())
-        })
-    }
-
-    fn cancel_job<'a>(&'a self, job_id: &'a str, _reason: Option<&'a str>) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let job = self.jobs.lock().remove(job_id);
-            if let Some(job) = job {
-                job.cancel.cancel();
-                self.orchestrator.stop(None).await;
-                Ok(())
-            } else {
-                Err(format!("unknown voice job `{job_id}`"))
-            }
-        })
-    }
 }
 
 impl VoiceAgentHost {
@@ -891,7 +785,6 @@ impl VoiceAgentHost {
         &self,
         id_prefix: &str,
         task_name: &'static str,
-        tool_name: String,
         summary: String,
         events: mpsc::Sender<VoiceBackgroundEvent>,
         body: F,
@@ -902,26 +795,13 @@ impl VoiceAgentHost {
     {
         let job_id = format!("{id_prefix}-{}", uuid::Uuid::now_v7());
         let cancel = CancellationToken::new();
-        self.jobs.lock().insert(job_id.clone(), ActiveVoiceJob { cancel: cancel.clone() });
 
         let orchestrator = self.orchestrator.clone();
-        let jobs_bg = self.jobs.clone();
         let job_id_bg = job_id.clone();
         let cancel_bg = cancel.clone();
         let summary_bg = summary.clone();
 
         self.orchestrator.ctx.spawn(task_name, async move {
-            let _guard = JobGuard {
-                jobs: jobs_bg,
-                job_id: job_id_bg.clone(),
-            };
-            let _ = events
-                .send(VoiceBackgroundEvent::WorkerStarted {
-                    job_id: job_id_bg.clone(),
-                    tool_name,
-                    summary: summary_bg.clone(),
-                })
-                .await;
             body(orchestrator, job_id_bg, summary_bg, cancel_bg, events).await;
         });
 
@@ -978,18 +858,8 @@ async fn run_voice_brief_and_report(
 }
 
 impl Orchestrator {
-    /// Builds a [`LoopDispatcher`] wrapping this orchestrator's durable text loop.
-    pub fn loop_dispatcher(self: &Arc<Self>) -> LoopDispatcher {
-        LoopDispatcher::new(Arc::new(OrchestratorTextLoop::new(self.clone())))
-    }
-
     /// Creates a [`VoiceAgentHost`] wired to this orchestrator, `Board`, and `Runtime`.
     pub fn voice_agent_host(self: &Arc<Self>) -> Arc<VoiceAgentHost> {
         Arc::new(VoiceAgentHost::new(self.clone()))
-    }
-
-    /// Factory constructing a [`VoiceAgent`] connected to this orchestrator's [`VoiceAgentHost`].
-    pub fn build_voice_agent(self: &Arc<Self>, config: VoiceAgentConfig) -> VoiceAgent {
-        VoiceAgent::new(config, self.voice_agent_host())
     }
 }

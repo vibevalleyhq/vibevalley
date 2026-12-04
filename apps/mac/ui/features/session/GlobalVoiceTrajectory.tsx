@@ -22,16 +22,16 @@ export function GlobalVoiceTrajectory() {
   const lastProblem = signal<string | undefined>(undefined);
   let polling = false;
   let wasLive = false;
-  let reqGen = 0;
+  let mutationSeq = 0;
 
   useInterval(() => {
     if (polling) return;
     polling = true;
-    const gen = ++reqGen;
+    const pollSeq = mutationSeq;
     void api.host
       .voiceState({})
       .then((snap) => {
-        if (gen !== reqGen) return;
+        if (mutationSeq !== pollSeq) return;
         setVoiceHudState(snap);
         const isLive = snap.phase !== "idle";
         if (isLive && !wasLive) {
@@ -59,11 +59,11 @@ export function GlobalVoiceTrajectory() {
   const toggleMute = () => {
     if (busy() || snap().phase !== "live") return;
     busy.set(true);
-    const gen = ++reqGen;
+    const seq = ++mutationSeq;
     void api.host
       .voiceMute({ muted: !snap().muted })
       .then((next) => {
-        if (gen === reqGen) setVoiceHudState(next);
+        if (seq === mutationSeq) setVoiceHudState(next);
       })
       .catch((err) => toast(reasonOf(err), "bad"))
       .finally(() => busy.set(false));
@@ -72,11 +72,11 @@ export function GlobalVoiceTrajectory() {
   const stopCall = () => {
     if (busy() || !active()) return;
     busy.set(true);
-    const gen = ++reqGen;
+    const seq = ++mutationSeq;
     void api.host
       .voiceStop({})
       .then((next) => {
-        if (gen === reqGen) setVoiceHudState(next);
+        if (seq === mutationSeq) setVoiceHudState(next);
       })
       .catch((err) => reportIgnored("global-voice-hud-stop", err))
       .finally(() => busy.set(false));

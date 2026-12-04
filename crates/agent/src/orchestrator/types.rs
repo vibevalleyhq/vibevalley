@@ -29,25 +29,6 @@ impl Source {
     }
 }
 
-/// Domain-agnostic turn input envelope routed to an orchestrator loop.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TurnEnvelope {
-    /// Target orchestrator id (`None` means the default orchestrator for the channel).
-    pub agent: Option<String>,
-    /// Origin channel or room identifier where replies are delivered.
-    pub channel: String,
-    pub source: Source,
-    /// Formatted prompt body for this input.
-    pub line: String,
-    pub from_user: bool,
-    /// Message ids carried by this input.
-    #[serde(default)]
-    pub messages: Vec<String>,
-    /// Optional live reply port id awaiting streaming text for this turn.
-    #[serde(default)]
-    pub port: Option<String>,
-}
-
 /// Sender half of a live orchestrator reply port.
 pub type ReplySender = mpsc::Sender<String>;
 

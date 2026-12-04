@@ -30,14 +30,12 @@ static void stop_pcm(void) {
     }
     if (pcmEngine && pcmEngine != captureEngine) {
         [pcmEngine stop];
-        pcmPlayer = nil;
-        pcmEngine = nil;
-        pcmFormat = nil;
-    } else if (!captureEngine) {
-        pcmPlayer = nil;
-        pcmEngine = nil;
-        pcmFormat = nil;
+    } else if (pcmEngine && pcmEngine == captureEngine && pcmPlayer) {
+        [captureEngine detachNode:pcmPlayer];
     }
+    pcmPlayer = nil;
+    pcmEngine = nil;
+    pcmFormat = nil;
     queuedFrames = 0;
     completedFrames = 0;
 }
