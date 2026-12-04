@@ -6,6 +6,8 @@
 //!   2. High-Risk Async / Multi-Lock / Deep-Nesting Functions (fn-level)
 //!   3. Single-Impl & Zero-Impl Production Traits
 //!   4. Swallowed Async Errors (`let _ = ..await`) & Non-Edge `serde_json::Value` Signatures
+//!   5. Single-Writer Multiplicity (Outbox Topic Multi-Registration / Overwrite Suspects)
+//!   6. Implicit State Invariants (Struct Bool/Option Co-Occurrence Jaccard Coupling)
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -35,6 +37,8 @@ pub struct HealthReport {
     pub single_impl_traits: Vec<TraitFinding>,
     pub swallowed_error_files: Vec<SwallowedErrorFile>,
     pub value_boundary_leaks: Vec<ValueLeakFinding>,
+    pub multi_writer_topics: Vec<MultiWriterFinding>,
+    pub implicit_invariants: Vec<ImplicitInvariantFinding>,
 }
 
 #[derive(Debug, Serialize)]
@@ -50,6 +54,8 @@ pub struct HealthSummary {
     pub single_or_zero_impl_traits: usize,
     pub total_swallowed_awaits: usize,
     pub non_edge_value_signatures: usize,
+    pub multi_writer_topics: usize,
+    pub implicit_invariant_pairs: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -103,6 +109,25 @@ pub struct SwallowedErrorFile {
 pub struct ValueLeakFinding {
     pub file: String,
     pub function: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiWriterFinding {
+    pub topic: String,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImplicitInvariantFinding {
+    pub file: String,
+    pub struct_name: String,
+    pub field_a: String,
+    pub field_b: String,
+    pub co_occur: usize,
+    pub union_methods: usize,
+    pub jaccard_pct: usize,
 }
 
 fn has_cfg_test(attrs: &[Attribute]) -> bool {
@@ -240,6 +265,7 @@ struct StructInfo {
     file: String,
     name: String,
     field_names: Vec<String>,
+    state_field_names: Vec<String>,
     bools: usize,
     options: usize,
     is_serde_dto: bool,
@@ -254,6 +280,7 @@ struct FnVisitor {
     swallowed_awaits: usize,
     unwrap_or_defaults: usize,
     accessed_fields: BTreeSet<String>,
+    outbox_topics: Vec<String>,
 }
 
 impl FnVisitor {
@@ -267,6 +294,7 @@ impl FnVisitor {
             swallowed_awaits: 0,
             unwrap_or_defaults: 0,
             accessed_fields: BTreeSet::new(),
+            outbox_topics: Vec::new(),
         }
     }
 
@@ -280,6 +308,23 @@ impl FnVisitor {
 
     fn exit_branch(&mut self) {
         self.nesting = self.nesting.saturating_sub(1);
+    }
+}
+
+fn expr_mentions_outbox(expr: &Expr) -> bool {
+    match expr {
+        Expr::Field(ExprField { member: Member::Named(id), .. }) => id == "outbox",
+        Expr::Path(p) => p.path.segments.last().is_some_and(|s| s.ident == "outbox"),
+        Expr::Reference(r) => expr_mentions_outbox(&r.expr),
+        _ => false,
+    }
+}
+
+fn extract_topic_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Path(p) => p.path.segments.last().map(|s| s.ident.to_string()),
+        Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(s), .. }) => Some(s.value()),
+        _ => None,
     }
 }
 
@@ -375,6 +420,12 @@ impl<'ast> Visit<'ast> for FnVisitor {
             self.locks += 1;
         } else if matches!(name.as_str(), "unwrap_or_default") {
             self.unwrap_or_defaults += 1;
+        } else if name == "register"
+            && expr_mentions_outbox(&node.receiver)
+            && let Some(first_arg) = node.args.first()
+            && let Some(topic) = extract_topic_name(first_arg)
+        {
+            self.outbox_topics.push(topic);
         }
         visit::visit_expr_method_call(self, node);
     }
@@ -412,6 +463,7 @@ struct FileCollector<'a> {
     swallowed_awaits: usize,
     unwrap_or_defaults: usize,
     value_leaks: Vec<ValueLeakFinding>,
+    outbox_topics: Vec<String>,
 }
 
 impl<'a> FileCollector<'a> {
@@ -428,6 +480,7 @@ impl<'a> FileCollector<'a> {
             swallowed_awaits: 0,
             unwrap_or_defaults: 0,
             value_leaks: Vec::new(),
+            outbox_topics: Vec::new(),
         }
     }
 
@@ -456,6 +509,7 @@ impl<'a> FileCollector<'a> {
         fv.visit_block(block);
         self.swallowed_awaits += fv.swallowed_awaits;
         self.unwrap_or_defaults += fv.unwrap_or_defaults;
+        self.outbox_topics.extend(fv.outbox_topics);
         if !fv.accessed_fields.is_empty() {
             self.file_fn_field_sets.push(fv.accessed_fields);
         }
@@ -491,19 +545,27 @@ impl<'ast> Visit<'ast> for FileCollector<'_> {
             return;
         }
         let mut field_names = Vec::new();
+        let mut state_field_names = Vec::new();
         let mut bools = 0;
         let mut options = 0;
         if let Fields::Named(named) = &node.fields {
             for Field { ident, ty, .. } in &named.named {
                 extract_locked_inner_types(ty, &mut self.locked_types);
-                if let Some(id) = ident {
-                    field_names.push(id.to_string());
+                let field_name = ident.as_ref().map(ToString::to_string);
+                if let Some(ref name) = field_name {
+                    field_names.push(name.clone());
                 }
                 if let Some(ty_name) = last_type_ident(ty) {
                     if matches!(ty_name.as_str(), "bool" | "AtomicBool") {
                         bools += 1;
+                        if let Some(name) = field_name {
+                            state_field_names.push(name);
+                        }
                     } else if ty_name == "Option" {
                         options += 1;
+                        if let Some(name) = field_name {
+                            state_field_names.push(name);
+                        }
                     }
                 }
             }
@@ -512,6 +574,7 @@ impl<'ast> Visit<'ast> for FileCollector<'_> {
             file: self.rel.to_string(),
             name: node.ident.to_string(),
             field_names,
+            state_field_names,
             bools,
             options,
             is_serde_dto: has_serde_derive(&node.attrs),
@@ -641,6 +704,7 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
     let mut swallowed_files: Vec<SwallowedErrorFile> = Vec::new();
     let mut total_swallowed_awaits = 0usize;
     let mut value_leaks: Vec<ValueLeakFinding> = Vec::new();
+    let mut outbox_topic_files: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
     for rel in &rust_files {
         let Ok(src) = fs::read_to_string(root.join(rel)) else { continue };
@@ -674,6 +738,9 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         }
         all_functions.extend(collector.functions);
         value_leaks.extend(collector.value_leaks);
+        for topic in collector.outbox_topics {
+            outbox_topic_files.entry(topic).or_default().insert(rel.clone());
+        }
     }
 
     for rel in &app_rust_files {
@@ -695,10 +762,47 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
     let total_traits = all_traits.len();
 
     let mut state_machines = Vec::new();
+    let mut implicit_invariants = Vec::new();
+    let mut seen_invariants: HashSet<(String, String, String, String)> = HashSet::new();
     for (st, fn_sets) in all_structs {
         let is_locked = locked_types.contains(&st.name);
         let state_bits = st.bools + st.options;
         let is_dto_or_engine = st.is_serde_dto || st.file.starts_with("crates/protocol/") || st.file.starts_with("crates/engines/");
+        // Implicit State Invariants: Bool/Option field co-occurrence Jaccard matrix.
+        if !is_dto_or_engine && st.state_field_names.len() >= 2 && fn_sets.len() >= 2 {
+            let mut field_methods: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+            for (idx, touched) in fn_sets.iter().enumerate() {
+                for f in &st.state_field_names {
+                    if touched.contains(f) {
+                        field_methods.entry(f.as_str()).or_default().insert(idx);
+                    }
+                }
+            }
+            let active: Vec<(&str, &BTreeSet<usize>)> = field_methods.iter().filter(|(_, m)| m.len() >= 2).map(|(&k, v)| (k, v)).collect();
+            for i in 0..active.len() {
+                for j in (i + 1)..active.len() {
+                    let (fa, ma) = active[i];
+                    let (fb, mb) = active[j];
+                    let inter = ma.intersection(mb).count();
+                    if inter < 2 {
+                        continue;
+                    }
+                    let union = ma.union(mb).count();
+                    let jaccard_pct = (inter * 100) / union.max(1);
+                    if jaccard_pct >= 60 && seen_invariants.insert((st.file.clone(), st.name.clone(), fa.to_string(), fb.to_string())) {
+                        implicit_invariants.push(ImplicitInvariantFinding {
+                            file: st.file.clone(),
+                            struct_name: st.name.clone(),
+                            field_a: fa.to_string(),
+                            field_b: fb.to_string(),
+                            co_occur: inter,
+                            union_methods: union,
+                            jaccard_pct,
+                        });
+                    }
+                }
+            }
+        }
         let flagged = (is_locked && (st.field_names.len() >= 8 || state_bits >= 4))
             || (!is_dto_or_engine && st.field_names.len() >= 10 && (st.bools >= 2 || state_bits >= 6));
         if !flagged {
@@ -747,6 +851,21 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
 
     swallowed_files.sort_by(|a, b| b.swallowed_awaits.cmp(&a.swallowed_awaits).then_with(|| a.file.cmp(&b.file)));
     value_leaks.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.function.cmp(&b.function)));
+    let mut multi_writer_topics: Vec<MultiWriterFinding> = outbox_topic_files
+        .into_iter()
+        .filter(|(_, files)| files.len() >= 2)
+        .map(|(topic, files)| MultiWriterFinding {
+            topic,
+            files: files.into_iter().collect(),
+        })
+        .collect();
+    multi_writer_topics.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then_with(|| a.topic.cmp(&b.topic)));
+    implicit_invariants.sort_by(|a, b| {
+        b.jaccard_pct
+            .cmp(&a.jaccard_pct)
+            .then_with(|| b.co_occur.cmp(&a.co_occur))
+            .then_with(|| a.file.cmp(&b.file))
+    });
 
     let summary = HealthSummary {
         files_parsed,
@@ -759,6 +878,8 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         single_or_zero_impl_traits: single_impl_traits.len(),
         total_swallowed_awaits,
         non_edge_value_signatures: value_leaks.len(),
+        multi_writer_topics: multi_writer_topics.len(),
+        implicit_invariant_pairs: implicit_invariants.len(),
     };
 
     HealthReport {
@@ -768,6 +889,8 @@ pub fn analyze(root: &Path, opts: &HealthOptions) -> HealthReport {
         single_impl_traits,
         swallowed_error_files: swallowed_files,
         value_boundary_leaks: value_leaks,
+        multi_writer_topics,
+        implicit_invariants,
     }
 }
 
@@ -845,6 +968,16 @@ pub fn run(root: &Path, args: &[String]) -> i32 {
         badge(s.non_edge_value_signatures, 5, 20),
         s.non_edge_value_signatures
     );
+    println!(
+        "  {} Multi-Writer Outbox Topics     : {:>4}",
+        badge(s.multi_writer_topics, 1, 2),
+        s.multi_writer_topics
+    );
+    println!(
+        "  {} Implicit State Invariant Pairs : {:>4}",
+        badge(s.implicit_invariant_pairs, 10, 30),
+        s.implicit_invariant_pairs
+    );
 
     println!("\n1. Locked & Bloated State Machines + LCOM4 Field Clusters (Top {})", opts.top);
     for st in report.state_machines.iter().take(opts.top) {
@@ -895,6 +1028,26 @@ pub fn run(root: &Path, args: &[String]) -> i32 {
         for vl in report.value_boundary_leaks.iter().take(opts.top) {
             println!("   {}  ({})", vl.function, vl.file);
         }
+    }
+
+    println!("\n6. Single-Writer Multiplicity — Multi-Site Outbox Registrations");
+    if report.multi_writer_topics.is_empty() {
+        println!("   (clean: every outbox topic has at most 1 production registration)");
+    } else {
+        for mw in report.multi_writer_topics.iter().take(opts.top) {
+            println!("   writers={}  topic={}  [{}]", mw.files.len(), mw.topic, mw.files.join(", "));
+        }
+    }
+
+    println!(
+        "\n7. Implicit State Invariants — Coupled Bool/Option Field Pairs (Jaccard >= 60%, Top {})",
+        opts.top
+    );
+    for inv in report.implicit_invariants.iter().take(opts.top) {
+        println!(
+            "   J={:>3}%  co={:>2}/{:<2}  {}::({} <-> {})  ({})",
+            inv.jaccard_pct, inv.co_occur, inv.union_methods, inv.struct_name, inv.field_a, inv.field_b, inv.file
+        );
     }
     println!();
     0
