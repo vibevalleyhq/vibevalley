@@ -5,7 +5,7 @@ VibeValley 是本机原生 AI 编码 agent 工作台（Rust 服务端与 CLI + m
 ## 目录
 
 ```
-crates/kit/ · protocol/ · i18n/ · note/ · core/ · farm/ · media/ · work/ · execution/ · store-sql/ · git/ · files/ · oar/ · agent/ · machine/ · mcp/ · realtime/ · engines/ · motion/ · raster/ · rich/ · whiteboard/ · server/ · cli/
+crates/kit/ · env/ · protocol/ · i18n/ · note/ · core/ · farm/ · media/ · work/ · execution/ · store-sql/ · git/ · files/ · oar/ · agent/ · machine/ · mcp/ · realtime/ · engines/ · motion/ · raster/ · rich/ · whiteboard/ · server/ · cli/
 apps/mac/ · mobile/ · island/ · shim/ · site/
 packages/protocol/ · i18n/ · vdp/
 assets/ · design/ · docs/ · .agents/skills/ · rules/ast-grep/ · scripts/ · xtask/
@@ -33,6 +33,7 @@ just --list --unsorted                     # 查看全部命令
 - **本地安全与密钥**：服务端默认仅听 `127.0.0.1`，执行会话只在工作区开工；`settings.json` 与真实密钥不进仓库、日志或文档。
 - **两败验前提，先问边界再开工**：同一门禁基于同一前提连败 2 次强制停手证伪前提；失败策略、并发重复或规模上限不清时先问用户。
 - **分层验收与双层 SSOT**：先跑最窄测试与 `just check`；改接口/服务/页面照 [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md) 实机取证；分支与 PR 照 [vv-pr](.agents/skills/vv-pr/SKILL.md)。未上线规划放 Issue 看板，改行为同改 `docs/subsystems/`。
+- **重构与整理交付硬证据**：架构收口、删双轨或逻辑重构完工时，须附 4 项证据——Before/After Mermaid 拓扑图（标真实模块）、静态归零与量化对比（旧引用归零/行数/依赖边/棘轮前→后）、防回退门禁收紧（`xtask` 或 `ssot` 棘轮）、关键行为测试与 `just check` 结果。
 
 ## 路由
 

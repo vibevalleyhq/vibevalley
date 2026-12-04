@@ -66,7 +66,7 @@ HTTP 命令走 `POST /api/v1/<路径>`，状态与订阅走 SSE；完整路由�
 
 | 位置 | 路径 | 内容 |
 |---|---|---|
-| Host | `server.json` / `auth.json` | 本机服务端地址与 pid（`crates/protocol/src/home.rs`）；CLI 远程凭据（`0600`，`vibevalley auth login`） |
+| Host | `server.json` / `auth.json` | 本机服务端地址与 pid（`crates/env/src/home.rs`）；CLI 远程凭据（`0600`，`vibevalley auth login`） |
 | Host | `config.json` / `settings.json` / `agent-templates/<id>/` | 角色、技能、引擎设置；密钥、AI 服务与远程配置（`0600`）；本机导入的角色模板 |
 | Host | `server.db` | SQLite（或 `VIBEVALLEY_DATABASE_URL` / `--database-url` 指定 PostgreSQL）：31 业务表 + 2 机制表（`outbox_item`、`seq_counter`），含工单、`AgentSession`、定时、`pull`（含 `known_events`）、频道、附件、记忆、媒体、5 张笔记表（`note*`）、全局单向关联 `entity_link`、`remote_device` 与持久执行表 |
 | Host | `issues/` · `ledger.jsonl` · `records/` · `conversations/` · `agent/<id>/` | 工单锁与原始记录；游戏账本；`oar-voyage/3` JSONL；`vibevalley` 会话对话；主助手 `conversation.jsonl` 与 `MEMORY.md` |
