@@ -1,7 +1,11 @@
-import { cleanup, computed, effect, signal, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { MenuItem } from "nsh/base";
 
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
+import { Icon } from "../../../design/Icon";
+import type { IconName } from "../../../design/icons";
+import { menuRowClass } from "../../../design/MenuRow";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import { createDefaultBlock, detectSlashTrigger, filterSlashCommands, makeBlockId, type SlashCommandItem, stripSlashTrigger } from "./docOps";
 import { RichInlineField, type RichInlineCaretContext, type RichInlineFieldRef } from "./RichInlineField";
@@ -18,6 +22,50 @@ const CLOSED_CARET: RichInlineCaretContext = {
   atStart: true,
   atEnd: true,
 };
+
+/** Shared menu row for block gutter, table context, and column menus. */
+export function DocMenuItem(props: {
+  readonly testID?: string | undefined;
+  readonly icon: IconName;
+  readonly iconSize?: 12 | 13 | undefined;
+  readonly iconTone?: string | undefined;
+  readonly label: string;
+  readonly danger?: boolean | undefined;
+  readonly checked?: boolean | undefined;
+  readonly onSelect: () => void;
+}) {
+  return (
+    <MenuItem
+      testID={props.testID}
+      onSelect={props.onSelect}
+      class={props.danger === true ? "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft" : menuRowClass}
+    >
+      <Icon name={props.icon} size={props.iconSize ?? 13} tone={props.danger === true ? "berry" : (props.iconTone ?? "muted")} />
+      <Text class={`min-w-0 flex-1 truncate text-xs ${props.danger === true ? "text-berry" : "text-ink"}`}>{props.label}</Text>
+      <If when={props.checked}>
+        <Icon name="check" size={12} tone="accent" />
+      </If>
+    </MenuItem>
+  );
+}
+
+/** Shared props for inline-editable block views (heading, todo, list item, quote). */
+export interface InlineBlockViewProps<B extends DocBlock> {
+  readonly block: B;
+  readonly notes?: readonly Note[] | undefined;
+  readonly issues?: readonly Issue[] | undefined;
+  readonly focused: boolean;
+  readonly focusRequest?: FocusRequest | undefined;
+  readonly onFocus: () => void;
+  readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
+  readonly onMergeBackward?: (() => void) | undefined;
+  readonly onUpdate: (next: B) => void;
+  readonly onReplace: (next: DocBlock) => void;
+  readonly onInsertAfter: (newBlock: DocBlock) => void;
+  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
+  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
+  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
+}
 
 export interface InlineSlashOptions {
   readonly blockId: () => string;

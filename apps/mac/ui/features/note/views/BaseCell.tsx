@@ -401,6 +401,21 @@ export function BaseCellControl(props: BaseCellContext) {
   const caretAtEnd = (input: InputRef) => input.setSelection(untracked(draft).length);
 
   const canCreateOption = () => props.col.constraints?.allowCreateOption === true;
+  const openPopoverWith =
+    (onOpen: () => void, focus = true) =>
+    (open: boolean) => {
+      if (open && selectFirst()) return;
+      popoverOpen.set(open);
+      if (open) {
+        if (focus) props.onFocusCell?.();
+        onOpen();
+      }
+    };
+  const openQueryPopover = openPopoverWith(() => query.set(""));
+  const commitAndClose = (value: BaseCellValue | undefined) => {
+    props.onCommitCell(props.col.id, value);
+    popoverOpen.set(false);
+  };
 
   let cellShellRef: ViewRef | undefined;
   let textInput: InputRef | undefined;
@@ -695,16 +710,13 @@ export function BaseCellControl(props: BaseCellContext) {
       <If when={props.col.kind === "progress"}>
         <Popover
           open={popoverOpen()}
-          onOpenChange={(e) => {
-            if (e.open && selectFirst()) return;
-            popoverOpen.set(e.open);
-            if (e.open) {
-              props.onFocusCell?.();
+          onOpenChange={(e) =>
+            openPopoverWith(() => {
               const info = untracked(progressInfo);
               draft.set(String(info.current));
               draftTotal.set(String(info.total));
-            }
-          }}
+            })(e.open)
+          }
           placement="bottom"
           align="start"
           offset={4}
@@ -761,14 +773,7 @@ export function BaseCellControl(props: BaseCellContext) {
       <If when={props.col.kind === "url"}>
         <Popover
           open={popoverOpen()}
-          onOpenChange={(e) => {
-            if (e.open && selectFirst()) return;
-            popoverOpen.set(e.open);
-            if (e.open) {
-              props.onFocusCell?.();
-              draft.set(textVal());
-            }
-          }}
+          onOpenChange={(e) => openPopoverWith(() => draft.set(textVal()))(e.open)}
           placement="bottom"
           align="start"
           offset={4}
@@ -850,16 +855,9 @@ export function BaseCellControl(props: BaseCellContext) {
               open={popoverOpen()}
               align={align}
               draft={draft()}
-              onOpenChange={(open) => {
-                if (open && selectFirst()) return;
-                popoverOpen.set(open);
-                if (open) draft.set(textVal());
-              }}
+              onOpenChange={openPopoverWith(() => draft.set(textVal()), false)}
               onDraftChange={(v) => draft.set(v)}
-              onSave={() => {
-                props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
-                popoverOpen.set(false);
-              }}
+              onSave={() => commitAndClose({ _tag: "text", value: untracked(draft).trim() })}
               trigger={trigger}
             />
           );
@@ -926,23 +924,10 @@ export function BaseCellControl(props: BaseCellContext) {
           query={query()}
           selectedValue={props.cell?._tag === "issueRef" ? String(props.cell.issueId) : ""}
           options={issueOptions()}
-          onOpenChange={(open) => {
-            if (open && selectFirst()) return;
-            popoverOpen.set(open);
-            if (open) {
-              props.onFocusCell?.();
-              query.set("");
-            }
-          }}
+          onOpenChange={openQueryPopover}
           onQueryChange={(v) => query.set(v)}
-          onSelect={(val) => {
-            props.onCommitCell(props.col.id, { _tag: "issueRef", issueId: toIssueId(val) });
-            popoverOpen.set(false);
-          }}
-          onClear={() => {
-            props.onCommitCell(props.col.id, { _tag: "issueRef", issueId: toIssueId("") });
-            popoverOpen.set(false);
-          }}
+          onSelect={(val) => commitAndClose({ _tag: "issueRef", issueId: toIssueId(val) })}
+          onClear={() => commitAndClose({ _tag: "issueRef", issueId: toIssueId("") })}
           trigger={
             <View
               testID={`base-cell-issue-pick-${props.rowId}-${props.col.id}`}
@@ -1002,23 +987,10 @@ export function BaseCellControl(props: BaseCellContext) {
           query={query()}
           selectedValue={props.cell?._tag === "noteRef" ? String(props.cell.noteId) : ""}
           options={noteOptions()}
-          onOpenChange={(open) => {
-            if (open && selectFirst()) return;
-            popoverOpen.set(open);
-            if (open) {
-              props.onFocusCell?.();
-              query.set("");
-            }
-          }}
+          onOpenChange={openQueryPopover}
           onQueryChange={(v) => query.set(v)}
-          onSelect={(val) => {
-            props.onCommitCell(props.col.id, { _tag: "noteRef", noteId: toNoteId(val) });
-            popoverOpen.set(false);
-          }}
-          onClear={() => {
-            props.onCommitCell(props.col.id, { _tag: "noteRef", noteId: toNoteId("") });
-            popoverOpen.set(false);
-          }}
+          onSelect={(val) => commitAndClose({ _tag: "noteRef", noteId: toNoteId(val) })}
+          onClear={() => commitAndClose({ _tag: "noteRef", noteId: toNoteId("") })}
           trigger={
             <View
               testID={`base-cell-note-pick-${props.rowId}-${props.col.id}`}
@@ -1067,23 +1039,10 @@ export function BaseCellControl(props: BaseCellContext) {
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{opt().label}</Text>
             </View>
           )}
-          onOpenChange={(open) => {
-            if (open && selectFirst()) return;
-            popoverOpen.set(open);
-            if (open) {
-              props.onFocusCell?.();
-              query.set("");
-            }
-          }}
+          onOpenChange={openQueryPopover}
           onQueryChange={(v) => query.set(v)}
-          onSelect={(val) => {
-            props.onCommitCell(props.col.id, { _tag: "agentRef", agentId: val });
-            popoverOpen.set(false);
-          }}
-          onClear={() => {
-            props.onCommitCell(props.col.id, { _tag: "agentRef", agentId: "" });
-            popoverOpen.set(false);
-          }}
+          onSelect={(val) => commitAndClose({ _tag: "agentRef", agentId: val })}
+          onClear={() => commitAndClose({ _tag: "agentRef", agentId: "" })}
           trigger={
             <View
               role="button"

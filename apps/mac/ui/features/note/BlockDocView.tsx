@@ -39,7 +39,7 @@ import { reportIgnored } from "../../infra/uiLogger";
 import { isVdpEnabled, useVdpNode } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
 import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
-import { BlockItem, type BlockEditorProbeSnapshot, type BlockEditorTelemetryPatch, type FocusRequest } from "./doc/BlockItem";
+import { BlockDocContext, BlockItem, type BlockEditorProbeSnapshot, type BlockEditorTelemetryPatch, type FocusRequest } from "./doc/BlockItem";
 import { DocCoverBanner } from "./doc/DocCoverBanner";
 import {
   type BlockDropTarget,
@@ -1313,111 +1313,110 @@ export function BlockDocView(props: BlockDocViewProps) {
             testID="doc-blocks-list"
             class="w-full min-w-0 gap-0"
           >
-            <Each of={visibleBlocks()} key={(b) => b.id}>
-              {(b, idx) => {
-                const ordinal = () => topLevelOrdinals()[idx()] ?? 0;
-                const isEnteringStart = () => enteringStartIds().has(b().id);
-                const wrapperTransform = () => (isEnteringStart() ? "translate-y-1 opacity-0" : "translate-y-0 opacity-100");
-                return (
-                  <View
-                    onLayout={(e) => {
-                      if (
-                        updateLayoutMap(blockLayouts, b().id, {
-                          x: e.bounds.origin.x,
-                          y: e.bounds.origin.y,
-                          width: e.bounds.size.width,
-                          height: e.bounds.size.height,
-                        })
-                      ) {
-                        refreshListPageOrigin();
-                      }
-                    }}
-                    // The focused block's slash and link menus hang over the blocks below it, so it paints above its later siblings.
-                    class={`min-w-0 ${focusedBlockId() === b().id ? "z-20" : ""} ${motionClass("transition-opacity duration-200 ease-out")} ${wrapperTransform()}`}
-                  >
-                    <BlockItem
-                      block={b()}
-                      prevBlock={visibleBlocks()[idx() - 1]}
-                      ordinal={ordinal()}
-                      allBlocks={visibleBlocks()}
-                      slideIndices={slideIndices()}
-                      note={props.note}
-                      notes={props.notes}
-                      issues={props.issues}
-                      focusedBlockId={focusedBlockId()}
-                      focusRequest={focusRequest()}
-                      highlighted={highlightedBlockId() === b().id}
-                      selected={selectedBlockIds().has(b().id)}
-                      dropTarget={dropTarget()}
-                      blockSuggestion={suggestionByBlockId().get(b().id)}
-                      presences={props.presences}
-                      embedded={embedded()}
-                      compactGutter={embedded()}
-                      isSelectedFn={(id) => selectedBlockIds().has(id)}
-                      suggestionForFn={(id) => suggestionByBlockId().get(id)}
-                      getGapFromPrevBlockBottom={getGapFromPrevBlockBottom}
-                      onFocusBlock={handleNativeFocusBlock}
-                      onRequestFocus={requestFocus}
-                      onFocusAdjacent={handleFocusAdjacent}
-                      onExtendSelection={handleExtendSelection}
-                      onSplitBlock={handleSplitBlock}
-                      onMergeBackward={handleMergeBackward}
-                      onSplitListItem={handleSplitListItem}
-                      onIndentBlock={handleIndentBlock}
-                      onPopupOpen={handlePopupOpen}
-                      titleEchoBlockId={props.docView?.titleEchoBlockId}
-                      onUpdateBlock={handleUpdateBlock}
-                      onInsertBefore={handleInsertBefore}
-                      onInsertAfter={handleInsertAfter}
-                      onMoveBlock={handleMoveBlock}
-                      onDuplicateBlock={handleDuplicateBlock}
-                      onDeleteBlock={handleDeleteBlock}
-                      onPasteMarkdownBlocks={handlePasteMarkdownBlocks}
-                      onRegisterCaretResolver={handleRegisterCaretResolver}
-                      onUndoFallback={handleUndo}
-                      onRedoFallback={handleRedo}
-                      onStartDragBlock={handleStartDragBlock}
-                      onSelectBlockPress={handleSelectBlockPress}
-                      onRemoveColumn={handleRemoveColumn}
-                      onUnstackColumns={handleUnstackColumns}
-                      onBlockLayout={(id, bounds) => {
-                        updateLayoutMap(nestedBlockLayouts, id, bounds);
-                      }}
-                      onColumnLayout={(columnId, bounds) => {
-                        updateLayoutMap(columnLayouts, columnId, bounds);
-                      }}
-                      onAcceptSuggestion={handleAcceptSuggestion}
-                      onRejectSuggestion={handleRejectSuggestion}
-                      onCreateIssueFromBlock={props.onCreateIssueFromBlock}
-                      onOpenNote={props.onOpenNote}
-                      onOpenIssue={props.onOpenIssue}
-                      outlineShown={!embedded() && showOutlineRail()}
-                      onScrollToBlock={(targetId) => {
-                        highlightedBlockId.set(targetId);
-                        requestFocus({ blockId: targetId, caret: "end" });
-                      }}
-                      onOpenLightbox={(pic) => {
-                        lightboxMediaBlockId.set(undefined);
-                        lightboxPicture.set(pic);
-                      }}
-                      onOpenMediaLightbox={(blockId) => {
-                        lightboxPicture.set(undefined);
-                        lightboxMediaBlockId.set(blockId);
-                      }}
-                      annotationIndex={annotationIndex()}
-                      selectedAnnotationId={activeAnnotationLink()?.annotationId}
-                      highlightedBaseRowId={activeAnnotationLink()?.baseRowId}
-                      onSelectAnnotation={handleSelectAnnotation}
-                      onJumpToBaseRow={handleJumpToBaseRow}
-                      onSelectReviewRow={handleSelectReviewRow}
-                      onCreateIssueFromAnnotation={props.onCreateIssueFromBlock ? handleCreateIssueFromAnnotation : undefined}
-                      onRequestAiImage={(afterId) => aiImagePromptState.set({ afterBlockId: afterId, defaultSetAsCover: false })}
-                      onEditorTelemetry={telemetryHandler}
-                    />
-                  </View>
-                );
+            <BlockDocContext.Provider
+              value={{
+                allBlocks: visibleBlocks,
+                slideIndices,
+                note: () => props.note,
+                notes: () => props.notes,
+                issues: () => props.issues,
+                focusedBlockId,
+                focusRequest,
+                highlightedBlockId,
+                isSelected: (id) => selectedBlockIds().has(id),
+                dropTarget,
+                suggestionFor: (id) => suggestionByBlockId().get(id),
+                presences: () => props.presences,
+                compactGutter: embedded,
+                titleEchoBlockId: () => props.docView?.titleEchoBlockId,
+                outlineShown: () => !embedded() && showOutlineRail(),
+                annotationIndex,
+                selectedAnnotationId: () => activeAnnotationLink()?.annotationId,
+                highlightedBaseRowId: () => activeAnnotationLink()?.baseRowId,
+                getGapFromPrevBlockBottom,
+                onFocusBlock: handleNativeFocusBlock,
+                onRequestFocus: requestFocus,
+                onFocusAdjacent: handleFocusAdjacent,
+                onExtendSelection: handleExtendSelection,
+                onSplitBlock: handleSplitBlock,
+                onMergeBackward: handleMergeBackward,
+                onSplitListItem: handleSplitListItem,
+                onIndentBlock: handleIndentBlock,
+                onPopupOpen: handlePopupOpen,
+                onUpdateBlock: handleUpdateBlock,
+                onInsertBefore: handleInsertBefore,
+                onInsertAfter: handleInsertAfter,
+                onMoveBlock: handleMoveBlock,
+                onDuplicateBlock: handleDuplicateBlock,
+                onDeleteBlock: handleDeleteBlock,
+                onPasteMarkdownBlocks: handlePasteMarkdownBlocks,
+                onRegisterCaretResolver: handleRegisterCaretResolver,
+                onUndoFallback: handleUndo,
+                onRedoFallback: handleRedo,
+                onStartDragBlock: handleStartDragBlock,
+                onSelectBlockPress: handleSelectBlockPress,
+                onRemoveColumn: handleRemoveColumn,
+                onUnstackColumns: handleUnstackColumns,
+                onBlockLayout: (id, bounds) => {
+                  updateLayoutMap(nestedBlockLayouts, id, bounds);
+                },
+                onColumnLayout: (columnId, bounds) => {
+                  updateLayoutMap(columnLayouts, columnId, bounds);
+                },
+                onAcceptSuggestion: handleAcceptSuggestion,
+                onRejectSuggestion: handleRejectSuggestion,
+                hasCreateIssueFromBlock: () => props.onCreateIssueFromBlock !== undefined,
+                onCreateIssueFromBlock: (title, blockId) => props.onCreateIssueFromBlock?.(title, blockId) ?? Promise.resolve(undefined),
+                onOpenNote: (id) => props.onOpenNote(id),
+                onOpenIssue: (id) => props.onOpenIssue(id),
+                onScrollToBlock: (targetId) => {
+                  highlightedBlockId.set(targetId);
+                  requestFocus({ blockId: targetId, caret: "end" });
+                },
+                onOpenLightbox: (pic) => {
+                  lightboxMediaBlockId.set(undefined);
+                  lightboxPicture.set(pic);
+                },
+                onOpenMediaLightbox: (blockId) => {
+                  lightboxPicture.set(undefined);
+                  lightboxMediaBlockId.set(blockId);
+                },
+                onSelectAnnotation: handleSelectAnnotation,
+                onJumpToBaseRow: handleJumpToBaseRow,
+                onSelectReviewRow: handleSelectReviewRow,
+                onCreateIssueFromAnnotation: handleCreateIssueFromAnnotation,
+                onRequestAiImage: (afterId) => aiImagePromptState.set({ afterBlockId: afterId, defaultSetAsCover: false }),
+                onEditorTelemetry: telemetryHandler,
               }}
-            </Each>
+            >
+              <Each of={visibleBlocks()} key={(b) => b.id}>
+                {(b, idx) => {
+                  const ordinal = () => topLevelOrdinals()[idx()] ?? 0;
+                  const isEnteringStart = () => enteringStartIds().has(b().id);
+                  const wrapperTransform = () => (isEnteringStart() ? "translate-y-1 opacity-0" : "translate-y-0 opacity-100");
+                  return (
+                    <View
+                      onLayout={(e) => {
+                        if (
+                          updateLayoutMap(blockLayouts, b().id, {
+                            x: e.bounds.origin.x,
+                            y: e.bounds.origin.y,
+                            width: e.bounds.size.width,
+                            height: e.bounds.size.height,
+                          })
+                        ) {
+                          refreshListPageOrigin();
+                        }
+                      }}
+                      // The focused block's slash and link menus hang over the blocks below it, so it paints above its later siblings.
+                      class={`min-w-0 ${focusedBlockId() === b().id ? "z-20" : ""} ${motionClass("transition-opacity duration-200 ease-out")} ${wrapperTransform()}`}
+                    >
+                      <BlockItem block={b()} prevBlock={visibleBlocks()[idx() - 1]} ordinal={ordinal()} embedded={embedded()} />
+                    </View>
+                  );
+                }}
+              </Each>
+            </BlockDocContext.Provider>
           </View>
           <View class="pointer-events-none absolute inset-0 overflow-visible">
             <Each

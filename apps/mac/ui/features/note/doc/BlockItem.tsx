@@ -1,5 +1,5 @@
 import { computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
-import { MenuItem, MenuSeparator } from "nsh/base";
+import { MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
@@ -13,6 +13,7 @@ import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, useAgents } from "../../../infra/query";
 import { docListOrdinals } from "../../../infra/rich";
+import { createContext, useContext } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
 import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
@@ -60,6 +61,7 @@ import {
   PreviewBlockView,
 } from "./EmbedBlocks";
 import { HeadingBlockView, TodoBlockView } from "./HeadingTodoBlocks";
+import { DocMenuItem } from "./inlineSlash";
 import { ListItemBlockView, QuoteBlockView } from "./ListQuoteBlocks";
 import type { DocAnnotationIndex, DocAnnotationRef } from "./mediaAnnotationModel";
 import { ProseBlockView } from "./ProseBlockView";
@@ -81,42 +83,35 @@ import { WidgetBlockView } from "./WidgetBlockView";
 
 export type { BlockEditorProbeSnapshot, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 
-interface BlockItemProps {
-  readonly block: DocBlock;
-  readonly prevBlock?: DocBlock | undefined;
-  readonly allBlocks: readonly DocBlock[];
-  readonly slideIndices: ReadonlyMap<string, number>;
-  readonly note?: Note | undefined;
-  readonly notes: readonly Note[];
-  readonly issues: readonly Issue[];
-  readonly focusedBlockId?: string | undefined;
-  readonly focusRequest?: FocusRequest | undefined;
-  readonly highlighted?: boolean | undefined;
-  readonly selected?: boolean | undefined;
-  readonly dropTarget?: BlockDropTarget | undefined;
-  readonly blockSuggestion?: BlockSuggestionDiff | undefined;
-  readonly presences?: readonly NotePresence[] | undefined;
-  readonly depth?: number | undefined;
-  /** This block's number in a numbered list among its siblings (`docListOrdinals`); 0 or absent when it has none. */
-  readonly ordinal?: number | undefined;
-  readonly embedded?: boolean | undefined;
-  readonly compactGutter?: boolean | undefined;
-  readonly isSelectedFn?: ((id: string) => boolean) | undefined;
-  readonly suggestionForFn?: ((id: string) => BlockSuggestionDiff | undefined) | undefined;
-  readonly getGapFromPrevBlockBottom?: ((blockId: string) => number) | undefined;
-  readonly onFocusBlock?: ((id: string) => void) | undefined;
-  readonly onRequestFocus?: ((target: BlockFocusTarget) => void) | undefined;
-  readonly onFocusAdjacent?: ((id: string, dir: "prev" | "next") => void) | undefined;
-  readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
-  readonly onSplitBlock?: ((id: string, selStart: number, selEnd: number) => void) | undefined;
-  readonly onMergeBackward?: ((id: string) => void) | undefined;
-  /** Enter in a list item or todo: the caret's text before and after, as inline Markdown. */
-  readonly onSplitListItem?: ((id: string, beforeMarkdown: string, afterMarkdown: string) => void) | undefined;
-  /** Tab nests `id` under the sibling above it; Shift-Tab (`outdent`) moves it out one level. */
-  readonly onIndentBlock?: ((id: string, outdent: boolean) => void) | undefined;
-  readonly onPopupOpen?: ((id: string, open: boolean) => void) | undefined;
-  /** The opening H1 that repeats the note's title (`DocView.titleEchoBlockId`): drawn as one quiet line. */
-  readonly titleEchoBlockId?: string | undefined;
+export interface BlockDocContextValue {
+  readonly allBlocks: () => readonly DocBlock[];
+  readonly slideIndices: () => ReadonlyMap<string, number>;
+  readonly note: () => Note | undefined;
+  readonly notes: () => readonly Note[];
+  readonly issues: () => readonly Issue[];
+  readonly focusedBlockId: () => string | undefined;
+  readonly focusRequest: () => FocusRequest | undefined;
+  readonly highlightedBlockId: () => string | undefined;
+  readonly isSelected: (id: string) => boolean;
+  readonly dropTarget: () => BlockDropTarget | undefined;
+  readonly suggestionFor: (id: string) => BlockSuggestionDiff | undefined;
+  readonly presences: () => readonly NotePresence[] | undefined;
+  readonly compactGutter: () => boolean;
+  readonly titleEchoBlockId: () => string | undefined;
+  readonly outlineShown: () => boolean;
+  readonly annotationIndex: () => DocAnnotationIndex | undefined;
+  readonly selectedAnnotationId: () => string | undefined;
+  readonly highlightedBaseRowId: () => string | undefined;
+  readonly getGapFromPrevBlockBottom: (blockId: string) => number;
+  readonly onFocusBlock: (id: string) => void;
+  readonly onRequestFocus: (target: BlockFocusTarget) => void;
+  readonly onFocusAdjacent: (id: string, dir: "prev" | "next") => void;
+  readonly onExtendSelection: (blockId: string, dir: "prev" | "next") => void;
+  readonly onSplitBlock: (id: string, selStart: number, selEnd: number) => void;
+  readonly onMergeBackward: (id: string) => void;
+  readonly onSplitListItem: (id: string, beforeMarkdown: string, afterMarkdown: string) => void;
+  readonly onIndentBlock: (id: string, outdent: boolean) => void;
+  readonly onPopupOpen: (id: string, open: boolean) => void;
   readonly onUpdateBlock: (id: string, next: DocBlock) => void;
   readonly onReplaceDoc?: ((nextBlocks: readonly DocBlock[]) => void) | undefined;
   readonly onInsertBefore?: ((beforeId: string, newBlock: DocBlock) => void) | undefined;
@@ -124,43 +119,51 @@ interface BlockItemProps {
   readonly onMoveBlock: (id: string, direction: "up" | "down") => void;
   readonly onDuplicateBlock: (id: string) => void;
   readonly onDeleteBlock: (id: string) => void;
-  readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
-  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
-  readonly onUndoFallback?: (() => boolean) | undefined;
-  readonly onRedoFallback?: (() => boolean) | undefined;
-  readonly onStartDragBlock?: ((blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => void) | undefined;
-  readonly onSelectBlockPress?: ((blockId: string, shiftKey: boolean) => void) | undefined;
-  readonly onRemoveColumn?: ((columnsBlockId: string, colIdx: number) => void) | undefined;
-  readonly onUnstackColumns?: ((columnsBlockId: string) => void) | undefined;
-  readonly onBlockLayout?:
-    | ((blockId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
-    | undefined;
-  readonly onColumnLayout?:
-    | ((columnId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
-    | undefined;
-  readonly onAcceptSuggestion?: ((suggestionId: SuggestionId) => void) | undefined;
-  readonly onRejectSuggestion?: ((suggestionId: SuggestionId) => void) | undefined;
-  readonly onCreateIssueFromBlock?: ((title: string, blockId: string) => Promise<IssueId | undefined>) | undefined;
+  readonly onPasteMarkdownBlocks: (blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void;
+  readonly onRegisterCaretResolver: RegisterCaretResolver;
+  readonly onUndoFallback: () => boolean;
+  readonly onRedoFallback: () => boolean;
+  readonly onStartDragBlock: (blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => void;
+  readonly onSelectBlockPress: (blockId: string, shiftKey: boolean) => void;
+  readonly onRemoveColumn: (columnsBlockId: string, colIdx: number) => void;
+  readonly onUnstackColumns: (columnsBlockId: string) => void;
+  readonly onBlockLayout: (blockId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void;
+  readonly onColumnLayout: (columnId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void;
+  readonly onAcceptSuggestion: (suggestionId: SuggestionId) => void;
+  readonly onRejectSuggestion: (suggestionId: SuggestionId) => void;
+  readonly hasCreateIssueFromBlock: () => boolean;
+  readonly onCreateIssueFromBlock: (title: string, blockId: string) => Promise<IssueId | undefined>;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
-  readonly onScrollToBlock?: ((blockId: string) => void) | undefined;
-  /** The page's outline rail is showing, so an in-doc table of contents starts folded. */
-  readonly outlineShown?: boolean | undefined;
-  readonly onOpenLightbox?: ((pic: Picture) => void) | undefined;
-  readonly onOpenMediaLightbox?: ((blockId: string) => void) | undefined;
-  readonly annotationIndex?: DocAnnotationIndex | undefined;
-  readonly selectedAnnotationId?: string | undefined;
-  readonly highlightedBaseRowId?: string | undefined;
-  readonly onSelectAnnotation?: ((blockId: string, annId: string | undefined, baseRowId?: string) => void) | undefined;
-  readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
-  readonly onSelectReviewRow?: ((rowId: string, ref?: DocAnnotationRef) => void) | undefined;
-  readonly onCreateIssueFromAnnotation?: ((ann: MediaAnnotation, blockId: string) => Promise<IssueId | undefined>) | undefined;
-  readonly onRequestAiImage?: ((afterBlockId: string) => void) | undefined;
-  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
+  readonly onScrollToBlock: (blockId: string) => void;
+  readonly onOpenLightbox: (pic: Picture) => void;
+  readonly onOpenMediaLightbox: (blockId: string) => void;
+  readonly onSelectAnnotation: (blockId: string, annId: string | undefined, baseRowId?: string) => void;
+  readonly onJumpToBaseRow: (rowId: string, annId: string) => void;
+  readonly onSelectReviewRow: (rowId: string, ref?: DocAnnotationRef) => void;
+  readonly onCreateIssueFromAnnotation: (ann: MediaAnnotation, blockId: string) => Promise<IssueId | undefined>;
+  readonly onRequestAiImage: (afterBlockId: string) => void;
+  readonly onEditorTelemetry: (patch: BlockEditorTelemetryPatch) => void;
+}
+
+export const BlockDocContext = createContext<BlockDocContextValue | undefined>(undefined);
+
+function useBlockDocContext(): BlockDocContextValue {
+  const ctx = useContext(BlockDocContext);
+  if (!ctx) throw new Error("BlockItem must be rendered inside BlockDocContext.Provider");
+  return ctx;
+}
+
+interface BlockItemProps {
+  readonly block: DocBlock;
+  readonly prevBlock?: DocBlock | undefined;
+  readonly depth?: number | undefined;
+  /** This block's number in a numbered list among its siblings (`docListOrdinals`); 0 or absent when it has none. */
+  readonly ordinal?: number | undefined;
+  readonly embedded?: boolean | undefined;
 }
 
 const menuPopupClass = `min-w-52 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
-import { menuRowClass } from "../../../design/MenuRow";
 const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
 
 const MAX_MEDIA_ROW_COLUMNS = 4;
@@ -287,90 +290,13 @@ export function arrangeMediaBlocksSideBySide(blocks: readonly DocBlock[], dragge
   return pruneMediaColumns(moved);
 }
 
-function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChild: () => DocBlock | undefined, ordinal: () => number): JSX.Element {
-  return (
-    <BlockItem
-      block={child()}
-      prevBlock={prevChild()}
-      ordinal={ordinal()}
-      allBlocks={props.allBlocks}
-      slideIndices={props.slideIndices}
-      note={props.note}
-      notes={props.notes}
-      issues={props.issues}
-      focusedBlockId={props.focusedBlockId}
-      focusRequest={props.focusRequest}
-      selected={props.isSelectedFn?.(child().id)}
-      dropTarget={props.dropTarget}
-      blockSuggestion={props.suggestionForFn?.(child().id)}
-      presences={props.presences}
-      depth={(props.depth ?? 0) + 1}
-      embedded={false}
-      compactGutter={props.compactGutter}
-      isSelectedFn={props.isSelectedFn}
-      suggestionForFn={props.suggestionForFn}
-      getGapFromPrevBlockBottom={props.getGapFromPrevBlockBottom}
-      onFocusBlock={props.onFocusBlock}
-      onRequestFocus={props.onRequestFocus}
-      onFocusAdjacent={props.onFocusAdjacent}
-      onExtendSelection={props.onExtendSelection}
-      onSplitBlock={props.onSplitBlock}
-      onMergeBackward={props.onMergeBackward}
-      onSplitListItem={props.onSplitListItem}
-      onIndentBlock={props.onIndentBlock}
-      onPopupOpen={props.onPopupOpen}
-      onUpdateBlock={props.onUpdateBlock}
-      onReplaceDoc={props.onReplaceDoc}
-      onInsertBefore={props.onInsertBefore}
-      onInsertAfter={props.onInsertAfter}
-      onMoveBlock={props.onMoveBlock}
-      onDuplicateBlock={props.onDuplicateBlock}
-      onDeleteBlock={props.onDeleteBlock}
-      onPasteMarkdownBlocks={props.onPasteMarkdownBlocks}
-      onRegisterCaretResolver={props.onRegisterCaretResolver}
-      onUndoFallback={props.onUndoFallback}
-      onRedoFallback={props.onRedoFallback}
-      onStartDragBlock={props.onStartDragBlock}
-      onSelectBlockPress={props.onSelectBlockPress}
-      onRemoveColumn={props.onRemoveColumn}
-      onUnstackColumns={props.onUnstackColumns}
-      onBlockLayout={props.onBlockLayout}
-      onColumnLayout={props.onColumnLayout}
-      onAcceptSuggestion={props.onAcceptSuggestion}
-      onRejectSuggestion={props.onRejectSuggestion}
-      onCreateIssueFromBlock={props.onCreateIssueFromBlock}
-      onOpenNote={props.onOpenNote}
-      onOpenIssue={props.onOpenIssue}
-      onRequestAiImage={props.onRequestAiImage}
-      onScrollToBlock={props.onScrollToBlock}
-      outlineShown={props.outlineShown}
-      onOpenLightbox={props.onOpenLightbox}
-      onOpenMediaLightbox={props.onOpenMediaLightbox}
-      annotationIndex={props.annotationIndex}
-      selectedAnnotationId={props.selectedAnnotationId}
-      highlightedBaseRowId={props.highlightedBaseRowId}
-      onSelectAnnotation={props.onSelectAnnotation}
-      onJumpToBaseRow={props.onJumpToBaseRow}
-      onSelectReviewRow={props.onSelectReviewRow}
-      onCreateIssueFromAnnotation={props.onCreateIssueFromAnnotation}
-      onEditorTelemetry={props.onEditorTelemetry}
-    />
-  );
-}
-
-/** One sibling list of child blocks, each numbered among its siblings by Rust. */
-function renderChildBlocks(children: () => readonly DocBlock[], props: BlockItemProps): JSX.Element {
+function renderChildBlocks(children: () => readonly DocBlock[], parentDepth: () => number): JSX.Element {
   const ordinals = computed(() => docListOrdinals(children()));
   return (
     <Each of={children()} key={(child) => child.id}>
-      {(child, idx) =>
-        renderNestedChild(
-          child,
-          props,
-          () => children()[idx() - 1],
-          () => ordinals()[idx()] ?? 0,
-        )
-      }
+      {(child, idx) => (
+        <BlockItem block={child()} prevBlock={children()[idx() - 1]} ordinal={ordinals()[idx()] ?? 0} depth={parentDepth() + 1} embedded={false} />
+      )}
     </Each>
   );
 }
@@ -380,7 +306,7 @@ function laysOutOwnChildren(type: BlockType): boolean {
   return type === "toggle" || type === "columns" || type === "column";
 }
 
-function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.Element {
+function renderBlockContent(blockType: BlockType, props: BlockItemProps, ctx: BlockDocContextValue): JSX.Element {
   switch (blockType) {
     case "prose":
       return (
@@ -388,21 +314,21 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <ProseBlockView
               block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              focused={props.focusedBlockId === b().id}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
-              onSplit={props.onSplitBlock ? (s, e) => props.onSplitBlock?.(b().id, s, e) : undefined}
-              onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
-              onDelete={() => props.onDeleteBlock(b().id)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              onRequestAiImage={props.onRequestAiImage}
-              onEditorTelemetry={props.onEditorTelemetry}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focused={ctx.focusedBlockId() === b().id}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
+              onSplit={(s, e) => ctx.onSplitBlock(b().id, s, e)}
+              onMergeBackward={() => ctx.onMergeBackward(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
+              onDelete={() => ctx.onDeleteBlock(b().id)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
+              onRequestAiImage={ctx.onRequestAiImage}
+              onEditorTelemetry={ctx.onEditorTelemetry}
             />
           )}
         </If>
@@ -413,21 +339,21 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <HeadingBlockView
               block={b()}
-              echoesTitle={props.titleEchoBlockId === b().id}
-              notes={props.notes}
-              issues={props.issues}
-              focused={props.focusedBlockId === b().id}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
-              onSplit={props.onSplitBlock ? (s, e) => props.onSplitBlock?.(b().id, s, e) : undefined}
-              onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onReplace={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              onEditorTelemetry={props.onEditorTelemetry}
+              echoesTitle={ctx.titleEchoBlockId() === b().id}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focused={ctx.focusedBlockId() === b().id}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
+              onSplit={(s, e) => ctx.onSplitBlock(b().id, s, e)}
+              onMergeBackward={() => ctx.onMergeBackward(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
+              onEditorTelemetry={ctx.onEditorTelemetry}
             />
           )}
         </If>
@@ -441,20 +367,20 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               ordinal={props.ordinal ?? 0}
               depth={props.depth ?? 0}
-              notes={props.notes}
-              issues={props.issues}
-              focused={props.focusedBlockId === b().id}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
-              onSplit={(before, after) => props.onSplitListItem?.(b().id, before, after)}
-              onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onReplace={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              onEditorTelemetry={props.onEditorTelemetry}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focused={ctx.focusedBlockId() === b().id}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
+              onSplit={(before, after) => ctx.onSplitListItem(b().id, before, after)}
+              onMergeBackward={() => ctx.onMergeBackward(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
+              onEditorTelemetry={ctx.onEditorTelemetry}
             />
           )}
         </If>
@@ -465,20 +391,20 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <TodoBlockView
               block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              focused={props.focusedBlockId === b().id}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
-              onSplit={(before, after) => props.onSplitListItem?.(b().id, before, after)}
-              onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onReplace={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              onEditorTelemetry={props.onEditorTelemetry}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focused={ctx.focusedBlockId() === b().id}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
+              onSplit={(before, after) => ctx.onSplitListItem(b().id, before, after)}
+              onMergeBackward={() => ctx.onMergeBackward(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
+              onEditorTelemetry={ctx.onEditorTelemetry}
             />
           )}
         </If>
@@ -489,19 +415,19 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <QuoteBlockView
               block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              focused={props.focusedBlockId === b().id}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
-              onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onReplace={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              onEditorTelemetry={props.onEditorTelemetry}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focused={ctx.focusedBlockId() === b().id}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
+              onMergeBackward={() => ctx.onMergeBackward(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
+              onEditorTelemetry={ctx.onEditorTelemetry}
             />
           )}
         </If>
@@ -518,19 +444,19 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <ToggleBlockView
               block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
               onAddChild={() => {
                 const child: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
-                props.onUpdateBlock(b().id, { ...b(), collapsed: false, children: [child, ...(b().children ?? [])] });
-                props.onRequestFocus?.({ blockId: child.id, caret: "start" });
+                ctx.onUpdateBlock(b().id, { ...b(), collapsed: false, children: [child, ...(b().children ?? [])] });
+                ctx.onRequestFocus({ blockId: child.id, caret: "start" });
               }}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              renderChildren={(children) => renderChildBlocks(children, props)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
+              renderChildren={(children) => renderChildBlocks(children, () => props.depth ?? 0)}
             />
           )}
         </If>
@@ -541,15 +467,15 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <CalloutBlockView
               block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              focused={props.focusedBlockId === b().id}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focused={ctx.focusedBlockId() === b().id}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
             />
           )}
         </If>
@@ -560,9 +486,9 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <CodeBlockView
               block={b()}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
             />
           )}
         </If>
@@ -573,13 +499,13 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <TableBlockView
               block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              focusRequest={props.focusRequest}
-              onFocus={() => props.onFocusBlock?.(b().id)}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
+              notes={ctx.notes()}
+              issues={ctx.issues()}
+              focusRequest={ctx.focusRequest()}
+              onFocus={() => ctx.onFocusBlock(b().id)}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onOpenNote={ctx.onOpenNote}
+              onOpenIssue={ctx.onOpenIssue}
             />
           )}
         </If>
@@ -587,7 +513,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
     case "bookmark":
       return (
         <If when={props.block.type === "bookmark" ? props.block : undefined}>
-          {(b) => <BookmarkBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <BookmarkBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "toc":
@@ -596,10 +522,10 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <TocBlockView
               block={b()}
-              allBlocks={props.allBlocks}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onScrollToBlock={props.onScrollToBlock}
-              outlineShown={props.outlineShown}
+              allBlocks={ctx.allBlocks()}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onScrollToBlock={ctx.onScrollToBlock}
+              outlineShown={ctx.outlineShown()}
             />
           )}
         </If>
@@ -607,31 +533,31 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
     case "math":
       return (
         <If when={props.block.type === "math" ? props.block : undefined}>
-          {(b) => <MathBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <MathBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "svgArtifact":
       return (
         <If when={props.block.type === "svgArtifact" ? props.block : undefined}>
-          {(b) => <SvgArtifactBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <SvgArtifactBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "embed":
       return (
         <If when={props.block.type === "embed" ? props.block : undefined}>
-          {(b) => <RichEmbedBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <RichEmbedBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "motionScene":
       return (
         <If when={props.block.type === "motionScene" ? props.block : undefined}>
-          {(b) => <DollyMotionBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <DollyMotionBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "widget":
       return (
         <If when={props.block.type === "widget" ? props.block : undefined}>
-          {(b) => <WidgetBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <WidgetBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "columns":
@@ -639,47 +565,50 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
         <If when={props.block.type === "columns" ? props.block : undefined}>
           {(b) => {
             const dropCol = () => {
-              const dt = props.dropTarget;
+              const dt = ctx.dropTarget();
               return dt?.kind === "into-column" ? dt.columnId : undefined;
             };
             return (
               <ColumnsBlockView
                 block={b()}
                 dropColumnId={dropCol()}
-                onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-                onRemoveColumn={props.onRemoveColumn ? (cIdx) => props.onRemoveColumn?.(b().id, cIdx) : undefined}
-                onUnstack={props.onUnstackColumns ? () => props.onUnstackColumns?.(b().id) : undefined}
-                onColumnLayout={props.onColumnLayout}
-                renderChildren={(children) => renderChildBlocks(children, props)}
+                onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+                onRemoveColumn={(cIdx) => ctx.onRemoveColumn(b().id, cIdx)}
+                onUnstack={() => ctx.onUnstackColumns(b().id)}
+                onColumnLayout={ctx.onColumnLayout}
+                renderChildren={(children) => renderChildBlocks(children, () => props.depth ?? 0)}
               />
             );
           }}
         </If>
       );
     case "column":
-      return renderChildBlocks(() => props.block.children ?? [], props);
+      return renderChildBlocks(
+        () => props.block.children ?? [],
+        () => props.depth ?? 0,
+      );
     case "pageBreak":
       return (
         <If when={props.block.type === "pageBreak" ? props.block : undefined}>
-          {(b) => <PageBreakBlockView block={b()} slideIndex={props.slideIndices.get(b().id) ?? 2} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <PageBreakBlockView block={b()} slideIndex={ctx.slideIndices().get(b().id) ?? 2} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "kpi":
       return (
         <If when={props.block.type === "kpi" ? props.block : undefined}>
-          {(b) => <KpiBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <KpiBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "chart":
       return (
         <If when={props.block.type === "chart" ? props.block : undefined}>
-          {(b) => <ChartBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <ChartBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "diagram":
       return (
         <If when={props.block.type === "diagram" ? props.block : undefined}>
-          {(b) => <DiagramBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <DiagramBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "compare":
@@ -688,14 +617,14 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <CompareBlockView
               block={b()}
-              issues={props.issues}
-              selectedAnnotationId={props.selectedAnnotationId}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onSelectAnnotation={(annId, rowId) => props.onSelectAnnotation?.(b().id, annId, rowId)}
-              onJumpToBaseRow={props.onJumpToBaseRow}
-              onOpenIssue={props.onOpenIssue}
-              onCreateIssueFromAnnotation={props.onCreateIssueFromAnnotation}
-              onOpenLightbox={props.onOpenLightbox}
+              issues={ctx.issues()}
+              selectedAnnotationId={ctx.selectedAnnotationId()}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onSelectAnnotation={(annId, rowId) => ctx.onSelectAnnotation(b().id, annId, rowId)}
+              onJumpToBaseRow={ctx.onJumpToBaseRow}
+              onOpenIssue={ctx.onOpenIssue}
+              onCreateIssueFromAnnotation={ctx.hasCreateIssueFromBlock() ? ctx.onCreateIssueFromAnnotation : undefined}
+              onOpenLightbox={ctx.onOpenLightbox}
             />
           )}
         </If>
@@ -706,15 +635,15 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <MediaBlockView
               block={b()}
-              issues={props.issues}
-              selectedAnnotationId={props.selectedAnnotationId}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onSelectAnnotation={(annId, rowId) => props.onSelectAnnotation?.(b().id, annId, rowId)}
-              onJumpToBaseRow={props.onJumpToBaseRow}
-              onOpenIssue={props.onOpenIssue}
-              onCreateIssueFromAnnotation={props.onCreateIssueFromAnnotation}
-              onOpenMediaLightbox={props.onOpenMediaLightbox}
-              onOpenLightbox={props.onOpenLightbox}
+              issues={ctx.issues()}
+              selectedAnnotationId={ctx.selectedAnnotationId()}
+              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+              onSelectAnnotation={(annId, rowId) => ctx.onSelectAnnotation(b().id, annId, rowId)}
+              onJumpToBaseRow={ctx.onJumpToBaseRow}
+              onOpenIssue={ctx.onOpenIssue}
+              onCreateIssueFromAnnotation={ctx.hasCreateIssueFromBlock() ? ctx.onCreateIssueFromAnnotation : undefined}
+              onOpenMediaLightbox={ctx.onOpenMediaLightbox}
+              onOpenLightbox={ctx.onOpenLightbox}
             />
           )}
         </If>
@@ -722,7 +651,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
     case "preview":
       return (
         <If when={props.block.type === "preview" ? props.block : undefined}>
-          {(b) => <PreviewBlockView block={b()} note={props.note} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => <PreviewBlockView block={b()} note={ctx.note()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "baseEmbed":
@@ -732,15 +661,15 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
             <HostedBaseEmbed noteId={b().noteId}>
               <BaseEmbedBlockView
                 block={b()}
-                notes={props.notes}
-                issues={props.issues}
-                highlightedRowId={props.highlightedBaseRowId}
-                annotationByRowId={props.annotationIndex?.byBaseRowId}
-                annotationById={props.annotationIndex?.byAnnotationId}
-                onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-                onOpenNote={props.onOpenNote}
-                onOpenIssue={props.onOpenIssue}
-                onSelectReviewRow={props.onSelectReviewRow}
+                notes={ctx.notes()}
+                issues={ctx.issues()}
+                highlightedRowId={ctx.highlightedBaseRowId()}
+                annotationByRowId={ctx.annotationIndex()?.byBaseRowId}
+                annotationById={ctx.annotationIndex()?.byAnnotationId}
+                onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
+                onOpenNote={ctx.onOpenNote}
+                onOpenIssue={ctx.onOpenIssue}
+                onSelectReviewRow={ctx.onSelectReviewRow}
               />
             </HostedBaseEmbed>
           )}
@@ -749,17 +678,13 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
     case "issueCard":
       return (
         <If when={props.block.type === "issueCard" ? props.block : undefined}>
-          {(b) => (
-            <IssueCardBlockView block={b()} issues={props.issues} onUpdate={(next) => props.onUpdateBlock(b().id, next)} onOpenIssue={props.onOpenIssue} />
-          )}
+          {(b) => <IssueCardBlockView block={b()} issues={ctx.issues()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} onOpenIssue={ctx.onOpenIssue} />}
         </If>
       );
     case "issueList":
       return (
         <If when={props.block.type === "issueList" ? props.block : undefined}>
-          {(b) => (
-            <IssueListBlockView block={b()} issues={props.issues} onUpdate={(next) => props.onUpdateBlock(b().id, next)} onOpenIssue={props.onOpenIssue} />
-          )}
+          {(b) => <IssueListBlockView block={b()} issues={ctx.issues()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} onOpenIssue={ctx.onOpenIssue} />}
         </If>
       );
   }
@@ -783,10 +708,11 @@ function gutterTopClass(block: DocBlock, compact: boolean): string {
 }
 
 export function BlockItem(props: BlockItemProps) {
+  const ctx = useBlockDocContext();
   const agentsQuery = useAgents();
   const diffOf = (sug: BlockSuggestionDiff) => suggestionDiffLines(sug.beforeText, sug.afterText, sug.isDelete);
   const rootEmbedded = () => props.embedded === true && (props.depth ?? 0) === 0;
-  const compact = () => (props.depth ?? 0) > 0 || props.compactGutter === true;
+  const compact = () => (props.depth ?? 0) > 0 || ctx.compactGutter();
   // Toggle and column children start on their parent's text edge; their handles hang in the parent's indent.
   const nested = () => (props.depth ?? 0) > 0;
   const compactLine = () => props.block.type === "todo" || props.block.type === "bulleted" || props.block.type === "numbered";
@@ -794,17 +720,21 @@ export function BlockItem(props: BlockItemProps) {
   const childrenCollapsed = () => props.block.collapsed === true;
   const setChildrenCollapsed = (collapsed: boolean) => {
     const { collapsed: _was, ...rest } = props.block;
-    props.onUpdateBlock(props.block.id, collapsed ? { ...rest, collapsed: true } : rest);
+    ctx.onUpdateBlock(props.block.id, collapsed ? { ...rest, collapsed: true } : rest);
   };
-  const blockPresences = () => filterRemotePresences(props.presences ?? []).filter((p) => p.nodeId === props.block.id || p.selector === props.block.id);
-  const isFocusedBlock = () => props.focusedBlockId === props.block.id;
-  const isSelectedSubtle = () => !isCardLikeBlock(props.block.type) && (props.highlighted === true || blockPresences().length > 0);
+  const blockPresences = () => filterRemotePresences(ctx.presences() ?? []).filter((p) => p.nodeId === props.block.id || p.selector === props.block.id);
+  const isFocusedBlock = () => ctx.focusedBlockId() === props.block.id;
+  const isSelectedSubtle = () => !isCardLikeBlock(props.block.type) && (ctx.highlightedBlockId() === props.block.id || blockPresences().length > 0);
   const stripLeadingPlus = (label: string): string => label.replace(/^\+\s*/u, "");
 
-  const dropBefore = () => props.dropTarget?.kind === "before" && props.dropTarget.targetBlockId === props.block.id;
-  const dropAfter = () => props.dropTarget?.kind === "after" && props.dropTarget.targetBlockId === props.block.id;
-  const dropColLeft = () => props.dropTarget?.kind === "column-left" && props.dropTarget.targetBlockId === props.block.id;
-  const dropColRight = () => props.dropTarget?.kind === "column-right" && props.dropTarget.targetBlockId === props.block.id;
+  const isDropKind = (kind: "before" | "after" | "column-left" | "column-right") => {
+    const dt = ctx.dropTarget();
+    return dt?.kind === kind && dt.targetBlockId === props.block.id;
+  };
+  const dropBefore = () => isDropKind("before");
+  const dropAfter = () => isDropKind("after");
+  const dropColLeft = () => isDropKind("column-left");
+  const dropColRight = () => isDropKind("column-right");
   const canSideDropMedia = computed(() => {
     const draggedId = activeMediaDragId();
     if (!draggedId || draggedId === props.block.id) return false;
@@ -822,35 +752,35 @@ export function BlockItem(props: BlockItemProps) {
   const dropZoneLeftOffsetClass = () => (rootEmbedded() || nested() ? "left-0" : compact() ? "left-7" : "left-9");
 
   const applyMediaDropCommit = (draggedId: string, targetBlock: DocBlock, side: MediaDropSide) => {
-    const curBlocks = untracked(() => props.allBlocks);
+    const curBlocks = untracked(ctx.allBlocks);
     if (side === "before" || side === "after") {
       const nextBlocks = moveBlockToDropTarget(curBlocks, draggedId, { kind: side, targetBlockId: targetBlock.id });
-      if (props.onReplaceDoc) {
-        props.onReplaceDoc(nextBlocks);
+      if (ctx.onReplaceDoc) {
+        ctx.onReplaceDoc(nextBlocks);
         return;
       }
       const draggedBlock = findBlockById(curBlocks, draggedId);
       if (!draggedBlock) return;
-      props.onDeleteBlock(draggedId);
-      if (side === "before" && props.onInsertBefore) {
-        props.onInsertBefore(targetBlock.id, draggedBlock);
+      ctx.onDeleteBlock(draggedId);
+      if (side === "before" && ctx.onInsertBefore) {
+        ctx.onInsertBefore(targetBlock.id, draggedBlock);
       } else {
-        props.onInsertAfter(targetBlock.id, draggedBlock);
+        ctx.onInsertAfter(targetBlock.id, draggedBlock);
       }
       return;
     }
     const nextBlocks = arrangeMediaBlocksSideBySide(curBlocks, draggedId, targetBlock.id, side);
-    if (props.onReplaceDoc) {
-      props.onReplaceDoc(nextBlocks);
+    if (ctx.onReplaceDoc) {
+      ctx.onReplaceDoc(nextBlocks);
       return;
     }
     const hostsTarget = (b: DocBlock) => b.type === "columns" && columnsOf(b).some((c) => (c.children ?? []).some((cb) => cb.id === targetBlock.id));
     const existingHost = curBlocks.find(hostsTarget);
     const updatedTarget = targetBlock.type === "columns" ? findBlockById(nextBlocks, targetBlock.id) : nextBlocks.find(hostsTarget);
-    props.onDeleteBlock(draggedId);
+    ctx.onDeleteBlock(draggedId);
     if (updatedTarget && updatedTarget.type === "columns") {
       const updateTargetId = targetBlock.type === "columns" ? targetBlock.id : (existingHost?.id ?? targetBlock.id);
-      props.onUpdateBlock(updateTargetId, updatedTarget);
+      ctx.onUpdateBlock(updateTargetId, updatedTarget);
     }
   };
 
@@ -861,12 +791,11 @@ export function BlockItem(props: BlockItemProps) {
     const targetBlock = untracked(() => props.block);
     if (!draggedId || draggedId === targetBlock.id) return;
     const parentHandlesSide =
-      props.onReplaceDoc === undefined &&
-      props.onStartDragBlock !== undefined &&
+      ctx.onReplaceDoc === undefined &&
       targetBlock.type !== "columns" &&
-      untracked(() => props.dropTarget?.kind === "column-left" || props.dropTarget?.kind === "column-right");
+      untracked(() => ctx.dropTarget()?.kind === "column-left" || ctx.dropTarget()?.kind === "column-right");
     if (parentHandlesSide) return;
-    if (props.onReplaceDoc === undefined && props.onStartDragBlock !== undefined) {
+    if (ctx.onReplaceDoc === undefined) {
       queueMicrotask(() => applyMediaDropCommit(draggedId, targetBlock, side));
       return;
     }
@@ -875,15 +804,15 @@ export function BlockItem(props: BlockItemProps) {
 
   const hasRemoteCaret = computed(() => blockPresences().length > 0);
   const inlineBridge: RichInlineBlockBridge = {
-    getGapFromPrevBlockBottom: () => props.getGapFromPrevBlockBottom?.(props.block.id) ?? 0,
-    onPasteMarkdownBlocks: (blockId, pastedBlocks, beforeText, afterText) => props.onPasteMarkdownBlocks?.(blockId, pastedBlocks, beforeText, afterText),
-    onRegisterCaretResolver: (blockId, resolver) => props.onRegisterCaretResolver?.(blockId, resolver) ?? (() => {}),
+    getGapFromPrevBlockBottom: () => ctx.getGapFromPrevBlockBottom(props.block.id),
+    onPasteMarkdownBlocks: ctx.onPasteMarkdownBlocks,
+    onRegisterCaretResolver: ctx.onRegisterCaretResolver,
     hasRemoteCaret: () => hasRemoteCaret(),
-    onExtendSelection: (blockId, dir) => props.onExtendSelection?.(blockId, dir),
-    onUndoFallback: () => props.onUndoFallback?.() ?? false,
-    onRedoFallback: () => props.onRedoFallback?.() ?? false,
-    onIndent: (blockId, outdent) => props.onIndentBlock?.(blockId, outdent),
-    onPopupOpen: (blockId, open) => props.onPopupOpen?.(blockId, open),
+    onExtendSelection: ctx.onExtendSelection,
+    onUndoFallback: ctx.onUndoFallback,
+    onRedoFallback: ctx.onRedoFallback,
+    onIndent: ctx.onIndentBlock,
+    onPopupOpen: ctx.onPopupOpen,
   };
 
   let blockRef: ViewRef | undefined;
@@ -923,7 +852,7 @@ export function BlockItem(props: BlockItemProps) {
     },
     onPanResponderMove: (_e, g) => {
       const id = untracked(() => props.block.id);
-      const curBlocks = untracked(() => props.allBlocks);
+      const curBlocks = untracked(ctx.allBlocks);
       const hit = hitMediaDropTarget(id, g.moveX, g.moveY, curBlocks);
       const prev = untracked(activeMediaDropPreview);
       if (prev?.targetId !== hit?.targetId || prev?.side !== hit?.side) {
@@ -932,14 +861,14 @@ export function BlockItem(props: BlockItemProps) {
     },
     onPanResponderRelease: (_e, g) => {
       const id = untracked(() => props.block.id);
-      const curBlocks = untracked(() => props.allBlocks);
+      const curBlocks = untracked(ctx.allBlocks);
       const hit = hitMediaDropTarget(id, g.moveX, g.moveY, curBlocks) ?? untracked(activeMediaDropPreview);
       activeMediaDragId.set(undefined);
       activeMediaDropPreview.set(undefined);
       if (!hit) return;
       const targetBlock = findBlockById(curBlocks, hit.targetId);
       if (!targetBlock) return;
-      if (props.onReplaceDoc === undefined && props.onStartDragBlock !== undefined) {
+      if (ctx.onReplaceDoc === undefined) {
         queueMicrotask(() => applyMediaDropCommit(id, targetBlock, hit.side));
         return;
       }
@@ -979,7 +908,7 @@ export function BlockItem(props: BlockItemProps) {
             () => {},
           );
         }
-        props.onBlockLayout?.(props.block.id, {
+        ctx.onBlockLayout(props.block.id, {
           x: e.bounds.origin.x,
           y: e.bounds.origin.y,
           width: e.bounds.size.width,
@@ -988,7 +917,7 @@ export function BlockItem(props: BlockItemProps) {
       }}
       class={`group relative flex-row items-start rounded-md pr-1 ${compactLine() ? "py-0" : "py-0.5"} ${
         rootEmbedded() || nested() ? "pl-0" : compact() ? "pl-7" : "pl-11"
-      } ${outerBlockSpacingClass(props.block, props.prevBlock)} ${props.selected === true ? "bg-selected/70" : ""}`}
+      } ${outerBlockSpacingClass(props.block, props.prevBlock)} ${ctx.isSelected(props.block.id) ? "bg-selected/70" : ""}`}
     >
       <If when={dropBefore() || previewSide() === "before"}>
         <View testID={`doc-drop-guide-${props.block.id}-before`} class="pointer-events-none absolute top-0 right-1 left-9 z-30 h-0.5 rounded-full bg-accent" />
@@ -1054,11 +983,11 @@ export function BlockItem(props: BlockItemProps) {
               activeMediaDragId.set(props.block.id);
               activeMediaDropPreview.set(undefined);
             }
-            props.onStartDragBlock?.(props.block.id, e.pagePosition, e.modifiers?.shift === true);
+            ctx.onStartDragBlock(props.block.id, e.pagePosition, e.modifiers?.shift === true);
           }}
           onPress={(e) => {
             if (e.modifiers?.shift) {
-              props.onSelectBlockPress?.(props.block.id, true);
+              ctx.onSelectBlockPress(props.block.id, true);
             }
           }}
           class={`${compact() ? "h-4 w-3.5" : "h-5 w-4"} shrink-0 items-center justify-center rounded-xs hover:bg-hover`}
@@ -1097,31 +1026,27 @@ export function BlockItem(props: BlockItemProps) {
         >
           <Scroll class="max-h-96" contentClass="gap-0.5">
             <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupInsert")}</Text>
-            <If when={props.onInsertBefore !== undefined}>
-              <MenuItem
+            <If when={ctx.onInsertBefore !== undefined}>
+              <DocMenuItem
                 testID={`doc-menu-insert-before-${props.block.id}`}
-                onSelect={() => props.onInsertBefore?.(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
-                class={menuRowClass}
-              >
-                <Icon name="add" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertBefore")}</Text>
-              </MenuItem>
+                icon="add"
+                label={t("web.note.doc.insertBefore")}
+                onSelect={() => ctx.onInsertBefore?.(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
+              />
             </If>
-            <MenuItem
+            <DocMenuItem
               testID={`doc-menu-insert-after-${props.block.id}`}
-              onSelect={() => props.onInsertAfter(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
-              class={menuRowClass}
-            >
-              <Icon name="add" size={13} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertAfter")}</Text>
-            </MenuItem>
+              icon="add"
+              label={t("web.note.doc.insertAfter")}
+              onSelect={() => ctx.onInsertAfter(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
+            />
             <If when={childCount() > 0}>
-              <MenuItem testID={`doc-menu-fold-${props.block.id}`} onSelect={() => setChildrenCollapsed(!childrenCollapsed())} class={menuRowClass}>
-                <Icon name={childrenCollapsed() ? "next" : "choose"} size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">
-                  {childrenCollapsed() ? t("web.note.doc.expandChildren") : t("web.note.doc.collapseChildren")}
-                </Text>
-              </MenuItem>
+              <DocMenuItem
+                testID={`doc-menu-fold-${props.block.id}`}
+                icon={childrenCollapsed() ? "next" : "choose"}
+                label={childrenCollapsed() ? t("web.note.doc.expandChildren") : t("web.note.doc.collapseChildren")}
+                onSelect={() => setChildrenCollapsed(!childrenCollapsed())}
+              />
             </If>
             <MenuSeparator class="my-1 h-px bg-line" />
             <If when={BLOCK_TYPES_WITH_OPTIONS.has(props.block.type)}>
@@ -1129,213 +1054,171 @@ export function BlockItem(props: BlockItemProps) {
               <If when={props.block.type === "heading"}>
                 <Each of={[1, 2, 3] as const} key={(lv) => `h${lv}`}>
                   {(lv) => (
-                    <MenuItem
+                    <DocMenuItem
                       testID={`doc-menu-heading-${lv()}-${props.block.id}`}
+                      icon="edit"
+                      label={`H${lv()}`}
                       onSelect={() => {
-                        if (props.block.type === "heading") {
-                          props.onUpdateBlock(props.block.id, { ...props.block, level: lv() });
-                        }
+                        if (props.block.type === "heading") ctx.onUpdateBlock(props.block.id, { ...props.block, level: lv() });
                       }}
-                      class={menuRowClass}
-                    >
-                      <Icon name="edit" size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{`H${lv()}`}</Text>
-                    </MenuItem>
+                    />
                   )}
                 </Each>
               </If>
               <If when={props.block.type === "quote"}>
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-quote-attr-toggle-${props.block.id}`}
+                  icon="reply"
+                  label={t("web.note.doc.attributionPlaceholder")}
                   onSelect={() => {
                     if (props.block.type === "quote") {
-                      props.onUpdateBlock(props.block.id, {
-                        ...props.block,
-                        attribution: props.block.attribution === undefined ? "" : undefined,
-                      });
+                      ctx.onUpdateBlock(props.block.id, { ...props.block, attribution: props.block.attribution === undefined ? "" : undefined });
                     }
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="reply" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.attributionPlaceholder")}</Text>
-                </MenuItem>
+                />
               </If>
               <If when={props.block.type === "toggle"}>
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-toggle-add-child-${props.block.id}`}
+                  icon="add"
+                  label={t("web.note.doc.addBlock")}
                   onSelect={() => {
                     if (props.block.type === "toggle") {
-                      props.onUpdateBlock(props.block.id, {
+                      ctx.onUpdateBlock(props.block.id, {
                         ...props.block,
                         collapsed: false,
                         children: [...(props.block.children ?? []), { id: makeBlockId(), type: "prose", text: "" }],
                       });
                     }
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="add" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
-                </MenuItem>
+                />
               </If>
               <If when={props.block.type === "columns"}>
                 <Each of={[2, 3, 4] as const} key={(n) => `menu-cols-${n}`}>
                   {(n) => (
-                    <MenuItem
+                    <DocMenuItem
                       testID={`doc-columns-${n()}-${props.block.id}`}
+                      icon="sidebar"
+                      label={t("web.note.doc.columnsCount", { n: n() })}
                       onSelect={() => {
-                        if (props.block.type === "columns") {
-                          props.onUpdateBlock(props.block.id, setColumnsCount(props.block, n()));
-                        }
+                        if (props.block.type === "columns") ctx.onUpdateBlock(props.block.id, setColumnsCount(props.block, n()));
                       }}
-                      class={menuRowClass}
-                    >
-                      <Icon name="sidebar" size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsCount", { n: n() })}</Text>
-                    </MenuItem>
+                    />
                   )}
                 </Each>
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-columns-menu-reset-${props.block.id}`}
+                  icon="refresh"
+                  label={t("web.note.doc.columnsResetRatio")}
                   onSelect={() => {
-                    if (props.block.type === "columns") {
-                      props.onUpdateBlock(props.block.id, resetColumnsRatio(props.block));
-                    }
+                    if (props.block.type === "columns") ctx.onUpdateBlock(props.block.id, resetColumnsRatio(props.block));
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="refresh" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsResetRatio")}</Text>
-                </MenuItem>
-                <If when={props.onUnstackColumns !== undefined}>
-                  <MenuItem
-                    testID={`doc-columns-menu-unstack-${props.block.id}`}
-                    onSelect={() => props.onUnstackColumns?.(props.block.id)}
-                    class={menuRowClass}
-                  >
-                    <Icon name="indent" size={13} tone="muted" />
-                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsUnstack")}</Text>
-                  </MenuItem>
-                </If>
+                />
+                <DocMenuItem
+                  testID={`doc-columns-menu-unstack-${props.block.id}`}
+                  icon="indent"
+                  label={t("web.note.doc.columnsUnstack")}
+                  onSelect={() => ctx.onUnstackColumns(props.block.id)}
+                />
               </If>
               <If when={props.block.type === "kpi"}>
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-kpi-add-${props.block.id}`}
+                  icon="add"
+                  label={t("web.note.doc.add")}
                   onSelect={() => {
                     if (props.block.type === "kpi") {
-                      props.onUpdateBlock(props.block.id, {
+                      ctx.onUpdateBlock(props.block.id, {
                         ...props.block,
                         items: [...props.block.items, { label: t("web.note.doc.slash.kpi.label"), value: "0", tone: "ok" }],
                       });
                     }
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="add" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.add")}</Text>
-                </MenuItem>
+                />
               </If>
               <If when={props.block.type === "pageBreak"}>
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-page-break-notes-toggle-${props.block.id}`}
+                  icon="notes"
+                  label={t("web.note.doc.speakerNotesPlaceholder")}
                   onSelect={() => {
                     if (props.block.type === "pageBreak") {
-                      props.onUpdateBlock(props.block.id, {
-                        ...props.block,
-                        speakerNotes: props.block.speakerNotes === undefined ? "" : undefined,
-                      });
+                      ctx.onUpdateBlock(props.block.id, { ...props.block, speakerNotes: props.block.speakerNotes === undefined ? "" : undefined });
                     }
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="notes" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.speakerNotesPlaceholder")}</Text>
-                </MenuItem>
+                />
               </If>
               <If when={props.block.type === "table"}>
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-table-add-row-${props.block.id}`}
+                  icon="add"
+                  label={stripLeadingPlus(t("web.note.doc.addRow"))}
                   onSelect={() => {
-                    if (props.block.type === "table") {
-                      props.onUpdateBlock(props.block.id, addTableRow(props.block));
-                    }
+                    if (props.block.type === "table") ctx.onUpdateBlock(props.block.id, addTableRow(props.block));
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="add" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
-                </MenuItem>
-                <MenuItem
+                />
+                <DocMenuItem
                   testID={`doc-table-add-col-${props.block.id}`}
+                  icon="add"
+                  label={stripLeadingPlus(t("web.note.doc.addCol"))}
                   onSelect={() => {
-                    if (props.block.type === "table") {
-                      props.onUpdateBlock(props.block.id, addTableColumn(props.block));
-                    }
+                    if (props.block.type === "table") ctx.onUpdateBlock(props.block.id, addTableColumn(props.block));
                   }}
-                  class={menuRowClass}
-                >
-                  <Icon name="add" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
-                </MenuItem>
+                />
               </If>
               <MenuSeparator class="my-1 h-px bg-line" />
             </If>
             <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.turnInto")}</Text>
             <Each of={TURN_INTO_OPTIONS} key={(opt) => opt.key}>
               {(opt) => (
-                <MenuItem
+                <DocMenuItem
                   testID={`doc-turn-into-${opt().key}-${props.block.id}`}
-                  onSelect={() => {
-                    const next = turnBlockInto(props.block, opt().type, { headingLevel: opt().headingLevel });
-                    props.onUpdateBlock(props.block.id, next);
-                  }}
-                  class={menuRowClass}
-                >
-                  <Icon name={opt().icon} size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
-                  <If when={isTurnIntoActive(props.block, opt())}>
-                    <Icon name="check" size={12} tone="accent" />
-                  </If>
-                </MenuItem>
+                  icon={opt().icon}
+                  label={slashCommandLabel(opt().key)}
+                  checked={isTurnIntoActive(props.block, opt())}
+                  onSelect={() => ctx.onUpdateBlock(props.block.id, turnBlockInto(props.block, opt().type, { headingLevel: opt().headingLevel }))}
+                />
               )}
             </Each>
             <MenuSeparator class="my-1 h-px bg-line" />
             <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupActions")}</Text>
-            <MenuItem testID={`doc-menu-up-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "up")} class={menuRowClass}>
-              <Icon name="moveUp" size={13} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
-            </MenuItem>
-            <MenuItem testID={`doc-menu-down-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "down")} class={menuRowClass}>
-              <Icon name="moveDown" size={13} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.moveDown")}</Text>
-            </MenuItem>
-            <MenuItem testID={`doc-menu-dup-${props.block.id}`} onSelect={() => props.onDuplicateBlock(props.block.id)} class={menuRowClass}>
-              <Icon name="copy" size={13} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.duplicate")}</Text>
-            </MenuItem>
-            <If when={props.onCreateIssueFromBlock !== undefined}>
-              <MenuItem
+            <DocMenuItem
+              testID={`doc-menu-up-${props.block.id}`}
+              icon="moveUp"
+              label={t("web.note.doc.moveUp")}
+              onSelect={() => ctx.onMoveBlock(props.block.id, "up")}
+            />
+            <DocMenuItem
+              testID={`doc-menu-down-${props.block.id}`}
+              icon="moveDown"
+              label={t("web.note.doc.moveDown")}
+              onSelect={() => ctx.onMoveBlock(props.block.id, "down")}
+            />
+            <DocMenuItem
+              testID={`doc-menu-dup-${props.block.id}`}
+              icon="copy"
+              label={t("web.note.doc.duplicate")}
+              onSelect={() => ctx.onDuplicateBlock(props.block.id)}
+            />
+            <If when={ctx.hasCreateIssueFromBlock()}>
+              <DocMenuItem
                 testID={`doc-menu-issue-${props.block.id}`}
+                icon="issues"
+                iconTone="accent"
+                label={t("web.note.doc.convertToIssue")}
                 onSelect={() => {
-                  const title = extractBlockTitle(props.block);
-                  void props.onCreateIssueFromBlock?.(title, props.block.id);
+                  void ctx.onCreateIssueFromBlock(extractBlockTitle(props.block), props.block.id);
                 }}
-                class={menuRowClass}
-              >
-                <Icon name="issues" size={13} tone="accent" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.convertToIssue")}</Text>
-              </MenuItem>
+              />
             </If>
             <MenuSeparator class="my-1 h-px bg-line" />
-            <MenuItem
+            <DocMenuItem
               testID={`doc-menu-delete-${props.block.id}`}
-              onSelect={() => props.onDeleteBlock(props.block.id)}
-              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-            >
-              <Icon name="delete" size={13} tone="berry" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-berry">{t("web.note.page.delete")}</Text>
-            </MenuItem>
+              icon="delete"
+              danger
+              label={t("web.note.page.delete")}
+              onSelect={() => ctx.onDeleteBlock(props.block.id)}
+            />
           </Scroll>
         </Menu>
       </View>
@@ -1347,6 +1230,7 @@ export function BlockItem(props: BlockItemProps) {
               renderBlockContent(
                 untracked(() => props.block.type),
                 props,
+                ctx,
               )
             }
           </Keyed>
@@ -1371,7 +1255,7 @@ export function BlockItem(props: BlockItemProps) {
               }}
               testID={`doc-children-${props.block.id}`}
               onLayout={(e) =>
-                props.onBlockLayout?.(`${props.block.id}:children`, {
+                ctx.onBlockLayout(`${props.block.id}:children`, {
                   x: e.bounds.origin.x,
                   y: e.bounds.origin.y,
                   width: e.bounds.size.width,
@@ -1380,11 +1264,14 @@ export function BlockItem(props: BlockItemProps) {
               }
               class={`min-w-0 gap-0 ${childIndentClass}`}
             >
-              {renderChildBlocks(() => props.block.children ?? [], props)}
+              {renderChildBlocks(
+                () => props.block.children ?? [],
+                () => props.depth ?? 0,
+              )}
             </View>
           </If>
         </If>
-        <If when={props.blockSuggestion}>
+        <If when={ctx.suggestionFor(props.block.id)}>
           {(sug) => (
             // A Region reads its test id once: remount the card when the block's suggestion is replaced in place.
             <Keyed key={sug().suggestion.id}>
@@ -1418,7 +1305,7 @@ export function BlockItem(props: BlockItemProps) {
                         size="compact"
                         tone="quiet"
                         testID={`doc-suggestion-reject-${sug().suggestion.id}`}
-                        onPress={() => props.onRejectSuggestion?.(sug().suggestion.id)}
+                        onPress={() => ctx.onRejectSuggestion(sug().suggestion.id)}
                       >
                         {isOwnSuggestionAuthor(sug().suggestion.author) ? t("web.note.doc.suggestionWithdraw") : t("web.note.doc.suggestionReject")}
                       </Button>
@@ -1426,7 +1313,7 @@ export function BlockItem(props: BlockItemProps) {
                         size="compact"
                         tone="primary"
                         testID={`doc-suggestion-accept-${sug().suggestion.id}`}
-                        onPress={() => props.onAcceptSuggestion?.(sug().suggestion.id)}
+                        onPress={() => ctx.onAcceptSuggestion(sug().suggestion.id)}
                       >
                         {t("web.note.doc.suggestionAccept")}
                       </Button>

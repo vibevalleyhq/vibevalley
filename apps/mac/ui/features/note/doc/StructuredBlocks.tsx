@@ -54,7 +54,7 @@ import {
   updateTableHeader,
 } from "./docOps";
 import { applyDocTableColumnResize, estimateDocTableHeight, toVvDocTablePayload, type DocTableSortState } from "./docTableAdapter";
-import { useInlineSlash } from "./inlineSlash";
+import { DocMenuItem, useInlineSlash } from "./inlineSlash";
 import { LinkCard } from "./LinkCard";
 import { RichInlineField, type RichInlineFieldRef } from "./RichInlineField";
 
@@ -668,68 +668,57 @@ export function TableBlockView(props: {
                             </View>
                           }
                         >
-                          <MenuItem
+                          <DocMenuItem
                             testID={`doc-table-align-${props.block.id}-${colIdx()}`}
+                            icon="indent"
+                            iconSize={12}
+                            label={t("web.note.doc.tableAlign")}
                             onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
-                            class={menuRowClass}
-                          >
-                            <Icon name="indent" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
-                          </MenuItem>
-                          <MenuItem
+                          />
+                          <DocMenuItem
                             testID={`doc-table-ins-col-left-${props.block.id}-${colIdx()}`}
+                            icon="add"
+                            iconSize={12}
+                            label={stripLeadingPlus(t("web.note.doc.addCol"))}
                             onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx()))}
-                            class={menuRowClass}
-                          >
-                            <Icon name="add" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
-                          </MenuItem>
-                          <MenuItem
+                          />
+                          <DocMenuItem
                             testID={`doc-table-ins-col-${props.block.id}-${colIdx()}`}
+                            icon="add"
+                            iconSize={12}
+                            label={t("web.note.doc.tableInsertColAfter")}
                             onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
-                            class={menuRowClass}
-                          >
-                            <Icon name="add" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
-                          </MenuItem>
+                          />
                           <If when={colIdx() > 0}>
-                            <MenuItem
+                            <DocMenuItem
                               testID={`doc-table-col-left-${props.block.id}-${colIdx()}`}
+                              icon="previous"
+                              iconSize={12}
+                              label={t("web.note.doc.tableMoveColLeft")}
                               onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() - 1))}
-                              class={menuRowClass}
-                            >
-                              <Icon name="previous" size={12} tone="muted" />
-                              <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColLeft")}</Text>
-                            </MenuItem>
+                            />
                           </If>
                           <If when={colIdx() < props.block.headers.length - 1}>
-                            <MenuItem
+                            <DocMenuItem
                               testID={`doc-table-col-right-${props.block.id}-${colIdx()}`}
+                              icon="next"
+                              iconSize={12}
+                              label={t("web.note.doc.tableMoveColRight")}
                               onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() + 1))}
-                              class={menuRowClass}
-                            >
-                              <Icon name="next" size={12} tone="muted" />
-                              <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColRight")}</Text>
-                            </MenuItem>
+                            />
                           </If>
-                          <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) + 48)} class={menuRowClass}>
-                            <Icon name="enlarge" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">+48px</Text>
-                          </MenuItem>
-                          <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) - 48)} class={menuRowClass}>
-                            <Icon name="minus" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">-48px</Text>
-                          </MenuItem>
+                          <DocMenuItem icon="enlarge" iconSize={12} label="+48px" onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) + 48)} />
+                          <DocMenuItem icon="minus" iconSize={12} label="-48px" onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) - 48)} />
                           <If when={props.block.headers.length > 1}>
                             <MenuSeparator class="my-1 h-px bg-line" />
-                            <MenuItem
+                            <DocMenuItem
                               testID={`doc-table-del-col-${props.block.id}-${colIdx()}`}
+                              icon="delete"
+                              iconSize={12}
+                              danger
+                              label={t("web.note.doc.tableDeleteCol")}
                               onSelect={() => props.onUpdate(removeTableColumn(props.block, colIdx()))}
-                              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                            >
-                              <Icon name="delete" size={12} tone="berry" />
-                              <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteCol")}</Text>
-                            </MenuItem>
+                            />
                           </If>
                         </ContextMenu>
                       );
@@ -835,85 +824,79 @@ export function TableBlockView(props: {
                                   </View>
                                 }
                               >
-                                <MenuItem
+                                <DocMenuItem
                                   testID={`doc-table-ins-row-above-${props.block.id}-${rowIdx()}`}
+                                  icon="add"
+                                  iconSize={12}
+                                  label={stripLeadingPlus(t("web.note.doc.addRow"))}
                                   onSelect={() => {
                                     props.onUpdate(insertTableRowAt(props.block, rowIdx()));
                                     focusCell(rowIdx(), colIdx());
                                   }}
-                                  class={menuRowClass}
-                                >
-                                  <Icon name="add" size={12} tone="muted" />
-                                  <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
-                                </MenuItem>
-                                <MenuItem
+                                />
+                                <DocMenuItem
                                   testID={`doc-table-ins-row-${props.block.id}-${rowIdx()}`}
+                                  icon="add"
+                                  iconSize={12}
+                                  label={t("web.note.doc.tableInsertRowBelow")}
                                   onSelect={() => {
                                     const targetRow = rowIdx() + 1;
                                     props.onUpdate(insertTableRowAt(props.block, targetRow));
                                     focusCell(targetRow, colIdx());
                                   }}
-                                  class={menuRowClass}
-                                >
-                                  <Icon name="add" size={12} tone="muted" />
-                                  <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertRowBelow")}</Text>
-                                </MenuItem>
+                                />
                                 <If when={rowIdx() > 0}>
-                                  <MenuItem
+                                  <DocMenuItem
                                     testID={`doc-table-row-up-${props.block.id}-${rowIdx()}`}
+                                    icon="moveUp"
+                                    iconSize={12}
+                                    label={t("web.note.doc.moveUp")}
                                     onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() - 1))}
-                                    class={menuRowClass}
-                                  >
-                                    <Icon name="moveUp" size={12} tone="muted" />
-                                    <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
-                                  </MenuItem>
+                                  />
                                 </If>
                                 <If when={rowIdx() < props.block.rows.length - 1}>
-                                  <MenuItem
+                                  <DocMenuItem
                                     testID={`doc-table-row-down-${props.block.id}-${rowIdx()}`}
+                                    icon="moveDown"
+                                    iconSize={12}
+                                    label={t("web.note.doc.moveDown")}
                                     onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() + 1))}
-                                    class={menuRowClass}
-                                  >
-                                    <Icon name="moveDown" size={12} tone="muted" />
-                                    <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveDown")}</Text>
-                                  </MenuItem>
+                                  />
                                 </If>
                                 <If when={props.block.rows.length > 1}>
-                                  <MenuItem
+                                  <DocMenuItem
                                     testID={`doc-table-del-row-${props.block.id}-${rowIdx()}`}
+                                    icon="delete"
+                                    iconSize={12}
+                                    danger
+                                    label={t("web.note.doc.tableDeleteRow")}
                                     onSelect={() => props.onUpdate(removeTableRow(props.block, rowIdx()))}
-                                    class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                                  >
-                                    <Icon name="delete" size={12} tone="berry" />
-                                    <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteRow")}</Text>
-                                  </MenuItem>
+                                  />
                                 </If>
                                 <MenuSeparator class="my-1 h-px bg-line" />
-                                <MenuItem
+                                <DocMenuItem
                                   testID={`doc-table-cell-align-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                                  icon="indent"
+                                  iconSize={12}
+                                  label={t("web.note.doc.tableAlign")}
                                   onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
-                                  class={menuRowClass}
-                                >
-                                  <Icon name="indent" size={12} tone="muted" />
-                                  <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
-                                </MenuItem>
-                                <MenuItem
+                                />
+                                <DocMenuItem
                                   testID={`doc-table-cell-ins-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                                  icon="add"
+                                  iconSize={12}
+                                  label={t("web.note.doc.tableInsertColAfter")}
                                   onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
-                                  class={menuRowClass}
-                                >
-                                  <Icon name="add" size={12} tone="muted" />
-                                  <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
-                                </MenuItem>
+                                />
                                 <If when={props.block.headers.length > 1}>
-                                  <MenuItem
+                                  <DocMenuItem
                                     testID={`doc-table-cell-del-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                                    icon="delete"
+                                    iconSize={12}
+                                    danger
+                                    label={t("web.note.doc.tableDeleteCol")}
                                     onSelect={() => props.onUpdate(removeTableColumn(props.block, colIdx()))}
-                                    class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                                  >
-                                    <Icon name="delete" size={12} tone="berry" />
-                                    <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteCol")}</Text>
-                                  </MenuItem>
+                                  />
                                 </If>
                               </ContextMenu>
                             );
@@ -1369,41 +1352,38 @@ export function ColumnsBlockView(props: {
                       }
                     >
                       <If when={columns().length < 4}>
-                        <MenuItem
+                        <DocMenuItem
                           testID={`doc-column-insert-left-${props.block.id}-${colIdx()}`}
+                          icon="add"
+                          iconSize={12}
+                          label={t("web.note.doc.columnsInsertLeft")}
                           onSelect={() => props.onUpdate(insertColumnAt(props.block, colIdx()))}
-                          class={menuRowClass}
-                        >
-                          <Icon name="add" size={12} tone="muted" />
-                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.columnsInsertLeft")}</Text>
-                        </MenuItem>
-                        <MenuItem
+                        />
+                        <DocMenuItem
                           testID={`doc-column-insert-right-${props.block.id}-${colIdx()}`}
+                          icon="add"
+                          iconSize={12}
+                          label={t("web.note.doc.columnsInsertRight")}
                           onSelect={() => props.onUpdate(insertColumnAt(props.block, colIdx() + 1))}
-                          class={menuRowClass}
-                        >
-                          <Icon name="add" size={12} tone="muted" />
-                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.columnsInsertRight")}</Text>
-                        </MenuItem>
+                        />
                       </If>
-                      <MenuItem
+                      <DocMenuItem
                         testID={`doc-column-reset-ratio-${props.block.id}-${colIdx()}`}
+                        icon="refresh"
+                        iconSize={12}
+                        label={t("web.note.doc.columnsResetRatio")}
                         onSelect={() => props.onUpdate(resetColumnsRatio(props.block))}
-                        class={menuRowClass}
-                      >
-                        <Icon name="refresh" size={12} tone="muted" />
-                        <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.columnsResetRatio")}</Text>
-                      </MenuItem>
+                      />
                       <If when={props.onRemoveColumn !== undefined}>
                         <MenuSeparator class="my-1 h-px bg-line" />
-                        <MenuItem
+                        <DocMenuItem
                           testID={`doc-column-remove-${props.block.id}-${colIdx()}`}
+                          icon="delete"
+                          iconSize={12}
+                          danger
+                          label={t("web.note.doc.columnsRemoveCol")}
                           onSelect={() => props.onRemoveColumn?.(colIdx())}
-                          class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                        >
-                          <Icon name="delete" size={12} tone="berry" />
-                          <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.columnsRemoveCol")}</Text>
-                        </MenuItem>
+                        />
                       </If>
                     </Menu>
                   </View>
