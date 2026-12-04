@@ -110,7 +110,7 @@ impl WhiteboardView {
         let cm = self.context_menu?;
         let is_en = vibevalley_i18n::locale().starts_with("en");
         let mut menu = floating_card(colors).w(px(190.0)).p(px(5.0)).flex().flex_col().gap(px(2.0));
-        if cm.has_selection {
+        if cm.has_selection && !self.read_only {
             menu = menu
                 .child(
                     ctx_item("wb-m-ctx-dup", if is_en { "Duplicate" } else { "复制所选" }, false, colors).on_mouse_down(
@@ -380,7 +380,7 @@ impl WhiteboardView {
                                 .child(format!("x: {:.0}  y: {:.0}  w: {:.0}  h: {:.0}", r.x, r.y, r.w, r.h)),
                         ),
                 )
-                .child({
+                .children((!self.read_only).then(|| {
                     let mut sw = div().flex().flex_row().flex_wrap().gap(px(6.0));
                     for (fill, hex, id) in [
                         (WbFill::Default, 0xfffdf9u32, "wb-i-f-def"),
@@ -413,7 +413,7 @@ impl WhiteboardView {
                         );
                     }
                     sw
-                });
+                }));
         } else {
             body = body.child(div().text_size(px(11.5)).text_color(colors.muted).child(if is_en {
                 "Select an element to inspect"
@@ -442,6 +442,9 @@ impl WhiteboardView {
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.controller.selection = vec![id.clone()];
+                            if !this.note_id.is_empty() {
+                                cx.emit(super::WhiteboardEvent::ViewportContext(this.voice_viewport_context()));
+                            }
                             this.bump_frame();
                             cx.notify();
                         }),

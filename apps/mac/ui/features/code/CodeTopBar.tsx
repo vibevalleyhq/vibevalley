@@ -5,7 +5,6 @@ import { t } from "@vibevalley/i18n";
 import type { HostGitPanelFrame, HostGitWorktree } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
-import { useModalOverlay } from "../../design/Dialog";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { Popover } from "../../design/Popover";
@@ -63,9 +62,6 @@ export function CodeTopBar(props: {
   const branchOpen = signal(false);
   const repoQuery = signal("");
   const branchQuery = signal("");
-
-  const anyOpen = computed(() => repoOpen() || worktreeOpen() || branchOpen());
-  useModalOverlay(anyOpen);
 
   const filteredRepos = computed(() => {
     const q = repoQuery().trim().toLowerCase();
