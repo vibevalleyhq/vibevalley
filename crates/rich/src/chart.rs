@@ -5,15 +5,13 @@
 //! cached in a bounded LRU cache keyed by `(hash, spec, dark)`.
 
 use std::collections::BTreeSet;
-use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
+use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::CacheStats;
 
 pub use crate::chart_hit::vv_chart_palette;
 use crate::chart_hit::{
@@ -85,14 +83,11 @@ fn chart_entry_bytes(out: &RenderedSvg) -> usize {
         + 128
 }
 
-fn chart_cache() -> &'static Mutex<ByteWeightedLruCache<ChartCacheKey, Arc<RenderedSvg>>> {
-    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<ChartCacheKey, Arc<RenderedSvg>>>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        Mutex::new(ByteWeightedLruCache::new(
-            NonZeroUsize::new(CHART_CACHE_CAPACITY).expect("non-zero capacity"),
-            NonZeroUsize::new(CHART_CACHE_MAX_BYTES).expect("non-zero byte budget"),
-        ))
-    })
+crate::define_byte_cache! {
+    cache: chart_cache(ChartCacheKey, Arc<RenderedSvg>, CHART_CACHE_CAPACITY, CHART_CACHE_MAX_BYTES),
+    stats: chart_cache_stats,
+    byte_stats: chart_cache_byte_stats,
+    clear: clear_chart_cache,
 }
 
 fn chart_cache_hash(spec_len: usize, spec_sha256: &[u8; 32], dark: bool) -> u64 {
@@ -101,21 +96,6 @@ fn chart_cache_hash(spec_len: usize, spec_sha256: &[u8; 32], dark: bool) -> u64 
 
 pub fn should_offload_chart(spec: &str) -> bool {
     spec.len() >= ASYNC_CHART_BYTE_THRESHOLD
-}
-
-/// Clears the process-wide `VvChart` SVG cache (intended for tests and theme reloads).
-pub fn clear_chart_cache() {
-    chart_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
-}
-
-/// Returns hit/miss/eviction statistics for the `VvChart` LRU cache.
-pub fn chart_cache_stats() -> CacheStats {
-    chart_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
-}
-
-/// Returns byte-budget and eviction telemetry for the `VvChart` LRU cache.
-pub fn chart_cache_byte_stats() -> ByteCacheStats {
-    chart_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
 }
 
 pub(crate) fn cached_render_chart_arc(spec: &str, dark: bool) -> Option<Arc<RenderedSvg>> {

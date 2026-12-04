@@ -14,6 +14,7 @@ pub type VoiceId = String;
 pub type SpeakerId = String;
 
 crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum MediaAudioFormat {
         Wav => "wav",
         Mp3 => "mp3",
@@ -31,16 +32,19 @@ crate::wire_types! {
         pub revision: i64,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct MediaSpeakersRequestSpeakers {
         pub id: SpeakerId,
         pub voice: VoiceId,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct MediaSpeakersRequestSegments {
         pub speaker: SpeakerId,
         pub text: String,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct MediaSpeakersRequest {
         pub id: Id,
         pub connection: String,
@@ -50,6 +54,7 @@ crate::wire_types! {
         pub format: MediaAudioFormat,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct MediaVoiceDesignRequest {
         pub id: Id,
         pub connection: String,
@@ -427,6 +432,7 @@ crate::wire_enum! {
 }
 
 crate::wire_types! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct MediaImageRequest {
         pub id: String,
         pub prompt: String,
@@ -612,6 +618,7 @@ crate::wire_types! {
         Failed {},
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct MediaSpeechRequest {
         pub id: String,
         pub text: String,
@@ -732,6 +739,7 @@ pub type LibraryItems = Vec<LibraryItem>;
 
 crate::wire_enum! {
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum LibraryOriginKind {
         Generated => "generated",
         Uploaded => "uploaded",
@@ -740,6 +748,7 @@ crate::wire_enum! {
 }
 
 crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
     pub enum LibraryFileKind {
         Image => "image",
@@ -750,6 +759,7 @@ crate::wire_enum! {
 }
 
 crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
     pub enum LibrarySort {
         Recent => "recent",
@@ -760,6 +770,7 @@ crate::wire_enum! {
 
 crate::wire_types! {
     #[derive(Default)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct LibraryListRequest {
         pub origin: Option<LibraryOriginKind>,
         pub r#type: Option<LibraryFileKind>,

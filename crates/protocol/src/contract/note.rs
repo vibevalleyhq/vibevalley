@@ -335,6 +335,7 @@ crate::wire_types! {
         pub updated_at: i64,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct NoteFileListRequest {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
         pub id: NoteId,
@@ -349,6 +350,7 @@ crate::wire_types! {
         pub files: Vec<NoteFileMeta>,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct NoteFileGetRequest {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
         pub id: NoteId,
@@ -382,6 +384,7 @@ crate::wire_types! {
         pub expected_hash: Option<String>,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct NoteFileWriteRequest {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
         pub id: NoteId,
@@ -402,6 +405,7 @@ crate::wire_types! {
         pub suggestions: Option<Vec<Suggestion>>,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct NoteFileDeleteRequest {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
         pub id: NoteId,
@@ -428,6 +432,7 @@ crate::wire_types! {
         pub references: Vec<String>,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct NoteTypeReadRequest {
         pub r#type: NoteType,
         pub reference: Option<String>,
@@ -569,6 +574,7 @@ crate::wire_types! {
     /// Proposed edit to a file or structured target inside a note directory.
     /// At least one of `content`, `patch`, or `delete` must be set.
     #[derive(Default)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct SuggestionChange {
         pub content: Option<String>,
         pub patch: Option<String>,
@@ -628,6 +634,7 @@ crate::wire_types! {
         pub id: NoteId,
     }
 
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct NoteSuggestionCreateInput {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
         pub id: NoteId,
@@ -929,6 +936,7 @@ impl LinkOrigin {
 
 /// Strongly typed entity reference in the unified cross-system `entity_link` graph.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EntityRef {
@@ -1078,6 +1086,7 @@ crate::wire_types! {
     }
 
     #[derive(Eq)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct EntityLinkDeleteRequest {
         pub source: EntityRef,
         pub kind: RelationKind,

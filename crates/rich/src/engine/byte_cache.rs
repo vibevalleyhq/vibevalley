@@ -344,6 +344,40 @@ impl<K: Eq + Hash, V> ByteWeightedLruCache<K, V> {
     }
 }
 
+/// Declares a process-wide `OnceLock<Mutex<ByteWeightedLruCache<K, V>>>` along with its
+/// public `stats`, `byte_stats`, and `clear` helpers.
+#[macro_export]
+macro_rules! define_byte_cache {
+    (
+        cache: $cache_fn:ident($key:ty, $val:ty, $cap:expr, $max_bytes:expr),
+        stats: $stats_fn:ident,
+        byte_stats: $byte_stats_fn:ident,
+        clear: $clear_fn:ident $(,)?
+    ) => {
+        fn $cache_fn() -> &'static std::sync::Mutex<$crate::engine::byte_cache::ByteWeightedLruCache<$key, $val>> {
+            static CACHE: std::sync::OnceLock<std::sync::Mutex<$crate::engine::byte_cache::ByteWeightedLruCache<$key, $val>>> = std::sync::OnceLock::new();
+            CACHE.get_or_init(|| {
+                std::sync::Mutex::new($crate::engine::byte_cache::ByteWeightedLruCache::new(
+                    std::num::NonZeroUsize::new($cap).expect("non-zero capacity"),
+                    std::num::NonZeroUsize::new($max_bytes).expect("non-zero byte budget"),
+                ))
+            })
+        }
+
+        pub fn $stats_fn() -> vibevalley_kit::cache::CacheStats {
+            $cache_fn().lock().unwrap_or_else(|p| p.into_inner()).stats()
+        }
+
+        pub fn $byte_stats_fn() -> $crate::engine::byte_cache::ByteCacheStats {
+            $cache_fn().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
+        }
+
+        pub fn $clear_fn() {
+            $cache_fn().lock().unwrap_or_else(|p| p.into_inner()).clear();
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

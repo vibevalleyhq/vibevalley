@@ -3,16 +3,14 @@
 
 use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
-use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use serde_json::Value;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::CacheStats;
 
-use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
+use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 use crate::wire::JsonObject;
@@ -40,14 +38,11 @@ fn svg_stage_entry_bytes(entry: &SvgStageCacheEntry, state: &BTreeMap<String, Va
     }
 }
 
-fn svg_stage_cache() -> &'static Mutex<ByteWeightedLruCache<SvgStageCacheKey, SvgStageCacheEntry>> {
-    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<SvgStageCacheKey, SvgStageCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        Mutex::new(ByteWeightedLruCache::new(
-            NonZeroUsize::new(SVG_STAGE_CACHE_CAPACITY).expect("non-zero capacity"),
-            NonZeroUsize::new(SVG_STAGE_CACHE_MAX_BYTES).expect("non-zero byte budget"),
-        ))
-    })
+crate::define_byte_cache! {
+    cache: svg_stage_cache(SvgStageCacheKey, SvgStageCacheEntry, SVG_STAGE_CACHE_CAPACITY, SVG_STAGE_CACHE_MAX_BYTES),
+    stats: svg_stage_cache_stats,
+    byte_stats: svg_stage_cache_byte_stats,
+    clear: clear_svg_stage_cache,
 }
 
 fn hash_json_value<H: std::hash::Hasher>(value: &Value, h: &mut H) {
@@ -127,21 +122,6 @@ pub fn cached_prepare_svg_stage(
             k.dark == dark && k.active_step == active_step && k.svg_len == svg_len && k.svg_sha256 == svg_sha256 && k.state == *state
         });
     prepared
-}
-
-/// Returns LRU cache hit/miss/eviction metrics for [`VvSvgStage`].
-pub fn svg_stage_cache_stats() -> CacheStats {
-    svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
-}
-
-/// Returns byte-budget and eviction telemetry for [`VvSvgStage`].
-pub fn svg_stage_cache_byte_stats() -> ByteCacheStats {
-    svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
-}
-
-/// Clears all cached prepared SVG stage outputs.
-pub fn clear_svg_stage_cache() {
-    svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Payload emitted when a user clicks an annotated node inside [`VvSvgStage`].

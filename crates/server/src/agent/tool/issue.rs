@@ -11,9 +11,7 @@ use vibevalley_protocol::{
 
 use super::registry::{Route, RouteSource, ToolRegistry, Who};
 use super::replies::{render, replies};
-use super::schema::{
-    AcceptanceCheckSchema, DeliverableSchema, DeliveryReceiptSchema, IssueAnswerSchema, IssueRelationSchema, IssueReportMemorySchema, ReportQuestionSchema,
-};
+use super::schema::ReportQuestionSchema;
 use super::shared::{
     EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, ToolApiExt, ToolDisplayExt, given, issue_update_input, lenient_id, parse_priority_opt, parse_status,
     parse_status_opt, repo_health_str,
@@ -298,12 +296,9 @@ pub(super) struct UpdateArgs {
     #[schemars(required)]
     id: String,
     title: Option<String>,
-    #[schemars(with = "Option<DeliverableSchema>")]
     deliver: Option<Deliverable>,
-    #[schemars(with = "Option<DeliveryReceiptSchema>")]
     delivery_receipt: Option<DeliveryReceipt>,
     priority: Option<String>,
-    #[schemars(with = "Option<Vec<IssueRelationSchema>>")]
     relations: Option<Vec<IssueRelation>>,
     #[serde(flatten)]
     fields: IssueFields,
@@ -360,7 +355,6 @@ pub(super) struct StatusArgs {
     status: String,
     text: Option<String>,
     agent: Option<String>,
-    #[schemars(with = "Option<DeliveryReceiptSchema>")]
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
@@ -417,9 +411,7 @@ pub(super) struct CreateArgs {
     #[serde(default)]
     #[schemars(required)]
     title: String,
-    #[schemars(with = "Option<DeliverableSchema>")]
     deliver: Option<Deliverable>,
-    #[schemars(with = "Option<Vec<IssueRelationSchema>>")]
     relations: Option<Vec<IssueRelation>>,
     priority: Option<String>,
     channel: Option<String>,
@@ -664,16 +656,12 @@ pub(super) struct ReportArgs {
     #[schemars(with = "Vec<ReportQuestionSchema>")]
     questions: Vec<ReportQuestion>,
     #[serde(default)]
-    #[schemars(with = "Vec<AcceptanceCheckSchema>")]
     checks: Vec<AcceptanceCheck>,
     #[serde(default)]
-    #[schemars(with = "Vec<IssueReportMemorySchema>")]
     remember: Vec<IssueReportMemory>,
     #[serde(default)]
     pr_submit: bool,
-    #[schemars(with = "Option<IssueAnswerSchema>")]
     answer: Option<IssueAnswer>,
-    #[schemars(with = "Option<DeliveryReceiptSchema>")]
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
@@ -896,7 +884,6 @@ pub(super) struct TriageSuggestArgs {
     agent: Option<String>,
     tags: Option<Vec<String>>,
     status: Option<String>,
-    #[schemars(with = "Option<Vec<IssueRelationSchema>>")]
     relations: Option<Vec<IssueRelation>>,
 }
 

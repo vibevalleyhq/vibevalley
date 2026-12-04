@@ -205,6 +205,7 @@ crate::wire_types! {
 
     /// What an answer issue concludes, as its helper hands it back.
     #[derive(Default)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct IssueAnswer {
         pub conclusion: String,
         pub evidence: Vec<String>,
