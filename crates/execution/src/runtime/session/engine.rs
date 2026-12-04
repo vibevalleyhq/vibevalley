@@ -648,7 +648,7 @@ impl SessionEngine {
         heard: Vec<String>,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<(String, String)> {
-        let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
+        self.remove_report_file(&session.id).await;
         self.0.slots.lock().entry(session.id.clone()).or_default().issue_id = Some(issue.id.clone());
         let is_remote = !drive.is_local;
         let (agent, prompt) = self.open_for(drive, &session, issue, prompt, resume).await?;
@@ -666,13 +666,30 @@ impl SessionEngine {
         )
         .await;
         if let Err(e) = Self::prompt_run(&agent, is_remote, &run, &prompt).await {
-            let _ = self.dismiss(&session.id).await;
+            if let Err(dismiss_err) = self.dismiss(&session.id).await {
+                tracing::warn!(session_id = %session.id, error = %dismiss_err, "failed to dismiss session after prompt_run error");
+            }
             return Err(e.into());
         }
         if let Some(pgid) = agent.process_group_id() {
-            let _ = self.0.host.session_run_set_pgid(&run, Some(pgid)).await;
+            self.record_run_pgid(&run, pgid).await;
         }
         Ok((session.id, run))
+    }
+
+    async fn remove_report_file(&self, session_id: &str) {
+        let path = self.report_path(session_id);
+        if let Err(err) = tokio::fs::remove_file(&path).await
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(session_id, path = %path.display(), error = %err, "failed to remove stale session report file");
+        }
+    }
+
+    async fn record_run_pgid(&self, run: &str, pgid: i32) {
+        if let Err(err) = self.0.host.session_run_set_pgid(run, Some(pgid)).await {
+            tracing::warn!(run, pgid, error = %err, "failed to persist session run process group id");
+        }
     }
 
     async fn prompt_run(agent: &Arc<dyn vibevalley_oar::Session>, is_remote: bool, run: &str, prompt: &str) -> vibevalley_oar::Result<()> {
@@ -1008,7 +1025,7 @@ impl SessionEngine {
     ) -> Result<(String, String)> {
         match self.0.live.get(&session.id) {
             Some(agent) => {
-                let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
+                self.remove_report_file(&session.id).await;
                 // Working from now, not from when the pump reads the turn's
                 // start: the room is counted by it. Apply caller hook atomically
                 // so an `Asking` issue never flickers through `InReview`.
@@ -1058,7 +1075,7 @@ impl SessionEngine {
                 .await;
                 Self::prompt_run(&agent, session.machine.is_some(), &run, &words).await?;
                 if let Some(pgid) = agent.process_group_id() {
-                    let _ = self.0.host.session_run_set_pgid(&run, Some(pgid)).await;
+                    self.record_run_pgid(&run, pgid).await;
                 }
                 Ok((session.id.clone(), run))
             }
@@ -1173,14 +1190,16 @@ impl SessionEngine {
     /// Lets a session go with an explicit [`SessionClose`] reason for lifecycle events.
     pub async fn dismiss_with_close(&self, session_id: &str, closed: Option<SessionClose>) -> Result<()> {
         if let Some(agent) = self.0.live.remove_any(session_id) {
-            let _ = agent.abort().await;
+            if let Err(err) = agent.abort().await {
+                tracing::warn!(session_id, error = %err, "failed to abort agent during dismiss");
+            }
             agent.dispose().await;
         }
         let session = self.session(session_id).await;
         if session.as_ref().is_some_and(|s| s.phase.is_working()) {
             self.end_run(session_id, Outcome::Interrupted, "", None).await?;
         }
-        let _ = tokio::fs::remove_file(self.report_path(session_id)).await;
+        self.remove_report_file(session_id).await;
         self.0.door.revoke_session(session_id);
         let at = self.0.host.now();
         if let Some(s) = session.clone() {
@@ -1307,7 +1326,9 @@ impl SessionEngine {
         self.record(session_id, Step::Agent(event.clone())).await;
         match event.kind {
             EventKind::SessionStarted { session_id: vendor, model } if root => {
-                let _ = self.set_extra(session_id, |e| e.agent_session = Some(vendor)).await;
+                if let Err(err) = self.set_extra(session_id, |e| e.agent_session = Some(vendor)).await {
+                    tracing::warn!(session_id, error = %err, "failed to persist vendor agent_session id");
+                }
                 self.on_workspace_session_started(session_id, model).await;
             }
             EventKind::TurnStarted { .. } if root => {
@@ -1317,7 +1338,9 @@ impl SessionEngine {
                 state.failure_fix = None;
                 state.turn_settled = false;
                 let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-                let _ = self.persist_phase_change(session_id, phase, None, None).await;
+                if let Err(err) = self.persist_phase_change(session_id, phase, None, None).await {
+                    tracing::warn!(session_id, error = %err, "failed to persist Working phase on TurnStarted");
+                }
             }
             EventKind::TextDelta { text } if root => state.said.push_str(&text),
             EventKind::ToolCallStarted { name, input, .. } if root => {
@@ -1348,8 +1371,9 @@ impl SessionEngine {
                     self.on_workspace_permission_requested(&session, request_id, tool, input, summary);
                 } else if self.0.config.permission == PermissionMode::Bypass
                     && let Some(agent) = self.0.live.get_if_current(session_id, generation)
+                    && let Err(err) = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await
                 {
-                    let _ = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await;
+                    tracing::warn!(session_id, request_id = %request_id, error = %err, "failed to auto-allow permission in bypass mode");
                 }
             }
             EventKind::PermissionResolved { request_id, .. } => {
@@ -1362,8 +1386,9 @@ impl SessionEngine {
                     self.on_workspace_plan_proposed(&session, request_id, plan);
                 } else if self.0.config.permission == PermissionMode::Bypass
                     && let Some(agent) = self.0.live.get_if_current(session_id, generation)
+                    && let Err(err) = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await
                 {
-                    let _ = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await;
+                    tracing::warn!(session_id, request_id = %request_id, error = %err, "failed to auto-allow plan in bypass mode");
                 }
             }
             EventKind::PermissionModeChanged { mode } if root => {
