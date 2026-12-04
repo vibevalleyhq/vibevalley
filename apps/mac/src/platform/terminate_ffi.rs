@@ -55,7 +55,11 @@ impl TerminationHook {
     fn decide(&self, spawn_and_reply: impl FnOnce(Duration, ShutdownFuture)) -> Decision {
         match self.state.load(Ordering::SeqCst) {
             STATE_DONE => return Decision::TerminateNow,
-            STATE_IN_PROGRESS => return Decision::TerminateLater,
+            // A second explicit quit request while draining lets the user exit immediately instead of appearing stuck.
+            STATE_IN_PROGRESS => {
+                self.state.store(STATE_DONE, Ordering::SeqCst);
+                return Decision::TerminateNow;
+            }
             _ => {}
         }
         if self
@@ -112,7 +116,17 @@ extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, 
     });
     match decision {
         Decision::TerminateNow => NS_TERMINATE_NOW,
-        Decision::TerminateLater => NS_TERMINATE_LATER,
+        Decision::TerminateLater => {
+            // Hide the app immediately so Cmd+Q / Menu Quit gives instant visual feedback while the server drains.
+            if let Some(mtm) = MainThreadMarker::new() {
+                let app = NSApplication::sharedApplication(mtm);
+                // SAFETY: Calling `[NSApp hide:nil]` on the main thread hides all windows immediately during shutdown drain.
+                unsafe {
+                    let _: () = msg_send![&*app, hide: std::ptr::null_mut::<AnyObject>()];
+                }
+            }
+            NS_TERMINATE_LATER
+        }
     }
 }
 
@@ -143,7 +157,11 @@ pub fn install_deferred_termination(budget: Duration, take_shutdown: impl Fn() -
         if !cls.is_null() {
             let imp: Imp = std::mem::transmute(application_should_terminate as extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize);
             let added = objc2::ffi::class_addMethod(cls, sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
-            if !added.as_bool() {
+            if added.as_bool() {
+                // Re-assign the delegate so AppKit refreshes its cached `respondsToSelector:` bitmask for `applicationShouldTerminate:`.
+                let _: () = msg_send![&*app, setDelegate: std::ptr::null_mut::<AnyObject>()];
+                let _: () = msg_send![&*app, setDelegate: delegate];
+            } else {
                 tracing::debug!("applicationShouldTerminate: already present on delegate class");
             }
         }
@@ -196,18 +214,18 @@ mod tests {
             }),
             Decision::TerminateLater
         );
-        // Repeated quit request while draining must stay TerminateLater without re-invoking take_shutdown.
+        // A second explicit quit request while draining must terminate immediately without re-invoking take_shutdown.
         let s2 = spawned.clone();
         assert_eq!(
             hook.decide(|_, _| {
                 s2.fetch_add(1, Ordering::SeqCst);
             }),
-            Decision::TerminateLater
+            Decision::TerminateNow
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(spawned.load(Ordering::SeqCst), 1);
 
-        // Once shutdown finishes, subsequent check returns TerminateNow.
+        // Once shutdown finishes, subsequent check stays TerminateNow.
         hook.state.store(STATE_DONE, Ordering::SeqCst);
         assert_eq!(hook.decide(|_, _| unreachable!()), Decision::TerminateNow);
     }

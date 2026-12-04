@@ -21,7 +21,7 @@ mod startup_error;
 mod tests;
 
 pub use devtools::devtools_enabled;
-pub use menus::{bind_keys, update_menus};
+pub use menus::{Hide, HideOthers, Quit, ShowAll, bind_keys, update_menus};
 pub use pane_layout::{numbered_titles, tab_title};
 pub use slots::{ChatTabStatus, CodeViewportSlot, DioramaSlot, GitSummary, InspectorSlot, Palette, PaneSlot, ProjectView, TerminalSlot};
 
