@@ -7,7 +7,6 @@
   "wakeInputSuffix": " 条给你的新消息：",
   "editedTag": "（改过）",
   "everyoneAliases": ["everyone", "所有人"],
-  "pairRegex": "^(?i:配对|pair)",
   "digestHeads": ["digest", "简报", "日报", "早报"],
   "digestAll": ["all", "全部"],
   "digestWeixin": ["weixin", "wechat", "微信"],

@@ -20,172 +20,129 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostRailWorktree {
-    pub path: String,
-    pub branch: Option<String>,
-    pub main: bool,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct HostRailWorktree {
+        pub path: String,
+        pub branch: Option<String>,
+        pub main: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostRailTab {
-    pub id: u64,
-    pub title: String,
-    pub active: bool,
-    pub kind: String,
-    pub running: Option<bool>,
-    pub running_state: Option<HostRailRunningState>,
-    pub running_agent: Option<String>,
-    pub running_label: Option<String>,
-    pub attention: Option<bool>,
-}
+    #[derive(Default)]
+    pub struct HostRailTab {
+        pub id: u64,
+        pub title: String,
+        pub active: bool,
+        pub kind: String,
+        pub running: Option<bool>,
+        pub running_state: Option<HostRailRunningState>,
+        pub running_agent: Option<String>,
+        pub running_label: Option<String>,
+        pub attention: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostRailProject {
-    pub id: i64,
-    pub name: String,
-    pub path: String,
-    pub initials: String,
-    pub active: bool,
-    pub attention: bool,
-    pub terminals: u32,
-    pub shortcut: Option<String>,
-    pub branch: Option<String>,
-    pub main_root: Option<String>,
-    pub worktrees: Option<Vec<HostRailWorktree>>,
-    pub tabs: Option<Vec<HostRailTab>>,
-}
+    #[derive(Default)]
+    pub struct HostRailProject {
+        pub id: i64,
+        pub name: String,
+        pub path: String,
+        pub initials: String,
+        pub active: bool,
+        pub attention: bool,
+        pub terminals: u32,
+        pub shortcut: Option<String>,
+        pub branch: Option<String>,
+        pub main_root: Option<String>,
+        pub worktrees: Option<Vec<HostRailWorktree>>,
+        pub tabs: Option<Vec<HostRailTab>>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostRailFrame {
-    pub projects: Vec<HostRailProject>,
-    pub panel: HostPanel,
-    pub inspector_open: Option<bool>,
-}
+    pub struct HostRailFrame {
+        pub projects: Vec<HostRailProject>,
+        pub panel: HostPanel,
+        pub inspector_open: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostTreeItem {
-    pub id: String,
-    pub label: String,
-    pub tone: String,
-    pub hidden: Option<bool>,
-    pub loading: Option<bool>,
-    pub disabled: Option<bool>,
-    pub children: Option<Vec<HostTreeItem>>,
-}
+    #[derive(Default)]
+    pub struct HostTreeItem {
+        pub id: String,
+        pub label: String,
+        pub tone: String,
+        pub hidden: Option<bool>,
+        pub loading: Option<bool>,
+        pub disabled: Option<bool>,
+        pub children: Option<Vec<HostTreeItem>>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostFileTreeFrame {
-    pub root: Option<String>,
-    pub name: Option<String>,
-    pub items: Vec<HostTreeItem>,
-    pub expanded: Option<Vec<String>>,
-    pub selected: Option<String>,
-    pub loading: Option<bool>,
-}
+    #[derive(Default)]
+    pub struct HostFileTreeFrame {
+        pub root: Option<String>,
+        pub name: Option<String>,
+        pub items: Vec<HostTreeItem>,
+        pub expanded: Option<Vec<String>>,
+        pub selected: Option<String>,
+        pub loading: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostGitFileRow {
-    pub path: String,
-    pub code: String,
-    pub tone: String,
-}
+    #[derive(Default)]
+    pub struct HostGitFileRow {
+        pub path: String,
+        pub code: String,
+        pub tone: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostGitBranch {
-    pub name: String,
-    pub head: bool,
-    pub upstream: Option<String>,
-}
+    #[derive(Default)]
+    pub struct HostGitBranch {
+        pub name: String,
+        pub head: bool,
+        pub upstream: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostGitWorktree {
-    pub path: String,
-    pub branch: Option<String>,
-    pub main: bool,
-    pub locked: bool,
-    pub current: bool,
-    pub changed: u32,
-    pub conflicts: u32,
-    pub ahead: u32,
-    pub behind: u32,
-    pub summary: Option<String>,
-}
+    #[derive(Default)]
+    pub struct HostGitWorktree {
+        pub path: String,
+        pub branch: Option<String>,
+        pub main: bool,
+        pub locked: bool,
+        pub current: bool,
+        pub changed: u32,
+        pub conflicts: u32,
+        pub ahead: u32,
+        pub behind: u32,
+        pub summary: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostGitCommit {
-    pub id: String,
-    pub short: String,
-    pub summary: String,
-    pub author: String,
-    pub time: i64,
-}
+    #[derive(Default)]
+    pub struct HostGitCommit {
+        pub id: String,
+        pub short: String,
+        pub summary: String,
+        pub author: String,
+        pub time: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostGitPanelFrame {
-    pub repo: bool,
-    pub branch: Option<String>,
-    pub head: Option<String>,
-    pub upstream: Option<String>,
-    pub ahead: Option<u32>,
-    pub behind: Option<u32>,
-    pub staged: Option<Vec<HostGitFileRow>>,
-    pub changes: Option<Vec<HostGitFileRow>>,
-    pub conflicts: Option<Vec<HostGitFileRow>>,
-    pub branches: Option<Vec<HostGitBranch>>,
-    pub worktrees: Option<Vec<HostGitWorktree>>,
-    pub log: Option<Vec<HostGitCommit>>,
-    /// Lines the uncommitted changes add and remove against `HEAD`.
-    pub added: Option<u32>,
-    pub removed: Option<u32>,
-    /// Epoch milliseconds of the last successful `git fetch` / `git pull`.
-    pub last_fetched_at: Option<i64>,
-    pub error: Option<String>,
-    pub busy: bool,
+    #[derive(Default)]
+    pub struct HostGitPanelFrame {
+        pub repo: bool,
+        pub branch: Option<String>,
+        pub head: Option<String>,
+        pub upstream: Option<String>,
+        pub ahead: Option<u32>,
+        pub behind: Option<u32>,
+        pub staged: Option<Vec<HostGitFileRow>>,
+        pub changes: Option<Vec<HostGitFileRow>>,
+        pub conflicts: Option<Vec<HostGitFileRow>>,
+        pub branches: Option<Vec<HostGitBranch>>,
+        pub worktrees: Option<Vec<HostGitWorktree>>,
+        pub log: Option<Vec<HostGitCommit>>,
+        /// Lines the uncommitted changes add and remove against `HEAD`.
+        pub added: Option<u32>,
+        pub removed: Option<u32>,
+        /// Epoch milliseconds of the last successful `git fetch` / `git pull`.
+        pub last_fetched_at: Option<i64>,
+        pub error: Option<String>,
+        pub busy: bool,
+    }
 }
 
 crate::wire_enum! {
@@ -196,22 +153,16 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostCodeCommitFilesPayload {
-    pub commit_id: String,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct HostCodeCommitFilesPayload {
+        pub commit_id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostCodeSearchFilesPayload {
-    pub query: String,
+    #[derive(Default)]
+    pub struct HostCodeSearchFilesPayload {
+        pub query: String,
+    }
 }
 
 crate::wire_enum! {
@@ -222,41 +173,31 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostPaletteCommand {
-    pub id: String,
-    pub label: String,
-    pub detail: Option<String>,
-    pub group: String,
-    pub shortcut: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct HostPaletteCommand {
+        pub id: String,
+        pub label: String,
+        pub detail: Option<String>,
+        pub group: String,
+        pub shortcut: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostPaletteFileMatch {
-    pub id: String,
-    pub label: String,
-    pub detail: String,
-    pub indices: Vec<u32>,
-}
+    #[derive(Default)]
+    pub struct HostPaletteFileMatch {
+        pub id: String,
+        pub label: String,
+        pub detail: String,
+        pub indices: Vec<u32>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostPaletteSearchHit {
-    pub id: String,
-    pub label: String,
-    pub detail: String,
-    pub ranges: Vec<[u32; 2]>,
+    #[derive(Default)]
+    pub struct HostPaletteSearchHit {
+        pub id: String,
+        pub label: String,
+        pub detail: String,
+        pub ranges: Vec<[u32; 2]>,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -268,282 +209,275 @@ pub enum HostPaletteItem {
     SearchHit(HostPaletteSearchHit),
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostPaletteFrame {
-    pub mode: HostPaletteMode,
-    pub query: String,
-    pub items: Vec<HostPaletteItem>,
-    pub loading: bool,
-    pub note: Option<String>,
-}
+crate::wire_types! {
+    pub struct HostPaletteFrame {
+        pub mode: HostPaletteMode,
+        pub query: String,
+        pub items: Vec<HostPaletteItem>,
+        pub loading: bool,
+        pub note: Option<String>,
+    }
 
-/// Told apart by `type`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum HostAction {
-    DismissFarmForm,
-    FarmHandset {
-        unfolded: bool,
-        large: bool,
-        game: bool,
-        active_call: bool,
-    },
-    FarmCall {
-        id: String,
-        answered: bool,
-    },
-    SilenceFarmPhone,
-    /// The single application router selects a native content surface.
-    GlobalRoute {
-        path: String,
-    },
-    /// Another hosted surface (such as the workspace sidebar) asks the workbench router to navigate.
-    OpenRoute {
-        path: String,
-    },
-    GlobalRail {
-        rail_width: f32,
-    },
-    /// Whether a workbench modal overlay (`Dialog`, `Lightbox`, etc.) is currently open,
-    /// raising the workbench above native workspace/diorama layers.
-    GlobalModal {
-        active: bool,
-    },
-    /// The view applied frame `rev` of `topic` (debug bookkeeping).
-    Applied {
-        topic: String,
-        rev: u64,
-    },
-    /// The view's script started and listens.
-    Ready,
-    /// A bridge call the shell answers (`host.*` ops; the rest go to the server).
-    Call {
-        id: String,
-        op: String,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts-gen", ts(optional, type = "unknown"))]
-        payload: serde_json::Value,
-    },
-    /// The bridge self-test's results (`apps/mac/ui/workspace/BridgeProbe.tsx`).
-    Probe {
-        #[cfg_attr(feature = "ts-gen", ts(type = "unknown"))]
-        results: serde_json::Value,
-    },
-    /// VibeValley's /farm and /farm/<repo>: the farm pane, "" for the whole farm.
-    #[serde(rename = "openFarm")]
-    OpenFarm {
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<String>", optional))]
-        repo: String,
-    },
-    #[serde(rename = "openRepoMap")]
-    OpenRepoMap,
-    /// VibeValley's /tree: the memory tree pane.
-    #[serde(rename = "openTree")]
-    OpenTree,
-    /// A terminal pane at `cwd` (any worktree, repo, session or issue).
-    OpenTerminal {
-        cwd: String,
-        title: Option<String>,
-        command: Option<String>,
-    },
+    /// Told apart by `type`.
+    #[serde(tag = "type", rename_all = "snake_case")]
+    pub enum HostAction {
+        DismissFarmForm,
+        FarmHandset {
+            unfolded: bool,
+            large: bool,
+            game: bool,
+            active_call: bool,
+        },
+        FarmCall {
+            id: String,
+            answered: bool,
+        },
+        SilenceFarmPhone,
+        /// The single application router selects a native content surface.
+        GlobalRoute {
+            path: String,
+        },
+        /// Another hosted surface (such as the workspace sidebar) asks the workbench router to navigate.
+        OpenRoute {
+            path: String,
+        },
+        GlobalRail {
+            rail_width: f32,
+        },
+        /// Whether a workbench modal overlay (`Dialog`, `Lightbox`, etc.) is currently open,
+        /// raising the workbench above native workspace/diorama layers.
+        GlobalModal {
+            active: bool,
+        },
+        /// The view applied frame `rev` of `topic` (debug bookkeeping).
+        Applied {
+            topic: String,
+            rev: u64,
+        },
+        /// The view's script started and listens.
+        Ready,
+        /// A bridge call the shell answers (`host.*` ops; the rest go to the server).
+        Call {
+            id: String,
+            op: String,
+            #[serde(default)]
+            #[cfg_attr(feature = "ts-gen", ts(optional, type = "unknown"))]
+            payload: serde_json::Value,
+        },
+        /// The bridge self-test's results (`apps/mac/ui/workspace/BridgeProbe.tsx`).
+        Probe {
+            #[cfg_attr(feature = "ts-gen", ts(type = "unknown"))]
+            results: serde_json::Value,
+        },
+        /// VibeValley's /farm and /farm/<repo>: the farm pane, "" for the whole farm.
+        #[serde(rename = "openFarm")]
+        OpenFarm {
+            #[serde(default, skip_serializing_if = "String::is_empty")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<String>", optional))]
+            repo: String,
+        },
+        #[serde(rename = "openRepoMap")]
+        OpenRepoMap,
+        /// VibeValley's /tree: the memory tree pane.
+        #[serde(rename = "openTree")]
+        OpenTree,
+        /// A terminal pane at `cwd` (any worktree, repo, session or issue).
+        OpenTerminal {
+            cwd: String,
+            title: Option<String>,
+            command: Option<String>,
+        },
 
-    ActivateProject {
-        id: i64,
-    },
-    ActivatePath {
-        path: String,
-    },
-    ActivateTab {
-        path: String,
-        tab_id: u64,
-    },
-    CloseTabAt {
-        path: String,
-        tab_id: u64,
-    },
-    NewTerminalAt {
-        path: String,
-    },
-    NewChatAt {
-        path: String,
-        #[serde(default)]
-        runtime: Option<String>,
-    },
-    OpenFileAdjacent {
-        path: String,
-        #[serde(default)]
-        line: Option<u32>,
-    },
-    OpenDiffAdjacent {
-        path: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        staged: bool,
-    },
-    BindChatSession {
-        tab_id: u64,
-        session_id: String,
-        #[serde(default)]
-        runtime: Option<String>,
-    },
-    AddProject,
-    CloseProject {
-        id: i64,
-    },
-    ShowPanel {
-        panel: HostPanel,
-    },
+        ActivateProject {
+            id: i64,
+        },
+        ActivatePath {
+            path: String,
+        },
+        ActivateTab {
+            path: String,
+            tab_id: u64,
+        },
+        CloseTabAt {
+            path: String,
+            tab_id: u64,
+        },
+        NewTerminalAt {
+            path: String,
+        },
+        NewChatAt {
+            path: String,
+            #[serde(default)]
+            runtime: Option<String>,
+        },
+        OpenFileAdjacent {
+            path: String,
+            #[serde(default)]
+            line: Option<u32>,
+        },
+        OpenDiffAdjacent {
+            path: Option<String>,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            staged: bool,
+        },
+        BindChatSession {
+            tab_id: u64,
+            session_id: String,
+            #[serde(default)]
+            runtime: Option<String>,
+        },
+        AddProject,
+        CloseProject {
+            id: i64,
+        },
+        ShowPanel {
+            panel: HostPanel,
+        },
 
-    ExpandDir {
-        path: String,
-    },
-    CollapseDir {
-        path: String,
-    },
-    OpenFile {
-        path: String,
-    },
-    RevealInTerminal {
-        path: String,
-    },
+        ExpandDir {
+            path: String,
+        },
+        CollapseDir {
+            path: String,
+        },
+        OpenFile {
+            path: String,
+        },
+        RevealInTerminal {
+            path: String,
+        },
 
-    OpenDiff {
-        path: Option<String>,
-        staged: bool,
-    },
-    Stage {
-        paths: Vec<String>,
-    },
-    Unstage {
-        paths: Vec<String>,
-    },
-    Discard {
-        paths: Vec<String>,
-    },
-    Commit {
-        message: String,
-    },
-    Checkout {
-        branch: String,
-    },
-    AddWorktree {
-        branch: String,
-    },
-    RemoveWorktree {
-        path: String,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        force: bool,
-    },
-    OpenCommit {
-        id: String,
-    },
-    RefreshGit,
-    FetchGit,
-    PullGit,
-    /// Activates a repository or worktree path for `/code` without navigating to `/workspace`.
-    CodeSelectPath {
-        path: String,
-    },
-    /// Synchronizes the native GPUI right-pane viewport (DiffView / FileViewer) on `/code`.
-    CodeViewport {
-        active: bool,
-        left: f32,
-        top: f32,
-        kind: HostCodeViewportKind,
-        #[serde(default)]
-        path: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        staged: bool,
-        #[serde(default)]
-        commit_id: Option<String>,
-        #[serde(default)]
-        mode: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        ignore_whitespace: bool,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        word_wrap: bool,
-    },
-    /// Synchronizes the native GPUI Metal whiteboard viewport hosted inside `/notes`.
-    WhiteboardViewport {
-        active: bool,
-        left: f32,
-        top: f32,
-        width: f32,
-        height: f32,
-        #[serde(default)]
-        note_id: Option<String>,
-        #[serde(default)]
-        title: Option<String>,
-        #[serde(default)]
-        seq: i64,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        read_only: bool,
-    },
+        OpenDiff {
+            path: Option<String>,
+            staged: bool,
+        },
+        Stage {
+            paths: Vec<String>,
+        },
+        Unstage {
+            paths: Vec<String>,
+        },
+        Discard {
+            paths: Vec<String>,
+        },
+        Commit {
+            message: String,
+        },
+        Checkout {
+            branch: String,
+        },
+        AddWorktree {
+            branch: String,
+        },
+        RemoveWorktree {
+            path: String,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            force: bool,
+        },
+        OpenCommit {
+            id: String,
+        },
+        RefreshGit,
+        FetchGit,
+        PullGit,
+        /// Activates a repository or worktree path for `/code` without navigating to `/workspace`.
+        CodeSelectPath {
+            path: String,
+        },
+        /// Synchronizes the native GPUI right-pane viewport (DiffView / FileViewer) on `/code`.
+        CodeViewport {
+            active: bool,
+            left: f32,
+            top: f32,
+            kind: HostCodeViewportKind,
+            #[serde(default)]
+            path: Option<String>,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            staged: bool,
+            #[serde(default)]
+            commit_id: Option<String>,
+            #[serde(default)]
+            mode: Option<String>,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            ignore_whitespace: bool,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            word_wrap: bool,
+        },
+        /// Synchronizes the native GPUI Metal whiteboard viewport hosted inside `/notes`.
+        WhiteboardViewport {
+            active: bool,
+            left: f32,
+            top: f32,
+            width: f32,
+            height: f32,
+            #[serde(default)]
+            note_id: Option<String>,
+            #[serde(default)]
+            title: Option<String>,
+            #[serde(default)]
+            seq: i64,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            read_only: bool,
+        },
 
-    PaletteQuery {
-        query: String,
-    },
-    PaletteSelect {
-        id: String,
-    },
-    PaletteClose,
+        PaletteQuery {
+            query: String,
+        },
+        PaletteSelect {
+            id: String,
+        },
+        PaletteClose,
 
-    Search {
-        query: String,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        regex: bool,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-        case_sensitive: bool,
-    },
-    OpenHit {
-        path: String,
-        line: u32,
-    },
+        Search {
+            query: String,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            regex: bool,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+            case_sensitive: bool,
+        },
+        OpenHit {
+            path: String,
+            line: u32,
+        },
 
-    ToggleDevtools,
-    DetachDevtools,
-    CloseDevtools,
-    DevtoolsInspectorMode {
-        enabled: bool,
-    },
-    DevtoolsHighlight {
-        #[serde(default)]
-        test_id: Option<String>,
-        #[serde(default)]
-        x: Option<f32>,
-        #[serde(default)]
-        y: Option<f32>,
-        #[serde(default)]
-        width: Option<f32>,
-        #[serde(default)]
-        height: Option<f32>,
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        source: Option<String>,
-        #[serde(default)]
-        surface: Option<String>,
-    },
-    DevtoolsJumpSource {
-        path: String,
-        #[serde(default)]
-        line: Option<u32>,
-    },
+        ToggleDevtools,
+        DetachDevtools,
+        CloseDevtools,
+        DevtoolsInspectorMode {
+            enabled: bool,
+        },
+        DevtoolsHighlight {
+            #[serde(default)]
+            test_id: Option<String>,
+            #[serde(default)]
+            x: Option<f32>,
+            #[serde(default)]
+            y: Option<f32>,
+            #[serde(default)]
+            width: Option<f32>,
+            #[serde(default)]
+            height: Option<f32>,
+            #[serde(default)]
+            label: Option<String>,
+            #[serde(default)]
+            source: Option<String>,
+            #[serde(default)]
+            surface: Option<String>,
+        },
+        DevtoolsJumpSource {
+            path: String,
+            #[serde(default)]
+            line: Option<u32>,
+        },
+    }
 }
 
 crate::wire_enum! {
@@ -594,40 +528,34 @@ crate::wire_enum! {
     }
 }
 
-/// Safe UI-facing snapshot of active vs configured desktop Control Plane connection mode.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopConnectionSnapshot {
-    pub active_mode: DesktopConnectionMode,
-    pub active_url: Option<String>,
-    pub active_label: Option<String>,
-    pub configured_mode: DesktopConnectionMode,
-    pub configured_url: Option<String>,
-    pub configured_label: Option<String>,
-    pub token_hint: Option<String>,
-    pub source: DesktopConnectionSource,
-    pub restart_required: bool,
-}
+crate::wire_types! {
+    /// Safe UI-facing snapshot of active vs configured desktop Control Plane connection mode.
+    #[derive(Eq)]
+    pub struct DesktopConnectionSnapshot {
+        pub active_mode: DesktopConnectionMode,
+        pub active_url: Option<String>,
+        pub active_label: Option<String>,
+        pub configured_mode: DesktopConnectionMode,
+        pub configured_url: Option<String>,
+        pub configured_label: Option<String>,
+        pub token_hint: Option<String>,
+        pub source: DesktopConnectionSource,
+        pub restart_required: bool,
+    }
 
-/// Request payload for `host.connectionSave`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ConnectionSaveRequest {
-    pub url: String,
-    #[serde(default)]
-    pub token: Option<String>,
-    #[serde(default)]
-    pub pair_code: Option<String>,
-    #[serde(default)]
-    pub device_name: Option<String>,
-    #[serde(default)]
-    pub label: Option<String>,
+    /// Request payload for `host.connectionSave`.
+    #[derive(Eq)]
+    pub struct ConnectionSaveRequest {
+        pub url: String,
+        #[serde(default)]
+        pub token: Option<String>,
+        #[serde(default)]
+        pub pair_code: Option<String>,
+        #[serde(default)]
+        pub device_name: Option<String>,
+        #[serde(default)]
+        pub label: Option<String>,
+    }
 }
 
 crate::wire_enum! {
@@ -664,37 +592,27 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostFontPayload {
-    pub mono_font: Option<String>,
-    pub terminal_font_size: Option<f64>,
-    pub ui_font_size: Option<f64>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct HostFontPayload {
+        pub mono_font: Option<String>,
+        pub terminal_font_size: Option<f64>,
+        pub ui_font_size: Option<f64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostNotifyPayload {
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub body: String,
-}
+    #[derive(Default)]
+    pub struct HostNotifyPayload {
+        #[serde(default)]
+        pub title: String,
+        #[serde(default)]
+        pub body: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostTrayPayload {
-    pub title: String,
-    pub lines: Vec<String>,
+    #[derive(Default)]
+    pub struct HostTrayPayload {
+        pub title: String,
+        pub lines: Vec<String>,
+    }
 }
 
 crate::wire_enum! {
@@ -728,28 +646,22 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostIslandAgentPolicy {
-    pub visibility: Option<HostIslandAgentVisibility>,
-    pub ring_tone: Option<String>,
-    pub show_runtime_badge: Option<bool>,
-}
+crate::wire_types! {
+    #[derive(Default, Eq)]
+    pub struct HostIslandAgentPolicy {
+        pub visibility: Option<HostIslandAgentVisibility>,
+        pub ring_tone: Option<String>,
+        pub show_runtime_badge: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostIslandPayload {
-    pub enabled: Option<bool>,
-    pub trigger_mode: Option<HostIslandTriggerMode>,
-    pub compact_style: Option<HostIslandCompactStyle>,
-    pub redact_details: Option<bool>,
-    pub agent_policies: Option<std::collections::BTreeMap<String, HostIslandAgentPolicy>>,
+    #[derive(Default, Eq)]
+    pub struct HostIslandPayload {
+        pub enabled: Option<bool>,
+        pub trigger_mode: Option<HostIslandTriggerMode>,
+        pub compact_style: Option<HostIslandCompactStyle>,
+        pub redact_details: Option<bool>,
+        pub agent_policies: Option<std::collections::BTreeMap<String, HostIslandAgentPolicy>>,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -806,83 +718,52 @@ pub struct HostIslandGlance {
     pub trigger_mode: HostIslandTriggerMode,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostOpeningPayload {
-    pub phase: HostOpeningPhase,
-    pub progress: f64,
-}
+crate::wire_types! {
+    pub struct HostOpeningPayload {
+        pub phase: HostOpeningPhase,
+        pub progress: f64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostOpenTerminalPayload {
-    pub cwd: String,
-    pub title: Option<String>,
-    pub command: Option<String>,
-}
+    #[derive(Default)]
+    pub struct HostOpenTerminalPayload {
+        pub cwd: String,
+        pub title: Option<String>,
+        pub command: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostOpenUrlPayload {
-    pub url: String,
-}
+    #[derive(Default)]
+    pub struct HostOpenUrlPayload {
+        pub url: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostOpenFilePayload {
-    pub path: String,
-    pub worktree: Option<String>,
-}
+    #[derive(Default)]
+    pub struct HostOpenFilePayload {
+        pub path: String,
+        pub worktree: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostSaveFilePayload {
-    pub path: String,
-    pub name: Option<String>,
-}
+    #[derive(Default)]
+    pub struct HostSaveFilePayload {
+        pub path: String,
+        pub name: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostIdPayload {
-    pub id: Option<String>,
-}
+    #[derive(Default)]
+    pub struct HostIdPayload {
+        pub id: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostVoiceMutePayload {
-    pub id: Option<String>,
-    pub muted: bool,
-}
+    #[derive(Default)]
+    pub struct HostVoiceMutePayload {
+        pub id: Option<String>,
+        pub muted: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostPlayAudioPayload {
-    pub path: String,
-    pub position: Option<f64>,
+    #[derive(Default)]
+    pub struct HostPlayAudioPayload {
+        pub path: String,
+        pub position: Option<f64>,
+    }
 }
 
 #[skip_serializing_none]
@@ -894,13 +775,11 @@ pub struct HostPlaySoundPayload {
     pub name: HostSoundName,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostReadFilePayload {
-    pub path: String,
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct HostReadFilePayload {
+        pub path: String,
+    }
 }
 
 #[skip_serializing_none]
@@ -931,20 +810,18 @@ pub struct HostQrPayload {
     pub border: Option<u32>,
 }
 
-/// Installed or queried metadata for a local macOS note applet `.app` bundle.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct NoteAppletInfo {
-    pub note_id: String,
-    pub note_type: String,
-    pub app_name: String,
-    pub bundle_id: String,
-    pub bundle_path: String,
-    pub always_on_top: bool,
-    pub installed: bool,
+crate::wire_types! {
+    /// Installed or queried metadata for a local macOS note applet `.app` bundle.
+    #[derive(Default, Eq)]
+    pub struct NoteAppletInfo {
+        pub note_id: String,
+        pub note_type: String,
+        pub app_name: String,
+        pub bundle_id: String,
+        pub bundle_path: String,
+        pub always_on_top: bool,
+        pub installed: bool,
+    }
 }
 
 /// Request payload for `host.appletInstall`.
@@ -971,16 +848,14 @@ pub struct HostAppletIdPayload {
     pub note_id: String,
 }
 
-/// Result payload returned by `host.appletUninstall`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct AppletRemoveResult {
-    pub removed: bool,
-    #[serde(default)]
-    pub bundle_path: Option<String>,
+crate::wire_types! {
+    /// Result payload returned by `host.appletUninstall`.
+    #[derive(Default, Eq)]
+    pub struct AppletRemoveResult {
+        pub removed: bool,
+        #[serde(default)]
+        pub bundle_path: Option<String>,
+    }
 }
 
 /// Result payload returned by `host.appletOpen`.
@@ -1179,55 +1054,45 @@ pub struct HostPhoneCallLog {
     pub answered: bool,
 }
 
-/// The `host.params` every hosted view opens with: which view, in what locale, motion and connection.
-/// The shell fills `locale`, `motion` and `connectionMode` when the caller leaves them out.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostViewParams {
-    pub view: Option<String>,
-    pub locale: Option<super::Locale>,
-    pub motion: Option<HostMotionChoice>,
-    pub route: Option<String>,
-    pub role: Option<String>,
-    pub assets_dir: Option<String>,
-    pub global_shell: Option<bool>,
-    pub connection_mode: Option<DesktopConnectionMode>,
-}
+crate::wire_types! {
+    /// The `host.params` every hosted view opens with: which view, in what locale, motion and connection.
+    /// The shell fills `locale`, `motion` and `connectionMode` when the caller leaves them out.
+    #[derive(Default)]
+    pub struct HostViewParams {
+        pub view: Option<String>,
+        pub locale: Option<super::Locale>,
+        pub motion: Option<HostMotionChoice>,
+        pub route: Option<String>,
+        pub role: Option<String>,
+        pub assets_dir: Option<String>,
+        pub global_shell: Option<bool>,
+        pub connection_mode: Option<DesktopConnectionMode>,
+    }
 
-/// The `host.params` of a workspace chat pane (`workspace-chat`).
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostChatPaneParams {
-    pub tab_id: u64,
-    pub cwd: String,
-    pub repo: Option<String>,
-    pub session_id: String,
-    pub runtime: String,
-    pub title: Option<String>,
-}
+    /// The `host.params` of a workspace chat pane (`workspace-chat`).
+    #[derive(Default)]
+    pub struct HostChatPaneParams {
+        pub tab_id: u64,
+        pub cwd: String,
+        pub repo: Option<String>,
+        pub session_id: String,
+        pub runtime: String,
+        pub title: Option<String>,
+    }
 
-/// The `host.params` of a farm form the diorama opens: a plot (`station`) or a helper.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct HostFarmFormParams {
-    pub repo: String,
-    pub station: Option<u32>,
-    pub session: Option<String>,
-    pub issue: Option<String>,
-    pub kind: String,
-    pub helper_id: Option<String>,
-    pub helper_name: Option<String>,
-    pub helper_role: Option<String>,
-    pub agent_id: Option<String>,
+    /// The `host.params` of a farm form the diorama opens: a plot (`station`) or a helper.
+    #[derive(Default)]
+    pub struct HostFarmFormParams {
+        pub repo: String,
+        pub station: Option<u32>,
+        pub session: Option<String>,
+        pub issue: Option<String>,
+        pub kind: String,
+        pub helper_id: Option<String>,
+        pub helper_name: Option<String>,
+        pub helper_role: Option<String>,
+        pub agent_id: Option<String>,
+    }
 }
 
 /// The farm phone's calls: the one ringing, the missed ones, and the history.
@@ -1407,58 +1272,56 @@ pub enum UpdateFailureKind {
     Unknown,
 }
 
-/// The app's own update, as `host.update*` answer and the `update_state` event sends it; `version` is the running one.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "_tag", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum UpdateState {
-    Disabled {
-        version: String,
-    },
-    Idle {
-        version: String,
-        checked_at: Option<i64>,
-    },
-    Checking {
-        version: String,
-    },
-    Downloading {
-        version: String,
-        next: String,
-        percent: u8,
-        downloaded_bytes: u64,
-        total_bytes: u64,
-        speed_bps: Option<u64>,
-    },
-    Verifying {
-        version: String,
-        next: String,
-    },
-    Ready {
-        version: String,
-        next: String,
-        notes: Vec<String>,
-        new_farm: bool,
-        page: String,
-    },
-    Installing {
-        version: String,
-        next: String,
-    },
-    Manual {
-        version: String,
-        next: String,
-        why: UpdateManual,
-        page: String,
-    },
-    Failed {
-        version: String,
-        why: String,
-        kind: Option<UpdateFailureKind>,
-        page: Option<String>,
-    },
+crate::wire_types! {
+    /// The app's own update, as `host.update*` answer and the `update_state` event sends it; `version` is the running one.
+    #[serde(tag = "_tag", rename_all = "camelCase", rename_all_fields = "camelCase")]
+    pub enum UpdateState {
+        Disabled {
+            version: String,
+        },
+        Idle {
+            version: String,
+            checked_at: Option<i64>,
+        },
+        Checking {
+            version: String,
+        },
+        Downloading {
+            version: String,
+            next: String,
+            percent: u8,
+            downloaded_bytes: u64,
+            total_bytes: u64,
+            speed_bps: Option<u64>,
+        },
+        Verifying {
+            version: String,
+            next: String,
+        },
+        Ready {
+            version: String,
+            next: String,
+            notes: Vec<String>,
+            new_farm: bool,
+            page: String,
+        },
+        Installing {
+            version: String,
+            next: String,
+        },
+        Manual {
+            version: String,
+            next: String,
+            why: UpdateManual,
+            page: String,
+        },
+        Failed {
+            version: String,
+            why: String,
+            kind: Option<UpdateFailureKind>,
+            page: Option<String>,
+        },
+    }
 }
 
 /// The devtools frame `devtools_visible`: whether the docked overlay is open.

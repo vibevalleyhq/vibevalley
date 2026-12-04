@@ -4,11 +4,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
-#[cfg(feature = "ts-gen")]
-use ts_rs::TS;
-
 use super::*;
 use crate::Millis;
 
@@ -65,15 +60,13 @@ impl fmt::Display for RuntimeRefParseError {
 
 impl std::error::Error for RuntimeRefParseError {}
 
-/// Composite routing target `<machine_id>/<runtime_id>`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeRef {
-    pub machine_id: String,
-    pub runtime_id: String,
+crate::wire_types! {
+    /// Composite routing target `<machine_id>/<runtime_id>`.
+    #[derive(Default, Eq, PartialOrd, Ord, Hash)]
+    pub struct RuntimeRef {
+        pub machine_id: String,
+        pub runtime_id: String,
+    }
 }
 
 impl RuntimeRef {
@@ -128,34 +121,27 @@ impl FromStr for RuntimeRef {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineRuntimeSummary {
-    pub id: String,
-    pub label: String,
-    pub models: Vec<ModelEntry>,
-    pub capabilities: Vec<RuntimeCapability>,
-    pub available: bool,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct MachineRuntimeSummary {
+        pub id: String,
+        pub label: String,
+        pub models: Vec<ModelEntry>,
+        pub capabilities: Vec<RuntimeCapability>,
+        pub available: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineInfo {
-    pub id: String,
-    pub name: String,
-    pub platform: MachinePlatform,
-    pub status: MachineStatus,
-    pub here: bool,
-    pub ephemeral: bool,
-    pub joined_at: Millis,
-    pub last_seen_at: Option<Millis>,
-    pub runtimes: Vec<MachineRuntimeSummary>,
+    pub struct MachineInfo {
+        pub id: String,
+        pub name: String,
+        pub platform: MachinePlatform,
+        pub status: MachineStatus,
+        pub here: bool,
+        pub ephemeral: bool,
+        pub joined_at: Millis,
+        pub last_seen_at: Option<Millis>,
+        pub runtimes: Vec<MachineRuntimeSummary>,
+    }
 }
 
 crate::wire_enum! {
@@ -176,269 +162,194 @@ impl MachineInputKind {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineHello {
-    pub machine_id: String,
-    pub name: String,
-    pub platform: MachinePlatform,
-    pub ephemeral: bool,
-    pub runtimes: Vec<MachineRuntimeSummary>,
-}
+crate::wire_types! {
+    pub struct MachineHello {
+        pub machine_id: String,
+        pub name: String,
+        pub platform: MachinePlatform,
+        pub ephemeral: bool,
+        pub runtimes: Vec<MachineRuntimeSummary>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineHelloAck {
-    pub machine_id: String,
-    pub server_version: String,
-    pub heartbeat_ms: u64,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineHelloAck {
+        pub machine_id: String,
+        pub server_version: String,
+        pub heartbeat_ms: u64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineInventory {
-    pub machine_id: String,
-    pub runtimes: Vec<MachineRuntimeSummary>,
-}
+    #[derive(Default)]
+    pub struct MachineInventory {
+        pub machine_id: String,
+        pub runtimes: Vec<MachineRuntimeSummary>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachinePing {
-    pub ts: Millis,
-}
+    #[derive(Copy, Default, Eq)]
+    pub struct MachinePing {
+        pub ts: Millis,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachinePong {
-    pub ts: Millis,
-}
+    #[derive(Copy, Default, Eq)]
+    pub struct MachinePong {
+        pub ts: Millis,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionOpen {
-    pub request_id: String,
-    pub session_id: String,
-    pub runtime_id: String,
-    pub repo_ref: Option<String>,
-    pub workdir: Option<String>,
-    pub system_prompt: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub mcp_session_token: Option<String>,
-    #[serde(default)]
-    pub env: BTreeMap<String, String>,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionOpen {
+        pub request_id: String,
+        pub session_id: String,
+        pub runtime_id: String,
+        pub repo_ref: Option<String>,
+        pub workdir: Option<String>,
+        pub system_prompt: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+        pub mcp_session_token: Option<String>,
+        #[serde(default)]
+        pub env: BTreeMap<String, String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionOpened {
-    pub request_id: String,
-    pub session_id: String,
-    pub ok: bool,
-    pub workdir: Option<String>,
-    pub error: Option<String>,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionOpened {
+        pub request_id: String,
+        pub session_id: String,
+        pub ok: bool,
+        pub workdir: Option<String>,
+        pub error: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionInput {
-    pub request_id: String,
-    pub session_id: String,
-    pub input_id: String,
-    pub kind: MachineInputKind,
-    pub text: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
+    #[derive(Eq)]
+    pub struct MachineSessionInput {
+        pub request_id: String,
+        pub session_id: String,
+        pub input_id: String,
+        pub kind: MachineInputKind,
+        pub text: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionAck {
-    pub request_id: String,
-    pub session_id: String,
-    pub input_id: String,
-    pub ok: bool,
-    pub error: Option<String>,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionAck {
+        pub request_id: String,
+        pub session_id: String,
+        pub input_id: String,
+        pub ok: bool,
+        pub error: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionRespond {
-    pub request_id: String,
-    pub session_id: String,
-    pub target_id: String,
-    pub allow: bool,
-    pub answer: Option<String>,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionRespond {
+        pub request_id: String,
+        pub session_id: String,
+        pub target_id: String,
+        pub allow: bool,
+        pub answer: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionAttach {
-    pub request_id: String,
-    pub session_id: String,
-    pub after_seq: u64,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionAttach {
+        pub request_id: String,
+        pub session_id: String,
+        pub after_seq: u64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionEvent {
-    pub session_id: String,
-    pub seq: u64,
-    pub at: Millis,
-    pub event_json: String,
-    pub terminal: bool,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionEvent {
+        pub session_id: String,
+        pub seq: u64,
+        pub at: Millis,
+        pub event_json: String,
+        pub terminal: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineSessionRecord {
-    pub session_id: String,
-    pub seq: u64,
-    pub record_json: String,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineSessionRecord {
+        pub session_id: String,
+        pub seq: u64,
+        pub record_json: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineMcpRequest {
-    pub request_id: String,
-    pub session_id: String,
-    pub session_token: String,
-    pub method: String,
-    pub path: String,
-    pub body: String,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineMcpRequest {
+        pub request_id: String,
+        pub session_id: String,
+        pub session_token: String,
+        pub method: String,
+        pub path: String,
+        pub body: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineMcpResponse {
-    pub request_id: String,
-    pub status: u16,
-    pub content_type: String,
-    pub body: String,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineMcpResponse {
+        pub request_id: String,
+        pub status: u16,
+        pub content_type: String,
+        pub body: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineAttachmentFetch {
-    pub request_id: String,
-    pub attachment_id: String,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineAttachmentFetch {
+        pub request_id: String,
+        pub attachment_id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineAttachmentData {
-    pub request_id: String,
-    pub ok: bool,
-    pub mime: Option<String>,
-    pub bytes_b64: Option<String>,
-    pub error: Option<String>,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineAttachmentData {
+        pub request_id: String,
+        pub ok: bool,
+        pub mime: Option<String>,
+        pub bytes_b64: Option<String>,
+        pub error: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct MachineWireError {
-    pub request_id: Option<String>,
-    pub code: String,
-    pub message: String,
-}
+    #[derive(Default, Eq)]
+    pub struct MachineWireError {
+        pub request_id: Option<String>,
+        pub code: String,
+        pub message: String,
+    }
 
-/// Bidirectional WebSocket wire frame for `/api/v1/machine/ws`; told apart by `type`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "type")]
-pub enum MachineWireFrame {
-    #[serde(rename = "machine.hello")]
-    MachineHello(MachineHello),
-    #[serde(rename = "machine.helloAck")]
-    MachineHelloAck(MachineHelloAck),
-    #[serde(rename = "machine.inventory")]
-    MachineInventory(MachineInventory),
-    #[serde(rename = "machine.ping")]
-    MachinePing(MachinePing),
-    #[serde(rename = "machine.pong")]
-    MachinePong(MachinePong),
-    #[serde(rename = "session.open")]
-    MachineSessionOpen(MachineSessionOpen),
-    #[serde(rename = "session.opened")]
-    MachineSessionOpened(MachineSessionOpened),
-    #[serde(rename = "session.input")]
-    MachineSessionInput(MachineSessionInput),
-    #[serde(rename = "session.ack")]
-    MachineSessionAck(MachineSessionAck),
-    #[serde(rename = "session.respond")]
-    MachineSessionRespond(MachineSessionRespond),
-    #[serde(rename = "session.attach")]
-    MachineSessionAttach(MachineSessionAttach),
-    #[serde(rename = "session.event")]
-    MachineSessionEvent(MachineSessionEvent),
-    #[serde(rename = "session.record")]
-    MachineSessionRecord(MachineSessionRecord),
-    #[serde(rename = "mcp.request")]
-    MachineMcpRequest(MachineMcpRequest),
-    #[serde(rename = "mcp.response")]
-    MachineMcpResponse(MachineMcpResponse),
-    #[serde(rename = "attachment.fetch")]
-    MachineAttachmentFetch(MachineAttachmentFetch),
-    #[serde(rename = "attachment.data")]
-    MachineAttachmentData(MachineAttachmentData),
-    #[serde(rename = "error")]
-    MachineWireError(MachineWireError),
+    /// Bidirectional WebSocket wire frame for `/api/v1/machine/ws`; told apart by `type`.
+    #[serde(tag = "type")]
+    pub enum MachineWireFrame {
+        #[serde(rename = "machine.hello")]
+        MachineHello(MachineHello),
+        #[serde(rename = "machine.helloAck")]
+        MachineHelloAck(MachineHelloAck),
+        #[serde(rename = "machine.inventory")]
+        MachineInventory(MachineInventory),
+        #[serde(rename = "machine.ping")]
+        MachinePing(MachinePing),
+        #[serde(rename = "machine.pong")]
+        MachinePong(MachinePong),
+        #[serde(rename = "session.open")]
+        MachineSessionOpen(MachineSessionOpen),
+        #[serde(rename = "session.opened")]
+        MachineSessionOpened(MachineSessionOpened),
+        #[serde(rename = "session.input")]
+        MachineSessionInput(MachineSessionInput),
+        #[serde(rename = "session.ack")]
+        MachineSessionAck(MachineSessionAck),
+        #[serde(rename = "session.respond")]
+        MachineSessionRespond(MachineSessionRespond),
+        #[serde(rename = "session.attach")]
+        MachineSessionAttach(MachineSessionAttach),
+        #[serde(rename = "session.event")]
+        MachineSessionEvent(MachineSessionEvent),
+        #[serde(rename = "session.record")]
+        MachineSessionRecord(MachineSessionRecord),
+        #[serde(rename = "mcp.request")]
+        MachineMcpRequest(MachineMcpRequest),
+        #[serde(rename = "mcp.response")]
+        MachineMcpResponse(MachineMcpResponse),
+        #[serde(rename = "attachment.fetch")]
+        MachineAttachmentFetch(MachineAttachmentFetch),
+        #[serde(rename = "attachment.data")]
+        MachineAttachmentData(MachineAttachmentData),
+        #[serde(rename = "error")]
+        MachineWireError(MachineWireError),
+    }
 }
 
 #[cfg(feature = "ts-gen")]

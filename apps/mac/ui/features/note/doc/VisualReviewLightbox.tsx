@@ -1,10 +1,11 @@
-import { computed, effect, Image, keymap, PanResponder, Scroll, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
+import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Dialog as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { BaseColumn, BaseRow, Issue, IssueId, MediaAnnotation, NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { useImageNaturalSize, useSplitStageDrag } from "../../../design/compare/shared";
 import { dialogDimensions, useModalOverlay } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -93,23 +94,7 @@ function ReviewStagePanel(props: {
   );
   const src = computed(() => resolved() ?? (props.rawSrc.trim() !== "" ? props.rawSrc.trim() : undefined));
   const bounds = signal({ width: 0, height: 0 });
-  const natural = signal<{ readonly src: string; readonly width: number; readonly height: number } | undefined>(undefined);
-
-  effect(() => {
-    const s = src();
-    if (!s) {
-      natural.set(undefined);
-      return;
-    }
-    let active = true;
-    void Image.getSize(s).then(
-      (sz) => active && natural.set({ src: s, width: sz.width, height: sz.height }),
-      () => active && natural.set(undefined),
-    );
-    return () => {
-      active = false;
-    };
-  });
+  const natural = useImageNaturalSize(src);
 
   const stageAnns = computed(() => {
     if (props.stageKey === "before") return props.annotations.filter((a) => a.side === "before");
@@ -175,11 +160,8 @@ function ReviewSliderStage(props: {
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
 }) {
   const split = signal(50);
-  const stageWidth = signal(0);
-  const stageHeight = signal(0);
-  let stageRef: ViewRef | undefined;
-  let stageLeft = 0;
-  let stageSpan = 0;
+  const drag = useSplitStageDrag(split, (v) => split.set(v));
+  const { stageWidth, stageHeight } = drag;
 
   const resolvedBefore = useResolvedNoteMediaSrc(
     () => props.beforeRaw,
@@ -192,54 +174,16 @@ function ReviewSliderStage(props: {
   const beforeSrc = computed(() => resolvedBefore() ?? (props.beforeRaw.trim() !== "" ? props.beforeRaw.trim() : undefined));
   const afterSrc = computed(() => resolvedAfter() ?? (props.afterRaw.trim() !== "" ? props.afterRaw.trim() : undefined));
 
-  const emitAtX = (pageX: number) => {
-    const w = stageSpan > 0 ? stageSpan : untracked(stageWidth);
-    if (w <= 0) return;
-    const next = Math.round(Math.min(1, Math.max(0, (pageX - stageLeft) / w)) * 100);
-    if (next !== untracked(split)) split.set(next);
-  };
-
-  const refreshBounds = (after?: () => void) => {
-    void stageRef?.measure().then(
-      (measured) => {
-        if (measured) {
-          stageLeft = measured.pagePosition.x;
-          stageSpan = measured.bounds.size.width;
-          after?.();
-        }
-      },
-      () => {},
-    );
-  };
-
-  const pan = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (_e, g) => {
-      if (stageSpan > 0) emitAtX(g.x0);
-      refreshBounds(() => emitAtX(g.x0));
-    },
-    onPanResponderMove: (_e, g) => {
-      emitAtX(g.moveX);
-    },
-  });
-
   const effectiveWidth = () => (stageWidth() > 0 ? stageWidth() : 720);
   const clipWidth = () => Math.round((split() / 100) * effectiveWidth());
 
   return (
     <View testID="visual-review-slider" class="gap-2.5">
       <View
-        ref={(el) => {
-          stageRef = el;
-        }}
-        {...pan.panHandlers}
+        ref={drag.setRef}
+        {...drag.panHandlers}
         testID="visual-review-slider-stage"
-        onLayout={(e) => {
-          stageWidth.set(e.bounds.size.width);
-          stageHeight.set(e.bounds.size.height);
-          refreshBounds();
-        }}
+        onLayout={drag.onLayout}
         class="relative h-96 w-full overflow-hidden rounded-lg border border-line bg-side"
       >
         <If

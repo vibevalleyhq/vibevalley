@@ -15,7 +15,6 @@ pub(crate) struct IssuePhrases {
     pub wake_input_suffix: String,
     pub edited_tag: String,
     pub everyone_aliases: Vec<String>,
-    pub pair_regex: String,
     pub digest_heads: Vec<String>,
     pub digest_all: Vec<String>,
     pub digest_weixin: Vec<String>,

@@ -658,23 +658,24 @@ function readOptional(path: string): string | undefined {
 
 export function generateIconTargets(rootDir = root): IconTargetOutput[] {
   const rustPath = resolve(rootDir, "crates/rich/src/icon.rs");
+  const sharedIcons = resolve(rootDir, "packages/protocol/src/ui/index.ts");
   const macIcons = resolve(rootDir, "apps/mac/ui/design/icons.ts");
   const entries = parseRustIcons(readFileSync(rustPath, "utf8"));
   if (entries.length !== EXPECTED_ICON_COUNT) {
     throw new Error(`Expected ${EXPECTED_ICON_COUNT} icons in crates/rich/src/icon.rs, found ${entries.length}`);
   }
   const rustNames = entries.map((e) => e.name);
-  assertIconNameParity(rustNames, parseTsIconNames(readFileSync(macIcons, "utf8")), "apps/mac/ui/design/icons.ts");
+  if (existsSync(sharedIcons)) {
+    assertIconNameParity(rustNames, parseTsIconNames(readFileSync(sharedIcons, "utf8")), "packages/protocol/src/ui/index.ts");
+  } else {
+    assertIconNameParity(rustNames, parseTsIconNames(readFileSync(macIcons, "utf8")), "apps/mac/ui/design/icons.ts");
+  }
 
   const content = renderIconPathsTs(entries);
   const targets: IconTargetOutput[] = [{ path: resolve(rootDir, "apps/mac/ui/design/iconPaths.gen.ts"), content }];
 
   const mobileDesignDir = resolve(rootDir, "apps/mobile/design");
   if (existsSync(mobileDesignDir)) {
-    const mobileIcons = resolve(mobileDesignDir, "icons.ts");
-    if (existsSync(mobileIcons)) {
-      assertIconNameParity(rustNames, parseTsIconNames(readFileSync(mobileIcons, "utf8")), "apps/mobile/design/icons.ts");
-    }
     targets.push({ path: resolve(mobileDesignDir, "iconPaths.gen.ts"), content });
   }
   return targets;

@@ -1,10 +1,5 @@
 #![allow(clippy::large_enum_variant, clippy::enum_variant_names)]
 
-use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
-#[cfg(feature = "ts-gen")]
-use ts_rs::TS;
-
 use super::*;
 
 crate::wire_enum! {
@@ -18,19 +13,17 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderModel {
-    pub id: String,
-    pub owner: String,
-    #[serde(default)]
-    pub capabilities: Vec<ModelCapability>,
-    pub context_window: Option<i64>,
-    pub input_price_usd: Option<f64>,
-    pub output_price_usd: Option<f64>,
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct ProviderModel {
+        pub id: String,
+        pub owner: String,
+        #[serde(default)]
+        pub capabilities: Vec<ModelCapability>,
+        pub context_window: Option<i64>,
+        pub input_price_usd: Option<f64>,
+        pub output_price_usd: Option<f64>,
+    }
 }
 
 crate::wire_enum! {
@@ -65,30 +58,24 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct WebSearchConfig {
-    pub engine: WebSearchEngine,
-    pub key: KeyStatus,
-    pub base_url: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct WebSearchConfig {
+        pub engine: WebSearchEngine,
+        pub key: KeyStatus,
+        pub base_url: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct WebSearchUpdate {
-    pub engine: WebSearchEngine,
-    #[serde(default, with = "::serde_with::rust::double_option")]
-    #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
-    pub key: Option<Option<String>>,
-    #[serde(default, with = "::serde_with::rust::double_option")]
-    #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
-    pub base_url: Option<Option<String>>,
+    #[derive(Default)]
+    pub struct WebSearchUpdate {
+        pub engine: WebSearchEngine,
+        #[serde(default, with = "::serde_with::rust::double_option")]
+        #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
+        pub key: Option<Option<String>>,
+        #[serde(default, with = "::serde_with::rust::double_option")]
+        #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
+        pub base_url: Option<Option<String>>,
+    }
 }
 
 crate::wire_enum! {
@@ -101,42 +88,31 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderVerification {
-    pub status: ProviderVerificationStatus,
-    pub checked_at: Option<i64>,
-    pub error: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct ProviderVerification {
+        pub status: ProviderVerificationStatus,
+        pub checked_at: Option<i64>,
+        pub error: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderConnection {
-    pub id: String,
-    pub name: String,
-    pub adapter: ProviderConnectionAdapter,
-    pub enabled: bool,
-    pub key: KeyStatus,
-    pub base_url: Option<String>,
-    #[serde(default)]
-    pub models: Vec<ProviderModel>,
-    pub verification: Option<ProviderVerification>,
-}
+    pub struct ProviderConnection {
+        pub id: String,
+        pub name: String,
+        pub adapter: ProviderConnectionAdapter,
+        pub enabled: bool,
+        pub key: KeyStatus,
+        pub base_url: Option<String>,
+        #[serde(default)]
+        pub models: Vec<ProviderModel>,
+        pub verification: Option<ProviderVerification>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderBinding {
-    pub connection: String,
-    pub model: String,
+    #[derive(Default)]
+    pub struct ProviderBinding {
+        pub connection: String,
+        pub model: String,
+    }
 }
 
 crate::wire_enum! {
@@ -167,179 +143,147 @@ impl ProviderScene {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderScenePolicy {
-    pub scene: ProviderScene,
-    #[serde(default)]
-    pub fallbacks: Vec<ProviderBinding>,
-    pub web_search: Option<bool>,
-}
+crate::wire_types! {
+    pub struct ProviderScenePolicy {
+        pub scene: ProviderScene,
+        #[serde(default)]
+        pub fallbacks: Vec<ProviderBinding>,
+        pub web_search: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderStatus {
-    pub revision: i64,
-    pub connections: Vec<ProviderConnection>,
-    #[serde(default)]
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub orchestrator: Option<ProviderBinding>,
-    #[serde(default)]
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub polish: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub image: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub live: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub speakers: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub voice_design: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub transcription: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub vision: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub understanding: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub speech: Option<ProviderBinding>,
-    #[serde(default)]
-    pub scene_policies: Vec<ProviderScenePolicy>,
-    pub web_search: Option<WebSearchConfig>,
-    /// Whether the orchestrator can chat: the same verdict as `SettingsStatus.readiness.orchestrator` and `vibevalley doctor`.
-    #[serde(default)]
-    pub chat: Readiness,
-}
+    #[derive(Default)]
+    pub struct ProviderStatus {
+        pub revision: i64,
+        pub connections: Vec<ProviderConnection>,
+        #[serde(default)]
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub orchestrator: Option<ProviderBinding>,
+        #[serde(default)]
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub polish: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub image: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub live: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub speakers: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub voice_design: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub transcription: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub vision: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub understanding: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub speech: Option<ProviderBinding>,
+        #[serde(default)]
+        pub scene_policies: Vec<ProviderScenePolicy>,
+        pub web_search: Option<WebSearchConfig>,
+        /// Whether the orchestrator can chat: the same verdict as `SettingsStatus.readiness.orchestrator` and `vibevalley doctor`.
+        #[serde(default)]
+        pub chat: Readiness,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderConnectionUpdate {
-    pub id: String,
-    pub name: String,
-    pub adapter: ProviderConnectionAdapter,
-    pub enabled: bool,
-    /// Omitted keeps the credential; null clears it; a nonempty string replaces it.
-    #[serde(default, with = "::serde_with::rust::double_option")]
-    #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
-    pub key: Option<Option<String>>,
-    /// Omitted keeps the base URL; null clears it; a nonempty string replaces it.
-    #[serde(default, with = "::serde_with::rust::double_option")]
-    #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
-    pub base_url: Option<Option<String>>,
-}
+    pub struct ProviderConnectionUpdate {
+        pub id: String,
+        pub name: String,
+        pub adapter: ProviderConnectionAdapter,
+        pub enabled: bool,
+        /// Omitted keeps the credential; null clears it; a nonempty string replaces it.
+        #[serde(default, with = "::serde_with::rust::double_option")]
+        #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
+        pub key: Option<Option<String>>,
+        /// Omitted keeps the base URL; null clears it; a nonempty string replaces it.
+        #[serde(default, with = "::serde_with::rust::double_option")]
+        #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
+        pub base_url: Option<Option<String>>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderUpdate {
-    pub revision: i64,
-    pub connections: Vec<ProviderConnectionUpdate>,
-    #[serde(default)]
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub orchestrator: Option<ProviderBinding>,
-    #[serde(default)]
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub polish: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub speech: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub understanding: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub image: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub live: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub speakers: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub voice_design: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub transcription: Option<ProviderBinding>,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub vision: Option<ProviderBinding>,
-    #[serde(default)]
-    pub scene_policies: Vec<ProviderScenePolicy>,
-    pub web_search: Option<WebSearchUpdate>,
-}
+    #[derive(Default)]
+    pub struct ProviderUpdate {
+        pub revision: i64,
+        pub connections: Vec<ProviderConnectionUpdate>,
+        #[serde(default)]
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub orchestrator: Option<ProviderBinding>,
+        #[serde(default)]
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub polish: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub speech: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub understanding: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub image: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub live: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub speakers: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub voice_design: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub transcription: Option<ProviderBinding>,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub vision: Option<ProviderBinding>,
+        #[serde(default)]
+        pub scene_policies: Vec<ProviderScenePolicy>,
+        pub web_search: Option<WebSearchUpdate>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderVerifyRequest {
-    pub connection: String,
-    pub revision: i64,
-}
+    #[derive(Default)]
+    pub struct ProviderVerifyRequest {
+        pub connection: String,
+        pub revision: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderVoiceRequest {
-    pub connection: String,
-    pub revision: i64,
-    pub limit: Option<i64>,
-    pub offset: Option<i64>,
-    pub after: Option<String>,
-    pub status: Option<String>,
-}
+    #[derive(Default)]
+    pub struct ProviderVoiceRequest {
+        pub connection: String,
+        pub revision: i64,
+        pub limit: Option<i64>,
+        pub offset: Option<i64>,
+        pub after: Option<String>,
+        pub status: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderVoiceListingVoices {
-    pub id: String,
-    pub name: String,
-    pub created_at_seconds: i64,
-}
+    #[derive(Default)]
+    pub struct ProviderVoiceListingVoices {
+        pub id: String,
+        pub name: String,
+        pub created_at_seconds: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderVoiceListing {
-    pub connection: String,
-    pub revision: i64,
-    pub voices: Vec<ProviderVoiceListingVoices>,
-    pub has_more: bool,
-    #[serialize_always]
-    #[cfg_attr(feature = "ts-gen", ts(optional = false))]
-    pub next_cursor: Option<String>,
+    #[derive(Default)]
+    pub struct ProviderVoiceListing {
+        pub connection: String,
+        pub revision: i64,
+        pub voices: Vec<ProviderVoiceListingVoices>,
+        pub has_more: bool,
+        #[serialize_always]
+        #[cfg_attr(feature = "ts-gen", ts(optional = false))]
+        pub next_cursor: Option<String>,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

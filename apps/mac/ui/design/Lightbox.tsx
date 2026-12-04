@@ -1,8 +1,9 @@
-import { colorScheme, computed, effect, Image, keymap, signal, Text, View, windowSize, type JSX } from "nsh";
+import { colorScheme, computed, Image, keymap, Text, View, windowSize, type JSX } from "nsh";
 import { Dialog } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
+import { useImageNaturalSize } from "./compare/shared";
 import { useModalOverlay } from "./Dialog";
 import { useDesignHost } from "./host";
 import { IconButton } from "./IconButton";
@@ -36,22 +37,7 @@ export function Lightbox(props: { pictures: readonly Picture[]; at: number | und
   keymap.bind({ left: () => go(-1), right: () => go(1) }, { passThrough: true });
   const shown = computed(() => (props.at === undefined ? undefined : props.pictures[props.at]));
   // An Image takes no size from its picture: the picture's own, scaled down to the window (less the bar), never up.
-  const natural = signal<{ src: string; width: number; height: number } | undefined>(undefined);
-  effect(() => {
-    const src = shown()?.src;
-    if (!src) {
-      natural.set(undefined);
-      return;
-    }
-    let active = true;
-    void Image.getSize(src).then(
-      (size) => active && natural.set({ src, width: size.width, height: size.height }),
-      () => active && natural.set(undefined),
-    );
-    return () => {
-      active = false;
-    };
-  });
+  const natural = useImageNaturalSize(() => shown()?.src);
   const fit = computed(() => {
     const n = natural();
     const boxW = Math.max(160, windowSize().width - 64);

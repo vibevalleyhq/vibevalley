@@ -21,16 +21,13 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxFromSession {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub name: String,
-    pub agent: String,
+crate::wire_types! {
+    pub struct InboxFromSession {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub name: String,
+        pub agent: String,
+    }
 }
 
 #[skip_serializing_none]
@@ -47,116 +44,79 @@ pub struct InboxFromOrchestrator {}
 #[serde(rename_all = "camelCase")]
 pub struct InboxFromRuntime {}
 
-/// Told apart by `kind`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum InboxFrom {
-    #[serde(rename = "session")]
-    Session(InboxFromSession),
-    #[serde(rename = "orchestrator")]
-    Orchestrator(InboxFromOrchestrator),
-    #[serde(rename = "runtime")]
-    Runtime(InboxFromRuntime),
-}
+crate::wire_types! {
+    /// Told apart by `kind`.
+    #[serde(tag = "kind")]
+    pub enum InboxFrom {
+        #[serde(rename = "session")]
+        Session(InboxFromSession),
+        #[serde(rename = "orchestrator")]
+        Orchestrator(InboxFromOrchestrator),
+        #[serde(rename = "runtime")]
+        Runtime(InboxFromRuntime),
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxTargetSession {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-}
+    pub struct InboxTargetSession {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxTargetIssue {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub id: IssueId,
-}
+    pub struct InboxTargetIssue {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub id: IssueId,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxTargetChat {
-    pub channel: String,
-}
+    #[derive(Default)]
+    pub struct InboxTargetChat {
+        pub channel: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxTargetRuntime {
-    pub task_id: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
-    pub session_id: Option<SessionId>,
-}
+    #[derive(Default)]
+    pub struct InboxTargetRuntime {
+        pub task_id: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
+        pub session_id: Option<SessionId>,
+    }
 
-/// Told apart by `kind`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind")]
-pub enum InboxTarget {
-    #[serde(rename = "session")]
-    Session(InboxTargetSession),
-    #[serde(rename = "issue")]
-    Issue(InboxTargetIssue),
-    #[serde(rename = "chat")]
-    Chat(InboxTargetChat),
-    #[serde(rename = "runtime")]
-    Runtime(InboxTargetRuntime),
-}
+    /// Told apart by `kind`.
+    #[serde(tag = "kind")]
+    pub enum InboxTarget {
+        #[serde(rename = "session")]
+        Session(InboxTargetSession),
+        #[serde(rename = "issue")]
+        Issue(InboxTargetIssue),
+        #[serde(rename = "chat")]
+        Chat(InboxTargetChat),
+        #[serde(rename = "runtime")]
+        Runtime(InboxTargetRuntime),
+    }
 
-/// What an item says on each route the user hears it on.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxWords {
-    pub label: String,
-    pub title: String,
-    pub body: String,
-    pub tray: String,
-}
+    /// What an item says on each route the user hears it on.
+    #[derive(Default)]
+    pub struct InboxWords {
+        pub label: String,
+        pub title: String,
+        pub body: String,
+        pub tray: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InboxItem {
-    pub id: String,
-    pub kind: InboxKind,
-    pub from: InboxFrom,
-    /// Who it is from, as the routes say it: the helper's name, or the orchestrator.
-    pub who: String,
-    pub text: String,
-    pub at: i64,
-    pub target: InboxTarget,
-    pub words: InboxWords,
-}
+    pub struct InboxItem {
+        pub id: String,
+        pub kind: InboxKind,
+        pub from: InboxFrom,
+        /// Who it is from, as the routes say it: the helper's name, or the orchestrator.
+        pub who: String,
+        pub text: String,
+        pub at: i64,
+        pub target: InboxTarget,
+        pub words: InboxWords,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactRuntimeInboxChanged {
-    pub at: i64,
-    pub items: Vec<InboxItem>,
+    #[derive(Default)]
+    pub struct FactRuntimeInboxChanged {
+        pub at: i64,
+        pub items: Vec<InboxItem>,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

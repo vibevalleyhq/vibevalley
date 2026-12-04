@@ -110,50 +110,32 @@ pub const fn all_phase_specs() -> &'static [PhaseSpec] {
     &PHASE_SPECS
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Doing {
-    pub action: SessionAction,
-    pub label: String,
-}
+crate::wire_types! {
+    pub struct Doing {
+        pub action: SessionAction,
+        pub label: String,
+    }
 
-/// A Doing as the frame tells it: its action in the user's words.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DoingView {
-    pub action: SessionAction,
-    pub label: String,
-    pub action_text: String,
-}
+    /// A Doing as the frame tells it: its action in the user's words.
+    pub struct DoingView {
+        pub action: SessionAction,
+        pub label: String,
+        pub action_text: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PhaseWorking {
-    pub since: i64,
-    pub quiet_since: Option<i64>,
-    pub retry: Option<Retry>,
-    pub doing: Doing,
-}
+    pub struct PhaseWorking {
+        pub since: i64,
+        pub quiet_since: Option<i64>,
+        pub retry: Option<Retry>,
+        pub doing: Doing,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PhaseWorkingView {
-    pub since: i64,
-    pub quiet_since: Option<i64>,
-    pub retry: Option<Retry>,
-    pub doing: DoingView,
+    pub struct PhaseWorkingView {
+        pub since: i64,
+        pub quiet_since: Option<i64>,
+        pub retry: Option<Retry>,
+        pub doing: DoingView,
+    }
 }
 
 #[skip_serializing_none]
@@ -186,83 +168,63 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct PhaseClosed {
-    pub at: i64,
-    pub closed: SessionClose,
-}
+crate::wire_types! {
+    pub struct PhaseClosed {
+        pub at: i64,
+        pub closed: SessionClose,
+    }
 
-/// Told apart by `_tag`.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "_tag")]
-pub enum Phase {
-    #[serde(rename = "working")]
-    Working(PhaseWorking),
-    #[serde(rename = "done")]
-    Done(PhaseDone),
-    #[serde(rename = "failed")]
-    Failed(PhaseFailed),
-    #[serde(rename = "resting")]
-    Resting(PhaseResting),
-    #[serde(rename = "closed")]
-    Closed(PhaseClosed),
-}
+    /// Told apart by `_tag`.
+    #[serde(tag = "_tag")]
+    pub enum Phase {
+        #[serde(rename = "working")]
+        Working(PhaseWorking),
+        #[serde(rename = "done")]
+        Done(PhaseDone),
+        #[serde(rename = "failed")]
+        Failed(PhaseFailed),
+        #[serde(rename = "resting")]
+        Resting(PhaseResting),
+        #[serde(rename = "closed")]
+        Closed(PhaseClosed),
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "_tag")]
-pub enum PhaseView {
-    #[serde(rename = "working")]
-    Working(PhaseWorkingView),
-    #[serde(rename = "done")]
-    Done(PhaseDone),
-    #[serde(rename = "failed")]
-    Failed(PhaseFailed),
-    #[serde(rename = "resting")]
-    Resting(PhaseResting),
-    #[serde(rename = "closed")]
-    Closed(PhaseClosed),
-}
+    #[serde(tag = "_tag")]
+    pub enum PhaseView {
+        #[serde(rename = "working")]
+        Working(PhaseWorkingView),
+        #[serde(rename = "done")]
+        Done(PhaseDone),
+        #[serde(rename = "failed")]
+        Failed(PhaseFailed),
+        #[serde(rename = "resting")]
+        Resting(PhaseResting),
+        #[serde(rename = "closed")]
+        Closed(PhaseClosed),
+    }
 
-/// What an answer issue concludes, as its helper hands it back.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueAnswer {
-    pub conclusion: String,
-    pub evidence: Vec<String>,
-    pub unsure: Vec<String>,
-    pub next: Vec<String>,
-}
+    /// What an answer issue concludes, as its helper hands it back.
+    #[derive(Default)]
+    pub struct IssueAnswer {
+        pub conclusion: String,
+        pub evidence: Vec<String>,
+        pub unsure: Vec<String>,
+        pub next: Vec<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct LastRun {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub needs_reconciliation: bool,
-    pub outcome: Outcome,
-    pub summary: String,
-    pub at: i64,
-    pub spent: Option<Spent>,
-    /// The conclusion it handed back in the block an answer issue asks for, when one could be read.
-    pub answer: Option<IssueAnswer>,
-    #[serde(default)]
-    pub fix: Option<Missing>,
+    pub struct LastRun {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub needs_reconciliation: bool,
+        pub outcome: Outcome,
+        pub summary: String,
+        pub at: i64,
+        pub spent: Option<Spent>,
+        /// The conclusion it handed back in the block an answer issue asks for, when one could be read.
+        pub answer: Option<IssueAnswer>,
+        #[serde(default)]
+        pub fix: Option<Missing>,
+    }
 }
 
 crate::wire_enum! {
@@ -275,15 +237,12 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ToolConnection {
-    pub server: String,
-    pub status: ToolConnectionStatus,
-    pub reason: Option<String>,
+crate::wire_types! {
+    pub struct ToolConnection {
+        pub server: String,
+        pub status: ToolConnectionStatus,
+        pub reason: Option<String>,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,46 +274,33 @@ pub struct SubagentStep {
     pub status: SubagentStepStatus,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SubagentThread {
-    pub thread_id: String,
-    pub agent_name: Option<String>,
-    pub parent_thread_id: Option<String>,
-    pub turn_id: Option<String>,
-    pub steps: Option<Vec<SubagentStep>>,
-    pub task: Option<String>,
-    pub status: Option<SubagentStatus>,
-    pub last_activity: Option<String>,
-    pub last_action: Option<ToolAction>,
-    pub updated_at: i64,
-}
+crate::wire_types! {
+    pub struct SubagentThread {
+        pub thread_id: String,
+        pub agent_name: Option<String>,
+        pub parent_thread_id: Option<String>,
+        pub turn_id: Option<String>,
+        pub steps: Option<Vec<SubagentStep>>,
+        pub task: Option<String>,
+        pub status: Option<SubagentStatus>,
+        pub last_activity: Option<String>,
+        pub last_action: Option<ToolAction>,
+        pub updated_at: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SubagentWait {
-    pub thread_id: String,
-    pub call_id: String,
-    pub targets: Vec<String>,
-}
+    pub struct SubagentWait {
+        pub thread_id: String,
+        pub call_id: String,
+        pub targets: Vec<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSubagents {
-    pub run: String,
-    pub root_thread_id: String,
-    pub disconnected_at: Option<i64>,
-    pub threads: Vec<SubagentThread>,
-    pub waits: Vec<SubagentWait>,
+    pub struct SessionSubagents {
+        pub run: String,
+        pub root_thread_id: String,
+        pub disconnected_at: Option<i64>,
+        pub threads: Vec<SubagentThread>,
+        pub waits: Vec<SubagentWait>,
+    }
 }
 
 crate::wire_enum! {
@@ -366,107 +312,93 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ExecutionPolicy {
-    #[serde(rename_all = "camelCase")]
-    DirectCwd {
-        repo: Option<String>,
-        permission_mode: SessionPermissionMode,
-    },
-    SandboxDir,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum ExecutionPolicy {
+        #[serde(rename_all = "camelCase")]
+        DirectCwd {
+            repo: Option<String>,
+            permission_mode: SessionPermissionMode,
+        },
+        SandboxDir,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ContextRef {
-    #[serde(rename_all = "camelCase")]
-    Channel { id: String },
-    #[serde(rename_all = "camelCase")]
-    Note {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-        id: NoteId,
-    },
-}
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum ContextRef {
+        #[serde(rename_all = "camelCase")]
+        Channel { id: String },
+        #[serde(rename_all = "camelCase")]
+        Note {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+            id: NoteId,
+        },
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Session {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub controller: SessionController,
-    pub role: Option<AgentRole>,
-    pub name: String,
-    pub profile: Option<String>,
-    pub runtime: String,
-    pub brief: String,
-    pub cwd: Option<String>,
-    pub policy: ExecutionPolicy,
-    pub bindings: Vec<ContextRef>,
-    pub hired_at: i64,
-    pub runs: i64,
-    pub last_run: Option<LastRun>,
-    pub spent: Option<Spent>,
-    pub subagents: Option<SessionSubagents>,
-    pub tool_connections: Option<Vec<ToolConnection>>,
-    pub telemetry: Option<SessionTelemetry>,
-    /// The machine it works on; none for an agent hosted in the server's process.
-    pub machine: Option<String>,
-    pub phase: Phase,
-}
+    pub struct Session {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub controller: SessionController,
+        pub role: Option<AgentRole>,
+        pub name: String,
+        pub profile: Option<String>,
+        pub runtime: String,
+        pub brief: String,
+        pub cwd: Option<String>,
+        pub policy: ExecutionPolicy,
+        pub bindings: Vec<ContextRef>,
+        pub hired_at: i64,
+        pub runs: i64,
+        pub last_run: Option<LastRun>,
+        pub spent: Option<Spent>,
+        pub subagents: Option<SessionSubagents>,
+        pub tool_connections: Option<Vec<ToolConnection>>,
+        pub telemetry: Option<SessionTelemetry>,
+        /// The machine it works on; none for an agent hosted in the server's process.
+        pub machine: Option<String>,
+        pub phase: Phase,
+    }
 
-/// reduce never sees these: the words are the frame's (projection/frame.ts).
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionView {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub controller: SessionController,
-    pub role: Option<AgentRole>,
-    pub name: String,
-    pub profile: Option<String>,
-    pub runtime: String,
-    pub brief: String,
-    pub cwd: Option<String>,
-    pub policy: ExecutionPolicy,
-    pub bindings: Vec<ContextRef>,
-    pub hired_at: i64,
-    pub runs: i64,
-    pub last_run: Option<LastRun>,
-    pub spent: Option<Spent>,
-    pub subagents: Option<SessionSubagents>,
-    pub tool_connections: Option<Vec<ToolConnection>>,
-    pub telemetry: Option<SessionTelemetry>,
-    pub machine: Option<String>,
-    pub phase: PhaseView,
-    pub phase_text: String,
-    /// The issue it executes, if any.
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
-    pub issue: Option<IssueId>,
-    /// The channel it is bound to, if any.
-    pub channel: Option<String>,
-    /// The repository it works in, if any.
-    pub repo: Option<String>,
-    /// The orchestrator a place keeps (a daemon in the orchestrator role).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub orchestrator: bool,
-    /// A session the user started on their own, bound to nothing.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub free_user: bool,
+    /// reduce never sees these: the words are the frame's (projection/frame.ts).
+    pub struct SessionView {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub controller: SessionController,
+        pub role: Option<AgentRole>,
+        pub name: String,
+        pub profile: Option<String>,
+        pub runtime: String,
+        pub brief: String,
+        pub cwd: Option<String>,
+        pub policy: ExecutionPolicy,
+        pub bindings: Vec<ContextRef>,
+        pub hired_at: i64,
+        pub runs: i64,
+        pub last_run: Option<LastRun>,
+        pub spent: Option<Spent>,
+        pub subagents: Option<SessionSubagents>,
+        pub tool_connections: Option<Vec<ToolConnection>>,
+        pub telemetry: Option<SessionTelemetry>,
+        pub machine: Option<String>,
+        pub phase: PhaseView,
+        pub phase_text: String,
+        /// The issue it executes, if any.
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
+        pub issue: Option<IssueId>,
+        /// The channel it is bound to, if any.
+        pub channel: Option<String>,
+        /// The repository it works in, if any.
+        pub repo: Option<String>,
+        /// The orchestrator a place keeps (a daemon in the orchestrator role).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub orchestrator: bool,
+        /// A session the user started on their own, bound to nothing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub free_user: bool,
+    }
 }
 
 crate::wire_enum! {
@@ -506,39 +438,33 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct EventTokens {
-    pub input: i64,
-    pub cache_read: i64,
-    pub output: i64,
-    pub cache_write: Option<i64>,
-    pub reasoning: Option<i64>,
-    pub context_used: Option<i64>,
-    pub context_window: Option<i64>,
-    /// What the turn cost, in millionths of a US dollar, when the runtime says.
-    pub cost_micros: Option<i64>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct EventTokens {
+        pub input: i64,
+        pub cache_read: i64,
+        pub output: i64,
+        pub cache_write: Option<i64>,
+        pub reasoning: Option<i64>,
+        pub context_used: Option<i64>,
+        pub context_window: Option<i64>,
+        /// What the turn cost, in millionths of a US dollar, when the runtime says.
+        pub cost_micros: Option<i64>,
+    }
 
-/// Aggregated token usage, context saturation, and retry/error counts for a session.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionTelemetry {
-    pub input_tokens: i64,
-    pub cache_read_tokens: i64,
-    pub output_tokens: i64,
-    pub cache_write_tokens: Option<i64>,
-    pub reasoning_tokens: Option<i64>,
-    pub context_used: Option<i64>,
-    pub context_window: Option<i64>,
-    pub llm_retries: i64,
-    pub run_errors: i64,
+    /// Aggregated token usage, context saturation, and retry/error counts for a session.
+    #[derive(Default, Eq)]
+    pub struct SessionTelemetry {
+        pub input_tokens: i64,
+        pub cache_read_tokens: i64,
+        pub output_tokens: i64,
+        pub cache_write_tokens: Option<i64>,
+        pub reasoning_tokens: Option<i64>,
+        pub context_used: Option<i64>,
+        pub context_window: Option<i64>,
+        pub llm_retries: i64,
+        pub run_errors: i64,
+    }
 }
 
 crate::wire_enum! {
@@ -563,204 +489,182 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionPermissionRequest {
-    pub request_id: String,
-    pub tool: String,
-    pub summary: String,
-    pub input: Option<String>,
-    /// A proposed plan (Markdown): allowing approves it and leaves plan mode,
-    /// denying with a message keeps planning. Never allowed automatically.
-    pub plan: Option<String>,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct SessionPermissionRequest {
+        pub request_id: String,
+        pub tool: String,
+        pub summary: String,
+        pub input: Option<String>,
+        /// A proposed plan (Markdown): allowing approves it and leaves plan mode,
+        /// denying with a message keeps planning. Never allowed automatically.
+        pub plan: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionInteractionOption {
-    pub id: String,
-    pub label: String,
-    pub description: Option<String>,
-    pub warning: Option<String>,
-}
+    #[derive(Default)]
+    pub struct SessionInteractionOption {
+        pub id: String,
+        pub label: String,
+        pub description: Option<String>,
+        pub warning: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionInteractionRequest {
-    pub request_id: String,
-    pub question: String,
-    pub options: Vec<SessionInteractionOption>,
-    pub allow_custom: bool,
-    /// A short label for the question ("Color").
-    pub header: Option<String>,
-    /// Answered with several `optionIds`.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub multi_select: bool,
-}
+    #[derive(Default)]
+    pub struct SessionInteractionRequest {
+        pub request_id: String,
+        pub question: String,
+        pub options: Vec<SessionInteractionOption>,
+        pub allow_custom: bool,
+        /// A short label for the question ("Color").
+        pub header: Option<String>,
+        /// Answered with several `optionIds`.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub multi_select: bool,
+    }
 
-/// A command the session takes as `/name` (the runtime's built-ins, skills and custom commands).
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSlashCommand {
-    pub name: String,
-    pub description: Option<String>,
-    pub argument_hint: Option<String>,
-}
+    /// A command the session takes as `/name` (the runtime's built-ins, skills and custom commands).
+    #[derive(Default)]
+    pub struct SessionSlashCommand {
+        pub name: String,
+        pub description: Option<String>,
+        pub argument_hint: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionInteractionResolution {
-    pub request_id: String,
-    pub accepted: bool,
-    pub choice: Option<String>,
-}
+    #[derive(Default)]
+    pub struct SessionInteractionResolution {
+        pub request_id: String,
+        pub accepted: bool,
+        pub choice: Option<String>,
+    }
 
-/// Tagged payload of a [`SessionEvent`], carrying only the fields that belong to each event kind.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "type", rename_all_fields = "camelCase")]
-pub enum SessionEventKind {
-    #[serde(rename = "run/start")]
-    RunStart {
-        #[serde(default)]
-        text: String,
-    },
-    #[serde(rename = "user/message")]
-    UserMessage {
-        #[serde(default)]
-        text: String,
-        /// Attachment ids of the images pasted into the message.
-        attachments: Option<Vec<String>>,
-        /// The key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
-        send_key: Option<String>,
-    },
-    #[serde(rename = "memory/recalled")]
-    MemoryRecalled {
-        #[serde(default)]
-        text: String,
-    },
-    #[serde(rename = "assistant/thinking")]
-    AssistantThinking {
-        #[serde(default)]
-        text: String,
-    },
-    #[serde(rename = "assistant/message")]
-    AssistantMessage {
-        #[serde(default)]
-        text: String,
-    },
-    #[serde(rename = "tool/call")]
-    ToolCall {
-        #[serde(default)]
-        text: String,
-        action: Option<ToolAction>,
-        action_text: Option<String>,
-        tool: Option<String>,
-        input: Option<String>,
-        /// Folded from the matching `tool/result` step by trajectory/watch projection.
-        output: Option<String>,
-        /// Folded from the matching `tool/result` step by trajectory/watch projection.
-        ok: Option<bool>,
-        /// Folded from the matching `tool/result` step by trajectory/watch projection.
-        attachments: Option<Vec<String>>,
-        connection: Option<ToolConnection>,
-    },
-    #[serde(rename = "tool/result")]
-    ToolResult {
-        call: Option<i64>,
-        #[serde(default)]
-        text: String,
-        output: Option<String>,
-        ok: Option<bool>,
-        /// Attachment ids of the images returned by the tool.
-        attachments: Option<Vec<String>>,
-    },
-    #[serde(rename = "permission/request")]
-    PermissionRequest {
-        #[serde(default)]
-        text: String,
-        tool: Option<String>,
-        input: Option<String>,
-        permission: Option<SessionPermissionRequest>,
-    },
-    #[serde(rename = "permission/resolved")]
-    PermissionResolved {
-        #[serde(default)]
-        text: String,
-        ok: Option<bool>,
-        permission: Option<SessionPermissionRequest>,
-    },
-    #[serde(rename = "interaction/request")]
-    InteractionRequest {
-        #[serde(default)]
-        text: String,
-        interaction: Option<SessionInteractionRequest>,
-    },
-    #[serde(rename = "interaction/resolved")]
-    InteractionResolved {
-        #[serde(default)]
-        text: String,
-        ok: Option<bool>,
-        interaction_resolution: Option<SessionInteractionResolution>,
-    },
-    #[serde(rename = "llm/retry")]
-    LlmRetry {
-        #[serde(default)]
-        text: String,
-    },
-    #[serde(rename = "llm/usage")]
-    LlmUsage {
-        #[serde(default)]
-        text: String,
-        tokens: Option<EventTokens>,
-    },
-    #[serde(rename = "run/error")]
-    RunError {
-        #[serde(default)]
-        text: String,
-        connection: Option<ToolConnection>,
-        /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
-        #[serde(default)]
-        fix: Option<Missing>,
-    },
-    #[serde(rename = "run/end")]
-    RunEnd {
-        /// Structured run outcome (`done`, `failed`, `interrupted`, etc.) instead of encoding failure in `text`.
-        outcome: Option<Outcome>,
-        #[serde(default)]
-        text: String,
-    },
-    #[serde(rename = "context/compacted")]
-    ContextCompacted {
-        #[serde(default)]
-        text: String,
-        tokens: Option<EventTokens>,
-    },
-    #[serde(rename = "hook/notice")]
-    HookNotice {
-        #[serde(default)]
-        text: String,
-        tool: Option<String>,
-        ok: Option<bool>,
-    },
+    /// Tagged payload of a [`SessionEvent`], carrying only the fields that belong to each event kind.
+    #[serde(tag = "type", rename_all_fields = "camelCase")]
+    pub enum SessionEventKind {
+        #[serde(rename = "run/start")]
+        RunStart {
+            #[serde(default)]
+            text: String,
+        },
+        #[serde(rename = "user/message")]
+        UserMessage {
+            #[serde(default)]
+            text: String,
+            /// Attachment ids of the images pasted into the message.
+            attachments: Option<Vec<String>>,
+            /// The key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+            send_key: Option<String>,
+        },
+        #[serde(rename = "memory/recalled")]
+        MemoryRecalled {
+            #[serde(default)]
+            text: String,
+        },
+        #[serde(rename = "assistant/thinking")]
+        AssistantThinking {
+            #[serde(default)]
+            text: String,
+        },
+        #[serde(rename = "assistant/message")]
+        AssistantMessage {
+            #[serde(default)]
+            text: String,
+        },
+        #[serde(rename = "tool/call")]
+        ToolCall {
+            #[serde(default)]
+            text: String,
+            action: Option<ToolAction>,
+            action_text: Option<String>,
+            tool: Option<String>,
+            input: Option<String>,
+            /// Folded from the matching `tool/result` step by trajectory/watch projection.
+            output: Option<String>,
+            /// Folded from the matching `tool/result` step by trajectory/watch projection.
+            ok: Option<bool>,
+            /// Folded from the matching `tool/result` step by trajectory/watch projection.
+            attachments: Option<Vec<String>>,
+            connection: Option<ToolConnection>,
+        },
+        #[serde(rename = "tool/result")]
+        ToolResult {
+            call: Option<i64>,
+            #[serde(default)]
+            text: String,
+            output: Option<String>,
+            ok: Option<bool>,
+            /// Attachment ids of the images returned by the tool.
+            attachments: Option<Vec<String>>,
+        },
+        #[serde(rename = "permission/request")]
+        PermissionRequest {
+            #[serde(default)]
+            text: String,
+            tool: Option<String>,
+            input: Option<String>,
+            permission: Option<SessionPermissionRequest>,
+        },
+        #[serde(rename = "permission/resolved")]
+        PermissionResolved {
+            #[serde(default)]
+            text: String,
+            ok: Option<bool>,
+            permission: Option<SessionPermissionRequest>,
+        },
+        #[serde(rename = "interaction/request")]
+        InteractionRequest {
+            #[serde(default)]
+            text: String,
+            interaction: Option<SessionInteractionRequest>,
+        },
+        #[serde(rename = "interaction/resolved")]
+        InteractionResolved {
+            #[serde(default)]
+            text: String,
+            ok: Option<bool>,
+            interaction_resolution: Option<SessionInteractionResolution>,
+        },
+        #[serde(rename = "llm/retry")]
+        LlmRetry {
+            #[serde(default)]
+            text: String,
+        },
+        #[serde(rename = "llm/usage")]
+        LlmUsage {
+            #[serde(default)]
+            text: String,
+            tokens: Option<EventTokens>,
+        },
+        #[serde(rename = "run/error")]
+        RunError {
+            #[serde(default)]
+            text: String,
+            connection: Option<ToolConnection>,
+            /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
+            #[serde(default)]
+            fix: Option<Missing>,
+        },
+        #[serde(rename = "run/end")]
+        RunEnd {
+            /// Structured run outcome (`done`, `failed`, `interrupted`, etc.) instead of encoding failure in `text`.
+            outcome: Option<Outcome>,
+            #[serde(default)]
+            text: String,
+        },
+        #[serde(rename = "context/compacted")]
+        ContextCompacted {
+            #[serde(default)]
+            text: String,
+            tokens: Option<EventTokens>,
+        },
+        #[serde(rename = "hook/notice")]
+        HookNotice {
+            #[serde(default)]
+            text: String,
+            tool: Option<String>,
+            ok: Option<bool>,
+        },
+    }
 }
 
 impl SessionEventKind {
@@ -991,21 +895,18 @@ impl SessionEventKind {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionEvent {
-    pub seq: i64,
-    /// Increases when this step's streaming text or input changes; independent of transport delivery order.
-    pub revision: i64,
-    pub time: i64,
-    pub run: Option<String>,
-    pub under: Option<i64>,
-    pub thread_id: Option<String>,
-    #[serde(flatten)]
-    pub kind: SessionEventKind,
+crate::wire_types! {
+    pub struct SessionEvent {
+        pub seq: i64,
+        /// Increases when this step's streaming text or input changes; independent of transport delivery order.
+        pub revision: i64,
+        pub time: i64,
+        pub run: Option<String>,
+        pub under: Option<i64>,
+        pub thread_id: Option<String>,
+        #[serde(flatten)]
+        pub kind: SessionEventKind,
+    }
 }
 
 impl SessionEvent {
@@ -1169,163 +1070,111 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct RunTrigger {
-    pub kind: RunTriggerKind,
-    pub message: Option<String>,
-    /// Where the input was said and its reply belongs.
-    pub channel: Option<String>,
-    pub cron: Option<String>,
-    pub missed: Option<bool>,
-}
+crate::wire_types! {
+    pub struct RunTrigger {
+        pub kind: RunTriggerKind,
+        pub message: Option<String>,
+        /// Where the input was said and its reply belongs.
+        pub channel: Option<String>,
+        pub cron: Option<String>,
+        pub missed: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Run {
-    /// The external worker disconnected before acknowledging its changes.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub needs_reconciliation: bool,
-    pub id: String,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub session: SessionId,
-    pub subagents: Option<SessionSubagents>,
-    pub triggered_by: RunTrigger,
-    pub heard: Vec<String>,
-    pub started_at: i64,
-    pub ended_at: Option<i64>,
-    pub outcome: Option<Outcome>,
-    pub summary: String,
-    pub spent: Option<Spent>,
-    /// Settings fix target when this run failed because of a known configuration gap.
-    #[serde(default)]
-    pub fix: Option<Missing>,
-}
+    pub struct Run {
+        /// The external worker disconnected before acknowledging its changes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub needs_reconciliation: bool,
+        pub id: String,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub session: SessionId,
+        pub subagents: Option<SessionSubagents>,
+        pub triggered_by: RunTrigger,
+        pub heard: Vec<String>,
+        pub started_at: i64,
+        pub ended_at: Option<i64>,
+        pub outcome: Option<Outcome>,
+        pub summary: String,
+        pub spent: Option<Spent>,
+        /// Settings fix target when this run failed because of a known configuration gap.
+        #[serde(default)]
+        pub fix: Option<Missing>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionPhaseChanged {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub phase: Phase,
-    pub channel: Option<String>,
-    pub spent: Option<Spent>,
-    pub brief: Option<String>,
-}
+    pub struct FactSessionPhaseChanged {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub phase: Phase,
+        pub channel: Option<String>,
+        pub spent: Option<Spent>,
+        pub brief: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionSubagentsChanged {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub subagents: Option<SessionSubagents>,
-}
+    pub struct FactSessionSubagentsChanged {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub subagents: Option<SessionSubagents>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionChanged {
-    pub at: i64,
-    pub session: Session,
-}
+    pub struct FactSessionChanged {
+        pub at: i64,
+        pub session: Session,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionLeft {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub closed: Option<SessionClose>,
-    pub merged: Option<i64>,
-}
+    pub struct FactSessionLeft {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub closed: Option<SessionClose>,
+        pub merged: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionToolChanged {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub connection: ToolConnection,
-}
+    pub struct FactSessionToolChanged {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub connection: ToolConnection,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactSessionToolsReset {
-    pub at: i64,
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-}
+    pub struct FactSessionToolsReset {
+        pub at: i64,
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+    }
 
-/// A computer the farm's helpers work on. Today the one this server runs on; others join from the command line.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct Machine {
-    pub id: String,
-    pub name: String,
-    /// The server's own machine: its helpers run in the server's process.
-    pub here: bool,
-    /// Reachable now: the server can hire helpers on it.
-    pub online: bool,
-    pub joined_at: i64,
-    #[serde(default)]
-    pub platform: Option<MachinePlatform>,
-    #[serde(default)]
-    pub status: Option<MachineStatus>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-    pub ephemeral: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
-    pub runtimes: Vec<String>,
-}
+    /// A computer the farm's helpers work on. Today the one this server runs on; others join from the command line.
+    #[derive(Default)]
+    pub struct Machine {
+        pub id: String,
+        pub name: String,
+        /// The server's own machine: its helpers run in the server's process.
+        pub here: bool,
+        /// Reachable now: the server can hire helpers on it.
+        pub online: bool,
+        pub joined_at: i64,
+        #[serde(default)]
+        pub platform: Option<MachinePlatform>,
+        #[serde(default)]
+        pub status: Option<MachineStatus>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub ephemeral: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+        pub runtimes: Vec<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactMachineChanged {
-    pub at: i64,
-    pub machine: Machine,
-}
+    pub struct FactMachineChanged {
+        pub at: i64,
+        pub machine: Machine,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct FactMachineRemoved {
-    pub at: i64,
-    pub id: String,
+    pub struct FactMachineRemoved {
+        pub at: i64,
+        pub id: String,
+    }
 }
 
 /// `PhaseResting` where nothing else is taken: its `_tag` written.
@@ -1337,58 +1186,39 @@ pub enum PhaseRestingOnly {
     Resting(PhaseResting),
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionStopInput {
-    pub id: String,
-}
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct SessionStopInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionListInput {
-    pub profile: Option<String>,
-    pub controller: Option<SessionController>,
-}
+    #[derive(Default)]
+    pub struct SessionListInput {
+        pub profile: Option<String>,
+        pub controller: Option<SessionController>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionGetInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct SessionGetInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionEventListInput {
-    pub id: String,
-    pub run: Option<String>,
-    pub before_seq: Option<i64>,
-    pub after_seq: Option<i64>,
-    pub limit: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct SessionEventListInput {
+        pub id: String,
+        pub run: Option<String>,
+        pub before_seq: Option<i64>,
+        pub after_seq: Option<i64>,
+        pub limit: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectoryRunView {
-    pub run: Option<String>,
-    pub asked: Option<SessionEvent>,
-    pub steps: Vec<SessionEvent>,
-    /// This run's own footer numbers (`runs` is 1); idle waits between turns are not model or tool time.
-    pub summary: TrajectorySummary,
+    pub struct TrajectoryRunView {
+        pub run: Option<String>,
+        pub asked: Option<SessionEvent>,
+        pub steps: Vec<SessionEvent>,
+        /// This run's own footer numbers (`runs` is 1); idle waits between turns are not model or tool time.
+        pub summary: TrajectorySummary,
+    }
 }
 
 crate::wire_enum! {
@@ -1399,124 +1229,84 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectoryLaneSpan {
-    pub lane: TrajectoryWaterfallLane,
-    pub start: i64,
-    pub end: i64,
-    pub seq: i64,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct TrajectoryLaneSpan {
+        pub lane: TrajectoryWaterfallLane,
+        pub start: i64,
+        pub end: i64,
+        pub seq: i64,
+    }
 
-/// One run on the waterfall: its time range and its share of the track's width.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectoryWaterfallRun {
-    pub start: i64,
-    pub end: i64,
-    /// Fraction of the track (all shares sum to 1); extreme duration ratios are damped so short runs stay legible.
-    pub share: f64,
-}
+    /// One run on the waterfall: its time range and its share of the track's width.
+    pub struct TrajectoryWaterfallRun {
+        pub start: i64,
+        pub end: i64,
+        /// Fraction of the track (all shares sum to 1); extreme duration ratios are damped so short runs stay legible.
+        pub share: f64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectoryWaterfall {
-    pub runs: Vec<TrajectoryWaterfallRun>,
-    pub spans: Vec<TrajectoryLaneSpan>,
-}
+    #[derive(Default)]
+    pub struct TrajectoryWaterfall {
+        pub runs: Vec<TrajectoryWaterfallRun>,
+        pub spans: Vec<TrajectoryLaneSpan>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectorySummary {
-    pub runs: i64,
-    pub steps: i64,
-    pub model_ms: i64,
-    pub tool_ms: i64,
-    pub input: i64,
-    pub cache_read: i64,
-    pub output: i64,
-}
+    #[derive(Default, Eq)]
+    pub struct TrajectorySummary {
+        pub runs: i64,
+        pub steps: i64,
+        pub model_ms: i64,
+        pub tool_ms: i64,
+        pub input: i64,
+        pub cache_read: i64,
+        pub output: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectoryStepDuration {
-    pub seq: i64,
-    pub duration_ms: i64,
-}
+    #[derive(Eq)]
+    pub struct TrajectoryStepDuration {
+        pub seq: i64,
+        pub duration_ms: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TrajectoryStepMeta {
-    pub seq: i64,
-    pub duration_ms: i64,
-    pub readable_input: Option<String>,
-    pub collapsed_summary: Option<String>,
-}
+    #[derive(Eq)]
+    pub struct TrajectoryStepMeta {
+        pub seq: i64,
+        pub duration_ms: i64,
+        pub readable_input: Option<String>,
+        pub collapsed_summary: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionTrajectoryProjection {
-    pub shown: Vec<SessionEvent>,
-    pub runs: Vec<TrajectoryRunView>,
-    pub waterfall: TrajectoryWaterfall,
-    pub summary: TrajectorySummary,
-    pub step_durations: Vec<TrajectoryStepDuration>,
-    pub step_meta: Vec<TrajectoryStepMeta>,
-    pub telemetry: SessionTelemetry,
-}
+    #[derive(Default)]
+    pub struct SessionTrajectoryProjection {
+        pub shown: Vec<SessionEvent>,
+        pub runs: Vec<TrajectoryRunView>,
+        pub waterfall: TrajectoryWaterfall,
+        pub summary: TrajectorySummary,
+        pub step_durations: Vec<TrajectoryStepDuration>,
+        pub step_meta: Vec<TrajectoryStepMeta>,
+        pub telemetry: SessionTelemetry,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ActivityStep {
-    pub step: SessionEvent,
-    pub duration_ms: Option<i64>,
-}
+    pub struct ActivityStep {
+        pub step: SessionEvent,
+        pub duration_ms: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ActivityEditedFile {
-    pub path: String,
-    pub line: Option<i64>,
-    pub can_diff: bool,
-}
+    #[derive(Eq)]
+    pub struct ActivityEditedFile {
+        pub path: String,
+        pub line: Option<i64>,
+        pub can_diff: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ActivityCommandPreview {
-    pub seq: i64,
-    pub command: String,
-    pub running: bool,
-    pub failed: bool,
+    #[derive(Eq)]
+    pub struct ActivityCommandPreview {
+        pub seq: i64,
+        pub command: String,
+        pub running: bool,
+        pub failed: bool,
+    }
 }
 
 crate::wire_enum! {
@@ -1529,84 +1319,70 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TodoStep {
-    pub title: String,
-    pub status: TodoStepStatus,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct TodoStep {
+        pub title: String,
+        pub status: TodoStepStatus,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TodoChecklist {
-    pub seq: i64,
-    pub steps: Vec<TodoStep>,
-    pub done_count: i64,
-    pub in_progress_count: i64,
-    pub failed_count: i64,
-    pub total_count: i64,
-    pub active_step: Option<TodoStep>,
-}
+    #[derive(Eq)]
+    pub struct TodoChecklist {
+        pub seq: i64,
+        pub steps: Vec<TodoStep>,
+        pub done_count: i64,
+        pub in_progress_count: i64,
+        pub failed_count: i64,
+        pub total_count: i64,
+        pub active_step: Option<TodoStep>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ActivitySummary {
-    pub total_steps: i64,
-    pub thinking_count: i64,
-    pub read_count: i64,
-    pub search_count: i64,
-    pub edit_count: i64,
-    pub command_count: i64,
-    pub other_tool_count: i64,
-    pub total_tools: i64,
-    pub running_count: i64,
-    pub failed_count: i64,
-    pub started_at: i64,
-    pub duration_ms: i64,
-    pub edited_files: Vec<ActivityEditedFile>,
-    pub latest_command: Option<ActivityCommandPreview>,
-}
+    #[derive(Default, Eq)]
+    pub struct ActivitySummary {
+        pub total_steps: i64,
+        pub thinking_count: i64,
+        pub read_count: i64,
+        pub search_count: i64,
+        pub edit_count: i64,
+        pub command_count: i64,
+        pub other_tool_count: i64,
+        pub total_tools: i64,
+        pub running_count: i64,
+        pub failed_count: i64,
+        pub started_at: i64,
+        pub duration_ms: i64,
+        pub edited_files: Vec<ActivityEditedFile>,
+        pub latest_command: Option<ActivityCommandPreview>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ChatFeedItem {
-    #[serde(rename_all = "camelCase")]
-    Step {
-        key: String,
-        step: SessionEvent,
-        duration_ms: Option<i64>,
-        trailing: bool,
-    },
-    #[serde(rename_all = "camelCase")]
-    Activity {
-        key: String,
-        steps: Vec<ActivityStep>,
-        summary: ActivitySummary,
-        trailing: bool,
-    },
-    /// A subagent (`Task`) call with every step it ran (`SessionEvent::under` leads to it), folded under it.
-    #[serde(rename_all = "camelCase")]
-    Subagent {
-        key: String,
-        task: SessionEvent,
-        /// From the call until the first step after the group.
-        duration_ms: Option<i64>,
-        steps: Vec<ActivityStep>,
-        summary: ActivitySummary,
-        trailing: bool,
-    },
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum ChatFeedItem {
+        #[serde(rename_all = "camelCase")]
+        Step {
+            key: String,
+            step: SessionEvent,
+            duration_ms: Option<i64>,
+            trailing: bool,
+        },
+        #[serde(rename_all = "camelCase")]
+        Activity {
+            key: String,
+            steps: Vec<ActivityStep>,
+            summary: ActivitySummary,
+            trailing: bool,
+        },
+        /// A subagent (`Task`) call with every step it ran (`SessionEvent::under` leads to it), folded under it.
+        #[serde(rename_all = "camelCase")]
+        Subagent {
+            key: String,
+            task: SessionEvent,
+            /// From the call until the first step after the group.
+            duration_ms: Option<i64>,
+            steps: Vec<ActivityStep>,
+            summary: ActivitySummary,
+            trailing: bool,
+        },
+    }
 }
 
 /// An ANSI colour a command wrote, by its SGR number (30–37 and the bright 90–97).
@@ -1632,17 +1408,15 @@ pub enum TerminalColor {
     BrightWhite,
 }
 
-/// A run of command output in one style; escape sequences are already read.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalSpan {
-    pub text: String,
-    pub color: Option<TerminalColor>,
-    pub bold: bool,
-    pub dim: bool,
+crate::wire_types! {
+    /// A run of command output in one style; escape sequences are already read.
+    #[derive(Eq)]
+    pub struct TerminalSpan {
+        pub text: String,
+        pub color: Option<TerminalColor>,
+        pub bold: bool,
+        pub dim: bool,
+    }
 }
 
 /// One line of command output.
@@ -1662,72 +1436,71 @@ pub struct ToolField {
     pub value: String,
 }
 
-/// What a tool call does, read from its input (and output): the chat's tool cards and permission cards show this
-/// instead of raw JSON.
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ToolPreview {
-    /// This one edit (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`) as a unified patch built from its own strings,
-    /// not the file's working-tree diff.
-    #[serde(rename_all = "camelCase")]
-    Edit {
-        path: String,
-        patch: String,
-        added: i64,
-        removed: i64,
-        /// Rows a unified diff view needs for the patch (the longer side of each hunk plus its header).
-        rows: i64,
-        /// The whole file was written (`Write`).
-        created: bool,
-    },
-    /// A shell command and what it printed. `BashOutput` / `KillShell` name the background shell in `shell`.
-    #[serde(rename_all = "camelCase")]
-    Command {
-        command: String,
-        cwd: Option<String>,
-        description: Option<String>,
-        /// Started in the background; `shell` is the id later calls read it by.
-        background: bool,
-        shell: Option<String>,
-        exit_code: Option<i64>,
-        output: Vec<TerminalLine>,
-        /// Earlier lines left out of `output`.
-        hidden_lines: i64,
-    },
-    /// A subagent call: what it was asked.
-    #[serde(rename_all = "camelCase")]
-    Subagent {
-        description: Option<String>,
-        prompt: String,
-        agent: Option<String>,
-    },
-    /// A file read.
-    #[serde(rename_all = "camelCase")]
-    Read { path: String, line: Option<i64> },
-    /// Any other call: its input as key/value lines.
-    #[serde(rename_all = "camelCase")]
-    Fields { fields: Vec<ToolField> },
-    /// A plan proposed in plan mode (`ExitPlanMode`) and what the user did with it; it stays readable in the history.
-    #[serde(rename_all = "camelCase")]
-    Plan {
-        plan: String,
-        outcome: PlanOutcome,
-        /// What the user asked to change when they kept planning.
-        feedback: Option<String>,
-    },
-    /// A page fetched (`url`) or a web search (`query`), and the start of what came back.
-    #[serde(rename_all = "camelCase")]
-    Web {
-        url: Option<String>,
-        query: Option<String>,
-        excerpt: Option<String>,
-    },
-    /// A tool of an MCP server (`mcp__<server>__<tool>`), with its input as key/value lines.
-    #[serde(rename_all = "camelCase")]
-    Mcp { server: String, tool: String, fields: Vec<ToolField> },
+crate::wire_types! {
+    /// What a tool call does, read from its input (and output): the chat's tool cards and permission cards show this
+    /// instead of raw JSON.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum ToolPreview {
+        /// This one edit (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`) as a unified patch built from its own strings,
+        /// not the file's working-tree diff.
+        #[serde(rename_all = "camelCase")]
+        Edit {
+            path: String,
+            patch: String,
+            added: i64,
+            removed: i64,
+            /// Rows a unified diff view needs for the patch (the longer side of each hunk plus its header).
+            rows: i64,
+            /// The whole file was written (`Write`).
+            created: bool,
+        },
+        /// A shell command and what it printed. `BashOutput` / `KillShell` name the background shell in `shell`.
+        #[serde(rename_all = "camelCase")]
+        Command {
+            command: String,
+            cwd: Option<String>,
+            description: Option<String>,
+            /// Started in the background; `shell` is the id later calls read it by.
+            background: bool,
+            shell: Option<String>,
+            exit_code: Option<i64>,
+            output: Vec<TerminalLine>,
+            /// Earlier lines left out of `output`.
+            hidden_lines: i64,
+        },
+        /// A subagent call: what it was asked.
+        #[serde(rename_all = "camelCase")]
+        Subagent {
+            description: Option<String>,
+            prompt: String,
+            agent: Option<String>,
+        },
+        /// A file read.
+        #[serde(rename_all = "camelCase")]
+        Read { path: String, line: Option<i64> },
+        /// Any other call: its input as key/value lines.
+        #[serde(rename_all = "camelCase")]
+        Fields { fields: Vec<ToolField> },
+        /// A plan proposed in plan mode (`ExitPlanMode`) and what the user did with it; it stays readable in the history.
+        #[serde(rename_all = "camelCase")]
+        Plan {
+            plan: String,
+            outcome: PlanOutcome,
+            /// What the user asked to change when they kept planning.
+            feedback: Option<String>,
+        },
+        /// A page fetched (`url`) or a web search (`query`), and the start of what came back.
+        #[serde(rename_all = "camelCase")]
+        Web {
+            url: Option<String>,
+            query: Option<String>,
+            excerpt: Option<String>,
+        },
+        /// A tool of an MCP server (`mcp__<server>__<tool>`), with its input as key/value lines.
+        #[serde(rename_all = "camelCase")]
+        Mcp { server: String, tool: String, fields: Vec<ToolField> },
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1739,52 +1512,42 @@ pub enum PlanOutcome {
     KeptPlanning,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ToolTarget {
-    pub path: String,
-    pub line: Option<i64>,
-    pub can_diff: bool,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct ToolTarget {
+        pub path: String,
+        pub line: Option<i64>,
+        pub can_diff: bool,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ToolDetails {
-    pub headline: String,
-    pub formatted_input: String,
-    pub output_lines: i64,
-}
+    #[derive(Eq)]
+    pub struct ToolDetails {
+        pub headline: String,
+        pub formatted_input: String,
+        pub output_lines: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatTelemetry {
-    pub cached_read: i64,
-    pub uncached_input: i64,
-    pub total_input: i64,
-    pub output: i64,
-    pub reasoning: i64,
-    pub context_used: i64,
-    pub context_window: i64,
-    pub context_pct: i64,
-    pub cache_hit_pct: i64,
-    pub turns: i64,
-    pub tool_count: i64,
-    pub has_data: bool,
-    /// The session's reported cost so far, in millionths of a US dollar (0 when no turn reported one).
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<i64>", optional))]
-    pub cost_micros: i64,
-    /// The last turn that reported a cost.
-    pub last_turn_cost_micros: Option<i64>,
+    #[derive(Default, Eq)]
+    pub struct ChatTelemetry {
+        pub cached_read: i64,
+        pub uncached_input: i64,
+        pub total_input: i64,
+        pub output: i64,
+        pub reasoning: i64,
+        pub context_used: i64,
+        pub context_window: i64,
+        pub context_pct: i64,
+        pub cache_hit_pct: i64,
+        pub turns: i64,
+        pub tool_count: i64,
+        pub has_data: bool,
+        /// The session's reported cost so far, in millionths of a US dollar (0 when no turn reported one).
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<i64>", optional))]
+        pub cost_micros: i64,
+        /// The last turn that reported a cost.
+        pub last_turn_cost_micros: Option<i64>,
+    }
 }
 
 crate::wire_enum! {
@@ -1796,41 +1559,31 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct BoardTextToken {
-    pub kind: BoardTextTokenKind,
-    pub value: String,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    pub struct BoardTextToken {
+        pub kind: BoardTextTokenKind,
+        pub value: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatToolStepProjection {
-    pub seq: i64,
-    pub target: Option<ToolTarget>,
-    pub details: ToolDetails,
-    pub todo: Option<TodoChecklist>,
-    /// Edits, commands and subagent calls in their own shape; other calls have none.
-    pub preview: Option<ToolPreview>,
-}
+    #[derive(Eq)]
+    pub struct ChatToolStepProjection {
+        pub seq: i64,
+        pub target: Option<ToolTarget>,
+        pub details: ToolDetails,
+        pub todo: Option<TodoChecklist>,
+        /// Edits, commands and subagent calls in their own shape; other calls have none.
+        pub preview: Option<ToolPreview>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatSessionProjection {
-    pub visible_steps: Vec<SessionEvent>,
-    pub feed_items: Vec<ChatFeedItem>,
-    pub latest_todos: Option<TodoChecklist>,
-    pub telemetry: ChatTelemetry,
-    pub tool_entries: Vec<ChatToolStepProjection>,
+    #[derive(Default)]
+    pub struct ChatSessionProjection {
+        pub visible_steps: Vec<SessionEvent>,
+        pub feed_items: Vec<ChatFeedItem>,
+        pub latest_todos: Option<TodoChecklist>,
+        pub telemetry: ChatTelemetry,
+        pub tool_entries: Vec<ChatToolStepProjection>,
+    }
 }
 
 /// The visible steps from `from` on, replacing those the projection had there.
@@ -1860,149 +1613,104 @@ pub struct ChatToolSplice {
     pub entries: Vec<ChatToolStepProjection>,
 }
 
-/// How one event changed a watcher's [`ChatSessionProjection`]: each list keeps its items before `from` and takes the
-/// rest from the splice. Applying every delta to the `History` snapshot gives exactly the projection of the same events.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct ChatProjectionDelta {
-    pub visible: ChatStepSplice,
-    pub feed: ChatFeedSplice,
-    pub tools: ChatToolSplice,
-    pub latest_todos: Option<TodoChecklist>,
-    pub telemetry: ChatTelemetry,
-}
+crate::wire_types! {
+    /// How one event changed a watcher's [`ChatSessionProjection`]: each list keeps its items before `from` and takes the
+    /// rest from the splice. Applying every delta to the `History` snapshot gives exactly the projection of the same events.
+    #[derive(Default)]
+    pub struct ChatProjectionDelta {
+        pub visible: ChatStepSplice,
+        pub feed: ChatFeedSplice,
+        pub tools: ChatToolSplice,
+        pub latest_todos: Option<TodoChecklist>,
+        pub telemetry: ChatTelemetry,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionEventPage {
-    pub events: Vec<SessionEvent>,
-    pub has_more: bool,
-    pub oldest_seq: Option<i64>,
-    pub newest_seq: Option<i64>,
-    /// The server's projection of `events`: what the trajectory views draw (they never fold events themselves).
-    pub trajectory: SessionTrajectoryProjection,
-}
+    #[derive(Default)]
+    pub struct SessionEventPage {
+        pub events: Vec<SessionEvent>,
+        pub has_more: bool,
+        pub oldest_seq: Option<i64>,
+        pub newest_seq: Option<i64>,
+        /// The server's projection of `events`: what the trajectory views draw (they never fold events themselves).
+        pub trajectory: SessionTrajectoryProjection,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionBindingInput {
-    pub id: String,
-    pub binding: ContextRef,
-}
+    pub struct SessionBindingInput {
+        pub id: String,
+        pub binding: ContextRef,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionContextFile {
-    pub path: String,
-    pub start_line: Option<i64>,
-    pub end_line: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct SessionContextFile {
+        pub path: String,
+        pub start_line: Option<i64>,
+        pub end_line: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionOpenWorkspaceInput {
-    pub session_id: Option<String>,
-    pub runtime: String,
-    pub profile: Option<String>,
-    #[serde(default)]
-    pub cwd: Option<String>,
-    pub repo: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub permission_mode: Option<SessionPermissionMode>,
-    pub title: Option<String>,
-}
+    #[derive(Default)]
+    pub struct SessionOpenWorkspaceInput {
+        pub session_id: Option<String>,
+        pub runtime: String,
+        pub profile: Option<String>,
+        #[serde(default)]
+        pub cwd: Option<String>,
+        pub repo: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+        pub permission_mode: Option<SessionPermissionMode>,
+        pub title: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionCloseWorkspaceInput {
-    pub id: String,
-}
+    #[derive(Default)]
+    pub struct SessionCloseWorkspaceInput {
+        pub id: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionWorkspace {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-    pub id: SessionId,
-    pub session: Session,
-    pub title: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub permission_mode: SessionPermissionMode,
-}
+    pub struct SessionWorkspace {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        pub id: SessionId,
+        pub session: Session,
+        pub title: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+        pub permission_mode: SessionPermissionMode,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSendInput {
-    pub id: String,
-    pub text: String,
-    pub attachments: Option<Vec<String>>,
-    pub context_files: Option<Vec<SessionContextFile>>,
-    /// Chosen by the client for this message; the `user/message` step it records carries it back.
-    pub send_key: Option<String>,
-}
+    #[derive(Default)]
+    pub struct SessionSendInput {
+        pub id: String,
+        pub text: String,
+        pub attachments: Option<Vec<String>>,
+        pub context_files: Option<Vec<SessionContextFile>>,
+        /// Chosen by the client for this message; the `user/message` step it records carries it back.
+        pub send_key: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionRespondPermissionInput {
-    pub id: String,
-    pub request_id: String,
-    pub decision: SessionPermissionDecision,
-    pub message: Option<String>,
-}
+    pub struct SessionRespondPermissionInput {
+        pub id: String,
+        pub request_id: String,
+        pub decision: SessionPermissionDecision,
+        pub message: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionRespondInteractionInput {
-    pub id: String,
-    pub request_id: String,
-    pub option_id: Option<String>,
-    /// The options picked on a `multiSelect` question.
-    pub option_ids: Option<Vec<String>>,
-    pub text: Option<String>,
-    pub cancelled: Option<bool>,
-}
+    #[derive(Default)]
+    pub struct SessionRespondInteractionInput {
+        pub id: String,
+        pub request_id: String,
+        pub option_id: Option<String>,
+        /// The options picked on a `multiSelect` question.
+        pub option_ids: Option<Vec<String>>,
+        pub text: Option<String>,
+        pub cancelled: Option<bool>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSetConfigInput {
-    pub id: String,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub permission_mode: Option<SessionPermissionMode>,
+    #[derive(Default)]
+    pub struct SessionSetConfigInput {
+        pub id: String,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+        pub permission_mode: Option<SessionPermissionMode>,
+    }
 }
 
 crate::wire_enum! {
@@ -2021,213 +1729,150 @@ crate::wire_enum! {
     }
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSwarmMember {
-    pub name: String,
-    pub conversation_id: String,
-    pub role: SessionSwarmRole,
-    pub state: SessionSwarmMemberState,
-    pub wake_mode: Option<String>,
-    pub wait_since: Option<i64>,
-    pub model: Option<String>,
-    pub workspace_mode: Option<String>,
-    pub workspace: Option<String>,
-    pub diff_added: Option<i64>,
-    pub diff_removed: Option<i64>,
-    pub task: Option<String>,
-}
+crate::wire_types! {
+    pub struct SessionSwarmMember {
+        pub name: String,
+        pub conversation_id: String,
+        pub role: SessionSwarmRole,
+        pub state: SessionSwarmMemberState,
+        pub wake_mode: Option<String>,
+        pub wait_since: Option<i64>,
+        pub model: Option<String>,
+        pub workspace_mode: Option<String>,
+        pub workspace: Option<String>,
+        pub diff_added: Option<i64>,
+        pub diff_removed: Option<i64>,
+        pub task: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSwarmThread {
-    pub id: String,
-    pub title: String,
-    pub goal: Option<String>,
-    pub members: Vec<String>,
-}
+    #[derive(Default)]
+    pub struct SessionSwarmThread {
+        pub id: String,
+        pub title: String,
+        pub goal: Option<String>,
+        pub members: Vec<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSwarmOverview {
-    pub goal_title: Option<String>,
-    pub goal_line: Option<String>,
-    pub threads: Vec<SessionSwarmThread>,
-    pub tasks: std::collections::BTreeMap<String, String>,
-}
+    #[derive(Default)]
+    pub struct SessionSwarmOverview {
+        pub goal_title: Option<String>,
+        pub goal_line: Option<String>,
+        pub threads: Vec<SessionSwarmThread>,
+        pub tasks: std::collections::BTreeMap<String, String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSwarmMessage {
-    pub seq: i64,
-    pub agent: String,
-    pub text: String,
-    pub time: String,
-    pub kind: Option<String>,
-}
+    #[derive(Default)]
+    pub struct SessionSwarmMessage {
+        pub seq: i64,
+        pub agent: String,
+        pub text: String,
+        pub time: String,
+        pub kind: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSwarmState {
-    pub swarm_id: String,
-    pub title: Option<String>,
-    pub working_count: i64,
-    pub active_count: i64,
-    pub members: Vec<SessionSwarmMember>,
-    pub overview: Option<SessionSwarmOverview>,
-    pub messages: Vec<SessionSwarmMessage>,
-    pub total_messages: i64,
-}
+    #[derive(Default)]
+    pub struct SessionSwarmState {
+        pub swarm_id: String,
+        pub title: Option<String>,
+        pub working_count: i64,
+        pub active_count: i64,
+        pub members: Vec<SessionSwarmMember>,
+        pub overview: Option<SessionSwarmOverview>,
+        pub messages: Vec<SessionSwarmMessage>,
+        pub total_messages: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionChildToolCall {
-    pub name: String,
-    pub args: Option<String>,
-}
+    #[derive(Default)]
+    pub struct SessionChildToolCall {
+        pub name: String,
+        pub args: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionChildStep {
-    pub step_index: i64,
-    pub source: String,
-    pub kind: String,
-    pub status: Option<String>,
-    pub created_at: Option<String>,
-    pub model: Option<String>,
-    pub thinking: Option<String>,
-    pub content: Option<String>,
-    pub error: Option<String>,
-    pub tool_calls: Vec<SessionChildToolCall>,
-    pub input_tokens: Option<i64>,
-    pub cache_read_tokens: Option<i64>,
-    pub output_tokens: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct SessionChildStep {
+        pub step_index: i64,
+        pub source: String,
+        pub kind: String,
+        pub status: Option<String>,
+        pub created_at: Option<String>,
+        pub model: Option<String>,
+        pub thinking: Option<String>,
+        pub content: Option<String>,
+        pub error: Option<String>,
+        pub tool_calls: Vec<SessionChildToolCall>,
+        pub input_tokens: Option<i64>,
+        pub cache_read_tokens: Option<i64>,
+        pub output_tokens: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionChildTranscriptInput {
-    pub id: String,
-    pub conversation_id: String,
-    pub limit: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct SessionChildTranscriptInput {
+        pub id: String,
+        pub conversation_id: String,
+        pub limit: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionChildTranscript {
-    pub conversation_id: String,
-    pub steps: Vec<SessionChildStep>,
-}
+    #[derive(Default)]
+    pub struct SessionChildTranscript {
+        pub conversation_id: String,
+        pub steps: Vec<SessionChildStep>,
+    }
 
-/// Request to manually compact conversation context for a session.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionCompactInput {
-    pub id: String,
-}
+    /// Request to manually compact conversation context for a session.
+    #[derive(Default)]
+    pub struct SessionCompactInput {
+        pub id: String,
+    }
 
-/// Result of manually compacting conversation context for a session.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionCompactResult {
-    pub id: String,
-    pub compacted: bool,
-    pub summary: Option<String>,
-    pub reason: Option<String>,
-}
+    /// Result of manually compacting conversation context for a session.
+    #[derive(Default)]
+    pub struct SessionCompactResult {
+        pub id: String,
+        pub compacted: bool,
+        pub summary: Option<String>,
+        pub reason: Option<String>,
+    }
 
-/// Request to execute a durable CodeMode JavaScript task within a session's context.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionRunCodeInput {
-    pub id: String,
-    pub script: String,
-    pub seed: Option<crate::JsNumber>,
-    pub timeout_ms: Option<i64>,
-    pub max_steps: Option<i64>,
-}
+    /// Request to execute a durable CodeMode JavaScript task within a session's context.
+    #[derive(Default)]
+    pub struct SessionRunCodeInput {
+        pub id: String,
+        pub script: String,
+        pub seed: Option<crate::JsNumber>,
+        pub timeout_ms: Option<i64>,
+        pub max_steps: Option<i64>,
+    }
 
-/// Result of a durable CodeMode script execution.
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionRunCodeResult {
-    pub id: String,
-    pub task_id: String,
-    pub output_json: String,
-    pub executed_steps: i64,
-    pub replayed_calls: i64,
-    pub replayed_sleeps: i64,
-    pub virtual_now_ms: i64,
-}
+    /// Result of a durable CodeMode script execution.
+    #[derive(Default)]
+    pub struct SessionRunCodeResult {
+        pub id: String,
+        pub task_id: String,
+        pub output_json: String,
+        pub executed_steps: i64,
+        pub replayed_calls: i64,
+        pub replayed_sleeps: i64,
+        pub virtual_now_ms: i64,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionEvalRequest {
-    /// Target session or daemon profile id; defaults to the built-in daemon assistant when omitted.
-    pub id: Option<String>,
-    pub on: JsNumber,
-    pub want: String,
-}
+    #[derive(Default)]
+    pub struct SessionEvalRequest {
+        /// Target session or daemon profile id; defaults to the built-in daemon assistant when omitted.
+        pub id: Option<String>,
+        pub on: JsNumber,
+        pub want: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionEval {
-    pub id: String,
-    pub file: String,
-}
+    #[derive(Default)]
+    pub struct SessionEval {
+        pub id: String,
+        pub file: String,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionApprovalListInput {
-    pub id: Option<String>,
+    #[derive(Default)]
+    pub struct SessionApprovalListInput {
+        pub id: Option<String>,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2243,71 +1888,60 @@ pub struct SessionApproval {
     pub requested_at_ms: i64,
 }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionApprovalResolveInput {
-    pub id: String,
-    pub task_id: String,
-    pub tool_call_id: String,
-    pub approved: bool,
-    pub reason: Option<String>,
-}
+crate::wire_types! {
+    pub struct SessionApprovalResolveInput {
+        pub id: String,
+        pub task_id: String,
+        pub tool_call_id: String,
+        pub approved: bool,
+        pub reason: Option<String>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionWatchPayload {
-    pub id: String,
-    pub after_seq: Option<i64>,
-}
+    #[derive(Default)]
+    pub struct SessionWatchPayload {
+        pub id: String,
+        pub after_seq: Option<i64>,
+    }
 
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SessionWatchEvent {
-    #[serde(rename_all = "camelCase")]
-    State {
-        session: Session,
-        title: Option<String>,
-        model: Option<String>,
-        effort: Option<String>,
-        permission_mode: SessionPermissionMode,
-        pending_permissions: Vec<SessionPermissionRequest>,
-        pending_interactions: Vec<SessionInteractionRequest>,
-        tokens: Option<EventTokens>,
-        swarm: Option<SessionSwarmState>,
-        /// The slash commands the live runtime takes; empty when it lists none.
-        #[serde(default)]
-        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<SessionSlashCommand>>", optional))]
-        commands: Vec<SessionSlashCommand>,
-    },
-    #[serde(rename_all = "camelCase")]
-    /// The chat as it stands: the snapshot every later `Event` delta applies to.
-    History {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-        projection: ChatSessionProjection,
-    },
-    /// One trajectory event and how it changed the chat.
-    #[serde(rename_all = "camelCase")]
-    Event {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-        event: SessionEvent,
-        delta: ChatProjectionDelta,
-    },
-    #[serde(rename_all = "camelCase")]
-    Missing {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
-        session: SessionId,
-    },
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum SessionWatchEvent {
+        #[serde(rename_all = "camelCase")]
+        State {
+            session: Session,
+            title: Option<String>,
+            model: Option<String>,
+            effort: Option<String>,
+            permission_mode: SessionPermissionMode,
+            pending_permissions: Vec<SessionPermissionRequest>,
+            pending_interactions: Vec<SessionInteractionRequest>,
+            tokens: Option<EventTokens>,
+            swarm: Option<SessionSwarmState>,
+            /// The slash commands the live runtime takes; empty when it lists none.
+            #[serde(default)]
+            #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<SessionSlashCommand>>", optional))]
+            commands: Vec<SessionSlashCommand>,
+        },
+        #[serde(rename_all = "camelCase")]
+        /// The chat as it stands: the snapshot every later `Event` delta applies to.
+        History {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+            projection: ChatSessionProjection,
+        },
+        /// One trajectory event and how it changed the chat.
+        #[serde(rename_all = "camelCase")]
+        Event {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+            event: SessionEvent,
+            delta: ChatProjectionDelta,
+        },
+        #[serde(rename_all = "camelCase")]
+        Missing {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+            session: SessionId,
+        },
+    }
 }
 
 #[cfg(feature = "ts-gen")]
