@@ -185,6 +185,11 @@ audit-rust-ssot:
 audit-contract:
     vpx scripts/audit/ssot.ts
 
+# Advisory scan for state-explosion suspects, cognitive hotspots, blast radius and git co-change.
+[group('tool')]
+audit-hotspots *ARGS:
+    vpx scripts/audit/hotspots.ts {{ ARGS }}
+
 [group('audit')]
 deadcode:
     vpx scripts/audit/deadcode.ts
