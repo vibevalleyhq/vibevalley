@@ -75,6 +75,158 @@ pub fn permission_preview(tool: &str, input: Option<&str>) -> Option<ToolPreview
     (!fields.is_empty()).then_some(ToolPreview::Fields { fields })
 }
 
+/// Prepared syntax-highlighted tool output payload returned by [`prepare_tool_output_code`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedToolOutputCode {
+    pub code: String,
+    pub language: Option<String>,
+    pub meta: Option<String>,
+}
+
+fn language_from_path(raw: Option<&str>) -> Option<&'static str> {
+    let raw = raw?;
+    if raw.is_empty() {
+        return None;
+    }
+    let cleaned = raw.split(|c: char| c.is_whitespace() || matches!(c, ':' | '?' | '#')).next().unwrap_or(raw);
+    let dot = cleaned.rfind('.')?;
+    if dot + 1 >= cleaned.len() {
+        return None;
+    }
+    match cleaned[dot + 1..].to_ascii_lowercase().as_str() {
+        "md" | "markdown" => Some("markdown"),
+        "rs" => Some("rust"),
+        "ts" => Some("typescript"),
+        "tsx" => Some("tsx"),
+        "js" | "mjs" | "cjs" => Some("javascript"),
+        "jsx" => Some("jsx"),
+        "json" => Some("json"),
+        "toml" => Some("toml"),
+        "yaml" | "yml" => Some("yaml"),
+        "sh" | "bash" | "zsh" => Some("bash"),
+        "py" => Some("python"),
+        "css" => Some("css"),
+        "html" => Some("html"),
+        "xml" => Some("xml"),
+        "sql" => Some("sql"),
+        "swift" => Some("swift"),
+        "go" => Some("go"),
+        _ => None,
+    }
+}
+
+/// Parses a compact JSON object (1..=6 flat scalar keys, strings <= 240 chars without newlines)
+/// into key/value display rows for tool call cards.
+pub fn parse_compact_input_fields(raw: &str) -> Option<Vec<ToolField>> {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
+        return None;
+    }
+    let obj = serde_json::from_str::<Map<String, Value>>(trimmed).ok()?;
+    if obj.is_empty() || obj.len() > 6 {
+        return None;
+    }
+    let mut fields = Vec::with_capacity(obj.len());
+    for (key, val) in obj {
+        let value = match val {
+            Value::Null => "null".to_owned(),
+            Value::String(s) => {
+                if s.contains('\n') || s.chars().count() > FIELD_VALUE_CHARS {
+                    return None;
+                }
+                s
+            }
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            Value::Array(_) | Value::Object(_) => return None,
+        };
+        fields.push(ToolField { key, value });
+    }
+    Some(fields)
+}
+
+fn is_showing_lines_header(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("Showing lines ") else {
+        return false;
+    };
+    let Some((range, total)) = rest.split_once(" of ") else {
+        return false;
+    };
+    let Some((start, end)) = range.split_once('-') else {
+        return false;
+    };
+    !start.is_empty()
+        && start.bytes().all(|b| b.is_ascii_digit())
+        && !end.is_empty()
+        && end.bytes().all(|b| b.is_ascii_digit())
+        && !total.is_empty()
+        && total.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn strip_line_number_prefix(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || trimmed.as_bytes().get(digits) != Some(&b':') {
+        return None;
+    }
+    let after = &trimmed[digits + 1..];
+    Some(after.strip_prefix(' ').unwrap_or(after))
+}
+
+fn strip_headline_verb(headline: &str) -> &str {
+    for prefix in ["file ", "read ", "edit ", "write "] {
+        if headline.len() > prefix.len() && headline.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes()) {
+            return headline[prefix.len()..].trim_start();
+        }
+    }
+    headline
+}
+
+/// Prepares tool output text for syntax-highlighted rendering: strips `Showing lines X-Y of Z`
+/// headers, strips line-number prefixes when the first 5 lines are numbered, and infers language
+/// from `target_path`, `headline`, or valid JSON payload.
+pub fn prepare_tool_output_code(raw: &str, headline: &str, target_path: Option<&str>) -> Option<PreparedToolOutputCode> {
+    let trimmed = raw.trim_end();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = trimmed.split('\n').collect();
+    let (meta, body_lines) = if let Some(&first) = lines.first()
+        && is_showing_lines_header(first.trim())
+    {
+        (Some(first.trim().to_owned()), &lines[1..])
+    } else {
+        (None, &lines[..])
+    };
+    let numbered = !body_lines.is_empty() && body_lines.iter().take(5).all(|line| strip_line_number_prefix(line).is_some());
+    let code = if numbered {
+        body_lines
+            .iter()
+            .map(|line| strip_line_number_prefix(line).unwrap_or(line))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        body_lines.join("\n")
+    };
+
+    let headline_path = strip_headline_verb(headline);
+    let mut language = language_from_path(target_path)
+        .or_else(|| language_from_path(Some(headline_path)))
+        .map(str::to_owned);
+    if language.is_none() && !numbered {
+        let check = code.trim();
+        if ((check.starts_with('{') && check.ends_with('}')) || (check.starts_with('[') && check.ends_with(']')))
+            && serde_json::from_str::<Value>(check).is_ok()
+        {
+            language = Some("json".to_owned());
+        }
+    }
+    if language.is_none() && !numbered && meta.is_none() {
+        return None;
+    }
+    Some(PreparedToolOutputCode { code, language, meta })
+}
+
 fn input_fields(obj: &Map<String, Value>) -> Vec<ToolField> {
     let mut entries: Vec<(&String, &Value)> = obj.iter().collect();
     entries.sort_by(|a, b| a.0.cmp(b.0));
@@ -898,5 +1050,22 @@ mod tests {
             })
         );
         assert_eq!(permission_preview("WebFetch", Some("not json")), None);
+    }
+
+    #[test]
+    fn compact_input_fields_and_tool_output_code_prep_work() {
+        let fields = parse_compact_input_fields(r#"{"path":"src/lib.rs","limit":50,"ok":true}"#).expect("compact");
+        assert_eq!(fields.len(), 3);
+        assert_eq!(parse_compact_input_fields(r#"{"nested":{"a":1}}"#), None);
+        assert_eq!(parse_compact_input_fields(r#"{"multi":"a\nb"}"#), None);
+
+        let prepared = prepare_tool_output_code("Showing lines 1-2 of 10\n1: fn main() {}\n2: // ok", "Read src/main.rs", None).expect("prepared");
+        assert_eq!(prepared.meta.as_deref(), Some("Showing lines 1-2 of 10"));
+        assert_eq!(prepared.language.as_deref(), Some("rust"));
+        assert_eq!(prepared.code, "fn main() {}\n// ok");
+
+        let json_out = prepare_tool_output_code(r#"{"ok": true}"#, "Run check", None).expect("json");
+        assert_eq!(json_out.language.as_deref(), Some("json"));
+        assert_eq!(prepare_tool_output_code("plain text output", "Run check", None), None);
     }
 }

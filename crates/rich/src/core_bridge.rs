@@ -89,6 +89,14 @@ pub struct VvRepoNamePath {
     pub path: SharedString,
 }
 
+/// Prepared syntax-highlighted tool output returned by [`VvCore::prepare_tool_output_code`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvPreparedToolOutputCode {
+    pub code: SharedString,
+    pub language: Option<SharedString>,
+    pub meta: Option<SharedString>,
+}
+
 /// Synchronous core computation and projection helpers exported on `"vibevalley/rich"`.
 #[module]
 pub struct VvCore;
@@ -145,6 +153,20 @@ impl VvCore {
     /// key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more.
     pub fn permission_preview(tool: String, input: Option<String>) -> Option<Wire<ToolPreview>> {
         tool_preview::permission_preview(&tool, input.as_deref()).map(Wire)
+    }
+
+    /// Parses a compact JSON object (1..=6 flat scalar keys) into key/value rows for tool call cards.
+    pub fn parse_compact_input_fields(raw: String) -> Option<Wire<Vec<vibevalley_protocol::ToolField>>> {
+        tool_preview::parse_compact_input_fields(&raw).map(Wire)
+    }
+
+    /// Prepares tool output text for syntax-highlighted rendering (header/line-number stripping and language inference).
+    pub fn prepare_tool_output_code(raw: String, headline: String, target_path: Option<String>) -> Option<VvPreparedToolOutputCode> {
+        tool_preview::prepare_tool_output_code(&raw, &headline, target_path.as_deref()).map(|p| VvPreparedToolOutputCode {
+            code: p.code.into(),
+            language: p.language.map(SharedString::from),
+            meta: p.meta.map(SharedString::from),
+        })
     }
 
     /// Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a

@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -276,6 +276,13 @@ export interface VvPaletteRanking {
   noteIndices: number[];
   /** Session IDs across merged `sessions` + `live_sessions`, best first. */
   runIds: string[];
+}
+
+/** Prepared syntax-highlighted tool output returned by `VvCore::prepare_tool_output_code`. */
+export interface VvPreparedToolOutputCode {
+  code: string;
+  language?: string | null;
+  meta?: string | null;
 }
 
 /** One `(path, hint)` entry returned by `VvCore::disambiguate_repo_paths`. */
@@ -801,6 +808,10 @@ export interface VvCoreModule {
   githubRepositoryName: (input: string) => string | null;
   /** What a permission request for `tool` with JSON `input` asks to do: a command line, the patch, the path, or key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more. */
   permissionPreview: (tool: string, input?: string | null) => ToolPreview | null;
+  /** Parses a compact JSON object (1..=6 flat scalar keys) into key/value rows for tool call cards. */
+  parseCompactInputFields: (raw: string) => ToolField[] | null;
+  /** Prepares tool output text for syntax-highlighted rendering (header/line-number stripping and language inference). */
+  prepareToolOutputCode: (raw: string, headline: string, targetPath?: string | null) => VvPreparedToolOutputCode | null;
   /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
   /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */

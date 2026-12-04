@@ -36,42 +36,9 @@ import { ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
 
-const EXT_LANGUAGE: Readonly<Record<string, string>> = {
-  md: "markdown",
-  markdown: "markdown",
-  rs: "rust",
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  jsx: "jsx",
-  json: "json",
-  toml: "toml",
-  yaml: "yaml",
-  yml: "yaml",
-  sh: "bash",
-  bash: "bash",
-  zsh: "bash",
-  py: "python",
-  css: "css",
-  html: "html",
-  xml: "xml",
-  sql: "sql",
-  swift: "swift",
-  go: "go",
-};
-
-function languageFromPath(raw: string | undefined): string | undefined {
-  if (raw === undefined || raw.length === 0) return undefined;
-  const cleaned = raw.split(/[\s:?#]/u)[0] ?? raw;
-  const dot = cleaned.lastIndexOf(".");
-  if (dot < 0 || dot === cleaned.length - 1) return undefined;
-  const ext = cleaned.slice(dot + 1).toLowerCase();
-  return EXT_LANGUAGE[ext];
-}
-
-function parseCompactInputFields(raw: string): readonly { readonly key: string; readonly value: string }[] | undefined {
+function compactInputFields(raw: string): readonly { readonly key: string; readonly value: string }[] | undefined {
+  const native = coreBridge()?.parseCompactInputFields;
+  if (native) return native(raw) ?? undefined;
   const trimmed = raw.trim();
   if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
   try {
@@ -81,65 +48,15 @@ function parseCompactInputFields(raw: string): readonly { readonly key: string; 
     if (entries.length === 0 || entries.length > 6) return undefined;
     const fields: { key: string; value: string }[] = [];
     for (const [key, val] of entries) {
-      if (val === null) {
-        fields.push({ key, value: "null" });
-      } else if (typeof val === "string") {
-        if (val.includes("\n") || val.length > 240) return undefined;
-        fields.push({ key, value: val });
-      } else if (typeof val === "number" || typeof val === "boolean") {
-        fields.push({ key, value: String(val) });
-      } else {
-        return undefined;
-      }
+      if (val === null) fields.push({ key, value: "null" });
+      else if (typeof val === "string" && !val.includes("\n") && val.length <= 240) fields.push({ key, value: val });
+      else if (typeof val === "number" || typeof val === "boolean") fields.push({ key, value: String(val) });
+      else return undefined;
     }
     return fields;
   } catch {
     return undefined;
   }
-}
-
-const SHOWING_LINES_RE = /^Showing lines \d+-\d+ of \d+$/u;
-const NUMBERED_LINE_RE = /^\s*\d+:\s?(.*)$/u;
-
-function prepareToolOutputCode(
-  raw: string,
-  headline: string,
-  targetPath?: string,
-): { readonly code: string; readonly language?: string | undefined; readonly meta?: string | undefined } | undefined {
-  const trimmed = raw.trimEnd();
-  if (trimmed.length === 0) return undefined;
-  const lines = trimmed.split("\n");
-  let meta: string | undefined;
-  let bodyLines = lines;
-  if (lines[0] !== undefined && SHOWING_LINES_RE.test(lines[0].trim())) {
-    meta = lines[0].trim();
-    bodyLines = lines.slice(1);
-  }
-  const numbered = bodyLines.length > 0 && bodyLines.slice(0, 5).every((line) => NUMBERED_LINE_RE.test(line));
-  const code = numbered
-    ? bodyLines
-        .map((line) => {
-          const match = NUMBERED_LINE_RE.exec(line);
-          return match?.[1] ?? line;
-        })
-        .join("\n")
-    : bodyLines.join("\n");
-
-  const headlinePath = headline.replace(/^(?:File|Read|Edit|Write)\s+/iu, "");
-  let language = languageFromPath(targetPath) ?? languageFromPath(headlinePath);
-  if (language === undefined && !numbered) {
-    const check = code.trim();
-    if ((check.startsWith("{") && check.endsWith("}")) || (check.startsWith("[") && check.endsWith("]"))) {
-      try {
-        JSON.parse(check);
-        language = "json";
-      } catch {
-        // Not valid JSON; render as plain text.
-      }
-    }
-  }
-  if (language === undefined && !numbered && meta === undefined) return undefined;
-  return { code, language, meta };
 }
 
 function actionIconFor(action: ToolAction | undefined): IconName {
@@ -686,7 +603,7 @@ export function ToolCallCard(props: {
                                   <>
                                     <If when={details().formattedInput.length > 0}>
                                       {() => {
-                                        const compactFields = computed(() => parseCompactInputFields(details().formattedInput));
+                                        const compactFields = computed(() => compactInputFields(details().formattedInput));
                                         return (
                                           <If
                                             when={compactFields()}
@@ -731,7 +648,9 @@ export function ToolCallCard(props: {
                                     >
                                       {(out) => {
                                         const highlighted = computed(() =>
-                                          failed() ? undefined : prepareToolOutputCode(out(), details().headline, target()?.path),
+                                          failed()
+                                            ? undefined
+                                            : (coreBridge()?.prepareToolOutputCode?.(out(), details().headline, target()?.path ?? null) ?? undefined),
                                         );
                                         return (
                                           <View class="gap-1">
@@ -763,7 +682,9 @@ export function ToolCallCard(props: {
                                                 </Scroll>
                                               }
                                             >
-                                              {(hi) => <CodeBlock code={hi().code} language={hi().language} foldLines={14} selectable class="my-0" />}
+                                              {(hi) => (
+                                                <CodeBlock code={hi().code} language={hi().language ?? undefined} foldLines={14} selectable class="my-0" />
+                                              )}
                                             </If>
                                           </View>
                                         );
