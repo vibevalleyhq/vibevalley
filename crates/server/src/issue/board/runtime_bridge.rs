@@ -481,13 +481,15 @@ impl Board {
         if let Err(error) = sessions
             .settle_report(
                 &end.session,
-                outcome,
-                round.summary,
-                end.spent,
-                round.answer,
-                end.run_id,
-                end.failure_fix,
-                tx_hook,
+                crate::agent::runtime::session::ReportSettlement {
+                    outcome,
+                    summary: round.summary,
+                    spent: end.spent,
+                    answer: round.answer,
+                    run_id: end.run_id,
+                    fix: end.failure_fix,
+                    tx_hook,
+                },
             )
             .await
         {
@@ -559,7 +561,10 @@ impl Board {
                 IssueChange::DraftCleared,
             ),
         };
-        if let Err(err) = sessions.settle_report(&session, outcome, told, spent, None, None, None, None).await {
+        if let Err(err) = sessions
+            .settle_report(&session, crate::agent::runtime::session::ReportSettlement::new(outcome, told, spent))
+            .await
+        {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to settle report");
         }
         if let Err(e) = sessions.dismiss(&session.id).await {

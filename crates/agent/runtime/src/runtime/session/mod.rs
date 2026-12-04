@@ -19,8 +19,8 @@ mod workspace;
 
 pub use driver::{AgentProfileInfo, Drive, HelperPlace, Persona, RunMode, RuntimeDriver, SessionDriver};
 pub use engine::{
-    ActiveRunSnapshot, DraftEnd, Hire, OUTBOX_SESSION_REPORTED, OutboxSessionReported, PermissionEvent, RoundEnd, Rounds, SessionEngine, SessionLifecycleEvent,
-    combine_report_and_failure,
+    ActiveRunSnapshot, DraftEnd, Hire, OUTBOX_SESSION_REPORTED, OutboxSessionReported, PermissionEvent, ReportSettlement, RoundEnd, Rounds, SessionEngine,
+    SessionLifecycleEvent, combine_report_and_failure,
 };
 pub use journal::{Journal, Trajectory};
 pub use mailbox::{MailboxEntry, MailboxSource, MailboxStatus};

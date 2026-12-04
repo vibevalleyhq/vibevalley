@@ -160,18 +160,31 @@ fn non_empty_secret(raw: Option<Secret>) -> Option<Secret> {
     raw.and_then(|s| s.trimmed())
 }
 
+/// Inputs for resolving CLI server URL and Bearer token precedence via [`resolve_target`].
+#[derive(Debug, Default)]
+pub struct TargetInputs<'a> {
+    pub flag_server: Option<String>,
+    pub env_server: Option<String>,
+    pub flag_token: Option<Secret>,
+    pub env_token: Option<Secret>,
+    pub stored_auth: Option<&'a AuthConfig>,
+    pub announced_server: Option<&'a AnnouncedServer>,
+    pub fallback: String,
+}
+
 /// Resolves target server URL and Bearer token according to precedence rules:
 /// - Server: `--server` > `VIBEVALLEY_SERVER` > `auth.json` > `server.json` > default port.
 /// - Token: `--token` > `VIBEVALLEY_REMOTE_TOKEN`/`VIBEVALLEY_TOKEN` > `auth.json` (same server) > `server.json` (same server).
-pub fn resolve_target(
-    flag_server: Option<String>,
-    env_server: Option<String>,
-    flag_token: Option<Secret>,
-    env_token: Option<Secret>,
-    stored_auth: Option<&AuthConfig>,
-    announced_server: Option<&AnnouncedServer>,
-    fallback: String,
-) -> ResolvedTarget {
+pub fn resolve_target(inputs: TargetInputs<'_>) -> ResolvedTarget {
+    let TargetInputs {
+        flag_server,
+        env_server,
+        flag_token,
+        env_token,
+        stored_auth,
+        announced_server,
+        fallback,
+    } = inputs;
     let flag_server = non_empty_string(flag_server);
     let env_server = non_empty_string(env_server);
     let announced_url = announced_server.and_then(|a| non_empty_string(Some(a.url.clone())));
@@ -255,40 +268,64 @@ pub struct Client {
     http: kit_http::Client,
 }
 
+/// Explicit inputs for constructing a CLI [`Client`] via [`Client::from_parts`].
+#[derive(Debug, Default)]
+pub struct ClientParts {
+    pub home: PathBuf,
+    pub flag_server: Option<String>,
+    pub env_server: Option<String>,
+    pub flag_token: Option<Secret>,
+    pub env_token: Option<Secret>,
+    pub stored_auth: Option<AuthConfig>,
+    pub announced_server: Option<AnnouncedServer>,
+    pub dry_run: bool,
+    pub json: bool,
+}
+
 impl Client {
     pub fn new(server: Option<String>, token: Option<Secret>, dry_run: bool, json: bool) -> Self {
         let home = vibevalley_env::home::home();
         let env_server = vibevalley_env::env::var("VIBEVALLEY_SERVER");
         let env_token = vibevalley_env::env::var_secret("VIBEVALLEY_REMOTE_TOKEN").or_else(|| vibevalley_env::env::var_secret("VIBEVALLEY_TOKEN"));
         let stored_auth = auth::load(&home).ok().flatten();
-        let announced = vibevalley_env::home::announced_info(&home);
-        Self::from_parts(home, server, env_server, token, env_token, stored_auth, announced, dry_run, json)
+        let announced_server = vibevalley_env::home::announced_info(&home);
+        Self::from_parts(ClientParts {
+            home,
+            flag_server: server,
+            env_server,
+            flag_token: token,
+            env_token,
+            stored_auth,
+            announced_server,
+            dry_run,
+            json,
+        })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn from_parts(
-        home: PathBuf,
-        flag_server: Option<String>,
-        env_server: Option<String>,
-        flag_token: Option<Secret>,
-        env_token: Option<Secret>,
-        stored_auth: Option<AuthConfig>,
-        announced_server: Option<AnnouncedServer>,
-        dry_run: bool,
-        json: bool,
-    ) -> Self {
+    pub fn from_parts(parts: ClientParts) -> Self {
+        let ClientParts {
+            home,
+            flag_server,
+            env_server,
+            flag_token,
+            env_token,
+            stored_auth,
+            announced_server,
+            dry_run,
+            json,
+        } = parts;
         let explicit_server = non_empty_string(flag_server.clone()).or_else(|| non_empty_string(env_server.clone()));
         let flag_token_clean = non_empty_secret(flag_token);
         let env_token_clean = non_empty_secret(env_token);
-        let resolved = resolve_target(
+        let resolved = resolve_target(TargetInputs {
             flag_server,
             env_server,
-            flag_token_clean.clone(),
-            env_token_clean.clone(),
-            stored_auth.as_ref(),
-            announced_server.as_ref(),
-            fallback_server(),
-        );
+            flag_token: flag_token_clean.clone(),
+            env_token: env_token_clean.clone(),
+            stored_auth: stored_auth.as_ref(),
+            announced_server: announced_server.as_ref(),
+            fallback: fallback_server(),
+        });
         let http = build_http_client(&resolved.server);
         Self {
             home,
@@ -571,82 +608,106 @@ mod tests {
         };
 
         // 1. Default: auth.json beats server.json and attaches stored token.
-        let r = resolve_target(None, None, None, None, Some(&auth), Some(&announced), fallback.clone());
+        let r = resolve_target(TargetInputs {
+            stored_auth: Some(&auth),
+            announced_server: Some(&announced),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server, "http://100.64.0.5:8890");
         assert_eq!(r.server_source, ServerSource::AuthFile);
         assert_eq!(r.token.as_ref().map(Secret::expose), Some("vv_dev_stored_token_123456"));
         assert_eq!(r.token_source, TokenSource::AuthFile);
 
         // 2. Without auth.json: server.json beats default fallback and attaches its local token.
-        let r = resolve_target(None, None, None, None, None, Some(&announced), fallback.clone());
+        let r = resolve_target(TargetInputs {
+            announced_server: Some(&announced),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server, "http://127.0.0.1:8791");
         assert_eq!(r.server_source, ServerSource::ServerJson);
         assert_eq!(r.token.as_ref().map(Secret::expose), Some("vv_local_announced_token"));
         assert_eq!(r.token_source, TokenSource::ServerJson);
 
         // 2b. Explicit VIBEVALLEY_SERVER matching server.json also attaches local token, while a different server never does.
-        let r = resolve_target(
-            None,
-            Some("http://127.0.0.1:8791/".into()),
-            None,
-            None,
-            None,
-            Some(&announced),
-            fallback.clone(),
-        );
+        let r = resolve_target(TargetInputs {
+            env_server: Some("http://127.0.0.1:8791/".into()),
+            announced_server: Some(&announced),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server_source, ServerSource::Env);
         assert_eq!(r.token.as_ref().map(Secret::expose), Some("vv_local_announced_token"));
         assert_eq!(r.token_source, TokenSource::ServerJson);
 
-        let r = resolve_target(Some("http://127.0.0.1:9999".into()), None, None, None, None, Some(&announced), fallback.clone());
+        let r = resolve_target(TargetInputs {
+            flag_server: Some("http://127.0.0.1:9999".into()),
+            announced_server: Some(&announced),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.token, None);
         assert_eq!(r.token_source, TokenSource::None);
 
         // 3. --server matching normalized auth.json server keeps stored token.
-        let r = resolve_target(Some("HTTP://100.64.0.5:8890/".into()), None, None, None, Some(&auth), None, fallback.clone());
+        let r = resolve_target(TargetInputs {
+            flag_server: Some("HTTP://100.64.0.5:8890/".into()),
+            stored_auth: Some(&auth),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server, "http://100.64.0.5:8890");
         assert_eq!(r.server_source, ServerSource::Flag);
         assert_eq!(r.token.as_ref().map(Secret::expose), Some("vv_dev_stored_token_123456"));
         assert_eq!(r.token_source, TokenSource::AuthFile);
 
         // 4. --server differing from auth.json NEVER leaks stored token!
-        let r = resolve_target(Some("http://127.0.0.1:8790".into()), None, None, None, Some(&auth), None, fallback.clone());
+        let r = resolve_target(TargetInputs {
+            flag_server: Some("http://127.0.0.1:8790".into()),
+            stored_auth: Some(&auth),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server, "http://127.0.0.1:8790");
         assert_eq!(r.server_source, ServerSource::Flag);
         assert_eq!(r.token, None);
         assert_eq!(r.token_source, TokenSource::None);
 
         // 5. VIBEVALLEY_SERVER differing from auth.json NEVER leaks stored token either!
-        let r = resolve_target(None, Some("https://100.64.0.5:8890".into()), None, None, Some(&auth), None, fallback.clone());
+        let r = resolve_target(TargetInputs {
+            env_server: Some("https://100.64.0.5:8890".into()),
+            stored_auth: Some(&auth),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server, "https://100.64.0.5:8890");
         assert_eq!(r.server_source, ServerSource::Env);
         assert_eq!(r.token, None);
         assert_eq!(r.token_source, TokenSource::None);
 
         // 6. --token > VIBEVALLEY_REMOTE_TOKEN > auth.json; explicit token attaches even to a different --server.
-        let r = resolve_target(
-            Some("http://other.host:8890".into()),
-            Some("http://env.host:8890".into()),
-            Some(Secret::new("vv_dev_flag_tok")),
-            Some(Secret::new("vv_dev_env_tok")),
-            Some(&auth),
-            None,
-            fallback.clone(),
-        );
+        let r = resolve_target(TargetInputs {
+            flag_server: Some("http://other.host:8890".into()),
+            env_server: Some("http://env.host:8890".into()),
+            flag_token: Some(Secret::new("vv_dev_flag_tok")),
+            env_token: Some(Secret::new("vv_dev_env_tok")),
+            stored_auth: Some(&auth),
+            fallback: fallback.clone(),
+            ..Default::default()
+        });
         assert_eq!(r.server, "http://other.host:8890");
         assert_eq!(r.server_source, ServerSource::Flag);
         assert_eq!(r.token.as_ref().map(Secret::expose), Some("vv_dev_flag_tok"));
         assert_eq!(r.token_source, TokenSource::Flag);
 
-        let r = resolve_target(
-            Some("http://other.host:8890".into()),
-            None,
-            None,
-            Some(Secret::new("vv_dev_env_tok")),
-            Some(&auth),
-            None,
+        let r = resolve_target(TargetInputs {
+            flag_server: Some("http://other.host:8890".into()),
+            env_token: Some(Secret::new("vv_dev_env_tok")),
+            stored_auth: Some(&auth),
             fallback,
-        );
+            ..Default::default()
+        });
         assert_eq!(r.token.as_ref().map(Secret::expose), Some("vv_dev_env_tok"));
         assert_eq!(r.token_source, TokenSource::Env);
     }
@@ -696,17 +757,12 @@ mod tests {
         let (addr, _cancel, _guard) = spawn_mock(router).await;
         let _stream_guard = stream_cancel.drop_guard();
 
-        let client = Client::from_parts(
-            PathBuf::from("/tmp"),
-            Some(format!("http://{addr}")),
-            None,
-            Some(Secret::new("vv_dev_sse_token_1234")),
-            None,
-            None,
-            None,
-            false,
-            false,
-        );
+        let client = Client::from_parts(ClientParts {
+            home: PathBuf::from("/tmp"),
+            flag_server: Some(format!("http://{addr}")),
+            flag_token: Some(Secret::new("vv_dev_sse_token_1234")),
+            ..Default::default()
+        });
         let mut seen = Vec::new();
         let err = client
             .sse("/events", Some(Duration::from_millis(120)), async |payload| {
@@ -746,17 +802,12 @@ mod tests {
         });
         let (addr, _cancel, _guard) = spawn_mock(router).await;
 
-        let client = Client::from_parts(
-            PathBuf::from("/tmp"),
-            Some(format!("http://{addr}")),
-            None,
-            Some(Secret::new("vv_dev_all_paths_token")),
-            None,
-            None,
-            None,
-            false,
-            false,
-        );
+        let client = Client::from_parts(ClientParts {
+            home: PathBuf::from("/tmp"),
+            flag_server: Some(format!("http://{addr}")),
+            flag_token: Some(Secret::new("vv_dev_all_paths_token")),
+            ..Default::default()
+        });
 
         let _ = client.ask_raw("server.health.get", &json!({})).await.unwrap();
         let _: Value = client.get_json("/api/v1/health").await.unwrap();

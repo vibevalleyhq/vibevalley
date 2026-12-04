@@ -4,12 +4,11 @@ use std::sync::Arc;
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::SliceMask;
 use vibevalley_kit::queue::Sink;
-use vibevalley_oar::Registry;
 use vibevalley_protocol::{ApiError, Millis, Session, SessionRespondPermissionInput, SessionSendInput, SessionWatchPayload};
 
 use super::host::RuntimeHost;
 use super::session::{
-    ActiveRunSnapshot, MailboxEntry, MailboxSource, PermissionEvent, Report, RuntimeDriver, SessionDriver, SessionEngine, SessionLifecycleEvent, Trajectory,
+    ActiveRunSnapshot, MailboxEntry, MailboxSource, PermissionEvent, Report, SessionDriver, SessionEngine, SessionLifecycleEvent, Trajectory,
 };
 use super::types::{Opened, Result, RuntimeConfig, RuntimeError, io};
 
@@ -126,15 +125,6 @@ impl Runtime {
         session.recover_on_connect(opened.recoverable.clone());
         session.record_interrupted(opened.interrupted.clone()).await;
         Ok((Arc::new(Runtime { host, session, trajectory }), opened))
-    }
-
-    /// Standalone convenience constructor using [`RuntimeDriver`] over `registry`.
-    pub async fn open_with_registry(host: Arc<dyn RuntimeHost>, registry: Arc<Registry>, config: RuntimeConfig) -> Result<(Arc<Runtime>, Opened)> {
-        let drivers = Arc::new(RuntimeDriver {
-            registry,
-            model: config.model.clone(),
-        });
-        Self::open(host, drivers, config).await
     }
 
     pub fn host(&self) -> &Arc<dyn RuntimeHost> {

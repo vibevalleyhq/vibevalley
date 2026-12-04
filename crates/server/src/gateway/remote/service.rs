@@ -24,7 +24,7 @@ use crate::gateway::api::{
     BoxFuture, CallerPrincipal, GatewayAction, RemoteAccessConfig, RemoteAuth, RemoteConfigStore, RemoteDeviceIdentity, RemoteScope, Server, authorize_api,
     principal_context,
 };
-use crate::gateway::http::{Listener, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, serve_remote_with_lan};
+use crate::gateway::http::{Listener, RemoteServeOptions, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, serve_remote_with};
 
 pub(super) const TOKEN_PREFIX: &str = "vv_dev_";
 pub(super) const DEVICE_TOKEN_TTL_MS: Millis = 90 * 24 * 60 * 60 * 1000;
@@ -285,7 +285,14 @@ impl Remote {
         };
         let port = if cfg.port == 0 { default_remote_port() } else { cfg.port };
         let addr = SocketAddr::new(ip, port);
-        match serve_remote_with_lan(server, addr, allow_lan) {
+        match serve_remote_with(
+            server,
+            addr,
+            RemoteServeOptions {
+                allow_lan,
+                ..Default::default()
+            },
+        ) {
             Ok(listener) => {
                 *self.state.lock() = RemoteState::Listening(listener);
             }
@@ -380,7 +387,14 @@ impl Remote {
             stop_listener(old).await;
         }
 
-        let next = match serve_remote_with_lan(server, target, allow_lan) {
+        let next = match serve_remote_with(
+            server,
+            target,
+            RemoteServeOptions {
+                allow_lan,
+                ..Default::default()
+            },
+        ) {
             Ok(listener) => listener,
             Err(err) => {
                 if need_drop_first {

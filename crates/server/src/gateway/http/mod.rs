@@ -25,8 +25,8 @@ mod shared;
 
 pub use auth::from_the_farm;
 pub use server::{
-    Listener, is_allowed_remote_ip, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, router, router_with_ports, serve, serve_remote,
-    serve_remote_with_lan, serve_remote_with_ports, serve_with_ports,
+    Listener, RemoteServeOptions, is_allowed_remote_ip, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, router, router_with_ports,
+    serve, serve_remote, serve_remote_with, serve_with_ports,
 };
 #[cfg(test)]
 use shared::{Shared, file_range_stream, is_media_input_uuid};

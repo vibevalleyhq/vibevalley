@@ -1195,7 +1195,7 @@ impl SessionEngine {
                 "Did not finish.".into()
             }
         };
-        if let Err(err) = self.settle_report(session, outcome, summary, spent, None, None, None, None).await {
+        if let Err(err) = self.settle_report(session, super::engine::ReportSettlement::new(outcome, summary, spent)).await {
             tracing::warn!(session_id = %session.id, error = %err, "failed to settle workspace turn report");
         }
         self.notify_workspace(&session.id);

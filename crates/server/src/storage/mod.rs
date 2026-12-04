@@ -38,33 +38,30 @@ pub struct Storage {
     pub housekeeper: Arc<Housekeeper>,
 }
 
+/// Explicit backend, configuration, or retention policy overrides for [`Storage::open_with`].
+#[derive(Default)]
+pub struct StorageOpenOptions {
+    pub backend: Option<Arc<dyn StorageBackend>>,
+    pub config: Option<StorageConfig>,
+    pub policy: Option<RetentionPolicy>,
+}
+
 impl Storage {
     /// Opens attachment CAS, staged media input storage, and note directory storage under `home`
     /// using the default [`LocalFsBackend`], awaiting the initial staged-input recovery sweep and
     /// starting the periodic sweepers on `ctx.task`.
     pub async fn open(home: &Path, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
-        let backend: Arc<dyn StorageBackend> = Arc::new(LocalFsBackend::new(home));
-        Self::open_with_backend(home, backend, ctx).await
+        Self::open_with(home, ctx, StorageOpenOptions::default()).await
     }
 
-    /// Opens [`Storage`] using a validated [`StorageConfig`] (`LocalFs`, `S3`, or `Memory`).
-    pub async fn open_with_config(home: &Path, config: &StorageConfig, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
-        let backend = build_backend(config).map_err(internal)?;
-        Self::open_with_backend(home, backend, ctx).await
-    }
-
-    /// Opens [`Storage`] with an explicit pluggable [`StorageBackend`] instance.
-    pub async fn open_with_backend(home: &Path, backend: Arc<dyn StorageBackend>, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
-        Self::open_with_backend_and_policy(home, backend, ctx, RetentionPolicy::from_env()).await
-    }
-
-    /// Opens [`Storage`] with an explicit pluggable [`StorageBackend`] and [`RetentionPolicy`].
-    pub async fn open_with_backend_and_policy(
-        home: &Path,
-        backend: Arc<dyn StorageBackend>,
-        ctx: Arc<Context>,
-        policy: RetentionPolicy,
-    ) -> Result<Arc<Self>, ApiError> {
+    /// Opens [`Storage`] with optional explicit backend, [`StorageConfig`], or [`RetentionPolicy`].
+    pub async fn open_with(home: &Path, ctx: Arc<Context>, opts: StorageOpenOptions) -> Result<Arc<Self>, ApiError> {
+        let backend: Arc<dyn StorageBackend> = match (opts.backend, opts.config) {
+            (Some(b), _) => b,
+            (None, Some(cfg)) => build_backend(&cfg).map_err(internal)?,
+            (None, None) => Arc::new(LocalFsBackend::new(home)),
+        };
+        let policy = opts.policy.unwrap_or_else(RetentionPolicy::from_env);
         let attachment = AttachmentStorage::open_with_backend(home, backend.clone(), ctx.clone());
         let media_input = MediaInputStorage::open(home, ctx.clone(), attachment.clone()).await?;
         let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clock.clone());

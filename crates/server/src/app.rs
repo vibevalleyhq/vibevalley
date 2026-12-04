@@ -23,7 +23,7 @@ use crate::connector::Connector;
 use crate::context::{Context, install_tls};
 use crate::cron::{Scheduler as CronScheduler, open_scheduler};
 use crate::debug::DebugKit;
-use crate::debug_sources::build_debug_kit;
+use crate::debug_sources::{DebugKitParts, build_debug_kit};
 use crate::game::Game;
 use crate::gateway::api::{GatewayMeta, GatewayPorts, Server};
 use crate::gateway::remote::Remote;
@@ -155,14 +155,12 @@ pub async fn create_app(config: Config) -> Result<App, StartError> {
 }
 
 /// Opens and starts the full server asynchronously with domain [`TestOverrides`].
-pub async fn create_app_with_overrides(config: Config, overrides: TestOverrides) -> Result<App, StartError> {
-    let storage_config = StorageConfig::from_env(&config.home).map_err(|e| failed("the storage")(&e))?;
+pub async fn create_app_with_overrides(config: Config, mut overrides: TestOverrides) -> Result<App, StartError> {
+    let storage_config = match overrides.storage.take() {
+        Some(cfg) => cfg,
+        None => StorageConfig::from_env(&config.home).map_err(|e| failed("the storage")(&e))?,
+    };
     Box::pin(create_app_inner(config, storage_config, overrides)).await
-}
-
-/// Opens and starts the full server asynchronously with an explicit [`StorageConfig`].
-pub async fn create_app_with_storage(config: Config, storage_config: StorageConfig) -> Result<App, StartError> {
-    Box::pin(create_app_inner(config, storage_config, TestOverrides::default())).await
 }
 
 async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut overrides: TestOverrides) -> Result<App, StartError> {
@@ -277,24 +275,24 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
         },
     );
 
-    let debug = build_debug_kit(
-        &ctx,
-        &runtime,
-        &board,
-        &agent,
-        &repo,
-        &note,
-        &channel,
-        &cron,
-        &setting,
-        config.host_debug.clone(),
-        config.home.clone(),
-        config.work_root.clone(),
-        config.version.clone(),
-        config.debug_enabled,
-        active_subscriptions.clone(),
+    let debug = build_debug_kit(DebugKitParts {
+        ctx: ctx.clone(),
+        runtime: runtime.clone(),
+        board: board.clone(),
+        agent: agent.clone(),
+        repo: repo.clone(),
+        note: note.clone(),
+        channel: channel.clone(),
+        cron: cron.clone(),
+        setting: setting.clone(),
+        host_debug: config.host_debug.clone(),
+        home: config.home.clone(),
+        work_root: config.work_root.clone(),
+        version: config.version.clone(),
+        debug_enabled: config.debug_enabled,
+        active_subscriptions: active_subscriptions.clone(),
         boot_started,
-    );
+    });
 
     let ports = GatewayPorts {
         mcp: Some(agent.mcp.clone()),
