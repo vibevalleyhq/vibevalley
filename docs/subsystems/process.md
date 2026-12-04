@@ -24,22 +24,21 @@
 flowchart LR
   Change["Code / Doc Change"] --> L1["1. Types & Module Boundaries"]
   L1 --> L2["2. Deterministic Gates (clippy / xtask / ast-grep / oxlint / doc-links / skills)"]
-  L2 -->|"T0/T1/T2 or budget hit"| L3["3. Subtractive Skills (vv-comments / vv-review / vv-docs)"]
-  L3 --> L4["4. Real Acceptance (vv-acceptance: CLI / VDP)"]
-  L4 --> SSOT["Dual SSOT: Close Issue -> docs/subsystems/"]
+  L2 -->|"real verification"| L3["3. Real Acceptance (vv-acceptance: CLI / VDP)"]
+  L3 --> SSOT["Dual SSOT: Close Issue -> docs/subsystems/"]
 ```
 
 ## 模型和不变量
 
 - **双层 SSOT**：未上线规划与缺陷留在 VibeValley Issues（`architecture` 须写 `Alternatives considered`）；长期架构现状沉淀进 `docs/subsystems/*.md`，待办只用 `#NN` 索引。
-- **四档上下文预算与强制重写**：`doc-links.ts` 守根 `AGENTS.md`（10 KB）、子目录 `AGENTS.md`（5 KB）与 `docs/subsystems/*.md` 8 KB / 其余 L3 15 KB 软预警；`skills.ts` 守 `description`（单条 300 B、合计 3 KB）、`SKILL.md`（5 KB）、`references`（6 KB）与总计 65 KB；撞预算或核心前提翻转按 [vv-docs](.agents/skills/vv-docs/SKILL.md) 整篇重写，禁局部凑字数。
+- **四档上下文预算与强制重写**：`doc-links.ts` 守根 `AGENTS.md`（5 KB）、子目录 `AGENTS.md`（3 KB）与 `docs/subsystems/*.md` 8 KB / 其余 L3 15 KB 软预警；`skills.ts` 守 `description`（单条 300 B、合计 1.2 KB）、`SKILL.md`（5 KB）、`references`（6 KB）与总计 25 KB；撞预算或核心前提翻转须整篇重写，禁局部凑字数。
 - **报错即提示词与无机械行数门槛**：自定义 lint / `xtask` 报错须含原因、`Fix:` 与 `See`；不对代码行数/覆盖率设机械硬门槛防凑数。
-- **两败验前提与回归保护**：同前提连败 2 次强制停手证伪前提；`just deadcode` 零容忍死代码；改/删 `regression:` 测试须在 PR `## Regression` 说明；高危审查按需加载 [interrogate](.agents/skills/vv-review/references/interrogate.md)、[blast-radius](.agents/skills/vv-review/references/blast-radius.md)、[benchmark-checklist](.agents/skills/vv-review/references/benchmark-checklist.md)。
+- **两败验前提与回归保护**：同前提连败 2 次强制停手证伪前提；`just deadcode` 零容忍死代码；改/删 `regression:` 测试须在 PR `## Regression` 说明。
 
 ## 怎么走
 
-1. **非平凡改动**：Issue 定边界与 `criteria` → 代码与窄测试过 `just check` → 按 [vv-comments](.agents/skills/vv-comments/SKILL.md) / [vv-review](.agents/skills/vv-review/SKILL.md) 做减法自查 → 沉淀现状进 `docs/subsystems/` 并关闭 Issue → 跑 `just pr` 与 [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md)。
-2. **防复发**：优先代码类型与静态门禁，机检上线同批删掉 `AGENTS.md` 旧文字（见 [vv-governance](.agents/skills/vv-governance/SKILL.md)）。
+1. **非平凡改动**：Issue 定边界与 `criteria` → 代码与窄测试过 `just check` → 清理冗余新注释与死代码 → 沉淀现状进 `docs/subsystems/` 并关闭 Issue → 跑 `just pr` 与 [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md)。
+2. **防复发**：优先代码类型与静态门禁，机检上线同批删掉 `AGENTS.md` 旧文字。
 3. **同步素材**：在同级仓 `vibevalley-assets` 更新原素材 → `design/sync-assets.sh --all` 仅同步轻量成品至 `assets/`。
 
 ## 为什么这样

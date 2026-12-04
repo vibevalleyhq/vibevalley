@@ -69,10 +69,10 @@ test("skill reference exceeding 6000 bytes fails the check", () => {
   expect(result.stderr).toContain("Fix:");
 });
 
-test("aggregate skill descriptions exceeding 3000 bytes fails the check", () => {
+test("aggregate skill descriptions exceeding 1200 bytes fails the check", () => {
   const files = baseFiles();
   const rows = ["| [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md) |"];
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 5; i++) {
     const name = `demo-${i}`;
     rows.push(`| [${name}](.agents/skills/${name}/SKILL.md) |`);
     files[`.agents/skills/${name}/SKILL.md`] = `---\nname: ${name}\ndescription: ${"x".repeat(280)}\n---\n\n# ${name}\n`;
@@ -80,13 +80,13 @@ test("aggregate skill descriptions exceeding 3000 bytes fails the check", () => 
   files[".agents/skills/README.md"] = `${rows.join("\n")}\n`;
   const result = checkSkills(files);
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain("exceeds 3000-byte L1 aggregate ceiling");
+  expect(result.stderr).toContain("exceeds 1200-byte L1 aggregate ceiling");
 });
 
-test("aggregate skills directory exceeding 65000 bytes fails the check", () => {
+test("aggregate skills directory exceeding 25000 bytes fails the check", () => {
   const files = baseFiles();
   const rows = ["| [vv-acceptance](.agents/skills/vv-acceptance/SKILL.md) |"];
-  for (let i = 1; i <= 15; i++) {
+  for (let i = 1; i <= 6; i++) {
     const name = `demo-${i}`;
     rows.push(`| [${name}](.agents/skills/${name}/SKILL.md) |`);
     files[`.agents/skills/${name}/SKILL.md`] = `---\nname: ${name}\ndescription: short\n---\n\n${"a".repeat(4500)}\n`;
@@ -94,5 +94,5 @@ test("aggregate skills directory exceeding 65000 bytes fails the check", () => {
   files[".agents/skills/README.md"] = `${rows.join("\n")}\n`;
   const result = checkSkills(files);
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain("exceeds 65000-byte L2 aggregate ceiling");
+  expect(result.stderr).toContain("exceeds 25000-byte L2 aggregate ceiling");
 });
