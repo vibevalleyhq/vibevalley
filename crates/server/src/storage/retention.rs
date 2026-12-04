@@ -1575,7 +1575,7 @@ mod tests {
     #[tokio::test]
     async fn execution_session_record_path_matches_housekeeper_records_dir() {
         let dir = tempfile::tempdir().unwrap();
-        let cfg = crate::runtime::RuntimeConfig::under(dir.path());
+        let cfg = crate::agent::runtime::RuntimeConfig::under(dir.path());
         assert_eq!(cfg.records_dir, records_dir(dir.path()));
 
         tokio::fs::create_dir_all(&cfg.records_dir).await.unwrap();

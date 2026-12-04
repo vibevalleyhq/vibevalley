@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`crates/execution/src/memory/`（`Memories`、纯规则 `rules.rs` 与 `gse.rs` 分词）、`crates/server/src/agent/tool/memory.rs`。接口见 [capabilities.md](docs/reference/capabilities.md)（`memory.*`）。
+`crates/agent/runtime/src/memory/`（`Memories`、纯规则 `rules.rs` 与 `gse.rs` 分词）、`crates/server/src/agent/tool/memory.rs`。接口见 [capabilities.md](docs/reference/capabilities.md)（`memory.*`）。
 
 ## 模型和不变量
 

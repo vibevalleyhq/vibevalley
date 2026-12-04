@@ -14,6 +14,8 @@ use vibevalley_protocol::{
 
 use super::Router;
 use crate::agent::Agent;
+use crate::agent::machine::Machine;
+use crate::agent::runtime::Runtime;
 use crate::channel::Chat;
 use crate::connector::Connector;
 use crate::context::api::{CallerContext, DomainSubscription, NativeEndpointInput, NativeEndpointOutput};
@@ -22,12 +24,10 @@ use crate::cron::Scheduler as CronScheduler;
 use crate::debug::DebugKit;
 use crate::game::Game;
 use crate::issue::{Board, Pull};
-use crate::machine::Machine;
 use crate::note::Manager as NoteManager;
 use crate::orchestration::Orchestration;
 use crate::provider::Provider;
 use crate::repo::Repo;
-use crate::runtime::Runtime;
 use crate::setting::Setting;
 use crate::storage::Storage;
 use crate::voice::Voice;

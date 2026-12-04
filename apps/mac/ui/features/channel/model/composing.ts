@@ -24,8 +24,8 @@ import { type Accessor, createMemo, createSignal, onSettled } from "../../../inf
 import { defineAtom } from "../../../infra/state/atom";
 import { defineIntent, type Intent, type Intents } from "../../../infra/state/intent";
 import { defineStored, orFallback } from "../../../infra/state/stored";
+import { useSkills } from "../../agent";
 import { useNotes } from "../../note";
-import { useSkills } from "../../runtime";
 import { commandNameables, commandOf, type ParsedCommand, runCommand, typedCommand } from "./commands";
 import { insertName, type Nameable, nameables, offeredFor, type PickedName, refsFor, spelledOut, typedName, typedRef } from "./mentions";
 

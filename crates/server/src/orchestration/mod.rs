@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use vibevalley_protocol::ApiError;
 
+use crate::agent::runtime::Runtime;
 use crate::agent::{Orchestrator, Profile};
 use crate::channel::Chat;
 use crate::connector::{Connector, Options as ConnectorOptions};
@@ -28,7 +29,6 @@ use crate::context::Context;
 use crate::cron::Scheduler as CronScheduler;
 use crate::issue::{Board, Pull};
 use crate::note::Manager as NoteManager;
-use crate::runtime::Runtime;
 use crate::setting::Setting;
 use crate::voice::Voice;
 

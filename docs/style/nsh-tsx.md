@@ -12,8 +12,8 @@
 
 ## 规则
 
-1. **动态 JSX 分支用 `<If>`**：JSX 子节点、属性（`tooltip`/`right`/`else`）与渲染回调中的条件 JSX 应使用 `<If when={...} else={...}>`，不应使用裸三元或 `&&`（静态属性如 `class`/`style`/`disabled` 可用三元）。多分支应在 `else` 内嵌套 `<If>`，避免 `nsh` 双层 thunk 重挂（例：`apps/mac/ui/workspace/Sidebar.tsx`、`FileTree.tsx`、`features/session/RunsPage.tsx`）。`<If>` 函数子节点内不应顶层解包 `const x = v()`。
-2. **动态列表用 `<Each key>` 或 `<List keyExtractor>`**：不应在 JSX 用 `.map()` 或返回 JSX 数组的 IIFE。`<Each>` 应传稳定主键 `key={(x) => x.id}`（定序原地编辑可用 `key="index"`），否则对象按指针比较导致每次帧推整列重挂。`<List>` 复用单元格时，应以 `effect`/`createEffect` 监听主键重置局部 `signal`，或外提为按主键索引的 `Set`/`Map`（例：`features/channel/views/MessageList.tsx`、`features/session/WorkLog.tsx`）。
+1. **动态 JSX 分支用 `<If>`**：JSX 子节点、属性（`tooltip`/`right`/`else`）与渲染回调中的条件 JSX 应使用 `<If when={...} else={...}>`，不应使用裸三元或 `&&`（静态属性如 `class`/`style`/`disabled` 可用三元）。多分支应在 `else` 内嵌套 `<If>`，避免 `nsh` 双层 thunk 重挂（例：`apps/mac/ui/workspace/Sidebar.tsx`、`FileTree.tsx`、`features/agent/session/RunsPage.tsx`）。`<If>` 函数子节点内不应顶层解包 `const x = v()`。
+2. **动态列表用 `<Each key>` 或 `<List keyExtractor>`**：不应在 JSX 用 `.map()` 或返回 JSX 数组的 IIFE。`<Each>` 应传稳定主键 `key={(x) => x.id}`（定序原地编辑可用 `key="index"`），否则对象按指针比较导致每次帧推整列重挂。`<List>` 复用单元格时，应以 `effect`/`createEffect` 监听主键重置局部 `signal`，或外提为按主键索引的 `Set`/`Map`（例：`features/channel/views/MessageList.tsx`、`features/agent/session/WorkLog.tsx`）。
 3. **不解构 `props`，不提前读响应式值**：禁用参数解构与顶层 `const { a } = props`，透传拆分用 `split(props, [...])`。组件或回调顶层不应提前读 `props.x`/`signal()`/`item()`，需挂载快照时显式包 `untracked(() => ...)`。高频局部状态传给 `render prop` 时应传访问器 `() => T`（如 `tools?: (hovered: () => boolean) => JSX.Element`），避免移出鼠标卸载菜单。
 4. **派生缓存、定时器与滚动容器**：多处读取、`O(N)` 建表（`byId`/`memberMap`/`detailFor`/`worktreeMetaMap`）或 `effect`/`<If>` 布尔条件应用 `computed()`。同一 `effect` 不应既读又写同一信号并返回 `clearTimeout`（自取消陷阱），短暂提示应拆独立 `effect` 或用 `infra/base/timer.ts` 的 `useTimeout()`。组件内不应直调 `setInterval`，应用 `useNow(ms)`（`infra/base/dom.tsx`）或 `useInterval(fn, ms)`。`<Tree>` 自带纵向 `<Scroll>`，不应外包同轴 `<Scroll>`；其余同轴嵌套内层应设最大高度（如 `max-h-40`）。
 5. **高频输入、拖拽与持久化解耦**：

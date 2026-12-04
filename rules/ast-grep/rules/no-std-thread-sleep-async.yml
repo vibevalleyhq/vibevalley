@@ -4,21 +4,21 @@ severity: error
 message: "Blocking `std::thread::sleep` is forbidden in async domain crates; use `vibevalley_kit::task::sleep` or virtual time."
 files:
   - "crates/server/src/**/*.rs"
-  - "crates/execution/src/**/*.rs"
+  - "crates/agent/runtime/src/**/*.rs"
   - "crates/work/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/farm/src/**/*.rs"
   - "crates/media/src/**/*.rs"
-  - "crates/machine/src/**/*.rs"
+  - "crates/agent/machine/src/**/*.rs"
   - "crates/mcp/src/**/*.rs"
-  - "crates/oar/src/**/*.rs"
+  - "crates/agent/oar/src/**/*.rs"
   - "crates/realtime/src/**/*.rs"
 ignores:
   - "**/tests.rs"
   - "**/*_tests.rs"
   - "**/tests/**"
   - "crates/server/src/fake/**"
-  - "crates/oar/src/bin/**"
+  - "crates/agent/oar/src/bin/**"
 rule:
   any:
     - pattern: "std::thread::sleep($$$)"

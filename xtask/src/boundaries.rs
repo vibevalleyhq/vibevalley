@@ -173,10 +173,12 @@ fn is_server_internal_module(name: &str) -> bool {
 
 pub fn classify_server_module(module_id: &str) -> Option<ModuleClassification> {
     match module_id {
-        "setting" | "provider" | "repo" | "storage" | "debug" | "machine" | "runtime" | "channel" | "agent/profile" => Some(ModuleClassification {
-            layer: Layer::L1,
-            peer_domain: None,
-        }),
+        "setting" | "provider" | "repo" | "storage" | "debug" | "machine" | "runtime" | "channel" | "agent/profile" | "agent/runtime" | "agent/machine" => {
+            Some(ModuleClassification {
+                layer: Layer::L1,
+                peer_domain: None,
+            })
+        }
         "issue" => Some(ModuleClassification {
             layer: Layer::L2,
             peer_domain: Some(PeerDomain::Issue),
@@ -313,7 +315,10 @@ fn resolve_target_server_module(path_ref: &PathRef, file_mod_path: &[String]) ->
     if domain == "agent" {
         if let Some(sub) = next
             && is_snake_case_module_name(sub)
-            && matches!(sub.as_str(), "profile" | "memory" | "drive" | "tool" | "mcp" | "orchestrator")
+            && matches!(
+                sub.as_str(),
+                "profile" | "memory" | "drive" | "tool" | "mcp" | "orchestrator" | "runtime" | "machine"
+            )
         {
             return Some(TargetResolution::Module(format!("agent/{sub}")));
         }
@@ -886,7 +891,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             continue;
         }
         check_no_direct_third_party_cargo_toml(&file.path, &file.text, &mut violations);
-        if file.path == "crates/agent/Cargo.toml" {
+        if file.path == "crates/agent/brain/Cargo.toml" {
             continue;
         }
         if let Some(self_crate) = match file.path.as_str() {
@@ -894,7 +899,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             "crates/farm/Cargo.toml" => Some("vibevalley-farm"),
             "crates/media/Cargo.toml" => Some("vibevalley-media"),
             "crates/work/Cargo.toml" => Some("vibevalley-work"),
-            "crates/execution/Cargo.toml" => Some("vibevalley-execution"),
+            "crates/agent/runtime/Cargo.toml" => Some("vibevalley-execution"),
             _ => None,
         } {
             for forbidden in [
@@ -1301,7 +1306,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
         let in_domain_crate = file.path.ends_with(".rs")
             && (file.path.starts_with("crates/server/src/")
                 || file.path.starts_with("crates/work/src/")
-                || file.path.starts_with("crates/execution/src/")
+                || file.path.starts_with("crates/agent/runtime/src/")
                 || file.path.starts_with("crates/note/src/")
                 || file.path.starts_with("crates/media/src/")
                 || file.path.starts_with("crates/farm/src/"));
@@ -1342,7 +1347,6 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
             "crates/media",
             "crates/work",
             "crates/agent",
-            "crates/execution/src",
             "crates/store-sql",
             "crates/server/src",
             "apps/mac/src",
@@ -1356,13 +1360,13 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
                     | "crates/farm/Cargo.toml"
                     | "crates/media/Cargo.toml"
                     | "crates/work/Cargo.toml"
-                    | "crates/agent/Cargo.toml"
+                    | "crates/agent/brain/Cargo.toml"
                     | "crates/store-sql/Cargo.toml"
             ) || (rel.starts_with("crates/kit/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/note/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/work/src/") && rel.ends_with(".rs"))
-                || (rel.starts_with("crates/agent/src/") && rel.ends_with(".rs"))
-                || (rel.starts_with("crates/execution/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/agent/brain/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/agent/runtime/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/store-sql/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/server/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("apps/mac/src/") && rel.ends_with(".rs"))
@@ -1906,7 +1910,7 @@ mod tests {
                 "[dependencies]\naxum = { workspace = true, optional = true }\nreqwest = { workspace = true, optional = true }\ntokio-tungstenite = { workspace = true, optional = true }\nparking_lot = { workspace = true }\narc-swap = { workspace = true }\ntokio-stream = { workspace = true, optional = true }\nrustls = { workspace = true }\n",
             ),
             sf(
-                "crates/agent/Cargo.toml",
+                "crates/agent/brain/Cargo.toml",
                 "[dependencies]\nrmcp = { version = \"3.12.0\", features = [\"transport-streamable-http-client-reqwest\", \"reqwest-tls-no-provider\"] }\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
             ),
             sf(

@@ -6,10 +6,10 @@ use std::sync::Arc;
 use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_protocol::Phase;
 
+use crate::agent::runtime::{Runtime, SessionLifecycleEvent};
 use crate::channel::{ChannelMessageEvent, Chat};
 use crate::context::Context;
 use crate::game::Game;
-use crate::runtime::{Runtime, SessionLifecycleEvent};
 
 fn index_sessions(sessions: Vec<vibevalley_protocol::Session>, known: &mut HashMap<String, vibevalley_protocol::Session>, working: &mut HashSet<String>) {
     known.clear();
@@ -103,9 +103,9 @@ mod tests {
     use vibevalley_protocol::{Assignment, Execution, ExecutionPolicy, Issue, Session, SessionClose, SessionController, SessionPermissionMode};
 
     use super::*;
+    use crate::agent::runtime::RuntimeConfig;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::repo::Repo;
-    use crate::runtime::RuntimeConfig;
     use crate::service::Service;
     use crate::storage::Storage;
 
@@ -138,7 +138,7 @@ mod tests {
             repos_dir: Some(repos_dir.clone()),
             ..RuntimeConfig::under(&home)
         };
-        let (runtime, _) = crate::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), cfg)
+        let (runtime, _) = crate::agent::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), cfg)
             .await
             .unwrap();
         let game = crate::game::open_game(&home, ctx.clone(), repo).await;

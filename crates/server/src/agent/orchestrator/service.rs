@@ -19,11 +19,11 @@ use super::state::{Orchestrator, Parts, Reply};
 use super::types::{Input, Instance};
 use super::words::{self, Source};
 use crate::agent::profile::text;
+use crate::agent::runtime::Step;
 use crate::agent::tool::{Route, RouteSource};
 use crate::channel::{Committed, Posting, QueuedDelivery, Saying, actor_of, meta_of};
 use crate::context::error::{LookIn, missing};
 use crate::context::text::format_note_view_context;
-use crate::runtime::Step;
 use crate::service::session::{MailboxSource, MailboxStatus};
 
 vibevalley_kit::mirror_enum!(

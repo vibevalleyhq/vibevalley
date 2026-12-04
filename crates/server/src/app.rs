@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use vibevalley_kit::app::ServiceStatus;
 
+use crate::agent::machine::{Machine, machine_bus, open_machine};
+use crate::agent::runtime::Runtime;
 use crate::agent::{Agent, AgentAssemblyParts, PendingExecution};
 use crate::boot::{
     BoardStack, Foundation, apply_env_overrides, build_runtimes, open_board_stack, open_context, open_foundation, register_session_reported_outbox,
@@ -26,14 +28,12 @@ use crate::game::Game;
 use crate::gateway::api::{GatewayMeta, GatewayPorts, Server};
 use crate::gateway::remote::Remote;
 use crate::issue::{Board, Pull};
-use crate::machine::{Machine, machine_bus, open_machine};
 use crate::note::Manager as NoteManager;
 use crate::orchestration::{IssueChat, Orchestration, OrchestrationParts, SessionChat};
 use crate::projection::finish_boot_and_start_feeds;
 use crate::provider::Provider;
 use crate::repo::Repo;
 use crate::router::{AppCore, Router};
-use crate::runtime::Runtime;
 use crate::service::Service;
 use crate::setting::Setting;
 use crate::storage::{Storage, StorageConfig};

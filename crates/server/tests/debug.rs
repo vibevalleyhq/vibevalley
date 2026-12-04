@@ -21,8 +21,8 @@ use vibevalley_protocol::{
     DebugTrajectoryExportResult, DebugTrajectoryKind, DebugTrajectorySummary, EventTokens, Execution, ExecutionPolicy, Issue, Phase, Session, SessionAction,
     SessionController, SliceKind,
 };
+use vibevalley_server::agent::runtime::Step;
 use vibevalley_server::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, HostDebugBridge, InvokeObserver};
-use vibevalley_server::runtime::Step;
 use vibevalley_server::{App, Config};
 
 static DEBUG_TEST_LOCK: Mutex<()> = Mutex::new(());

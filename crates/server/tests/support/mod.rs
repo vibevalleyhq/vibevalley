@@ -17,12 +17,12 @@ use vibevalley_oar::{
     Capabilities, ContentBlock, Event, Installation, ModelInfo, PermissionDecision, Registry, Runtime, Session, SessionOptions, SessionStatus,
 };
 use vibevalley_protocol::{Issue, IssueStageKind as StageKind, Session as ProtocolSession, SliceBundle, SliceKind};
+use vibevalley_server::agent::runtime::{Runtime as ServerRuntime, RuntimeDriver};
 use vibevalley_server::channel::Chat;
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::db::DatabaseConfig;
 use vibevalley_server::gateway::api::ServerExt as _;
 use vibevalley_server::issue::{Board, BoardConfig, BoardError};
-use vibevalley_server::runtime::{Runtime as ServerRuntime, RuntimeDriver};
 use vibevalley_server::service::Service;
 
 /// Opens a separate connection for assertions or SQLite failure injection.
@@ -366,7 +366,8 @@ pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) ->
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let (runtime, opened) = vibevalley_server::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
+        let (runtime, opened) =
+            vibevalley_server::agent::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
         let board = Board::open(ctx.clone(), runtime, opened, None).await?;
         Ok((board, ctx))
     })

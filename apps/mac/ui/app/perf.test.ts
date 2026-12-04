@@ -13,8 +13,8 @@ import {
 } from "@vibevalley/protocol";
 
 import "../infra/polyfill";
+import { EMPTY_TRAJECTORY, SessionLogs } from "../features/agent/session/runs";
 import { createComposer, draftOf, drafts, flushDrafts } from "../features/channel/model/composing";
-import { EMPTY_TRAJECTORY, SessionLogs } from "../features/session/runs";
 import { state as baseState } from "../fixtures/workbench";
 import { useNow } from "../infra/base/dom";
 import {

@@ -1445,7 +1445,7 @@ pub fn is_audited_rust_path(path: &str) -> bool {
     path.ends_with(".rs")
         && matches!(
             classify_crate(path),
-            Some("crates/server/src" | "crates/oar/src" | "crates/agent/src" | "crates/machine/src" | "apps/mac/src")
+            Some("crates/server/src" | "crates/agent/oar/src" | "crates/agent/brain/src" | "crates/agent/machine/src" | "apps/mac/src")
         )
 }
 

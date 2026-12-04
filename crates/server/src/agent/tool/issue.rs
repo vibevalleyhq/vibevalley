@@ -19,8 +19,8 @@ use super::shared::{
     parse_status_opt, repo_health_str,
 };
 use crate::agent::profile::text;
+use crate::agent::runtime::{Report, ReportQuestion, ReportStatus, RunMode};
 use crate::issue::ChildDraft;
-use crate::runtime::{Report, ReportQuestion, ReportStatus, RunMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AuthTier {

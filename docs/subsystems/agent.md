@@ -13,7 +13,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/execution/src/profile/` | `agent.*`/`skill.*`/`runtime.*` 单门入口、`config.json`、模板管理、oar 探测与挑档案 |
+| `crates/agent/runtime/src/profile/` | `agent.*`/`skill.*`/`runtime.*` 单门入口、`config.json`、模板管理、oar 探测与挑档案 |
 | `crates/server/src/agent/drive.rs`、`crates/server/assets/agent/` | 派活前解析档案/技能/记忆为会话参数；编译期嵌入的内置模板与自带技能 |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`agent.*`/`skill.*`/`runtime.*`）。

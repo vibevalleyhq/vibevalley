@@ -30,7 +30,7 @@ impl Board {
     }
 
     /// Opens a pure work-item [`Board`] backed by an arbitrary [`IssueExecutionPort`]
-    /// without requiring a [`crate::runtime::Runtime`] or `SessionEngine`.
+    /// without requiring a [`crate::agent::runtime::Runtime`] or `SessionEngine`.
     pub async fn open_with_port(
         ctx: Arc<Context>,
         config: BoardConfig,
@@ -53,7 +53,7 @@ impl Board {
         state: Arc<IssueState>,
         config: BoardConfig,
         execution: Arc<dyn IssueExecutionPort>,
-        runtime: Option<Arc<crate::runtime::Runtime>>,
+        runtime: Option<Arc<crate::agent::runtime::Runtime>>,
         repos: Option<Arc<Repo>>,
         storage: Option<Arc<Storage>>,
     ) -> Result<Arc<Board>> {

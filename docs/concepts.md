@@ -23,7 +23,7 @@ VibeValley 是单人本机运行的 AI 版 [Linear](https://linear.app)（类似
 |---|---|---|
 | Host / Space | `ServerConfig.home` / `workRoot`、`SpaceState` | 本机共享家目录 / 独立工作空间（含并发上限 6、`repos/`、`worktrees/`） |
 | 主助手 / 队友 | `Orchestrator` / `Agent` | 统筹拆单派活的 agent / 可派活角色（环境、模型、人设、技能、MCP） |
-| 环境 / 执行器 | `RuntimeInfo` / `Drivers`（[driver.rs](crates/execution/src/runtime/session/driver.rs)） | 本机编码 agent 程序（oar 驱动）/ 将角色装配为 oar 参数并启会话 |
+| 环境 / 执行器 | `RuntimeInfo` / `Drivers`（[driver.rs](crates/agent/runtime/src/runtime/session/driver.rs)） | 本机编码 agent 程序（oar 驱动）/ 将角色装配为 oar 参数并启会话 |
 | 仓库 / 工作树 | `Repo`（`repo.max_sessions`）/ `Workplace` | Git 仓库及并发上限 / `<space>/worktrees/<repo>.<issue>` 检出 |
 | 工单 / 父子工单 | `Issue` / `parent`、`blockedBy`、`IssueChildDraft` | 带验收与状态机的任务（可重开）/ 按依赖并行执行、先合父分支再统一验收 |
 | 派工关联 / 改动 / 完成 | `Assignment` / `Changes` / `complete`→`done` | 角色责任归属（跨会话保留）/ 分支提交、diff 与冲突 / 结论（交付记 `delivered`） |

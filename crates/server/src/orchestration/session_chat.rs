@@ -1,5 +1,5 @@
 //! Direct-talk session channel bridge (`orchestration::session_chat`):
-//! connects [`Board`] / [`crate::runtime::SessionEngine`] with
+//! connects [`Board`] / [`crate::agent::runtime::SessionEngine`] with
 //! [`crate::channel::Chat`] for session seating, direct-talk reports,
 //! message-removal mailbox withdrawals, and direct-channel delivery handled by
 //! [`super::delivery::DeliveryRouter`].
@@ -14,11 +14,11 @@ use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ChannelType, MessageKind, Outcome, Session};
 
 use super::issue_chat::{CHAT_CLOSE_GRACE, IssueChat, REPORT_MAX, view_context_of};
+use crate::agent::runtime::{MailboxSource, MailboxStatus, OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Seat, agent_seat_id};
 use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
 use crate::issue::Board;
-use crate::runtime::{MailboxSource, MailboxStatus, OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 
 /// Bridges session seating, direct-talk reports, and direct-channel talk onto [`Chat`].
 pub struct SessionChat {

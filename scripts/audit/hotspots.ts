@@ -503,13 +503,24 @@ function computeTsCoupling(tsFiles: readonly string[]): { hubs: CouplingHub[]; g
 /** Computes subsystem-level Fan-In / Fan-Out and graph health inside crates/server/src/<subsystem>. */
 function computeRustServerCoupling(rustFiles: readonly string[]): { hubs: CouplingHub[]; graph: GraphHealth } {
   const edges = new Map<string, Set<string>>();
-  const useRe = /\buse\s+crate::([a-z_][a-z0-9_]*)\b/gu;
+  const useRe = /\buse\s+crate::([a-z_][a-z0-9_]*)(?:::([a-z_][a-z0-9_]*))?\b/gu;
+  const agentLayerSubs = new Set(["runtime", "machine", "profile", "memory"]);
+
+  const bucketOf = (first: string, second: string | undefined): string => {
+    const cleanFirst = first.replace(/\.rs$/u, "");
+    const cleanSecond = second?.replace(/\.rs$/u, "");
+    if (cleanFirst === "agent" && cleanSecond !== undefined && agentLayerSubs.has(cleanSecond)) {
+      return `agent/${cleanSecond}`;
+    }
+    return cleanFirst;
+  };
 
   for (const rel of rustFiles) {
     if (!rel.startsWith("crates/server/src/")) continue;
-    const firstSeg = rel.slice("crates/server/src/".length).split("/")[0];
+    const parts = rel.slice("crates/server/src/".length).split("/");
+    const firstSeg = parts[0];
     if (firstSeg === undefined) continue;
-    const sub = firstSeg.replace(/\.rs$/u, "");
+    const sub = bucketOf(firstSeg, parts[1]);
     const raw = trimRustCfgTest(readFileSync(join(ROOT, rel), "utf8"));
     let outSet = edges.get(sub);
     if (!outSet) {
@@ -517,8 +528,10 @@ function computeRustServerCoupling(rustFiles: readonly string[]): { hubs: Coupli
       edges.set(sub, outSet);
     }
     for (const m of raw.matchAll(useRe)) {
-      const target = m[1];
-      if (target !== undefined && target !== sub) outSet.add(target);
+      const targetFirst = m[1];
+      if (targetFirst === undefined) continue;
+      const target = bucketOf(targetFirst, m[2]);
+      if (target !== sub) outSet.add(target);
     }
   }
 

@@ -21,12 +21,12 @@ import { same } from "../../infra/base/same";
 import { agentsQuery, mutateEndpoint, ready, useAgents, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter, useSearch } from "../../infra/router";
 import { untrack } from "../../infra/solid";
-import { runsHref } from "../session";
 import { ConfigTabs, defaultToolsets, supportOf } from "./AgentConfig";
 import { LookPanel, Stage } from "./AgentLook";
 import { FromTemplate } from "./FromTemplate";
 import { newOrchestrator, OrchestratorProfile } from "./OrchestratorProfile";
 import { agentProblemView } from "./readiness";
+import { runsHref } from "./session";
 
 function newAgent(runtime: string, catalog: readonly RuntimeInfo[]): Agent {
   const info = catalog.find((r) => r.id === runtime);

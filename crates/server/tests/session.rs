@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use vibevalley_protocol::{Caller, EventTokens, SessionEvent, SessionEventType, ToolAction};
+use vibevalley_server::agent::runtime::{Journal, Trajectory};
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::gateway::api::Server;
-use vibevalley_server::runtime::{Journal, Trajectory};
 use vibevalley_server::service::Service;
 use vibevalley_server::{App, Config};
 
@@ -119,7 +119,7 @@ fn a_log_is_kept_read_back_and_only_grows() {
     vibevalley_i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let ctx = test_ctx(home.path());
-    let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(ctx.clone(), None));
+    let tr = Trajectory::open(vibevalley_server::agent::runtime::runtime_host(ctx.clone(), None));
     tr.with_log("w1", |j| {
         j.run_started("r7");
         j.asked("加分页", vec![], None, &[]);
@@ -167,7 +167,7 @@ fn a_grown_step_is_pushed_once() {
     let home = tempfile::tempdir().unwrap();
     let ctx = test_ctx(home.path());
     let mut live = ctx.live.subscribe_live();
-    let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(ctx.clone(), None));
+    let tr = Trajectory::open(vibevalley_server::agent::runtime::runtime_host(ctx.clone(), None));
     tr.with_log("w9", |j| {
         j.said("好", &[]);
         j.said("的", &[]);
@@ -301,7 +301,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     assert_eq!(live_listed[0]["telemetry"]["outputTokens"], 85);
 
     // Append additional LlmUsage + LlmRetry + RunError events, then restart App to verify DB rollup with zero migrations.
-    let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(app.ctx().clone(), None));
+    let tr = Trajectory::open(vibevalley_server::agent::runtime::runtime_host(app.ctx().clone(), None));
     vibevalley_kit::rt::block_on(async {
         tr.prepare(&session.id).await;
         tr.with_log(&session.id, |j| {

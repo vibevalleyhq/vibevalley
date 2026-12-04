@@ -44,7 +44,7 @@ pub struct Board {
     pub(super) state: Arc<IssueState>,
     pub(super) config: BoardConfig,
     pub(super) execution: Arc<dyn IssueExecutionPort>,
-    pub(super) runtime: Option<Arc<crate::runtime::Runtime>>,
+    pub(super) runtime: Option<Arc<crate::agent::runtime::Runtime>>,
     pub(super) repos: Option<Arc<Repo>>,
     storage: Option<Arc<Storage>>,
     pub(super) after_round_hooks: RwLock<Vec<Arc<dyn IssueAfterRoundHook>>>,

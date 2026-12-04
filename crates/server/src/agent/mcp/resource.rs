@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ChannelChild, EntityKind, EntityLinkListRequest, Issue, NoteChild, PullSection, ResourceCaller, ResourceUri, Session, SessionChild};
 
+use crate::agent::runtime::Runtime;
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::issue::Pull;
-use crate::runtime::Runtime;
 use crate::storage::Storage;
 
 #[derive(Deserialize)]

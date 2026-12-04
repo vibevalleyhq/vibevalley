@@ -16,6 +16,7 @@ pub use overrides::{Overrides, TestOverrides};
 pub(crate) use skin_bridge::spawn_skin_event_bridge;
 pub(crate) use stages::{BoardStack, Foundation, open_board_stack, open_foundation};
 
+use crate::agent::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime};
 use crate::agent::{Agent, Profile};
 use crate::channel::Chat;
 use crate::config::{Config, StartError, failed};
@@ -23,7 +24,6 @@ use crate::context::{Context, Fetch, Http, LiveState, Outbox, PublicDownload, St
 use crate::game::Game;
 use crate::issue::Board;
 use crate::orchestration::{ConnectorWorkflow, IssueChat, SessionChat};
-use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime};
 use crate::service::Service;
 use crate::setting::Setting;
 
