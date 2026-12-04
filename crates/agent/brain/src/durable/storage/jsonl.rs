@@ -97,7 +97,7 @@ impl JsonlStorage {
         Self::open_with_clock(dir, opts, now_ms)
     }
 
-    pub fn open_with_clock(dir: &Path, opts: JsonlOptions, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
+    fn open_with_clock(dir: &Path, opts: JsonlOptions, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
         let dir = dir.to_path_buf();
         let lock_file = if opts.read_only {
             if !dir.is_dir() {

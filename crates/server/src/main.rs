@@ -89,7 +89,7 @@ fn run() -> Result<(), String> {
         vibevalley_server::storage::StorageConfig::from_url_override(flags.storage_url.as_deref(), &home).map_err(|e| format!("the storage: {e}"))?;
 
     vibevalley_kit::rt::block_on(async {
-        let app = vibevalley_server::app::create_app_with_storage(config, storage_config)
+        let app = vibevalley_server::app::create_app_with_overrides(config, vibevalley_server::app::Overrides::new().with_storage(storage_config))
             .await
             .map_err(|e| match &e.detail {
                 Some(detail) => format!("{e}\n{detail}"),

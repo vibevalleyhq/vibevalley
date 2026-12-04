@@ -24,7 +24,7 @@ use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_kit::web::routing::get;
 use vibevalley_protocol::{AttachmentUpload, MediaInputPhase, MediaInputRequest, NoteFileEncoding, NoteFileWriteItem, NoteType};
 use vibevalley_server::Config;
-use vibevalley_server::app::create_app_with_storage;
+use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::service::Service;
 use vibevalley_server::setting::Secret;
@@ -468,7 +468,16 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
     let ctx = test_ctx(dir.path()).await;
 
     let cfg = StorageConfig::S3(mock.s3_config(Some("space-a")));
-    let storage = Storage::open_with_config(dir.path(), &cfg, ctx.clone()).await.unwrap();
+    let storage = Storage::open_with(
+        dir.path(),
+        ctx.clone(),
+        vibevalley_server::storage::StorageOpenOptions {
+            config: Some(cfg),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(storage.backend_kind(), StorageKind::S3);
 
     // 1. Upload CAS attachment -> stored in S3 under `space-a/attachments/<sha256>`, not in `<home>/attachments/`.
@@ -568,7 +577,9 @@ async fn create_app_with_storage_boots_cleanly_on_memory_backend() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = Config::for_test(dir.path());
 
-    let app = create_app_with_storage(cfg, StorageConfig::Memory).await.expect("boot app with memory storage");
+    let app = create_app_with_overrides(cfg, TestOverrides::new().with_storage(StorageConfig::Memory))
+        .await
+        .expect("boot app with memory storage");
     let internals = app.test_internals();
     assert_eq!(internals.storage.backend_kind(), StorageKind::Memory);
 

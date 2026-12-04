@@ -35,6 +35,8 @@ pub struct TestOverrides {
     pub connector_notify: Option<NotifyOptions>,
     pub voice_realtime: Option<Arc<dyn Realtime>>,
     pub voice_transcriber: Option<Arc<dyn Transcriber>>,
+    /// Optional explicit [`crate::storage::StorageConfig`] overriding `StorageConfig::from_env`.
+    pub storage: Option<crate::storage::StorageConfig>,
 }
 
 /// Compatibility alias for [`TestOverrides`].
@@ -77,6 +79,11 @@ impl TestOverrides {
 
     pub fn with_publisher(mut self, publisher: Arc<Publisher>) -> Self {
         self.publisher = Some(publisher);
+        self
+    }
+
+    pub fn with_storage(mut self, storage: crate::storage::StorageConfig) -> Self {
+        self.storage = Some(storage);
         self
     }
 

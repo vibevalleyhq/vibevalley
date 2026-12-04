@@ -28,48 +28,52 @@ use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
 use crate::setting::Setting;
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_debug_kit(
-    ctx: &Arc<Context>,
-    runtime: &Arc<Runtime>,
-    board: &Arc<Board>,
-    agent: &Arc<Agent>,
-    repo: &Arc<Repo>,
-    note: &Arc<NoteManager>,
-    channel: &Arc<Chat>,
-    cron: &Arc<CronScheduler>,
-    setting: &Arc<Setting>,
-    host_debug: Option<SharedHostDebug>,
-    home: PathBuf,
-    work_root: PathBuf,
-    version: String,
-    debug_enabled: bool,
-    active_subscriptions: Arc<AtomicUsize>,
-    boot_started: Instant,
-) -> Arc<DebugKit> {
+/// Dependencies and host metadata needed to construct the server's [`DebugKit`].
+pub(crate) struct DebugKitParts {
+    pub ctx: Arc<Context>,
+    pub runtime: Arc<Runtime>,
+    pub board: Arc<Board>,
+    pub agent: Arc<Agent>,
+    pub repo: Arc<Repo>,
+    pub note: Arc<NoteManager>,
+    pub channel: Arc<Chat>,
+    pub cron: Arc<CronScheduler>,
+    pub setting: Arc<Setting>,
+    pub host_debug: Option<SharedHostDebug>,
+    pub home: PathBuf,
+    pub work_root: PathBuf,
+    pub version: String,
+    pub debug_enabled: bool,
+    pub active_subscriptions: Arc<AtomicUsize>,
+    pub boot_started: Instant,
+}
+
+/// Constructs the server's [`DebugKit`] and installs its global observer when enabled.
+pub(crate) fn build_debug_kit(parts: DebugKitParts) -> Arc<DebugKit> {
     let sources = Arc::new(ServerDebugSources {
-        ctx: ctx.clone(),
-        runtime: runtime.clone(),
-        board: board.clone(),
-        agent: agent.clone(),
-        repo: repo.clone(),
-        note: note.clone(),
-        channel: channel.clone(),
-        cron: cron.clone(),
+        ctx: parts.ctx.clone(),
+        runtime: parts.runtime,
+        board: parts.board,
+        agent: parts.agent,
+        repo: parts.repo,
+        note: parts.note,
+        channel: parts.channel,
+        cron: parts.cron,
     });
+    let active_subscriptions = parts.active_subscriptions;
     let debug = DebugKit::new(DebugParts {
-        ctx: ctx.clone(),
+        ctx: parts.ctx,
         active_subscriptions: Arc::new(move || active_subscriptions.load(Ordering::Acquire) as u32),
-        host_debug,
-        setting: setting.clone(),
+        host_debug: parts.host_debug,
+        setting: parts.setting,
         sources,
-        home,
-        work_root,
-        version,
-        boot_started,
-        debug_enabled,
+        home: parts.home,
+        work_root: parts.work_root,
+        version: parts.version,
+        boot_started: parts.boot_started,
+        debug_enabled: parts.debug_enabled,
     });
-    if debug_enabled {
+    if parts.debug_enabled {
         set_observer(Some(debug.collector()));
     }
     debug

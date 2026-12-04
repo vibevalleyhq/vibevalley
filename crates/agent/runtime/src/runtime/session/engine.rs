@@ -182,6 +182,31 @@ pub(super) struct Inner {
     pub talking: AsyncMutex<()>,
 }
 
+/// Inputs for settling a finished session round via [`SessionEngine::settle_report`].
+pub struct ReportSettlement {
+    pub outcome: Outcome,
+    pub summary: String,
+    pub spent: Option<Spent>,
+    pub answer: Option<IssueAnswer>,
+    pub run_id: Option<String>,
+    pub fix: Option<vibevalley_protocol::Missing>,
+    pub tx_hook: Option<Box<dyn AtomicTxHook>>,
+}
+
+impl ReportSettlement {
+    pub fn new(outcome: Outcome, summary: String, spent: Option<Spent>) -> Self {
+        Self {
+            outcome,
+            summary,
+            spent,
+            answer: None,
+            run_id: None,
+            fix: None,
+            tx_hook: None,
+        }
+    }
+}
+
 impl SessionEngine {
     pub async fn new(
         host: Arc<dyn RuntimeHost>,
@@ -1697,18 +1722,16 @@ impl SessionEngine {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn settle_report(
-        &self,
-        session: &Session,
-        outcome: Outcome,
-        summary: String,
-        spent: Option<Spent>,
-        answer: Option<IssueAnswer>,
-        run_id: Option<String>,
-        fix: Option<vibevalley_protocol::Missing>,
-        tx_hook: Option<Box<dyn AtomicTxHook>>,
-    ) -> Result<()> {
+    pub async fn settle_report(&self, session: &Session, settlement: ReportSettlement) -> Result<()> {
+        let ReportSettlement {
+            outcome,
+            summary,
+            spent,
+            answer,
+            run_id,
+            fix,
+            tx_hook,
+        } = settlement;
         let at = self.0.host.now();
         let next_runs = session.runs + 1;
         let next_phase = ended_phase(outcome);
@@ -1885,7 +1908,17 @@ impl SessionEngine {
             summary = combine_report_and_failure(report.as_ref(), error);
         }
         self.finish_run_record(session_id, run_id.as_deref(), outcome).await;
-        if let Err(error) = self.settle_report(&session, outcome, summary, spent, None, run_id, failure_fix, None).await {
+        if let Err(error) = self
+            .settle_report(
+                &session,
+                ReportSettlement {
+                    run_id,
+                    fix: failure_fix,
+                    ..ReportSettlement::new(outcome, summary, spent)
+                },
+            )
+            .await
+        {
             tracing::warn!(session_id = %session_id, error = %error, "failed to settle session report");
             return;
         }

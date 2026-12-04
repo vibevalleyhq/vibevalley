@@ -7,4 +7,4 @@ pub mod bridge;
 pub mod http;
 pub mod remote;
 
-pub use http::{Listener, serve, serve_remote, serve_remote_with_ports, serve_with_ports};
+pub use http::{Listener, RemoteServeOptions, serve, serve_remote, serve_remote_with, serve_with_ports};

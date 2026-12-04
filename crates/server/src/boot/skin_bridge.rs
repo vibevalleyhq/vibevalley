@@ -138,9 +138,11 @@ mod tests {
             repos_dir: Some(repos_dir.clone()),
             ..RuntimeConfig::under(&home)
         };
-        let (runtime, _) = crate::agent::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), cfg)
-            .await
-            .unwrap();
+        let drivers = Arc::new(crate::agent::runtime::RuntimeDriver {
+            registry: Arc::new(Registry::new()),
+            model: cfg.model.clone(),
+        });
+        let (runtime, _) = crate::agent::runtime::open_runtime(ctx.clone(), None, drivers, cfg).await.unwrap();
         let game = crate::game::open_game(&home, ctx.clone(), repo).await;
 
         let mut issue = Issue::new("i1", 1, "Ship harvest", 10);

@@ -9,7 +9,6 @@ use tokio::sync::broadcast;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
 pub use vibevalley_execution::runtime::*;
 use vibevalley_kit::task::TaskGroup;
-use vibevalley_oar::Registry;
 use vibevalley_protocol::{ApiError, LiveEvent, Millis, Phase, SessionEvent, SliceKind};
 
 use crate::context::{Context, SliceSubscription};
@@ -161,15 +160,6 @@ pub async fn open_runtime_with_paused(
     paused_issues: &HashSet<String>,
 ) -> Result<(Arc<Runtime>, Opened)> {
     Runtime::open_with_paused(runtime_host(ctx, storage), drivers, config, paused_issues).await
-}
-
-pub async fn open_runtime_with_registry(
-    ctx: Arc<Context>,
-    storage: Option<Arc<Storage>>,
-    registry: Arc<Registry>,
-    config: RuntimeConfig,
-) -> Result<(Arc<Runtime>, Opened)> {
-    Runtime::open_with_registry(runtime_host(ctx, storage), registry, config).await
 }
 
 #[cfg(test)]

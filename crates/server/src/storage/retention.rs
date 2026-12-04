@@ -1151,9 +1151,17 @@ mod tests {
             orphan_attachment_grace: Duration::from_secs(24 * HOUR_SECS),
             ..Default::default()
         };
-        let storage = Storage::open_with_backend_and_policy(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
-            .await
-            .unwrap();
+        let storage = Storage::open_with(
+            dir.path(),
+            ctx.clone(),
+            crate::storage::StorageOpenOptions {
+                backend: Some(Arc::new(crate::storage::LocalFsBackend::new(dir.path()))),
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
 
         // 1. Old unreferenced attachment (should be reclaimed after grace period).
         let old_orphan = storage
@@ -1289,9 +1297,17 @@ mod tests {
             departed_session_events_ttl: Duration::from_secs(14 * DAY_SECS),
             ..Default::default()
         };
-        let storage = Storage::open_with_backend_and_policy(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
-            .await
-            .unwrap();
+        let storage = Storage::open_with(
+            dir.path(),
+            ctx.clone(),
+            crate::storage::StorageOpenOptions {
+                backend: Some(Arc::new(crate::storage::LocalFsBackend::new(dir.path()))),
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
 
         // 1. Seed participants + channel + messages + 3 settled + 1 pending channel_delivery rows.
         ctx.service.channel.add_participant("user", "user", "User", t0).await.unwrap();
@@ -1619,9 +1635,17 @@ mod tests {
             orphan_note_dir_grace: Duration::from_secs(24 * HOUR_SECS),
             ..Default::default()
         };
-        let storage = Storage::open_with_backend_and_policy(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
-            .await
-            .unwrap();
+        let storage = Storage::open_with(
+            dir.path(),
+            ctx.clone(),
+            crate::storage::StorageOpenOptions {
+                backend: Some(Arc::new(crate::storage::LocalFsBackend::new(dir.path()))),
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
 
         // 1. Long-lived active session with 6 events -> capped to newest 3 (seqs 4, 5, 6).
         let active_session = Session::new("orch-live", SessionController::Channel, "orch", "scripted", ExecutionPolicy::SandboxDir, t0);
