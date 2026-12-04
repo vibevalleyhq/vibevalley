@@ -64,6 +64,29 @@ interface CoChangePair {
   ratio: number;
 }
 
+interface BlastNode {
+  node: string;
+  transitiveDependents: number;
+  reachPct: number;
+}
+
+interface GraphHealth {
+  nodes: number;
+  edges: number;
+  propagationCostPct: number;
+  cyclicSccs: readonly (readonly string[])[];
+  topBlastNodes: readonly BlastNode[];
+}
+
+interface ChangeEntropyMetrics {
+  commitsAnalyzed: number;
+  subsystemsTouched: number;
+  shannonEntropyBits: number;
+  normalizedEntropy: number;
+  avgSubsystemsPerCommit: number;
+  p90SubsystemsPerCommit: number;
+}
+
 function parseArgs(argv: readonly string[]): CliOptions {
   let top = 10;
   let days = 60;
@@ -294,11 +317,143 @@ function scanTsStateClusters(file: string, cleanSrc: string, lineCount: number, 
   }
 }
 
-/** Resolves relative TS imports within apps/mac/ui to compute file-level Fan-In / Fan-Out. */
-function computeTsCoupling(tsFiles: readonly string[]): CouplingHub[] {
+/**
+ * Computes MacCormack Propagation Cost (transitive blast-radius %) and Tarjan Strongly
+ * Connected Components (cyclic dependency clusters) for a directed dependency graph `u -> v`
+ * meaning "`u` depends on `v`".
+ */
+function analyzeDependencyGraph(edges: ReadonlyMap<string, ReadonlySet<string>>): GraphHealth {
+  const nodeSet = new Set<string>();
+  let edgeCount = 0;
+  for (const [u, targets] of edges) {
+    nodeSet.add(u);
+    for (const v of targets) {
+      nodeSet.add(v);
+      edgeCount += 1;
+    }
+  }
+  const nodes = [...nodeSet].toSorted();
+  const n = nodes.length;
+  if (n === 0) {
+    return { nodes: 0, edges: 0, propagationCostPct: 0, cyclicSccs: [], topBlastNodes: [] };
+  }
+
+  // Reverse adjacency: `v -> u` means "changing `v` impacts `u`".
+  const rev = new Map<string, string[]>();
+  for (const u of nodes) rev.set(u, []);
+  for (const [u, targets] of edges) {
+    for (const v of targets) {
+      rev.get(v)?.push(u);
+    }
+  }
+
+  // Propagation Cost: average fraction of nodes transitively impacted by changing a node (including itself).
+  let totalReach = 0;
+  const blastNodes: BlastNode[] = [];
+  for (const start of nodes) {
+    const visited = new Set<string>([start]);
+    const stack: string[] = [start];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      if (cur === undefined) break;
+      for (const next of rev.get(cur) ?? []) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          stack.push(next);
+        }
+      }
+    }
+    totalReach += visited.size;
+    const dependents = visited.size - 1;
+    if (dependents > 0) {
+      blastNodes.push({
+        node: start,
+        transitiveDependents: dependents,
+        reachPct: Number(((visited.size / n) * 100).toFixed(1)),
+      });
+    }
+  }
+
+  // Tarjan's SCC algorithm in O(V + E) to surface all cyclic dependency clusters.
+  let nextIndex = 0;
+  const indexMap = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const tarjanStack: string[] = [];
+  const cyclicSccs: string[][] = [];
+
+  function strongConnect(v: string): void {
+    indexMap.set(v, nextIndex);
+    lowlink.set(v, nextIndex);
+    nextIndex += 1;
+    tarjanStack.push(v);
+    onStack.add(v);
+
+    for (const w of edges.get(v) ?? []) {
+      const wIdx = indexMap.get(w);
+      if (wIdx === undefined) {
+        strongConnect(w);
+        lowlink.set(v, Math.min(lowlink.get(v) ?? 0, lowlink.get(w) ?? 0));
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v) ?? 0, wIdx));
+      }
+    }
+
+    if (lowlink.get(v) === indexMap.get(v)) {
+      const scc: string[] = [];
+      while (tarjanStack.length > 0) {
+        const w = tarjanStack.pop();
+        if (w === undefined) break;
+        onStack.delete(w);
+        scc.push(w);
+        if (w === v) break;
+      }
+      if (scc.length > 1) {
+        cyclicSccs.push(scc.toSorted());
+      }
+    }
+  }
+
+  for (const v of nodes) {
+    if (!indexMap.has(v)) strongConnect(v);
+  }
+
+  return {
+    nodes: n,
+    edges: edgeCount,
+    propagationCostPct: Number(((totalReach / (n * n)) * 100).toFixed(1)),
+    cyclicSccs: cyclicSccs.toSorted((a, b) => b.length - a.length),
+    topBlastNodes: blastNodes.toSorted((a, b) => b.transitiveDependents - a.transitiveDependents),
+  };
+}
+
+/** Maps a repository-relative source path to its architectural subsystem bucket for entropy analysis. */
+function subsystemOf(rel: string): string {
+  if (rel.startsWith("crates/server/src/")) {
+    const seg = rel.slice("crates/server/src/".length).split("/")[0] ?? "root";
+    return `server/${seg.replace(/\.rs$/u, "")}`;
+  }
+  if (rel.startsWith("crates/")) {
+    const seg = rel.slice("crates/".length).split("/")[0] ?? "crate";
+    return `crate/${seg}`;
+  }
+  if (rel.startsWith("apps/mac/ui/features/")) {
+    const seg = rel.slice("apps/mac/ui/features/".length).split("/")[0] ?? "feature";
+    return `ui/features/${seg}`;
+  }
+  if (rel.startsWith("apps/mac/ui/")) {
+    const seg = rel.slice("apps/mac/ui/".length).split("/")[0] ?? "root";
+    return `ui/${seg.replace(/\.tsx?$/u, "")}`;
+  }
+  return dirname(rel);
+}
+
+/** Resolves relative TS imports within apps/mac/ui to compute file-level Fan-In / Fan-Out and graph health. */
+function computeTsCoupling(tsFiles: readonly string[]): { hubs: CouplingHub[]; graph: GraphHealth } {
   const fileSet = new Set(tsFiles);
   const fanIn = new Map<string, number>();
   const fanOut = new Map<string, number>();
+  const edges = new Map<string, Set<string>>();
 
   const importRe = /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["'](\.[^"']+)["']/gu;
 
@@ -317,6 +472,7 @@ function computeTsCoupling(tsFiles: readonly string[]): CouplingHub[] {
       if (hit !== undefined && hit !== rel) targets.add(hit);
     }
 
+    edges.set(rel, targets);
     fanOut.set(rel, targets.size);
     for (const t of targets) {
       fanIn.set(t, (fanIn.get(t) ?? 0) + 1);
@@ -338,11 +494,14 @@ function computeTsCoupling(tsFiles: readonly string[]): CouplingHub[] {
       });
     }
   }
-  return hubs.toSorted((a, b) => (b.product !== a.product ? b.product - a.product : b.fanIn - a.fanIn));
+  return {
+    hubs: hubs.toSorted((a, b) => (b.product !== a.product ? b.product - a.product : b.fanIn - a.fanIn)),
+    graph: analyzeDependencyGraph(edges),
+  };
 }
 
-/** Computes subsystem-level Fan-In / Fan-Out inside crates/server/src/<subsystem>. */
-function computeRustServerCoupling(rustFiles: readonly string[]): CouplingHub[] {
+/** Computes subsystem-level Fan-In / Fan-Out and graph health inside crates/server/src/<subsystem>. */
+function computeRustServerCoupling(rustFiles: readonly string[]): { hubs: CouplingHub[]; graph: GraphHealth } {
   const edges = new Map<string, Set<string>>();
   const useRe = /\buse\s+crate::([a-z_][a-z0-9_]*)\b/gu;
 
@@ -382,19 +541,25 @@ function computeRustServerCoupling(rustFiles: readonly string[]): CouplingHub[] 
       });
     }
   }
-  return hubs.toSorted((a, b) => (b.product !== a.product ? b.product - a.product : b.fanIn - a.fanIn));
+  return {
+    hubs: hubs.toSorted((a, b) => (b.product !== a.product ? b.product - a.product : b.fanIn - a.fanIn)),
+    graph: analyzeDependencyGraph(edges),
+  };
 }
 
-/** Parses recent Git history for per-file churn and cross-directory co-change pairs. */
+/** Parses recent Git history for per-file churn, Change Shannon Entropy, and cross-directory co-change pairs. */
 function readGitChurnAndCoChange(
   days: number,
   trackedFiles: ReadonlySet<string>,
 ): {
   churn: Map<string, number>;
   coChanges: CoChangePair[];
+  entropy: ChangeEntropyMetrics;
 } {
   const churn = new Map<string, number>();
   const pairCounts = new Map<string, number>();
+  const subsystemHits = new Map<string, number>();
+  const subsystemsPerCommit: number[] = [];
 
   let raw = "";
   try {
@@ -404,7 +569,18 @@ function readGitChurnAndCoChange(
       maxBuffer: 32 * 1024 * 1024,
     });
   } catch {
-    return { churn, coChanges: [] };
+    return {
+      churn,
+      coChanges: [],
+      entropy: {
+        commitsAnalyzed: 0,
+        subsystemsTouched: 0,
+        shannonEntropyBits: 0,
+        normalizedEntropy: 0,
+        avgSubsystemsPerCommit: 0,
+        p90SubsystemsPerCommit: 0,
+      },
+    };
   }
 
   for (const block of raw.split("---COMMIT---")) {
@@ -419,6 +595,13 @@ function readGitChurnAndCoChange(
     if (files.length === 0) continue;
     for (const f of files) {
       churn.set(f, (churn.get(f) ?? 0) + 1);
+    }
+    if (files.length <= 25) {
+      const commitSubsystems = new Set(files.map(subsystemOf));
+      subsystemsPerCommit.push(commitSubsystems.size);
+      for (const sub of commitSubsystems) {
+        subsystemHits.set(sub, (subsystemHits.get(sub) ?? 0) + 1);
+      }
     }
     if (files.length < 2 || files.length > 20) continue;
     files.sort();
@@ -435,6 +618,23 @@ function readGitChurnAndCoChange(
     }
   }
 
+  // Hassan (ICSE 2009) Change Shannon Entropy across architectural subsystems.
+  let totalSubHits = 0;
+  for (const hits of subsystemHits.values()) totalSubHits += hits;
+  let shannon = 0;
+  if (totalSubHits > 0) {
+    for (const hits of subsystemHits.values()) {
+      const p = hits / totalSubHits;
+      shannon -= p * Math.log2(p);
+    }
+  }
+  const k = subsystemHits.size;
+  const maxEntropy = k > 1 ? Math.log2(k) : 1;
+  const sortedSpread = subsystemsPerCommit.toSorted((a, b) => a - b);
+  const avgSpread = subsystemsPerCommit.length > 0 ? subsystemsPerCommit.reduce((acc, v) => acc + v, 0) / subsystemsPerCommit.length : 0;
+  const p90Idx = sortedSpread.length > 0 ? Math.min(sortedSpread.length - 1, Math.floor(sortedSpread.length * 0.9)) : 0;
+  const p90Spread = sortedSpread[p90Idx] ?? 0;
+
   const coChanges: CoChangePair[] = [];
   for (const [key, count] of pairCounts) {
     if (count < 3) continue;
@@ -447,7 +647,18 @@ function readGitChurnAndCoChange(
     }
   }
   coChanges.sort((x, y) => (y.coChanges !== x.coChanges ? y.coChanges - x.coChanges : y.ratio - x.ratio));
-  return { churn, coChanges };
+  return {
+    churn,
+    coChanges,
+    entropy: {
+      commitsAnalyzed: subsystemsPerCommit.length,
+      subsystemsTouched: k,
+      shannonEntropyBits: Number(shannon.toFixed(2)),
+      normalizedEntropy: Number((shannon / maxEntropy).toFixed(3)),
+      avgSubsystemsPerCommit: Number(avgSpread.toFixed(2)),
+      p90SubsystemsPerCommit: p90Spread,
+    },
+  };
 }
 
 function main(): void {
@@ -460,7 +671,7 @@ function main(): void {
   walkFiles(join(ROOT, "apps/mac/ui"), new Set([".ts", ".tsx"]), tsFiles);
 
   const allTracked = new Set<string>([...rustFiles, ...tsFiles]);
-  const { churn, coChanges } = readGitChurnAndCoChange(opts.days, allTracked);
+  const { churn, coChanges, entropy } = readGitChurnAndCoChange(opts.days, allTracked);
 
   const rustStructs: StructStateSuspect[] = [];
   const tsStates: TsStateSuspect[] = [];
@@ -495,14 +706,19 @@ function main(): void {
 
   const topHotspots = complexity.filter((c) => c.hotspotScore > 0).toSorted((a, b) => b.hotspotScore - a.hotspotScore);
   const topComplexity = complexity.toSorted((a, b) => b.cognitive - a.cognitive);
-  const serverHubs = computeRustServerCoupling(rustFiles);
-  const uiHubs = computeTsCoupling(tsFiles);
+  const { hubs: serverHubs, graph: serverGraph } = computeRustServerCoupling(rustFiles);
+  const { hubs: uiHubs, graph: uiGraph } = computeTsCoupling(tsFiles);
 
   if (opts.json) {
     console.log(
       JSON.stringify(
         {
           scanned: { rustFiles: rustFiles.length, tsFiles: tsFiles.length, days: opts.days },
+          architectureHealth: {
+            serverGraph: { ...serverGraph, topBlastNodes: serverGraph.topBlastNodes.slice(0, opts.top) },
+            uiGraph: { ...uiGraph, topBlastNodes: uiGraph.topBlastNodes.slice(0, opts.top) },
+            changeEntropy: entropy,
+          },
           rustStateExplosion: rustStructs.slice(0, opts.top),
           tsStateClusters: tsStates.slice(0, opts.top),
           hotspots: topHotspots.slice(0, opts.top),
@@ -518,12 +734,30 @@ function main(): void {
     return;
   }
 
-  console.log(`\n=== VibeValley Architectural Hotspot Scan (${rustFiles.length} Rust + ${tsFiles.length} TS files, last ${opts.days}d) ===\n`);
+  console.log(`\n=== VibeValley Architectural Health & Hotspot Scan (${rustFiles.length} Rust + ${tsFiles.length} TS files, last ${opts.days}d) ===\n`);
 
-  console.log(`1. Rust State-Explosion Suspects (dense bool/Option struct fields, Top ${opts.top})`);
+  console.log(`0. Quantitative Architecture Health (MacCormack Propagation Cost · Tarjan SCC · Hassan Change Entropy)`);
+  console.log(
+    `   crates/server graph : nodes=${serverGraph.nodes}  edges=${serverGraph.edges}  PropagationCost=${serverGraph.propagationCostPct}%  cyclicSCCs=${serverGraph.cyclicSccs.length}`,
+  );
+  for (const scc of serverGraph.cyclicSccs) {
+    console.log(`     [CYCLE size=${scc.length}] ${scc.join(" <-> ")}`);
+  }
+  console.log(
+    `   apps/mac/ui graph   : nodes=${uiGraph.nodes}  edges=${uiGraph.edges}  PropagationCost=${uiGraph.propagationCostPct}%  cyclicSCCs=${uiGraph.cyclicSccs.length}`,
+  );
+  for (const scc of uiGraph.cyclicSccs.slice(0, 5)) {
+    console.log(`     [CYCLE size=${scc.length}] ${scc.join(" <-> ")}`);
+  }
+  console.log(
+    `   Change Entropy (${opts.days}d): commits=${entropy.commitsAnalyzed}  subsystems=${entropy.subsystemsTouched}  H=${entropy.shannonEntropyBits} bits (norm=${entropy.normalizedEntropy})  spread(avg=${entropy.avgSubsystemsPerCommit}, p90=${entropy.p90SubsystemsPerCommit} subsystems/commit)`,
+  );
+
+  console.log(`\n1. Rust State-Explosion Suspects (dense bool/Option struct fields, Top ${opts.top})`);
   for (const s of rustStructs.slice(0, opts.top)) {
+    const bits = s.bools + s.options;
     console.log(
-      `   score=${String(s.score).padStart(2)}  bools=${s.bools}  opts=${String(s.options).padStart(2)}  fields=${String(s.fields).padStart(2)}  ${s.name}  (${s.file}:${s.line})`,
+      `   score=${String(s.score).padStart(2)}  bits=${String(bits).padStart(2)} (2^${bits})  bools=${s.bools}  opts=${String(s.options).padStart(2)}  fields=${String(s.fields).padStart(2)}  ${s.name}  (${s.file}:${s.line})`,
     );
   }
 
