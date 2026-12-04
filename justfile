@@ -190,6 +190,11 @@ audit-contract:
 audit-hotspots *ARGS:
     vpx scripts/audit/hotspots.ts {{ ARGS }}
 
+# Rust AST system health checkup (locked state machines, LCOM4, risky async fns, single-impl traits, swallowed errors).
+[group('tool')]
+rust-health *ARGS:
+    {{ xtask }} health {{ ARGS }}
+
 [group('audit')]
 deadcode:
     vpx scripts/audit/deadcode.ts
