@@ -1839,15 +1839,15 @@ crate::wire_enum! {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct CanvasRect {
-    pub x: JsNumber,
-    pub y: JsNumber,
-    pub w: JsNumber,
-    pub h: JsNumber,
+crate::wire_types! {
+    #[derive(Copy)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct CanvasRect {
+        pub x: JsNumber,
+        pub y: JsNumber,
+        pub w: JsNumber,
+        pub h: JsNumber,
+    }
 }
 
 crate::wire_types! {
@@ -1878,17 +1878,16 @@ crate::wire_types! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct NoteCanvasFrameResult {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-    pub note_id: NoteId,
-    pub seq: i64,
-    pub frame_id: String,
-    pub title: String,
-    pub bounds: CanvasRect,
+crate::wire_types! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct NoteCanvasFrameResult {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        pub note_id: NoteId,
+        pub seq: i64,
+        pub frame_id: String,
+        pub title: String,
+        pub bounds: CanvasRect,
+    }
 }
 
 crate::wire_types! {
@@ -1991,26 +1990,24 @@ crate::wire_types! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct NoteCanvasWrapUpIssue {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-    pub id: IssueId,
-    pub number: i64,
-    pub title: String,
-}
+crate::wire_types! {
+    #[derive(Eq)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct NoteCanvasWrapUpIssue {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        pub id: IssueId,
+        pub number: i64,
+        pub title: String,
+    }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct NoteCanvasMeetingWrapUpResult {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-    pub doc_id: NoteId,
-    pub doc_title: String,
-    pub created_issues: Vec<NoteCanvasWrapUpIssue>,
+    #[derive(Eq)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct NoteCanvasMeetingWrapUpResult {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        pub doc_id: NoteId,
+        pub doc_title: String,
+        pub created_issues: Vec<NoteCanvasWrapUpIssue>,
+    }
 }
 
 crate::wire_types! {
@@ -2027,20 +2024,19 @@ crate::wire_types! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct NoteCanvasApplyTemplateResult {
-    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-    pub note_id: NoteId,
-    pub seq: i64,
-    pub template: WhiteboardMeetingTemplateId,
-    pub mode: WhiteboardTemplateMode,
-    pub frame_ids: Vec<String>,
-    pub created_ids: Vec<String>,
-    pub moved_ids: Vec<String>,
-    pub bounds: CanvasRect,
+crate::wire_types! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct NoteCanvasApplyTemplateResult {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        pub note_id: NoteId,
+        pub seq: i64,
+        pub template: WhiteboardMeetingTemplateId,
+        pub mode: WhiteboardTemplateMode,
+        pub frame_ids: Vec<String>,
+        pub created_ids: Vec<String>,
+        pub moved_ids: Vec<String>,
+        pub bounds: CanvasRect,
+    }
 }
 
 // ============================================================================
@@ -2399,26 +2395,22 @@ crate::wire_types! {
     }
 }
 
-/// A tick on a timeline's scale: a short UTC date at `leftPct` of its width.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct BaseTimelineTick {
-    pub key: String,
-    pub label: String,
-    pub left_pct: f64,
-}
+crate::wire_types! {
+    /// A tick on a timeline's scale: a short UTC date at `leftPct` of its width.
+    pub struct BaseTimelineTick {
+        pub key: String,
+        pub label: String,
+        pub left_pct: f64,
+    }
 
-/// A row's bar on a timeline: its days (a row without a date starts the day it was made) and where it sits.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct BaseTimelineBar {
-    pub row_id: String,
-    pub start_ms: i64,
-    pub end_ms: i64,
-    pub left_pct: f64,
-    pub width_pct: f64,
+    /// A row's bar on a timeline: its days (a row without a date starts the day it was made) and where it sits.
+    pub struct BaseTimelineBar {
+        pub row_id: String,
+        pub start_ms: i64,
+        pub end_ms: i64,
+        pub left_pct: f64,
+        pub width_pct: f64,
+    }
 }
 
 crate::wire_types! {
@@ -2432,13 +2424,12 @@ crate::wire_types! {
     }
 }
 
-/// A timeline view's projection at both scales, so switching between them asks nothing of the server.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct BaseTimeline {
-    pub week: BaseTimelineSpan,
-    pub month: BaseTimelineSpan,
+crate::wire_types! {
+    /// A timeline view's projection at both scales, so switching between them asks nothing of the server.
+    pub struct BaseTimeline {
+        pub week: BaseTimelineSpan,
+        pub month: BaseTimelineSpan,
+    }
 }
 
 crate::wire_types! {
@@ -2452,13 +2443,13 @@ crate::wire_types! {
     }
 }
 
-/// The stars a rating column accepts, `min..=max`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct BaseRatingRange {
-    pub min: JsNumber,
-    pub max: JsNumber,
+crate::wire_types! {
+    /// The stars a rating column accepts, `min..=max`.
+    #[derive(Copy)]
+    pub struct BaseRatingRange {
+        pub min: JsNumber,
+        pub max: JsNumber,
+    }
 }
 
 crate::wire_types! {

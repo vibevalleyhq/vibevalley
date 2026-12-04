@@ -156,13 +156,13 @@ pub enum IssueMove {
     Drop,
 }
 
-/// A status the issue may move to, and what that move does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueMoveOption {
-    pub to: IssueStatus,
-    pub does: IssueMove,
+crate::wire_types! {
+    /// A status the issue may move to, and what that move does.
+    #[derive(Copy, Eq)]
+    pub struct IssueMoveOption {
+        pub to: IssueStatus,
+        pub does: IssueMove,
+    }
 }
 
 crate::wire_enum! {
@@ -176,16 +176,16 @@ crate::wire_enum! {
     }
 }
 
-/// Canonical metadata for one [`IssueStatus`]: closed state, triage rank, and semantic tone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueStatusSpec {
-    pub status: IssueStatus,
-    pub closed: bool,
-    /// Display priority rank (0 = active work first, 5 = canceled last).
-    pub order: u32,
-    pub tone: IssueStatusTone,
+crate::wire_types! {
+    /// Canonical metadata for one [`IssueStatus`]: closed state, triage rank, and semantic tone.
+    #[derive(Copy, Eq)]
+    pub struct IssueStatusSpec {
+        pub status: IssueStatus,
+        pub closed: bool,
+        /// Display priority rank (0 = active work first, 5 = canceled last).
+        pub order: u32,
+        pub tone: IssueStatusTone,
+    }
 }
 
 const ISSUE_STATUS_SPECS: [IssueStatusSpec; 6] = [
@@ -349,13 +349,13 @@ pub enum GitHubRefOrigin {
     Mention,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct GitHubChecks {
-    pub passed: u32,
-    pub failed: u32,
-    pub pending: u32,
+crate::wire_types! {
+    #[derive(Default, Eq)]
+    pub struct GitHubChecks {
+        pub passed: u32,
+        pub failed: u32,
+        pub pending: u32,
+    }
 }
 
 crate::wire_types! {
@@ -434,16 +434,16 @@ crate::wire_types! {
     }
 }
 
-/// How far an issue's acceptance table is: counts of rows by 结果, over the rows that are standards or findings.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AcceptanceProgress {
-    pub passed: i64,
-    pub failed: i64,
-    pub pending: i64,
-    pub not_applicable: i64,
-    pub total: i64,
+crate::wire_types! {
+    /// How far an issue's acceptance table is: counts of rows by 结果, over the rows that are standards or findings.
+    #[derive(Copy, Default, Eq)]
+    pub struct AcceptanceProgress {
+        pub passed: i64,
+        pub failed: i64,
+        pub pending: i64,
+        pub not_applicable: i64,
+        pub total: i64,
+    }
 }
 
 crate::wire_enum! {
@@ -1280,11 +1280,11 @@ crate::wire_types! {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueGithubListInput {
-    pub id: String,
+crate::wire_types! {
+    #[derive(Default)]
+    pub struct IssueGithubListInput {
+        pub id: String,
+    }
 }
 
 crate::wire_types! {

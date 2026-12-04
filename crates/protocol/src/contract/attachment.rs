@@ -1,9 +1,5 @@
 #![allow(clippy::large_enum_variant, clippy::enum_variant_names)]
 
-use serde::{Deserialize, Serialize};
-#[cfg(feature = "ts-gen")]
-use ts_rs::TS;
-
 crate::wire_types! {
     /// A file kept by the farm: id is the sha256 of its bytes, served at attachmentPath. A message says it as an attachment,
     /// a media job's result is one, a library item is one with where it came from.
@@ -37,24 +33,22 @@ crate::wire_types! {
     }
 }
 
-/// The attachment's id (the sha256 of its bytes).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentFileInput {
-    pub id: String,
-}
+crate::wire_types! {
+    /// The attachment's id (the sha256 of its bytes).
+    #[derive(Default)]
+    pub struct AttachmentFileInput {
+        pub id: String,
+    }
 
-/// Where a kept attachment's bytes are on this machine, and its media type:
-/// the views show it from the path; the HTTP adapter serves it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentFile {
-    /// Absolute.
-    pub path: String,
-    pub r#type: String,
-    pub name: String,
+    /// Where a kept attachment's bytes are on this machine, and its media type:
+    /// the views show it from the path; the HTTP adapter serves it.
+    #[derive(Default)]
+    pub struct AttachmentFile {
+        /// Absolute.
+        pub path: String,
+        pub r#type: String,
+        pub name: String,
+    }
 }
 
 #[cfg(feature = "ts-gen")]

@@ -1,4 +1,4 @@
-import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, Scroll, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { ISSUE_STATUS_TONES, type Issue, type Note } from "@vibevalley/protocol";
@@ -8,6 +8,7 @@ import { FloatingPanel } from "../../../design/Layer";
 import { Dot } from "../../../design/Tag";
 import { matches } from "../../../infra/base/search";
 import { noteTypeIcon, noteTypeLabel } from "../NoteCard";
+import { useFloatingListNav } from "./blockEditorShared";
 import type { WikilinkMode } from "./docOps";
 
 export type WikilinkSuggestion =
@@ -57,55 +58,13 @@ function asNote(item: WikilinkSuggestion): Note | undefined {
 }
 
 export function WikilinkMenu(props: WikilinkMenuProps) {
-  const activeIndex = signal(0);
-
   const suggestions = computed(() => filterWikilinkSuggestions(props.mode, props.query, props.notes, props.issues));
-
-  effect(() => {
-    const len = suggestions().length;
-    if (len === 0 || untracked(activeIndex) >= len) {
-      activeIndex.set(0);
-    }
-  });
-
-  effect(() => {
-    const _q = props.query;
-    const _m = props.mode;
-    void _q;
-    void _m;
-    activeIndex.set(0);
-  });
-
-  const isNavActive = computed(() => props.open && suggestions().length > 0);
-  effect(() => {
-    if (!isNavActive()) return;
-    return keymap.bind(
-      {
-        up: () => {
-          const list = untracked(suggestions);
-          if (list.length === 0) return;
-          activeIndex.set((untracked(activeIndex) - 1 + list.length) % list.length);
-        },
-        down: () => {
-          const list = untracked(suggestions);
-          if (list.length === 0) return;
-          activeIndex.set((untracked(activeIndex) + 1) % list.length);
-        },
-        enter: () => {
-          const list = untracked(suggestions);
-          const chosen = list[untracked(activeIndex)];
-          if (chosen !== undefined) props.onSelect(chosen);
-        },
-        escape: () => props.onClose(),
-      },
-      { when: "always" },
-    );
-  });
-
-  const isEmptyOpen = computed(() => props.open && suggestions().length === 0);
-  effect(() => {
-    if (!isEmptyOpen()) return;
-    return keymap.bind({ escape: () => props.onClose() }, { when: "always" });
+  const activeIndex = useFloatingListNav({
+    open: () => props.open,
+    items: suggestions,
+    resetKey: () => `${props.mode}\0${props.query}`,
+    onSelect: (chosen) => props.onSelect(chosen),
+    onClose: () => props.onClose(),
   });
 
   const headerLabel = () => {
