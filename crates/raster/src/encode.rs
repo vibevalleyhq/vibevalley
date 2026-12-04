@@ -356,7 +356,7 @@ mod tests {
         s.cmds.push(Cmd8::new(0, 0, 2, 0, 0, 0, FULL_TILE, -1));
         s.cmd_tile.push(0);
         s.cmds.push(Cmd8::new(1, 0, 0, 0, 0, -1, FULL_TILE, -1));
-        s.cmd_tile.push(0 | SOLID_TILE_FLAG | OPAQUE_KILL_FLAG);
+        s.cmd_tile.push(SOLID_TILE_FLAG | OPAQUE_KILL_FLAG);
         s.cmds.push(Cmd8::new(0, 2, 1, 0, 0, 0, FULL_TILE, -1));
         s.cmd_tile.push(0);
 
@@ -367,7 +367,7 @@ mod tests {
         let mut tp = [[0i32; 4]; 1];
         let mut sp = [Cmd8::default(); 2];
         unsafe { write_encode(&mut scratch, &s, tp.as_mut_ptr(), sp.as_mut_ptr()) };
-        assert_eq!(tp[0], [0 | (1 << 24), 0, 0, 2]);
+        assert_eq!(tp[0], [1 << 24, 0, 0, 2]);
         assert_eq!(sp[0].0[0], 1);
         assert_eq!(sp[1].0[0], 0);
     }

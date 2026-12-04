@@ -1428,13 +1428,13 @@ mod tests {
             .put("note/../escape/structure/doc.json", b"pwned".to_vec(), None)
             .await
             .expect("seed memory backend");
-        let storage = NoteStorage::with_backend(dir.path(), backend, vibevalley_kit::core::system_clock());
+        let storage = NoteStorage::open_with_backend(dir.path(), backend, vibevalley_kit::core::system_clock());
 
         let err = storage
             .restore_from_backend("../escape", None)
             .await
             .expect_err("path-traversal note_id must be refused");
-        assert_eq!(err.code, vibevalley_protocol::BizCode::Refused);
+        assert_eq!(err.biz_code, vibevalley_protocol::BizCode::Refused);
         assert!(!dir.path().join("escape").exists());
     }
 }

@@ -108,11 +108,8 @@ mod tests {
     #[test]
     fn pixel_box_clamps_and_handles_nan() {
         assert_eq!(pixel_box(0.0, 0.0, 16.0, 16.0), FULL_TILE);
-        assert_eq!(pixel_box(-4.5, 1.2, 15.1, 20.0), 0 | (1 << 5) | (16 << 10) | (16 << 15));
-        assert_eq!(
-            pixel_box(f32::NAN, f32::NEG_INFINITY, f32::INFINITY, f32::NAN),
-            16 | (0 << 5) | (16 << 10) | (16 << 15)
-        );
+        assert_eq!(pixel_box(-4.5, 1.2, 15.1, 20.0), (1 << 5) | (16 << 10) | (16 << 15));
+        assert_eq!(pixel_box(f32::NAN, f32::NEG_INFINITY, f32::INFINITY, f32::NAN), 16 | (16 << 10) | (16 << 15));
     }
 
     #[test]
