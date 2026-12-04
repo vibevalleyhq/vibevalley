@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use vibevalley_kit::db::{Col, IntoExec, IntoSqlVal, QbError, RawQuery, SqlNullKind, SqlRow, SqlVal, table};
+use vibevalley_kit::db::{Col, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, SqlNullKind, SqlRow, SqlVal, table};
 
 use super::{ChannelService, DeliveryRow, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, limit_u64, limit_usize};
 use crate::db::entity::channel_delivery::{self, cols as deliv_cols};
@@ -95,26 +95,7 @@ const PLACED_MSG_SELECT: &str = "\
 
 fn placed_row_from_sql_row(r: &SqlRow) -> Result<PlacedRow, QbError> {
     Ok(PlacedRow {
-        row: MsgRow {
-            id: r.get("id")?,
-            channel_id: r.get("channel_id")?,
-            number: r.get("number")?,
-            sender_id: r.get("sender_id")?,
-            kind: r.get("kind")?,
-            body: r.get("body")?,
-            meta: r.get("meta")?,
-            send_key: r.get("send_key")?,
-            created_at: r.get("created_at")?,
-            revision: r.get("revision")?,
-            reply_number: r.get("reply_number")?,
-            edited_at: r.get("edited_at")?,
-            deleted_at: r.get("deleted_at")?,
-            pinned_at: r.get("pinned_at")?,
-            reactions: r.get("reactions")?,
-            sender_name: r.get("sender_name")?,
-            sender_kind: r.get("sender_kind")?,
-            sender_agent: r.get("sender_agent")?,
-        },
+        row: msg_row_from_model(channel_message::Row::from_sql_row(r)?),
         channel_type: r.get("channel_type")?,
         root_number: r.get("root_number")?,
         top_id: r.get("top_id")?,

@@ -5,19 +5,17 @@
 //! `image(ImageSrc::svg_markup(&svg).size(...))` so `nsh_core::svg::rasterize` preserves all
 //! `<text>` labels at retina DPI (NEVER `element::svg`, which drops `<text>` nodes).
 
-use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::CacheStats;
 use vibevalley_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
 
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
-use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
+use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::highlight::run_offloaded;
 use crate::icon::vv_icon;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palette};
@@ -69,14 +67,11 @@ fn diagram_entry_bytes(entry: &DiagramCacheEntry) -> usize {
     }
 }
 
-fn diagram_cache() -> &'static Mutex<ByteWeightedLruCache<DiagramCacheKey, DiagramCacheEntry>> {
-    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<DiagramCacheKey, DiagramCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        Mutex::new(ByteWeightedLruCache::new(
-            NonZeroUsize::new(DIAGRAM_CACHE_CAPACITY).expect("non-zero capacity"),
-            NonZeroUsize::new(DIAGRAM_CACHE_MAX_BYTES).expect("non-zero byte budget"),
-        ))
-    })
+crate::define_byte_cache! {
+    cache: diagram_cache(DiagramCacheKey, DiagramCacheEntry, DIAGRAM_CACHE_CAPACITY, DIAGRAM_CACHE_MAX_BYTES),
+    stats: diagram_cache_stats,
+    byte_stats: diagram_cache_byte_stats,
+    clear: clear_diagram_cache,
 }
 
 /// Quantizes `max_width` into 16px buckets so dragging a pane splitter does not thrash the LRU cache.
@@ -164,21 +159,6 @@ pub(crate) fn render_diagram_arc(source: &str, dark: bool, max_width: Option<f32
 /// Renders a Mermaid diagram with an optional maximum width constraint (LRU-cached).
 pub fn render_diagram_with_max_width(source: &str, dark: bool, max_width: Option<f32>) -> Result<RenderedDiagram, DiagramError> {
     render_diagram_arc(source, dark, max_width).map(|arc| (*arc).clone())
-}
-
-/// Returns LRU hit/miss/eviction metrics for [`render_diagram`].
-pub fn diagram_cache_stats() -> CacheStats {
-    diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
-}
-
-/// Returns byte-budget and eviction telemetry for [`render_diagram`].
-pub fn diagram_cache_byte_stats() -> ByteCacheStats {
-    diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
-}
-
-/// Clears all cached Mermaid diagram SVGs.
-pub fn clear_diagram_cache() {
-    diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Maximum height in points for an interactive inline diagram preview card.

@@ -4,17 +4,15 @@
 //! output in a bounded LRU cache, and mounts it via `image(ImageSrc::svg_markup(&svg).size(...))`
 //! so all card text and labels rasterize crisply (NEVER `element::svg`).
 
-use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
+use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::engine::canvas::{
     Canvas, PresetSwatch as CanvasPresetSwatch, Rgba8 as CanvasRgba8, SvgRenderOptions, SvgTheme, ThemePalette as CanvasThemePalette, render_svg,
 };
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::CacheStats;
 
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
@@ -184,14 +182,11 @@ fn canvas_entry_bytes(entry: &CanvasCacheEntry) -> usize {
     }
 }
 
-fn canvas_cache() -> &'static Mutex<ByteWeightedLruCache<CanvasCacheKey, CanvasCacheEntry>> {
-    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<CanvasCacheKey, CanvasCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        Mutex::new(ByteWeightedLruCache::new(
-            NonZeroUsize::new(CANVAS_CACHE_CAPACITY).expect("non-zero capacity"),
-            NonZeroUsize::new(CANVAS_CACHE_MAX_BYTES).expect("non-zero byte budget"),
-        ))
-    })
+crate::define_byte_cache! {
+    cache: canvas_cache(CanvasCacheKey, CanvasCacheEntry, CANVAS_CACHE_CAPACITY, CANVAS_CACHE_MAX_BYTES),
+    stats: canvas_cache_stats,
+    byte_stats: canvas_cache_byte_stats,
+    clear: clear_canvas_cache,
 }
 
 fn canvas_cache_hash(data_len: usize, data_sha256: &[u8; 32], dark: bool, show_grid: bool, padding_bits: u32) -> u64 {
@@ -273,21 +268,6 @@ pub(crate) fn render_canvas_arc(data: &str, dark: bool, show_grid: bool, padding
 /// Parses, validates, and renders a JSON Canvas 1.0 string to standalone SVG (LRU-cached).
 pub fn render_canvas(data: &str, dark: bool, show_grid: bool, padding: f32) -> Result<RenderedCanvas, CanvasRenderError> {
     render_canvas_arc(data, dark, show_grid, padding, true).map(|arc| (*arc).clone())
-}
-
-/// Returns LRU hit/miss/eviction metrics for [`render_canvas`].
-pub fn canvas_cache_stats() -> CacheStats {
-    canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
-}
-
-/// Returns byte-budget and eviction telemetry for [`render_canvas`].
-pub fn canvas_cache_byte_stats() -> ByteCacheStats {
-    canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
-}
-
-/// Clears all cached JSON Canvas SVGs.
-pub fn clear_canvas_cache() {
-    canvas_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 fn extract_svg_dimensions(svg: &str) -> Option<(f32, f32)> {

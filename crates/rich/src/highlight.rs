@@ -9,15 +9,13 @@
 //!    to palette tokens at render time.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use nsh_base::editor::{EditorHighlighter, EditorText, EditorTextEdit, EditorToken, EditorTokens, register_highlighter, register_language};
-use vibevalley_kit::cache::CacheStats;
 
-use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
+use crate::engine::byte_cache::{digest_hash, digest_key};
 use vibevalley_shiki::{
     FontStyle, Grammar, Highlighter, OnigEngine, RawGrammar, RawTheme, Rgba, ShikiError, StateStack, StyledSpan, Theme, is_plain_lang, parse_grammar_json,
     parse_theme_json, split_lines,
@@ -283,14 +281,11 @@ fn highlighted_code_bytes(code: &HighlightedCode) -> usize {
     std::mem::size_of::<HighlightedCode>() + code.theme_name.len() + lines_bytes + 64
 }
 
-fn code_cache() -> &'static Mutex<ByteWeightedLruCache<CodeCacheKey, Arc<HighlightedCode>>> {
-    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<CodeCacheKey, Arc<HighlightedCode>>>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        Mutex::new(ByteWeightedLruCache::new(
-            NonZeroUsize::new(CODE_CACHE_CAPACITY).expect("non-zero capacity"),
-            NonZeroUsize::new(CODE_CACHE_MAX_BYTES).expect("non-zero byte budget"),
-        ))
-    })
+crate::define_byte_cache! {
+    cache: code_cache(CodeCacheKey, Arc<HighlightedCode>, CODE_CACHE_CAPACITY, CODE_CACHE_MAX_BYTES),
+    stats: code_highlight_cache_stats,
+    byte_stats: code_highlight_cache_byte_stats,
+    clear: clear_code_highlight_cache,
 }
 
 /// Registers an additional or replacement TextMate grammar from JSON into the shared Shiki engine.
@@ -378,21 +373,6 @@ pub fn cached_highlight_code(code: &str, language: Option<&str>, dark: bool) -> 
 /// Highlights `code` in `language` using VibeValley's warm light or dark Shiki theme (LRU-cached).
 pub fn highlight_code(code: &str, language: Option<&str>, dark: bool) -> HighlightedCode {
     (*highlight_code_arc(code, language, dark)).clone()
-}
-
-/// Returns hit/miss/eviction metrics for the code-block highlight LRU cache.
-pub fn code_highlight_cache_stats() -> CacheStats {
-    code_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
-}
-
-/// Returns byte-budget and eviction telemetry for the code-block highlight LRU cache.
-pub fn code_highlight_cache_byte_stats() -> ByteCacheStats {
-    code_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
-}
-
-/// Clears all entries from the code-block highlight LRU cache.
-pub fn clear_code_highlight_cache() {
-    code_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Resolves the innermost TextMate scope stack into an `nsh_base::editor::EditorToken`.

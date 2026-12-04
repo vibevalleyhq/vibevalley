@@ -11,6 +11,7 @@ use crate::JsNumber;
 
 /// Non-blocking relation kind between issues (maintained bidirectionally).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum IssueRelationKind {
     #[serde(rename = "duplicate")]
@@ -22,6 +23,7 @@ pub enum IssueRelationKind {
 crate::wire_types! {
     /// Non-blocking link from one issue to another (`duplicate` or `related`).
     #[derive(Eq, Hash, PartialOrd, Ord)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct IssueRelation {
         pub kind: IssueRelationKind,
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
@@ -53,6 +55,7 @@ crate::wire_enum! {
 crate::wire_types! {
     /// Polymorphic delivery proof recorded by an autonomous agent or user.
     #[derive(Eq)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[serde(tag = "kind", rename_all = "snake_case")]
     pub enum DeliveryReceipt {
         #[serde(rename_all = "camelCase")]
@@ -401,6 +404,7 @@ crate::wire_types! {
 crate::wire_enum! {
     /// The verdict in an acceptance table row's 结果 column.
     #[derive(Default)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum AcceptanceResult {
         #[default]
         Pending => "pending",
@@ -418,6 +422,7 @@ impl AcceptanceResult {
 
 crate::wire_types! {
     /// A worker's verdict on one acceptance table row, keyed by the row id from the dispatch brief.
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct AcceptanceCheck {
         pub row: String,
         pub result: AcceptanceResult,
@@ -687,6 +692,7 @@ crate::wire_types! {
 }
 
 crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum Deliverable {
         Change => "change",
         Branch => "branch",
@@ -761,6 +767,7 @@ crate::wire_types! {
 }
 
 crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub enum IssueReportMemoryScope {
         Repo => "repo",
         All => "all",
@@ -768,6 +775,7 @@ crate::wire_enum! {
 }
 
 crate::wire_types! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub struct IssueReportMemory {
         pub text: String,
         pub scope: IssueReportMemoryScope,
