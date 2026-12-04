@@ -76,24 +76,6 @@ export function addIsoDays(iso: string, days: number): string {
   return epochMsToIsoDate(base + days * DAY_MS) ?? iso;
 }
 
-/** Builds `[startIso, endIso]` range adapter from epoch-ms timestamps. */
-export function epochMsRangeToIso(startAt: number | undefined, dueAt: number | undefined): DateRangeIso {
-  return [epochMsToIsoDate(startAt), epochMsToIsoDate(dueAt)];
-}
-
-/** Converts a `DateInputValue` (single ISO string or `[startIso, endIso]`) into epoch-ms `{ startAt, dueAt }`. */
-export function isoRangeToEpochMs(value: DateInputValue | undefined): { startAt: number | undefined; dueAt: number | undefined } {
-  if (value === undefined) return { startAt: undefined, dueAt: undefined };
-  if (typeof value === "string") {
-    const ms = isoDateToEpochMs(value);
-    return { startAt: ms, dueAt: ms };
-  }
-  return {
-    startAt: isoDateToEpochMs(value[0]),
-    dueAt: isoDateToEpochMs(value[1]),
-  };
-}
-
 function toBaseValue(value: DateInputValue | undefined): BaseDatePickerValue {
   if (value === undefined) return null;
   if (typeof value === "string") return value.trim() || null;

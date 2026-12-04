@@ -8,6 +8,7 @@ use vibevalley_note as note;
 
 use crate::inline_spans::{self, VvInlineSpan};
 use crate::issue_chip;
+use crate::markdown_attachments::{self, VvMarkdownSegment};
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
     CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation,
@@ -198,5 +199,15 @@ impl VvCore {
     /// UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`.
     pub fn boundary_at_x(line: String, x: f64, x_height: f64) -> u32 {
         crate::engine::chart::measure::boundary_at_x(&line, x, x_height)
+    }
+
+    /// Extracts a VibeValley attachment ID from `/api/v1/attachment/<id>` or `http(s)://.../api/v1/attachment/<id>`.
+    pub fn extract_attachment_id(raw_url: String) -> Option<String> {
+        markdown_attachments::extract_attachment_id(&raw_url)
+    }
+
+    /// Splits Markdown text around inline `/api/v1/attachment/<id>` images outside fenced/inline code blocks.
+    pub fn split_attachment_images(text: String) -> Vec<VvMarkdownSegment> {
+        markdown_attachments::split_attachment_images(&text)
     }
 }

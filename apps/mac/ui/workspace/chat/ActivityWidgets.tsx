@@ -186,7 +186,14 @@ export function ChatMarkdown(props: {
     if (url.startsWith("/")) {
       act({ type: "open_route", path: url });
     } else if (url.startsWith("file://")) {
-      act({ type: "open_file_adjacent", path: decodeURI(url.slice("file://".length)) });
+      const raw = url.slice("file://".length);
+      let decoded = raw;
+      try {
+        decoded = decodeURI(raw);
+      } catch {
+        // Keep raw path when percent-encoding is malformed.
+      }
+      act({ type: "open_file_adjacent", path: decoded });
     } else {
       background(api.host.openUrl({ url: url }));
     }

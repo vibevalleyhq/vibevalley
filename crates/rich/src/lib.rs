@@ -33,6 +33,7 @@ pub mod image_diff;
 pub mod inline_spans;
 pub mod issue_chip;
 pub mod markdown;
+pub mod markdown_attachments;
 mod markdown_base;
 mod markdown_ext;
 mod math;
@@ -97,6 +98,7 @@ pub use markdown::{
     VvMarkdown, VvMarkdownElement, VvMarkdownEvent, VvMarkdownProps, VvMarkdownSize, VvMentionPressEvent, VvTaskPressEvent, is_incremental_streaming_safe,
     native_markdown_root, parse_vv_markdown, vv_markdown, vv_markdown_extensions, vv_markdown_options,
 };
+pub use markdown_attachments::{VvMarkdownAttachmentImage, VvMarkdownSegment};
 pub use markdown_base::CHANNEL_MARKDOWN_BLOCK_LANGUAGES;
 pub use markdown_base::PATTERN_NOTE;
 pub use pinyin::VvPinyin;

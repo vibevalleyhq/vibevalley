@@ -5,16 +5,7 @@ import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 
 import { SCENARIO_NOW } from "../fixtures/scenarios";
-import {
-  addIsoDays,
-  defaultDatePresets,
-  epochMsRangeToIso,
-  epochMsToIsoDate,
-  isoDateToCommitMs,
-  isoDateToEpochMs,
-  isoRangeToEpochMs,
-  todayIsoDate,
-} from "./DatePicker";
+import { addIsoDays, defaultDatePresets, epochMsToIsoDate, isoDateToCommitMs, isoDateToEpochMs, todayIsoDate } from "./DatePicker";
 
 describe("design/DatePicker adapters", () => {
   test("converts between UTC epoch ms and ISO YYYY-MM-DD cleanly", () => {
@@ -39,14 +30,6 @@ describe("design/DatePicker adapters", () => {
     expect(addIsoDays("2026-11-28", 3)).toBe("2026-12-01");
     expect(addIsoDays("2026-11-20", 7)).toBe("2026-11-27");
     expect(todayIsoDate(SCENARIO_NOW)).toBe("2026-11-20");
-
-    expect(epochMsRangeToIso(nov20, Date.UTC(2026, 10, 25))).toEqual(["2026-11-20", "2026-11-25"]);
-    expect(isoRangeToEpochMs(["2026-11-20", "2026-11-25"])).toEqual({
-      startAt: nov20,
-      dueAt: Date.UTC(2026, 10, 25),
-    });
-    expect(isoRangeToEpochMs("2026-11-20")).toEqual({ startAt: nov20, dueAt: nov20 });
-    expect(isoRangeToEpochMs(undefined)).toEqual({ startAt: undefined, dueAt: undefined });
   });
 
   test("builds Today / +3d / +1w / Clear presets for single and range modes", () => {

@@ -231,6 +231,26 @@ export interface VvLinkPressEvent {
   modifiers: Modifiers;
 }
 
+/** One extracted inline attachment image returned by `VvCore::split_attachment_images`. */
+export interface VvMarkdownAttachmentImage {
+  /** Attachment ID decoded from `/api/v1/attachment/<id>`. */
+  id: string;
+  /** Trimmed, unescaped alt text. */
+  alt: string;
+  /** Original URL token from the Markdown or HTML image tag. */
+  rawUrl: string;
+}
+
+/** One segment produced by `VvCore::split_attachment_images`. */
+export interface VvMarkdownSegment {
+  /** Segment kind (`"markdown"` or `"images"`). */
+  kind: string;
+  /** Markdown text when `kind == "markdown"`. */
+  text?: string | null;
+  /** Consecutive attachment images when `kind == "images"`. */
+  items: VvMarkdownAttachmentImage[];
+}
+
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
 
@@ -760,6 +780,10 @@ export interface VvCoreModule {
   closedText: (status: IssueStatus, delivered?: Landing | null, canceled?: IssueCanceled | null) => string;
   /** UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`. */
   boundaryAtX: (line: string, x: number, xHeight: number) => number;
+  /** Extracts a VibeValley attachment ID from `/api/v1/attachment/<id>` or `http(s)://.../api/v1/attachment/<id>`. */
+  extractAttachmentId: (rawUrl: string) => string | null;
+  /** Splits Markdown text around inline `/api/v1/attachment/<id>` images outside fenced/inline code blocks. */
+  splitAttachmentImages: (text: string) => VvMarkdownSegment[];
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */

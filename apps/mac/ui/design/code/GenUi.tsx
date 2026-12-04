@@ -1,7 +1,7 @@
 // Interactive generative UI view backed by native Rust `vibevalley/rich` (`VvGenUi`
 // via vibevalley-genui + native nsh elements), with a lightweight interactive fallback
 // for stock `nsh test` where the native rich UI set is unavailable.
-import { signal, Text, untracked, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 
 import { useDesignHost, type DesignGenUiActionEvent } from "../host";
 import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject, type DesignJsonRecord } from "../json";
@@ -137,7 +137,7 @@ function asTabs(c: FallbackControl) {
 }
 
 function GenUiFallback(props: { spec: string; onAction?: ((event: DesignGenUiActionEvent) => void) | undefined; class?: string | undefined }) {
-  const parsed = () => parseFallbackSpec(props.spec);
+  const parsed = computed(() => parseFallbackSpec(props.spec));
   const overrides = signal<Record<string, unknown>>({});
   const stateOf = (bind: string): unknown => {
     const current = overrides();
