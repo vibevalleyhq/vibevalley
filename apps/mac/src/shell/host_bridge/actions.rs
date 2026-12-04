@@ -496,9 +496,7 @@ impl Shell {
                 let already_same = self.chrome.code_viewport.file.as_ref().is_some_and(|(p, _)| *p == full_path);
                 if !already_same {
                     let view = cx.new(|cx| FileViewer::new(full_path.clone(), cx));
-                    let sub = cx.subscribe(&view, |_this, _, _ev: &crate::viewer::ViewerEvent, _cx| {});
                     self.chrome.code_viewport.file = Some((full_path, view));
-                    self.chrome.code_viewport._file_sub = Some(sub);
                 }
             }
         }

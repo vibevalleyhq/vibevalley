@@ -92,7 +92,6 @@ pub struct CodeViewportSlot {
     pub diff: Option<Entity<crate::diff::DiffView>>,
     pub(super) _diff_sub: Option<Subscription>,
     pub file: Option<(PathBuf, Entity<crate::viewer::FileViewer>)>,
-    pub(super) _file_sub: Option<Subscription>,
 }
 
 impl Default for CodeViewportSlot {
@@ -105,7 +104,6 @@ impl Default for CodeViewportSlot {
             diff: None,
             _diff_sub: None,
             file: None,
-            _file_sub: None,
         }
     }
 }

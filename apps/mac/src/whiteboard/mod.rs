@@ -5,8 +5,6 @@
 //! native GPUI floating HUDs in the same view tree (zero NSH `BlockMouse` conflicts and zero
 //! async worker lag between vector shapes and text).
 
-#![allow(dead_code)]
-
 mod chrome;
 mod hud;
 mod overlays;
@@ -66,6 +64,7 @@ pub struct WhiteboardView {
     stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(super) minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(super) frame_gen: u64,
+    last_dark: bool,
     pub(super) minimap_open: bool,
     pub(super) minimap_dragging: bool,
     pub(super) template_picker_open: bool,
@@ -74,8 +73,6 @@ pub struct WhiteboardView {
     pub(super) context_menu: Option<ContextMenuState>,
     pub(super) inline_edit: Option<InlineEditState>,
     space_held: bool,
-    hidden_ids: BTreeSet<ElementId>,
-    dismissed_notes: BTreeSet<String>,
     highlighted_ids: Vec<ElementId>,
 }
 
@@ -106,6 +103,7 @@ impl WhiteboardView {
             stage_bounds: Rc::new(Cell::new(None)),
             minimap_bounds: Rc::new(Cell::new(None)),
             frame_gen: 1,
+            last_dark: false,
             minimap_open: true,
             minimap_dragging: false,
             template_picker_open: false,
@@ -114,8 +112,6 @@ impl WhiteboardView {
             context_menu: None,
             inline_edit: None,
             space_held: false,
-            hidden_ids: BTreeSet::new(),
-            dismissed_notes: BTreeSet::new(),
             highlighted_ids: Vec::new(),
         }
     }
@@ -386,6 +382,7 @@ fn encode_board_file_json(ctrl: &WhiteboardController) -> Result<String, serde_j
         GridStyle::None => "none",
     };
     let payload = serde_json::json!({
+        "version": 1,
         "grid": grid,
         "viewport": {
             "x": ctrl.camera.pan_x,
@@ -418,6 +415,10 @@ impl Render for WhiteboardView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.global::<crate::theme::Ui>().colors.clone();
         let dark = colors.dark;
+        if self.last_dark != dark {
+            self.last_dark = dark;
+            self.bump_frame();
+        }
         let vw_vh = self.stage_bounds.get().map_or((1200.0_f32, 800.0_f32), |b| {
             (f32::from(b.size.width).max(120.0), f32::from(b.size.height).max(120.0))
         });
@@ -425,14 +426,16 @@ impl Render for WhiteboardView {
 
         let editing_id = self.inline_edit.as_ref().map(|e| &e.id);
         let editing_milestone = self.inline_edit.as_ref().and_then(|e| e.milestone_index);
+        let empty_hidden = BTreeSet::new();
+        let empty_dismissed = BTreeSet::new();
         let frame = paint_board_frame(&FramePaintInput {
             controller: &self.controller,
             viewport_size: vw_vh,
             editing_id,
             editing_milestone,
             dark,
-            anim_hidden_ids: &self.hidden_ids,
-            dismissed_notes: &self.dismissed_notes,
+            anim_hidden_ids: &empty_hidden,
+            dismissed_notes: &empty_dismissed,
             fast_shadows: false,
         });
         let split = Rc::new(split_text_runs(frame, vw_vh));
@@ -470,6 +473,9 @@ impl Render for WhiteboardView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if !this.focus.is_focused(window) {
+                        this.space_held = false;
+                    }
                     window.focus(&this.focus, cx);
                     this.minimap_dragging = false;
                     this.context_menu = None;
@@ -494,6 +500,9 @@ impl Render for WhiteboardView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if !this.focus.is_focused(window) {
+                        this.space_held = false;
+                    }
                     window.focus(&this.focus, cx);
                     let input = PointerInput {
                         screen_pos: this.stage_local(e.position),
@@ -517,8 +526,11 @@ impl Render for WhiteboardView {
                     pressure: 0.55,
                 };
                 let effs = this.controller.handle_pointer_move(input);
-                if !effs.is_empty() || e.pressed_button.is_some() {
+                if !effs.is_empty() {
                     this.handle_effects(effs, cx);
+                    this.bump_frame();
+                    cx.notify();
+                } else if e.pressed_button.is_some() {
                     this.bump_frame();
                     cx.notify();
                 }

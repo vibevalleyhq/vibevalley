@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, Bounds, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathBuilder, Pixels, SharedString,
-    Stateful, Styled as _, canvas, div, hsla, point, px, rgb,
+    Stateful, Styled as _, canvas, div, point, px, rgb,
 };
 
 use crate::theme::Palette;
@@ -355,8 +355,4 @@ pub(super) fn ctx_item(id: &'static str, label: impl Into<SharedString>, danger:
 
 pub(super) fn hex_hsla(hex: u32) -> Hsla {
     rgb(hex).into()
-}
-
-pub(super) fn transparent() -> Hsla {
-    hsla(0.0, 0.0, 0.0, 0.0)
 }
