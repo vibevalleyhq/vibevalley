@@ -63,5 +63,5 @@ API 细节见 [apps/AGENTS.md](apps/AGENTS.md)，验收见 [开发](docs/develop
 | 边界 | 工具 | 限制 |
 |---|---|---|
 | 解码与装配 | serde、`Secret`、Zod（`satisfies Codec<T.X>`）；[app.rs](crates/server/src/app.rs)、[tests/issue.rs](crates/server/tests/issue.rs) | 装配前替换依赖，不另建测试装配 |
-| 外部端口 | oar [scripted.rs](crates/oar/src/scripted.rs)、替身 `pi`（[runtime.rs](crates/server/src/fake/runtime.rs)） | 只控协议不复制业务，意外调用应失败 |
+| 外部端口 | oar [scripted.rs](crates/agent/oar/src/scripted.rs)、替身 `pi`（[runtime.rs](crates/server/src/fake/runtime.rs)） | 只控协议不复制业务，意外调用应失败 |
 | 页面与门禁 | `AbortSignal`、`cleanup`、`nsh/test`、[应用验收](.agents/skills/vv-acceptance/references/app.md)；`just rust-clippy`、`just check --only audit`、[oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts)、`just check --only mac` | 页面与服务端时钟独立；工具堆积先查架构边界 |

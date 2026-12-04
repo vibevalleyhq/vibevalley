@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`crates/machine/src/`（`Machine` 与无锁 `MachineRegistry`）、`crates/execution/src/machine/mod.rs`（`MachineManager`）、`crates/server/src/gateway/http/machine_ws.rs`（WS 门）、`crates/cli/src/machine_agent/`（`vibevalley machine up` 与 `LocalMcpProxy`）。
+`crates/agent/machine/src/`（`Machine` 与无锁 `MachineRegistry`）、`crates/agent/runtime/src/machine/mod.rs`（`MachineManager`）、`crates/server/src/gateway/http/machine_ws.rs`（WS 门）、`crates/cli/src/machine_agent/`（`vibevalley machine up` 与 `LocalMcpProxy`）。
 
 ## 机器拓扑
 

@@ -5,10 +5,10 @@
 ## Tokio 运行时与零阻塞
 
 - **单一共享运行时**：[runtime.rs](crates/kit/src/rt/runtime.rs)（`vibevalley_kit::rt`）维护全局多线程运行时（线程名 `vibevalley-io-<n>`，线程数读 `VIBEVALLEY_IO_WORKERS` 钳位 `1–16`，缺省按核数钳位 `2–4`）。工作区不应引入额外执行器或 `pollster`，跨同步/异步只用四项原语：`rt::handle()`（长期托管监听器）、`rt::current_or_global_handle()`（需附着测试虚拟时钟的后台任务）、`rt::spawn()`（全局长驻动作）、`rt::block_on()`（仅限纯同步入口如 CLI/测试/`Started::close()`，不应进入异步链路）。
-- **异步函数与 `Drop` 禁 `rt::block_on`**：持有后台任务或订阅的组件应提供 `close_async(&self)`（见 [lib.rs](crates/server/src/lib.rs)、[outbox.rs](crates/server/src/context/outbox.rs)、[http/mod.rs](crates/server/src/gateway/http/mod.rs)、[repo/local.rs](crates/work/src/repo/local.rs)、[pull/mod.rs](crates/server/src/issue/pull/mod.rs)、[journal.rs](crates/execution/src/runtime/session/journal.rs)、[remote/mod.rs](crates/server/src/gateway/remote/mod.rs)）。仅释放时取消的结构直接持 `CancellationToken::drop_guard()`，不手写只调 `cancel()` 的 `impl Drop`（例：[mcp_proxy.rs](crates/cli/src/machine_agent/mcp_proxy.rs)）。
+- **异步函数与 `Drop` 禁 `rt::block_on`**：持有后台任务或订阅的组件应提供 `close_async(&self)`（见 [lib.rs](crates/server/src/lib.rs)、[outbox.rs](crates/server/src/context/outbox.rs)、[http/mod.rs](crates/server/src/gateway/http/mod.rs)、[repo/local.rs](crates/work/src/repo/local.rs)、[pull/mod.rs](crates/server/src/issue/pull/mod.rs)、[journal.rs](crates/agent/runtime/src/runtime/session/journal.rs)、[remote/mod.rs](crates/server/src/gateway/remote/mod.rs)）。仅释放时取消的结构直接持 `CancellationToken::drop_guard()`，不手写只调 `cancel()` 的 `impl Drop`（例：[mcp_proxy.rs](crates/cli/src/machine_agent/mcp_proxy.rs)）。
 - **`apps/mac/src` 零 `rt::handle` 与 GPUI 隔离**：桌面宿主不应直调 `rt::handle()`/`rt::spawn()`，后台动作走 `cx.background_executor()`，服务端请求走 `Server::call_with_async` 或桥接。GPUI 任务不在 Tokio 上下文内，其中直接 await Tokio I/O（计时器/`tokio::process`/`fs`/`net`/`reqwest`/sqlx）会 panic：应包进 `vibevalley_kit::rt::on_runtime(..)`（`Server` 四异步入口已内置），等待用 `cx.background_executor().timer(..)`（`no-tokio-io-in-gpui-task` 守卫）。
 - **`BridgeHub` 配额**：[hosted/mod.rs](apps/mac/src/hosted/mod.rs) 以 `BRIDGE_CONCURRENCY = 16` 初始化桥接并发，配 [bridge.rs](apps/mac/src/hosted/bridge.rs) `Outbox` 按 topic 去重，防止慢握手饿死高频 RPC。
-- **`tokio-util` 流式 I/O**（根 [Cargo.toml](Cargo.toml) 启用 `rt`/`io`/`io-util`/`codec`）：SSE/NDJSON 行解码用 `FramedRead::new(StreamReader::new(stream), LinesCodec::new())`（[deepseek.rs](crates/agent/src/ai/providers/deepseek.rs)、[remote.rs](apps/mac/src/hosted/remote.rs)），禁对单片字节调 `from_utf8_lossy`；`spawn_blocking` 消费异步流用 `SyncIoBridge::new(StreamReader::new(stream))`（[media.rs](crates/server/src/gateway/http/media.rs)、[http.rs](crates/server/src/context/http.rs)）；范围文件流用 `ReaderStream::with_capacity(file.take(length), 64 * 1024)`（[http/mod.rs](crates/server/src/gateway/http/mod.rs) `file_range_stream`）。
+- **`tokio-util` 流式 I/O**（根 [Cargo.toml](Cargo.toml) 启用 `rt`/`io`/`io-util`/`codec`）：SSE/NDJSON 行解码用 `FramedRead::new(StreamReader::new(stream), LinesCodec::new())`（[deepseek.rs](crates/agent/brain/src/ai/providers/deepseek.rs)、[remote.rs](apps/mac/src/hosted/remote.rs)），禁对单片字节调 `from_utf8_lossy`；`spawn_blocking` 消费异步流用 `SyncIoBridge::new(StreamReader::new(stream))`（[media.rs](crates/server/src/gateway/http/media.rs)、[http.rs](crates/server/src/context/http.rs)）；范围文件流用 `ReaderStream::with_capacity(file.take(length), 64 * 1024)`（[http/mod.rs](crates/server/src/gateway/http/mod.rs) `file_range_stream`）。
 
 ## Hub 与 Axum 网关收敛
 
@@ -33,18 +33,18 @@
 | Layer 1（单调异步） | `#[tokio::test(start_paused = true)]` + `rt::current_or_global_handle()` + `tokio::time::Instant` | 超时/重试/心跳/去抖/`AbortWatchdog`/静默计时；用 `tokio::time::advance` 推进，结束前显式 `await close_async()` 防 `CurrentThread` 死锁 |
 | Layer 2（墙钟日历） | [time/mod.rs](crates/kit/src/core/time/mod.rs) `Clock` / `ManualClock`（经 `ServerConfig.clock` 注入） | `cron`、`remote` 过期、`media` TTL、巡查、账本；调 `set()`/`advance()` 越过时间窗 |
 
-`tokio/test-util` 仅放 `[dev-dependencies]`（[server/Cargo.toml](crates/server/Cargo.toml)、[oar/Cargo.toml](crates/oar/Cargo.toml)）。禁 `std::thread::sleep`；HTTP 桩统一用进程内 `axum::Router` + `127.0.0.1:0` + `CancellationToken::drop_guard()`（[http.rs](crates/server/src/context/http.rs) `spawn_mock`）。
+`tokio/test-util` 仅放 `[dev-dependencies]`（[server/Cargo.toml](crates/server/Cargo.toml)、[oar/Cargo.toml](crates/agent/oar/Cargo.toml)）。禁 `std::thread::sleep`；HTTP 桩统一用进程内 `axum::Router` + `127.0.0.1:0` + `CancellationToken::drop_guard()`（[http.rs](crates/server/src/context/http.rs) `spawn_mock`）。
 
 ## Loom 并发状态机内核
 
-根 [Cargo.toml](Cargo.toml) 定义 `[profile.loom]`（`opt-level=2`），在 [oar](crates/oar/Cargo.toml)/[kit](crates/kit/Cargo.toml)/[machine](crates/machine/Cargo.toml)/[server](crates/server/Cargo.toml) 以可选特性 `--features loom` 启用（避开全局 `--cfg loom` 与 `event-listener` 冲突），运行 `just rust-loom [package]`。`#[cfg(feature = "loom")]` 仅限 [loom_sync.rs](crates/oar/src/loom_sync.rs) 与 `mod loom_models`，3 线程模型应设 `preemption_bound = Some(2)`。
+根 [Cargo.toml](Cargo.toml) 定义 `[profile.loom]`（`opt-level=2`），在 [oar](crates/agent/oar/Cargo.toml)/[kit](crates/kit/Cargo.toml)/[machine](crates/agent/machine/Cargo.toml)/[server](crates/server/Cargo.toml) 以可选特性 `--features loom` 启用（避开全局 `--cfg loom` 与 `event-listener` 冲突），运行 `just rust-loom [package]`。`#[cfg(feature = "loom")]` 仅限 [loom_sync.rs](crates/agent/oar/src/loom_sync.rs) 与 `mod loom_models`，3 线程模型应设 `preemption_bound = Some(2)`。
 
 | 内核 | 位置 | 核心不变量 |
 |---|---|---|
 | `AsyncTeardownGate` | [gate/mod.rs](crates/kit/src/sync/gate/mod.rs) | `ARMED -> TERMINATING -> TERMINATED` + `RollbackGuard`：并发不重入、关闭中不早返、失败回滚唤醒 |
-| `AcpTurnMachine` | [turn_state.rs](crates/oar/src/acp/turn_state.rs) | 单 `AtomicU64` 位压缩 + 单 CAS：`TurnFinished` 精确一次、计数永不下溢 |
+| `AcpTurnMachine` | [turn_state.rs](crates/agent/oar/src/acp/turn_state.rs) | 单 `AtomicU64` 位压缩 + 单 CAS：`TurnFinished` 精确一次、计数永不下溢 |
 | `SliceWakeGate` | [feed.rs](crates/server/src/context/feed.rs) | 全局 `seq` + 6 域单调 `dirty_seqs` + `pending_mask`（仅 `0 -> 非零` 触发 `Notify`）：零丢失唤醒、序号不倒退 |
-| `SessionGenerationTable` | [gen_table.rs](crates/execution/src/runtime/session/gen_table.rs) | `remove_if_current(id, generation)` 校验代次：杜绝旧泵误逐新会话与双释放 |
+| `SessionGenerationTable` | [gen_table.rs](crates/agent/runtime/src/runtime/session/gen_table.rs) | `remove_if_current(id, generation)` 校验代次：杜绝旧泵误逐新会话与双释放 |
 
 ## 原生富内容离线程卸载
 

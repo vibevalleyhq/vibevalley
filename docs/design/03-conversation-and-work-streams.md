@@ -14,7 +14,7 @@
 ## 3.2 运行中心（`/runs`）与瀑布轨迹
 
 - **顶栏运行胶囊（`Shell.tsx` `desk-status`）**：`DeskRunState` 三态：`working`（活跃 `> 0`）用浅绿底绿环点加粗计数；`idle`（`live` 且为 `0`）用 `bg-side border-line` 配实心绿点；`offline` 配 `bg-idle` 灰点。
-- **运行中心（`apps/mac/ui/features/session/RunsPage.tsx`、`runsView.ts`）**：路由 `/runs`，支持 `?session=&scope=&agent=&issue=`（搜索词存本地）；左侧含搜索框与 `<Segmented testid="runs-scope">`（`all`/`active` 配 `water` 计数/`orchestrator`/`worker`）；`RunListRow` 将 `6px` 圆点放标签前不遮 `30px` 头像；详情区限宽 `w-full max-w-5xl`，展示 `RunStatusBadge` 七态（`working`/`listening`/`resting`/`done`/`failed`/`interrupted`/`closed`）、`runActivityAt` 与 `PendingApprovals.tsx` 待批栏。
+- **运行中心（`apps/mac/ui/features/agent/session/RunsPage.tsx`、`runsView.ts`）**：路由 `/runs`，支持 `?session=&scope=&agent=&issue=`（搜索词存本地）；左侧含搜索框与 `<Segmented testid="runs-scope">`（`all`/`active` 配 `water` 计数/`orchestrator`/`worker`）；`RunListRow` 将 `6px` 圆点放标签前不遮 `30px` 头像；详情区限宽 `w-full max-w-5xl`，展示 `RunStatusBadge` 七态（`working`/`listening`/`resting`/`done`/`failed`/`interrupted`/`closed`）、`runActivityAt` 与 `PendingApprovals.tsx` 待批栏。
 - **瀑布时间线（`Trajectory.tsx` `WaterfallView`、`runs.ts`）**：按轮次横排（轮间 `4px`），纵分 `asked` (`tone("wheat")`) / `model` (`tone("leaf")`) / `tool` 泳道（`lane = 12px`、`gap = 3px`、轨道 `4px` `line` 色），空泳道折叠、无标记不画；宽度由 `waterfallWidths(durations, room)` 分配（极差比 `<= 8` 线性、`> 8` 按 `Math.sqrt(d)` 阻尼并保底 `minRunPx = Math.min(44, room / durations.length)`），单击色块（最小 `2px`）跳至对应步骤。
 - **工作日志与子线程（`WorkLog.tsx`、`runs.ts`、`SubagentProgress.tsx`、`subagents.ts`）**：服务端留最近 `240` 步，重连按 `seq`/`revision` 缝合历史与增量；连续 3 个及以上同类工具自动折叠，右侧下钻参数/输出/Diff；子线程独立展示来源、最近动作、等待对象与终态。
 

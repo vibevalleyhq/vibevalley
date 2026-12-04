@@ -1,6 +1,6 @@
 # 帮工
 
-执行会话（`Session`）是「一个队友档案干一件活」的统一运行单元，由 `crates/execution/src/runtime/session/` 管理：支持可选目录或无目录启动（`cwd: Option<PathBuf>`），经 `vibevalley_oar` 驱动本机编码环境并记录轨迹，一次触发到一次汇报为一轮 `Run`，单个 `Session` 可跨越多次 `Run` 与重启。
+执行会话（`Session`）是「一个队友档案干一件活」的统一运行单元，由 `crates/agent/runtime/src/runtime/session/` 管理：支持可选目录或无目录启动（`cwd: Option<PathBuf>`），经 `vibevalley_oar` 驱动本机编码环境并记录轨迹，一次触发到一次汇报为一轮 `Run`，单个 `Session` 可跨越多次 `Run` 与重启。
 
 ## 管什么，不管什么
 
@@ -14,8 +14,8 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/execution/src/runtime/session/` | `SessionEngine`、`loom` 检验代次表 `SessionGenerationTable`、持久信箱、轨迹与 `session.*` 端点 |
-| `crates/oar/src/` | 多环境驱动（Claude Code、Codex、Antigravity ACP、OpenCode/Grok/Kimi/CodeBuddy、Qwen/Qoder、`scripted`）、`AcpTurnMachine` 与 `oar-voyage/3` 记录 |
+| `crates/agent/runtime/src/runtime/session/` | `SessionEngine`、`loom` 检验代次表 `SessionGenerationTable`、持久信箱、轨迹与 `session.*` 端点 |
+| `crates/agent/oar/src/` | 多环境驱动（Claude Code、Codex、Antigravity ACP、OpenCode/Grok/Kimi/CodeBuddy、Qwen/Qoder、`scripted`）、`AcpTurnMachine` 与 `oar-voyage/3` 记录 |
 | `crates/server/src/agent/{drive,mcp/mod}.rs`、`crates/core/src/{chat_watch,tool_preview}.rs` | 档案转环境参数与 `/mcp` 门；Rust 侧对话流增量折叠与工具预览 |
 
 ## 会话执行主线
