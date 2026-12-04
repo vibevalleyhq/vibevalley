@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, Session, SessionView, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -278,6 +278,18 @@ export interface VvPaletteRanking {
   runIds: string[];
 }
 
+/** One `(path, hint)` entry returned by `VvCore::disambiguate_repo_paths`. */
+export interface VvRepoDisambiguator {
+  path: string;
+  hint: string;
+}
+
+/** One `(name, path)` pair passed into `VvCore::disambiguate_repo_paths`. */
+export interface VvRepoNamePath {
+  name: string;
+  path: string;
+}
+
 /** Typed SVG & optional retina PNG export result returned by `VvRichExport`. */
 export interface VvRichExportResult {
   /** Whether rendering succeeded. */
@@ -292,6 +304,49 @@ export interface VvRichExportResult {
   height?: number | null;
   /** Human-readable error message when `ok` is `false`. */
   error?: string | null;
+}
+
+/** Minimal host rail project passed into `VvCore::project_sidebar_tree`. */
+export interface VvSidebarProjectInput {
+  id: number;
+  name: string;
+  path: string;
+  mainRoot?: string | null;
+  branch?: string | null;
+  worktrees?: VvSidebarWorktreeInput[] | null;
+}
+
+/** One projected repository node returned by `VvCore::project_sidebar_tree`. */
+export interface VvSidebarRepoNode {
+  projectId?: number | null;
+  name: string;
+  path: string;
+  branch?: string | null;
+  active: boolean;
+  groups: VvSidebarWorktreeGroup[];
+  vibevalley: boolean;
+}
+
+/** One projected worktree/session group returned by `VvCore::project_sidebar_tree`. */
+export interface VvSidebarWorktreeGroup {
+  id: string;
+  label: string;
+  branch?: string | null;
+  path: string;
+  isMain: boolean;
+  active: boolean;
+  sessionAgent?: string | null;
+  sessionRunning: boolean;
+  agentName?: string | null;
+  issueLabel?: string | null;
+  shortHash?: string | null;
+}
+
+/** Minimal worktree entry passed into `VvCore::project_sidebar_tree`. */
+export interface VvSidebarWorktreeInput {
+  path: string;
+  branch?: string | null;
+  main: boolean;
 }
 
 /** Payload emitted when a user clicks an annotated node inside `VvSvgStage`. */
@@ -796,6 +851,10 @@ export interface VvCoreModule {
   splitAttachmentImages: (text: string) => VvMarkdownSegment[];
   /** Filters and ranks issues, notes, and agent runs for the workspace command palette using Rust pinyin matching. */
   rankPaletteEntities: (issues: Issue[], notes: Note[], sessions: Session[], liveSessions: SessionView[], query: string, max: number) => VvPaletteRanking;
+  /** Computes parent/grandparent disambiguation hints for repositories sharing the same basename. */
+  disambiguateRepoPaths: (repos: VvRepoNamePath[]) => VvRepoDisambiguator[];
+  /** Projects the workspace sidebar repository & worktree tree in pure Rust. */
+  projectSidebarTree: (projects: VvSidebarProjectInput[], vvRepos: RepoSummary[], sessions: SessionView[], issues: Issue[], gitWorktrees: VvSidebarWorktreeInput[] | null | undefined, activePath: string) => VvSidebarRepoNode[];
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */

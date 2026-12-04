@@ -31,6 +31,7 @@ pub mod rules;
 #[cfg(any(test, feature = "scenarios"))]
 pub mod scenario;
 pub mod schedule;
+pub mod sidebar;
 pub mod status;
 pub mod telemetry;
 pub mod text;
