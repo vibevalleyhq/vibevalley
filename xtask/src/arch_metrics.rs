@@ -337,7 +337,13 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
         .collect();
 
     let mut crate_accums: BTreeMap<&'static str, CrateAccum> = BTreeMap::new();
-    for root in ["crates/server/src", "crates/agent/oar/src", "crates/agent/brain/src", "crates/agent/machine/src", "apps/mac/src"] {
+    for root in [
+        "crates/server/src",
+        "crates/agent/oar/src",
+        "crates/agent/brain/src",
+        "crates/agent/machine/src",
+        "apps/mac/src",
+    ] {
         crate_accums.insert(root, CrateAccum::default());
     }
 
@@ -404,7 +410,13 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
     }
 
     let mut crates: Vec<CrateSummary> = Vec::with_capacity(crate_accums.len());
-    for root in ["crates/server/src", "crates/agent/oar/src", "crates/agent/brain/src", "crates/agent/machine/src", "apps/mac/src"] {
+    for root in [
+        "crates/server/src",
+        "crates/agent/oar/src",
+        "crates/agent/brain/src",
+        "crates/agent/machine/src",
+        "apps/mac/src",
+    ] {
         let mut accum = crate_accums.remove(root).unwrap_or_default();
         accum.oversized_files.sort_by(|a, b| b.loc.cmp(&a.loc).then_with(|| a.file.cmp(&b.file)));
         let lock_count = accum.mutex_count + accum.rwlock_count;
@@ -480,7 +492,13 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
 pub fn diagnose_workspace_with_config(repo_root: &Path, config: ArchAuditConfig, top_n: usize) -> Result<DiagnoseReport, String> {
     let files = walk_matching_files(
         repo_root,
-        &["crates/server/src", "crates/agent/oar/src", "crates/agent/brain/src", "crates/agent/machine/src", "apps/mac/src"],
+        &[
+            "crates/server/src",
+            "crates/agent/oar/src",
+            "crates/agent/brain/src",
+            "crates/agent/machine/src",
+            "apps/mac/src",
+        ],
         is_audited_rust_path,
     )?;
     let audit_report = audit_server_architecture_with_config(repo_root, config)?;
@@ -490,7 +508,13 @@ pub fn diagnose_workspace_with_config(repo_root: &Path, config: ArchAuditConfig,
 pub fn diagnose_workspace(repo_root: &Path, top_n: usize) -> Result<DiagnoseReport, String> {
     let files = walk_matching_files(
         repo_root,
-        &["crates/server/src", "crates/agent/oar/src", "crates/agent/brain/src", "crates/agent/machine/src", "apps/mac/src"],
+        &[
+            "crates/server/src",
+            "crates/agent/oar/src",
+            "crates/agent/brain/src",
+            "crates/agent/machine/src",
+            "apps/mac/src",
+        ],
         is_audited_rust_path,
     )?;
     let audit_report = audit_server_architecture_report(repo_root)?;

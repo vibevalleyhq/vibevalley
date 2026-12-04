@@ -17,6 +17,7 @@ use vibevalley_protocol::{
 };
 
 use crate::agent::Agent;
+use crate::agent::runtime::Runtime;
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::context::api::{BoxFuture, SharedHostDebug};
@@ -25,7 +26,6 @@ use crate::debug::{DebugDataSource, DebugKit, DebugParts, DebugStateSnapshot, Du
 use crate::issue::Board;
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::agent::runtime::Runtime;
 use crate::setting::Setting;
 
 #[allow(clippy::too_many_arguments)]

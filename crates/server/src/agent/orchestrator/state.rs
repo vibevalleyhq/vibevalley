@@ -18,13 +18,13 @@ use super::mcp;
 use super::types::Instance;
 use crate::agent::memory::Memory;
 use crate::agent::profile::Profile;
+use crate::agent::runtime::Runtime;
 use crate::agent::tool::{Route, ToolRegistry};
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::issue::Board;
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::agent::runtime::Runtime;
 use crate::setting::{Setting, Use};
 
 const DEFAULT_MODEL: &str = "deepseek-flash";

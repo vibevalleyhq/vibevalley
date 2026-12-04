@@ -67,9 +67,9 @@ mod tests {
     use vibevalley_store_sql::service::session::DEFAULT_MAILBOX_LEASE_MS;
 
     use super::*;
+    use crate::agent::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::context::{OUTBOX_CRON_DUE, OutboxEvent};
     use crate::issue::Board;
-    use crate::agent::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::service::Service;
 
     async fn test_ctx(dir: &std::path::Path, clock: Arc<ManualClock>) -> Arc<Context> {

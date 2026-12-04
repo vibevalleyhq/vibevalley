@@ -16,13 +16,13 @@ use std::sync::Arc;
 use vibevalley_agent::ModelClient;
 use vibevalley_agent::extensions::governance::Permissions;
 
+use crate::agent::runtime::Runtime;
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::cron::Scheduler as CronScheduler;
 use crate::issue::{Board, Pull};
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::agent::runtime::Runtime;
 use crate::setting::Setting;
 use crate::storage::Storage;
 

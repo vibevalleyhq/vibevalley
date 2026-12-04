@@ -9,13 +9,13 @@ use super::replies::replies;
 use crate::agent::mcp::Resource;
 use crate::agent::memory::Memory;
 use crate::agent::profile::{Profile, text};
+use crate::agent::runtime::Runtime;
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::cron::Scheduler as CronScheduler;
 use crate::issue::{Board, Pull};
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::agent::runtime::Runtime;
 use crate::storage::Storage;
 
 /// A tool as the model sees it.

@@ -438,6 +438,8 @@ function placeOf(ns: string): string {
     if (parts[0] === "ui") return `apps/mac/ui/design/${parts.slice(1).concat("words.ts").join("/")}`;
     const feature = `apps/mac/ui/features/${parts[0]}`;
     if (existsSync(resolve(root, feature))) return `${feature}/${parts.slice(1).concat("words.ts").join("/")}`;
+    const agentFeature = `apps/mac/ui/features/agent/${parts[0]}`;
+    if (existsSync(resolve(root, agentFeature))) return `${agentFeature}/${parts.slice(1).concat("words.ts").join("/")}`;
     return `apps/mac/ui/${[...parts, "words.ts"].join("/")}`;
   }
   return `apps/${host}/src/${[...parts, "words.ts"].join("/")}`;

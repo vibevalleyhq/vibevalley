@@ -16,11 +16,11 @@ use super::super::store::{BoardConfig, BoardError, IssueChange, IssueState, Open
 use super::super::types::read_round;
 use super::Board;
 use super::helpers::{brief, combine_words, default_words};
-use crate::context::Context;
-use crate::repo::Repo;
 use crate::agent::runtime::{
     DraftEnd, Hire, MailboxSource, MailboxStatus, Report, RoundEnd, Rounds, RunMode, Runtime, SessionEngine, combine_report_and_failure, trigger_of,
 };
+use crate::context::Context;
+use crate::repo::Repo;
 use crate::storage::Storage;
 
 /// Concrete [`IssueExecutionPort`] backed by [`Runtime`] and [`SessionEngine`].

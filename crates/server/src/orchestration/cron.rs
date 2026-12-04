@@ -333,8 +333,8 @@ mod tests {
     use vibevalley_protocol::{ConnectorID, CronWhenEvery, CronWhenOnce};
 
     use super::*;
-    use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::agent::runtime::{RuntimeConfig, RuntimeDriver};
+    use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::service::Service;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

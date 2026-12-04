@@ -7,7 +7,7 @@ import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 async function mountMemory(configure?: (fake: ReturnType<typeof fakeHost>) => void) {
   const fake = fakeHost(scenarios.typical, { route: "/orchestrator/memory" });
   configure?.(fake);
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",

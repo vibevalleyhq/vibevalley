@@ -336,9 +336,9 @@ mod workspace_tests {
     };
     use vibevalley_protocol::{ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
 
-    use crate::context::Context;
     use crate::agent::runtime::session::{RuntimeDriver, SessionLifecycleEvent};
     use crate::agent::runtime::{RuntimeConfig, reopen_sessions};
+    use crate::context::Context;
 
     struct StubSession {
         id: String,
@@ -755,9 +755,9 @@ mod engine_tests {
     use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, SessionController};
 
     use super::now;
-    use crate::context::Context;
     use crate::agent::runtime::session::RuntimeDriver;
     use crate::agent::runtime::{RuntimeConfig, SessionEngine, reopen_sessions, runtime_host};
+    use crate::context::Context;
 
     struct StubSession {
         id: String,

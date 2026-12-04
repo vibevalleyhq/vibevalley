@@ -24,7 +24,7 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
   if (!worker) throw new Error("typical scenario must include a worker session");
 
   const fake = fakeHost(fixture, { route: `/runs?session=${worker.id}`, locale: "en" });
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -87,7 +87,7 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
 });
 
 test("WorkLog expanded tool step copies tool input with toast feedback", async () => {
-  const app = await open("../../app/components.story.tsx", {
+  const app = await open("../../../app/components.story.tsx", {
     width: 1200,
     height: 900,
     colorScheme: "light",
@@ -149,7 +149,7 @@ test("RunsPage shows active rail bar, strips collapsed prompt scaffolding while 
     },
   }));
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -220,7 +220,7 @@ test("RunsPage renders server-localized API-key errors with typed settings link 
     },
   }));
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -317,7 +317,7 @@ test("Trajectory supports click-to-inspect structured drawers, waterfall click-t
     },
   }));
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -449,7 +449,7 @@ test("RunsPage displays telemetry rollup badges, spent cost, and context meter o
     return { events: [] };
   });
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -524,7 +524,7 @@ test("RunsPage offers one-click recovery actions for failed, interrupted, and re
   fake.respond("issue.status.update", {});
   fake.respond("issue.comment.create", {});
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -623,7 +623,7 @@ test("RunsPage exposes manual context compaction and CodeMode dialog for durable
     virtualNowMs: 1200,
   });
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -697,7 +697,7 @@ test("Trajectory folds empty waterfall lanes into a note and the hover-only mark
     },
   }));
 
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
     colorScheme: "light",
@@ -745,7 +745,7 @@ test("Trajectory collapses single-step round into one row without nested round h
       stepMeta: [{ seq: 1, collapsedSummary: "Single step ask" }],
     },
   }));
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: 1280,
     height: 820,
     colorScheme: "light",

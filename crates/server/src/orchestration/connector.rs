@@ -24,13 +24,13 @@ use super::connector_digest::{
 };
 use super::cron_digest::DigestTargets;
 use super::notify::{NotifyDecision, NotifyOptions, NotifyRouter};
+use crate::agent::runtime::{PermissionEvent, Runtime};
 use crate::channel::{ChannelEvent, Chat, Saying, to_message};
 use crate::connector::render::short_id;
 use crate::connector::{Connector, ConnectorHost, InboundDispatch, InboundHandled, Options as ConnectorOptions, app_of};
 use crate::context::text::clip_plain;
 use crate::context::{Context, OUTBOX_CONNECTOR_NOTIFY, OutboxConnectorNotify, OutboxEvent, OutboxSessionReported};
 use crate::issue::Board;
-use crate::agent::runtime::{PermissionEvent, Runtime};
 use crate::service::DbError;
 use crate::setting::Setting;
 

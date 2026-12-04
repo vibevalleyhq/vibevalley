@@ -36,7 +36,7 @@ function withMachines(base: SliceBundle, machines: SliceMachine[]): SliceBundle 
 async function mountRoute(route: string, state: SliceBundle, configure?: (fake: FakeHost) => void, viewport = { width: 1200, height: 800 }) {
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route, locale: "en" });
   configure?.(fake);
-  const app = await open("../../app/main.tsx", {
+  const app = await open("../../../app/main.tsx", {
     width: viewport.width,
     height: viewport.height,
     colorScheme: "light",

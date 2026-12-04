@@ -11,8 +11,8 @@ use crate::BoxFuture;
 use crate::agent::memory::Memory;
 use crate::agent::profile::Profile;
 use crate::agent::profile::text::{ANSWER_ONLY, PROMPTS, runtime_label, users_language};
-use crate::context::error::LookIn;
 use crate::agent::runtime::{AgentProfileInfo, Drive, HelperPlace, Persona, RuntimeError, SessionDriver};
+use crate::context::error::LookIn;
 
 /// `instructions`: the persona, followed by an on-demand index of its skills.
 pub fn instructions(agent: &Agent, library: &[Skill]) -> String {

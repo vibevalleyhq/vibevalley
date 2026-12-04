@@ -15,9 +15,9 @@ use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
-use crate::context::Context;
 use crate::agent::runtime::{AtomicTxHook, SessionTx};
 pub use crate::agent::runtime::{Opened, RuntimeBoxFuture, Step};
+use crate::context::Context;
 use crate::service::{DatabaseConfig, Service};
 
 /// Atomic transaction hook folding an [`IssueChange`] inside a [`crate::agent::runtime::SessionEngine`] transaction.

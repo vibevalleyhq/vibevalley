@@ -2038,7 +2038,10 @@ mod tests {
                 "crates/server/src/issue/board.rs",
                 "struct Board { issue_locks: Mutex<HashMap<String, Weak<AsyncMutex<()>>>> }\n",
             ),
-            sf("crates/agent/oar/src/session.rs", "struct Pool { gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }\n"),
+            sf(
+                "crates/agent/oar/src/session.rs",
+                "struct Pool { gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }\n",
+            ),
             sf(
                 "crates/agent/machine/src/local.rs",
                 "struct Local { locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> }\n",

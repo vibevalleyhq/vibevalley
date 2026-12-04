@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 use vibevalley_protocol::{Caller, DEFAULT_ORCHESTRATOR, ORCHESTRATOR_RUNTIME, ParticipantId, SessionController};
-use vibevalley_server::channel::{Posting, Saying, Seat};
 use vibevalley_server::agent::runtime::MailboxSource;
+use vibevalley_server::channel::{Posting, Saying, Seat};
 
 use crate::support::RouterTestExt as _;
 
