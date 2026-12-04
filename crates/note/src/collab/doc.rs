@@ -2,12 +2,11 @@
 //!
 //! Container layout inside a `LoroDoc`:
 //! - `"texts"` (`LoroMap` of mergeable `LoroText`s): character-level Fugue CRDT
-//!   for block text, outline body text, store text files, and HTML source (`"html"`).
+//!   for block text, outline body text, and store text files.
 //! - `"tree"` (`LoroTree` with `enable_fractional_index(0)`): cycle-free movable
 //!   hierarchy for outline/block trees and whiteboard nested groups.
 //! - `"entries"` (`LoroMap` of mergeable `LoroMap`s): property-level concurrent
 //!   merge for structured store JSON entries and whiteboard elements.
-//! - `"lists"` (`LoroMap` of mergeable `LoroList`s): ordered collaborative lists.
 //! - `"entry_meta"` (`LoroMap`): entry kind/mime metadata keyed by store path.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -24,9 +23,6 @@ use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp};
 
 use crate::collab::CollabError;
 
-/// Canonical key inside `"texts"` for an HTML artifact's source text.
-pub const HTML_TEXT_KEY: &str = "html";
-
 /// Canonical key inside `"texts"` for a structured DocBlock's primary `LoroText`.
 pub fn block_text_key(block_id: &str) -> String {
     format!("block:{block_id}")
@@ -38,7 +34,6 @@ const TEXTS_ROOT: &str = "texts";
 const TREE_ROOT: &str = "tree";
 const ENTRIES_ROOT: &str = "entries";
 const ENTRY_META_ROOT: &str = "entry_meta";
-const LISTS_ROOT: &str = "lists";
 
 /// Persisted commit metadata stored as JSON in Loro's `commit_msg`, because
 /// Loro's runtime `origin` is not persisted inside snapshots.
@@ -229,13 +224,11 @@ pub struct StoreEntrySnapshot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocSnapshot {
-    pub html: Option<String>,
     pub texts: BTreeMap<String, String>,
     pub tree: Vec<TreeNode>,
     pub blocks: Vec<BlockNodeSnapshot>,
     pub entries: BTreeMap<String, Value>,
     pub store_entries: Vec<StoreEntrySnapshot>,
-    pub lists: BTreeMap<String, Vec<Value>>,
 }
 
 /// Result of exporting an incremental version-vector sync payload (or snapshot fallback).
@@ -468,14 +461,6 @@ impl CollabDoc {
         Ok(())
     }
 
-    pub fn html_get(&self) -> Option<String> {
-        self.text_get(HTML_TEXT_KEY)
-    }
-
-    pub fn html_update(&self, html: &str) -> Result<(), CollabError> {
-        self.text_update_diff(HTML_TEXT_KEY, html)
-    }
-
     // ---- Persistent `Cursor` suggestion anchors ------------------------------
 
     /// Anchors a Unicode character range `[start..end]` on `text_key` using
@@ -620,29 +605,6 @@ impl CollabDoc {
         Ok(())
     }
 
-    pub fn tree_move_after(&self, logical_id: &str, after_logical_id: &str) -> Result<(), CollabError> {
-        self.tree()
-            .mov_after(self.require_tree_id(logical_id)?, self.require_tree_id(after_logical_id)?)?;
-        Ok(())
-    }
-
-    pub fn tree_move_before(&self, logical_id: &str, before_logical_id: &str) -> Result<(), CollabError> {
-        self.tree()
-            .mov_before(self.require_tree_id(logical_id)?, self.require_tree_id(before_logical_id)?)?;
-        Ok(())
-    }
-
-    pub fn tree_delete(&self, logical_id: &str) -> Result<(), CollabError> {
-        self.tree().delete(self.require_tree_id(logical_id)?)?;
-        Ok(())
-    }
-
-    /// Patches attribute fields on a tree node using property-level mergeable map.
-    pub fn tree_patch_attrs(&self, logical_id: &str, patch: &Value) -> Result<(), CollabError> {
-        let meta = self.tree().get_meta(self.require_tree_id(logical_id)?)?;
-        apply_json_object_patch(&meta.ensure_mergeable_map("attrs")?, patch)
-    }
-
     /// Upserts a block/outline node (hierarchy in `"tree"` + text in `"texts"`).
     pub fn upsert_block(
         &self,
@@ -671,7 +633,7 @@ impl CollabDoc {
         Ok(tid)
     }
 
-    // ---- LoroMap / LoroList operations (store entries & whiteboard props) ----
+    // ---- LoroMap operations (store entries & whiteboard props) --------------
 
     fn entries_root(&self) -> LoroMap {
         self.doc.get_map(ENTRIES_ROOT)
@@ -679,10 +641,6 @@ impl CollabDoc {
 
     fn entry_meta_root(&self) -> LoroMap {
         self.doc.get_map(ENTRY_META_ROOT)
-    }
-
-    fn lists_root(&self) -> LoroMap {
-        self.doc.get_map(LISTS_ROOT)
     }
 
     /// Applies an RFC 7396-style property-level patch to a structured JSON entry
@@ -720,43 +678,10 @@ impl CollabDoc {
         entries.get(path).map(loro_to_json)
     }
 
-    pub fn list_push(&self, key: &str, value: &Value) -> Result<(), CollabError> {
-        let list = self.lists_root().ensure_mergeable_list(key)?;
-        list.push(json_to_loro_value(value))?;
-        Ok(())
-    }
-
-    pub fn list_insert(&self, key: &str, pos: usize, value: &Value) -> Result<(), CollabError> {
-        let list = self.lists_root().ensure_mergeable_list(key)?;
-        let clamped = pos.min(list.len());
-        list.insert(clamped, json_to_loro_value(value))?;
-        Ok(())
-    }
-
-    pub fn list_delete(&self, key: &str, pos: usize, len: usize) -> Result<(), CollabError> {
-        let list = self.lists_root().ensure_mergeable_list(key)?;
-        let total = list.len();
-        if pos >= total || len == 0 {
-            return Ok(());
-        }
-        list.delete(pos, len.min(total - pos))?;
-        Ok(())
-    }
-
-    pub fn list_get(&self, key: &str) -> Vec<Value> {
-        let LoroValue::Map(lists) = self.lists_root().get_deep_value() else {
-            return Vec::new();
-        };
-        match lists.get(key) {
-            Some(LoroValue::List(items)) => items.iter().map(loro_to_json).collect(),
-            _ => Vec::new(),
-        }
-    }
-
     // ---- Deterministic projection (Server DB <-> CollabDoc) ------------------
 
     /// Deterministic snapshot of the current document state (all texts, tree,
-    /// blocks, JSON entries, store entries, and lists).
+    /// blocks, JSON entries, and store entries).
     pub fn project_snapshot(&self) -> DocSnapshot {
         project_doc(&self.doc)
     }
@@ -833,14 +758,6 @@ impl CollabDoc {
             return self.export_snapshot();
         }
         Ok(self.doc.export(ExportMode::shallow_snapshot(&tips))?)
-    }
-
-    /// Compacts history keeping full operations since `since_frontiers`.
-    pub fn compact_shallow_snapshot_since(&self, since_frontiers: &Frontiers) -> Result<Vec<u8>, CollabError> {
-        if since_frontiers.is_empty() {
-            return self.export_snapshot();
-        }
-        Ok(self.doc.export(ExportMode::shallow_snapshot(since_frontiers))?)
     }
 
     /// Selectively undoes all commits whose persisted `CommitMeta.origin` equals
@@ -1411,21 +1328,10 @@ fn project_doc(doc: &LoroDoc) -> DocSnapshot {
             }
         }
     }
-    let html = texts.get(HTML_TEXT_KEY).cloned();
-
     let mut entries = BTreeMap::new();
     if let LoroValue::Map(map) = doc.get_map(ENTRIES_ROOT).get_deep_value() {
         for (k, v) in map.iter() {
             entries.insert(k.clone(), loro_to_json(v));
-        }
-    }
-
-    let mut lists = BTreeMap::new();
-    if let LoroValue::Map(map) = doc.get_map(LISTS_ROOT).get_deep_value() {
-        for (k, v) in map.iter() {
-            if let LoroValue::List(items) = v {
-                lists.insert(k.clone(), items.iter().map(loro_to_json).collect());
-            }
         }
     }
 
@@ -1493,13 +1399,11 @@ fn project_doc(doc: &LoroDoc) -> DocSnapshot {
     );
 
     DocSnapshot {
-        html,
         texts,
         tree: tree_nodes,
         blocks,
         entries,
         store_entries,
-        lists,
     }
 }
 

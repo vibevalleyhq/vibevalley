@@ -73,7 +73,6 @@ import {
   updateTableCell,
   updateTableHeader,
 } from "./docOps";
-import { groupInlineDisplayRuns } from "./InlineRichText";
 import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
 import { caretOffsetAtPoint, richInlineReadSegments } from "./RichInlineRead";
 
@@ -257,14 +256,6 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
       { kind: "text", value: ", and " },
       { kind: "issueNumber", number: 42 },
       { kind: "text", value: " at https://x.dev/#99." },
-    ]);
-
-    const cjkRuns = groupInlineDisplayRuns(parseInlineLinkSegments("请看 [[note:n1|规范]]，以及 #42。"));
-    expect(cjkRuns).toEqual([
-      { kind: "text", value: "请看 " },
-      { kind: "pill", segment: { kind: "note", id: "n1", label: "规范", embed: false }, trailingPunct: "，" },
-      { kind: "text", value: "以及 " },
-      { kind: "pill", segment: { kind: "issueNumber", number: 42 }, trailingPunct: "。" },
     ]);
 
     expect(parseInlineMarkdownRuns("统一 **Block Doc** 与 `bg-page` 及 ~~旧版~~")).toEqual([

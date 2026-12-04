@@ -26,46 +26,6 @@ import { useVdpNode } from "../../infra/vdpProbe";
 import type { PresenceBadgePeer } from "./PresenceBadges";
 import type { MeetingDemoProgress } from "./whiteboardMeetingDemo";
 
-/** Structured viewport & selection snapshot matching Rust `VoiceViewportContext`. */
-export interface MeetingViewportContext {
-  readonly noteId: string;
-  readonly title: string;
-  readonly selectedIds: readonly string[];
-  readonly selectedLabels: readonly string[];
-  readonly viewportX?: number | undefined;
-  readonly viewportY?: number | undefined;
-  readonly viewportW?: number | undefined;
-  readonly viewportH?: number | undefined;
-  readonly zoom?: number | undefined;
-  readonly activeAgents: readonly string[];
-}
-
-export function buildMeetingViewportContext(input: {
-  readonly noteId: string;
-  readonly title: string;
-  readonly selectedIds: readonly string[];
-  readonly selectedLabels: readonly string[];
-  readonly viewport?: ViewportRect | undefined;
-  readonly peers: readonly PresenceBadgePeer[];
-}): MeetingViewportContext {
-  return {
-    noteId: input.noteId,
-    title: input.title,
-    selectedIds: [...input.selectedIds],
-    selectedLabels: [...input.selectedLabels],
-    ...(input.viewport !== undefined
-      ? {
-          viewportX: input.viewport.x,
-          viewportY: input.viewport.y,
-          viewportW: input.viewport.w,
-          viewportH: input.viewport.h,
-          zoom: input.viewport.zoom,
-        }
-      : {}),
-    activeAgents: input.peers.map((p) => p.name),
-  };
-}
-
 export interface MeetingTemplateItem {
   readonly id: WhiteboardMeetingTemplateId;
   readonly dot: "water" | "leaf" | "wheat" | "berry";

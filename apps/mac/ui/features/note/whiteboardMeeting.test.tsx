@@ -7,7 +7,6 @@ import type { IssueId, NoteId } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
-import { buildMeetingViewportContext } from "./WhiteboardMeetingBar";
 
 const BOARD_ID = "note-wb-meeting-1" as NoteId;
 const MINUTES_ID = "note-doc-minutes-1" as NoteId;
@@ -142,22 +141,6 @@ async function mountWhiteboardNote(locale: "en" | "zh" = "zh") {
   await fake.pumpUntil(app, () => app.count("id:wb-meeting-toggle") === 1);
   return { app, fake, wrapUpCalls, templateCalls };
 }
-
-test("buildMeetingViewportContext maps selected elements, viewport, and active agents", () => {
-  const ctx = buildMeetingViewportContext({
-    noteId: "wb-1",
-    title: "War Room",
-    selectedIds: ["stk_1"],
-    selectedLabels: ["Ship Phase 3"],
-    viewport: { x: 10, y: 20, w: 1200, h: 760, zoom: 1.25 },
-    peers: [{ id: "agent:claude", name: "Claude Code" }],
-  });
-  expect(ctx.noteId).toBe("wb-1");
-  expect(ctx.selectedIds).toEqual(["stk_1"]);
-  expect(ctx.selectedLabels).toEqual(["Ship Phase 3"]);
-  expect(ctx.zoom).toBe(1.25);
-  expect(ctx.activeAgents).toEqual(["Claude Code"]);
-});
 
 test("Whiteboard Meeting Mode toggles floating bar, tracks selection sync, and runs wrap-up", async () => {
   const { app, fake, wrapUpCalls } = await mountWhiteboardNote("zh");

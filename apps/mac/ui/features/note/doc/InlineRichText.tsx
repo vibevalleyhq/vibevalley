@@ -11,10 +11,6 @@ import { estimateInlineRichTextOffset, type InlineSegment, resolveIssueRef } fro
 import { parseDocInlineSpans } from "./richInlineCodec";
 import { RICH_INLINE_MARK_CLASSES } from "./RichInlineRead";
 
-type InlineDisplayItem =
-  | { readonly kind: "text"; readonly value: string }
-  | { readonly kind: "pill"; readonly segment: Exclude<InlineSegment, { readonly kind: "text" }>; readonly trailingPunct: string };
-
 type InlineRenderedItem =
   | { readonly kind: "text"; readonly value: string; readonly marks: readonly VvInlineMark[] }
   | {
@@ -29,34 +25,6 @@ const ENTITY_REF_PILL_CLASS =
 const ENTITY_REF_TEXT_CLASS = "min-w-0 truncate text-xs font-medium text-ink";
 
 const TRAILING_PUNCT_RE = /^([，。、；：！？,.!?;:)\]）】」』》"”’]+)/u;
-
-/** Attaches immediate trailing punctuation to link pills so punctuation never wraps to an orphan line. */
-export function groupInlineDisplayRuns(segments: readonly InlineSegment[]): readonly InlineDisplayItem[] {
-  const out: InlineDisplayItem[] = [];
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (seg === undefined) continue;
-    if (seg.kind === "text") {
-      if (seg.value.length > 0) out.push({ kind: "text", value: seg.value });
-      continue;
-    }
-    let trailingPunct = "";
-    const next = segments[i + 1];
-    if (next !== undefined && next.kind === "text") {
-      const m = TRAILING_PUNCT_RE.exec(next.value);
-      if (m?.[1] !== undefined && m[1].length > 0) {
-        trailingPunct = m[1];
-        const rest = next.value.slice(m[1].length);
-        out.push({ kind: "pill", segment: seg, trailingPunct });
-        if (rest.length > 0) out.push({ kind: "text", value: rest });
-        i += 1;
-        continue;
-      }
-    }
-    out.push({ kind: "pill", segment: seg, trailingPunct: "" });
-  }
-  return out;
-}
 
 /** Parses inline text through Rust `VvCore.parseInlineSpans` (with headless fallback) and attaches trailing punctuation to pills. */
 export function buildInlineRenderedItems(text: string): readonly InlineRenderedItem[] {
