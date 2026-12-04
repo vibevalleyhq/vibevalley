@@ -2,8 +2,8 @@
 //!
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
-use nsh_core::prelude::module;
-use vibevalley_core::{brief, compare, repo, rules, status, tool_preview, trajectory};
+use nsh_core::prelude::{JsObject, SharedString, module};
+use vibevalley_core::{brief, compare, palette, repo, rules, status, tool_preview, trajectory};
 use vibevalley_note as note;
 
 use crate::inline_spans::{self, VvInlineSpan};
@@ -12,10 +12,21 @@ use crate::markdown_attachments::{self, VvMarkdownSegment};
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
     CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation,
-    MediaAnnotationRect, SessionEventType, SwitchTarget, ToolPreview, WikiSegment,
+    MediaAnnotationRect, Note, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview, WikiSegment,
 };
 
 use crate::wire::Wire;
+
+/// Ranked palette matches returned by [`VvCore::rank_palette_entities`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvPaletteRanking {
+    /// Indices into the input `issues` slice, best first.
+    pub issue_indices: Vec<u32>,
+    /// Indices into the input `notes` slice, best first.
+    pub note_indices: Vec<u32>,
+    /// Session IDs across merged `sessions` + `live_sessions`, best first.
+    pub run_ids: Vec<SharedString>,
+}
 
 /// Synchronous core computation and projection helpers exported on `"vibevalley/rich"`.
 #[module]
@@ -209,5 +220,24 @@ impl VvCore {
     /// Splits Markdown text around inline `/api/v1/attachment/<id>` images outside fenced/inline code blocks.
     pub fn split_attachment_images(text: String) -> Vec<VvMarkdownSegment> {
         markdown_attachments::split_attachment_images(&text)
+    }
+
+    /// Filters and ranks issues, notes, and agent runs for the workspace command palette using Rust pinyin matching.
+    pub fn rank_palette_entities(
+        issues: Wire<Vec<Issue>>,
+        notes: Wire<Vec<Note>>,
+        sessions: Wire<Vec<Session>>,
+        live_sessions: Wire<Vec<SessionView>>,
+        query: String,
+        max: u32,
+    ) -> VvPaletteRanking {
+        let ranked = palette::rank_palette_entities(&issues.0, &notes.0, &sessions.0, &live_sessions.0, &query, max as usize, |text, q| {
+            text.to_lowercase().contains(q) || crate::engine::pinyin::match_continuous(text, q)
+        });
+        VvPaletteRanking {
+            issue_indices: ranked.issue_indices,
+            note_indices: ranked.note_indices,
+            run_ids: ranked.run_ids.into_iter().map(SharedString::from).collect(),
+        }
     }
 }

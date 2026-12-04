@@ -71,7 +71,7 @@ pub use code_block::{
     ASYNC_HIGHLIGHT_BYTE_THRESHOLD, ASYNC_HIGHLIGHT_LINE_THRESHOLD, CODE_LINE_HEIGHT, DEFAULT_FOLD_LINES, VvCodeBlock, VvCodeBlockElement, VvCodeBlockEvent,
     VvCodeBlockProps, VvCodeCopyEvent, count_code_lines, should_offload_highlight, vv_code_block,
 };
-pub use core_bridge::VvCore;
+pub use core_bridge::{VvCore, VvPaletteRanking};
 pub use diagram::{
     DiagramError, RenderedDiagram, VvDiagram, VvDiagramElement, VvDiagramEvent, VvDiagramNodePressEvent, VvDiagramPressEvent, VvDiagramProps,
     cached_render_diagram_with_max_width, clear_diagram_cache, diagram_cache_stats, render_diagram, render_diagram_with_max_width, vv_diagram,

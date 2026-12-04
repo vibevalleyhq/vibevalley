@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, Session, SessionView, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -266,6 +266,16 @@ export interface VvMathCheckResult {
 export interface VvMentionPressEvent {
   /** Mentioned handle parsed from `@name`. */
   name: string;
+}
+
+/** Ranked palette matches returned by `VvCore::rank_palette_entities`. */
+export interface VvPaletteRanking {
+  /** Indices into the input `issues` slice, best first. */
+  issueIndices: number[];
+  /** Indices into the input `notes` slice, best first. */
+  noteIndices: number[];
+  /** Session IDs across merged `sessions` + `live_sessions`, best first. */
+  runIds: string[];
 }
 
 /** Typed SVG & optional retina PNG export result returned by `VvRichExport`. */
@@ -784,6 +794,8 @@ export interface VvCoreModule {
   extractAttachmentId: (rawUrl: string) => string | null;
   /** Splits Markdown text around inline `/api/v1/attachment/<id>` images outside fenced/inline code blocks. */
   splitAttachmentImages: (text: string) => VvMarkdownSegment[];
+  /** Filters and ranks issues, notes, and agent runs for the workspace command palette using Rust pinyin matching. */
+  rankPaletteEntities: (issues: Issue[], notes: Note[], sessions: Session[], liveSessions: SessionView[], query: string, max: number) => VvPaletteRanking;
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */

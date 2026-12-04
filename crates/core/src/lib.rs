@@ -20,6 +20,7 @@ mod inbox;
 pub mod issue_dispatch;
 pub mod links;
 pub mod moves;
+pub mod palette;
 pub mod pr;
 pub mod projection;
 pub mod prompts;
