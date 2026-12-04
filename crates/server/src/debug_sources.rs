@@ -25,7 +25,7 @@ use crate::debug::{DebugDataSource, DebugKit, DebugParts, DebugStateSnapshot, Du
 use crate::issue::Board;
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::runtime::Runtime;
+use crate::agent::runtime::Runtime;
 use crate::setting::Setting;
 
 #[allow(clippy::too_many_arguments)]

@@ -30,7 +30,7 @@ use crate::connector::{Connector, ConnectorHost, InboundDispatch, InboundHandled
 use crate::context::text::clip_plain;
 use crate::context::{Context, OUTBOX_CONNECTOR_NOTIFY, OutboxConnectorNotify, OutboxEvent, OutboxSessionReported};
 use crate::issue::Board;
-use crate::runtime::{PermissionEvent, Runtime};
+use crate::agent::runtime::{PermissionEvent, Runtime};
 use crate::service::DbError;
 use crate::setting::Setting;
 

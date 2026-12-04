@@ -8,7 +8,7 @@ use serde_json::json;
 use vibevalley_oar::Registry;
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_protocol::Outcome;
-use vibevalley_server::runtime::MailboxStatus;
+use vibevalley_server::agent::runtime::MailboxStatus;
 use vibevalley_server::{App, Config, create_app};
 
 use super::{call, git, until};

@@ -16,7 +16,7 @@ use crate::agent::mcp::{
 };
 
 vibevalley_kit::mirror_enum!(
-    fn to_helper_run_mode(crate::runtime::RunMode) -> HelperRunMode {
+    fn to_helper_run_mode(crate::agent::runtime::RunMode) -> HelperRunMode {
         Execution, Drafting, ReadOnlyAnswer, ReadOnlyReview, ReadOnlyCollaborator
     }
 );

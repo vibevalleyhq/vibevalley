@@ -334,7 +334,7 @@ mod tests {
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-    use crate::runtime::{RuntimeConfig, RuntimeDriver};
+    use crate::agent::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::service::Service;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -359,7 +359,7 @@ mod tests {
             registry: registry.clone(),
             model: None,
         });
-        let (runtime, opened) = crate::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+        let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
         let board = Board::open(ctx.clone(), runtime.clone(), opened, None).await.unwrap();
@@ -458,7 +458,7 @@ mod tests {
         ));
         let registry = Arc::new(Registry::new());
         let driver = Arc::new(RuntimeDriver { registry, model: None });
-        let (runtime, opened) = crate::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+        let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
         let board = Board::open(ctx.clone(), runtime, opened, None).await.unwrap();

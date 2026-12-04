@@ -1503,7 +1503,19 @@ fn check_server_domain_edges(
     graph: &mut ModuleGraph,
     violations: &mut Vec<ArchViolation>,
 ) {
-    if source_mod == "runtime" {
+    let domain_of = |segs: &[String]| -> Option<String> {
+        let first = segs.first()?;
+        if first == "agent"
+            && let Some(second) = segs.get(1)
+            && matches!(second.as_str(), "runtime" | "machine" | "profile" | "memory")
+        {
+            return Some(format!("agent/{second}"));
+        }
+        Some(first.clone())
+    };
+    let effective_source = domain_of(file_mod_path).unwrap_or_else(|| source_mod.to_owned());
+    let source_mod = effective_source.as_str();
+    if source_mod == "runtime" || source_mod == "agent/runtime" {
         for w in tokens.windows(3) {
             if w[0].kind == TokenKind::Ident && w[0].text == "service" && w[1].text == "." && w[2].kind == TokenKind::Ident && w[2].text == "issue" {
                 let line = index.line_at(w[0].offset);
@@ -1527,13 +1539,15 @@ fn check_server_domain_edges(
         let Some(resolved) = resolve_crate_relative_segments(path_ref, file_mod_path) else {
             continue;
         };
-        let Some(target_mod) = resolved.first() else {
+        let Some(target_mod_owned) = domain_of(&resolved) else {
             continue;
         };
-        if !is_snake_case_module_name(target_mod) {
+        let target_mod = &target_mod_owned;
+        let first_seg = &resolved[0];
+        if !is_snake_case_module_name(first_seg) {
             continue;
         }
-        if resolved.len() < 2 && !known_top_level_modules.contains(target_mod) {
+        if resolved.len() < 2 && !known_top_level_modules.contains(first_seg) {
             continue;
         }
         if target_mod == source_mod {
@@ -1546,7 +1560,7 @@ fn check_server_domain_edges(
         }
         let snippet = index.snippet_at(line).to_owned();
 
-        if source_mod == "runtime" && RUNTIME_FORBIDDEN_TARGETS.contains(&target_mod.as_str()) {
+        if (source_mod == "runtime" || source_mod == "agent/runtime") && RUNTIME_FORBIDDEN_TARGETS.contains(&target_mod.as_str()) {
             violations.push(ArchViolation {
                 rule: ArchAuditRule::ServerDomainDag,
                 file: file_path.to_owned(),

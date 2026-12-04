@@ -15,7 +15,7 @@ use vibevalley_protocol::{ChannelChild, EntityKind, EntityLinkListRequest, Issue
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::issue::Pull;
-use crate::runtime::Runtime;
+use crate::agent::runtime::Runtime;
 use crate::storage::Storage;
 
 #[derive(Deserialize)]

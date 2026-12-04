@@ -1,5 +1,5 @@
 //! Profile instruction formatting and [`AgentDriver`] implementing
-//! [`crate::runtime::SessionDriver`] with concrete [`Profile`] and [`Memory`].
+//! [`crate::agent::runtime::SessionDriver`] with concrete [`Profile`] and [`Memory`].
 
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use crate::agent::memory::Memory;
 use crate::agent::profile::Profile;
 use crate::agent::profile::text::{ANSWER_ONLY, PROMPTS, runtime_label, users_language};
 use crate::context::error::LookIn;
-use crate::runtime::{AgentProfileInfo, Drive, HelperPlace, Persona, RuntimeError, SessionDriver};
+use crate::agent::runtime::{AgentProfileInfo, Drive, HelperPlace, Persona, RuntimeError, SessionDriver};
 
 /// `instructions`: the persona, followed by an on-demand index of its skills.
 pub fn instructions(agent: &Agent, library: &[Skill]) -> String {

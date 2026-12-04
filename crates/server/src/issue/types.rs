@@ -11,7 +11,7 @@ use vibevalley_protocol::{
     Millis, Outcome, PullRequest, Question, Session,
 };
 
-use crate::runtime::{Report, ReportQuestion, ReportStatus, RuntimeConfig, RuntimeError};
+use crate::agent::runtime::{Report, ReportQuestion, ReportStatus, RuntimeConfig, RuntimeError};
 use crate::service::DbError;
 use crate::service::issue::PullRecord;
 

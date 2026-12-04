@@ -20,7 +20,7 @@ use crate::channel::{Chat, Committed, Noticing, QueuedDelivery, Seat, meta_of};
 use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
 use crate::issue::Board;
-use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
+use crate::agent::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 
 const HANDED_EMOJI: &str = "👀";
 pub(super) const REPORT_MAX: usize = 1500;

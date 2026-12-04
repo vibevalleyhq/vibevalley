@@ -69,7 +69,7 @@ mod tests {
     use super::*;
     use crate::context::{OUTBOX_CRON_DUE, OutboxEvent};
     use crate::issue::Board;
-    use crate::runtime::{RuntimeConfig, RuntimeDriver};
+    use crate::agent::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::service::Service;
 
     async fn test_ctx(dir: &std::path::Path, clock: Arc<ManualClock>) -> Arc<Context> {
@@ -301,7 +301,7 @@ mod tests {
         let _ = run_startup_reconciliation(&ctx).await.unwrap();
         let registry = Arc::new(Registry::new());
         let driver = Arc::new(RuntimeDriver { registry, model: None });
-        let (runtime, opened) = crate::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+        let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
         let _board = Board::open(ctx.clone(), runtime, opened, None).await.unwrap();

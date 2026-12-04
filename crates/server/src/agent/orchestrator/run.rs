@@ -12,7 +12,7 @@ use super::state::Orchestrator;
 use super::types::Instance;
 use crate::agent::tool::Route;
 use crate::channel::{Chat, Posting};
-use crate::runtime::Step;
+use crate::agent::runtime::Step;
 
 vibevalley_kit::mirror_enum!(
     fn outcome_to_stop_reason(Outcome) -> vibevalley_oar::StopReason {

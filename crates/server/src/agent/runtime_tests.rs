@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use crate::runtime::*;
+use crate::agent::runtime::*;
 
-use crate::runtime::session::*;
+use crate::agent::runtime::session::*;
 
-use crate::runtime::session::journal::*;
+use crate::agent::runtime::session::journal::*;
 
 fn now() -> i64 {
     vibevalley_kit::core::time::system_clock().now_ms()
@@ -337,8 +337,8 @@ mod workspace_tests {
     use vibevalley_protocol::{ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
 
     use crate::context::Context;
-    use crate::runtime::session::{RuntimeDriver, SessionLifecycleEvent};
-    use crate::runtime::{RuntimeConfig, reopen_sessions};
+    use crate::agent::runtime::session::{RuntimeDriver, SessionLifecycleEvent};
+    use crate::agent::runtime::{RuntimeConfig, reopen_sessions};
 
     struct StubSession {
         id: String,
@@ -756,8 +756,8 @@ mod engine_tests {
 
     use super::now;
     use crate::context::Context;
-    use crate::runtime::session::RuntimeDriver;
-    use crate::runtime::{RuntimeConfig, SessionEngine, reopen_sessions, runtime_host};
+    use crate::agent::runtime::session::RuntimeDriver;
+    use crate::agent::runtime::{RuntimeConfig, SessionEngine, reopen_sessions, runtime_host};
 
     struct StubSession {
         id: String,

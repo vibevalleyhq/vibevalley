@@ -23,7 +23,7 @@ use crate::context::{Context, Fetch, Http, LiveState, Outbox, PublicDownload, St
 use crate::game::Game;
 use crate::issue::Board;
 use crate::orchestration::{ConnectorWorkflow, IssueChat, SessionChat};
-use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime};
+use crate::agent::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime};
 use crate::service::Service;
 use crate::setting::Setting;
 

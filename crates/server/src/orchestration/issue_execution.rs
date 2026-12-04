@@ -11,7 +11,7 @@ use vibevalley_agent::durable::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, Phase, RunTriggerKind};
 
 use crate::issue::{Board, BoardError, IssueAfterRoundHook, Result};
-use crate::runtime::{Hire, RunMode, Runtime, trigger_of};
+use crate::agent::runtime::{Hire, RunMode, Runtime, trigger_of};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

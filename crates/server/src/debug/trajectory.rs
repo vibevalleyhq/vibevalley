@@ -22,7 +22,7 @@ use super::collector::clip_utf8;
 use super::redact::{Redactor, contains_ascii_ci};
 use super::types::DebugDataSource;
 use crate::context::ApiResultExt as _;
-use crate::runtime::session::journal::event_tokens_of;
+use crate::agent::runtime::session::journal::event_tokens_of;
 
 const RAW_PAYLOAD_MAX_BYTES: usize = 4096;
 const SILENT_ERROR_MARKERS: [&str; 6] = [

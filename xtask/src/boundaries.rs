@@ -173,10 +173,12 @@ fn is_server_internal_module(name: &str) -> bool {
 
 pub fn classify_server_module(module_id: &str) -> Option<ModuleClassification> {
     match module_id {
-        "setting" | "provider" | "repo" | "storage" | "debug" | "machine" | "runtime" | "channel" | "agent/profile" => Some(ModuleClassification {
-            layer: Layer::L1,
-            peer_domain: None,
-        }),
+        "setting" | "provider" | "repo" | "storage" | "debug" | "machine" | "runtime" | "channel" | "agent/profile" | "agent/runtime" | "agent/machine" => {
+            Some(ModuleClassification {
+                layer: Layer::L1,
+                peer_domain: None,
+            })
+        }
         "issue" => Some(ModuleClassification {
             layer: Layer::L2,
             peer_domain: Some(PeerDomain::Issue),
@@ -313,7 +315,7 @@ fn resolve_target_server_module(path_ref: &PathRef, file_mod_path: &[String]) ->
     if domain == "agent" {
         if let Some(sub) = next
             && is_snake_case_module_name(sub)
-            && matches!(sub.as_str(), "profile" | "memory" | "drive" | "tool" | "mcp" | "orchestrator")
+            && matches!(sub.as_str(), "profile" | "memory" | "drive" | "tool" | "mcp" | "orchestrator" | "runtime" | "machine")
         {
             return Some(TargetResolution::Module(format!("agent/{sub}")));
         }

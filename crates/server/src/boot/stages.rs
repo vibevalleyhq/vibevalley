@@ -9,7 +9,7 @@ use crate::context::Context;
 use crate::issue::{Board, Pull};
 use crate::provider::Provider;
 use crate::repo::{Repo, RepoServerExt as _};
-use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused, repo_resolver};
+use crate::agent::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused, repo_resolver};
 use crate::setting::{Setting, SettingConfig};
 use crate::storage::{Storage, StorageConfig};
 

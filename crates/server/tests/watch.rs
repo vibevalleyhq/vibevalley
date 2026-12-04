@@ -352,7 +352,7 @@ fn pr2_direct_talk_reopen_passes_resume() {
 
 #[test]
 fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
-    use vibevalley_server::runtime::MailboxStatus;
+    use vibevalley_server::agent::runtime::MailboxStatus;
 
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
@@ -432,7 +432,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
 
 #[test]
 fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_direct_issue_and_orchestrator() {
-    use vibevalley_server::runtime::{MailboxSource, MailboxStatus};
+    use vibevalley_server::agent::runtime::{MailboxSource, MailboxStatus};
 
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();

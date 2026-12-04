@@ -21,7 +21,7 @@ use crate::channel::Chat;
 use crate::context::{Context, LookIn, Sink, SliceSubscription, missing};
 use crate::cron::Scheduler as CronScheduler;
 use crate::issue::{Board, Pull};
-use crate::runtime::Runtime;
+use crate::agent::runtime::Runtime;
 
 const SHOWN_SESSIONS: usize = 8;
 const HISTORY: usize = 241;

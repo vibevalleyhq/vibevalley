@@ -28,7 +28,7 @@ use crate::context::Context;
 use crate::cron::Scheduler as CronScheduler;
 use crate::issue::{Board, Pull};
 use crate::note::Manager as NoteManager;
-use crate::runtime::Runtime;
+use crate::agent::runtime::Runtime;
 use crate::setting::Setting;
 use crate::voice::Voice;
 

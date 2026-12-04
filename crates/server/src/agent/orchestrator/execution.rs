@@ -90,7 +90,7 @@ struct ReviewChanges {
 
 #[derive(Serialize)]
 struct ReviewDeliverables {
-    report: crate::runtime::Report,
+    report: crate::agent::runtime::Report,
     /// The acceptance table with the worker's verdicts, one row per line.
     acceptance: String,
     changes: Option<ReviewChanges>,

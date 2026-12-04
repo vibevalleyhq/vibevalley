@@ -24,7 +24,7 @@ use crate::context::Context;
 use crate::issue::Board;
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::runtime::Runtime;
+use crate::agent::runtime::Runtime;
 use crate::setting::{Setting, Use};
 
 const DEFAULT_MODEL: &str = "deepseek-flash";

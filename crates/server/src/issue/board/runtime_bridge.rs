@@ -1,5 +1,5 @@
 //! Isolated runtime execution bridge (`issue/board/runtime_bridge.rs`):
-//! implements [`IssueExecutionPort`] over [`crate::runtime::Runtime`] and hosts the
+//! implements [`IssueExecutionPort`] over [`crate::agent::runtime::Runtime`] and hosts the
 //! legacy `Board` constructors/accessors kept for existing callers while #259
 //! transitions work-item flows onto event-driven orchestration.
 
@@ -18,7 +18,7 @@ use super::Board;
 use super::helpers::{brief, combine_words, default_words};
 use crate::context::Context;
 use crate::repo::Repo;
-use crate::runtime::{
+use crate::agent::runtime::{
     DraftEnd, Hire, MailboxSource, MailboxStatus, Report, RoundEnd, Rounds, RunMode, Runtime, SessionEngine, combine_report_and_failure, trigger_of,
 };
 use crate::storage::Storage;
@@ -363,11 +363,11 @@ impl Board {
     /// Standalone convenience constructor opening a [`Runtime`] backed by `registry`.
     pub async fn open_standalone(ctx: Arc<Context>, registry: Arc<Registry>, config: BoardConfig) -> Result<Arc<Board>> {
         let paused = Self::paused_issue_ids(&ctx).await?;
-        let drivers = Arc::new(crate::runtime::RuntimeDriver {
+        let drivers = Arc::new(crate::agent::runtime::RuntimeDriver {
             registry,
             model: config.model.clone(),
         });
-        let (runtime, opened) = crate::runtime::open_runtime_with_paused(ctx.clone(), None, drivers, config, &paused).await?;
+        let (runtime, opened) = crate::agent::runtime::open_runtime_with_paused(ctx.clone(), None, drivers, config, &paused).await?;
         Board::open(ctx, runtime, opened, None).await
     }
 

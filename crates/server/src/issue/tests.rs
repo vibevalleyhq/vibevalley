@@ -83,7 +83,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = Context::test_in(dir.path()).await;
     let storage = crate::storage::Storage::open(dir.path(), ctx.clone()).await.unwrap();
-    let (runtime, opened) = crate::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let (runtime, opened) = crate::agent::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
     let board = Board::with_storage(ctx.clone(), runtime, opened, None, Some(storage.clone())).await.unwrap();

@@ -20,7 +20,7 @@ use super::shared::{
 };
 use crate::agent::profile::text;
 use crate::issue::ChildDraft;
-use crate::runtime::{Report, ReportQuestion, ReportStatus, RunMode};
+use crate::agent::runtime::{Report, ReportQuestion, ReportStatus, RunMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AuthTier {

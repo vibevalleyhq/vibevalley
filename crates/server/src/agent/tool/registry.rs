@@ -15,7 +15,7 @@ use crate::cron::Scheduler as CronScheduler;
 use crate::issue::{Board, Pull};
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
-use crate::runtime::Runtime;
+use crate::agent::runtime::Runtime;
 use crate::storage::Storage;
 
 /// A tool as the model sees it.
