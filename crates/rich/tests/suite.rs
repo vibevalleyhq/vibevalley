@@ -20,5 +20,3 @@ mod pinyin;
 mod pinyin_match_continuous;
 mod registry_and_editor;
 mod rich_hit_tests;
-mod whiteboard_engine;
-mod whiteboard_render;

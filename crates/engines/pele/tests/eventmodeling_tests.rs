@@ -5,7 +5,9 @@ use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::diagram::eventmodeling::model::EmSpecification;
 use vibevalley_pele::{ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    Mutator, PAYLOADS, assert_inert_resolved, assert_resvg_parses, check_both as check_both_modes, css_options, dark_options, load_fixture, resolved_options,
+};
 
 const BASIC: &str = "eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded\n";
 
@@ -18,21 +20,6 @@ fn relations_of(src: &str) -> Vec<String> {
         ParsedModel::EventModeling(m) => m.relations.iter().map(|r| format!("{}>{}", r.source_id, r.target_id)).collect(),
         other => panic!("expected eventmodeling, got {:?}", other.diagram_type()),
     }
-}
-
-fn check_both_modes(src: &str) -> bool {
-    let css = match render(src, &css_options()) {
-        Ok(r) => r.svg,
-        Err(_) => return false,
-    };
-    let ctx: String = src.chars().take(160).collect();
-    assert_inert(&css, &ctx);
-    assert!(!css.contains("NaN") && !css.contains("Infinity"), "non-finite coord in {ctx}");
-
-    let resolved = render(src, &resolved_options()).expect("resolved render should succeed when css succeeded");
-    assert_inert_resolved(&resolved.svg, &ctx);
-    assert_resvg_parses(&resolved.svg, &ctx);
-    true
 }
 
 #[test]

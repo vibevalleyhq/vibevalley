@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn all_tools_declare_unique_name_op_and_object_schema() {
-        assert_eq!(EXTERNAL_TOOLS.len(), 46);
+        assert_eq!(EXTERNAL_TOOLS.len(), 52);
         let mut names = HashSet::new();
         for tool in EXTERNAL_TOOLS.iter() {
             assert!(tool.name.starts_with("vv_"), "unexpected tool name: {}", tool.name);
@@ -79,7 +79,7 @@ mod tests {
             );
             assert!(schema.get("properties").is_some(), "tool {} schema must have properties", tool.name);
         }
-        assert_eq!(external_tool_definitions().len(), 46);
+        assert_eq!(external_tool_definitions().len(), 52);
     }
 
     #[test]

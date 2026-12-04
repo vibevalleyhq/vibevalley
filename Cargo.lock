@@ -11893,7 +11893,7 @@ dependencies = [
  "ratex-types",
  "tempfile",
  "ttf-parser",
- "vibevalley-note",
+ "vibevalley-motion",
  "vibevalley-pele",
  "vibevalley-protocol",
  "vibevalley-shiki",
@@ -12028,6 +12028,7 @@ dependencies = [
  "vibevalley-rich",
  "vibevalley-server",
  "vibevalley-terminal",
+ "vibevalley-whiteboard",
  "vibevalley-workspace",
  "zip",
 ]
@@ -12082,6 +12083,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-motion"
+version = "0.1.0"
+dependencies = [
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "vibevalley-kit",
+ "vibevalley-protocol",
+]
+
+[[package]]
 name = "vibevalley-note"
 version = "0.1.0"
 dependencies = [
@@ -12090,7 +12102,6 @@ dependencies = [
  "loro",
  "percent-encoding",
  "regex",
- "roxmltree 0.21.2",
  "serde",
  "serde_json",
  "tempfile",
@@ -12303,6 +12314,29 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-segmentation",
  "unicode-width",
+]
+
+[[package]]
+name = "vibevalley-whiteboard"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "nsh-base",
+ "nsh-core",
+ "quick-xml 0.42.0",
+ "resvg 0.48.1",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "usvg 0.48.1",
+ "vibevalley-i18n",
+ "vibevalley-kit",
+ "vibevalley-motion",
+ "vibevalley-note",
+ "vibevalley-protocol",
+ "vibevalley-rich",
 ]
 
 [[package]]

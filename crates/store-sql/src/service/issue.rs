@@ -589,12 +589,17 @@ impl IssueService {
         Self { db }
     }
 
-    pub async fn all(&self) -> DbResult<Vec<Issue>> {
-        all_issues_impl(self.db.read_pool()).await
-    }
-
-    pub async fn get(&self, id: &str) -> DbResult<Option<Issue>> {
-        get_issue_impl(self.db.read_pool(), id).await
+    crate::service::db_delegate! {
+        pub read fn all() -> DbResult<Vec<Issue>> => all_issues_impl;
+        pub read fn get(id: &str) -> DbResult<Option<Issue>> => get_issue_impl;
+        pub tx fn get_in_tx(id: &str) -> DbResult<Option<Issue>> => get_issue_impl;
+        pub tx fn put_in_tx(issue: &Issue) -> DbResult<()> => put_issue_impl;
+        pub read fn get_with_revision(id: &str) -> DbResult<Option<(Issue, i64)>> => get_issue_with_revision_impl;
+        pub tx fn get_with_revision_in_tx(id: &str) -> DbResult<Option<(Issue, i64)>> => get_issue_with_revision_impl;
+        pub tx fn put_checked_in_tx(issue: &Issue, expected_revision: i64) -> DbResult<i64> => put_issue_checked_impl;
+        pub write fn upsert_pull(input: UpsertPullInput) -> DbResult<PullRecord> => upsert_pull_impl;
+        pub write fn set_pull_state(id: &str, state: PullRequestState, at: i64) -> DbResult<PullRecord> => set_pull_state_impl;
+        pub write fn observe_pull_checks(id: &str, fingerprint: &str, revision: i64, at: i64) -> DbResult<PullRecord> => observe_pull_checks_impl;
     }
 
     /// Resolves a single issue by `id`, `number`, or `#number` using primary/unique index lookups.
@@ -688,11 +693,6 @@ impl IssueService {
         result
     }
 
-    pub async fn get_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<Issue>> {
-        let mut guard = tx.lock().await;
-        get_issue_impl(&mut *guard, id).await
-    }
-
     pub(in crate::service) async fn get_in_sql_tx(&self, tx: &mut SqlTx, id: &str) -> DbResult<Option<Issue>> {
         get_issue_impl(tx, id).await
     }
@@ -771,31 +771,8 @@ impl IssueService {
         put_issue_impl(self.db.write_pool(), issue).await
     }
 
-    pub async fn put_in_tx(&self, tx: &Tx, issue: &Issue) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        put_issue_impl(&mut *guard, issue).await
-    }
-
     pub(in crate::service) async fn put_in_sql_tx(&self, tx: &mut SqlTx, issue: &Issue) -> DbResult<()> {
         put_issue_impl(tx, issue).await
-    }
-
-    /// Reads an issue alongside its optimistic-locking `revision`.
-    pub async fn get_with_revision(&self, id: &str) -> DbResult<Option<(Issue, i64)>> {
-        get_issue_with_revision_impl(self.db.read_pool(), id).await
-    }
-
-    /// Reads an issue alongside its optimistic-locking `revision` inside `tx`.
-    pub async fn get_with_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<(Issue, i64)>> {
-        let mut guard = tx.lock().await;
-        get_issue_with_revision_impl(&mut *guard, id).await
-    }
-
-    /// Updates an existing issue inside `tx` only if its stored `revision == expected_revision`,
-    /// bumping `revision` by 1 and returning the new revision (or [`DbError::RevisionConflict`]).
-    pub async fn put_checked_in_tx(&self, tx: &Tx, issue: &Issue, expected_revision: i64) -> DbResult<i64> {
-        let mut guard = tx.lock().await;
-        put_issue_checked_impl(&mut *guard, issue, expected_revision).await
     }
 
     /// Updates an existing issue only if its stored `revision == expected_revision`,
@@ -930,18 +907,6 @@ impl IssueService {
             .into_iter()
             .map(read_pull)
             .collect())
-    }
-
-    pub async fn upsert_pull(&self, input: UpsertPullInput) -> DbResult<PullRecord> {
-        upsert_pull_impl(self.db.write_pool(), input).await
-    }
-
-    pub async fn set_pull_state(&self, id: &str, state: PullRequestState, at: i64) -> DbResult<PullRecord> {
-        set_pull_state_impl(self.db.write_pool(), id, state, at).await
-    }
-
-    pub async fn observe_pull_checks(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> DbResult<PullRecord> {
-        observe_pull_checks_impl(self.db.write_pool(), id, fingerprint, revision, at).await
     }
 
     pub async fn known_pull_events(&self, pull_id: &str) -> DbResult<Vec<KnownPullEvent>> {

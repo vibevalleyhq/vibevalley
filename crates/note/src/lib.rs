@@ -9,7 +9,6 @@ pub mod base;
 pub mod canvas;
 pub mod collab;
 pub mod doc;
-pub mod dolly;
 pub mod edit_rules;
 pub mod embed;
 #[cfg(feature = "manager")]

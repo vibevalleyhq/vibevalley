@@ -243,3 +243,30 @@ pub fn label_svg(label: &Label, cx: f64, cy: f64, attrs: &str, theme: &SvgTheme,
 
     format!(r#"<text{resolved_attrs} text-anchor="middle" xml:space="preserve">{body}</text>{extra}"#)
 }
+
+/// Appends `<g class="{class}">{body}</g>` to `out` when `body` is non-empty.
+pub fn push_group(out: &mut String, class: &str, body: &str) {
+    if !body.is_empty() {
+        out.push_str(&format!(r#"<g class="{class}">{body}</g>"#));
+    }
+}
+
+/// Formats `x="..." y="..." width="..." height="..."` using `num()`.
+pub fn rect_box(x: f64, y: f64, w: f64, h: f64) -> String {
+    format!(r#"x="{}" y="{}" width="{}" height="{}""#, num(x), num(y), num(w), num(h))
+}
+
+/// Formats `cx="..." cy="..." r="..."` using `num()`.
+pub fn circle_box(cx: f64, cy: f64, r: f64) -> String {
+    format!(r#"cx="{}" cy="{}" r="{}""#, num(cx), num(cy), num(r))
+}
+
+/// Formats `x="..." y="..."` using `num()`.
+pub fn xy_attrs(x: f64, y: f64) -> String {
+    format!(r#"x="{}" y="{}""#, num(x), num(y))
+}
+
+/// Formats `transform="translate(x,y)"` using `num()`.
+pub fn translate_attr(x: f64, y: f64) -> String {
+    format!(r#"transform="translate({},{})""#, num(x), num(y))
+}

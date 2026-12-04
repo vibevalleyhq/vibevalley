@@ -63,14 +63,18 @@ impl Shell {
         .detach();
     }
 
-    fn reset_sidebar_deferred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dark = Ui::get(cx).colors.dark;
-        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
-        let sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
+    fn subscribe_sidebar_view(&self, view: &Entity<HostedView>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        cx.subscribe_in(view, window, |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => this.push_sidebar(cx),
-        });
+        })
+    }
+
+    fn reset_sidebar_deferred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dark = Ui::get(cx).colors.dark;
+        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
+        let sub = self.subscribe_sidebar_view(&sidebar, window, cx);
         self.chrome.sidebar = sidebar;
         self.chrome.sidebar_sub = Some(sub);
         cx.notify();
@@ -96,11 +100,7 @@ impl Shell {
                 self.chrome.inspector_retention.opened();
                 let dark = Ui::get(cx).colors.dark;
                 let view = cx.new(|cx| HostedView::new("sidebar", serde_json::from_value(json!({"role":"inspector"})).unwrap(), dark, window, cx));
-                let sub = cx.subscribe_in(&view, window, |this, _, event: &HostedEvent, window, cx| match event {
-                    HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
-                    HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
-                    HostedEvent::Ready => this.push_sidebar(cx),
-                });
+                let sub = self.subscribe_sidebar_view(&view, window, cx);
                 // The view notifies once it has drawn pushed content; the panel then swaps its placeholder for it.
                 let observe = cx.observe(&view, |_, _, cx| cx.notify());
                 self.schedule_inspector_reveal(view.entity_id(), cx);

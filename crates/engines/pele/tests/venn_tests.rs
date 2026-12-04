@@ -9,7 +9,10 @@ use vibevalley_pele::diagram::venn::lexer::{IndentHost, VennLexer, VennToken};
 use vibevalley_pele::diagram::venn::types::VennSubset;
 use vibevalley_pele::{ErrorCode, METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, TextMeasurer, TextStyle, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_close, assert_inert_resolved, assert_resvg_parses, check_both, check_corpus, css_options, dark_options, fuzz_mutated, load_fixture,
+    resolved_options,
+};
 
 fn svg_of(body: &str) -> String {
     render(&format!("venn-beta\n{body}"), &css_options()).unwrap().svg
@@ -52,10 +55,6 @@ fn dist(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
 
 fn area(c: &Circle) -> f64 {
     PI * c.r * c.r
-}
-
-fn assert_close(actual: f64, expected: f64, tol: f64) {
-    assert!((actual - expected).abs() <= tol, "expected {actual} to be within {tol} of {expected}");
 }
 
 #[test]
@@ -357,21 +356,7 @@ fn venn_rendering_overlaps_styles_contrast_and_compat() {
 fn venn_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
     let corpus = load_fixture("venn-corpus.json");
     assert_eq!(corpus.len(), 25);
-    let mut rendered_corpus = 0usize;
-    for src in &corpus {
-        if let Ok(r) = render(src, &css_options()) {
-            assert_inert(&r.svg, src);
-            rendered_corpus += 1;
-        }
-        if let Ok(r) = render(src, &resolved_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-        if let Ok(r) = render(src, &dark_options()) {
-            assert_inert_resolved(&r.svg, src);
-            assert_resvg_parses(&r.svg, src);
-        }
-    }
+    let rendered_corpus = check_corpus(&corpus, true);
     assert!(rendered_corpus > 20, "rendered_corpus={rendered_corpus}");
 
     let mut rendered_hostile = 0usize;
@@ -385,35 +370,20 @@ fn venn_corpus_hostile_and_fuzz_are_inert_and_resvg_safe() {
             format!("---\ntitle: \"{p}\"\n---\nvenn-beta\nset A"),
             format!("%%{{init: {{\"themeVariables\": {{\"venn1\": \"{p}\"}}}}}}%%\nvenn-beta\nset A"),
         ];
-        for src in templates {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-                rendered_hostile += 1;
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-                assert_resvg_parses(&r.svg, &src);
-            }
-        }
+        rendered_hostile += templates.iter().filter(|src| check_both(src)).count();
     }
     assert!(rendered_hostile > 150, "rendered_hostile={rendered_hostile}");
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&[
-        "\"", "[", "]", "[\"", "\"]", "\n", "\n  ", ",", ":", "set ", "union ", "text ", "style ", "title ", "fill:",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            if let Ok(r) = render(&src, &css_options()) {
-                assert_inert(&r.svg, &src);
-            }
-            if let Ok(r) = render(&src, &resolved_options()) {
-                assert_inert_resolved(&r.svg, &src);
-            }
-        }
-    }
+    fuzz_mutated(
+        &corpus,
+        &[
+            "\"", "[", "]", "[\"", "\"]", "\n", "\n  ", ",", ":", "set ", "union ", "text ", "style ", "title ", "fill:",
+        ],
+        3,
+        1000,
+        Some(4000),
+        true,
+    );
 }
 
 struct DummyHost(bool);

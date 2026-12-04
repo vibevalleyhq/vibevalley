@@ -8,25 +8,17 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use render::render_usecase;
 pub use types::UsecaseModel;
 
-pub struct UsecaseDiagram;
-
-impl DiagramSpec for UsecaseDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Usecase
-    }
-
-    fn supports_math(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    UsecaseDiagram,
+    DiagramType::Usecase,
+    supports_math = true,
+    parse = |src, ctx| {
         let model = parser::parse_usecase(src, ctx.title, ctx.origin)?;
         Ok(ParsedModel::Usecase(model))
     }
-}
+);

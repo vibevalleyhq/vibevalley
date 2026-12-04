@@ -32,7 +32,6 @@ fn registry_exports_all_components_and_documents_every_export() {
             "VvSvgStage",
             "VvTimeline",
             "VvTrajectory",
-            "VvWhiteboard",
             "VvWidget"
         ]
     );
@@ -58,7 +57,6 @@ fn registry_exports_all_components_and_documents_every_export() {
         "export declare const VvSvgStage:",
         "export declare const VvTimeline:",
         "export declare const VvTrajectory:",
-        "export declare const VvWhiteboard:",
         "export declare const VvWidget:",
         "onSelectItem?: (event: VvTimelineItemEvent) => void;",
         "onToggleCollapse?: (event: VvTimelineToggleEvent) => void;",
@@ -73,8 +71,6 @@ fn registry_exports_all_components_and_documents_every_export() {
         "onDiagramPress?: (event: VvDiagramPressEvent) => void;",
         "onPress?: (event: VvDiagramPressEvent) => void;",
         "interactive?: boolean;",
-        "onCursorMove?: (event: VvWhiteboardCursorEvent) => void;",
-        "onViewportChange?: (event: VvWhiteboardViewportEvent) => void;",
     ] {
         assert!(dts.contains(expected), "generated declarations missing `{expected}`");
     }
@@ -105,7 +101,6 @@ fn rich_metadata_covers_every_registered_component_and_module_without_unknown_wi
             "VvSvgStage",
             "VvTimeline",
             "VvTrajectory",
-            "VvWhiteboard",
             "VvWidget",
         ]
     );

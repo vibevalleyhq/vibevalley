@@ -3,25 +3,17 @@ pub mod parser;
 pub mod render;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::{KanbanModel, KanbanNode, KanbanSection};
 
-pub struct KanbanDiagram;
-
-impl DiagramSpec for KanbanDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Kanban
-    }
-
-    fn supports_math(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    KanbanDiagram,
+    DiagramType::Kanban,
+    supports_math = true,
+    parse = |src, ctx| {
         let mut db = db::KanbanDb::new(ctx.title.map(str::to_string));
         parser::parse_kanban(src, &mut db, ctx.origin)?;
         Ok(ParsedModel::Kanban(db.finish()))
     }
-}
+);

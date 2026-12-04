@@ -13,6 +13,10 @@ use super::{Shell, should_ensure_workspace_panes, should_mount_inspector, should
 /// The inspector page's tab bar height (`h-11` in `ui/workspace/sidebar/InspectorPane.tsx`).
 const INSPECTOR_TAB_BAR_HEIGHT: f32 = 44.0;
 
+fn dispatch_key(window: &mut Window, key: &'static str, cx: &mut Context<Shell>) {
+    window.dispatch_keystroke(gpui::Keystroke::parse(key).expect("keystroke"), cx);
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vdp_on = crate::vdp_bus::vdp_enabled();
@@ -88,6 +92,27 @@ impl Render for Shell {
         );
         self.sync_file_viewer_occlusion(launch.is_none() && self.chrome.native_workspace && !raise_workbench, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
+        let divider = |id: &'static str, sidebar: bool, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .w(px(1.0))
+                .h_full()
+                .flex_none()
+                .bg(colors.border)
+                .cursor_col_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |s, _, _, cx| {
+                        cx.stop_propagation();
+                        s.chrome.window_drag_origin = None;
+                        if sidebar {
+                            s.chrome.resizing_sidebar = true;
+                        } else {
+                            s.chrome.resizing_inspector = true;
+                        }
+                    }),
+                )
+        };
         let native_workspace_layer = main.map(|main| {
             let inspector_w: Pixels = px(self.chrome.inspector_width);
             let sidebar_view = self.shown_sidebar().cloned();
@@ -104,41 +129,9 @@ impl Render for Shell {
                 .flex_row()
                 .bg(colors.bg)
                 .children(sidebar_view.as_ref().map(|view| div().w(sidebar_w).h_full().flex_none().child(view.clone())))
-                .children(sidebar_view.is_some().then(|| {
-                    div()
-                        .id("sidebar-divider")
-                        .w(px(1.0))
-                        .h_full()
-                        .flex_none()
-                        .bg(colors.border)
-                        .cursor_col_resize()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|s, _, _, cx| {
-                                cx.stop_propagation();
-                                s.chrome.window_drag_origin = None;
-                                s.chrome.resizing_sidebar = true;
-                            }),
-                        )
-                }))
+                .children(sidebar_view.is_some().then(|| divider("sidebar-divider", true, cx)))
                 .child(div().flex_1().h_full().min_w_0().child(main))
-                .children(inspector_view.is_some().then(|| {
-                    div()
-                        .id("inspector-divider")
-                        .w(px(1.0))
-                        .h_full()
-                        .flex_none()
-                        .bg(colors.border)
-                        .cursor_col_resize()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|s, _, _, cx| {
-                                cx.stop_propagation();
-                                s.chrome.window_drag_origin = None;
-                                s.chrome.resizing_inspector = true;
-                            }),
-                        )
-                }))
+                .children(inspector_view.is_some().then(|| divider("inspector-divider", false, cx)))
                 .children(inspector_view.map(|(view, revealed)| {
                     // Until a new view draws its first pushed frame, a panel-coloured placeholder with the tab bar's rule
                     // covers it: the view still lays out at its width underneath, and no empty or page-coloured panel shows.
@@ -315,24 +308,12 @@ impl Render for Shell {
             .on_action(cx.listener(|_, _: &Hide, _, cx| cx.hide()))
             .on_action(cx.listener(|_, _: &HideOthers, _, cx| cx.hide_other_apps()))
             .on_action(cx.listener(|_, _: &ShowAll, _, cx| cx.unhide_other_apps()))
-            .on_action(cx.listener(|_, _: &EditUndo, w, cx| {
-                w.dispatch_keystroke(gpui::Keystroke::parse("cmd-z").expect("keystroke"), cx);
-            }))
-            .on_action(cx.listener(|_, _: &EditRedo, w, cx| {
-                w.dispatch_keystroke(gpui::Keystroke::parse("cmd-shift-z").expect("keystroke"), cx);
-            }))
-            .on_action(cx.listener(|_, _: &EditCut, w, cx| {
-                w.dispatch_keystroke(gpui::Keystroke::parse("cmd-x").expect("keystroke"), cx);
-            }))
-            .on_action(cx.listener(|_, _: &EditCopy, w, cx| {
-                w.dispatch_keystroke(gpui::Keystroke::parse("cmd-c").expect("keystroke"), cx);
-            }))
-            .on_action(cx.listener(|_, _: &EditPaste, w, cx| {
-                w.dispatch_keystroke(gpui::Keystroke::parse("cmd-v").expect("keystroke"), cx);
-            }))
-            .on_action(cx.listener(|_, _: &EditSelectAll, w, cx| {
-                w.dispatch_keystroke(gpui::Keystroke::parse("cmd-a").expect("keystroke"), cx);
-            }))
+            .on_action(cx.listener(|_, _: &EditUndo, w, cx| dispatch_key(w, "cmd-z", cx)))
+            .on_action(cx.listener(|_, _: &EditRedo, w, cx| dispatch_key(w, "cmd-shift-z", cx)))
+            .on_action(cx.listener(|_, _: &EditCut, w, cx| dispatch_key(w, "cmd-x", cx)))
+            .on_action(cx.listener(|_, _: &EditCopy, w, cx| dispatch_key(w, "cmd-c", cx)))
+            .on_action(cx.listener(|_, _: &EditPaste, w, cx| dispatch_key(w, "cmd-v", cx)))
+            .on_action(cx.listener(|_, _: &EditSelectAll, w, cx| dispatch_key(w, "cmd-a", cx)))
             .on_action(cx.listener(|_, _: &ToggleFullScreen, w, _| w.toggle_fullscreen()))
             .on_action(cx.listener(|_, _: &CloseWindow, w, _| w.remove_window()))
             .on_action(cx.listener(|s, _: &ActivateProject1, w, cx| s.activate_index(0, w, cx)))

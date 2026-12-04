@@ -5,8 +5,7 @@ use crate::diagram::RenderContext;
 use crate::diagram::common::cap_width;
 use crate::error::PeleError;
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, xy_attrs};
 use crate::svg::theme::resolve_style;
 use crate::text::label::{Label, layout_label};
 use crate::util::url::linked;
@@ -142,27 +141,13 @@ fn empty_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Rendered {
     let height = (title.height.max(1.0) + 2.0 * pad).ceil();
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let content = label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None);
-    let svg = svg_document(
+    ctx.finish(
         "gantt",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }
 
 pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rendered, PeleError> {
@@ -367,15 +352,13 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
         extent = extent.max(last_right);
         let escaped = esc(&label);
         axis_bottom.push_str(&format!(
-            r#"<text x="{}" y="{}" text-anchor="middle">{escaped}</text>"#,
-            num(tx),
-            num(bottom_y + tick_size * 0.35),
+            r#"<text {} text-anchor="middle">{escaped}</text>"#,
+            xy_attrs(tx, bottom_y + tick_size * 0.35)
         ));
         if top_axis {
             axis_top.push_str(&format!(
-                r#"<text x="{}" y="{}" text-anchor="middle">{escaped}</text>"#,
-                num(tx),
-                num(top_y + tick_size * 0.35),
+                r#"<text {} text-anchor="middle">{escaped}</text>"#,
+                xy_attrs(tx, top_y + tick_size * 0.35)
             ));
         }
     }
@@ -474,13 +457,7 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
             let ex0 = left.max(x_of(start_of_day(f)));
             let ex1 = right.min(x_of(end_of_day(t)));
             if ex1 > ex0 {
-                excluded.push_str(&format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}"/>"#,
-                    num(ex0),
-                    num(plot_top),
-                    num(ex1 - ex0),
-                    num(plot_height),
-                ));
+                excluded.push_str(&format!(r#"<rect {}/>"#, rect_box(ex0, plot_top, ex1 - ex0, plot_height)));
             }
             *from = None;
             *to = None;
@@ -565,11 +542,8 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
                 );
             } else {
                 shape = format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" {paint} {stroke}{rounded}/>"#,
-                    num(bar.x0),
-                    num(cy - bar_height / 2.0),
-                    num(bar.x1 - bar.x0),
-                    num(bar_height),
+                    r#"<rect {} {paint} {stroke}{rounded}/>"#,
+                    rect_box(bar.x0, cy - bar_height / 2.0, bar.x1 - bar.x0, bar_height)
                 );
             }
             text_fill = if bar.inside {
@@ -634,9 +608,7 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
 
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut content = label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None);
-    if !bands.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-sections">{bands}</g>"#));
-    }
+    push_group(&mut content, "pele-sections", &bands);
     if !excluded.is_empty() {
         content.push_str(&format!(r#"<g class="pele-excluded" fill="{}">{excluded}</g>"#, ctx.theme.surface_alt()));
     }
@@ -666,19 +638,10 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
         content.push_str(&format!(r#"<g class="pele-vert-labels" font-size="{}">{vert_labels}</g>"#, num(label_size)));
     }
 
-    let svg = svg_document(
+    let svg = ctx.svg_doc(
         "gantt",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
     );
     Ok(Rendered { svg, width, height, links })

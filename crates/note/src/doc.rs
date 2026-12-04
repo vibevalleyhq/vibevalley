@@ -285,24 +285,18 @@ fn parse_compare_comment(trimmed: &str) -> Option<BlockKind> {
     {
         return Some(compare_spec_to_block_kind(spec));
     }
-    if let Some((raw_title, labels)) = inner.rsplit_once('(')
+    let (title_raw, before_label, after_label) = if let Some((raw_title, labels)) = inner.rsplit_once('(')
         && let Some(labels_inner) = labels.strip_suffix(')')
         && let Some((before_raw, after_raw)) = labels_inner.split_once(" vs ")
     {
-        let title_trimmed = raw_title.trim();
-        return Some(BlockKind::Compare {
-            title: (!title_trimmed.is_empty() && title_trimmed != "diff").then(|| title_trimmed.to_owned()),
-            before_label: before_raw.trim().to_owned(),
-            after_label: after_raw.trim().to_owned(),
-            before_asset: String::new(),
-            after_asset: String::new(),
-            annotations: None,
-        });
-    }
+        (raw_title.trim(), before_raw.trim(), after_raw.trim())
+    } else {
+        (inner, "Before", "After")
+    };
     Some(BlockKind::Compare {
-        title: (!inner.is_empty() && inner != "diff").then(|| inner.to_owned()),
-        before_label: "Before".to_owned(),
-        after_label: "After".to_owned(),
+        title: (!title_raw.is_empty() && title_raw != "diff").then(|| title_raw.to_owned()),
+        before_label: before_label.to_owned(),
+        after_label: after_label.to_owned(),
         before_asset: String::new(),
         after_asset: String::new(),
         annotations: None,
@@ -461,6 +455,12 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
         *counter += 1;
         id
     };
+    let leaf = |counter: &mut usize, kind: BlockKind| DocBlock {
+        id: next_id(counter),
+        kind,
+        collapsed: None,
+        children: None,
+    };
 
     let mut i = 0;
     while i < lines.len() {
@@ -555,12 +555,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             continue;
         }
         if trimmed == "---" || trimmed == "***" {
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Divider,
-                collapsed: None,
-                children: None,
-            });
+            blocks.push(leaf(idx, BlockKind::Divider));
             i += 1;
             continue;
         }
@@ -582,15 +577,13 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                 }
                 expr_lines.join("\n").trim().to_owned()
             };
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Math {
+            blocks.push(leaf(
+                idx,
+                BlockKind::Math {
                     expression,
                     display: Some(true),
                 },
-                collapsed: None,
-                children: None,
-            });
+            ));
             continue;
         }
         if let Some(fence_lang) = trimmed.strip_prefix("```") {
@@ -608,12 +601,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             if lang.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("compare"))
                 && let Some(spec) = parse_compare_spec(&code)
             {
-                blocks.push(DocBlock {
-                    id: next_id(idx),
-                    kind: compare_spec_to_block_kind(spec),
-                    collapsed: None,
-                    children: None,
-                });
+                blocks.push(leaf(idx, compare_spec_to_block_kind(spec)));
                 continue;
             }
             if let Some(raw_lang) = lang.as_deref() {
@@ -621,63 +609,41 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                 let head = parts.next().unwrap_or("");
                 if head.eq_ignore_ascii_case("svg-artifact") || head.eq_ignore_ascii_case("svgartifact") {
                     let title = parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-                    if let Ok(parsed) = serde_json::from_str::<DocBlock>(&code)
-                        && matches!(parsed.kind, BlockKind::SvgArtifact { .. })
-                    {
-                        blocks.push(DocBlock {
-                            id: next_id(idx),
-                            kind: parsed.kind,
-                            collapsed: None,
-                            children: None,
-                        });
-                    } else {
-                        blocks.push(DocBlock {
-                            id: next_id(idx),
-                            kind: BlockKind::SvgArtifact {
-                                title,
-                                svg_markup: code,
-                                steps: None,
-                                annotations: None,
-                                widget_spec: None,
-                            },
-                            collapsed: None,
-                            children: None,
-                        });
-                    }
+                    let kind = match serde_json::from_str::<DocBlock>(&code) {
+                        Ok(parsed) if matches!(parsed.kind, BlockKind::SvgArtifact { .. }) => parsed.kind,
+                        _ => BlockKind::SvgArtifact {
+                            title,
+                            svg_markup: code,
+                            steps: None,
+                            annotations: None,
+                            widget_spec: None,
+                        },
+                    };
+                    blocks.push(leaf(idx, kind));
                     continue;
                 }
                 if head.eq_ignore_ascii_case("embed") {
-                    if let Ok(parsed) = serde_json::from_str::<DocBlock>(&code)
-                        && matches!(parsed.kind, BlockKind::Embed { .. })
-                    {
-                        blocks.push(DocBlock {
-                            id: next_id(idx),
-                            kind: parsed.kind,
-                            collapsed: None,
-                            children: None,
-                        });
-                    } else {
-                        let url = code.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
-                        let meta = super::embed::parse_embed_url(&url).ok();
-                        blocks.push(DocBlock {
-                            id: next_id(idx),
-                            kind: BlockKind::Embed {
+                    let kind = match serde_json::from_str::<DocBlock>(&code) {
+                        Ok(parsed) if matches!(parsed.kind, BlockKind::Embed { .. }) => parsed.kind,
+                        _ => {
+                            let url = code.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
+                            let meta = super::embed::parse_embed_url(&url).ok();
+                            BlockKind::Embed {
                                 url,
                                 mode: None,
                                 meta,
                                 caption: None,
-                            },
-                            collapsed: None,
-                            children: None,
-                        });
-                    }
+                            }
+                        }
+                    };
+                    blocks.push(leaf(idx, kind));
                     continue;
                 }
                 if head.eq_ignore_ascii_case("dolly") || head.eq_ignore_ascii_case("motion-scene") {
                     let title = parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-                    blocks.push(DocBlock {
-                        id: next_id(idx),
-                        kind: BlockKind::MotionScene {
+                    blocks.push(leaf(
+                        idx,
+                        BlockKind::MotionScene {
                             title,
                             source: code,
                             duration_secs: None,
@@ -686,44 +652,30 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                             autoplay: None,
                             loop_playback: None,
                         },
-                        collapsed: None,
-                        children: None,
-                    });
+                    ));
                     continue;
                 }
             }
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Code { language: lang, code },
-                collapsed: None,
-                children: None,
-            });
+            blocks.push(leaf(idx, BlockKind::Code { language: lang, code }));
             continue;
         }
         if trimmed.starts_with("<!-- compare:")
             && let Some(compare_kind) = parse_compare_comment(trimmed)
         {
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: compare_kind,
-                collapsed: None,
-                children: None,
-            });
+            blocks.push(leaf(idx, compare_kind));
             i += 1;
             continue;
         }
         if let Some((media_kind, src, caption)) = parse_standalone_markdown_image(trimmed) {
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Media {
+            blocks.push(leaf(
+                idx,
+                BlockKind::Media {
                     media_kind,
                     src,
                     caption,
                     annotations: None,
                 },
-                collapsed: None,
-                children: None,
-            });
+            ));
             i += 1;
             continue;
         }
@@ -746,18 +698,16 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                 .iter()
                 .any(Option::is_some)
                 .then(|| aligns.iter().map(|a| a.unwrap_or(ColumnAlign::Left)).collect());
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Table {
+            blocks.push(leaf(
+                idx,
+                BlockKind::Table {
                     headers,
                     rows,
                     alignments,
                     column_widths: None,
                     row_heights: None,
                 },
-                collapsed: None,
-                children: None,
-            });
+            ));
             continue;
         }
         if trimmed.starts_with("> ") || trimmed == ">" {
@@ -782,28 +732,24 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             if attribution.is_some() {
                 quote_lines.pop();
             }
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Quote {
+            blocks.push(leaf(
+                idx,
+                BlockKind::Quote {
                     text: quote_lines.join("\n"),
                     attribution,
                 },
-                collapsed: None,
-                children: None,
-            });
+            ));
             continue;
         }
         let hash_count = trimmed.bytes().take_while(|&b| b == b'#').count();
         if (1..=3).contains(&hash_count) && trimmed.as_bytes().get(hash_count) == Some(&b' ') {
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Heading {
+            blocks.push(leaf(
+                idx,
+                BlockKind::Heading {
                     level: hash_count as u8,
                     text: trimmed[hash_count + 1..].trim().to_owned(),
                 },
-                collapsed: None,
-                children: None,
-            });
+            ));
             i += 1;
             continue;
         }
@@ -811,15 +757,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             let mut items = Vec::new();
             while i < lines.len() {
                 if let Some((indent, kind)) = parse_list_line(lines[i]) {
-                    items.push((
-                        indent,
-                        DocBlock {
-                            id: next_id(idx),
-                            kind,
-                            collapsed: None,
-                            children: None,
-                        },
-                    ));
+                    items.push((indent, leaf(idx, kind)));
                     i += 1;
                     continue;
                 }
@@ -862,12 +800,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             para.push(lines[i].trim_end());
             i += 1;
         }
-        blocks.push(DocBlock {
-            id: next_id(idx),
-            kind: BlockKind::Prose { text: para.join("\n") },
-            collapsed: None,
-            children: None,
-        });
+        blocks.push(leaf(idx, BlockKind::Prose { text: para.join("\n") }));
     }
     blocks
 }
@@ -1416,6 +1349,8 @@ pub fn append_block(doc: &mut DocDocument, mut block: DocBlock, after_block_id: 
 }
 
 fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
+    let wc = |s: &str| s.split_whitespace().count() as u32;
+    let opt_wc = |s: &Option<String>| s.as_deref().map_or(0, wc);
     let mut words = 0u32;
     let mut breaks = 0u32;
     match &block.kind {
@@ -1424,77 +1359,31 @@ fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
         | BlockKind::Bulleted { text }
         | BlockKind::Numbered { text }
         | BlockKind::Todo { text, .. }
-        | BlockKind::Toggle { title: text } => {
-            words += text.split_whitespace().count() as u32;
-        }
-        BlockKind::Quote { text, attribution } => {
-            words += text.split_whitespace().count() as u32;
-            if let Some(attr) = attribution {
-                words += attr.split_whitespace().count() as u32;
-            }
+        | BlockKind::Toggle { title: text }
+        | BlockKind::Math { expression: text, .. }
+        | BlockKind::Code { code: text, .. } => words += wc(text),
+        BlockKind::Quote { text, attribution: opt } | BlockKind::Callout { title: opt, text, .. } => {
+            words += wc(text) + opt_wc(opt);
         }
         BlockKind::Table { headers, rows, .. } => {
-            for h in headers {
-                words += h.split_whitespace().count() as u32;
-            }
-            for row in rows {
-                for cell in row {
-                    words += cell.split_whitespace().count() as u32;
-                }
-            }
+            words += headers.iter().map(|h| wc(h)).sum::<u32>();
+            words += rows.iter().flat_map(|r| r.iter()).map(|c| wc(c)).sum::<u32>();
         }
-        BlockKind::Bookmark { title, description, .. } => {
-            if let Some(t) = title {
-                words += t.split_whitespace().count() as u32;
-            }
-            if let Some(d) = description {
-                words += d.split_whitespace().count() as u32;
-            }
-        }
-        BlockKind::Math { expression, .. } => {
-            words += expression.split_whitespace().count() as u32;
-        }
-        BlockKind::Callout { title, text, .. } => {
-            words += text.split_whitespace().count() as u32;
-            if let Some(t) = title {
-                words += t.split_whitespace().count() as u32;
-            }
-        }
-        BlockKind::Code { code, .. } => {
-            words += code.split_whitespace().count() as u32;
-        }
-        BlockKind::PageBreak { .. } => {
-            breaks += 1;
-        }
+        BlockKind::Bookmark { title, description, .. } => words += opt_wc(title) + opt_wc(description),
+        BlockKind::PageBreak { .. } => breaks += 1,
         BlockKind::SvgArtifact { title, annotations, .. } => {
-            if let Some(t) = title {
-                words += t.split_whitespace().count() as u32;
-            }
+            words += opt_wc(title);
             if let Some(anns) = annotations {
-                for ann in anns {
-                    words += ann.title.split_whitespace().count() as u32;
-                    words += ann.detail.split_whitespace().count() as u32;
-                }
+                words += anns.iter().map(|a| wc(&a.title) + wc(&a.detail)).sum::<u32>();
             }
         }
         BlockKind::Embed { meta, caption, .. } => {
             if let Some(m) = meta {
-                if let Some(t) = &m.title {
-                    words += t.split_whitespace().count() as u32;
-                }
-                if let Some(d) = &m.description {
-                    words += d.split_whitespace().count() as u32;
-                }
+                words += opt_wc(&m.title) + opt_wc(&m.description);
             }
-            if let Some(c) = caption {
-                words += c.split_whitespace().count() as u32;
-            }
+            words += opt_wc(caption);
         }
-        BlockKind::MotionScene { title, .. } | BlockKind::Widget { title, .. } => {
-            if let Some(t) = title {
-                words += t.split_whitespace().count() as u32;
-            }
-        }
+        BlockKind::MotionScene { title, .. } | BlockKind::Widget { title, .. } => words += opt_wc(title),
         BlockKind::Columns
         | BlockKind::Column { .. }
         | BlockKind::Kpi { .. }
@@ -1656,38 +1545,28 @@ mod tests {
         let mut doc = DocDocument {
             version: 1,
             blocks: vec![
-                DocBlock {
-                    id: "b1".to_owned(),
-                    kind: BlockKind::Heading {
-                        level: 1,
-                        text: "Spec".to_owned(),
-                    },
-                    collapsed: None,
-                    children: None,
-                },
-                DocBlock {
-                    id: "b2".to_owned(),
-                    kind: BlockKind::PageBreak {
-                        title: Some("Slide 2".to_owned()),
+                blk("b1", BlockKind::Heading { level: 1, text: "Spec".into() }, vec![]),
+                blk(
+                    "b2",
+                    BlockKind::PageBreak {
+                        title: Some("Slide 2".into()),
                         speaker_notes: None,
                     },
-                    collapsed: None,
-                    children: None,
-                },
+                    vec![],
+                ),
             ],
         };
         append_block(
             &mut doc,
-            DocBlock {
-                id: "b_embed".to_owned(),
-                kind: BlockKind::BaseEmbed {
-                    note_id: "base-1".to_owned(),
-                    sheet_id: Some("sheet1".to_owned()),
+            blk(
+                "b_embed",
+                BlockKind::BaseEmbed {
+                    note_id: "base-1".into(),
+                    sheet_id: Some("sheet1".into()),
                     view_id: None,
                 },
-                collapsed: None,
-                children: None,
-            },
+                vec![],
+            ),
             Some("b1"),
         );
         assert_eq!(doc.blocks[1].id, "b_embed");
@@ -1710,47 +1589,36 @@ mod tests {
         );
         assert!(matches!(&blocks[2].kind, BlockKind::Math { expression, display } if expression == "E = mc^2" && *display == Some(true)));
 
-        blocks.push(DocBlock {
-            id: "b_toggle".to_owned(),
-            kind: BlockKind::Toggle {
-                title: "Details [[note:n10]]".to_owned(),
+        let mut toggle = blk(
+            "b_toggle",
+            BlockKind::Toggle {
+                title: "Details [[note:n10]]".into(),
             },
-            collapsed: Some(true),
-            children: Some(vec![DocBlock {
-                id: "b_toggle_body".to_owned(),
-                kind: BlockKind::Prose {
-                    text: "Hidden body".to_owned(),
+            vec![prose("b_toggle_body", "Hidden body")],
+        );
+        toggle.collapsed = Some(true);
+        blocks.extend([
+            toggle,
+            blk(
+                "b_bm",
+                BlockKind::Bookmark {
+                    url: "https://vibevalley.dev".into(),
+                    title: Some("VibeValley".into()),
+                    description: Some("Home".into()),
                 },
-                collapsed: None,
-                children: None,
-            }]),
-        });
-        blocks.push(DocBlock {
-            id: "b_bm".to_owned(),
-            kind: BlockKind::Bookmark {
-                url: "https://vibevalley.dev".to_owned(),
-                title: Some("VibeValley".to_owned()),
-                description: Some("Home".to_owned()),
-            },
-            collapsed: None,
-            children: None,
-        });
-        blocks.push(DocBlock {
-            id: "b_toc".to_owned(),
-            kind: BlockKind::Toc { max_level: Some(3) },
-            collapsed: None,
-            children: None,
-        });
-        blocks.push(DocBlock {
-            id: "b_callout".to_owned(),
-            kind: BlockKind::Callout {
-                tone: CalloutTone::Info,
-                title: Some("See [[note:n11]]".to_owned()),
-                text: "Follow up on #12".to_owned(),
-            },
-            collapsed: None,
-            children: None,
-        });
+                vec![],
+            ),
+            blk("b_toc", BlockKind::Toc { max_level: Some(3) }, vec![]),
+            blk(
+                "b_callout",
+                BlockKind::Callout {
+                    tone: CalloutTone::Info,
+                    title: Some("See [[note:n11]]".into()),
+                    text: "Follow up on #12".into(),
+                },
+                vec![],
+            ),
+        ]);
 
         let rendered = blocks_to_markdown(&blocks);
         assert!(rendered.contains("> — Design Guild"));

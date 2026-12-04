@@ -1,5 +1,5 @@
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{label_svg, num};
+use crate::svg::builder::{label_svg, translate_attr};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::{Label, layout_label};
 
@@ -27,10 +27,9 @@ pub fn with_title(title: Option<&str>, measurer: &dyn TextMeasurer, size: f64, p
         width: full,
         height: (height + shift).ceil(),
         content: format!(
-            r#"{}<g transform="translate({},{})">{content}</g>"#,
+            r#"{}<g {}>{content}</g>"#,
             label_svg(&label, full / 2.0, pad + label.height / 2.0, &attrs, theme, None),
-            num((full - width) / 2.0),
-            num(shift)
+            translate_attr((full - width) / 2.0, shift)
         ),
     }
 }

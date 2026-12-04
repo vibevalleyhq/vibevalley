@@ -189,42 +189,33 @@ fn date_prefix(raw: &str) -> Option<&str> {
     None
 }
 
+fn validate_date_range(start: &str, end: Option<&str>) -> Result<(Option<String>, Option<String>), String> {
+    let s = start.trim();
+    if !s.is_empty() && date_prefix(s).is_none() {
+        return Err(format!("invalid ISO date '{s}'"));
+    }
+    if let Some(e) = end.map(str::trim).filter(|v| !v.is_empty()) {
+        if date_prefix(e).is_none() {
+            return Err(format!("invalid ISO end date '{e}'"));
+        }
+        if !s.is_empty() && e < s {
+            return Err(format!("date range end '{e}' is before start '{s}'"));
+        }
+        return Ok(((!s.is_empty()).then(|| s.to_owned()), Some(e.to_owned())));
+    }
+    Ok(((!s.is_empty()).then(|| s.to_owned()), None))
+}
+
 fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<String>), String> {
     match cell {
-        BaseCellValue::DateRange { start, end } => {
-            let s = start.trim();
-            if !s.is_empty() && date_prefix(s).is_none() {
-                return Err(format!("invalid ISO date '{s}'"));
-            }
-            if let Some(e) = end.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-                if date_prefix(e).is_none() {
-                    return Err(format!("invalid ISO end date '{e}'"));
-                }
-                if !s.is_empty() && e < s {
-                    return Err(format!("date range end '{e}' is before start '{s}'"));
-                }
-                return Ok(((!s.is_empty()).then(|| s.to_owned()), Some(e.to_owned())));
-            }
-            Ok(((!s.is_empty()).then(|| s.to_owned()), None))
-        }
+        BaseCellValue::DateRange { start, end } => validate_date_range(start, end.as_deref()),
         BaseCellValue::Text { value } => {
             let t = value.trim();
             if t.is_empty() {
                 return Ok((None, None));
             }
             if let Some((a, b)) = split_date_range(t) {
-                let sa = a.trim();
-                let sb = b.trim();
-                if !sa.is_empty() && date_prefix(sa).is_none() {
-                    return Err(format!("invalid ISO date '{sa}'"));
-                }
-                if !sb.is_empty() && date_prefix(sb).is_none() {
-                    return Err(format!("invalid ISO end date '{sb}'"));
-                }
-                if !sa.is_empty() && !sb.is_empty() && sb < sa {
-                    return Err(format!("date range end '{sb}' is before start '{sa}'"));
-                }
-                return Ok(((!sa.is_empty()).then(|| sa.to_owned()), (!sb.is_empty()).then(|| sb.to_owned())));
+                return validate_date_range(a, Some(b));
             }
             if date_prefix(t).is_none() {
                 return Err(format!("invalid ISO date '{t}' (expected YYYY-MM-DD)"));
@@ -247,6 +238,15 @@ pub fn rating_range(constraints: Option<&vibevalley_protocol::BaseColumnConstrai
         min: JsNumber(min),
         max: JsNumber(max),
     }
+}
+
+fn push_col_err(errors: &mut Vec<BaseValidationError>, col: &BaseColumn, message: impl Into<String>, allowed_values: Option<Vec<String>>) {
+    errors.push(BaseValidationError {
+        column_id: col.id.clone(),
+        column_name: col.name.clone(),
+        message: message.into(),
+        allowed_values,
+    });
 }
 
 /// Validates a complete or merged row `cells` map against `sheet.columns` constraints and uniqueness across `existing_rows`.
@@ -278,50 +278,36 @@ pub fn validate_row_cells(
         let constraints = col.constraints.as_ref();
 
         if constraints.and_then(|c| c.required) == Some(true) && cell_is_empty(cell) {
-            errors.push(BaseValidationError {
-                column_id: col.id.clone(),
-                column_name: col.name.clone(),
-                message: "field is required".to_owned(),
-                allowed_values: None,
-            });
+            push_col_err(&mut errors, col, "field is required", None);
             continue;
         }
 
-        let Some(val) = cell else {
-            continue;
-        };
+        let Some(val) = cell else { continue };
 
         if !is_compatible_cell(col.kind, val) {
-            errors.push(BaseValidationError {
-                column_id: col.id.clone(),
-                column_name: col.name.clone(),
-                message: format!("cell tag '{}' is incompatible with column kind '{:?}'", cell_tag_name(val), col.kind),
-                allowed_values: None,
-            });
+            push_col_err(
+                &mut errors,
+                col,
+                format!("cell tag '{}' is incompatible with column kind '{:?}'", cell_tag_name(val), col.kind),
+                None,
+            );
             continue;
         }
 
         if constraints.and_then(|c| c.unique) == Some(true) && !cell_is_empty(Some(val)) {
             let needle = cell_as_text(val).trim().to_ascii_lowercase();
             let dup = existing_rows.iter().any(|other| {
-                if row_id.is_some_and(|rid| other.id == rid) {
-                    return false;
-                }
-                other
-                    .cells
-                    .get(&col.id)
-                    .map(|c| cell_as_text(c).trim().to_ascii_lowercase() == needle)
-                    .unwrap_or(false)
+                !row_id.is_some_and(|rid| other.id == rid) && other.cells.get(&col.id).is_some_and(|c| cell_as_text(c).trim().to_ascii_lowercase() == needle)
             });
             if dup {
-                errors.push(BaseValidationError {
-                    column_id: col.id.clone(),
-                    column_name: col.name.clone(),
-                    message: format!("value '{}' must be unique", cell_as_text(val).trim()),
-                    allowed_values: None,
-                });
+                push_col_err(&mut errors, col, format!("value '{}' must be unique", cell_as_text(val).trim()), None);
             }
         }
+
+        let is_strict = || {
+            let allow_create = constraints.and_then(|c| c.allow_create_option) == Some(true);
+            constraints.and_then(|c| c.strict_options).unwrap_or(!allow_create)
+        };
 
         match col.kind {
             BaseColumnKind::Select => {
@@ -329,18 +315,11 @@ pub fn validate_row_cells(
                     && !value.trim().is_empty()
                     && let Some(opts) = &col.options
                     && !opts.is_empty()
+                    && is_strict()
+                    && !opts.iter().any(|o| o.value == value.trim())
                 {
-                    let allow_create = constraints.and_then(|c| c.allow_create_option) == Some(true);
-                    let strict = constraints.and_then(|c| c.strict_options).unwrap_or(!allow_create);
-                    if strict && !opts.iter().any(|o| o.value == value.trim()) {
-                        let allowed: Vec<String> = opts.iter().map(|o| o.value.clone()).collect();
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("option '{}' is not in allowed options", value.trim()),
-                            allowed_values: Some(allowed),
-                        });
-                    }
+                    let allowed = opts.iter().map(|o| o.value.clone()).collect();
+                    push_col_err(&mut errors, col, format!("option '{}' is not in allowed options", value.trim()), Some(allowed));
                 }
             }
             BaseColumnKind::MultiSelect => {
@@ -348,33 +327,20 @@ pub fn validate_row_cells(
                     if let Some(max_sel) = constraints.and_then(|c| c.max_selected)
                         && items.len() > max_sel as usize
                     {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("selected {} options, max allowed is {max_sel}", items.len()),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, format!("selected {} options, max allowed is {max_sel}", items.len()), None);
                     }
                     if let Some(opts) = &col.options
                         && !opts.is_empty()
+                        && is_strict()
                     {
-                        let allow_create = constraints.and_then(|c| c.allow_create_option) == Some(true);
-                        let strict = constraints.and_then(|c| c.strict_options).unwrap_or(!allow_create);
-                        if strict {
-                            let bad: Vec<String> = items
-                                .iter()
-                                .filter(|item| !item.trim().is_empty() && !opts.iter().any(|o| o.value == item.trim()))
-                                .cloned()
-                                .collect();
-                            if !bad.is_empty() {
-                                let allowed: Vec<String> = opts.iter().map(|o| o.value.clone()).collect();
-                                errors.push(BaseValidationError {
-                                    column_id: col.id.clone(),
-                                    column_name: col.name.clone(),
-                                    message: format!("invalid multiSelect option(s): {}", bad.join(", ")),
-                                    allowed_values: Some(allowed),
-                                });
-                            }
+                        let bad: Vec<String> = items
+                            .iter()
+                            .filter(|item| !item.trim().is_empty() && !opts.iter().any(|o| o.value == item.trim()))
+                            .cloned()
+                            .collect();
+                        if !bad.is_empty() {
+                            let allowed = opts.iter().map(|o| o.value.clone()).collect();
+                            push_col_err(&mut errors, col, format!("invalid multiSelect option(s): {}", bad.join(", ")), Some(allowed));
                         }
                     }
                 }
@@ -383,43 +349,22 @@ pub fn validate_row_cells(
                 if let BaseCellValue::Number { value } = val {
                     let n = value.0;
                     if !n.is_finite() {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: "number must be finite".to_owned(),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, "number must be finite", None);
                     } else {
                         if let Some(min) = constraints.and_then(|c| c.min)
                             && n < min.0
                         {
-                            errors.push(BaseValidationError {
-                                column_id: col.id.clone(),
-                                column_name: col.name.clone(),
-                                message: format!("value {n} is below minimum {}", min.0),
-                                allowed_values: None,
-                            });
+                            push_col_err(&mut errors, col, format!("value {n} is below minimum {}", min.0), None);
                         }
                         if let Some(max) = constraints.and_then(|c| c.max)
                             && n > max.0
                         {
-                            errors.push(BaseValidationError {
-                                column_id: col.id.clone(),
-                                column_name: col.name.clone(),
-                                message: format!("value {n} exceeds maximum {}", max.0),
-                                allowed_values: None,
-                            });
+                            push_col_err(&mut errors, col, format!("value {n} exceeds maximum {}", max.0), None);
                         }
                         if let Some(prec) = constraints.and_then(|c| c.precision) {
-                            let factor = 10_f64.powi(prec.min(10) as i32);
-                            let scaled = n * factor;
+                            let scaled = n * 10_f64.powi(prec.min(10) as i32);
                             if (scaled - scaled.round()).abs() > 1e-6 {
-                                errors.push(BaseValidationError {
-                                    column_id: col.id.clone(),
-                                    column_name: col.name.clone(),
-                                    message: format!("value {n} exceeds {prec} decimal places"),
-                                    allowed_values: None,
-                                });
+                                push_col_err(&mut errors, col, format!("value {n} exceeds {prec} decimal places"), None);
                             }
                         }
                     }
@@ -433,12 +378,7 @@ pub fn validate_row_cells(
                         max: JsNumber(max_stars),
                     } = rating_range(constraints);
                     if !n.is_finite() || n < min_stars || n > max_stars {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("rating {n} must be between {min_stars} and {max_stars}"),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, format!("rating {n} must be between {min_stars} and {max_stars}"), None);
                     }
                 }
             }
@@ -446,37 +386,17 @@ pub fn validate_row_cells(
                 BaseCellValue::Progress { current, total } => {
                     let cur = current.0;
                     if !cur.is_finite() || cur < 0.0 {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: "progress current value must be >= 0".to_owned(),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, "progress current value must be >= 0", None);
                     } else if let Some(tot) = total {
                         if !tot.0.is_finite() || tot.0 <= 0.0 || cur > tot.0 {
-                            errors.push(BaseValidationError {
-                                column_id: col.id.clone(),
-                                column_name: col.name.clone(),
-                                message: format!("progress {cur} / {} is out of bounds", tot.0),
-                                allowed_values: None,
-                            });
+                            push_col_err(&mut errors, col, format!("progress {cur} / {} is out of bounds", tot.0), None);
                         }
                     } else if cur > 100.0 {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("percentage progress {cur} cannot exceed 100"),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, format!("percentage progress {cur} cannot exceed 100"), None);
                     }
                 }
                 BaseCellValue::Number { value } if !value.0.is_finite() || value.0 < 0.0 || value.0 > 100.0 => {
-                    errors.push(BaseValidationError {
-                        column_id: col.id.clone(),
-                        column_name: col.name.clone(),
-                        message: format!("progress {} must be between 0 and 100", value.0),
-                        allowed_values: None,
-                    });
+                    push_col_err(&mut errors, col, format!("progress {} must be between 0 and 100", value.0), None);
                 }
                 _ => {}
             },
@@ -487,66 +407,32 @@ pub fn validate_row_cells(
                         && !value.is_empty()
                         && char_len < min_len as usize
                     {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("length {char_len} is shorter than minimum {min_len}"),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, format!("length {char_len} is shorter than minimum {min_len}"), None);
                     }
                     if let Some(max_len) = constraints.and_then(|c| c.max_len)
                         && char_len > max_len as usize
                     {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("length {char_len} exceeds maximum {max_len}"),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, format!("length {char_len} exceeds maximum {max_len}"), None);
                     }
                     if let Some(pat) = constraints.and_then(|c| c.pattern.as_deref()).filter(|p| !p.trim().is_empty())
                         && !value.is_empty()
                     {
                         match Regex::new(pat) {
-                            Ok(re) => {
-                                if !re.is_match(value) {
-                                    errors.push(BaseValidationError {
-                                        column_id: col.id.clone(),
-                                        column_name: col.name.clone(),
-                                        message: format!("value does not match pattern '{pat}'"),
-                                        allowed_values: None,
-                                    });
-                                }
-                            }
-                            Err(e) => {
-                                errors.push(BaseValidationError {
-                                    column_id: col.id.clone(),
-                                    column_name: col.name.clone(),
-                                    message: format!("invalid column regex pattern '{pat}': {e}"),
-                                    allowed_values: None,
-                                });
-                            }
+                            Ok(re) if !re.is_match(value) => push_col_err(&mut errors, col, format!("value does not match pattern '{pat}'"), None),
+                            Ok(_) => {}
+                            Err(e) => push_col_err(&mut errors, col, format!("invalid column regex pattern '{pat}': {e}"), None),
                         }
                     }
                     if col.kind == BaseColumnKind::Url && !value.trim().is_empty() {
                         match Url::parse(value.trim()) {
                             Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
-                            Ok(parsed) => {
-                                errors.push(BaseValidationError {
-                                    column_id: col.id.clone(),
-                                    column_name: col.name.clone(),
-                                    message: format!("URL scheme '{}' is not allowed (use http or https)", parsed.scheme()),
-                                    allowed_values: None,
-                                });
-                            }
-                            Err(e) => {
-                                errors.push(BaseValidationError {
-                                    column_id: col.id.clone(),
-                                    column_name: col.name.clone(),
-                                    message: format!("invalid URL: {e}"),
-                                    allowed_values: None,
-                                });
-                            }
+                            Ok(parsed) => push_col_err(
+                                &mut errors,
+                                col,
+                                format!("URL scheme '{}' is not allowed (use http or https)", parsed.scheme()),
+                                None,
+                            ),
+                            Err(e) => push_col_err(&mut errors, col, format!("invalid URL: {e}"), None),
                         }
                     }
                 }
@@ -557,35 +443,16 @@ pub fn validate_row_cells(
                         && let Some(s) = start.as_deref().and_then(date_prefix)
                         && s < min_d
                     {
-                        errors.push(BaseValidationError {
-                            column_id: col.id.clone(),
-                            column_name: col.name.clone(),
-                            message: format!("date {s} is before minimum {min_d}"),
-                            allowed_values: None,
-                        });
+                        push_col_err(&mut errors, col, format!("date {s} is before minimum {min_d}"), None);
                     }
-                    if let Some(max_d) = constraints.and_then(|c| c.max_date.as_deref()).and_then(date_prefix) {
-                        let check_d = end.as_deref().or(start.as_deref()).and_then(date_prefix);
-                        if let Some(d) = check_d
-                            && d > max_d
-                        {
-                            errors.push(BaseValidationError {
-                                column_id: col.id.clone(),
-                                column_name: col.name.clone(),
-                                message: format!("date {d} exceeds maximum {max_d}"),
-                                allowed_values: None,
-                            });
-                        }
+                    if let Some(max_d) = constraints.and_then(|c| c.max_date.as_deref()).and_then(date_prefix)
+                        && let Some(d) = end.as_deref().or(start.as_deref()).and_then(date_prefix)
+                        && d > max_d
+                    {
+                        push_col_err(&mut errors, col, format!("date {d} exceeds maximum {max_d}"), None);
                     }
                 }
-                Err(msg) => {
-                    errors.push(BaseValidationError {
-                        column_id: col.id.clone(),
-                        column_name: col.name.clone(),
-                        message: msg,
-                        allowed_values: None,
-                    });
-                }
+                Err(msg) => push_col_err(&mut errors, col, msg, None),
             },
             BaseColumnKind::Checkbox
             | BaseColumnKind::Media
@@ -1207,20 +1074,9 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
                     };
                     resolved_owned = BaseViewConfig {
                         id: vid.to_owned(),
-                        name: base_cfg.name.clone(),
                         kind: requested_kind,
                         group_by: default_group_by,
-                        hidden_columns: base_cfg.hidden_columns.clone(),
-                        column_order: base_cfg.column_order.clone(),
-                        hide_empty_groups: base_cfg.hide_empty_groups,
-                        filters: base_cfg.filters.clone(),
-                        filter_group: base_cfg.filter_group.clone(),
-                        sorts: base_cfg.sorts.clone(),
-                        summaries: base_cfg.summaries.clone(),
-                        gallery: base_cfg.gallery.clone(),
-                        decoration: base_cfg.decoration.clone(),
-                        row_density: base_cfg.row_density,
-                        show_empty_fields: base_cfg.show_empty_fields,
+                        ..base_cfg.clone()
                     };
                     &resolved_owned
                 }
@@ -1387,49 +1243,31 @@ pub fn extract_base_links(files: &BTreeMap<String, Vec<u8>>) -> Vec<NoteLinkRef>
         return Vec::new();
     };
     let mut out = Vec::new();
+    let push_link = |out: &mut Vec<NoteLinkRef>, kind: EntityKind, raw: &str| {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            out.push(NoteLinkRef {
+                kind,
+                id: trimmed.to_owned(),
+                relation: RelationKind::Link,
+                title: None,
+            });
+        }
+    };
     for sheet in &doc.sheets {
         for row in &sheet.rows {
-            if !row.note_id.trim().is_empty() {
-                out.push(NoteLinkRef {
-                    kind: EntityKind::Note,
-                    id: row.note_id.trim().to_owned(),
-                    relation: RelationKind::Link,
-                    title: None,
-                });
-            }
-            if let Some(aref) = &row.annotation_ref
-                && !aref.note_id.trim().is_empty()
-            {
-                out.push(NoteLinkRef {
-                    kind: EntityKind::Note,
-                    id: aref.note_id.trim().to_owned(),
-                    relation: RelationKind::Link,
-                    title: None,
-                });
+            push_link(&mut out, EntityKind::Note, &row.note_id);
+            if let Some(aref) = &row.annotation_ref {
+                push_link(&mut out, EntityKind::Note, &aref.note_id);
             }
             for cell in row.cells.values() {
                 match cell {
-                    BaseCellValue::NoteRef { note_id } if !note_id.trim().is_empty() => out.push(NoteLinkRef {
-                        kind: EntityKind::Note,
-                        id: note_id.trim().to_owned(),
-                        relation: RelationKind::Link,
-                        title: None,
-                    }),
-                    BaseCellValue::IssueRef { issue_id } if !issue_id.trim().is_empty() => out.push(NoteLinkRef {
-                        kind: EntityKind::Issue,
-                        id: issue_id.trim().to_owned(),
-                        relation: RelationKind::Link,
-                        title: None,
-                    }),
+                    BaseCellValue::NoteRef { note_id } => push_link(&mut out, EntityKind::Note, note_id),
+                    BaseCellValue::IssueRef { issue_id } => push_link(&mut out, EntityKind::Issue, issue_id),
                     BaseCellValue::AgentRun {
                         spawned_issue_id: Some(issue_id),
                         ..
-                    } if !issue_id.trim().is_empty() => out.push(NoteLinkRef {
-                        kind: EntityKind::Issue,
-                        id: issue_id.trim().to_owned(),
-                        relation: RelationKind::Link,
-                        title: None,
-                    }),
+                    } => push_link(&mut out, EntityKind::Issue, issue_id),
                     BaseCellValue::Text { value } => out.extend(extract_markdown_links(value)),
                     BaseCellValue::Strings { items } => {
                         for item in items {
@@ -1440,8 +1278,6 @@ pub fn extract_base_links(files: &BTreeMap<String, Vec<u8>>) -> Vec<NoteLinkRef>
                     | BaseCellValue::Bool { .. }
                     | BaseCellValue::Progress { .. }
                     | BaseCellValue::DateRange { .. }
-                    | BaseCellValue::NoteRef { .. }
-                    | BaseCellValue::IssueRef { .. }
                     | BaseCellValue::AgentRef { .. }
                     | BaseCellValue::AgentRun { .. }
                     | BaseCellValue::Compare { .. } => {}
@@ -1746,70 +1582,49 @@ impl<'a> Parser<'a> {
         res
     }
 
-    fn parse_or(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_and()?;
-        while matches!(self.peek(), Some(Token::Or)) {
+    fn parse_bin_left(&mut self, sub: fn(&mut Self) -> Result<Expr, String>, map_op: fn(&Token) -> Option<BinOp>) -> Result<Expr, String> {
+        let mut lhs = sub(self)?;
+        while let Some(op) = self.peek().and_then(map_op) {
             self.next();
-            let rhs = self.parse_and()?;
-            lhs = Expr::Bin(BinOp::Or, Box::new(lhs), Box::new(rhs));
+            lhs = Expr::Bin(op, Box::new(lhs), Box::new(sub(self)?));
         }
         Ok(lhs)
+    }
+
+    fn parse_or(&mut self) -> Result<Expr, String> {
+        self.parse_bin_left(Self::parse_and, |t| matches!(t, Token::Or).then_some(BinOp::Or))
     }
 
     fn parse_and(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_cmp()?;
-        while matches!(self.peek(), Some(Token::And)) {
-            self.next();
-            let rhs = self.parse_cmp()?;
-            lhs = Expr::Bin(BinOp::And, Box::new(lhs), Box::new(rhs));
-        }
-        Ok(lhs)
+        self.parse_bin_left(Self::parse_cmp, |t| matches!(t, Token::And).then_some(BinOp::And))
     }
 
     fn parse_cmp(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_add()?;
-        while let Some(op) = match self.peek() {
-            Some(Token::Eq) => Some(BinOp::Eq),
-            Some(Token::Neq) => Some(BinOp::Neq),
-            Some(Token::Lt) => Some(BinOp::Lt),
-            Some(Token::Le) => Some(BinOp::Le),
-            Some(Token::Gt) => Some(BinOp::Gt),
-            Some(Token::Ge) => Some(BinOp::Ge),
+        self.parse_bin_left(Self::parse_add, |t| match t {
+            Token::Eq => Some(BinOp::Eq),
+            Token::Neq => Some(BinOp::Neq),
+            Token::Lt => Some(BinOp::Lt),
+            Token::Le => Some(BinOp::Le),
+            Token::Gt => Some(BinOp::Gt),
+            Token::Ge => Some(BinOp::Ge),
             _ => None,
-        } {
-            self.next();
-            let rhs = self.parse_add()?;
-            lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
-        }
-        Ok(lhs)
+        })
     }
 
     fn parse_add(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_mul()?;
-        while let Some(op) = match self.peek() {
-            Some(Token::Plus) => Some(BinOp::Add),
-            Some(Token::Minus) => Some(BinOp::Sub),
+        self.parse_bin_left(Self::parse_mul, |t| match t {
+            Token::Plus => Some(BinOp::Add),
+            Token::Minus => Some(BinOp::Sub),
             _ => None,
-        } {
-            self.next();
-            let rhs = self.parse_mul()?;
-            lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
-        }
-        Ok(lhs)
+        })
     }
 
     fn parse_mul(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_unary()?;
-        while let Some(op) = match self.peek() {
-            Some(Token::Star) => Some(BinOp::Mul),
-            Some(Token::Slash) => Some(BinOp::Div),
+        self.parse_bin_left(Self::parse_unary, |t| match t {
+            Token::Star => Some(BinOp::Mul),
+            Token::Slash => Some(BinOp::Div),
             _ => None,
-        } {
-            self.next();
-            let rhs = self.parse_unary()?;
-            lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
-        }
-        Ok(lhs)
+        })
     }
 
     fn parse_unary(&mut self) -> Result<Expr, String> {
@@ -2192,17 +2007,61 @@ mod tests {
         assert_eq!(row_title(&row, None), "r1");
     }
 
+    fn tcol(id: &str, name: &str, kind: BaseColumnKind, formula: Option<&str>) -> BaseColumn {
+        BaseColumn {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            kind,
+            options: None,
+            agent_config: None,
+            formula: formula.map(str::to_owned),
+            width: None,
+            is_primary: None,
+            description: None,
+            default_value: None,
+            constraints: None,
+            frozen: None,
+        }
+    }
+
+    fn topt(value: &str, label: &str, color: &str) -> vibevalley_protocol::BaseSelectOption {
+        vibevalley_protocol::BaseSelectOption {
+            value: value.to_owned(),
+            label: Some(label.to_owned()),
+            color: Some(color.to_owned()),
+        }
+    }
+
+    fn trow(id: &str, ts: i64, cells: BTreeMap<String, BaseCellValue>) -> BaseRow {
+        BaseRow {
+            id: id.to_owned(),
+            cells,
+            note_id: String::new(),
+            annotation_ref: None,
+            created_at: ts,
+            updated_at: ts,
+        }
+    }
+
+    fn base_files(doc: &BaseDocument) -> BTreeMap<String, Vec<u8>> {
+        BTreeMap::from([("structure/base.json".to_owned(), serialize_base_document(doc).unwrap().into_bytes())])
+    }
+
+    fn project_doc(id: &str, doc: &BaseDocument, sheet_id: Option<&str>, view_id: Option<&str>, query: Option<&str>) -> BaseViewSnapshot {
+        project_base_view(
+            id,
+            &base_files(doc),
+            &BaseViewRequest {
+                id: id.to_owned(),
+                sheet_id: sheet_id.map(str::to_owned),
+                view_id: view_id.map(str::to_owned),
+                query: query.map(str::to_owned),
+            },
+        )
+        .unwrap()
+    }
+
     fn sample_base_doc() -> BaseDocument {
-        let mut r1 = BTreeMap::new();
-        r1.insert("c_title".to_owned(), text_cell("Alpha"));
-        r1.insert("c_score".to_owned(), number_cell(10.0));
-        r1.insert("c_status".to_owned(), text_cell("todo"));
-
-        let mut r2 = BTreeMap::new();
-        r2.insert("c_title".to_owned(), text_cell("Beta"));
-        r2.insert("c_score".to_owned(), number_cell(30.0));
-        r2.insert("c_status".to_owned(), text_cell("done"));
-
         BaseDocument {
             version: 1,
             sheets: vec![BaseSheet {
@@ -2210,72 +2069,37 @@ mod tests {
                 name: "Metrics".to_owned(),
                 columns: vec![
                     BaseColumn {
-                        id: "c_title".to_owned(),
-                        name: "Title".to_owned(),
-                        kind: vibevalley_protocol::BaseColumnKind::Text,
-                        options: None,
-                        agent_config: None,
-                        formula: None,
-                        width: None,
                         is_primary: Some(true),
-                        description: None,
-                        default_value: None,
-                        constraints: None,
-                        frozen: None,
+                        ..tcol("c_title", "Title", BaseColumnKind::Text, None)
                     },
-                    BaseColumn {
-                        id: "c_score".to_owned(),
-                        name: "Score".to_owned(),
-                        kind: vibevalley_protocol::BaseColumnKind::Number,
-                        options: None,
-                        agent_config: None,
-                        formula: None,
-                        width: None,
-                        is_primary: None,
-                        description: None,
-                        default_value: None,
-                        constraints: None,
-                        frozen: None,
-                    },
-                    BaseColumn {
-                        id: "c_status".to_owned(),
-                        name: "Status".to_owned(),
-                        kind: vibevalley_protocol::BaseColumnKind::Select,
-                        options: None,
-                        agent_config: None,
-                        formula: None,
-                        width: None,
-                        is_primary: None,
-                        description: None,
-                        default_value: None,
-                        constraints: None,
-                        frozen: None,
-                    },
+                    tcol("c_score", "Score", BaseColumnKind::Number, None),
+                    tcol("c_status", "Status", BaseColumnKind::Select, None),
                 ],
                 rows: vec![
-                    BaseRow {
-                        id: "r1".to_owned(),
-                        cells: r1,
-                        note_id: String::new(),
-                        annotation_ref: None,
-                        created_at: 1,
-                        updated_at: 1,
-                    },
-                    BaseRow {
-                        id: "r2".to_owned(),
-                        cells: r2,
-                        note_id: String::new(),
-                        annotation_ref: None,
-                        created_at: 2,
-                        updated_at: 2,
-                    },
+                    trow(
+                        "r1",
+                        1,
+                        BTreeMap::from([
+                            ("c_title".into(), text_cell("Alpha")),
+                            ("c_score".into(), number_cell(10.0)),
+                            ("c_status".into(), text_cell("todo")),
+                        ]),
+                    ),
+                    trow(
+                        "r2",
+                        2,
+                        BTreeMap::from([
+                            ("c_title".into(), text_cell("Beta")),
+                            ("c_score".into(), number_cell(30.0)),
+                            ("c_status".into(), text_cell("done")),
+                        ]),
+                    ),
                 ],
                 views: vec![BaseViewConfig {
                     id: "v1".to_owned(),
                     name: "Board".to_owned(),
                     kind: BaseViewKind::Board,
                     group_by: Some("c_status".to_owned()),
-                    hidden_columns: None,
                     filters: Some(vec![BaseFilterRule {
                         column_id: "c_title".to_owned(),
                         op: BaseFilterOp::NotEmpty,
@@ -2308,51 +2132,26 @@ mod tests {
         // The page once filtered rows itself after the server had grouped and summed them all, so a search left
         // the lanes and the totals counting rows no longer shown.
         let doc = sample_base_doc();
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-        let view = |query: Option<&str>| {
-            project_base_view(
-                "n_base",
-                &files,
-                &BaseViewRequest {
-                    id: "n_base".to_owned(),
-                    sheet_id: None,
-                    view_id: None,
-                    query: query.map(str::to_owned),
-                },
-            )
-            .unwrap()
-        };
-        let all = view(None);
-        let found = view(Some("  ALPHA "));
+        let all = project_doc("n_base", &doc, None, None, None);
+        let found = project_doc("n_base", &doc, None, None, Some("  ALPHA "));
         assert_eq!(found.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["r1"]);
         assert_eq!(found.total_rows, 1);
         assert_eq!(found.groups.iter().map(|g| g.count).sum::<u32>(), 1);
         assert_ne!(found.summaries, all.summaries);
         assert_eq!(found.summaries[0].value, "10");
-        assert!(view(Some("alpha nothing-like-this")).rows.is_empty(), "every word must match");
+        assert!(
+            project_doc("n_base", &doc, None, None, Some("alpha nothing-like-this")).rows.is_empty(),
+            "every word must match"
+        );
     }
 
     #[test]
     fn a_timeline_view_carries_its_projection_at_both_scales() {
         let doc = sample_base_doc();
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-        let view = |view_id: &str| {
-            project_base_view(
-                "n_base",
-                &files,
-                &BaseViewRequest {
-                    id: "n_base".to_owned(),
-                    sheet_id: None,
-                    view_id: Some(view_id.to_owned()),
-                    query: None,
-                },
-            )
-            .unwrap()
-        };
-        let timeline = view("timeline").timeline.expect("a timeline view carries its projection");
-        let rows = view("timeline").rows;
+        let timeline = project_doc("n_base", &doc, None, Some("timeline"), None)
+            .timeline
+            .expect("a timeline view carries its projection");
+        let rows = project_doc("n_base", &doc, None, Some("timeline"), None).rows;
         for span in [&timeline.week, &timeline.month] {
             assert_eq!(
                 span.bars.iter().map(|b| b.row_id.as_str()).collect::<Vec<_>>(),
@@ -2361,25 +2160,16 @@ mod tests {
         }
         assert_eq!(timeline.week.ticks.len(), 7);
         assert_eq!(timeline.month.ticks.len(), 4);
-        assert!(view("table").timeline.is_none(), "other views do not pay for it");
+        assert!(
+            project_doc("n_base", &doc, None, Some("table"), None).timeline.is_none(),
+            "other views do not pay for it"
+        );
     }
 
     #[test]
     fn projects_filtered_sorted_grouped_and_summarized_snapshot() {
         let doc = sample_base_doc();
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-        let snap = project_base_view(
-            "n_base",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n_base".to_owned(),
-                sheet_id: None,
-                view_id: None,
-            },
-        )
-        .unwrap();
+        let snap = project_doc("n_base", &doc, None, None, None);
         assert_eq!(snap.rows[0].id, "r2");
         assert_eq!(snap.primary_column_id.as_deref(), Some("c_title"));
         assert_eq!(snap.groups.len(), 2);
@@ -2392,42 +2182,25 @@ mod tests {
 
     #[test]
     fn compiled_sheet_formulas_match_single_row_eval_across_500_rows() {
-        let mk_col = |id: &str, name: &str, kind: BaseColumnKind, formula: Option<&str>| BaseColumn {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            kind,
-            options: None,
-            agent_config: None,
-            formula: formula.map(str::to_owned),
-            width: None,
-            is_primary: None,
-            description: None,
-            default_value: None,
-            constraints: None,
-            frozen: None,
-        };
         let columns = vec![
-            mk_col("c_title", "Title", BaseColumnKind::Text, None),
-            mk_col("c_qty", "Qty", BaseColumnKind::Number, None),
-            mk_col("c_price", "Unit Price", BaseColumnKind::Number, None),
-            mk_col("f_total", "Total", BaseColumnKind::Formula, Some("({c_qty} + 1) * {Unit Price} - 2.5")),
-            mk_col("f_label", "Label", BaseColumnKind::Formula, Some("concat({Title}, \":\", {f_total})")),
-            mk_col("f_bad", "Bad", BaseColumnKind::Formula, Some("1 / 0")),
+            tcol("c_title", "Title", BaseColumnKind::Text, None),
+            tcol("c_qty", "Qty", BaseColumnKind::Number, None),
+            tcol("c_price", "Unit Price", BaseColumnKind::Number, None),
+            tcol("f_total", "Total", BaseColumnKind::Formula, Some("({c_qty} + 1) * {Unit Price} - 2.5")),
+            tcol("f_label", "Label", BaseColumnKind::Formula, Some("concat({Title}, \":\", {f_total})")),
+            tcol("f_bad", "Bad", BaseColumnKind::Formula, Some("1 / 0")),
         ];
         let rows: Vec<BaseRow> = (0..500)
             .map(|i| {
-                let mut cells = BTreeMap::new();
-                cells.insert("c_title".to_owned(), text_cell(format!("Item {i}")));
-                cells.insert("c_qty".to_owned(), number_cell(i as f64));
-                cells.insert("c_price".to_owned(), number_cell(2.5));
-                BaseRow {
-                    id: format!("r_{i}"),
-                    cells,
-                    note_id: String::new(),
-                    annotation_ref: None,
-                    created_at: i,
-                    updated_at: i,
-                }
+                trow(
+                    &format!("r_{i}"),
+                    i,
+                    BTreeMap::from([
+                        ("c_title".into(), text_cell(format!("Item {i}"))),
+                        ("c_qty".into(), number_cell(i as f64)),
+                        ("c_price".into(), number_cell(2.5)),
+                    ]),
+                )
             })
             .collect();
         let doc = BaseDocument {
@@ -2441,59 +2214,32 @@ mod tests {
                 decoration: None,
             }],
         };
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-        let snap = project_base_view(
-            "n_bench",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n_bench".to_owned(),
-                sheet_id: None,
-                view_id: None,
-            },
-        )
-        .unwrap();
+        let snap = project_doc("n_bench", &doc, None, None, None);
         assert_eq!(snap.rows.len(), 500);
         for (projected, raw) in snap.rows.iter().zip(rows.iter()) {
-            let direct = evaluate_row_formulas(&columns, raw);
-            assert_eq!(projected.cells, direct.cells);
+            assert_eq!(projected.cells, evaluate_row_formulas(&columns, raw).cells);
         }
     }
 
     #[test]
     fn evaluates_formulas_noteref_and_page_note_id_links_without_panics() {
-        let mut r1_cells = BTreeMap::new();
-        r1_cells.insert("c_title".to_owned(), text_cell("Spec Alpha"));
-        r1_cells.insert("c_qty".to_owned(), number_cell(4.0));
-        r1_cells.insert("c_price".to_owned(), number_cell(12.5));
-        r1_cells.insert(
-            "c_tags".to_owned(),
-            BaseCellValue::Strings {
-                items: vec!["a".into(), "b".into()],
-            },
-        );
-        r1_cells.insert("c_ref".to_owned(), BaseCellValue::NoteRef { note_id: "n_linked".into() });
-
-        let mut r2_cells = BTreeMap::new();
-        r2_cells.insert("c_title".to_owned(), text_cell("Zero Denom"));
-        r2_cells.insert("c_qty".to_owned(), number_cell(0.0));
-        r2_cells.insert("c_price".to_owned(), number_cell(5.0));
-
-        let mk_col = |id: &str, name: &str, kind: BaseColumnKind, formula: Option<&str>| BaseColumn {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            kind,
-            options: None,
-            agent_config: None,
-            formula: formula.map(str::to_owned),
-            width: None,
-            is_primary: None,
-            description: None,
-            default_value: None,
-            constraints: None,
-            frozen: None,
-        };
+        let r1_cells = BTreeMap::from([
+            ("c_title".into(), text_cell("Spec Alpha")),
+            ("c_qty".into(), number_cell(4.0)),
+            ("c_price".into(), number_cell(12.5)),
+            (
+                "c_tags".into(),
+                BaseCellValue::Strings {
+                    items: vec!["a".into(), "b".into()],
+                },
+            ),
+            ("c_ref".into(), BaseCellValue::NoteRef { note_id: "n_linked".into() }),
+        ]);
+        let r2_cells = BTreeMap::from([
+            ("c_title".into(), text_cell("Zero Denom")),
+            ("c_qty".into(), number_cell(0.0)),
+            ("c_price".into(), number_cell(5.0)),
+        ]);
 
         let doc = BaseDocument {
             version: 1,
@@ -2501,39 +2247,28 @@ mod tests {
                 id: "s1".to_owned(),
                 name: "Formulas".to_owned(),
                 columns: vec![
-                    mk_col("c_title", "Title", BaseColumnKind::Text, None),
-                    mk_col("c_qty", "Qty", BaseColumnKind::Number, None),
-                    mk_col("c_price", "Unit Price", BaseColumnKind::Number, None),
-                    mk_col("c_tags", "Tags", BaseColumnKind::MultiSelect, None),
-                    mk_col("c_ref", "Ref Note", BaseColumnKind::NoteRef, None),
-                    mk_col("f_total", "Total", BaseColumnKind::Formula, Some("({c_qty} + 1) * {Unit Price} - 2.5")),
-                    mk_col("f_label", "Label", BaseColumnKind::Formula, Some("concat({Title}, \" -> \", {f_total})")),
-                    mk_col("f_count", "Tag Count", BaseColumnKind::Formula, Some("count({Tags}, {Ref Note})")),
-                    mk_col(
+                    tcol("c_title", "Title", BaseColumnKind::Text, None),
+                    tcol("c_qty", "Qty", BaseColumnKind::Number, None),
+                    tcol("c_price", "Unit Price", BaseColumnKind::Number, None),
+                    tcol("c_tags", "Tags", BaseColumnKind::MultiSelect, None),
+                    tcol("c_ref", "Ref Note", BaseColumnKind::NoteRef, None),
+                    tcol("f_total", "Total", BaseColumnKind::Formula, Some("({c_qty} + 1) * {Unit Price} - 2.5")),
+                    tcol("f_label", "Label", BaseColumnKind::Formula, Some("concat({Title}, \" -> \", {f_total})")),
+                    tcol("f_count", "Tag Count", BaseColumnKind::Formula, Some("count({Tags}, {Ref Note})")),
+                    tcol(
                         "f_safe_div",
                         "Safe Div",
                         BaseColumnKind::Formula,
                         Some("if({Qty} == 0, \"none\", {Unit Price} / {Qty})"),
                     ),
-                    mk_col("f_bad", "Bad", BaseColumnKind::Formula, Some("1 / 0 + unknownFn(")),
+                    tcol("f_bad", "Bad", BaseColumnKind::Formula, Some("1 / 0 + unknownFn(")),
                 ],
                 rows: vec![
                     BaseRow {
-                        id: "r1".to_owned(),
-                        cells: r1_cells,
                         note_id: "n_child_page".to_owned(),
-                        annotation_ref: None,
-                        created_at: 1,
-                        updated_at: 1,
+                        ..trow("r1", 1, r1_cells)
                     },
-                    BaseRow {
-                        id: "r2".to_owned(),
-                        cells: r2_cells,
-                        note_id: String::new(),
-                        annotation_ref: None,
-                        created_at: 2,
-                        updated_at: 2,
-                    },
+                    trow("r2", 2, r2_cells),
                 ],
                 views: vec![BaseViewConfig {
                     id: "v1".to_owned(),
@@ -2549,20 +2284,8 @@ mod tests {
             }],
         };
 
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-
-        let snap = project_base_view(
-            "n_base",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n_base".to_owned(),
-                sheet_id: None,
-                view_id: None,
-            },
-        )
-        .unwrap();
+        let files = base_files(&doc);
+        let snap = project_doc("n_base", &doc, None, None, None);
 
         let r1 = snap.rows.iter().find(|r| r.id == "r1").unwrap();
         assert_eq!(r1.note_id, "n_child_page");
@@ -2591,94 +2314,39 @@ mod tests {
             name: "Shelf".to_owned(),
             columns: vec![
                 BaseColumn {
-                    id: "c_title".to_owned(),
-                    name: "Title".to_owned(),
-                    kind: BaseColumnKind::Text,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: None,
                     is_primary: Some(true),
-                    description: None,
-                    default_value: None,
+                    frozen: Some(true),
                     constraints: Some(BaseColumnConstraints {
                         required: Some(true),
                         unique: Some(true),
                         min_len: Some(2),
                         ..Default::default()
                     }),
-                    frozen: Some(true),
+                    ..tcol("c_title", "Title", BaseColumnKind::Text, None)
                 },
                 BaseColumn {
-                    id: "c_status".to_owned(),
-                    name: "Status".to_owned(),
-                    kind: BaseColumnKind::Select,
-                    options: Some(vec![
-                        vibevalley_protocol::BaseSelectOption {
-                            value: "reading".to_owned(),
-                            label: Some("Reading".to_owned()),
-                            color: Some("amber".to_owned()),
-                        },
-                        vibevalley_protocol::BaseSelectOption {
-                            value: "done".to_owned(),
-                            label: Some("Done".to_owned()),
-                            color: Some("green".to_owned()),
-                        },
-                    ]),
-                    agent_config: None,
-                    formula: None,
-                    width: None,
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
+                    options: Some(vec![topt("reading", "Reading", "amber"), topt("done", "Done", "green")]),
+                    ..tcol("c_status", "Status", BaseColumnKind::Select, None)
                 },
                 BaseColumn {
-                    id: "c_rating".to_owned(),
-                    name: "Rating".to_owned(),
-                    kind: BaseColumnKind::Rating,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: None,
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
                     constraints: Some(BaseColumnConstraints {
                         rating_max: Some(5),
                         ..Default::default()
                     }),
-                    frozen: None,
+                    ..tcol("c_rating", "Rating", BaseColumnKind::Rating, None)
                 },
-                BaseColumn {
-                    id: "c_url".to_owned(),
-                    name: "URL".to_owned(),
-                    kind: BaseColumnKind::Url,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: None,
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
+                tcol("c_url", "URL", BaseColumnKind::Url, None),
             ],
-            rows: vec![BaseRow {
-                id: "r1".to_owned(),
-                cells: BTreeMap::from([
-                    ("c_title".to_owned(), text_cell("Dune")),
-                    ("c_status".to_owned(), text_cell("done")),
-                    ("c_rating".to_owned(), number_cell(5.0)),
-                    ("c_url".to_owned(), text_cell("https://example.com/dune")),
+            rows: vec![trow(
+                "r1",
+                1,
+                BTreeMap::from([
+                    ("c_title".into(), text_cell("Dune")),
+                    ("c_status".into(), text_cell("done")),
+                    ("c_rating".into(), number_cell(5.0)),
+                    ("c_url".into(), text_cell("https://example.com/dune")),
                 ]),
-                note_id: String::new(),
-                annotation_ref: None,
-                created_at: 1,
-                updated_at: 1,
-            }],
+            )],
             views: vec![BaseViewConfig {
                 id: "v1".to_owned(),
                 name: "Filtered".to_owned(),
@@ -2711,10 +2379,10 @@ mod tests {
 
         // Bad strict option + out-of-range rating + bad url + duplicate unique title
         let bad = BTreeMap::from([
-            ("c_title".to_owned(), text_cell("Dune")),
-            ("c_status".to_owned(), text_cell("archived")),
-            ("c_rating".to_owned(), number_cell(7.0)),
-            ("c_url".to_owned(), text_cell("ftp://bad.example")),
+            ("c_title".into(), text_cell("Dune")),
+            ("c_status".into(), text_cell("archived")),
+            ("c_rating".into(), number_cell(7.0)),
+            ("c_url".into(), text_cell("ftp://bad.example")),
         ]);
         let errs = validate_row_cells(&sheet, Some("r2"), &bad, &sheet.rows).unwrap_err();
         assert_eq!(errs.len(), 4, "{errs:?}");
@@ -2722,39 +2390,20 @@ mod tests {
 
         // Valid row passes
         let good = BTreeMap::from([
-            ("c_title".to_owned(), text_cell("Neuromancer")),
-            ("c_status".to_owned(), text_cell("reading")),
-            ("c_rating".to_owned(), number_cell(4.0)),
-            ("c_url".to_owned(), text_cell("https://example.com/neuro")),
+            ("c_title".into(), text_cell("Neuromancer")),
+            ("c_status".into(), text_cell("reading")),
+            ("c_rating".into(), number_cell(4.0)),
+            ("c_url".into(), text_cell("https://example.com/neuro")),
         ]);
         assert!(validate_row_cells(&sheet, Some("r2"), &good, &sheet.rows).is_ok());
 
         // Projection respects column_order, OR filter_group, and hide_empty_groups
-        sheet.rows.push(BaseRow {
-            id: "r2".to_owned(),
-            cells: good,
-            note_id: String::new(),
-            annotation_ref: None,
-            created_at: 2,
-            updated_at: 2,
-        });
+        sheet.rows.push(trow("r2", 2, good));
         let doc = BaseDocument {
             version: 1,
             sheets: vec![sheet],
         };
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-        let snap = project_base_view(
-            "n1",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n1".to_owned(),
-                sheet_id: None,
-                view_id: Some("v1".to_owned()),
-            },
-        )
-        .unwrap();
+        let snap = project_doc("n1", &doc, None, Some("v1"), None);
         assert_eq!(snap.columns[0].id, "c_rating");
         assert_eq!(snap.columns[1].id, "c_title");
         assert_eq!(snap.total_rows, 2);
@@ -2763,10 +2412,6 @@ mod tests {
 
     #[test]
     fn regression_project_base_view_resolves_view_kinds_and_empty_view_id_without_dropping_rows() {
-        let mut cells = BTreeMap::new();
-        cells.insert("c_title".to_owned(), BaseCellValue::Text { value: "Item 1".to_owned() });
-        cells.insert("c_status".to_owned(), BaseCellValue::Text { value: "doing".to_owned() });
-
         let doc = BaseDocument {
             version: 1,
             sheets: vec![BaseSheet {
@@ -2774,53 +2419,19 @@ mod tests {
                 name: "Tasks".to_owned(),
                 columns: vec![
                     BaseColumn {
-                        id: "c_title".to_owned(),
-                        name: "Title".to_owned(),
-                        kind: BaseColumnKind::Text,
-                        options: None,
-                        agent_config: None,
-                        formula: None,
-                        width: None,
                         is_primary: Some(true),
-                        description: None,
-                        default_value: None,
-                        constraints: None,
-                        frozen: None,
+                        ..tcol("c_title", "Title", BaseColumnKind::Text, None)
                     },
                     BaseColumn {
-                        id: "c_status".to_owned(),
-                        name: "Status".to_owned(),
-                        kind: BaseColumnKind::Select,
-                        options: Some(vec![
-                            vibevalley_protocol::BaseSelectOption {
-                                value: "todo".to_owned(),
-                                label: Some("Todo".to_owned()),
-                                color: Some("stone".to_owned()),
-                            },
-                            vibevalley_protocol::BaseSelectOption {
-                                value: "doing".to_owned(),
-                                label: Some("Doing".to_owned()),
-                                color: Some("amber".to_owned()),
-                            },
-                        ]),
-                        agent_config: None,
-                        formula: None,
-                        width: None,
-                        is_primary: None,
-                        description: None,
-                        default_value: None,
-                        constraints: None,
-                        frozen: None,
+                        options: Some(vec![topt("todo", "Todo", "stone"), topt("doing", "Doing", "amber")]),
+                        ..tcol("c_status", "Status", BaseColumnKind::Select, None)
                     },
                 ],
-                rows: vec![BaseRow {
-                    id: "r1".to_owned(),
-                    cells,
-                    note_id: String::new(),
-                    annotation_ref: None,
-                    created_at: 1,
-                    updated_at: 1,
-                }],
+                rows: vec![trow(
+                    "r1",
+                    1,
+                    BTreeMap::from([("c_title".into(), text_cell("Item 1")), ("c_status".into(), text_cell("doing"))]),
+                )],
                 views: vec![
                     BaseViewConfig {
                         id: "v_table".to_owned(),
@@ -2841,36 +2452,13 @@ mod tests {
             }],
         };
 
-        let mut files = BTreeMap::new();
-        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
-
-        let board_by_kind = project_base_view(
-            "n_base",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n_base".to_owned(),
-                sheet_id: Some("s1".to_owned()),
-                view_id: Some("board".to_owned()),
-            },
-        )
-        .unwrap();
+        let board_by_kind = project_doc("n_base", &doc, Some("s1"), Some("board"), None);
         assert_eq!(board_by_kind.active_view_id, "v_board");
         assert_eq!(board_by_kind.active_view_kind, BaseViewKind::Board);
         assert_eq!(board_by_kind.rows.len(), 1);
         assert_eq!(board_by_kind.groups.len(), 2);
 
-        let gallery_fallback = project_base_view(
-            "n_base",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n_base".to_owned(),
-                sheet_id: Some("s1".to_owned()),
-                view_id: Some("gallery".to_owned()),
-            },
-        )
-        .unwrap();
+        let gallery_fallback = project_doc("n_base", &doc, Some("s1"), Some("gallery"), None);
         assert_eq!(gallery_fallback.active_view_kind, BaseViewKind::Gallery);
         assert_eq!(gallery_fallback.rows.len(), 1);
         assert_eq!(
@@ -2879,17 +2467,7 @@ mod tests {
             "a kind fallback keeps the first view's card fields"
         );
 
-        let empty_view = project_base_view(
-            "n_base",
-            &files,
-            &BaseViewRequest {
-                query: None,
-                id: "n_base".to_owned(),
-                sheet_id: Some("s1".to_owned()),
-                view_id: Some(String::new()),
-            },
-        )
-        .unwrap();
+        let empty_view = project_doc("n_base", &doc, Some("s1"), Some(""), None);
         assert_eq!(empty_view.active_view_id, "v_table");
         assert_eq!(empty_view.rows.len(), 1);
     }

@@ -7,8 +7,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::codegraph::{
+    LineIndex, is_cfg_test_predicate, is_ident_char, is_ident_start, next_char_len, scan_rust_char_literal_end, scan_rust_comment_end, scan_rust_quoted_string,
+    scan_rust_raw_string,
+};
 use crate::qa::{FormInfo, FormKind, Lang, Visibility, normalize_posix_path, stable_hash_hex, to_rel_posix};
-use crate::rust_scan::{LineIndex, is_cfg_test_predicate, is_ident_char, is_ident_start, next_char_len};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -300,75 +303,29 @@ fn tokenize_rust(source: &str) -> Vec<Token> {
             continue;
         }
 
-        if ch == b'/' && next == Some(b'/') {
-            let start = i;
-            i += 2;
-            while i < len && bytes[i] != b'\n' {
-                i += 1;
-            }
-            tracker.advance(bytes, start, i);
-            continue;
-        }
-
-        if ch == b'/' && next == Some(b'*') {
-            let start = i;
-            i += 2;
-            let mut depth = 1usize;
-            while i < len && depth > 0 {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += next_char_len(bytes, i);
-                }
-            }
-            tracker.advance(bytes, start, i);
+        if let Some(end) = scan_rust_comment_end(bytes, i) {
+            tracker.advance(bytes, i, end);
+            i = end;
             continue;
         }
 
         let prev_is_ident = i > 0 && is_ident_char(bytes[i - 1]);
 
         // Rust raw strings: r"...", r#"..."#, br#"..."#, cr#"..."#
-        if !prev_is_ident && ((ch == b'r' && (next == Some(b'"') || next == Some(b'#'))) || ((ch == b'b' || ch == b'c') && next == Some(b'r'))) {
-            let start = i;
-            let mut cursor = if ch == b'r' { i + 1 } else { i + 2 };
-            let mut hashes = 0usize;
-            while cursor < len && bytes[cursor] == b'#' {
-                hashes += 1;
-                cursor += 1;
-            }
-            if bytes.get(cursor) == Some(&b'"') {
-                let line = tracker.line;
-                let col = tracker.col_at(start);
-                cursor += 1;
-                while cursor < len {
-                    if bytes[cursor] == b'"' {
-                        let mut matched = 0usize;
-                        while matched < hashes && bytes.get(cursor + 1 + matched) == Some(&b'#') {
-                            matched += 1;
-                        }
-                        if matched == hashes {
-                            cursor += 1 + hashes;
-                            break;
-                        }
-                    }
-                    cursor += next_char_len(bytes, cursor);
-                }
-                tokens.push(Token {
-                    kind: TokenKind::Lit,
-                    text: source[start..cursor].to_owned(),
-                    start_byte: start,
-                    end_byte: cursor,
-                    line,
-                    col,
-                });
-                tracker.advance(bytes, start, cursor);
-                i = cursor;
-                continue;
-            }
+        if let Some((_, _, end)) = scan_rust_raw_string(bytes, i, true) {
+            let line = tracker.line;
+            let col = tracker.col_at(i);
+            tokens.push(Token {
+                kind: TokenKind::Lit,
+                text: source[i..end].to_owned(),
+                start_byte: i,
+                end_byte: end,
+                line,
+                col,
+            });
+            tracker.advance(bytes, i, end);
+            i = end;
+            continue;
         }
 
         // Rust raw identifier: r#ident
@@ -391,92 +348,24 @@ fn tokenize_rust(source: &str) -> Vec<Token> {
             continue;
         }
 
-        // Rust normal/byte/c string literals
-        if ch == b'"' || (!prev_is_ident && (ch == b'b' || ch == b'c') && next == Some(b'"')) {
-            let start = i;
+        // Rust normal/byte/c string literals and char/byte literals
+        if let Some(end) = scan_rust_quoted_string(bytes, i, true)
+            .map(|(_, _, end)| end)
+            .or_else(|| scan_rust_char_literal_end(source, bytes, i))
+        {
             let line = tracker.line;
-            let col = tracker.col_at(start);
-            i = if ch == b'"' { i + 1 } else { i + 2 };
-            while i < len {
-                if bytes[i] == b'\\' {
-                    i += 1;
-                    i += next_char_len(bytes, i);
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                }
-                i += next_char_len(bytes, i);
-            }
+            let col = tracker.col_at(i);
             tokens.push(Token {
                 kind: TokenKind::Lit,
-                text: source[start..i].to_owned(),
-                start_byte: start,
-                end_byte: i,
+                text: source[i..end].to_owned(),
+                start_byte: i,
+                end_byte: end,
                 line,
                 col,
             });
-            tracker.advance(bytes, start, i);
+            tracker.advance(bytes, i, end);
+            i = end;
             continue;
-        }
-
-        // Rust char/byte literals (distinguished from lifetimes like 'a or 'static)
-        if ch == b'\'' || (!prev_is_ident && ch == b'b' && next == Some(b'\'')) {
-            let start = i;
-            let quote_pos = if ch == b'\'' { i } else { i + 1 };
-            let after_quote = bytes.get(quote_pos + 1).copied();
-            if after_quote == Some(b'\\') {
-                let line = tracker.line;
-                let col = tracker.col_at(start);
-                let mut cursor = quote_pos + 2;
-                while cursor < len && bytes[cursor] != b'\n' {
-                    if bytes[cursor] == b'\\' {
-                        cursor += 1;
-                        cursor += next_char_len(bytes, cursor);
-                        continue;
-                    }
-                    if bytes[cursor] == b'\'' {
-                        cursor += 1;
-                        break;
-                    }
-                    cursor += next_char_len(bytes, cursor);
-                }
-                tokens.push(Token {
-                    kind: TokenKind::Lit,
-                    text: source[start..cursor].to_owned(),
-                    start_byte: start,
-                    end_byte: cursor,
-                    line,
-                    col,
-                });
-                tracker.advance(bytes, start, cursor);
-                i = cursor;
-                continue;
-            }
-            if let Some(after) = after_quote
-                && after != b'\''
-                && after != b'\n'
-                && let Some(scalar) = source[quote_pos + 1..].chars().next()
-            {
-                let close_pos = quote_pos + 1 + scalar.len_utf8();
-                if bytes.get(close_pos) == Some(&b'\'') {
-                    let end = close_pos + 1;
-                    let line = tracker.line;
-                    let col = tracker.col_at(start);
-                    tokens.push(Token {
-                        kind: TokenKind::Lit,
-                        text: source[start..end].to_owned(),
-                        start_byte: start,
-                        end_byte: end,
-                        line,
-                        col,
-                    });
-                    tracker.advance(bytes, start, end);
-                    i = end;
-                    continue;
-                }
-            }
         }
 
         if ch.is_ascii_digit() {

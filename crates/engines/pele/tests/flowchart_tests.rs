@@ -10,31 +10,14 @@ use vibevalley_pele::svg::theme::{SvgTheme, ThemeMode, resolve_style};
 use vibevalley_pele::{ErrorCode, LinkInfo, ParseOptions, ParsedModel, RenderOptions, parse, render};
 
 use crate::support::{
-    Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, load_fixture, resolved_options,
+    assert_close_msg as assert_close, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, check_hostile_options,
+    check_hostile_payloads, css_options, fuzz_mutated, load_fixture, try_render_css, try_render_resolved,
 };
 
 fn parse_flow(src: &str) -> FlowDb {
     let mut db = FlowDb::new(FlowDbOptions::default());
     parse_flowchart(src, &mut db, None).unwrap();
     db
-}
-
-fn try_render_css(src: &str) -> Option<String> {
-    match render(src, &css_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn try_render_resolved(src: &str) -> Option<String> {
-    match render(src, &resolved_options()) {
-        Ok(r) => Some(r.svg),
-        Err(_) => None,
-    }
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, msg: &str) {
-    assert!((a - b).abs() <= tol, "{msg}: {a} vs {b} (tol={tol})");
 }
 
 #[test]
@@ -650,37 +633,11 @@ fn flowchart_security_hostile_payloads_options_and_mutated_fuzz() {
         Box::new(|p| format!("flowchart TD\n  %% {p}\n  A --> B")),
     ];
 
-    let mut rendered = 0usize;
-    for tmpl in &templates {
-        for &payload in PAYLOADS {
-            let src = tmpl(payload);
-            if let Some(svg) = try_render_css(&src) {
-                assert_inert(&svg, &src);
-                rendered += 1;
-            }
-            if let Some(svg) = try_render_resolved(&src) {
-                assert_inert_resolved(&svg, &src);
-                assert_resvg_parses(&svg, &src);
-            }
-        }
-    }
+    let rendered = check_hostile_payloads(|p| templates.iter().map(|t| t(p)).collect());
     assert!(rendered > 300, "rendered={rendered}");
 
     // Hostile option values.
-    for &payload in PAYLOADS {
-        let svg = render(
-            "flowchart TD\n  accTitle: t\n  A --> B",
-            &RenderOptions {
-                id_prefix: Some(payload.to_string()),
-                font_family: Some(payload.to_string()),
-                ..resolved_options()
-            },
-        )
-        .unwrap()
-        .svg;
-        assert_inert_resolved(&svg, payload);
-        assert_resvg_parses(&svg, payload);
-    }
+    check_hostile_options("flowchart TD\n  accTitle: t\n  A --> B");
 
     // Internal link never gets unsafe href.
     let unsafe_internal = render("flowchart TD\n  A[\"javascript:alert(1)\"]:::internal-link", &css_options())
@@ -700,15 +657,12 @@ fn flowchart_security_hostile_payloads_options_and_mutated_fuzz() {
 
     // Mutated fuzzing over corpus.
     let corpus = load_fixture("flowchart-corpus.json");
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&["\"", "[", "]", "|", "\n", ":::", "click A \"", "style A fill:", "@{ label: \"", " }"]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000
-            && let Some(svg) = try_render_css(&src)
-        {
-            assert_inert(&svg, &src[..src.len().min(120)]);
-        }
-    }
+    fuzz_mutated(
+        &corpus,
+        &["\"", "[", "]", "|", "\n", ":::", "click A \"", "style A fill:", "@{ label: \"", " }"],
+        3,
+        1000,
+        Some(4000),
+        false,
+    );
 }

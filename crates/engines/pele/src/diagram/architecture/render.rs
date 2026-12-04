@@ -3,12 +3,10 @@ use std::collections::HashMap;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{tighten, title_room};
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc_text, label_svg, num};
+use crate::svg::builder::{esc_text, label_svg, num, push_group, rect_box, translate_attr};
 use crate::svg::edges::{edge_label_svg, marker, marker_trim};
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::{Label, Span, layout_label};
-use crate::util::yaml::YamlValue;
 use crate::{IconResolver, Rendered};
 
 use super::db::{ArchNode, ArchitectureDb};
@@ -23,11 +21,7 @@ const DX: [f64; 4] = [-1.0, 1.0, 0.0, 0.0];
 const DY: [f64; 4] = [0.0, 0.0, -1.0, 1.0];
 
 fn setting(ctx: &RenderContext<'_>, key: &str, fallback: f64, min: f64, max: f64) -> f64 {
-    let val = ctx.config.section("architecture").and_then(|s| s.get(key)).and_then(YamlValue::as_f64);
-    match val {
-        Some(v) if v.is_finite() => v.clamp(min, max),
-        _ => fallback,
-    }
+    ctx.config.section_f64_clamped("architecture", key, fallback, min, max)
 }
 
 /// Maps the grid lines in use to consecutive indexes, so empty rows and columns take no room.
@@ -44,12 +38,9 @@ fn rank(mut values: Vec<i32>) -> HashMap<i32, usize> {
 fn icon_slot(name: &str, x: f64, y: f64, side: f64, theme: &SvgTheme, icons: Option<&IconResolver<'_>>) -> String {
     let inner = icons.and_then(|f| f(name)).unwrap_or_else(|| builtin_icon(name, theme));
     format!(
-        r#"<svg class="pele-icon" data-icon="{}" x="{}" y="{}" width="{}" height="{}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>"#,
+        r#"<svg class="pele-icon" data-icon="{}" {} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>"#,
         esc_text(name),
-        num(x),
-        num(y),
-        num(side),
-        num(side),
+        rect_box(x, y, side, side)
     )
 }
 
@@ -680,14 +671,11 @@ fn draw(model: &ArchitectureDb, ctx: &RenderContext<'_>, tight: bool) -> Rendere
             head.push_str(&label_svg(label, text_x + label.width / 2.0, cy, &lbl_attrs, ctx.theme, ctx.icons));
         }
         clusters.push_str(&format!(
-            r#"<g class="pele-cluster" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" fill-opacity="0.5" stroke="{}"{rounded}/>{head}</g>"#,
+            r#"<g class="pele-cluster" data-id="{}"><rect {} fill="{}" fill-opacity="0.5" stroke="{}"{rounded}/>{head}</g>"#,
             esc_text(&group.id),
-            num(gx),
-            num(gy),
-            num(gw),
-            num(bottom(g) - gy),
+            rect_box(gx, gy, gw, bottom(g) - gy),
             ctx.theme.surface_alt(),
-            ctx.theme.border(),
+            ctx.theme.border()
         ));
     }
 
@@ -695,12 +683,7 @@ fn draw(model: &ArchitectureDb, ctx: &RenderContext<'_>, tight: bool) -> Rendere
     let glyph = icon_size * 0.5;
     let text_size = 6.0f64.max((size * 0.75).round());
     for (i, node) in nodes.iter().enumerate() {
-        let at = format!(
-            r#"data-id="{}" transform="translate({},{})""#,
-            esc_text(node.id()),
-            num(center_x(i)),
-            num(y_pos[node_row[i]])
-        );
+        let at = format!(r#"data-id="{}" {}"#, esc_text(node.id()), translate_attr(center_x(i), y_pos[node_row[i]]));
         match node {
             ArchNode::Junction(_) => {
                 nodes_out.push_str(&format!(
@@ -767,9 +750,7 @@ fn draw(model: &ArchitectureDb, ctx: &RenderContext<'_>, tight: bool) -> Rendere
     let oy = (pad + title_height - min_y).round();
 
     let mut body = String::new();
-    if !clusters.is_empty() {
-        body.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
+    push_group(&mut body, "pele-clusters", &clusters);
     if !edges_out.is_empty() {
         body.push_str(&format!(
             r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round" stroke-linejoin="round">{edges_out}</g>"#,
@@ -779,9 +760,7 @@ fn draw(model: &ArchitectureDb, ctx: &RenderContext<'_>, tight: bool) -> Rendere
     if !labels_out.is_empty() {
         body.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small)));
     }
-    if !nodes_out.is_empty() {
-        body.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
-    }
+    push_group(&mut body, "pele-nodes", &nodes_out);
 
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut content = label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None);
@@ -789,26 +768,11 @@ fn draw(model: &ArchitectureDb, ctx: &RenderContext<'_>, tight: bool) -> Rendere
         content.push_str(&format!(r#"<g transform="translate({},{})">{body}</g>"#, num(ox), num(oy)));
     }
 
-    let svg = svg_document(
+    ctx.finish(
         "architecture",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

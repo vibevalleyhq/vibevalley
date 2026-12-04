@@ -9,8 +9,8 @@ use vibevalley_pele::util::yaml::YamlValue;
 use vibevalley_pele::{DiagramConfig, ParseOptions, ParsedModel, RenderOptions, detect_type, parse, render, supports};
 
 use crate::support::{
-    Lcg, Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture,
-    resolved_options,
+    Lcg, Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_render_fast, assert_resvg_parses, assert_well_formed, css_options, dark_options,
+    load_fixture, resolved_options,
 };
 
 struct Rect {
@@ -940,11 +940,7 @@ fn railroad_stays_fast_on_stress_inputs_and_enforces_default_limit() {
         format!("{PEG}R <- {}a{} ;", "( ".repeat(10_000), " )*".repeat(10_000)),
         format!("{PEG}R <- {};", "!a &\"b\" ".repeat(6_000)),
     ];
-    for (i, src) in render_cases.iter().enumerate() {
-        let started = Instant::now();
-        let _ = render(src, &big);
-        assert!(started.elapsed().as_millis() < 3000, "slow railroad render #{i}: {:?}", started.elapsed());
-    }
+    assert_render_fast(&render_cases, &big, 3000);
 
     let over = render(&format!("{EBNF}{}", "r = a | b ;\n".repeat(5_000)), &css_options()).unwrap_err();
     assert!(over.message.contains("limit of 50000"));

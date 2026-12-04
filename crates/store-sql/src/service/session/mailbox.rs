@@ -187,26 +187,23 @@ async fn drain_passive_context_impl<'a>(db: impl IntoExec<'a>, session_id: &str,
     Ok(rows.into_iter().map(read_mailbox_row).collect())
 }
 
+fn reset_to_pending(s: vibevalley_kit::db::RowSetter, at: i64) -> vibevalley_kit::db::RowSetter {
+    s.set(session_mailbox::cols::status, DbMailboxStatus::Pending)
+        .set(session_mailbox::cols::updated_at, at)
+        .set(session_mailbox::cols::locked_until, Option::<i64>::None)
+}
+
 impl SessionService {
-    #[allow(clippy::too_many_arguments)]
-    pub async fn enqueue_mailbox(
-        &self,
-        session_id: &str,
-        idempotency_key: &str,
-        source: MailboxSource,
-        source_message_id: Option<&str>,
-        payload: &str,
-        at: i64,
-    ) -> DbResult<MailboxEntry> {
-        enqueue_mailbox_impl(self.db.write_pool(), session_id, idempotency_key, source, source_message_id, payload, at).await
+    crate::service::db_delegate! {
+        pub write fn enqueue_mailbox(session_id: &str, idempotency_key: &str, source: MailboxSource, source_message_id: Option<&str>, payload: &str, at: i64) -> DbResult<MailboxEntry> => enqueue_mailbox_impl;
+        pub write fn withdraw_mailbox_by_message(message_id: &str, at: i64) -> DbResult<u64> => withdraw_mailbox_by_message_impl;
+        pub write fn settle_mailbox(id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> => settle_mailbox_impl;
+        pub read fn list_mailbox(session_id: &str) -> DbResult<Vec<MailboxEntry>> => list_mailbox_impl;
+        pub write fn drain_passive_context(session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> => drain_passive_context_impl;
     }
 
     pub async fn withdraw_mailbox(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
         transition_mailbox_by_key_impl(self.db.write_pool(), idempotency_key, DbMailboxStatus::Withdrawn, at).await
-    }
-
-    pub async fn withdraw_mailbox_by_message(&self, message_id: &str, at: i64) -> DbResult<u64> {
-        withdraw_mailbox_by_message_impl(self.db.write_pool(), message_id, at).await
     }
 
     pub async fn claim_next_mailbox(&self, session_id: &str, at: i64) -> DbResult<Option<MailboxEntry>> {
@@ -215,18 +212,6 @@ impl SessionService {
 
     pub async fn claim_mailbox_by_key(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
         claim_mailbox_by_key_impl(self.db.write_pool(), idempotency_key, at, DEFAULT_MAILBOX_LEASE_MS).await
-    }
-
-    pub async fn settle_mailbox(&self, id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> {
-        settle_mailbox_impl(self.db.write_pool(), id, ok, result, at).await
-    }
-
-    pub async fn list_mailbox(&self, session_id: &str) -> DbResult<Vec<MailboxEntry>> {
-        list_mailbox_impl(self.db.read_pool(), session_id).await
-    }
-
-    pub async fn drain_passive_context(&self, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
-        drain_passive_context_impl(self.db.write_pool(), session_id, at).await
     }
 
     pub async fn has_pending_issue_comments(&self, session_id: &str) -> DbResult<bool> {
@@ -267,11 +252,7 @@ impl SessionService {
             table(session_mailbox::TABLE)
                 .where_in(session_mailbox::cols::id, chunk.iter().copied())
                 .where_eq(session_mailbox::cols::status, DbMailboxStatus::Claimed)
-                .update(|s| {
-                    s.set(session_mailbox::cols::status, DbMailboxStatus::Pending)
-                        .set(session_mailbox::cols::updated_at, at)
-                        .set(session_mailbox::cols::locked_until, Option::<i64>::None)
-                })
+                .update(|s| reset_to_pending(s, at))
                 .exec(self.db.write_pool())
                 .await?;
         }
@@ -279,33 +260,23 @@ impl SessionService {
     }
 
     pub async fn recover_claimed_mailboxes(&self, at: i64) -> DbResult<u64> {
-        let affected = table(session_mailbox::TABLE)
+        Ok(table(session_mailbox::TABLE)
             .where_eq(session_mailbox::cols::status, DbMailboxStatus::Claimed)
-            .update(|s| {
-                s.set(session_mailbox::cols::status, DbMailboxStatus::Pending)
-                    .set(session_mailbox::cols::updated_at, at)
-                    .set(session_mailbox::cols::locked_until, Option::<i64>::None)
-            })
+            .update(|s| reset_to_pending(s, at))
             .exec(self.db.write_pool())
-            .await?;
-        Ok(affected)
+            .await?)
     }
 
     pub async fn reclaim_expired_mailboxes(&self, at: i64) -> DbResult<u64> {
-        let affected = table(session_mailbox::TABLE)
+        Ok(table(session_mailbox::TABLE)
             .where_eq(session_mailbox::cols::status, DbMailboxStatus::Claimed)
             .where_any(|q| {
                 q.where_null(session_mailbox::cols::locked_until)
                     .where_lte(session_mailbox::cols::locked_until, Some(at))
             })
-            .update(|s| {
-                s.set(session_mailbox::cols::status, DbMailboxStatus::Pending)
-                    .set(session_mailbox::cols::updated_at, at)
-                    .set(session_mailbox::cols::locked_until, Option::<i64>::None)
-            })
+            .update(|s| reset_to_pending(s, at))
             .exec(self.db.write_pool())
-            .await?;
-        Ok(affected)
+            .await?)
     }
 
     pub async fn prune_settled_mailbox_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {

@@ -1,10 +1,8 @@
-#[allow(dead_code)]
 mod fold_data;
 mod lookup;
 #[allow(dead_code)]
 mod props_data;
 pub mod segment;
-#[allow(dead_code)]
 mod segment_data;
 
 pub use lookup::{

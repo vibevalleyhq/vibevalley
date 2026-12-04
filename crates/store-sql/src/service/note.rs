@@ -451,8 +451,25 @@ impl NoteService {
         }
     }
 
-    pub async fn get(&self, id: &str) -> DbResult<Option<NoteRow>> {
-        get_impl(self.db.read_pool(), id).await
+    crate::service::db_delegate! {
+        pub read fn get(id: &str) -> DbResult<Option<NoteRow>> => get_impl;
+        pub tx fn add_in_tx(params: NewNote) -> DbResult<()> => add_impl;
+        pub tx fn add_version_in_tx(params: NewVersion) -> DbResult<()> => add_version_impl;
+        pub read fn versions(note_id: &str) -> DbResult<Vec<VersionRow>> => versions_impl;
+        pub read fn version(note_id: &str, version: i64) -> DbResult<Option<VersionRow>> => version_impl;
+        pub write fn add_suggestion(suggestion: &StoredSuggestion) -> DbResult<()> => add_suggestion_impl;
+        pub write fn resolve_suggestion(id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> => resolve_suggestion_impl;
+        pub read fn stored_suggestion(id: &str) -> DbResult<Option<StoredSuggestion>> => stored_suggestion_impl;
+        pub read fn stored_suggestions(note_id: &str, limit: i64) -> DbResult<Vec<StoredSuggestion>> => stored_suggestions_impl;
+        pub read fn collab_snapshot(note_id: &str) -> DbResult<Option<Vec<u8>>> => collab_snapshot_impl;
+        pub read fn list_collab_snapshots(limit: i64) -> DbResult<Vec<CollabSnapshotRow>> => list_collab_snapshots_impl;
+        pub write fn upsert_collab_snapshot(note_id: &str, snapshot: &[u8], updated_at: i64) -> DbResult<()> => upsert_collab_snapshot_impl;
+        pub tx fn upsert_collab_snapshot_in_tx(note_id: &str, snapshot: &[u8], updated_at: i64) -> DbResult<()> => upsert_collab_snapshot_impl;
+        pub tx fn add_file_change_in_tx(note_id: &str, seq: i64, actor: &str, frontiers: Option<&str>, paths: &[String], deleted: &[String], created_at: i64) -> DbResult<()> => add_file_change_impl;
+        pub read fn file_changes_after(note_id: &str, seq: i64, limit: i64) -> DbResult<Vec<FileChangeRow>> => file_changes_after_impl;
+        pub read fn find_media_job(id: &str) -> DbResult<Option<MediaJobRow>> => find_media_job_impl;
+        pub tx fn find_media_job_in_tx(id: &str) -> DbResult<Option<MediaJobRow>> => find_media_job_impl;
+        pub tx fn count_media_jobs_in_phases_in_tx(phases: &[&str]) -> DbResult<u64> => count_media_jobs_in_phases_impl;
     }
 
     pub async fn list_in_channel(&self, channel_id: &str, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
@@ -499,16 +516,6 @@ impl NoteService {
         Ok(out)
     }
 
-    pub async fn add_in_tx(&self, tx: &Tx, params: NewNote) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        add_impl(&mut *guard, params).await
-    }
-
-    pub async fn add_version_in_tx(&self, tx: &Tx, params: NewVersion) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        add_version_impl(&mut *guard, params).await
-    }
-
     pub async fn set_version_in_tx(&self, tx: &Tx, id: &str, version: i64, at: i64) -> DbResult<()> {
         let mut guard = tx.lock().await;
         update_note_field_impl(&mut *guard, id, note::cols::version, version, at).await
@@ -553,63 +560,6 @@ impl NoteService {
         .await
     }
 
-    pub async fn versions(&self, note_id: &str) -> DbResult<Vec<VersionRow>> {
-        versions_impl(self.db.read_pool(), note_id).await
-    }
-
-    pub async fn version(&self, note_id: &str, version: i64) -> DbResult<Option<VersionRow>> {
-        version_impl(self.db.read_pool(), note_id, version).await
-    }
-
-    pub async fn add_suggestion(&self, suggestion: &StoredSuggestion) -> DbResult<()> {
-        add_suggestion_impl(self.db.write_pool(), suggestion).await
-    }
-
-    pub async fn resolve_suggestion(&self, id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> {
-        resolve_suggestion_impl(self.db.write_pool(), id, status, at, by).await
-    }
-
-    pub async fn stored_suggestion(&self, id: &str) -> DbResult<Option<StoredSuggestion>> {
-        stored_suggestion_impl(self.db.read_pool(), id).await
-    }
-
-    pub async fn stored_suggestions(&self, note_id: &str, limit: i64) -> DbResult<Vec<StoredSuggestion>> {
-        stored_suggestions_impl(self.db.read_pool(), note_id, limit).await
-    }
-
-    pub async fn collab_snapshot(&self, note_id: &str) -> DbResult<Option<Vec<u8>>> {
-        collab_snapshot_impl(self.db.read_pool(), note_id).await
-    }
-
-    pub async fn list_collab_snapshots(&self, limit: i64) -> DbResult<Vec<CollabSnapshotRow>> {
-        list_collab_snapshots_impl(self.db.read_pool(), limit).await
-    }
-
-    pub async fn upsert_collab_snapshot(&self, note_id: &str, snapshot: &[u8], updated_at: i64) -> DbResult<()> {
-        upsert_collab_snapshot_impl(self.db.write_pool(), note_id, snapshot, updated_at).await
-    }
-
-    pub async fn upsert_collab_snapshot_in_tx(&self, tx: &Tx, note_id: &str, snapshot: &[u8], updated_at: i64) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        upsert_collab_snapshot_impl(&mut *guard, note_id, snapshot, updated_at).await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn add_file_change_in_tx(
-        &self,
-        tx: &Tx,
-        note_id: &str,
-        seq: i64,
-        actor: &str,
-        frontiers: Option<&str>,
-        paths: &[String],
-        deleted: &[String],
-        created_at: i64,
-    ) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        add_file_change_impl(&mut *guard, note_id, seq, actor, frontiers, paths, deleted, created_at).await
-    }
-
     pub async fn pending_legacy_markdown_seeds(&self) -> DbResult<Vec<(String, String)>> {
         let pool = self.db.read_pool();
         let mut q = RawQuery::new(pool.backend());
@@ -636,10 +586,6 @@ impl NoteService {
             .delete(&mut *guard)
             .await?;
         Ok(())
-    }
-
-    pub async fn file_changes_after(&self, note_id: &str, seq: i64, limit: i64) -> DbResult<Vec<FileChangeRow>> {
-        file_changes_after_impl(self.db.read_pool(), note_id, seq, limit).await
     }
 
     /// Returns the set of all persisted note IDs (used by orphan note directory GC).
@@ -821,15 +767,6 @@ impl NoteService {
 
     // --- Media jobs ---
 
-    pub async fn find_media_job(&self, id: &str) -> DbResult<Option<MediaJobRow>> {
-        find_media_job_impl(self.db.read_pool(), id).await
-    }
-
-    pub async fn find_media_job_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<MediaJobRow>> {
-        let mut guard = tx.lock().await;
-        find_media_job_impl(&mut *guard, id).await
-    }
-
     pub async fn list_recent_media_jobs(&self, limit: u64) -> DbResult<Vec<MediaJobRow>> {
         use media_job::cols as c;
         let rows = table(media_job::TABLE)
@@ -852,11 +789,6 @@ impl NoteService {
             .get(self.db.read_pool())
             .await?;
         Ok(rows.into_iter().map(media_job_row).collect())
-    }
-
-    pub async fn count_media_jobs_in_phases_in_tx(&self, tx: &Tx, phases: &[&str]) -> DbResult<u64> {
-        let mut guard = tx.lock().await;
-        count_media_jobs_in_phases_impl(&mut *guard, phases).await
     }
 
     #[cfg(test)]

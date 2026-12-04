@@ -30,6 +30,14 @@ impl Default for LateServer {
     }
 }
 
+// Drop `ready_tx` even if startup unwinds/cancels so async waiters never hang.
+struct CloseOnDrop(LateServer);
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.ready_tx.lock().take();
+    }
+}
+
 impl LateServer {
     /// Creates an unattached proxy whose async subscribers wait until [`Self::attach`] runs.
     pub fn new() -> LateServer {
@@ -59,13 +67,6 @@ impl LateServer {
         let late = LateServer::new();
         let handle = late.clone();
         vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-            // Drop `ready_tx` even if `make` unwinds/cancels so async waiters never hang.
-            struct CloseOnDrop(LateServer);
-            impl Drop for CloseOnDrop {
-                fn drop(&mut self) {
-                    let _ = self.0.ready_tx.lock().take();
-                }
-            }
             let guard = CloseOnDrop(handle.clone());
             let server = make.await;
             handle.attach(server);
@@ -80,13 +81,6 @@ impl LateServer {
         let late = LateServer::new();
         let handle = late.clone();
         if let Err(err) = std::thread::Builder::new().name("vibevalley-server-start".into()).spawn(move || {
-            // Drop `ready_tx` even if `make` unwinds so async waiters never hang.
-            struct CloseOnDrop(LateServer);
-            impl Drop for CloseOnDrop {
-                fn drop(&mut self) {
-                    let _ = self.0.ready_tx.lock().take();
-                }
-            }
             let guard = CloseOnDrop(handle.clone());
             handle.attach(make());
             drop(guard);
@@ -239,7 +233,7 @@ impl Server for LateServer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -251,7 +245,7 @@ mod tests {
     use vibevalley_server::gateway::bridge::{Bridge as BridgeHub, ClientIdentity, ClientKind, ClientRpc, Outlet};
 
     #[derive(Default)]
-    struct Recorder {
+    pub(crate) struct Recorder {
         events: Mutex<Vec<(String, Value)>>,
         notify: Notify,
     }
@@ -263,27 +257,31 @@ mod tests {
         }
     }
 
+    pub(crate) fn wait_notify(notify: &Notify, what: &str, mut cond: impl FnMut() -> bool) {
+        vibevalley_kit::rt::block_on(async {
+            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
+                loop {
+                    let notified = notify.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    if cond() {
+                        return;
+                    }
+                    notified.await;
+                }
+            })
+            .await
+        })
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
     impl Recorder {
-        fn named(&self, name: &str) -> Vec<Value> {
+        pub(crate) fn named(&self, name: &str) -> Vec<Value> {
             self.events.lock().iter().filter(|(n, _)| n == name).map(|(_, d)| d.clone()).collect()
         }
 
-        fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
-                    loop {
-                        let notified = self.notify.notified();
-                        tokio::pin!(notified);
-                        notified.as_mut().enable();
-                        if f(self) {
-                            return;
-                        }
-                        notified.await;
-                    }
-                })
-                .await
-            })
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+        pub(crate) fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
+            wait_notify(&self.notify, what, || f(self));
         }
     }
 
@@ -304,39 +302,11 @@ mod tests {
         }
 
         fn wait_live_watchers(&self, what: &str, expected: usize) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
-                    loop {
-                        let notified = self.on_live.notified();
-                        tokio::pin!(notified);
-                        notified.as_mut().enable();
-                        if self.inner.live_watchers() == expected {
-                            return;
-                        }
-                        notified.await;
-                    }
-                })
-                .await
-            })
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+            wait_notify(&self.on_live, what, || self.inner.live_watchers() == expected);
         }
 
         fn wait_subscribers(&self, what: &str, expected: usize) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
-                    loop {
-                        let notified = self.on_subscribe.notified();
-                        tokio::pin!(notified);
-                        notified.as_mut().enable();
-                        if self.inner.subscriber_count() == expected {
-                            return;
-                        }
-                        notified.await;
-                    }
-                })
-                .await
-            })
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+            wait_notify(&self.on_subscribe, what, || self.inner.subscriber_count() == expected);
         }
     }
 

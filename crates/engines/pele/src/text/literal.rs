@@ -1,5 +1,5 @@
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, label_svg, num, shared_style, span_style, text_style};
+use crate::svg::builder::{esc, label_svg, shared_style, span_style, text_style, xy_attrs};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::{Label, Span, with_heights};
 
@@ -182,9 +182,8 @@ pub fn left_label_svg(label: &Label, x: f64, top: f64, attrs: &str, theme: &SvgT
         }
         if !text.is_empty() {
             body.push_str(&format!(
-                r#"{open} x="{}" y="{}" text-anchor="start" xml:space="preserve">{text}</text>"#,
-                num(x),
-                num(cy + label.size * 0.35),
+                r#"{open} {} text-anchor="start" xml:space="preserve">{text}</text>"#,
+                xy_attrs(x, cy + label.size * 0.35)
             ));
         }
     }

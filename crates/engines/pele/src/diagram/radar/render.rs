@@ -6,8 +6,7 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{fit_width, title_room};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc_text, label_svg, num, rect_box};
 use crate::text::label::{Label, layout_label};
 use crate::util::yaml::YamlValue;
 
@@ -238,12 +237,9 @@ fn draw(model: &RadarModel, section: Option<&IndexMap<String, YamlValue>>, ctx: 
         let y = legend_top + (index as f64) * ROW + ROW / 2.0;
         let color = ctx.theme.series_color(index, ctx.palette);
         legend_out.push_str(&format!(
-            r#"<g class="pele-legend-item" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" rx="2" fill="{color}" fill-opacity="0.4" stroke="{color}"/>{}</g>"#,
+            r#"<g class="pele-legend-item" data-id="{}"><rect {} rx="2" fill="{color}" fill-opacity="0.4" stroke="{color}"/>{}</g>"#,
             esc_text(&curves[index].name),
-            num(legend_x),
-            num(y - SWATCH / 2.0),
-            num(SWATCH),
-            num(SWATCH),
+            rect_box(legend_x, y - SWATCH / 2.0, SWATCH, SWATCH),
             label_svg(label, legend_x + SWATCH + 8.0 + label.width / 2.0, y, "", ctx.theme, ctx.icons)
         ));
     }
@@ -300,25 +296,11 @@ fn draw(model: &RadarModel, section: Option<&IndexMap<String, YamlValue>>, ctx: 
     }
     content.push_str("</g>");
 
-    let svg = svg_document(
+    ctx.finish(
         "radar",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

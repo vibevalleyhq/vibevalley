@@ -1,3 +1,4 @@
+use crate::diagram::common::find_line_end;
 use crate::util::chars::{is_line_end, is_space, is_space_char, is_word};
 
 use super::tokens::{ReqToken, lookup_keyword};
@@ -100,15 +101,6 @@ fn scan_directions(src: &str) -> ([Vec<usize>; 4], [Vec<usize>; 4], bool) {
         pos += ch.len_utf8();
     }
     (dir_starts, dir_ends, any_dir)
-}
-
-fn find_line_end(src: &str, from: usize) -> usize {
-    for (rel, ch) in src[from..].char_indices() {
-        if is_line_end(ch as u32) {
-            return from + rel;
-        }
-    }
-    src.len()
 }
 
 fn line_break(src: &str, from: usize) -> usize {

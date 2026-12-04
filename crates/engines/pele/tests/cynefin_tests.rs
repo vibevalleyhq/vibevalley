@@ -1,28 +1,14 @@
-use std::time::Instant;
-
 use vibevalley_pele::detect::DiagramType;
 use vibevalley_pele::diagram::cynefin::DomainName;
 use vibevalley_pele::diagram::cynefin::boundaries::{FOLD, HORIZON, cliff, curve_path, ellipse_path, hash_string, resolve_seed, seeded_random, wave};
 use vibevalley_pele::{ParseOptions, ParsedModel, RenderOptions, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert_resolved, assert_render_fast, assert_resvg_parses, check_both, css_options, dark_options, fuzz_mutated, load_fixture,
+    resolved_options,
+};
 
 const BASIC: &str = "cynefin-beta\n  title Incident Response\n  complex\n    \"Investigate root cause\"\n    \"Run chaos experiment\"\n  complicated\n    \"Expert review needed\"\n  clear\n    \"Restart service\"\n  chaotic\n    \"Page on-call immediately\"\n  confusion\n    \"Unknown failure mode\"\n";
-
-fn check_both(src: &str) -> bool {
-    let ok = match render(src, &css_options()) {
-        Ok(r) => {
-            assert_inert(&r.svg, src);
-            true
-        }
-        Err(_) => false,
-    };
-    if let Ok(r) = render(src, &resolved_options()) {
-        assert_inert_resolved(&r.svg, src);
-        assert_resvg_parses(&r.svg, src);
-    }
-    ok
-}
 
 #[test]
 fn cynefin_boundaries_are_deterministic_and_bounded() {
@@ -225,16 +211,14 @@ fn cynefin_is_inert_for_corpus_hostile_extreme_and_mutated_inputs() {
         )));
     }
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&["\"", "'", "\n", " --> ", " : ", "complex", "confusion", "title "]);
-    let mut mutator = Mutator::new(&corpus, frags, 13);
-    let mut fuzz_ok = 0usize;
-    for _ in 0..2000 {
-        let src = mutator.next_sample();
-        if check_both(&src) {
-            fuzz_ok += 1;
-        }
-    }
+    let fuzz_ok = fuzz_mutated(
+        &corpus,
+        &["\"", "'", "\n", " --> ", " : ", "complex", "confusion", "title "],
+        13,
+        2000,
+        None,
+        true,
+    );
     assert!(fuzz_ok > 100, "fuzz_ok={fuzz_ok}");
 }
 
@@ -263,11 +247,7 @@ fn cynefin_stays_fast_on_stress_inputs() {
         format!("{head}{}", "%%{\n".repeat(N / 4)),
         format!("{head}{}", "complex".repeat(N / 7)),
     ];
-    for (i, src) in cases.iter().enumerate() {
-        let started = Instant::now();
-        let _ = render(src, &big);
-        assert!(started.elapsed().as_millis() < 2000, "slow cynefin stress case #{i}: {:?}", started.elapsed());
-    }
+    assert_render_fast(&cases, &big, 2000);
     let over = render(&format!("{head}complex\n{}", "\"a\"\n".repeat(15_000)), &css_options()).unwrap_err();
     assert!(over.message.contains("limit of 50000"));
 }

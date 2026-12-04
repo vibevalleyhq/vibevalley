@@ -6,28 +6,21 @@ use vibevalley_oar::Registry;
 use vibevalley_protocol::{BizCode, IssueFilter, IssueLastRun, IssueRequest, IssueUpdateInput, Landing, Outcome};
 
 use super::*;
-use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
+use crate::context::Context;
 use crate::service::Service;
+
+async fn open_test_board_in(dir: &std::path::Path) -> (Arc<Context>, Arc<Board>) {
+    let ctx = Context::test_in(dir).await;
+    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir))
+        .await
+        .unwrap();
+    (ctx, board)
+}
 
 #[tokio::test]
 async fn issue_list_uses_injected_clock_for_patrol_order() {
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
-    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
-        .await
-        .unwrap();
+    let (ctx, board) = open_test_board_in(dir.path()).await;
     let clock = ManualClock::new(1_000);
 
     // A parent whose children are all closed is InReview with `stage.since == None`,
@@ -88,19 +81,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     use vibevalley_protocol::{Assignment, Execution, IssueCanceled};
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
+    let ctx = Context::test_in(dir.path()).await;
     let storage = crate::storage::Storage::open(dir.path(), ctx.clone()).await.unwrap();
     let (runtime, opened) = crate::runtime::open_runtime_with_registry(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
@@ -254,22 +235,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     use vibevalley_protocol::{IssueStatus, JsNumber};
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
-    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
-        .await
-        .unwrap();
+    let (ctx, board) = open_test_board_in(dir.path()).await;
 
     // Create parent with tags and start/due dates.
     let parent = board
@@ -442,25 +408,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
     use vibevalley_protocol::{IssueAct, IssueAction, IssueStageKind, IssueStatus, IssueStatusUpdateInput};
 
     let dir = tempfile::tempdir().unwrap();
-    let open_board = || async {
-        let service = Service::open(dir.path()).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-        let ctx = Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            http.clone(),
-            http,
-        ));
-        let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
-            .await
-            .unwrap();
-        (ctx, board)
-    };
+    let open_board = || open_test_board_in(dir.path());
 
     let (ctx, board) = open_board().await;
     let created = board
@@ -634,21 +582,9 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     use vibevalley_protocol::{DAY_MS, Finding, IssueRetroGetInput, IssueStatus, JsNumber, RetroWindow};
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
     let now_ms = 1_800_000_000_000_i64;
     let clock = Arc::new(ManualClock::new(now_ms));
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        clock.clone(),
-        http.clone(),
-        http,
-    ));
+    let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
     let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
@@ -731,22 +667,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
     use vibevalley_protocol::ActorRef;
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
-    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
-        .await
-        .unwrap();
+    let (ctx, board) = open_test_board_in(dir.path()).await;
 
     let a = board
         .create_from_request(&IssueRequest {
@@ -854,18 +775,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
 
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-    let service = Service::open(dir.path()).await.unwrap();
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service.clone(),
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        Arc::new(Outbox::new(service)),
-        Arc::new(StateFeed::new()),
-        clock.clone(),
-        http.clone(),
-        http,
-    ));
+    let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
     let mut reg = Registry::new();
     reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
@@ -981,22 +891,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
     use vibevalley_protocol::{Issue, IssueUpdate, Priority};
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
-    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
-        .await
-        .unwrap();
+    let (ctx, board) = open_test_board_in(dir.path()).await;
 
     // 1. Seed 120 archived closed issues + 1 parent + 1 open child to verify board window & local derivation.
     let mut archived = Vec::with_capacity(120);
@@ -1108,25 +1003,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
     use vibevalley_protocol::{Deliverable, DeliveryReceipt, IssueStatus, IssueStatusUpdateInput, Landing};
 
     let dir = tempfile::tempdir().unwrap();
-    let open_board = || async {
-        let service = Service::open(dir.path()).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-        let ctx = Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            http.clone(),
-            http,
-        ));
-        let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
-            .await
-            .unwrap();
-        (ctx, board)
-    };
+    let open_board = || open_test_board_in(dir.path());
 
     let (ctx, board) = open_board().await;
     let pr_issue = board
@@ -1243,19 +1120,7 @@ async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime(
     use vibevalley_protocol::{ActorRef, IssueStatus, IssueUpdate};
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
+    let ctx = Context::test_in(dir.path()).await;
 
     // Opened via `Board::open_work_item_board` with ZERO Runtime / SessionEngine.
     let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
@@ -1360,19 +1225,7 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
     use vibevalley_protocol::{ActorRef, IssueRelation, IssueRelationKind, IssueStatus, IssueUpdate, MilestoneKind, Priority};
 
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::open(dir.path()).await.unwrap();
-    let outbox = Arc::new(Outbox::new(service.clone()));
-    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-    let ctx = Arc::new(Context::new(
-        service,
-        TaskGroup::new(),
-        Arc::new(LiveState::new()),
-        outbox,
-        Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
-        http.clone(),
-        http,
-    ));
+    let ctx = Context::test_in(dir.path()).await;
     let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
         .await
         .unwrap();

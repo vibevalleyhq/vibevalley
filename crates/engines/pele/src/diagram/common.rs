@@ -1,7 +1,7 @@
 use crate::detect::DiagramType;
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc_text, num};
+use crate::svg::builder::{esc_text, rect_box};
 use crate::text::label::{Label, layout_label};
 use crate::{IconResolver, RenderOptions, Rendered};
 
@@ -344,12 +344,9 @@ pub fn parse_generic_types(input: &str) -> String {
 pub fn icon_svg(name: &str, x: f64, y: f64, side: f64, icons: Option<&IconResolver<'_>>) -> String {
     let inner = icons.and_then(|f| f(name)).unwrap_or_default();
     format!(
-        r#"<svg class="pele-icon" data-icon="{}" x="{}" y="{}" width="{}" height="{}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>"#,
+        r#"<svg class="pele-icon" data-icon="{}" {} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>"#,
         esc_text(name),
-        num(x),
-        num(y),
-        num(side),
-        num(side),
+        rect_box(x, y, side, side)
     )
 }
 
@@ -676,6 +673,33 @@ pub fn scan_directive(src: &str, at: usize, dead: &mut bool) -> Option<usize> {
     None
 }
 
+pub fn scan_hidden(src: &str, at: usize, dead_yaml: &mut bool, dead_dir: &mut bool) -> Option<usize> {
+    let b = *src.as_bytes().get(at)?;
+    if matches!(b, b'\t' | b' ') {
+        if let Some(end) = scan_directive(src, at, dead_dir) {
+            return Some(end);
+        }
+        if let Some(end) = scan_single_line_comment(src, at) {
+            return Some(end);
+        }
+        if let Some(end) = scan_whitespace(src, at) {
+            return Some(end);
+        }
+    } else if b == b'-' {
+        if let Some(end) = scan_yaml_block(src, at, dead_yaml) {
+            return Some(end);
+        }
+    } else if b == b'%' {
+        if let Some(end) = scan_directive(src, at, dead_dir) {
+            return Some(end);
+        }
+        if let Some(end) = scan_single_line_comment(src, at) {
+            return Some(end);
+        }
+    }
+    None
+}
+
 /// Token stream emitted by Chevrotain-style lexers.
 pub struct TokenStream<'a, K: Copy + Eq> {
     pub kinds: Vec<Option<K>>,
@@ -760,4 +784,286 @@ impl<'a, K: Copy + Eq> TokenReader<'a, K> {
             self.origin,
         )
     }
+}
+
+pub struct TokenBuilder<'a, K: Copy + Eq> {
+    pub kinds: Vec<Option<K>>,
+    pub starts: Vec<usize>,
+    pub ends: Vec<usize>,
+    pub src: &'a str,
+}
+
+impl<'a, K: Copy + Eq> TokenBuilder<'a, K> {
+    pub fn new(src: &'a str) -> Self {
+        Self {
+            kinds: Vec::new(),
+            starts: Vec::new(),
+            ends: Vec::new(),
+            src,
+        }
+    }
+
+    #[inline]
+    pub fn push(&mut self, kind: K, start: usize, end: usize) {
+        self.kinds.push(Some(kind));
+        self.starts.push(start);
+        self.ends.push(end);
+    }
+
+    #[inline]
+    pub fn try_push(&mut self, kind: K, end: Option<usize>, p: &mut usize) -> bool {
+        if let Some(end) = end {
+            self.push(kind, *p, end);
+            *p = end;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn finish(mut self) -> TokenStream<'a, K> {
+        let n = self.src.len();
+        self.kinds.push(None);
+        self.starts.push(n);
+        self.ends.push(n);
+        TokenStream {
+            kinds: self.kinds,
+            starts: self.starts,
+            ends: self.ends,
+            src: self.src,
+        }
+    }
+}
+
+#[inline]
+pub fn next_char(src: &str, p: usize) -> Option<(char, usize)> {
+    let ch = src[p..].chars().next()?;
+    Some((ch, ch.len_utf8()))
+}
+
+#[inline]
+pub fn is_space_at(src: &str, p: usize) -> bool {
+    let bytes = src.as_bytes();
+    if p >= bytes.len() {
+        return false;
+    }
+    let b = bytes[p];
+    if b < 128 {
+        matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+    } else {
+        next_char(src, p).is_some_and(|(ch, _)| crate::util::chars::is_space_char(ch))
+    }
+}
+
+pub fn skip_spaces(src: &str, mut p: usize) -> usize {
+    let bytes = src.as_bytes();
+    let n = bytes.len();
+    while p < n {
+        let b = bytes[p];
+        if b < 128 {
+            if matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+                p += 1;
+            } else {
+                break;
+            }
+        } else if let Some((ch, len)) = next_char(src, p)
+            && crate::util::chars::is_space_char(ch)
+        {
+            p += len;
+        } else {
+            break;
+        }
+    }
+    p
+}
+
+pub fn skip_hspaces(src: &str, mut p: usize) -> usize {
+    let bytes = src.as_bytes();
+    let n = bytes.len();
+    while p < n {
+        let b = bytes[p];
+        if b < 128 {
+            if matches!(b, b' ' | b'\t' | 0x0b | 0x0c) {
+                p += 1;
+            } else {
+                break;
+            }
+        } else if let Some((ch, len)) = next_char(src, p)
+            && crate::util::chars::is_space_char(ch)
+            && ch != '\n'
+            && ch != '\r'
+        {
+            p += len;
+        } else {
+            break;
+        }
+    }
+    p
+}
+
+pub fn find_line_end(src: &str, mut p: usize) -> usize {
+    let bytes = src.as_bytes();
+    let n = bytes.len();
+    while p < n {
+        let b = bytes[p];
+        if b == b'\n' || b == b'\r' {
+            break;
+        }
+        if b >= 128 {
+            if let Some((ch, len)) = next_char(src, p) {
+                if ch == '\u{2028}' || ch == '\u{2029}' {
+                    break;
+                }
+                p += len;
+                continue;
+            }
+            break;
+        }
+        p += 1;
+    }
+    p
+}
+
+pub fn match_acc_header(src: &str, p: usize, kw: &str, delim: u8) -> Option<usize> {
+    if !src[p..].starts_with(kw) {
+        return None;
+    }
+    let q = skip_spaces(src, p + kw.len());
+    if src.as_bytes().get(q) != Some(&delim) {
+        return None;
+    }
+    Some(skip_spaces(src, q + 1))
+}
+
+pub fn match_kw_space(src: &str, p: usize, kw: &str) -> Option<usize> {
+    if !src[p..].starts_with(kw) {
+        return None;
+    }
+    let after = p + kw.len();
+    let end = skip_spaces(src, after);
+    (end > after).then_some(end)
+}
+
+pub fn match_nodir(src: &str, p: usize) -> Option<usize> {
+    let end = skip_spaces(src, p);
+    let last_nl = src[p..end].rfind('\n')?;
+    Some(p + last_nl + 1)
+}
+
+pub fn match_dir(src: &str, p: usize) -> Option<usize> {
+    let q = skip_spaces(src, p);
+    let bytes = src.as_bytes();
+    for code in ["LR", "RL", "TB", "BT", "TD", "BR"] {
+        if src[q..].starts_with(code) {
+            let after = q + 2;
+            let next_word = bytes.get(after).is_some_and(|&b| crate::util::chars::is_word(b as u32));
+            if !next_word {
+                return Some(after);
+            }
+        }
+    }
+    if matches!(bytes.get(q), Some(b'<' | b'>' | b'^')) {
+        return Some(q + 1);
+    }
+    if bytes.get(q) == Some(&b'v') {
+        let after = q + 1;
+        let next_word = bytes.get(after).is_some_and(|&b| crate::util::chars::is_word(b as u32));
+        if !next_word {
+            return Some(after);
+        }
+    }
+    None
+}
+
+pub fn match_empty_call(src: &str, p: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    if bytes.get(p) != Some(&b'(') {
+        return None;
+    }
+    let q = skip_spaces(src, p + 1);
+    if bytes.get(q) == Some(&b')') { Some(q + 1) } else { None }
+}
+
+pub fn replace_nl_spaces(s: &str) -> String {
+    if !s.contains('\n') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        if s.as_bytes()[i] == b'\n' {
+            out.push_str("<br/>");
+            i = skip_spaces(s, i + 1);
+        } else {
+            let (ch, len) = next_char(s, i).unwrap();
+            out.push(ch);
+            i += len;
+        }
+    }
+    out
+}
+
+pub fn scan_id_hyphen(src: &str, at: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    if !crate::util::chars::is_word(*bytes.get(at)? as u32) {
+        return None;
+    }
+    let mut p = at + 1;
+    let mut last_word = p;
+    while p < bytes.len() && (crate::util::chars::is_word(bytes[p] as u32) || bytes[p] == b'-') {
+        if crate::util::chars::is_word(bytes[p] as u32) {
+            last_word = p + 1;
+        }
+        p += 1;
+    }
+    Some(last_word)
+}
+
+macro_rules! define_tok_enum {
+    ($vis:vis enum $name:ident, $fn_name:ident { $($variant:ident => $label:literal),* $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        $vis enum $name {
+            $($variant,)*
+        }
+
+        fn $fn_name(k: $name) -> &'static str {
+            match k {
+                $($name::$variant => $label,)*
+            }
+        }
+    };
+}
+pub(crate) use define_tok_enum;
+
+macro_rules! define_named_token {
+    ($(#[$meta:meta])* $vis:vis enum $name:ident { $($variant:ident $(= $disc:expr)? => $label:literal),* $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        $(#[$meta])*
+        $vis enum $name {
+            $($variant $(= $disc)?,)*
+        }
+
+        impl $name {
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $label,)*
+                }
+            }
+        }
+    };
+}
+pub(crate) use define_named_token;
+
+pub fn normalize_acc_description(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        out.push(ch);
+        if ch == '\n' {
+            while chars.peek().is_some_and(|&c| crate::util::chars::is_space_char(c)) {
+                chars.next();
+            }
+        }
+    }
+    out.trim().to_string()
 }

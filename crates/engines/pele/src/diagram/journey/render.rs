@@ -4,8 +4,7 @@ use crate::Rendered;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{fit_label, plain_label, turn_to_fit};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{circle_box, esc_text, label_svg, num, rect_box, translate_attr, xy_attrs};
 use crate::svg::theme::SvgTheme;
 use crate::text::label::Label;
 
@@ -63,16 +62,15 @@ impl Mood {
 
 fn face_svg(x: f64, y: f64, mood: Mood, theme: &SvgTheme) -> String {
     format!(
-        r#"<g class="pele-face pele-face-{}" transform="translate({},{})"><circle r="{}" fill="{}" stroke="{}"/><g fill="{}">{EYES}</g><path d="{}" fill="none" stroke="{}" stroke-linecap="round"/></g>"#,
+        r#"<g class="pele-face pele-face-{}" {}><circle r="{}" fill="{}" stroke="{}"/><g fill="{}">{EYES}</g><path d="{}" fill="none" stroke="{}" stroke-linecap="round"/></g>"#,
         mood.class_name(),
-        num(x),
-        num(y),
+        translate_attr(x, y),
         num(FACE),
         theme.bg(),
         theme.line(),
         theme.line(),
         mood.mouth_path(),
-        theme.line(),
+        theme.line()
     )
 }
 
@@ -245,25 +243,20 @@ fn draw(model: &JourneyModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
                 let offset = (k as f64 - (people.len() as f64 - 1.0) / 2.0) * step;
                 let series = actor.get(name).copied().unwrap_or(0);
                 dots.push_str(&format!(
-                    r#"<circle class="pele-actor" cx="{}" cy="{}" r="{}" fill="{}" stroke="{}"><title>{}</title></circle>"#,
-                    num(cx + offset),
-                    num(cards_y + card_h - PAD_Y - DOT),
-                    num(DOT),
+                    r#"<circle class="pele-actor" {} fill="{}" stroke="{}"><title>{}</title></circle>"#,
+                    circle_box(cx + offset, cards_y + card_h - PAD_Y - DOT, DOT),
                     ctx.theme.series_color(series, ctx.palette),
                     ctx.theme.surface(),
-                    esc_text(name),
+                    esc_text(name)
                 ));
             }
             cards.push(format!(
-                r#"<g class="pele-node pele-task" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{rounded}/>{}{dots}</g>"#,
+                r#"<g class="pele-node pele-task" data-id="{}"><rect {} fill="{}" stroke="{}"{rounded}/>{}{dots}</g>"#,
                 esc_text(task.task.trim()),
-                num(x),
-                num(cards_y),
-                num(card_w),
-                num(card_h),
+                rect_box(x, cards_y, card_w, card_h),
                 ctx.theme.surface(),
                 ctx.theme.border(),
-                label_svg(&labels[idx], cx, cards_y + PAD_Y + text_h / 2.0, &small_attr, ctx.theme, None),
+                label_svg(&labels[idx], cx, cards_y + PAD_Y + text_h / 2.0, &small_attr, ctx.theme, None)
             ));
         }
 
@@ -289,14 +282,11 @@ fn draw(model: &JourneyModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
             let x = left + run.start as f64 * pitch;
             let w = run.count as f64 * pitch - GAP;
             body.push_str(&format!(
-                r#"<g class="pele-cluster pele-section" data-id="{}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"{rounded}/>{}{members}</g>"#,
+                r#"<g class="pele-cluster pele-section" data-id="{}"><rect {} fill="{}"{rounded}/>{}{members}</g>"#,
                 esc_text(tasks[run.start].section.trim()),
-                num(x),
-                num(top),
-                num(w),
-                num(band_h),
+                rect_box(x, top, w, band_h),
                 ctx.theme.surface_alt(),
-                label_svg(label, x + w / 2.0, top + band_h / 2.0, &sec_label_attrs, ctx.theme, None),
+                label_svg(label, x + w / 2.0, top + band_h / 2.0, &sec_label_attrs, ctx.theme, None)
             ));
         }
         bottom = chart_bottom + FACE;
@@ -309,13 +299,11 @@ fn draw(model: &JourneyModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
                 let cy = y0 + item.y + item.h / 2.0;
                 let series = actor.get(item.name.as_str()).copied().unwrap_or(0);
                 items.push_str(&format!(
-                    r#"<g class="pele-legend-item" data-id="{}"><circle cx="{}" cy="{}" r="{}" fill="{}"/>{}</g>"#,
+                    r#"<g class="pele-legend-item" data-id="{}"><circle {} fill="{}"/>{}</g>"#,
                     esc_text(&item.name),
-                    num(x0 + item.x + DOT),
-                    num(cy),
-                    num(DOT),
+                    circle_box(x0 + item.x + DOT, cy, DOT),
                     ctx.theme.series_color(series, ctx.palette),
-                    label_svg(&item.label, x0 + item.x + 2.0 * DOT + 6.0 + item.label.width / 2.0, cy, "", ctx.theme, None),
+                    label_svg(&item.label, x0 + item.x + 2.0 * DOT + 6.0 + item.label.width / 2.0, cy, "", ctx.theme, None)
                 ));
             }
             body.push_str(&format!(r#"<g class="pele-legend" font-size="{}">{items}</g>"#, num(small)));
@@ -330,27 +318,13 @@ fn draw(model: &JourneyModel, ctx: &RenderContext<'_>, down: bool) -> Rendered {
         "{}{body}",
         label_svg(&title, pad + width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
     );
-    let svg = svg_document(
+    ctx.finish(
         "journey",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }
 
 fn vertical_journey(model: &JourneyModel, ctx: &RenderContext<'_>) -> Rendered {
@@ -402,13 +376,10 @@ fn vertical_journey(model: &JourneyModel, ctx: &RenderContext<'_>) -> Rendered {
         }
         let w = room.max(label.width + 72.0);
         body.push_str(&format!(
-            r#"<g class="pele-node pele-journey-step" data-id="{index}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{rounded}/>"#,
-            num(pad),
-            num(y),
-            num(w),
-            num(h),
+            r#"<g class="pele-node pele-journey-step" data-id="{index}"><rect {} fill="{}" stroke="{}"{rounded}/>"#,
+            rect_box(pad, y, w, h),
             ctx.theme.surface(),
-            ctx.theme.border(),
+            ctx.theme.border()
         ));
         body.push_str(&label_svg(
             &label,
@@ -422,11 +393,10 @@ fn vertical_journey(model: &JourneyModel, ctx: &RenderContext<'_>) -> Rendered {
         body.push_str(&face_svg(cx, y + PAD_Y + FACE, Mood::from_score(task.score), ctx.theme));
         if !task.score.is_nan() {
             body.push_str(&format!(
-                r#"<text class="pele-journey-score" x="{}" y="{}" font-size="{}" text-anchor="middle">{}</text>"#,
-                num(cx),
-                num(y + PAD_Y + 2.0 * FACE + small),
+                r#"<text class="pele-journey-score" {} font-size="{}" text-anchor="middle">{}</text>"#,
+                xy_attrs(cx, y + PAD_Y + 2.0 * FACE + small),
                 num(small),
-                num(task.score.clamp(1.0, 5.0)),
+                num(task.score.clamp(1.0, 5.0))
             ));
         }
         let mut py = y + PAD_Y + text_h + 4.0;
@@ -434,10 +404,8 @@ fn vertical_journey(model: &JourneyModel, ctx: &RenderContext<'_>) -> Rendered {
             let ph = 16.0f64.max(person_label.height);
             let series = actors.get(name).copied().unwrap_or(0);
             body.push_str(&format!(
-                r#"<circle class="pele-actor" cx="{}" cy="{}" r="{}" fill="{}"/>{}"#,
-                num(pad + 16.0),
-                num(py + ph / 2.0),
-                num(DOT),
+                r#"<circle class="pele-actor" {} fill="{}"/>{}"#,
+                circle_box(pad + 16.0, py + ph / 2.0, DOT),
                 ctx.theme.series_color(series, ctx.palette),
                 label_svg(
                     person_label,
@@ -446,7 +414,7 @@ fn vertical_journey(model: &JourneyModel, ctx: &RenderContext<'_>) -> Rendered {
                     &actor_attrs,
                     ctx.theme,
                     None
-                ),
+                )
             ));
             py += ph + 4.0;
         }
@@ -472,25 +440,11 @@ fn vertical_journey(model: &JourneyModel, ctx: &RenderContext<'_>) -> Rendered {
         "{}{body}",
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
     );
-    let svg = svg_document(
+    ctx.finish(
         "journey",
-        total_width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

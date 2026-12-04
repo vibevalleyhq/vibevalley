@@ -1,4 +1,4 @@
-use crate::diagram::common::word_at;
+use crate::diagram::common::{is_space_at, word_at};
 use crate::util::chars::{is_space_char, is_word};
 
 use super::tokens::StateToken;
@@ -43,20 +43,6 @@ pub fn trim_js(s: &str) -> &str {
 fn next_char(src: &str, p: usize) -> Option<(char, usize)> {
     let ch = src[p..].chars().next()?;
     Some((ch, ch.len_utf8()))
-}
-
-#[inline]
-fn is_space_at(src: &str, p: usize) -> bool {
-    let bytes = src.as_bytes();
-    if p >= bytes.len() {
-        return false;
-    }
-    let b = bytes[p];
-    if b < 128 {
-        matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-    } else {
-        next_char(src, p).is_some_and(|(ch, _)| is_space_char(ch))
-    }
 }
 
 #[inline]

@@ -8,24 +8,16 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::BlockDb;
 pub use render::render_block;
 
-pub struct BlockDiagram;
-
-impl DiagramSpec for BlockDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Block
-    }
-
-    fn supports_math(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    BlockDiagram,
+    DiagramType::Block,
+    supports_math = true,
+    parse = |src, ctx| {
         let mut db = BlockDb::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -36,4 +28,4 @@ impl DiagramSpec for BlockDiagram {
         db.validate_columns()?;
         Ok(ParsedModel::Block(db))
     }
-}
+);

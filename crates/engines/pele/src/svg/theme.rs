@@ -440,6 +440,31 @@ pub struct ResolvedStyle {
     pub font_size: Option<f64>,
 }
 
+impl ResolvedStyle {
+    pub fn text_style(&self) -> crate::measure::TextStyle {
+        let mut ts = crate::measure::TextStyle::NONE;
+        if self.bold {
+            ts |= crate::measure::TextStyle::BOLD;
+        }
+        if self.italic {
+            ts |= crate::measure::TextStyle::ITALIC;
+        }
+        ts
+    }
+}
+
+pub fn resolve_combined_style(base: &[String], extra: &[String]) -> ResolvedStyle {
+    if extra.is_empty() {
+        resolve_style(base)
+    } else if base.is_empty() {
+        resolve_style(extra)
+    } else {
+        let mut combined = base.to_vec();
+        combined.extend(extra.iter().cloned());
+        resolve_style(&combined)
+    }
+}
+
 pub fn sets_fill(shape: &str) -> bool {
     shape.contains(r#""fill:"#) || shape.contains(";fill:")
 }

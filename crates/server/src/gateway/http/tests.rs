@@ -565,12 +565,18 @@ impl RemoteAuth for StaticRemoteAuth {
     }
 }
 
-struct WithRemoteAuth {
+struct WithPorts {
     inner: Arc<FakeServer>,
-    auth: Arc<dyn RemoteAuth>,
+    ports: GatewayPorts,
 }
 
-impl Server for WithRemoteAuth {
+impl WithPorts {
+    fn shared(inner: Arc<FakeServer>, ports: GatewayPorts) -> Shared {
+        Arc::new(Self { inner, ports })
+    }
+}
+
+impl Server for WithPorts {
     fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
         self.inner.clone().call_with_raw(ctx, op, payload)
     }
@@ -595,10 +601,7 @@ impl Server for WithRemoteAuth {
         self.inner.unsubscribe(id)
     }
     fn ports(&self) -> GatewayPorts {
-        GatewayPorts {
-            remote: Some(self.auth.clone()),
-            ..Default::default()
-        }
+        self.ports.clone()
     }
 }
 
@@ -612,14 +615,17 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     fake.respond("issue.list", json!([]));
     fake.respond("remote.pair.exchange", json!({ "paired": true }));
 
-    let remote_server: Shared = Arc::new(WithRemoteAuth {
-        inner: fake.clone(),
-        auth: Arc::new(StaticRemoteAuth {
-            enabled: true,
-            valid_token: "vv_dev_good",
-            scope: SCOPE_REMOTE_CLIENT,
-        }),
-    });
+    let remote_server = WithPorts::shared(
+        fake.clone(),
+        GatewayPorts {
+            remote: Some(Arc::new(StaticRemoteAuth {
+                enabled: true,
+                valid_token: "vv_dev_good",
+                scope: SCOPE_REMOTE_CLIENT,
+            })),
+            ..Default::default()
+        },
+    );
     let remote = serve_remote(remote_server.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let local = serve(remote_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
@@ -769,14 +775,17 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         assert_eq!(res.status(), 403);
         assert_eq!(res.json::<Value>().await.unwrap()["bizCode"], BizCode::Forbidden.code());
 
-        let machine_server: Shared = Arc::new(WithRemoteAuth {
-            inner: fake,
-            auth: Arc::new(StaticRemoteAuth {
-                enabled: true,
-                valid_token: "vv_dev_machine",
-                scope: SCOPE_REMOTE_MACHINE,
-            }),
-        });
+        let machine_server = WithPorts::shared(
+            fake,
+            GatewayPorts {
+                remote: Some(Arc::new(StaticRemoteAuth {
+                    enabled: true,
+                    valid_token: "vv_dev_machine",
+                    scope: SCOPE_REMOTE_MACHINE,
+                })),
+                ..Default::default()
+            },
+        );
         let machine_local = serve(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
         let res = agent()
             .get(format!("{}/api/v1/machine/ws?token=vv_dev_machine", machine_local.url()))
@@ -949,43 +958,6 @@ impl crate::gateway::api::media::MediaInputs for StaticMediaInputs {
     }
 }
 
-struct WithMediaInputs {
-    inner: Arc<FakeServer>,
-    inputs: Arc<dyn crate::gateway::api::media::MediaInputs>,
-}
-
-impl Server for WithMediaInputs {
-    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        self.inner.clone().call_with_raw(ctx, op, payload)
-    }
-    fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
-        self.inner.slice_snapshot_json(kind)
-    }
-    fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
-        self.inner.subscribe_slice(slice)
-    }
-    fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
-        self.inner.live()
-    }
-    fn subscribe_with_raw(
-        self: Arc<Self>,
-        ctx: CallerContext,
-        name: String,
-        payload: Value,
-    ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        self.inner.clone().subscribe_with_raw(ctx, name, payload)
-    }
-    fn unsubscribe(&self, id: u64) {
-        self.inner.unsubscribe(id)
-    }
-    fn ports(&self) -> GatewayPorts {
-        GatewayPorts {
-            media_input: Some(self.inputs.clone()),
-            ..Default::default()
-        }
-    }
-}
-
 #[test]
 fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_byte_policy() {
     let dir = tempfile::tempdir().unwrap();
@@ -1001,14 +973,17 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
     // 1. Non-empty file on both attachment and media::content: full 200, Range 206, OOB 416.
     let fake = Arc::new(FakeServer::new());
     fake.respond("attachment.file", json!({ "path": non_empty_path, "type": "image/png", "name": raw_name }));
-    let media_server: Shared = Arc::new(WithMediaInputs {
-        inner: fake.clone(),
-        inputs: Arc::new(StaticMediaInputs {
-            path: non_empty_path.clone(),
-            content_type: "image/png".into(),
-            name: raw_name.into(),
-        }),
-    });
+    let media_server = WithPorts::shared(
+        fake.clone(),
+        GatewayPorts {
+            media_input: Some(Arc::new(StaticMediaInputs {
+                path: non_empty_path.clone(),
+                content_type: "image/png".into(),
+                name: raw_name.into(),
+            })),
+            ..Default::default()
+        },
+    );
     let l = serve(media_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
     vibevalley_kit::rt::block_on(async {
@@ -1056,14 +1031,17 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
     // 2. 0-byte file on both attachment and media::content: 200 (no Range) with headers, 416 (with Range).
     let empty_fake = Arc::new(FakeServer::new());
     empty_fake.respond("attachment.file", json!({ "path": empty_path, "type": "text/plain", "name": raw_name }));
-    let empty_server: Shared = Arc::new(WithMediaInputs {
-        inner: empty_fake,
-        inputs: Arc::new(StaticMediaInputs {
-            path: empty_path,
-            content_type: "text/plain".into(),
-            name: raw_name.into(),
-        }),
-    });
+    let empty_server = WithPorts::shared(
+        empty_fake,
+        GatewayPorts {
+            media_input: Some(Arc::new(StaticMediaInputs {
+                path: empty_path,
+                content_type: "text/plain".into(),
+                name: raw_name.into(),
+            })),
+            ..Default::default()
+        },
+    );
     let l_empty = serve(empty_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
     vibevalley_kit::rt::block_on(async {
@@ -1194,45 +1172,14 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         }
     }
 
-    struct WithMcpDoor {
-        inner: Arc<FakeServer>,
-        door: Arc<GatewayMcpDoor>,
-    }
-
-    impl Server for WithMcpDoor {
-        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            self.inner.clone().call_with_raw(ctx, op, payload)
-        }
-        fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
-            self.inner.slice_snapshot_json(kind)
-        }
-        fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
-            self.inner.live()
-        }
-        fn subscribe_with_raw(
-            self: Arc<Self>,
-            ctx: CallerContext,
-            name: String,
-            payload: Value,
-        ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            self.inner.clone().subscribe_with_raw(ctx, name, payload)
-        }
-        fn unsubscribe(&self, id: u64) {
-            self.inner.unsubscribe(id)
-        }
-        fn ports(&self) -> GatewayPorts {
-            GatewayPorts {
-                mcp: Some(self.door.clone()),
-                ..Default::default()
-            }
-        }
-    }
-
     let door = Arc::new(GatewayMcpDoor { skills: builtin_note_skills() });
-    let server: Shared = Arc::new(WithMcpDoor {
-        inner: Arc::new(FakeServer::new()),
-        door,
-    });
+    let server = WithPorts::shared(
+        Arc::new(FakeServer::new()),
+        GatewayPorts {
+            mcp: Some(door),
+            ..Default::default()
+        },
+    );
     let listener = serve(server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let mcp_url = format!("{}/mcp", listener.url());
 
@@ -1384,41 +1331,6 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
             })
         }
     }
-    struct RemoteMediaServer {
-        inner: Arc<FakeServer>,
-        auth: Arc<dyn RemoteAuth>,
-        media: crate::gateway::api::media::SharedMediaInputs,
-    }
-    impl Server for RemoteMediaServer {
-        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            self.inner.clone().call_with_raw(ctx, op, payload)
-        }
-        fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
-            self.inner.slice_snapshot_json(kind)
-        }
-        fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
-            self.inner.live()
-        }
-        fn subscribe_with_raw(
-            self: Arc<Self>,
-            ctx: CallerContext,
-            name: String,
-            payload: Value,
-        ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            self.inner.clone().subscribe_with_raw(ctx, name, payload)
-        }
-        fn unsubscribe(&self, id: u64) {
-            self.inner.unsubscribe(id)
-        }
-        fn ports(&self) -> GatewayPorts {
-            GatewayPorts {
-                remote: Some(self.auth.clone()),
-                media_input: Some(self.media.clone()),
-                ..Default::default()
-            }
-        }
-    }
-
     let dir = tempfile::tempdir().unwrap();
     let media_file = dir.path().join("sample.bin");
     std::fs::write(&media_file, b"0123456789abcdef").unwrap();
@@ -1426,15 +1338,18 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     let port: crate::gateway::api::media::SharedMediaInputs = Arc::new(StubMediaPort { file: media_file });
 
     // Client scope gets 200 full body and 206 Range via signed URL and Bearer (and rejects ?token=).
-    let client_server: Shared = Arc::new(RemoteMediaServer {
-        inner: Arc::new(FakeServer::new()),
-        auth: Arc::new(StaticRemoteAuth {
-            enabled: true,
-            valid_token: "vv_dev_good",
-            scope: SCOPE_REMOTE_CLIENT,
-        }),
-        media: port.clone(),
-    });
+    let client_server = WithPorts::shared(
+        Arc::new(FakeServer::new()),
+        GatewayPorts {
+            remote: Some(Arc::new(StaticRemoteAuth {
+                enabled: true,
+                valid_token: "vv_dev_good",
+                scope: SCOPE_REMOTE_CLIENT,
+            })),
+            media_input: Some(port.clone()),
+            ..Default::default()
+        },
+    );
     let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let content_path = format!("/api/v1/media/input/{media_id}/content");
     vibevalley_kit::rt::block_on(async {
@@ -1465,15 +1380,18 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     });
 
     // Machine scope is rejected with 403 across content, upload, and speech routes.
-    let machine_server: Shared = Arc::new(RemoteMediaServer {
-        inner: Arc::new(FakeServer::new()),
-        auth: Arc::new(StaticRemoteAuth {
-            enabled: true,
-            valid_token: "vv_dev_machine",
-            scope: SCOPE_REMOTE_MACHINE,
-        }),
-        media: port,
-    });
+    let machine_server = WithPorts::shared(
+        Arc::new(FakeServer::new()),
+        GatewayPorts {
+            remote: Some(Arc::new(StaticRemoteAuth {
+                enabled: true,
+                valid_token: "vv_dev_machine",
+                scope: SCOPE_REMOTE_MACHINE,
+            })),
+            media_input: Some(port),
+            ..Default::default()
+        },
+    );
     let machine_remote = serve_remote(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
     vibevalley_kit::rt::block_on(async {
         let res = agent()

@@ -52,7 +52,48 @@ pub struct ExecutedAgentCellOutcome {
     pub spawned_issue_id: Option<String>,
 }
 
+fn find_sheet_idx(doc: &BaseDocument, sheet_id: Option<&str>) -> Result<usize, ApiError> {
+    match sheet_id {
+        Some(sid) => doc
+            .sheets
+            .iter()
+            .position(|s| s.id == sid)
+            .ok_or_else(|| refused(format!("sheet {sid} not found"))),
+        None if doc.sheets.is_empty() => Err(refused("base has no sheets")),
+        None => Ok(0),
+    }
+}
+
+fn default_cells(columns: &[BaseColumn]) -> BTreeMap<String, BaseCellValue> {
+    columns
+        .iter()
+        .filter_map(|c| c.default_value.as_ref().map(|dv| (c.id.clone(), dv.clone())))
+        .collect()
+}
+
+fn reorder_by_id<T>(items: &mut Vec<T>, ordered_ids: &[String], id_of: impl Fn(&T) -> String) {
+    let mut by_id: HashMap<String, T> = items.drain(..).map(|x| (id_of(&x), x)).collect();
+    let mut next = Vec::with_capacity(by_id.len());
+    for id in ordered_ids {
+        if let Some(item) = by_id.remove(id) {
+            next.push(item);
+        }
+    }
+    next.extend(by_id.into_values());
+    *items = next;
+}
+
 impl NoteManager {
+    async fn base_view_for(&self, id: &str, sheet_id: Option<String>, view_id: Option<String>) -> Result<BaseViewSnapshot, ApiError> {
+        self.base_view(&BaseViewRequest {
+            query: None,
+            id: id.to_owned(),
+            sheet_id,
+            view_id,
+        })
+        .await
+    }
+
     pub(super) async fn load_base_doc(&self, id: &str) -> Result<BaseDocument, ApiError> {
         let row = self.row(id).await?;
         let ty = row.note_type;
@@ -359,28 +400,12 @@ impl NoteManager {
         let now = self.host.now();
         let gen_id = new_id("row");
 
-        let sheet_ref = match req.sheet_id.as_deref() {
-            Some(sid) => doc
-                .sheets
-                .iter()
-                .find(|s| s.id == sid)
-                .ok_or_else(|| refused(format!("sheet {sid} not found")))?,
-            None => doc.sheets.first().ok_or_else(|| refused("base has no sheets"))?,
-        };
+        let sheet_ref = &doc.sheets[find_sheet_idx(&doc, req.sheet_id.as_deref())?];
         let target_row_id = req.row_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let mut merged_cells = if let Some(rid) = target_row_id
-            && let Some(existing) = sheet_ref.rows.iter().find(|r| r.id == rid)
-        {
-            existing.cells.clone()
-        } else {
-            let mut defs = BTreeMap::new();
-            for col in &sheet_ref.columns {
-                if let Some(dv) = &col.default_value {
-                    defs.insert(col.id.clone(), dv.clone());
-                }
-            }
-            defs
-        };
+        let mut merged_cells = target_row_id
+            .and_then(|rid| sheet_ref.rows.iter().find(|r| r.id == rid))
+            .map(|existing| existing.cells.clone())
+            .unwrap_or_else(|| default_cells(&sheet_ref.columns));
         for (k, v) in &req.cells {
             merged_cells.insert(k.clone(), v.clone());
         }
@@ -399,27 +424,14 @@ impl NoteManager {
         self.sync_base_row_to_doc_annotation(maker, &doc, &sheet_id, &row_id, req.origin.as_deref())
             .await;
 
-        self.base_view(&BaseViewRequest {
-            query: None,
-            id: req.id.clone(),
-            sheet_id: Some(sheet_id),
-            view_id: None,
-        })
-        .await
+        self.base_view_for(&req.id, Some(sheet_id), None).await
     }
 
     /// Validates target sheet & `AgentAction` column and prepares rendered prompts per target row.
     pub async fn prepare_base_agent_column(&self, req: &BaseRunAgentColumnRequest) -> Result<PreparedAgentColumnRun, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let doc = self.load_base_doc(&req.id).await?;
-        let sheet = match req.sheet_id.as_deref() {
-            Some(sid) => doc
-                .sheets
-                .iter()
-                .find(|s| s.id == sid)
-                .ok_or_else(|| refused(format!("sheet {sid} not found")))?,
-            None => doc.sheets.first().ok_or_else(|| refused("base has no sheets"))?,
-        };
+        let sheet = &doc.sheets[find_sheet_idx(&doc, req.sheet_id.as_deref())?];
         let col = sheet
             .columns
             .iter()
@@ -582,14 +594,7 @@ impl NoteManager {
                 },
             )
             .await?;
-        let snapshot = self
-            .base_view(&BaseViewRequest {
-                query: None,
-                id: note.id.clone(),
-                sheet_id: None,
-                view_id: None,
-            })
-            .await?;
+        let snapshot = self.base_view_for(&note.id, None, None).await?;
         Ok(BaseCreateResult { note, snapshot })
     }
 
@@ -597,14 +602,8 @@ impl NoteManager {
     pub async fn base_column_mutate(&self, maker: &Maker, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let mut doc = self.load_base_doc(&req.id).await?;
-        let sheet = match req.sheet_id.as_deref() {
-            Some(sid) => doc
-                .sheets
-                .iter_mut()
-                .find(|s| s.id == sid)
-                .ok_or_else(|| refused(format!("sheet {sid} not found")))?,
-            None => doc.sheets.first_mut().ok_or_else(|| refused("base has no sheets"))?,
-        };
+        let sheet_idx = find_sheet_idx(&doc, req.sheet_id.as_deref())?;
+        let sheet = &mut doc.sheets[sheet_idx];
         let sheet_id = sheet.id.clone();
 
         match req.op {
@@ -707,17 +706,7 @@ impl NoteManager {
             }
             BaseMutateOp::Reorder => {
                 let ordered_ids = req.column_ids.as_deref().ok_or_else(|| refused("columnIds is required for reorder"))?;
-                let mut by_id: HashMap<String, BaseColumn> = sheet.columns.drain(..).map(|c| (c.id.clone(), c)).collect();
-                let mut next = Vec::with_capacity(by_id.len());
-                for id in ordered_ids {
-                    if let Some(col) = by_id.remove(id) {
-                        next.push(col);
-                    }
-                }
-                for (_, col) in by_id {
-                    next.push(col);
-                }
-                sheet.columns = next;
+                reorder_by_id(&mut sheet.columns, ordered_ids, |c| c.id.clone());
                 for view in &mut sheet.views {
                     if view.column_order.is_some() {
                         view.column_order = Some(ordered_ids.to_vec());
@@ -727,27 +716,15 @@ impl NoteManager {
         }
 
         self.save_base_doc(maker, &req.id, &doc, req.origin.clone(), "Mutate base schema").await?;
-        self.base_view(&BaseViewRequest {
-            query: None,
-            id: req.id.clone(),
-            sheet_id: Some(sheet_id),
-            view_id: None,
-        })
-        .await
+        self.base_view_for(&req.id, Some(sheet_id), None).await
     }
 
     /// Atomically adds, updates, deletes, or reorders views and sheet decoration on a Base sheet.
     pub async fn base_view_mutate(&self, maker: &Maker, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes(&req.id).await;
         let mut doc = self.load_base_doc(&req.id).await?;
-        let sheet = match req.sheet_id.as_deref() {
-            Some(sid) => doc
-                .sheets
-                .iter_mut()
-                .find(|s| s.id == sid)
-                .ok_or_else(|| refused(format!("sheet {sid} not found")))?,
-            None => doc.sheets.first_mut().ok_or_else(|| refused("base has no sheets"))?,
-        };
+        let sheet_idx = find_sheet_idx(&doc, req.sheet_id.as_deref())?;
+        let sheet = &mut doc.sheets[sheet_idx];
         let sheet_id = sheet.id.clone();
 
         if let Some(dec) = &req.sheet_decoration {
@@ -824,13 +801,7 @@ impl NoteManager {
         }
 
         self.save_base_doc(maker, &req.id, &doc, req.origin.clone(), "Mutate base view").await?;
-        self.base_view(&BaseViewRequest {
-            query: None,
-            id: req.id.clone(),
-            sheet_id: Some(sheet_id),
-            view_id: target_view_id,
-        })
-        .await
+        self.base_view_for(&req.id, Some(sheet_id), target_view_id).await
     }
 
     /// Atomically adds, updates, deletes, or reorders Base rows with schema validation and Row=Page Doc lifecycle.
@@ -839,20 +810,7 @@ impl NoteManager {
         let base_row = self.row(&req.id).await?;
         let mut doc = self.load_base_doc(&req.id).await?;
         let now = self.host.now();
-
-        let sheet_idx = match req.sheet_id.as_deref() {
-            Some(sid) => doc
-                .sheets
-                .iter()
-                .position(|s| s.id == sid)
-                .ok_or_else(|| refused(format!("sheet {sid} not found")))?,
-            None => {
-                if doc.sheets.is_empty() {
-                    return Err(refused("base has no sheets"));
-                }
-                0
-            }
-        };
+        let sheet_idx = find_sheet_idx(&doc, req.sheet_id.as_deref())?;
         let sheet_id = doc.sheets[sheet_idx].id.clone();
         ensure_primary_column(&mut doc.sheets[sheet_idx]);
 
@@ -869,17 +827,9 @@ impl NoteManager {
                         return Err(refused(format!("row '{}' not found", row_id_opt.unwrap_or(""))));
                     }
 
-                    let mut merged_cells = if let Some(idx) = existing_idx {
-                        doc.sheets[sheet_idx].rows[idx].cells.clone()
-                    } else {
-                        let mut defs = BTreeMap::new();
-                        for col in &doc.sheets[sheet_idx].columns {
-                            if let Some(dv) = &col.default_value {
-                                defs.insert(col.id.clone(), dv.clone());
-                            }
-                        }
-                        defs
-                    };
+                    let mut merged_cells = existing_idx
+                        .map(|idx| doc.sheets[sheet_idx].rows[idx].cells.clone())
+                        .unwrap_or_else(|| default_cells(&doc.sheets[sheet_idx].columns));
                     for (k, v) in &item.cells {
                         merged_cells.insert(k.clone(), v.clone());
                     }
@@ -950,17 +900,7 @@ impl NoteManager {
             }
             BaseMutateOp::Reorder => {
                 let row_ids = req.row_ids.as_deref().ok_or_else(|| refused("rowIds is required for reorder"))?;
-                let mut by_id: HashMap<String, BaseRow> = doc.sheets[sheet_idx].rows.drain(..).map(|r| (r.id.clone(), r)).collect();
-                let mut next = Vec::with_capacity(by_id.len());
-                for id in row_ids {
-                    if let Some(r) = by_id.remove(id) {
-                        next.push(r);
-                    }
-                }
-                for (_, r) in by_id {
-                    next.push(r);
-                }
-                doc.sheets[sheet_idx].rows = next;
+                reorder_by_id(&mut doc.sheets[sheet_idx].rows, row_ids, |r| r.id.clone());
             }
         }
 
@@ -980,12 +920,6 @@ impl NoteManager {
             }
         }
 
-        self.base_view(&BaseViewRequest {
-            query: None,
-            id: req.id.clone(),
-            sheet_id: Some(sheet_id),
-            view_id: None,
-        })
-        .await
+        self.base_view_for(&req.id, Some(sheet_id), None).await
     }
 }

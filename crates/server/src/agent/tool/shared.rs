@@ -685,8 +685,13 @@ pub(super) async fn create_base_with_links(
     tools.note.base_create(maker, &req).await
 }
 
-pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, req: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
-    let plan = tools.note.prepare_base_agent_column(req).await?;
+pub(crate) async fn execute_base_agent_column(
+    note: &NoteManager,
+    board: &crate::issue::Board,
+    maker: &Maker,
+    req: &BaseRunAgentColumnRequest,
+) -> Result<BaseRunAgentColumnResult, ApiError> {
+    let plan = note.prepare_base_agent_column(req).await?;
     let mut outcomes = Vec::with_capacity(plan.tasks.len());
     for task in &plan.tasks {
         let mut outcome = ExecutedAgentCellOutcome {
@@ -699,8 +704,7 @@ pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, r
             spawned_issue_id: None,
         };
         if let Some(repo) = &task.spawn_issue_repo {
-            match tools
-                .issue
+            match board
                 .create(NewIssue {
                     title: task.row_title.clone(),
                     description: task.rendered_prompt.clone(),
@@ -723,7 +727,23 @@ pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, r
         }
         outcomes.push(outcome);
     }
-    tools.note.apply_base_agent_column_outcomes(maker, &plan, &outcomes).await
+    note.apply_base_agent_column_outcomes(maker, &plan, &outcomes).await
+}
+
+pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, req: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
+    execute_base_agent_column(&tools.note, &tools.issue, maker, req).await
+}
+
+macro_rules! note_mut_tool {
+    ($fn_name:ident, $method:ident, $req:ty, $res:ty, req_fields: [$($rf:ident => $rn:literal),*], trim: [$($tf:ident),*]) => {
+        pub(super) async fn $fn_name(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: $req) -> Result<$res, String> {
+            req.id = require_non_empty(tool_name, "id", &req.id)?;
+            $(req.$rf = require_non_empty(tool_name, $rn, &req.$rf)?;)*
+            let maker = caller.prepare_origin(&mut req.origin);
+            $(req.$tf = non_empty_trimmed(req.$tf);)*
+            tools.note.$method(&maker, &req).await.for_caller(caller)
+        }
+    };
 }
 
 pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, id: &str) -> Result<DocView, String> {
@@ -731,131 +751,22 @@ pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool
     tools.note.doc_view(&id).await.for_caller(caller)
 }
 
-pub(super) async fn doc_append_block(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteDocAppendBlockRequest,
-) -> Result<DocView, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    req.after_block_id = non_empty_trimmed(req.after_block_id);
-    tools.note.doc_append_block(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn canvas_allocate_frame(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteCanvasAllocateFrameRequest,
-) -> Result<NoteCanvasFrameResult, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    req.title = require_non_empty(tool_name, "title", &req.title)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    tools.note.canvas_allocate_frame(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn canvas_draw_flowchart(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteCanvasDrawFlowchartRequest,
-) -> Result<NoteCanvasMutationResult, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    tools.note.canvas_draw_flowchart(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn canvas_add_sticky(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteCanvasAddStickyRequest,
-) -> Result<NoteCanvasMutationResult, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    req.title = require_non_empty(tool_name, "title", &req.title)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    tools.note.canvas_add_sticky(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn canvas_pin_image(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteCanvasPinImageRequest,
-) -> Result<NoteCanvasMutationResult, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    tools.note.canvas_pin_image(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn canvas_apply_template(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteCanvasApplyTemplateRequest,
-) -> Result<NoteCanvasApplyTemplateResult, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    tools.note.canvas_apply_template(&maker, &req).await.for_caller(caller)
-}
+note_mut_tool!(doc_append_block, doc_append_block, NoteDocAppendBlockRequest, DocView, req_fields: [], trim: [after_block_id]);
+note_mut_tool!(canvas_allocate_frame, canvas_allocate_frame, NoteCanvasAllocateFrameRequest, NoteCanvasFrameResult, req_fields: [title => "title"], trim: []);
+note_mut_tool!(canvas_draw_flowchart, canvas_draw_flowchart, NoteCanvasDrawFlowchartRequest, NoteCanvasMutationResult, req_fields: [], trim: []);
+note_mut_tool!(canvas_add_sticky, canvas_add_sticky, NoteCanvasAddStickyRequest, NoteCanvasMutationResult, req_fields: [title => "title"], trim: []);
+note_mut_tool!(canvas_pin_image, canvas_pin_image, NoteCanvasPinImageRequest, NoteCanvasMutationResult, req_fields: [], trim: []);
+note_mut_tool!(canvas_apply_template, canvas_apply_template, NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult, req_fields: [], trim: []);
+note_mut_tool!(base_column_mutate, base_column_mutate, BaseColumnMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id, column_id]);
+note_mut_tool!(base_view_mutate, base_view_mutate, BaseViewMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id, view_id]);
+note_mut_tool!(base_row_mutate, base_row_mutate, BaseRowMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id]);
+note_mut_tool!(base_upsert_row, base_upsert_row, BaseUpsertRowRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id, row_id]);
 
 pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.view_id = non_empty_trimmed(req.view_id);
     tools.note.base_view(&req).await.for_caller(caller)
-}
-
-pub(super) async fn base_column_mutate(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: BaseColumnMutateRequest,
-) -> Result<BaseViewSnapshot, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.column_id = non_empty_trimmed(req.column_id);
-    tools.note.base_column_mutate(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn base_view_mutate(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: BaseViewMutateRequest,
-) -> Result<BaseViewSnapshot, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.view_id = non_empty_trimmed(req.view_id);
-    tools.note.base_view_mutate(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn base_row_mutate(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: BaseRowMutateRequest,
-) -> Result<BaseViewSnapshot, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    tools.note.base_row_mutate(&maker, &req).await.for_caller(caller)
-}
-
-pub(super) async fn base_upsert_row(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: BaseUpsertRowRequest,
-) -> Result<BaseViewSnapshot, String> {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let maker = caller.prepare_origin(&mut req.origin);
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.row_id = non_empty_trimmed(req.row_id);
-    tools.note.base_upsert_row(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_run_agent_column(

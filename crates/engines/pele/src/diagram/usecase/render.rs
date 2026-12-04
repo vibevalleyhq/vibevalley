@@ -5,15 +5,13 @@ use crate::diagram::common::{runs_across, turn_to_fit};
 use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, shift_layout};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr, xy_attrs};
 use crate::svg::cluster::{Crossings, mark_crossings};
 use crate::svg::edges::{EdgePath, Fill, FillRelation, casing, casings_svg, edge_label_svg, fill_under, marker, marker_trim, route_path};
 use crate::svg::ink::{extract_css_prop, ink, ink_fill, paints};
-use crate::svg::root::{Accessible, svg_document};
-use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_style, sets_fill};
+use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, resolve_style, sets_fill};
 use crate::svg::title::title_label;
 use crate::text::label::{Label, layout_label};
-use crate::util::yaml::YamlValue;
 use crate::{IconResolver, Rendered};
 
 use super::graph::{EdgePattern, UsecaseEdgeKind, UsecaseGraphEdge, UsecaseGraphNode, UsecaseNodeShape, build_usecase_graph};
@@ -57,10 +55,7 @@ struct View {
 }
 
 fn number_option(ctx: &RenderContext<'_>, key: &str, fallback: f64) -> f64 {
-    match ctx.config.section("usecase").and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
-        Some(v) if v > 0.0 => v.min(2000.0),
-        _ => fallback,
-    }
+    ctx.config.section_f64_pos("usecase", key, fallback, 2000.0)
 }
 
 /// A plain label is shown as written: no tags, no markdown, no `\n` breaks.
@@ -336,20 +331,8 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
     let mut cnodes: Vec<CNode> = Vec::with_capacity(graph.nodes.len());
 
     for node in graph.nodes {
-        let style = if node.css_styles.is_empty() {
-            resolve_style(&node.css_compiled_styles)
-        } else {
-            let mut combined = node.css_compiled_styles.clone();
-            combined.extend(node.css_styles.iter().cloned());
-            resolve_style(&combined)
-        };
-        let mut base = TextStyle::NONE;
-        if style.bold {
-            base |= TextStyle::BOLD;
-        }
-        if style.italic {
-            base |= TextStyle::ITALIC;
-        }
+        let style = resolve_combined_style(&node.css_compiled_styles, &node.css_styles);
+        let base = style.text_style();
         let font_size = style.font_size.unwrap_or(size);
         let markdown = node.label_type == LabelType::Markdown;
         let stereo_text = node.stereotype.as_deref().map(|s| format!("«{s}»"));
@@ -568,24 +551,17 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
                 let tab_w = (view.label.width + 2.0 * TAB_PAD + 8.0).min(c.w);
                 let tab_h = view.label.height + 2.0 * TAB_PAD;
                 format!(
-                    r#"<rect class="pele-boundary-tab" x="{}" y="{}" width="{}" height="{}"{box_attrs}/><rect x="{}" y="{}" width="{}" height="{}"{box_attrs}/>{}"#,
-                    num(x),
-                    num(y),
-                    num(tab_w),
-                    num(tab_h),
-                    num(x),
-                    num(y + tab_h),
+                    r#"<rect class="pele-boundary-tab" {}{box_attrs}/><rect {} width="{}" height="{}"{box_attrs}/>{}"#,
+                    rect_box(x, y, tab_w, tab_h),
+                    xy_attrs(x, y + tab_h),
                     num(c.w),
                     num(c.h - tab_h),
-                    label_svg(&view.label, x + tab_w / 2.0, y + tab_h / 2.0, &title_attrs, ctx.theme, ctx.icons),
+                    label_svg(&view.label, x + tab_w / 2.0, y + tab_h / 2.0, &title_attrs, ctx.theme, ctx.icons)
                 )
             } else {
                 format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}"{}/>{}"#,
-                    num(x),
-                    num(y),
-                    num(c.w),
-                    num(c.h),
+                    r#"<rect {}{}/>{}"#,
+                    rect_box(x, y, c.w, c.h),
                     ctx.theme.rounded(&box_attrs),
                     label_svg(
                         &view.label,
@@ -594,7 +570,7 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
                         &title_attrs,
                         ctx.theme,
                         ctx.icons,
-                    ),
+                    )
                 )
             };
             clusters.push_str(&format!(r#"<g class="pele-cluster pele-boundary{classes}" data-id="{id}">{body}</g>"#));
@@ -657,11 +633,8 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
                     y += row_h;
                 }
                 let body = format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}"{}/><path class="pele-json-lines" d="{lines}" fill="none" stroke="{}"{}/>{}<g font-size="{}">{cells}</g>"#,
-                    num(x0),
-                    num(-h / 2.0),
-                    num(w),
-                    num(h),
+                    r#"<rect {}{}/><path class="pele-json-lines" d="{lines}" fill="none" stroke="{}"{}/>{}<g font-size="{}">{cells}</g>"#,
+                    rect_box(x0, -h / 2.0, w, h),
                     ctx.theme.rounded(&format!("{shape_attrs}{shape}")),
                     ctx.theme.border(),
                     view.style.line,
@@ -673,7 +646,7 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
                         ctx.theme,
                         ctx.icons,
                     ),
-                    num(small),
+                    num(small)
                 );
                 ("pele-json", body)
             }
@@ -720,12 +693,9 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
                     ("pele-note", out)
                 } else {
                     let out = format!(
-                        r#"<rect x="{}" y="{}" width="{}" height="{}"{}/>"#,
-                        num(-w / 2.0),
-                        num(-h / 2.0),
-                        num(w),
-                        num(h),
-                        ctx.theme.rounded(&format!("{shape_attrs}{shape}")),
+                        r#"<rect {}{}/>"#,
+                        rect_box(-w / 2.0, -h / 2.0, w, h),
+                        ctx.theme.rounded(&format!("{shape_attrs}{shape}"))
                     );
                     ("pele-usecase", out)
                 };
@@ -759,9 +729,8 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
         };
 
         nodes_out.push_str(&format!(
-            r#"<g class="pele-node {kind_cls}{classes}" data-id="{id}" transform="translate({},{})">{body}</g>"#,
-            num(c.x),
-            num(c.y),
+            r#"<g class="pele-node {kind_cls}{classes}" data-id="{id}" {}>{body}</g>"#,
+            translate_attr(c.x, c.y)
         ));
     }
 
@@ -935,9 +904,7 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
 
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut content = label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None);
-    if !clusters.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
+    push_group(&mut content, "pele-clusters", &clusters);
     content.push_str(&casings_svg(&casings, ctx.theme));
     if !edges_out.is_empty() {
         content.push_str(&format!(
@@ -950,28 +917,16 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
     }
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
-    let svg = svg_document(
+    ctx.finish(
         "usecase",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: (!model.acc_title.is_empty()).then_some(model.acc_title.as_str()),
-            acc_descr: (!model.acc_descr.is_empty()).then_some(model.acc_descr.as_str()),
-        },
+        (width, height, size),
+        (
+            (!model.acc_title.is_empty()).then_some(model.acc_title.as_str()),
+            (!model.acc_descr.is_empty()).then_some(model.acc_descr.as_str()),
+        ),
         &content,
-    );
-
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }
 
 fn strip_edge_prefix(classes: &str) -> &str {

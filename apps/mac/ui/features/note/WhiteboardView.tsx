@@ -21,15 +21,15 @@ import { api } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
+import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import {
-  richNative,
+  whiteboardNative,
   type VvWhiteboardBatchEvent,
   type VvWhiteboardCursorEvent,
   type VvWhiteboardExportEvent,
   type VvWhiteboardSelectionEvent,
   type VvWhiteboardViewportEvent,
-} from "../../infra/rich";
-import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
+} from "../../infra/whiteboard";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveBase64File, saveTextFile, useNoteDirectory } from "./views/noteFiles";
@@ -339,7 +339,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     );
   };
 
-  const native = richNative();
+  const native = whiteboardNative();
   if (native) {
     const VvWhiteboard = native.VvWhiteboard;
 

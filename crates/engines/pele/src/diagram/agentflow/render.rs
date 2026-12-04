@@ -7,19 +7,17 @@ use crate::diagram::flowchart::canonical_shape;
 use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, inherit_crossed_directions, shift_layout};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr};
 use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings};
-use crate::svg::edges::{EdgePath, Fill, OverFill, casings_svg, edge_casing, edge_label_svg, loop_path, marker, marker_trim, over_fills, route_path};
+use crate::svg::edges::{EdgePath, Fill, append_edge_layers, edge_label_svg, loop_path, marker, marker_trim, resolve_edge_paint, route_path};
 use crate::svg::ink::{ink_fill, paints};
 use crate::svg::palette::PaletteOverrides;
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::shapes::{PAD_X, PAD_Y, ShapeKind, draw_shape, inset_route, shape_filled, shape_size};
-use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_style, sets_fill};
+use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, resolve_style, sets_fill};
 use crate::svg::title::title_label;
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, layout_label};
-use crate::util::url::{internal_link, linked, rel_attr};
-use crate::util::yaml::YamlValue;
+use crate::util::url::{linked, linked_internal};
 use crate::{LinkInfo, Rendered};
 
 use super::color_slots::{KIND_COUNT, kind_slot};
@@ -47,10 +45,7 @@ fn flow_end(dir: Dir) -> i32 {
 }
 
 fn number_option(config: &DiagramConfig, key: &str, fallback: f64) -> f64 {
-    match config.section("agentflow").and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
-        Some(v) if v > 0.0 => v.min(2000.0),
-        _ => fallback,
-    }
+    config.section_f64_pos("agentflow", key, fallback, 2000.0)
 }
 
 fn tint(slot: usize, wash: &str, style: &ResolvedStyle, theme: &SvgTheme, palette: &PaletteOverrides) -> String {
@@ -111,20 +106,8 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
     let mut cnodes: Vec<CNode> = Vec::with_capacity(graph.nodes.len());
 
     for node in &graph.nodes {
-        let style = if node.css_styles.is_empty() {
-            resolve_style(&node.css_compiled_styles)
-        } else {
-            let mut combined = node.css_compiled_styles.clone();
-            combined.extend(node.css_styles.iter().cloned());
-            resolve_style(&combined)
-        };
-        let mut text_style = TextStyle::NONE;
-        if style.bold {
-            text_style |= TextStyle::BOLD;
-        }
-        if style.italic {
-            text_style |= TextStyle::ITALIC;
-        }
+        let style = resolve_combined_style(&node.css_compiled_styles, &node.css_styles);
+        let text_style = style.text_style();
         let markdown = node.label_type == LabelType::Markdown;
         let font_size = style.font_size.unwrap_or(size);
 
@@ -421,11 +404,8 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
             let rect_attrs = format!("{}{}", tint(slot, "0.06", &view.style, ctx.theme, ctx.palette), view.style.shape);
             let title_fill = ink_fill(&view.style.shape, &view.style.text, ctx.theme, Some(ctx.theme.muted()));
             clusters.push_str(&format!(
-                r#"<g class="pele-cluster pele-flow{classes}" data-id="{id}"><rect x="{}" y="{}" width="{}" height="{}"{}/>{}</g>"#,
-                num(x - c.w / 2.0),
-                num(y - c.h / 2.0),
-                num(c.w),
-                num(c.h),
+                r#"<g class="pele-cluster pele-flow{classes}" data-id="{id}"><rect {}{}/>{}</g>"#,
+                rect_box(x - c.w / 2.0, y - c.h / 2.0, c.w, c.h),
                 ctx.theme.rounded(&rect_attrs),
                 label_svg(
                     &view.label,
@@ -434,7 +414,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
                     &format!(r#" class="pele-cluster-label"{title_fill}{}"#, view.style.text),
                     ctx.theme,
                     ctx.icons,
-                ),
+                )
             ));
             continue;
         }
@@ -449,11 +429,8 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
             let dots_y = line_y + (DOTS + 2.0) / 2.0;
             let rect_attrs = format!("{}{}", tint(slot, "0.06", &view.style, ctx.theme, ctx.palette), view.style.shape);
             format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}"{}/><path d="M{},{}H{}" fill="none" stroke="{color}" stroke-dasharray="3 3"{}/><path class="pele-collapsed-mark" d="{}{}{}" fill="{color}" stroke="none"/>"#,
-                num(-w / 2.0),
-                num(-h / 2.0),
-                num(w),
-                num(h),
+                r#"<rect {}{}/><path d="M{},{}H{}" fill="none" stroke="{color}" stroke-dasharray="3 3"{}/><path class="pele-collapsed-mark" d="{}{}{}" fill="{color}" stroke="none"/>"#,
+                rect_box(-w / 2.0, -h / 2.0, w, h),
                 ctx.theme.rounded(&rect_attrs),
                 num(-w / 2.0 + 10.0),
                 num(line_y),
@@ -461,7 +438,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
                 view.style.line,
                 dot(-9.0, dots_y),
                 dot(0.0, dots_y),
-                dot(9.0, dots_y),
+                dot(9.0, dots_y)
             )
         } else {
             let kind = node.kind.unwrap_or(VertexKind::Task);
@@ -492,19 +469,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
             && ctx.options.links
         {
             let name = decode_entities(lbl);
-            let safe = internal_link(&name, ctx.options);
-            let target = esc(&name);
-            let href_attr = if safe {
-                format!(r#" href="{target}"{}"#, rel_attr(ctx.options))
-            } else {
-                String::new()
-            };
-            text = format!(r#"<a class="internal-link"{href_attr} data-href="{target}">{text}</a>"#);
-            links.push(LinkInfo {
-                id: node.id.clone(),
-                href: name,
-                internal: true,
-            });
+            text = linked_internal(&text, &name, node.id.clone().as_str(), &mut links, ctx.options);
         }
         let mut body = format!("{shape_svg}{text}");
         if let Some(ref tip) = node.tooltip
@@ -519,10 +484,9 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
             body = linked(&body, url, &node.id, &mut links, ctx.options, &target_attr);
         }
         nodes_out.push_str(&format!(
-            r#"<g class="pele-node pele-shape-{}{kind_cls}{classes}" data-id="{id}" transform="translate({},{})">{body}</g>"#,
+            r#"<g class="pele-node pele-shape-{}{kind_cls}{classes}" data-id="{id}" {}>{body}</g>"#,
             view.shape_name,
-            num(x),
-            num(y),
+            translate_attr(x, y)
         ));
     }
 
@@ -540,20 +504,18 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         };
         let line_style = style.as_ref().map_or("", |s| s.line.as_str());
         let end_type = edge.arrow_type_end.as_str();
-        let over = over_fills(&path.d, &[path.ex, path.ey], &fills, line_style, path.tokens.as_deref(), ctx.theme);
-        let default_stroke = style
-            .as_ref()
-            .and_then(|s| s.stroke.as_deref())
-            .map(esc)
-            .unwrap_or_else(|| ctx.theme.line().to_string());
-        let (color, stroke_override) = match &over {
-            OverFill::Ink(c) => (c.clone(), format!(r#" stroke="{c}""#)),
-            OverFill::Casing => {
-                casings.push_str(&edge_casing(path, "none", end_type, line_style, false, ctx.theme));
-                (default_stroke, String::new())
-            }
-            OverFill::None => (default_stroke, String::new()),
-        };
+        let (color, stroke_override) = resolve_edge_paint(
+            path,
+            &[path.ex, path.ey],
+            &fills,
+            line_style,
+            style.as_ref().and_then(|s| s.stroke.as_deref()),
+            "none",
+            end_type,
+            false,
+            ctx.theme,
+            &mut casings,
+        );
         let kind = if edge.thickness.as_deref() == Some("dotted") {
             "reference"
         } else if end_type == "arrow_cross" {
@@ -625,38 +587,17 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut content = String::new();
     content.push_str(&label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons));
-    if !clusters.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
-    content.push_str(&casings_svg(&casings, ctx.theme));
-    if !edges_out.is_empty() {
-        content.push_str(&format!(
-            r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round">{edges_out}</g>"#,
-            ctx.theme.line(),
-        ));
-    }
-    if !labels_out.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(edge_size)));
-    }
+    push_group(&mut content, "pele-clusters", &clusters);
+    append_edge_layers(&mut content, &casings, &edges_out, "", &labels_out, Some(edge_size), ctx.theme);
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
-    let svg = svg_document(
+    ctx.finish(
         "agentflow",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (db.acc_title.as_deref(), db.acc_descr.as_deref()),
         &content,
-    );
-
-    Rendered { svg, width, height, links }
+        links,
+    )
 }
 
 fn dot(x: f64, y: f64) -> String {

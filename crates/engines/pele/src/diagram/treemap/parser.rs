@@ -1,42 +1,25 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_newline, scan_whitespace, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_newline, scan_whitespace,
+    title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::{is_space_char, is_word};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    AccDescr,
-    AccTitle,
-    Title,
-    Keyword,
-    ClassDef,
-    StyleSeparator,
-    Separator,
-    Comma,
-    Indentation,
-    Id,
-    Number,
-    String,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::Title => "TITLE",
-        Tok::Keyword => "TREEMAP_KEYWORD",
-        Tok::ClassDef => "CLASS_DEF",
-        Tok::StyleSeparator => "STYLE_SEPARATOR",
-        Tok::Separator => "SEPARATOR",
-        Tok::Comma => "COMMA",
-        Tok::Indentation => "INDENTATION",
-        Tok::Id => "ID2",
-        Tok::Number => "NUMBER2",
-        Tok::String => "STRING2",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    Keyword => "TREEMAP_KEYWORD",
+    ClassDef => "CLASS_DEF",
+    StyleSeparator => "STYLE_SEPARATOR",
+    Separator => "SEPARATOR",
+    Comma => "COMMA",
+    Indentation => "INDENTATION",
+    Id => "ID2",
+    Number => "NUMBER2",
+    String => "STRING2",
+});
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TreemapItemAst {
@@ -231,9 +214,7 @@ fn js_parse_float(raw: &str) -> f64 {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = false;
     let bytes = src.as_bytes();
@@ -243,85 +224,49 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
     while p < n {
         let b = bytes[p];
         if matches!(b, b'\t' | b' ' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b'\t' | b' ' | b't')
-            && let Some(end) = scan_title_before_word(src, p)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title_before_word(src, p), &mut p) {
             continue;
         }
         if b == b't' {
             if src[p..].starts_with("treemap-beta") {
                 let end = p + 12;
-                kinds.push(Some(Tok::Keyword));
-                starts.push(p);
-                ends.push(end);
+                tb.push(Tok::Keyword, p, end);
                 p = end;
                 continue;
             }
             if src[p..].starts_with("treemap") {
                 let end = p + 7;
-                kinds.push(Some(Tok::Keyword));
-                starts.push(p);
-                ends.push(end);
+                tb.push(Tok::Keyword, p, end);
                 p = end;
                 continue;
             }
         }
-        if b == b'c'
-            && let Some(end) = scan_class_def(src, p)
-        {
-            kinds.push(Some(Tok::ClassDef));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b'c' && tb.try_push(Tok::ClassDef, scan_class_def(src, p), &mut p) {
             continue;
         }
         if b == b':' {
             if src[p..].starts_with(":::") {
-                kinds.push(Some(Tok::StyleSeparator));
-                starts.push(p);
-                ends.push(p + 3);
+                tb.push(Tok::StyleSeparator, p, p + 3);
                 p += 3;
             } else {
-                kinds.push(Some(Tok::Separator));
-                starts.push(p);
-                ends.push(p + 1);
+                tb.push(Tok::Separator, p, p + 1);
                 p += 1;
             }
             continue;
         }
         if b == b',' {
-            kinds.push(Some(Tok::Comma));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Comma, p, p + 1);
             p += 1;
             continue;
         }
-        if matches!(b, b' ' | b'\t')
-            && let Some(end) = scan_whitespace(src, p)
-        {
-            kinds.push(Some(Tok::Indentation));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b' ' | b'\t') && tb.try_push(Tok::Indentation, scan_whitespace(src, p), &mut p) {
             continue;
         }
         if b == b'%' && bytes.get(p + 1) == Some(&b'%') {
@@ -337,40 +282,19 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             p = end;
             continue;
         }
-        if (b.is_ascii_alphabetic() || b == b'_')
-            && let Some(end) = scan_id(src, p)
-        {
-            kinds.push(Some(Tok::Id));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if (b.is_ascii_alphabetic() || b == b'_') && tb.try_push(Tok::Id, scan_id(src, p), &mut p) {
             continue;
         }
-        if (b.is_ascii_digit() || matches!(b, b'_' | b'.' | b','))
-            && let Some(end) = scan_number(src, p)
-        {
-            kinds.push(Some(Tok::Number));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if (b.is_ascii_digit() || matches!(b, b'_' | b'.' | b',')) && tb.try_push(Tok::Number, scan_number(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_plain_string(src, p)
-        {
-            kinds.push(Some(Tok::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_plain_string(src, p), &mut p) {
             continue;
         }
         return Err(syntax_error(DiagramType::Treemap, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 pub fn parse_treemap(src: &str, origin: Option<&SourceMap<'_>>) -> Result<TreemapAst, PeleError> {

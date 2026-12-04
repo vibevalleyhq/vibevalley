@@ -151,10 +151,15 @@ fn main() {
         tray::install(cx);
         theme::Ui::apply(theme::Settings::default(), cx);
         shell::bind_keys(cx);
+        cx.on_action(|_: &shell::Quit, cx| cx.quit());
+        cx.on_action(|_: &shell::Hide, cx| cx.hide());
+        cx.on_action(|_: &shell::HideOthers, cx| cx.hide_other_apps());
+        cx.on_action(|_: &shell::ShowAll, cx| cx.unhide_other_apps());
         hosted::BridgeHub::install(cx);
         if cx.has_global::<serving::RunningServer>() {
             let shutdown_handle = cx.global::<serving::RunningServer>().shutdown_handle();
-            platform::terminate_ffi::install_deferred_termination(vibevalley_server::SHUTDOWN_BUDGET, move || {
+            let desktop_quit_budget = vibevalley_server::SHUTDOWN_BUDGET.min(std::time::Duration::from_secs(4));
+            platform::terminate_ffi::install_deferred_termination(desktop_quit_budget, move || {
                 shutdown_handle.take().map(|running| Box::pin(running.shutdown()) as _)
             });
         }

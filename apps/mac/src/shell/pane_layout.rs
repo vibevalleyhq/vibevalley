@@ -271,22 +271,8 @@ fn render_tabs_row(
         .overflow_x_scroll();
     if is_first_group && !sidebar_visible {
         tabs_row = tabs_row.child(
-            div()
-                .id("expand-left-sidebar")
-                .size(px(26.0))
+            icon_toggle_btn("expand-left-sidebar", "sidebar", 14.0, "Show sidebar ⌘B", false, colors)
                 .mr(px(2.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(transparent())
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .tooltip(gpui_tooltip("Show sidebar ⌘B", colors))
-                .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-                .child(gpui_icon("sidebar", 14.0, colors.muted))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|s, _, _, cx| {
@@ -412,45 +398,18 @@ fn render_tabs_row(
 }
 
 fn render_new_tab_slot(shell: &mut Shell, group_id: GroupId, is_last_group: bool, colors: &Palette, cx: &mut Context<Shell>) -> Div {
-    let hover_bg = colors.hover;
     let menu_open = shell.workspace.chat_menu_group == Some(group_id);
-    let new_btn = div()
-        .id(("new-tab", group_id as usize))
-        .size(px(26.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.0))
-        .border_1()
-        .cursor_pointer()
-        .tooltip(gpui_tooltip("New terminal / chat", colors))
-        .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |shell, _, _, cx| {
-                cx.stop_propagation();
-                // Use render-time `menu_open`: `on_mouse_down_out` already cleared
-                // `chat_menu_group` during capture when clicking `+` to toggle off.
-                shell.workspace.chat_menu_group = if menu_open { None } else { Some(group_id) };
-                cx.notify();
-            }),
-        );
-    let new_btn = if menu_open {
-        new_btn
-            .bg(colors.elevated)
-            .border_color(colors.border)
-            .child(gpui_icon("add", 13.0, colors.text))
-    } else {
-        new_btn
-            .bg(transparent())
-            .border_color(transparent())
-            .hover(move |s| s.bg(hover_bg))
-            .child(gpui_icon("add", 13.0, colors.muted))
-    };
-
+    let new_btn = icon_toggle_btn(("new-tab", group_id as usize), "add", 13.0, "New terminal / chat", menu_open, colors).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |shell, _, _, cx| {
+            cx.stop_propagation();
+            // Use render-time `menu_open`: `on_mouse_down_out` already cleared
+            // `chat_menu_group` during capture when clicking `+` to toggle off.
+            shell.workspace.chat_menu_group = if menu_open { None } else { Some(group_id) };
+            cx.notify();
+        }),
+    );
     let chat_menu = menu_open.then(|| render_chat_menu(group_id, colors, cx));
-
     div()
         .relative()
         .ml(px(2.0))
@@ -461,43 +420,15 @@ fn render_new_tab_slot(shell: &mut Shell, group_id: GroupId, is_last_group: bool
 }
 
 fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>) -> AnyElement {
-    let hover_bg = colors.hover;
     let choices = [("antigravity", "Antigravity"), ("claude", "Claude Code"), ("codex", "Codex")];
-    let mut panel = div()
-        .id(("chat-runtime-menu", group_id as usize))
-        .w(px(216.0))
-        .p(px(4.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.elevated)
-        .shadow_md()
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .occlude()
+    let mut panel = popover_panel(("chat-runtime-menu", group_id as usize), 216.0, 4.0, 2.0, colors)
         .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
             if shell.workspace.chat_menu_group.take().is_some() {
                 cx.notify();
             }
         }))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .child(
-            div()
-                .id(("new-terminal-item", group_id as usize))
-                .h(px(28.0))
-                .px(px(8.0))
-                .rounded(px(6.0))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .text_size(px(12.5))
-                .text_color(colors.text)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+            menu_row(("new-terminal-item", group_id as usize), colors)
                 .child(
                     div()
                         .flex()
@@ -508,7 +439,6 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
                         .child(vibevalley_i18n::t("desktop.workspace.newTerminal", &[])),
                 )
                 .child(div().text_size(px(11.0)).text_color(colors.faint).child("⌘T"))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |shell, _, window, cx| {
                     shell.workspace.chat_menu_group = None;
                     if let Some(p) = shell.workspace.ws.active_mut() {
@@ -535,20 +465,7 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
     for (idx, (rt_id, rt_label)) in choices.iter().enumerate() {
         let rt_owned = (*rt_id).to_string();
         panel = panel.child(
-            div()
-                .id(("chat-runtime", (group_id as usize) * 8 + idx))
-                .h(px(28.0))
-                .px(px(8.0))
-                .rounded(px(6.0))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .text_size(px(12.5))
-                .text_color(colors.text)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+            menu_row(("chat-runtime", (group_id as usize) * 8 + idx), colors)
                 .child(
                     div()
                         .flex()
@@ -559,7 +476,6 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
                         .child(vibevalley_i18n::t("desktop.workspace.newChatWith", &[("runtime", (*rt_label).into())])),
                 )
                 .children((idx == 0).then(|| div().text_size(px(11.0)).text_color(colors.faint).child("⇧⌘T")))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |shell, _, window, cx| {
                     shell.workspace.chat_menu_group = None;
                     if let Some(p) = shell.workspace.ws.active_mut() {
@@ -569,15 +485,7 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
                 })),
         );
     }
-    gpui::deferred(
-        gpui::anchored()
-            .anchor(gpui::Anchor::TopLeft)
-            .offset(gpui::point(px(0.0), px(30.0)))
-            .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
-            .child(panel),
-    )
-    .with_priority(1)
-    .into_any_element()
+    anchored_popover(gpui::Anchor::TopLeft, panel)
 }
 
 fn render_terminal_hooks_slot(shell: &mut Shell, g: &Group, pid: ProjectId, is_last_group: bool, colors: &Palette, cx: &mut Context<Shell>) -> Option<Div> {
@@ -657,26 +565,12 @@ fn render_terminal_hooks_popover(
 ) -> AnyElement {
     let hover_bg = colors.hover;
     let pending = model.status.pending_restart;
-    let mut panel = div()
-        .id(("terminal-hooks-popover", group_id as usize))
-        .w(px(284.0))
-        .p(px(8.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.elevated)
-        .shadow_md()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .occlude()
+    let mut panel = popover_panel(("terminal-hooks-popover", group_id as usize), 284.0, 8.0, 4.0, colors)
         .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
             if shell.workspace.terminal_hooks_menu_group.take().is_some() {
                 cx.notify();
             }
         }))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .px(px(4.0))
@@ -852,24 +746,27 @@ fn render_terminal_hooks_popover(
         );
     }
 
-    gpui::deferred(
-        gpui::anchored()
-            .anchor(gpui::Anchor::TopRight)
-            .offset(gpui::point(px(0.0), px(30.0)))
-            .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
-            .child(panel),
-    )
-    .with_priority(1)
-    .into_any_element()
+    anchored_popover(gpui::Anchor::TopRight, panel)
 }
 
 fn render_inspector_toggle(inspector_open: bool, colors: &Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let hover_bg = colors.hover;
-    let inspector_btn = div()
-        .id("toggle-inspector")
-        .size(px(26.0))
+    icon_toggle_btn("toggle-inspector", "sidebarRight", 14.0, "Toggle inspector", inspector_open, colors)
         .ml(px(4.0))
         .mr(px(6.0))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|s, _, _, cx| {
+                cx.stop_propagation();
+                s.toggle_inspector(cx);
+            }),
+        )
+}
+
+fn icon_toggle_btn(id: impl Into<gpui::ElementId>, icon: &str, icon_size: f32, tip: &'static str, active: bool, colors: &Palette) -> Stateful<Div> {
+    let hover_bg = colors.hover;
+    let btn = div()
+        .id(id)
+        .size(px(26.0))
         .flex_none()
         .flex()
         .items_center()
@@ -877,27 +774,67 @@ fn render_inspector_toggle(inspector_open: bool, colors: &Palette, cx: &mut Cont
         .rounded(px(6.0))
         .border_1()
         .cursor_pointer()
-        .tooltip(gpui_tooltip("Toggle inspector", colors))
-        .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|s, _, _, cx| {
-                cx.stop_propagation();
-                s.toggle_inspector(cx);
-            }),
-        );
-    if inspector_open {
-        inspector_btn
-            .bg(colors.elevated)
+        .tooltip(gpui_tooltip(tip, colors))
+        .tooltip_show_delay(TOOLTIP_SHOW_DELAY);
+    if active {
+        btn.bg(colors.elevated)
             .border_color(colors.border)
-            .child(gpui_icon("sidebarRight", 14.0, colors.text))
+            .child(gpui_icon(icon, icon_size, colors.text))
     } else {
-        inspector_btn
-            .bg(transparent())
+        btn.bg(transparent())
             .border_color(transparent())
             .hover(move |s| s.bg(hover_bg))
-            .child(gpui_icon("sidebarRight", 14.0, colors.muted))
+            .child(gpui_icon(icon, icon_size, colors.muted))
     }
+}
+
+fn popover_panel(id: impl Into<gpui::ElementId>, width: f32, pad: f32, gap: f32, colors: &Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(width))
+        .p(px(pad))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.elevated)
+        .shadow_md()
+        .flex()
+        .flex_col()
+        .gap(px(gap))
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+}
+
+fn menu_row(id: impl Into<gpui::ElementId>, colors: &Palette) -> Stateful<Div> {
+    let hover_bg = colors.hover;
+    div()
+        .id(id)
+        .h(px(28.0))
+        .px(px(8.0))
+        .rounded(px(6.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .text_size(px(12.5))
+        .text_color(colors.text)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+fn anchored_popover(anchor: gpui::Anchor, panel: Stateful<Div>) -> AnyElement {
+    gpui::deferred(
+        gpui::anchored()
+            .anchor(anchor)
+            .offset(gpui::point(px(0.0), px(30.0)))
+            .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
+            .child(panel),
+    )
+    .with_priority(1)
+    .into_any_element()
 }
 
 fn render_group_content(shell: &Shell, g: &Group, pid: ProjectId) -> AnyElement {

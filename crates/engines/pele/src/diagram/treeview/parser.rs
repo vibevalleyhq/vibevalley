@@ -1,38 +1,23 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_keyword, scan_newline, scan_whitespace, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_keyword, scan_newline,
+    scan_whitespace, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::{is_blank, is_word};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    Keyword,
-    AccDescr,
-    AccTitle,
-    Title,
-    ClassAnnotation,
-    IconAnnotation,
-    DescAnnotation,
-    Indentation,
-    QuotedName,
-    BareName,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::Keyword => "treeView-beta",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::Title => "TITLE",
-        Tok::ClassAnnotation => "CLASS_ANNOTATION",
-        Tok::IconAnnotation => "ICON_ANNOTATION",
-        Tok::DescAnnotation => "DESC_ANNOTATION",
-        Tok::Indentation => "INDENTATION",
-        Tok::QuotedName => "QUOTED_NAME",
-        Tok::BareName => "BARE_NAME",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    Keyword => "treeView-beta",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    ClassAnnotation => "CLASS_ANNOTATION",
+    IconAnnotation => "ICON_ANNOTATION",
+    DescAnnotation => "DESC_ANNOTATION",
+    Indentation => "INDENTATION",
+    QuotedName => "QUOTED_NAME",
+    BareName => "BARE_NAME",
+});
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeNodeAst {
@@ -205,9 +190,7 @@ fn scan_quoted_name(src: &str, at: usize) -> Option<usize> {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = false;
     let bytes = src.as_bytes();
@@ -222,80 +205,40 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             if let Some(bare_end) = match_bare_name(src, p)
                 && bare_end > kw_end
             {
-                kinds.push(Some(Tok::BareName));
-                starts.push(p);
-                ends.push(bare_end);
+                tb.push(Tok::BareName, p, bare_end);
                 p = bare_end;
                 continue;
             }
-            kinds.push(Some(Tok::Keyword));
-            starts.push(p);
-            ends.push(kw_end);
+            tb.push(Tok::Keyword, p, kw_end);
             p = kw_end;
             continue;
         }
         if matches!(b, b'\t' | b' ' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b'\t' | b' ' | b't')
-            && let Some(end) = scan_treeview_title(src, p)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_treeview_title(src, p), &mut p) {
             continue;
         }
         if matches!(b, b' ' | b'\t') {
-            if let Some(end) = scan_class_annotation(src, p) {
-                kinds.push(Some(Tok::ClassAnnotation));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::ClassAnnotation, scan_class_annotation(src, p), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_icon_annotation(src, p) {
-                kinds.push(Some(Tok::IconAnnotation));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::IconAnnotation, scan_icon_annotation(src, p), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_desc_annotation(src, p) {
-                kinds.push(Some(Tok::DescAnnotation));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::DescAnnotation, scan_desc_annotation(src, p), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_whitespace(src, p) {
-                kinds.push(Some(Tok::Indentation));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::Indentation, scan_whitespace(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_quoted_name(src, p)
-        {
-            kinds.push(Some(Tok::QuotedName));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::QuotedName, scan_quoted_name(src, p), &mut p) {
             continue;
         }
         if b == b'%' && bytes.get(p + 1) == Some(&b'%') {
@@ -311,20 +254,13 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             p = end;
             continue;
         }
-        if let Some(end) = match_bare_name(src, p) {
-            kinds.push(Some(Tok::BareName));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if tb.try_push(Tok::BareName, match_bare_name(src, p), &mut p) {
             continue;
         }
         return Err(syntax_error(DiagramType::TreeView, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 pub fn trim_blanks_end(text: &str) -> &str {

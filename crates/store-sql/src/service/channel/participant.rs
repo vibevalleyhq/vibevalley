@@ -170,9 +170,20 @@ async fn participants_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<Participan
         .collect())
 }
 
-async fn add_member_on(mut db: impl ReborrowExec, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
+#[allow(clippy::too_many_arguments)]
+async fn upsert_room_participant_on(
+    mut db: impl ReborrowExec,
+    channel_id: &str,
+    participant: &str,
+    default_joined_at: i64,
+    is_home: bool,
+    from_number: Option<i64>,
+    read_number: i64,
+    read_at: Option<i64>,
+    on_conflict: impl FnOnce(vibevalley_kit::db::UpsertSpec) -> vibevalley_kit::db::UpsertSpec,
+) -> DbResult<()> {
     let dir = directory_row(db.as_exec(), participant).await?;
-    let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, 0);
+    let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, default_joined_at);
     table(channel_participant::TABLE)
         .upsert(
             &[cols::channel_id.name(), cols::participant_id.name()],
@@ -183,21 +194,26 @@ async fn add_member_on(mut db: impl ReborrowExec, channel_id: &str, participant:
                     .set(cols::name, name.as_str())
                     .set(cols::agent_id, agent_id.as_deref())
                     .set(cols::is_home, is_home)
-                    .set(cols::from_number, Some(from))
-                    .set(cols::read_number, 0i64)
-                    .set(cols::read_at, Option::<i64>::None)
+                    .set(cols::from_number, from_number)
+                    .set(cols::read_number, read_number)
+                    .set(cols::read_at, read_at)
                     .set(cols::joined_at, joined_at)
                     .set(cols::left_at, Option::<i64>::None)
             },
-            |spec| {
-                spec.set_raw(cols::from_number, "COALESCE(\"channel_participant\".\"from_number\", EXCLUDED.\"from_number\")")
-                    .set_raw(cols::is_home, "\"channel_participant\".\"is_home\" OR EXCLUDED.\"is_home\"")
-                    .set_val(cols::left_at, Option::<i64>::None)
-            },
+            on_conflict,
         )
         .exec(db.as_exec())
         .await?;
     Ok(())
+}
+
+async fn add_member_on(db: impl ReborrowExec, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
+    upsert_room_participant_on(db, channel_id, participant, 0, is_home, Some(from), 0, None, |spec| {
+        spec.set_raw(cols::from_number, "COALESCE(\"channel_participant\".\"from_number\", EXCLUDED.\"from_number\")")
+            .set_raw(cols::is_home, "\"channel_participant\".\"is_home\" OR EXCLUDED.\"is_home\"")
+            .set_val(cols::left_at, Option::<i64>::None)
+    })
+    .await
 }
 
 pub(super) async fn add_member_impl(tx: &Tx, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
@@ -241,36 +257,15 @@ pub(super) async fn delete_mentions_for_message_impl(tx: &Tx, message: &str) -> 
     Ok(())
 }
 
-pub(super) async fn set_read_cursor_on(mut db: impl ReborrowExec, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
-    let dir = directory_row(db.as_exec(), participant).await?;
-    let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, at);
-    table(channel_participant::TABLE)
-        .upsert(
-            &[cols::channel_id.name(), cols::participant_id.name()],
-            |s| {
-                s.set(cols::channel_id, channel_id)
-                    .set(cols::participant_id, participant)
-                    .set(cols::kind, kind.as_str())
-                    .set(cols::name, name.as_str())
-                    .set(cols::agent_id, agent_id.as_deref())
-                    .set(cols::is_home, false)
-                    .set(cols::from_number, Option::<i64>::None)
-                    .set(cols::read_number, upto)
-                    .set(cols::read_at, Some(at))
-                    .set(cols::joined_at, joined_at)
-                    .set(cols::left_at, Option::<i64>::None)
-            },
-            |spec| {
-                spec.set_raw(
-                    cols::read_number,
-                    "CASE WHEN \"channel_participant\".\"read_number\" >= EXCLUDED.\"read_number\" THEN \"channel_participant\".\"read_number\" ELSE EXCLUDED.\"read_number\" END",
-                )
-                .update_col(cols::read_at)
-            },
+pub(super) async fn set_read_cursor_on(db: impl ReborrowExec, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
+    upsert_room_participant_on(db, channel_id, participant, at, false, None, upto, Some(at), |spec| {
+        spec.set_raw(
+            cols::read_number,
+            "CASE WHEN \"channel_participant\".\"read_number\" >= EXCLUDED.\"read_number\" THEN \"channel_participant\".\"read_number\" ELSE EXCLUDED.\"read_number\" END",
         )
-        .exec(db.as_exec())
-        .await?;
-    Ok(())
+        .update_col(cols::read_at)
+    })
+    .await
 }
 
 pub(super) async fn set_read_cursor_impl(tx: &Tx, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
@@ -288,53 +283,22 @@ async fn read_cursor_impl<'a>(db: impl IntoExec<'a>, participant: &str, channel_
 
 pub(super) async fn mark_unread_impl(tx: &Tx, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
     let mut guard = tx.lock().await;
-    let dir = directory_row(&mut *guard, participant).await?;
-    let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, at);
-    table(channel_participant::TABLE)
-        .upsert(
-            &[cols::channel_id.name(), cols::participant_id.name()],
-            |s| {
-                s.set(cols::channel_id, channel_id)
-                    .set(cols::participant_id, participant)
-                    .set(cols::kind, kind.as_str())
-                    .set(cols::name, name.as_str())
-                    .set(cols::agent_id, agent_id.as_deref())
-                    .set(cols::is_home, false)
-                    .set(cols::from_number, Option::<i64>::None)
-                    .set(cols::read_number, upto)
-                    .set(cols::read_at, Some(at))
-                    .set(cols::joined_at, joined_at)
-                    .set(cols::left_at, Option::<i64>::None)
-            },
-            |spec| spec.update_cols(&[cols::read_number.name(), cols::read_at.name()]),
-        )
-        .exec(&mut *guard)
-        .await?;
-    Ok(())
+    upsert_room_participant_on(&mut *guard, channel_id, participant, at, false, None, upto, Some(at), |spec| {
+        spec.update_cols(&[cols::read_number.name(), cols::read_at.name()])
+    })
+    .await
 }
 
 impl ChannelService {
-    pub async fn upsert_participant(&self, p: &ParticipantRow) -> DbResult<()> {
-        upsert_directory_and_optional_room_on(self.db.write_pool(), p).await
-    }
-
-    pub async fn add_participant(&self, id: &str, kind: &str, name: &str, at: i64) -> DbResult<()> {
-        add_participant_impl(self.db.write_pool(), id, kind, name, at).await
-    }
-
-    pub async fn participants(&self) -> DbResult<Vec<ParticipantRow>> {
-        participants_impl(self.db.read_pool()).await
+    crate::service::db_delegate! {
+        pub write fn upsert_participant(p: &ParticipantRow) -> DbResult<()> => upsert_directory_and_optional_room_on;
+        pub write fn add_participant(id: &str, kind: &str, name: &str, at: i64) -> DbResult<()> => add_participant_impl;
+        pub read fn participants() -> DbResult<Vec<ParticipantRow>> => participants_impl;
+        pub write fn set_read_cursor(participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> => set_read_cursor_on;
+        pub read fn read_cursor(participant: &str, channel_id: &str) -> DbResult<Option<i64>> => read_cursor_impl;
     }
 
     pub async fn add_member(&self, channel_id: &str, participant: &str, from: i64) -> DbResult<()> {
         add_member_on(self.db.write_pool(), channel_id, participant, from, false).await
-    }
-
-    pub async fn set_read_cursor(&self, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
-        set_read_cursor_on(self.db.write_pool(), participant, channel_id, upto, at).await
-    }
-
-    pub async fn read_cursor(&self, participant: &str, channel_id: &str) -> DbResult<Option<i64>> {
-        read_cursor_impl(self.db.read_pool(), participant, channel_id).await
     }
 }

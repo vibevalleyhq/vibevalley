@@ -1,8 +1,6 @@
 //! Canonical starter directory builder for all 4 [`NoteType`] primitives
 //! (`doc`, `base`, `canvas`, `media`).
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use vibevalley_i18n::t;
@@ -129,7 +127,7 @@ pub fn starter_files_for_type(note_type: NoteType, title: &str) -> Vec<StarterFi
     }
 }
 
-fn base_col(id: &str, name: &str, kind: BaseColumnKind) -> BaseColumn {
+fn base_col(id: &str, name: &str, kind: BaseColumnKind, width: u32) -> BaseColumn {
     BaseColumn {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -137,12 +135,24 @@ fn base_col(id: &str, name: &str, kind: BaseColumnKind) -> BaseColumn {
         options: None,
         agent_config: None,
         formula: None,
-        width: None,
+        width: Some(width),
         is_primary: None,
         description: None,
         default_value: None,
         constraints: None,
         frozen: None,
+    }
+}
+
+fn primary_col(id: &str, name: &str, width: u32) -> BaseColumn {
+    BaseColumn {
+        is_primary: Some(true),
+        frozen: Some(true),
+        constraints: Some(BaseColumnConstraints {
+            required: Some(true),
+            ..Default::default()
+        }),
+        ..base_col(id, name, BaseColumnKind::Text, width)
     }
 }
 
@@ -154,589 +164,357 @@ fn opt(value: &str, label: &str, color: &str) -> BaseSelectOption {
     }
 }
 
+fn txt(v: impl Into<String>) -> BaseCellValue {
+    BaseCellValue::Text { value: v.into() }
+}
+
+fn num(v: f64) -> BaseCellValue {
+    BaseCellValue::Number { value: JsNumber(v) }
+}
+
+fn prog(current: f64, total: Option<f64>) -> BaseCellValue {
+    BaseCellValue::Progress {
+        current: JsNumber(current),
+        total: total.map(JsNumber),
+    }
+}
+
+fn strs(items: &[&str]) -> BaseCellValue {
+    BaseCellValue::Strings {
+        items: items.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+fn make_row(id: &str, ts: i64, entries: Vec<(&str, BaseCellValue)>) -> BaseRow {
+    BaseRow {
+        id: id.to_owned(),
+        cells: entries.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+        note_id: String::new(),
+        annotation_ref: None,
+        created_at: ts,
+        updated_at: ts,
+    }
+}
+
+fn make_view(id: &str, name: impl Into<String>, kind: BaseViewKind) -> BaseViewConfig {
+    BaseViewConfig {
+        id: id.to_owned(),
+        name: name.into(),
+        kind,
+        ..Default::default()
+    }
+}
+
+fn make_doc(name: String, columns: Vec<BaseColumn>, rows: Vec<BaseRow>, views: Vec<BaseViewConfig>, decoration: Option<BaseDecoration>) -> BaseDocument {
+    BaseDocument {
+        version: 1,
+        sheets: vec![BaseSheet {
+            id: "sheet1".to_owned(),
+            name,
+            columns,
+            rows,
+            views,
+            decoration,
+        }],
+    }
+}
+
+fn make_decoration(cover: &str, focal_y: f64, icon: &str, accent: &str, subtitle: &str) -> Option<BaseDecoration> {
+    Some(BaseDecoration {
+        cover_asset: Some(cover.to_owned()),
+        cover_focal_y: Some(JsNumber(focal_y)),
+        icon: Some(icon.to_owned()),
+        accent: Some(accent.to_owned()),
+        subtitle: Some(subtitle.to_owned()),
+    })
+}
+
 /// Builds a rich starter [`BaseDocument`] for one of the 5 [`BaseTemplateKind`] presets.
 pub fn base_document_for_template(template: BaseTemplateKind, title: &str) -> BaseDocument {
+    use BaseColumnKind as K;
+    let strict = || {
+        Some(BaseColumnConstraints {
+            strict_options: Some(true),
+            ..Default::default()
+        })
+    };
     let mut doc = match template {
         BaseTemplateKind::Blank => {
             let label = clean_title(title, &t("server.base.starter.untitled", &[]));
-            let mut starter_cells = BTreeMap::new();
-            starter_cells.insert(
-                "c_title".to_owned(),
-                BaseCellValue::Text {
-                    value: t("server.base.starter.firstRow", &[("label", label.clone().into())]),
-                },
-            );
-            starter_cells.insert("c_status".to_owned(), BaseCellValue::Text { value: "todo".to_owned() });
-            BaseDocument {
-                version: 1,
-                sheets: vec![BaseSheet {
-                    id: "sheet1".to_owned(),
-                    name: label,
-                    columns: vec![
-                        BaseColumn {
-                            width: Some(260),
-                            is_primary: Some(true),
-                            ..base_col("c_title", &t("server.base.starter.title", &[]), BaseColumnKind::Text)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("todo", &t("server.base.starter.todo", &[]), "stone"),
-                                opt("doing", &t("server.base.starter.doing", &[]), "amber"),
-                                opt("done", &t("server.base.starter.done", &[]), "green"),
-                            ]),
-                            width: Some(140),
-                            ..base_col("c_status", &t("server.base.starter.status", &[]), BaseColumnKind::Select)
-                        },
-                        BaseColumn {
-                            width: Some(140),
-                            ..base_col("c_issue", &t("server.base.starter.issue", &[]), BaseColumnKind::IssueRef)
-                        },
-                    ],
-                    rows: vec![BaseRow {
-                        id: "r1".to_owned(),
-                        cells: starter_cells,
-                        note_id: String::new(),
-                        annotation_ref: None,
-                        created_at: 0,
-                        updated_at: 0,
-                    }],
-                    views: vec![
-                        BaseViewConfig {
-                            id: "v_table".to_owned(),
-                            name: t("server.base.starter.table", &[]),
-                            kind: BaseViewKind::Table,
-                            ..Default::default()
-                        },
-                        BaseViewConfig {
-                            id: "v_board".to_owned(),
-                            name: "Board".to_owned(),
-                            kind: BaseViewKind::Board,
-                            group_by: Some("c_status".to_owned()),
-                            ..Default::default()
-                        },
-                    ],
-                    decoration: None,
-                }],
-            }
+            let first = t("server.base.starter.firstRow", &[("label", label.clone().into())]);
+            make_doc(
+                label,
+                vec![
+                    BaseColumn {
+                        is_primary: Some(true),
+                        ..base_col("c_title", &t("server.base.starter.title", &[]), K::Text, 260)
+                    },
+                    BaseColumn {
+                        options: Some(vec![
+                            opt("todo", &t("server.base.starter.todo", &[]), "stone"),
+                            opt("doing", &t("server.base.starter.doing", &[]), "amber"),
+                            opt("done", &t("server.base.starter.done", &[]), "green"),
+                        ]),
+                        ..base_col("c_status", &t("server.base.starter.status", &[]), K::Select, 140)
+                    },
+                    base_col("c_issue", &t("server.base.starter.issue", &[]), K::IssueRef, 140),
+                ],
+                vec![make_row("r1", 0, vec![("c_title", txt(first)), ("c_status", txt("todo"))])],
+                vec![
+                    make_view("v_table", t("server.base.starter.table", &[]), BaseViewKind::Table),
+                    BaseViewConfig {
+                        group_by: Some("c_status".to_owned()),
+                        ..make_view("v_board", "Board", BaseViewKind::Board)
+                    },
+                ],
+                None,
+            )
         }
-        BaseTemplateKind::BookShelf => {
-            let label = clean_title(title, "Personal Bookshelf");
-            let mut r1 = BTreeMap::new();
-            r1.insert(
-                "c_title".to_owned(),
-                BaseCellValue::Text {
-                    value: "Designing Data-Intensive Applications".to_owned(),
+        BaseTemplateKind::BookShelf => make_doc(
+            clean_title(title, "Personal Bookshelf"),
+            vec![
+                primary_col("c_title", "书名", 250),
+                base_col("c_author", "作者", K::Text, 150),
+                base_col("c_cover", "封面", K::Media, 110),
+                BaseColumn {
+                    options: Some(vec![
+                        opt("want", "想读", "stone"),
+                        opt("reading", "在读", "amber"),
+                        opt("finished", "已读", "green"),
+                        opt("dropped", "搁置", "red"),
+                    ]),
+                    constraints: strict(),
+                    ..base_col("c_status", "状态", K::Select, 110)
                 },
-            );
-            r1.insert(
-                "c_author".to_owned(),
-                BaseCellValue::Text {
-                    value: "Martin Kleppmann".to_owned(),
-                },
-            );
-            r1.insert("c_status".to_owned(), BaseCellValue::Text { value: "reading".to_owned() });
-            r1.insert("c_rating".to_owned(), BaseCellValue::Number { value: JsNumber(5.0) });
-            r1.insert(
-                "c_progress".to_owned(),
-                BaseCellValue::Progress {
-                    current: JsNumber(340.0),
-                    total: Some(JsNumber(610.0)),
-                },
-            );
-            r1.insert(
-                "c_tags".to_owned(),
-                BaseCellValue::Strings {
-                    items: vec!["systems".to_owned()],
-                },
-            );
-            r1.insert(
-                "c_link".to_owned(),
-                BaseCellValue::Text {
-                    value: "https://dataintensive.net".to_owned(),
-                },
-            );
-            r1.insert(
-                "c_read_at".to_owned(),
-                BaseCellValue::Text {
-                    value: "2026-11-10".to_owned(),
-                },
-            );
-
-            let mut r2 = BTreeMap::new();
-            r2.insert(
-                "c_title".to_owned(),
-                BaseCellValue::Text {
-                    value: "The Design of Everyday Things".to_owned(),
-                },
-            );
-            r2.insert(
-                "c_author".to_owned(),
-                BaseCellValue::Text {
-                    value: "Don Norman".to_owned(),
-                },
-            );
-            r2.insert("c_status".to_owned(), BaseCellValue::Text { value: "finished".to_owned() });
-            r2.insert("c_rating".to_owned(), BaseCellValue::Number { value: JsNumber(5.0) });
-            r2.insert(
-                "c_progress".to_owned(),
-                BaseCellValue::Progress {
-                    current: JsNumber(368.0),
-                    total: Some(JsNumber(368.0)),
-                },
-            );
-            r2.insert(
-                "c_tags".to_owned(),
-                BaseCellValue::Strings {
-                    items: vec!["design".to_owned()],
-                },
-            );
-            r2.insert(
-                "c_link".to_owned(),
-                BaseCellValue::Text {
-                    value: "https://book.douban.com/subject/26430183/".to_owned(),
-                },
-            );
-            r2.insert(
-                "c_read_at".to_owned(),
-                BaseCellValue::Text {
-                    value: "2026-10-18".to_owned(),
-                },
-            );
-
-            BaseDocument {
-                version: 1,
-                sheets: vec![BaseSheet {
-                    id: "sheet1".to_owned(),
-                    name: label,
-                    columns: vec![
-                        BaseColumn {
-                            width: Some(250),
-                            is_primary: Some(true),
-                            frozen: Some(true),
-                            constraints: Some(BaseColumnConstraints {
-                                required: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_title", "书名", BaseColumnKind::Text)
-                        },
-                        BaseColumn {
-                            width: Some(150),
-                            ..base_col("c_author", "作者", BaseColumnKind::Text)
-                        },
-                        BaseColumn {
-                            width: Some(110),
-                            ..base_col("c_cover", "封面", BaseColumnKind::Media)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("want", "想读", "stone"),
-                                opt("reading", "在读", "amber"),
-                                opt("finished", "已读", "green"),
-                                opt("dropped", "搁置", "red"),
-                            ]),
-                            width: Some(110),
-                            constraints: Some(BaseColumnConstraints {
-                                strict_options: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_status", "状态", BaseColumnKind::Select)
-                        },
-                        BaseColumn {
-                            width: Some(120),
-                            constraints: Some(BaseColumnConstraints {
-                                rating_max: Some(5),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_rating", "评分", BaseColumnKind::Rating)
-                        },
-                        BaseColumn {
-                            width: Some(150),
-                            ..base_col("c_progress", "阅读进度", BaseColumnKind::Progress)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("systems", "Systems", "blue"),
-                                opt("design", "Design", "amber"),
-                                opt("fiction", "Fiction", "green"),
-                                opt("history", "History", "stone"),
-                            ]),
-                            width: Some(150),
-                            constraints: Some(BaseColumnConstraints {
-                                allow_create_option: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_tags", "标签", BaseColumnKind::MultiSelect)
-                        },
-                        BaseColumn {
-                            width: Some(190),
-                            ..base_col("c_link", "豆瓣 / 链接", BaseColumnKind::Url)
-                        },
-                        BaseColumn {
-                            width: Some(130),
-                            ..base_col("c_read_at", "日期", BaseColumnKind::Date)
-                        },
-                    ],
-                    rows: vec![
-                        BaseRow {
-                            id: "r1".to_owned(),
-                            cells: r1,
-                            note_id: String::new(),
-                            annotation_ref: None,
-                            created_at: 1,
-                            updated_at: 1,
-                        },
-                        BaseRow {
-                            id: "r2".to_owned(),
-                            cells: r2,
-                            note_id: String::new(),
-                            annotation_ref: None,
-                            created_at: 2,
-                            updated_at: 2,
-                        },
-                    ],
-                    views: vec![
-                        BaseViewConfig {
-                            id: "v_gallery".to_owned(),
-                            name: "书架".to_owned(),
-                            kind: BaseViewKind::Gallery,
-                            gallery: Some(BaseGalleryConfig {
-                                cover_column_id: Some("c_cover".to_owned()),
-                                aspect_ratio: Some(BaseGalleryAspectRatio::Portrait2x3),
-                                fit: Some(BaseGalleryFit::Cover),
-                                card_size: Some(BaseGalleryCardSize::Md),
-                                visible_columns: Some(vec![
-                                    "c_author".to_owned(),
-                                    "c_rating".to_owned(),
-                                    "c_progress".to_owned(),
-                                    "c_status".to_owned(),
-                                ]),
-                                show_subtitle: Some(true),
-                            }),
-                            ..Default::default()
-                        },
-                        BaseViewConfig {
-                            id: "v_table".to_owned(),
-                            name: "书目表".to_owned(),
-                            kind: BaseViewKind::Table,
-                            ..Default::default()
-                        },
-                        BaseViewConfig {
-                            id: "v_board".to_owned(),
-                            name: "按阅读状态".to_owned(),
-                            kind: BaseViewKind::Board,
-                            group_by: Some("c_status".to_owned()),
-                            ..Default::default()
-                        },
-                    ],
-                    decoration: Some(BaseDecoration {
-                        cover_asset: Some("preset:morning".to_owned()),
-                        cover_focal_y: Some(JsNumber(0.45)),
-                        icon: Some("notes".to_owned()),
-                        accent: Some("wheat".to_owned()),
-                        subtitle: Some("Curated personal bookshelf — covers, reading progress, ratings & row notes".to_owned()),
+                BaseColumn {
+                    constraints: Some(BaseColumnConstraints {
+                        rating_max: Some(5),
+                        ..Default::default()
                     }),
-                }],
-            }
-        }
-        BaseTemplateKind::GameLibrary => {
-            let label = clean_title(title, "Game Collection");
-            let mut r1 = BTreeMap::new();
-            r1.insert(
-                "c_title".to_owned(),
-                BaseCellValue::Text {
-                    value: "Hollow Knight".to_owned(),
+                    ..base_col("c_rating", "评分", K::Rating, 120)
                 },
-            );
-            r1.insert("c_platform".to_owned(), BaseCellValue::Text { value: "pc".to_owned() });
-            r1.insert("c_status".to_owned(), BaseCellValue::Text { value: "completed".to_owned() });
-            r1.insert("c_rating".to_owned(), BaseCellValue::Number { value: JsNumber(5.0) });
-            r1.insert(
-                "c_progress".to_owned(),
-                BaseCellValue::Progress {
-                    current: JsNumber(100.0),
-                    total: Some(JsNumber(100.0)),
-                },
-            );
-            r1.insert("c_hours".to_owned(), BaseCellValue::Number { value: JsNumber(48.0) });
-            r1.insert(
-                "c_store".to_owned(),
-                BaseCellValue::Text {
-                    value: "https://store.steampowered.com/app/367520/".to_owned(),
-                },
-            );
-
-            let mut r2 = BTreeMap::new();
-            r2.insert("c_title".to_owned(), BaseCellValue::Text { value: "Balatro".to_owned() });
-            r2.insert("c_platform".to_owned(), BaseCellValue::Text { value: "switch".to_owned() });
-            r2.insert("c_status".to_owned(), BaseCellValue::Text { value: "playing".to_owned() });
-            r2.insert("c_rating".to_owned(), BaseCellValue::Number { value: JsNumber(5.0) });
-            r2.insert(
-                "c_progress".to_owned(),
-                BaseCellValue::Progress {
-                    current: JsNumber(65.0),
-                    total: Some(JsNumber(100.0)),
-                },
-            );
-            r2.insert("c_hours".to_owned(), BaseCellValue::Number { value: JsNumber(32.0) });
-            r2.insert(
-                "c_store".to_owned(),
-                BaseCellValue::Text {
-                    value: "https://store.steampowered.com/app/2379780/".to_owned(),
-                },
-            );
-
-            BaseDocument {
-                version: 1,
-                sheets: vec![BaseSheet {
-                    id: "sheet1".to_owned(),
-                    name: label,
-                    columns: vec![
-                        BaseColumn {
-                            width: Some(240),
-                            is_primary: Some(true),
-                            frozen: Some(true),
-                            constraints: Some(BaseColumnConstraints {
-                                required: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_title", "游戏名", BaseColumnKind::Text)
-                        },
-                        BaseColumn {
-                            width: Some(120),
-                            ..base_col("c_cover", "封面胶囊", BaseColumnKind::Media)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("pc", "PC / Steam", "blue"),
-                                opt("switch", "Switch", "red"),
-                                opt("ps5", "PS5", "stone"),
-                                opt("mac", "macOS", "green"),
-                            ]),
-                            width: Some(130),
-                            constraints: Some(BaseColumnConstraints {
-                                strict_options: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_platform", "平台", BaseColumnKind::Select)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("backlog", "待玩", "stone"),
-                                opt("playing", "游玩中", "amber"),
-                                opt("completed", "已通关", "green"),
-                                opt("plat", "全成就", "wheat"),
-                            ]),
-                            width: Some(120),
-                            constraints: Some(BaseColumnConstraints {
-                                strict_options: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_status", "状态", BaseColumnKind::Select)
-                        },
-                        BaseColumn {
-                            width: Some(120),
-                            constraints: Some(BaseColumnConstraints {
-                                rating_max: Some(5),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_rating", "评分", BaseColumnKind::Rating)
-                        },
-                        BaseColumn {
-                            width: Some(150),
-                            ..base_col("c_progress", "完成度", BaseColumnKind::Progress)
-                        },
-                        BaseColumn {
-                            width: Some(100),
-                            constraints: Some(BaseColumnConstraints {
-                                min: Some(JsNumber(0.0)),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_hours", "时长 (h)", BaseColumnKind::Number)
-                        },
-                        BaseColumn {
-                            width: Some(200),
-                            ..base_col("c_store", "Steam 商店", BaseColumnKind::Url)
-                        },
-                    ],
-                    rows: vec![
-                        BaseRow {
-                            id: "r1".to_owned(),
-                            cells: r1,
-                            note_id: String::new(),
-                            annotation_ref: None,
-                            created_at: 1,
-                            updated_at: 1,
-                        },
-                        BaseRow {
-                            id: "r2".to_owned(),
-                            cells: r2,
-                            note_id: String::new(),
-                            annotation_ref: None,
-                            created_at: 2,
-                            updated_at: 2,
-                        },
-                    ],
-                    views: vec![
-                        BaseViewConfig {
-                            id: "v_gallery".to_owned(),
-                            name: "游戏墙".to_owned(),
-                            kind: BaseViewKind::Gallery,
-                            gallery: Some(BaseGalleryConfig {
-                                cover_column_id: Some("c_cover".to_owned()),
-                                aspect_ratio: Some(BaseGalleryAspectRatio::Landscape16x9),
-                                fit: Some(BaseGalleryFit::Cover),
-                                card_size: Some(BaseGalleryCardSize::Md),
-                                visible_columns: Some(vec![
-                                    "c_platform".to_owned(),
-                                    "c_rating".to_owned(),
-                                    "c_progress".to_owned(),
-                                    "c_hours".to_owned(),
-                                ]),
-                                show_subtitle: Some(true),
-                            }),
-                            ..Default::default()
-                        },
-                        BaseViewConfig {
-                            id: "v_table".to_owned(),
-                            name: "清单".to_owned(),
-                            kind: BaseViewKind::Table,
-                            ..Default::default()
-                        },
-                        BaseViewConfig {
-                            id: "v_board".to_owned(),
-                            name: "按游玩进度".to_owned(),
-                            kind: BaseViewKind::Board,
-                            group_by: Some("c_status".to_owned()),
-                            ..Default::default()
-                        },
-                    ],
-                    decoration: Some(BaseDecoration {
-                        cover_asset: Some("preset:evening".to_owned()),
-                        cover_focal_y: Some(JsNumber(0.5)),
-                        icon: Some("farm".to_owned()),
-                        accent: Some("water".to_owned()),
-                        subtitle: Some("16:9 wide game capsules, platforms, playtime & Steam store links".to_owned()),
+                base_col("c_progress", "阅读进度", K::Progress, 150),
+                BaseColumn {
+                    options: Some(vec![
+                        opt("systems", "Systems", "blue"),
+                        opt("design", "Design", "amber"),
+                        opt("fiction", "Fiction", "green"),
+                        opt("history", "History", "stone"),
+                    ]),
+                    constraints: Some(BaseColumnConstraints {
+                        allow_create_option: Some(true),
+                        ..Default::default()
                     }),
-                }],
-            }
-        }
-        BaseTemplateKind::Watchlist => {
-            let label = clean_title(title, "Watchlist");
-            let mut r1 = BTreeMap::new();
-            r1.insert(
-                "c_title".to_owned(),
-                BaseCellValue::Text {
-                    value: "Spirited Away".to_owned(),
+                    ..base_col("c_tags", "标签", K::MultiSelect, 150)
                 },
-            );
-            r1.insert("c_kind".to_owned(), BaseCellValue::Text { value: "film".to_owned() });
-            r1.insert("c_status".to_owned(), BaseCellValue::Text { value: "watched".to_owned() });
-            r1.insert("c_rating".to_owned(), BaseCellValue::Number { value: JsNumber(5.0) });
-            r1.insert(
-                "c_progress".to_owned(),
-                BaseCellValue::Progress {
-                    current: JsNumber(100.0),
-                    total: None,
-                },
-            );
-            r1.insert(
-                "c_url".to_owned(),
-                BaseCellValue::Text {
-                    value: "https://movie.douban.com/subject/1291561/".to_owned(),
-                },
-            );
-
-            BaseDocument {
-                version: 1,
-                sheets: vec![BaseSheet {
-                    id: "sheet1".to_owned(),
-                    name: label,
-                    columns: vec![
-                        BaseColumn {
-                            width: Some(240),
-                            is_primary: Some(true),
-                            frozen: Some(true),
-                            constraints: Some(BaseColumnConstraints {
-                                required: Some(true),
-                                ..Default::default()
-                            }),
-                            ..base_col("c_title", "片名", BaseColumnKind::Text)
-                        },
-                        BaseColumn {
-                            width: Some(110),
-                            ..base_col("c_poster", "海报", BaseColumnKind::Media)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("film", "Film", "berry"),
-                                opt("series", "Series", "blue"),
-                                opt("talk", "Talk", "amber"),
-                            ]),
-                            width: Some(110),
-                            ..base_col("c_kind", "类别", BaseColumnKind::Select)
-                        },
-                        BaseColumn {
-                            options: Some(vec![
-                                opt("queue", "想看", "stone"),
-                                opt("watching", "在看", "amber"),
-                                opt("watched", "已看", "green"),
-                            ]),
-                            width: Some(110),
-                            ..base_col("c_status", "状态", BaseColumnKind::Select)
-                        },
-                        BaseColumn {
-                            width: Some(120),
-                            ..base_col("c_rating", "评分", BaseColumnKind::Rating)
-                        },
-                        BaseColumn {
-                            width: Some(140),
-                            ..base_col("c_progress", "进度", BaseColumnKind::Progress)
-                        },
-                        BaseColumn {
-                            width: Some(180),
-                            ..base_col("c_url", "链接", BaseColumnKind::Url)
-                        },
+                base_col("c_link", "豆瓣 / 链接", K::Url, 190),
+                base_col("c_read_at", "日期", K::Date, 130),
+            ],
+            vec![
+                make_row(
+                    "r1",
+                    1,
+                    vec![
+                        ("c_title", txt("Designing Data-Intensive Applications")),
+                        ("c_author", txt("Martin Kleppmann")),
+                        ("c_status", txt("reading")),
+                        ("c_rating", num(5.0)),
+                        ("c_progress", prog(340.0, Some(610.0))),
+                        ("c_tags", strs(&["systems"])),
+                        ("c_link", txt("https://dataintensive.net")),
+                        ("c_read_at", txt("2026-11-10")),
                     ],
-                    rows: vec![BaseRow {
-                        id: "r1".to_owned(),
-                        cells: r1,
-                        note_id: String::new(),
-                        annotation_ref: None,
-                        created_at: 1,
-                        updated_at: 1,
-                    }],
-                    views: vec![
-                        BaseViewConfig {
-                            id: "v_gallery".to_owned(),
-                            name: "海报墙".to_owned(),
-                            kind: BaseViewKind::Gallery,
-                            gallery: Some(BaseGalleryConfig {
-                                cover_column_id: Some("c_poster".to_owned()),
-                                aspect_ratio: Some(BaseGalleryAspectRatio::Portrait2x3),
-                                fit: Some(BaseGalleryFit::Cover),
-                                card_size: Some(BaseGalleryCardSize::Md),
-                                show_subtitle: Some(true),
-                                ..Default::default()
-                            }),
-                            ..Default::default()
-                        },
-                        BaseViewConfig {
-                            id: "v_table".to_owned(),
-                            name: "片单".to_owned(),
-                            kind: BaseViewKind::Table,
-                            ..Default::default()
-                        },
+                ),
+                make_row(
+                    "r2",
+                    2,
+                    vec![
+                        ("c_title", txt("The Design of Everyday Things")),
+                        ("c_author", txt("Don Norman")),
+                        ("c_status", txt("finished")),
+                        ("c_rating", num(5.0)),
+                        ("c_progress", prog(368.0, Some(368.0))),
+                        ("c_tags", strs(&["design"])),
+                        ("c_link", txt("https://book.douban.com/subject/26430183/")),
+                        ("c_read_at", txt("2026-10-18")),
                     ],
-                    decoration: Some(BaseDecoration {
-                        cover_asset: Some("preset:night".to_owned()),
-                        cover_focal_y: Some(JsNumber(0.45)),
-                        icon: Some("video".to_owned()),
-                        accent: Some("berry".to_owned()),
-                        subtitle: Some("Curated films, series & talks watchlist".to_owned()),
+                ),
+            ],
+            vec![
+                BaseViewConfig {
+                    gallery: Some(BaseGalleryConfig {
+                        cover_column_id: Some("c_cover".to_owned()),
+                        aspect_ratio: Some(BaseGalleryAspectRatio::Portrait2x3),
+                        fit: Some(BaseGalleryFit::Cover),
+                        card_size: Some(BaseGalleryCardSize::Md),
+                        visible_columns: Some(["c_author", "c_rating", "c_progress", "c_status"].map(str::to_owned).to_vec()),
+                        show_subtitle: Some(true),
                     }),
-                }],
-            }
-        }
+                    ..make_view("v_gallery", "书架", BaseViewKind::Gallery)
+                },
+                make_view("v_table", "书目表", BaseViewKind::Table),
+                BaseViewConfig {
+                    group_by: Some("c_status".to_owned()),
+                    ..make_view("v_board", "按阅读状态", BaseViewKind::Board)
+                },
+            ],
+            make_decoration(
+                "preset:morning",
+                0.45,
+                "notes",
+                "wheat",
+                "Curated personal bookshelf — covers, reading progress, ratings & row notes",
+            ),
+        ),
+        BaseTemplateKind::GameLibrary => make_doc(
+            clean_title(title, "Game Collection"),
+            vec![
+                primary_col("c_title", "游戏名", 240),
+                base_col("c_cover", "封面胶囊", K::Media, 120),
+                BaseColumn {
+                    options: Some(vec![
+                        opt("pc", "PC / Steam", "blue"),
+                        opt("switch", "Switch", "red"),
+                        opt("ps5", "PS5", "stone"),
+                        opt("mac", "macOS", "green"),
+                    ]),
+                    constraints: strict(),
+                    ..base_col("c_platform", "平台", K::Select, 130)
+                },
+                BaseColumn {
+                    options: Some(vec![
+                        opt("backlog", "待玩", "stone"),
+                        opt("playing", "游玩中", "amber"),
+                        opt("completed", "已通关", "green"),
+                        opt("plat", "全成就", "wheat"),
+                    ]),
+                    constraints: strict(),
+                    ..base_col("c_status", "状态", K::Select, 120)
+                },
+                BaseColumn {
+                    constraints: Some(BaseColumnConstraints {
+                        rating_max: Some(5),
+                        ..Default::default()
+                    }),
+                    ..base_col("c_rating", "评分", K::Rating, 120)
+                },
+                base_col("c_progress", "完成度", K::Progress, 150),
+                BaseColumn {
+                    constraints: Some(BaseColumnConstraints {
+                        min: Some(JsNumber(0.0)),
+                        ..Default::default()
+                    }),
+                    ..base_col("c_hours", "时长 (h)", K::Number, 100)
+                },
+                base_col("c_store", "Steam 商店", K::Url, 200),
+            ],
+            vec![
+                make_row(
+                    "r1",
+                    1,
+                    vec![
+                        ("c_title", txt("Hollow Knight")),
+                        ("c_platform", txt("pc")),
+                        ("c_status", txt("completed")),
+                        ("c_rating", num(5.0)),
+                        ("c_progress", prog(100.0, Some(100.0))),
+                        ("c_hours", num(48.0)),
+                        ("c_store", txt("https://store.steampowered.com/app/367520/")),
+                    ],
+                ),
+                make_row(
+                    "r2",
+                    2,
+                    vec![
+                        ("c_title", txt("Balatro")),
+                        ("c_platform", txt("switch")),
+                        ("c_status", txt("playing")),
+                        ("c_rating", num(5.0)),
+                        ("c_progress", prog(65.0, Some(100.0))),
+                        ("c_hours", num(32.0)),
+                        ("c_store", txt("https://store.steampowered.com/app/2379780/")),
+                    ],
+                ),
+            ],
+            vec![
+                BaseViewConfig {
+                    gallery: Some(BaseGalleryConfig {
+                        cover_column_id: Some("c_cover".to_owned()),
+                        aspect_ratio: Some(BaseGalleryAspectRatio::Landscape16x9),
+                        fit: Some(BaseGalleryFit::Cover),
+                        card_size: Some(BaseGalleryCardSize::Md),
+                        visible_columns: Some(["c_platform", "c_rating", "c_progress", "c_hours"].map(str::to_owned).to_vec()),
+                        show_subtitle: Some(true),
+                    }),
+                    ..make_view("v_gallery", "游戏墙", BaseViewKind::Gallery)
+                },
+                make_view("v_table", "清单", BaseViewKind::Table),
+                BaseViewConfig {
+                    group_by: Some("c_status".to_owned()),
+                    ..make_view("v_board", "按游玩进度", BaseViewKind::Board)
+                },
+            ],
+            make_decoration(
+                "preset:evening",
+                0.5,
+                "farm",
+                "water",
+                "16:9 wide game capsules, platforms, playtime & Steam store links",
+            ),
+        ),
+        BaseTemplateKind::Watchlist => make_doc(
+            clean_title(title, "Watchlist"),
+            vec![
+                primary_col("c_title", "片名", 240),
+                base_col("c_poster", "海报", K::Media, 110),
+                BaseColumn {
+                    options: Some(vec![
+                        opt("film", "Film", "berry"),
+                        opt("series", "Series", "blue"),
+                        opt("talk", "Talk", "amber"),
+                    ]),
+                    ..base_col("c_kind", "类别", K::Select, 110)
+                },
+                BaseColumn {
+                    options: Some(vec![
+                        opt("queue", "想看", "stone"),
+                        opt("watching", "在看", "amber"),
+                        opt("watched", "已看", "green"),
+                    ]),
+                    ..base_col("c_status", "状态", K::Select, 110)
+                },
+                base_col("c_rating", "评分", K::Rating, 120),
+                base_col("c_progress", "进度", K::Progress, 140),
+                base_col("c_url", "链接", K::Url, 180),
+            ],
+            vec![make_row(
+                "r1",
+                1,
+                vec![
+                    ("c_title", txt("Spirited Away")),
+                    ("c_kind", txt("film")),
+                    ("c_status", txt("watched")),
+                    ("c_rating", num(5.0)),
+                    ("c_progress", prog(100.0, None)),
+                    ("c_url", txt("https://movie.douban.com/subject/1291561/")),
+                ],
+            )],
+            vec![
+                BaseViewConfig {
+                    gallery: Some(BaseGalleryConfig {
+                        cover_column_id: Some("c_poster".to_owned()),
+                        aspect_ratio: Some(BaseGalleryAspectRatio::Portrait2x3),
+                        fit: Some(BaseGalleryFit::Cover),
+                        card_size: Some(BaseGalleryCardSize::Md),
+                        show_subtitle: Some(true),
+                        ..Default::default()
+                    }),
+                    ..make_view("v_gallery", "海报墙", BaseViewKind::Gallery)
+                },
+                make_view("v_table", "片单", BaseViewKind::Table),
+            ],
+            make_decoration("preset:night", 0.45, "video", "berry", "Curated films, series & talks watchlist"),
+        ),
         BaseTemplateKind::Acceptance => acceptance_base_document(AcceptancePreset::General, &[], None, 0),
         BaseTemplateKind::UiReview => acceptance_base_document(AcceptancePreset::UiReview, &[], None, 0),
     };
@@ -758,44 +536,18 @@ pub fn markdown_entry_content(note_type: NoteType, title: &str, markdown: &str) 
         })
         .expect("markdown doc serializes"),
         NoteType::Base => {
-            let mut cells = BTreeMap::new();
-            cells.insert("c_title".to_owned(), BaseCellValue::Text { value: label.clone() });
-            cells.insert("c_notes".to_owned(), BaseCellValue::Text { value: markdown.to_owned() });
-            let mut sheet = BaseSheet {
-                id: "sheet1".to_owned(),
-                name: label,
-                columns: vec![
-                    BaseColumn {
-                        width: Some(240),
-                        ..base_col("c_title", &t("server.base.starter.title", &[]), BaseColumnKind::Text)
-                    },
-                    BaseColumn {
-                        width: Some(360),
-                        ..base_col("c_notes", &t("server.base.starter.notes", &[]), BaseColumnKind::Text)
-                    },
+            let mut doc = make_doc(
+                label.clone(),
+                vec![
+                    base_col("c_title", &t("server.base.starter.title", &[]), BaseColumnKind::Text, 240),
+                    base_col("c_notes", &t("server.base.starter.notes", &[]), BaseColumnKind::Text, 360),
                 ],
-                rows: vec![BaseRow {
-                    id: "r1".to_owned(),
-                    cells,
-                    note_id: String::new(),
-                    annotation_ref: None,
-                    created_at: 0,
-                    updated_at: 0,
-                }],
-                views: vec![BaseViewConfig {
-                    id: "v_table".to_owned(),
-                    name: t("server.base.starter.table", &[]),
-                    kind: BaseViewKind::Table,
-                    ..Default::default()
-                }],
-                decoration: None,
-            };
-            ensure_primary_column(&mut sheet);
-            serialize_base_document(&BaseDocument {
-                version: 1,
-                sheets: vec![sheet],
-            })
-            .expect("markdown base serializes")
+                vec![make_row("r1", 0, vec![("c_title", txt(label)), ("c_notes", txt(markdown))])],
+                vec![make_view("v_table", t("server.base.starter.table", &[]), BaseViewKind::Table)],
+                None,
+            );
+            ensure_primary_column(&mut doc.sheets[0]);
+            serialize_base_document(&doc).expect("markdown base serializes")
         }
         NoteType::Canvas => {
             json_file(

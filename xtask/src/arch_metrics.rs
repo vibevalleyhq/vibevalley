@@ -2,15 +2,15 @@
 //! for analyzer-driven LLM refactoring loops.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::path::Path;
 
 use serde::Serialize;
 
 use crate::arch_audit::{ArchAuditConfig, ArchAuditReport, ArchViolation, audit_server_architecture_report, audit_server_architecture_with_config};
-use crate::rust_scan::{
-    RustPathRef as PathRef, RustToken as Token, RustTokenKind as TokenKind, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test,
-    is_snake_case_module_name, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_rust_non_code, tokenize_rust, walk_matching_files,
+use crate::codegraph::{
+    CodeGraph, RustToken as Token, RustTokenKind as TokenKind, SourceFile, classify_crate, compute_instability, count_pub_symbols, extract_rust_path_refs,
+    is_audited_rust_path, is_snake_case_module_name, resolve_crate_relative_segments, round2, server_file_module_path, tokenize_rust,
+    top_level_module_of_server_file, walk_matching_files, write_stdout_line,
 };
 
 /// Non-test code line threshold above which a file is reported as oversized.
@@ -184,111 +184,12 @@ struct CrateAccum {
     oversized_files: Vec<OversizedFile>,
 }
 
-fn round2(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
-}
-
 fn compute_depth_ratio(loc: usize, pub_symbols: usize) -> f64 {
     round2(loc as f64 / pub_symbols.max(1) as f64)
 }
 
-fn compute_instability(fan_in: usize, fan_out: usize) -> f64 {
-    let total = fan_in + fan_out;
-    if total == 0 { 0.0 } else { round2(fan_out as f64 / total as f64) }
-}
-
-fn is_audited_rust_path(path: &str) -> bool {
-    path.ends_with(".rs")
-        && (path.starts_with("crates/server/src/")
-            || path.starts_with("crates/oar/src/")
-            || path.starts_with("crates/agent/src/")
-            || path.starts_with("crates/machine/src/")
-            || path.starts_with("apps/mac/src/"))
-}
-
-fn crate_root_of(path: &str) -> Option<&'static str> {
-    if path.starts_with("crates/server/src/") {
-        Some("crates/server/src")
-    } else if path.starts_with("crates/oar/src/") {
-        Some("crates/oar/src")
-    } else if path.starts_with("crates/agent/src/") {
-        Some("crates/agent/src")
-    } else if path.starts_with("crates/machine/src/") {
-        Some("crates/machine/src")
-    } else if path.starts_with("apps/mac/src/") {
-        Some("apps/mac/src")
-    } else {
-        None
-    }
-}
-
-fn server_rel_path(file_path: &str) -> Option<&str> {
-    file_path.strip_prefix("crates/server/src/")
-}
-
-fn top_level_module_of_server_file(file_path: &str) -> Option<String> {
-    let rel = server_rel_path(file_path)?.strip_suffix(".rs")?;
-    let first = rel.split('/').next()?;
-    (!first.is_empty()).then(|| first.to_owned())
-}
-
-fn server_file_module_path(file_path: &str) -> Option<Vec<String>> {
-    let rel = server_rel_path(file_path)?.strip_suffix(".rs")?;
-    if rel == "lib" || rel == "main" {
-        return Some(Vec::new());
-    }
-    let mut parts: Vec<String> = rel.split('/').map(str::to_owned).collect();
-    if parts.last().is_some_and(|p| p == "mod") {
-        parts.pop();
-    }
-    Some(parts)
-}
-
-fn count_non_test_code_lines(non_test_code: &str) -> usize {
-    non_test_code.split('\n').filter(|line| !line.trim().is_empty()).count()
-}
-
-fn parse_external_pub_visibility(tokens: &[Token], pub_idx: usize) -> Option<usize> {
-    if tokens.get(pub_idx + 1).is_some_and(|t| t.text == "(") {
-        if tokens.get(pub_idx + 2).is_some_and(|t| t.kind == TokenKind::Ident && t.text == "crate") && tokens.get(pub_idx + 3).is_some_and(|t| t.text == ")") {
-            return Some(pub_idx + 4);
-        }
-        return None;
-    }
-    Some(pub_idx + 1)
-}
-
-/// Counts external `pub` / `pub(crate)` structs, enums, traits, and fns in stripped non-test Rust tokens.
-fn count_pub_symbols(tokens: &[Token]) -> usize {
-    let mut count = 0usize;
-    let mut i = 0usize;
-
-    while i < tokens.len() {
-        if tokens[i].kind == TokenKind::Ident
-            && tokens[i].text == "pub"
-            && let Some(mut cursor) = parse_external_pub_visibility(tokens, i)
-        {
-            while let Some(kw) = tokens.get(cursor) {
-                if kw.kind == TokenKind::Ident && matches!(kw.text.as_str(), "async" | "const" | "unsafe" | "extern") {
-                    cursor += 1;
-                } else {
-                    break;
-                }
-            }
-            if tokens
-                .get(cursor)
-                .is_some_and(|t| t.kind == TokenKind::Ident && matches!(t.text.as_str(), "struct" | "enum" | "trait" | "fn"))
-                && tokens.get(cursor + 1).is_some_and(|t| t.kind == TokenKind::Ident)
-            {
-                count += 1;
-                i = cursor + 2;
-                continue;
-            }
-        }
-        i += 1;
-    }
-
-    count
+fn crate_root_of(path: &str) -> Option<&str> {
+    is_audited_rust_path(path).then(|| classify_crate(path)).flatten()
 }
 
 fn count_locks(tokens: &[Token]) -> (usize, usize) {
@@ -305,25 +206,6 @@ fn count_locks(tokens: &[Token]) -> (usize, usize) {
         }
     }
     (mutex_count, rwlock_count)
-}
-
-fn resolve_crate_relative_segments(path_ref: &PathRef, file_mod_path: &[String]) -> Option<Vec<String>> {
-    let segs = &path_ref.segments;
-    if segs.first().is_some_and(|s| s == "crate") {
-        return Some(segs[1..].to_vec());
-    }
-    if segs.first().is_some_and(|s| s == "super") {
-        let mut base = file_mod_path.to_vec();
-        base.extend(path_ref.inline_mods.iter().cloned());
-        let mut idx = 0usize;
-        while segs.get(idx).is_some_and(|s| s == "super") {
-            base.pop()?;
-            idx += 1;
-        }
-        base.extend(segs[idx..].iter().cloned());
-        return Some(base);
-    }
-    None
 }
 
 fn map_violation_to_diagnostic(v: &ArchViolation) -> Diagnostic {
@@ -447,31 +329,12 @@ fn rank_hotspots(crates: &[CrateSummary], server_modules: &[ModuleMetrics], top_
 }
 
 fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport, top_n: usize) -> DiagnoseReport {
-    let mut sorted: Vec<SourceFile> = files
+    let graph = CodeGraph::from_sources(files, is_audited_rust_path);
+    let known_server_modules: BTreeSet<String> = files
         .iter()
-        .map(|f| SourceFile {
-            path: f.path.replace('\\', "/"),
-            text: f.text.clone(),
-        })
-        .filter(|f| is_audited_rust_path(&f.path))
+        .filter(|f| is_audited_rust_path(&f.path.replace('\\', "/")))
+        .filter_map(|f| top_level_module_of_server_file(&f.path.replace('\\', "/")))
         .collect();
-    sorted.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let mut excluded_targets = BTreeSet::new();
-    let mut non_test_codes: BTreeMap<String, String> = BTreeMap::new();
-    let mut known_server_modules = BTreeSet::new();
-
-    for file in &sorted {
-        if let Some(top) = top_level_module_of_server_file(&file.path) {
-            known_server_modules.insert(top);
-        }
-        let no_comments = strip_rust_comments_and_literals(&file.text);
-        let stripped = strip_cfg_test_and_collect_excluded(&file.text, &no_comments, &file.path);
-        for target in stripped.excluded_submodules {
-            excluded_targets.insert(target);
-        }
-        non_test_codes.insert(file.path.clone(), stripped.code);
-    }
 
     let mut crate_accums: BTreeMap<&'static str, CrateAccum> = BTreeMap::new();
     for root in ["crates/server/src", "crates/oar/src", "crates/agent/src", "crates/machine/src", "apps/mac/src"] {
@@ -486,19 +349,12 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
         incoming.insert(module.clone(), BTreeSet::new());
     }
 
-    let mut files_scanned = 0usize;
+    let files_scanned = graph.files.len();
 
-    for file in &sorted {
-        if is_excluded_by_cfg_test(&file.path, &excluded_targets) {
-            continue;
-        }
-        files_scanned += 1;
-
-        let non_test_code = non_test_codes
-            .get(&file.path)
-            .map_or_else(|| strip_rust_non_code(&file.text, &file.path), Clone::clone);
-        let loc = count_non_test_code_lines(&non_test_code);
-        let tokens = tokenize_rust(&non_test_code);
+    for indexed in &graph.files {
+        let file = &indexed.file;
+        let loc = indexed.non_test_loc();
+        let tokens = tokenize_rust(&indexed.non_test_code);
         let pub_symbols = count_pub_symbols(&tokens);
         let (mutex_count, rwlock_count) = count_locks(&tokens);
 
@@ -745,15 +601,6 @@ pub fn format_diagnose_report(report: &DiagnoseReport) -> String {
     }
 
     out.join("\n")
-}
-
-fn write_stdout_line(text: &str) -> Result<(), String> {
-    let mut stdout = io::stdout().lock();
-    match writeln!(stdout, "{text}") {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(err) => Err(format!("failed to write diagnose output: {err}")),
-    }
 }
 
 pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {

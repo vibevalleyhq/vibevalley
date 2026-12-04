@@ -1,7 +1,7 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline,
-    scan_single_line_comment, scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_hidden, scan_keyword,
+    scan_newline, scan_string, scan_title, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
@@ -37,34 +37,18 @@ impl DomainName {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    KeywordColon,
-    Keyword,
-    Arrow,
-    Colon,
-    Domain,
-    AccDescr,
-    AccTitle,
-    Title,
-    String,
-    Newline,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::KeywordColon => "cynefin-beta:",
-        Tok::Keyword => "cynefin-beta",
-        Tok::Arrow => "-->",
-        Tok::Colon => ":",
-        Tok::Domain => "DOMAIN_NAME",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::Title => "TITLE",
-        Tok::String => "STRING",
-        Tok::Newline => "NEWLINE",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    KeywordColon => "cynefin-beta:",
+    Keyword => "cynefin-beta",
+    Arrow => "-->",
+    Colon => ":",
+    Domain => "DOMAIN_NAME",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    String => "STRING",
+    Newline => "NEWLINE",
+});
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainBlockAst {
@@ -100,9 +84,7 @@ fn scan_domain(src: &str, at: usize) -> Option<usize> {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = false;
     let mut dead_yaml = false;
@@ -117,113 +99,52 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         if b == b'c' {
             if src[p..].starts_with("cynefin-beta:") {
                 let end = p + 13;
-                kinds.push(Some(Tok::KeywordColon));
-                starts.push(p);
-                ends.push(end);
+                tb.push(Tok::KeywordColon, p, end);
                 p = end;
                 continue;
             }
-            if let Some(end) = scan_keyword(src, p, "cynefin-beta") {
-                kinds.push(Some(Tok::Keyword));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::Keyword, scan_keyword(src, p, "cynefin-beta"), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_domain(src, p) {
-                kinds.push(Some(Tok::Domain));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::Domain, scan_domain(src, p), &mut p) {
                 continue;
             }
         }
         if b == b'-' && src[p..].starts_with("-->") {
-            kinds.push(Some(Tok::Arrow));
-            starts.push(p);
-            ends.push(p + 3);
+            tb.push(Tok::Arrow, p, p + 3);
             p += 3;
             continue;
         }
         if b == b':' {
-            kinds.push(Some(Tok::Colon));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Colon, p, p + 1);
             p += 1;
             continue;
         }
         if matches!(b, b'\t' | b' ' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b'\t' | b' ' | b't')
-            && let Some(end) = scan_title(src, p)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_string(src, p)
-        {
-            kinds.push(Some(Tok::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'\r' | b'\n')
-            && let Some(end) = scan_newline(src, p)
-        {
-            kinds.push(Some(Tok::Newline));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'\t' | b' ')
-            && let Some(end) = scan_whitespace(src, p)
-        {
+        if let Some(end) = scan_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
             p = end;
             continue;
-        }
-        if b == b'-'
-            && let Some(end) = scan_yaml_block(src, p, &mut dead_yaml)
-        {
-            p = end;
-            continue;
-        }
-        if matches!(b, b'\t' | b' ' | b'%') {
-            if let Some(end) = scan_directive(src, p, &mut dead_dir) {
-                p = end;
-                continue;
-            }
-            if let Some(end) = scan_single_line_comment(src, p) {
-                p = end;
-                continue;
-            }
         }
         return Err(syntax_error(DiagramType::Cynefin, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 fn skip_lines(r: &mut TokenReader<'_, Tok>) {

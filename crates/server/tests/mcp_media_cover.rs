@@ -11,38 +11,11 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{Value, json};
+use vibevalley_oar::SessionOptions;
 use vibevalley_oar::scripted::ScriptedRuntime;
-use vibevalley_oar::{Capabilities, Installation, McpServer, ModelInfo, Runtime, Session, SessionOptions};
 use vibevalley_protocol::{Caller, Toolset};
 
-use crate::support::RouterTestExt as _;
-
-struct Recording {
-    inner: ScriptedRuntime,
-    opened: std::sync::mpsc::Sender<SessionOptions>,
-}
-
-impl Runtime for Recording {
-    fn id(&self) -> &str {
-        self.inner.id()
-    }
-    fn display_name(&self) -> &str {
-        self.inner.display_name()
-    }
-    fn capabilities(&self) -> Capabilities {
-        self.inner.capabilities()
-    }
-    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
-        self.inner.installation()
-    }
-    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
-        self.inner.list_models()
-    }
-    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
-        let _ = self.opened.send(opts.clone());
-        self.inner.open(opts)
-    }
-}
+use crate::support::{RecordingRuntime as Recording, RouterTestExt as _, mcp_rpc as rpc, mcp_token_from};
 
 fn valid_png(width: u32, height: u32) -> Vec<u8> {
     let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
@@ -78,28 +51,8 @@ fn hashed_cover(asset_path: &Value, ext: &str) -> String {
     rel
 }
 
-fn rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: Value) -> Value {
-    let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    vibevalley_kit::rt::block_on(async {
-        let mut req = vibevalley_kit::http::loopback_client().post(url).json(&body);
-        if let Some(tok) = token {
-            req = req.header("authorization", format!("Bearer {tok}"));
-        }
-        req.send().await.expect("POST /mcp").json().await.expect("JSON-RPC response")
-    })
-}
-
 fn vibevalley_token_from(opts: &SessionOptions) -> String {
-    opts.mcp_servers
-        .iter()
-        .find_map(|s| match s {
-            McpServer::Http { name, headers, .. } if name == "vibevalley" => headers
-                .iter()
-                .find(|(k, _)| k == "authorization")
-                .map(|(_, v)| v.trim_start_matches("Bearer ").to_string()),
-            _ => None,
-        })
-        .expect("vibevalley bearer token")
+    mcp_token_from(&opts.mcp_servers, None)
 }
 
 fn setup_offline_image_provider(app: &vibevalley_server::App) {
@@ -330,10 +283,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(Recording {
-        inner: ScriptedRuntime::demo(),
-        opened: opened_tx,
-    }));
+    registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
     let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),

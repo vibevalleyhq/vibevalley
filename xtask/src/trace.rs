@@ -6,9 +6,10 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::rust_scan::{
-    LineIndex, is_excluded_by_cfg_test, is_ident_char, is_ident_start, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals,
-    strip_rust_comments_keep_strings, strip_rust_non_code, strip_ts_comments_keep_strings, walk_matching_files,
+use crate::codegraph::{
+    LineIndex, find_matching_delim_bytes as find_matching_delim, is_excluded_by_cfg_test, is_ident_char, is_ident_start,
+    skip_quoted_literal_bytes as skip_quoted_literal, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals,
+    strip_rust_comments_keep_strings_non_test, strip_rust_non_code, strip_ts_comments_keep_strings, walk_matching_files,
 };
 
 const USAGE: &str = "\
@@ -2591,80 +2592,6 @@ fn find_const_array_region<'a>(clean: &'a str, const_name: &str) -> Option<(usiz
         cursor = anchor + const_name.len();
     }
     None
-}
-
-fn strip_rust_comments_keep_strings_non_test(raw: &str, file_path: &str) -> String {
-    let no_comments = strip_rust_comments_keep_strings(raw);
-    let no_lit = strip_rust_comments_and_literals(raw);
-    let no_cfg = strip_cfg_test_and_collect_excluded(raw, &no_lit, file_path).code;
-    // `no_cfg` has whitespace across every `#[cfg(test)]` item; advance until the next
-    // non-whitespace byte in `no_cfg` so string literals inside `#[cfg(test)]` are blanked too.
-    let mut out = no_comments.into_bytes();
-    let nl = no_lit.as_bytes();
-    let nc = no_cfg.as_bytes();
-    let mut i = 0usize;
-    while i < nl.len().min(nc.len()) {
-        if nl[i] != nc[i] {
-            while i < nc.len() && nc[i].is_ascii_whitespace() {
-                if i < out.len() && out[i] != b'\n' {
-                    out[i] = b' ';
-                }
-                i += 1;
-            }
-        } else {
-            i += 1;
-        }
-    }
-    String::from_utf8(out).expect("comment/test stripper preserves UTF-8")
-}
-
-fn find_matching_delim(text: &str, open_pos: usize, open: u8, close: u8) -> Option<usize> {
-    let bytes = text.as_bytes();
-    if bytes.get(open_pos) != Some(&open) {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut i = open_pos;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'"' || b == b'\'' && is_single_char_or_ts_quote(bytes, i) {
-            i = skip_quoted_literal(bytes, i, b);
-            continue;
-        }
-        if b == open {
-            depth += 1;
-        } else if b == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-fn is_single_char_or_ts_quote(bytes: &[u8], pos: usize) -> bool {
-    if bytes.get(pos) != Some(&b'\'') {
-        return false;
-    }
-    let after = bytes.get(pos + 1).copied();
-    after == Some(b'\\') || bytes.get(pos + 2) == Some(&b'\'')
-}
-
-fn skip_quoted_literal(bytes: &[u8], start: usize, quote: u8) -> usize {
-    let mut i = start + 1;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            i = (i + 2).min(bytes.len());
-            continue;
-        }
-        if bytes[i] == quote {
-            return i + 1;
-        }
-        i += 1;
-    }
-    bytes.len()
 }
 
 fn variant_or_op_key(op: &str) -> &str {

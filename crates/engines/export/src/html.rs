@@ -312,7 +312,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
         } => {
             let at = poster_time_secs.map(|n| n.0);
             let label = non_empty(title.as_deref()).unwrap_or("Dolly 2D Motion");
-            match vibevalley_note::dolly::render_dolly_poster_svg(source, at, false) {
+            match vibevalley_motion::dolly::render_dolly_poster_svg(source, at, false) {
                 Ok(svg) => {
                     let _ = write!(
                         out,

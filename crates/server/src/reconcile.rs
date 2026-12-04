@@ -67,24 +67,13 @@ mod tests {
     use vibevalley_store_sql::service::session::DEFAULT_MAILBOX_LEASE_MS;
 
     use super::*;
-    use crate::context::{Http, LiveState, OUTBOX_CRON_DUE, Outbox, OutboxEvent, PublicDownload, StateFeed, TaskGroup};
+    use crate::context::{OUTBOX_CRON_DUE, OutboxEvent};
     use crate::issue::Board;
     use crate::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::service::Service;
 
     async fn test_ctx(dir: &std::path::Path, clock: Arc<ManualClock>) -> Arc<Context> {
-        let service = Service::open(dir).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
-        Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            clock,
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ))
+        Context::test_with_clock(Service::open(dir).await.unwrap(), clock)
     }
 
     #[tokio::test]

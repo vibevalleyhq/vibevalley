@@ -1,8 +1,7 @@
 use crate::diagram::RenderContext;
 use crate::diagram::common::{icon_svg, title_room};
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num, text_style};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc, esc_text, label_svg, num, text_style, translate_attr, xy_attrs};
 use crate::svg::theme::{SvgTheme, class_names};
 use crate::svg::title::title_label;
 use crate::text::label::{Label, Span, layout_label, with_heights};
@@ -109,11 +108,10 @@ fn text_block(label: &Label, x: f64, y: f64, attrs: &str, ctx: &RenderContext<'_
         {
             let anchor = if end { r#" text-anchor="end""# } else { "" };
             out.push_str(&format!(
-                r#"<text{} x="{}" y="{}"{anchor}>{}</text>"#,
+                r#"<text{} {}{anchor}>{}</text>"#,
                 text_style(attrs, line[0].style, ctx.theme),
-                num(x),
-                num(cy + label.size * 0.35),
-                esc(&line[0].text),
+                xy_attrs(x, cy + label.size * 0.35),
+                esc(&line[0].text)
             ));
         } else {
             let width = label.widths[i];
@@ -287,16 +285,15 @@ pub fn render_kanban(model: &KanbanModel, ctx: &RenderContext<'_>) -> Rendered {
     for (index, section) in sections.iter().enumerate() {
         let row = index / per_row;
         let mut body = format!(
-            r#"<rect width="{}" height="{}" fill="{}"{rounded}/>{}<text class="pele-count" x="{}" y="{}" text-anchor="end" font-size="{}" fill="{}">{}</text>"#,
+            r#"<rect width="{}" height="{}" fill="{}"{rounded}/>{}<text class="pele-count" {} text-anchor="end" font-size="{}" fill="{}">{}</text>"#,
             num(column_width),
             num(row_heights[row]),
             ctx.theme.surface(),
             text_block(&titles[index], COLUMN_PAD + 4.0, COLUMN_PAD, &col_label_attrs, ctx, false),
-            num(edge),
-            num(COLUMN_PAD + line / 2.0 + small * 0.35),
+            xy_attrs(edge, COLUMN_PAD + line / 2.0 + small * 0.35),
             num(small),
             ctx.theme.muted(),
-            section.items.len(),
+            section.items.len()
         );
         if has(section.node.icon.as_deref()) {
             body.push_str(&icon_svg(
@@ -379,21 +376,22 @@ pub fn render_kanban(model: &KanbanModel, ctx: &RenderContext<'_>) -> Rendered {
             };
             let extra_cls = class_names(item.css_classes.as_deref().unwrap_or(""));
             body.push_str(&format!(
-                r#"<g class="pele-node pele-card{prio_cls}{extra_cls}" data-id="{}" transform="translate({},{})" font-size="{}">{inner}</g>"#,
+                r#"<g class="pele-node pele-card{prio_cls}{extra_cls}" data-id="{}" {} font-size="{}">{inner}</g>"#,
                 esc_text(&item.id),
-                num(COLUMN_PAD),
-                num(y),
-                num(small),
+                translate_attr(COLUMN_PAD, y),
+                num(small)
             ));
             y += card.height + CARD_GAP;
         }
 
         let sec_cls = class_names(section.node.css_classes.as_deref().unwrap_or(""));
         out.push_str(&format!(
-            r#"<g class="pele-cluster pele-column{sec_cls}" data-id="{}" transform="translate({},{})">{body}</g>"#,
+            r#"<g class="pele-cluster pele-column{sec_cls}" data-id="{}" {}>{body}</g>"#,
             esc_text(&section.node.id),
-            num(left + ((index % per_row) as f64) * (column_width + COLUMN_GAP)),
-            num(pad + title_height + row_tops[row]),
+            translate_attr(
+                left + ((index % per_row) as f64) * (column_width + COLUMN_GAP),
+                pad + title_height + row_tops[row]
+            )
         ));
     }
 
@@ -405,22 +403,5 @@ pub fn render_kanban(model: &KanbanModel, ctx: &RenderContext<'_>) -> Rendered {
         label_svg(&title, total_width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons),
     );
 
-    let svg = svg_document(
-        "kanban",
-        total_width,
-        total_height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible::default(),
-        &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links,
-    }
+    ctx.finish("kanban", (total_width, total_height, size), (None, None), &content, links)
 }

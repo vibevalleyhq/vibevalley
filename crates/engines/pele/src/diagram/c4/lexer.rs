@@ -1,4 +1,5 @@
-use crate::util::chars::{is_line_end, is_space_char, is_word};
+use crate::diagram::common::find_line_end;
+use crate::util::chars::{is_space_char, is_word};
 
 use super::tokens::C4Token;
 
@@ -68,27 +69,6 @@ fn keyword_token(word: &str) -> Option<C4Token> {
         "UpdateLayoutConfig" => Some(C4Token::UpdateLayoutConfig),
         _ => None,
     }
-}
-
-fn find_line_end(src: &str, from: usize) -> usize {
-    let bytes = src.as_bytes();
-    let mut p = from;
-    while p < bytes.len() {
-        let b = bytes[p];
-        if b == b'\n' || b == b'\r' {
-            return p;
-        }
-        if b < 128 {
-            p += 1;
-        } else {
-            let ch = src[p..].chars().next().unwrap();
-            if is_line_end(ch as u32) {
-                return p;
-            }
-            p += ch.len_utf8();
-        }
-    }
-    bytes.len()
 }
 
 /// Matches JS `/.*direction\s+(TB|BT|RL|LR)[^\n]*/y` in priority order TB, BT, RL, LR.

@@ -143,32 +143,18 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::time::Duration;
 
     use vibevalley_core::IssueEvent;
     use vibevalley_protocol::{ActorRef, BizCode, Caller, IssueCommentCreateInput, IssueStatus};
 
-    use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::issue::{Board, BoardConfig, NewIssue};
-    use crate::service::Service;
 
     #[tokio::test]
     async fn standalone_issue_comments_crud_events_and_delete_cascade_without_channels() {
         let dir = tempfile::tempdir().unwrap();
-        let service = Service::open(dir.path()).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
-        let ctx = Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            http.clone(),
-            http,
-        ));
+        let ctx = Context::test_in(dir.path()).await;
         let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
             .await
             .unwrap();

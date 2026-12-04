@@ -1,7 +1,7 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_newline, scan_single_line_comment,
-    scan_string, scan_whitespace, scan_yaml_block, string_value, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_hidden, scan_id_hyphen as scan_id,
+    scan_newline, scan_string, scan_yaml_block, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::is_word;
@@ -159,27 +159,6 @@ pub struct ArchitectureAst {
     pub alignments: Vec<AlignmentAst>,
 }
 
-fn scan_id(src: &str, at: usize) -> Option<usize> {
-    let bytes = src.as_bytes();
-    if at >= bytes.len() || !is_word(bytes[at] as u32) {
-        return None;
-    }
-    let mut q = at + 1;
-    let mut last_word = at;
-    while q < bytes.len() {
-        let b = bytes[q];
-        if is_word(b as u32) {
-            last_word = q;
-            q += 1;
-        } else if b == b'-' {
-            q += 1;
-        } else {
-            break;
-        }
-    }
-    Some(last_word + 1)
-}
-
 fn scan_title_before_id(src: &str, at: usize) -> Option<usize> {
     let bytes = src.as_bytes();
     let mut p = at;
@@ -263,9 +242,7 @@ fn label_value(text: &str) -> String {
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, ArchToken>, PeleError> {
     let bytes = src.as_bytes();
     let n = bytes.len();
-    let mut kinds: Vec<Option<ArchToken>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, ArchToken> = TokenBuilder::new(src);
     let mut yaml_dead = false;
     let mut dir_dead = false;
     let mut acc_unclosed = false;
@@ -302,9 +279,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 tok = ArchToken::Id;
                 end = id_end;
             }
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(end);
+            tb.push(tok, p, end);
             p = end;
             continue;
         }
@@ -317,9 +292,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = yaml_end;
                 continue;
             }
-            kinds.push(Some(ArchToken::Dashes));
-            starts.push(p);
-            ends.push(p + 2);
+            tb.push(ArchToken::Dashes, p, p + 2);
             p += 2;
             continue;
         }
@@ -334,18 +307,14 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 tok = ArchToken::Id;
                 end = id_end;
             }
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(end);
+            tb.push(tok, p, end);
             p = end;
             continue;
         }
 
         // 10: `:`
         if b == b':' {
-            kinds.push(Some(ArchToken::Colon));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(ArchToken::Colon, p, p + 1);
             p += 1;
             continue;
         }
@@ -358,141 +327,80 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = yaml_end;
                 continue;
             }
-            kinds.push(Some(ArchToken::Dash));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(ArchToken::Dash, p, p + 1);
             p += 1;
             continue;
         }
 
         // 12: ARROW_DIRECTION (L|R|T|B) — deliberately before ID with no longer alt.
         if matches!(b, b'L' | b'R' | b'T' | b'B') {
-            kinds.push(Some(ArchToken::Direction));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(ArchToken::Direction, p, p + 1);
             p += 1;
             continue;
         }
 
         // 13: ARROW_GROUP ({group})
         if rest.starts_with("{group}") {
-            kinds.push(Some(ArchToken::ArrowGroup));
-            starts.push(p);
-            ends.push(p + 7);
+            tb.push(ArchToken::ArrowGroup, p, p + 7);
             p += 7;
             continue;
         }
 
         // 14: ARROW_INTO (<|>)
         if matches!(b, b'<' | b'>') {
-            kinds.push(Some(ArchToken::Into));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(ArchToken::Into, p, p + 1);
             p += 1;
             continue;
         }
 
         // 15..17: ACC_DESCR, ACC_TITLE, TITLE (may start with space/tab or 'a'/'t').
         if matches!(b, b' ' | b'\t' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut acc_unclosed) {
-                kinds.push(Some(ArchToken::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(ArchToken::AccDescr, scan_acc_descr(src, p, &mut acc_unclosed), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(ArchToken::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(ArchToken::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b' ' | b'\t' | b't')
-            && let Some(end) = scan_title_before_id(src, p)
-        {
-            kinds.push(Some(ArchToken::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b' ' | b'\t' | b't') && tb.try_push(ArchToken::Title, scan_title_before_id(src, p), &mut p) {
             continue;
         }
 
         // 18: STRING
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_string(src, p)
-        {
-            kinds.push(Some(ArchToken::StringLit));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(ArchToken::StringLit, scan_string(src, p), &mut p) {
             continue;
         }
 
         // 19: ID
-        if let Some(end) = scan_id(src, p) {
-            kinds.push(Some(ArchToken::Id));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if tb.try_push(ArchToken::Id, scan_id(src, p), &mut p) {
             continue;
         }
 
         // 20: NEWLINE
-        if let Some(end) = scan_newline(src, p) {
-            kinds.push(Some(ArchToken::Newline));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if tb.try_push(ArchToken::Newline, scan_newline(src, p), &mut p) {
             continue;
         }
 
         // 21: WHITESPACE (hidden)
-        if let Some(end) = scan_whitespace(src, p) {
-            p = end;
-            continue;
-        }
-
-        // 22..24: YAML, DIRECTIVE, SINGLE_LINE_COMMENT (hidden)
-        if let Some(end) = scan_yaml_block(src, p, &mut yaml_dead) {
-            p = end;
-            continue;
-        }
-        if let Some(end) = scan_directive(src, p, &mut dir_dead) {
-            p = end;
-            continue;
-        }
-        if let Some(end) = scan_single_line_comment(src, p) {
+        if let Some(end) = scan_hidden(src, p, &mut yaml_dead, &mut dir_dead) {
             p = end;
             continue;
         }
 
         // 25: ARCH_ICON
-        if let Some(end) = scan_arch_icon(src, p) {
-            kinds.push(Some(ArchToken::Icon));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if tb.try_push(ArchToken::Icon, scan_arch_icon(src, p), &mut p) {
             continue;
         }
 
         // 26: ARCH_TITLE
-        if let Some(end) = scan_arch_title(src, p) {
-            kinds.push(Some(ArchToken::Label));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if tb.try_push(ArchToken::Label, scan_arch_title(src, p), &mut p) {
             continue;
         }
 
         return Err(syntax_error(DiagramType::Architecture, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 pub fn parse_architecture(src: &str, origin: Option<&SourceMap<'_>>) -> Result<ArchitectureAst, PeleError> {

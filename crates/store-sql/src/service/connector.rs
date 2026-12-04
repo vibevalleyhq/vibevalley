@@ -134,12 +134,15 @@ impl ConnectorService {
     }
 
     pub async fn pause(&self, id: ConnectorID, until: Option<i64>) -> DbResult<()> {
-        table(connector_account::TABLE)
-            .where_eq(acct_cols::connector, id.as_str())
-            .update(|s| s.set(acct_cols::paused_until, until))
-            .exec(self.db.write_pool())
-            .await?;
-        Ok(())
+        super::update_col_by_id(
+            self.db.write_pool(),
+            connector_account::TABLE,
+            acct_cols::connector,
+            id.as_str(),
+            acct_cols::paused_until,
+            until,
+        )
+        .await
     }
 
     pub async fn paired(&self, id: ConnectorID, from: &str, ext_id: &str, reply: &str, at: i64) -> DbResult<()> {

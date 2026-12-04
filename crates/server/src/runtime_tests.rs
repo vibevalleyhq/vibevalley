@@ -18,7 +18,6 @@ use vibevalley_protocol::*;
 
 mod mailbox_tests {
     use super::*;
-
     use crate::service::Service;
 
     #[tokio::test]
@@ -82,22 +81,8 @@ mod journal_tests {
     use serde_json::json;
     use vibevalley_protocol::LiveEvent;
 
-    use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-    use crate::service::Service;
-
     async fn test_context(dir: &std::path::Path) -> Arc<Context> {
-        let service = Service::open(dir).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ))
+        Context::test_in(dir).await
     }
 
     #[test]
@@ -351,10 +336,9 @@ mod workspace_tests {
     };
     use vibevalley_protocol::{ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
 
-    use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::runtime::session::{RuntimeDriver, SessionLifecycleEvent};
     use crate::runtime::{RuntimeConfig, reopen_sessions};
-    use crate::service::Service;
 
     struct StubSession {
         id: String,
@@ -494,18 +478,7 @@ mod workspace_tests {
     }
 
     async fn test_context(dir: &Path) -> Arc<Context> {
-        let service = Service::open(dir).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ))
+        Context::test_in(dir).await
     }
 
     #[tokio::test]
@@ -782,10 +755,9 @@ mod engine_tests {
     use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, SessionController};
 
     use super::now;
-    use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::runtime::session::RuntimeDriver;
     use crate::runtime::{RuntimeConfig, SessionEngine, reopen_sessions, runtime_host};
-    use crate::service::Service;
 
     struct StubSession {
         id: String,
@@ -937,18 +909,7 @@ mod engine_tests {
     #[tokio::test]
     async fn disconnect_after_issue_report_without_turn_finished_retains_both_facts() {
         let dir = tempfile::tempdir().unwrap();
-        let service = Service::open(dir.path()).await.unwrap();
-        let outbox = Arc::new(Outbox::new(service.clone()));
-        let ctx = Arc::new(Context::new(
-            service,
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            outbox,
-            Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ));
+        let ctx = Context::test_in(dir.path()).await;
         let _opened = reopen_sessions(&runtime_host(ctx.clone(), None), &std::collections::HashSet::new())
             .await
             .unwrap();

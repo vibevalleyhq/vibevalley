@@ -1,5 +1,5 @@
 use crate::detect::DiagramType;
-use crate::diagram::common::{TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_keyword, title_value};
+use crate::diagram::common::{TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, title_value};
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::is_hex;
 
@@ -9,46 +9,24 @@ use super::common::{
 };
 use super::types::{RailroadNode, RailroadRule};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    Keyword,
-    Equals,
-    Semicolon,
-    Slash,
-    Group,
-    GroupEnd,
-    Option,
-    OptionEnd,
-    Title,
-    AccTitle,
-    AccDescr,
-    Name,
-    String,
-    Number,
-    Repeat,
-    Exact,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::Keyword => "railroad-abnf-beta",
-        Tok::Equals => "=",
-        Tok::Semicolon => ";",
-        Tok::Slash => "/",
-        Tok::Group => "(",
-        Tok::GroupEnd => ")",
-        Tok::Option => "[",
-        Tok::OptionEnd => "]",
-        Tok::Title => "TITLE",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::Name => "ABNF_RULENAME",
-        Tok::String => "ABNF_STRING",
-        Tok::Number => "ABNF_NUMVAL",
-        Tok::Repeat => "ABNF_REPEAT",
-        Tok::Exact => "ABNF_EXACT_REPEAT",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    Keyword => "railroad-abnf-beta",
+    Equals => "=",
+    Semicolon => ";",
+    Slash => "/",
+    Group => "(",
+    GroupEnd => ")",
+    Option => "[",
+    OptionEnd => "]",
+    Title => "TITLE",
+    AccTitle => "ACC_TITLE",
+    AccDescr => "ACC_DESCR",
+    Name => "ABNF_RULENAME",
+    String => "ABNF_STRING",
+    Number => "ABNF_NUMVAL",
+    Repeat => "ABNF_REPEAT",
+    Exact => "ABNF_EXACT_REPEAT",
+});
 
 fn scan_abnf_name(src: &str, at: usize) -> Option<usize> {
     let bytes = src.as_bytes();
@@ -113,9 +91,7 @@ fn scan_abnf_comment(src: &str, at: usize) -> Option<usize> {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = usize::MAX;
     let mut dead_yaml = false;
@@ -132,9 +108,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         {
             let name_end = scan_abnf_name(src, p).unwrap_or(0);
             let (tok, end) = if name_end > kw_end { (Tok::Name, name_end) } else { (Tok::Keyword, kw_end) };
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(end);
+            tb.push(tok, p, end);
             p = end;
             continue;
         }
@@ -146,9 +120,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = end;
                 continue;
             }
-            kinds.push(Some(Tok::Semicolon));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Semicolon, p, p + 1);
             p += 1;
             continue;
         }
@@ -162,62 +134,28 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             _ => None,
         };
         if let Some(tok) = single {
-            kinds.push(Some(tok));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(tok, p, p + 1);
             p += 1;
             continue;
         }
-        if b == b't'
-            && let Some(end) = scan_rr_title(src, p, false)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b't' && tb.try_push(Tok::Title, scan_rr_title(src, p, false), &mut p) {
             continue;
         }
         if b == b'a' {
-            if let Some(end) = scan_rr_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_rr_acc_title(src, p), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_rr_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_rr_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
         }
-        if b.is_ascii_alphabetic()
-            && let Some(end) = scan_abnf_name(src, p)
-        {
-            kinds.push(Some(Tok::Name));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b.is_ascii_alphabetic() && tb.try_push(Tok::Name, scan_abnf_name(src, p), &mut p) {
             continue;
         }
-        if b == b'"'
-            && let Some(end) = scan_abnf_string(src, p)
-        {
-            kinds.push(Some(Tok::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b'"' && tb.try_push(Tok::String, scan_abnf_string(src, p), &mut p) {
             continue;
         }
-        if b == b'%'
-            && let Some(end) = scan_abnf_numval(src, p)
-        {
-            kinds.push(Some(Tok::Number));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b == b'%' && tb.try_push(Tok::Number, scan_abnf_numval(src, p), &mut p) {
             continue;
         }
         if b.is_ascii_digit() || b == b'*' {
@@ -230,16 +168,12 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 while q < n && bytes[q].is_ascii_digit() {
                     q += 1;
                 }
-                kinds.push(Some(Tok::Repeat));
-                starts.push(p);
-                ends.push(q);
+                tb.push(Tok::Repeat, p, q);
                 p = q;
                 continue;
             }
             if q > p {
-                kinds.push(Some(Tok::Exact));
-                starts.push(p);
-                ends.push(q);
+                tb.push(Tok::Exact, p, q);
                 p = q;
                 continue;
             }
@@ -251,10 +185,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         return Err(syntax_error(DiagramType::Railroad, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 fn apply_repeat(node: RailroadNode, repeat: Option<&str>) -> RailroadNode {

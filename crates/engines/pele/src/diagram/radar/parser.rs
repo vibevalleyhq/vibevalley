@@ -1,69 +1,39 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_title, scan_directive, scan_keyword, scan_newline, scan_single_line_comment,
-    scan_string, scan_whitespace, scan_yaml_block, string_value, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_title, scan_hidden, scan_id_hyphen as scan_id,
+    scan_keyword, scan_newline, scan_string, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::{is_digit, is_word};
 
 use super::model::Graticule;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RadarToken {
-    RadarColon,
-    Radar,
-    ShowLegend,
-    Graticule,
-    Curve,
-    Ticks,
-    Axis,
-    Max,
-    Min,
-    Colon,
-    Comma,
-    Open,
-    Close,
-    OpenBrace,
-    CloseBrace,
-    GraticuleValue,
-    Boolean,
-    AccDescr,
-    AccTitle,
-    Title,
-    Number,
-    String,
-    Id,
-    Newline,
-}
-
-fn token_name(k: RadarToken) -> &'static str {
-    match k {
-        RadarToken::RadarColon => "radar-beta:",
-        RadarToken::Radar => "radar-beta",
-        RadarToken::ShowLegend => "showLegend",
-        RadarToken::Graticule => "graticule",
-        RadarToken::Curve => "curve",
-        RadarToken::Ticks => "ticks",
-        RadarToken::Axis => "axis",
-        RadarToken::Max => "max",
-        RadarToken::Min => "min",
-        RadarToken::Colon => ":",
-        RadarToken::Comma => ",",
-        RadarToken::Open => "[",
-        RadarToken::Close => "]",
-        RadarToken::OpenBrace => "{",
-        RadarToken::CloseBrace => "}",
-        RadarToken::GraticuleValue => "GRATICULE",
-        RadarToken::Boolean => "BOOLEAN",
-        RadarToken::AccDescr => "ACC_DESCR",
-        RadarToken::AccTitle => "ACC_TITLE",
-        RadarToken::Title => "TITLE",
-        RadarToken::Number => "NUMBER",
-        RadarToken::String => "STRING",
-        RadarToken::Id => "ID",
-        RadarToken::Newline => "NEWLINE",
-    }
-}
+define_tok_enum!(enum RadarToken, token_name {
+    RadarColon => "radar-beta:",
+    Radar => "radar-beta",
+    ShowLegend => "showLegend",
+    Graticule => "graticule",
+    Curve => "curve",
+    Ticks => "ticks",
+    Axis => "axis",
+    Max => "max",
+    Min => "min",
+    Colon => ":",
+    Comma => ",",
+    Open => "[",
+    Close => "]",
+    OpenBrace => "{",
+    CloseBrace => "}",
+    GraticuleValue => "GRATICULE",
+    Boolean => "BOOLEAN",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    Number => "NUMBER",
+    String => "STRING",
+    Id => "ID",
+    Newline => "NEWLINE",
+});
 
 struct NumberScanner {
     run_from: usize,
@@ -111,22 +81,6 @@ impl NumberScanner {
         }
         if whole - 1 > at { Some(whole - 1) } else { None }
     }
-}
-
-fn scan_id(src: &str, at: usize) -> Option<usize> {
-    let bytes = src.as_bytes();
-    if !is_word(*bytes.get(at)? as u32) {
-        return None;
-    }
-    let mut p = at + 1;
-    let mut last_word = p;
-    while p < bytes.len() && (is_word(bytes[p] as u32) || bytes[p] == b'-') {
-        if is_word(bytes[p] as u32) {
-            last_word = p + 1;
-        }
-        p += 1;
-    }
-    Some(last_word)
 }
 
 fn has_name_rest(src: &str, at: usize) -> bool {
@@ -217,9 +171,7 @@ fn scan_option_value(src: &str, at: usize, prev: Option<RadarToken>, option: Rad
 }
 
 fn tokenize_radar<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<TokenStream<'a, RadarToken>, PeleError> {
-    let mut kinds: Vec<Option<RadarToken>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, RadarToken> = TokenBuilder::new(src);
     let mut num_scanner = NumberScanner::new();
     let mut last_brace: Option<Option<usize>> = None;
     let mut yaml_dead = false;
@@ -230,16 +182,14 @@ fn tokenize_radar<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<To
 
     macro_rules! push_tok {
         ($kind:expr, $end:expr) => {{
-            kinds.push(Some($kind));
-            starts.push(p);
-            ends.push($end);
+            tb.push($kind, p, $end);
             p = $end;
         }};
     }
 
     while p < n {
         let b = bytes[p];
-        let prev = kinds.last().copied().flatten();
+        let prev = tb.kinds.last().copied().flatten();
 
         // Exact upstream RADAR_TOKENS priority order with LONGER_ALT = [ID] on keywords.
         if b == b'r' {
@@ -360,36 +310,15 @@ fn tokenize_radar<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<To
             push_tok!(RadarToken::Newline, end);
             continue;
         }
-        if matches!(b, b' ' | b'\t')
-            && let Some(end) = scan_whitespace(src, p)
-        {
+        if let Some(end) = scan_hidden(src, p, &mut yaml_dead, &mut dir_dead) {
             p = end;
             continue;
-        }
-        if b == b'-'
-            && let Some(end) = scan_yaml_block(src, p, &mut yaml_dead)
-        {
-            p = end;
-            continue;
-        }
-        if matches!(b, b' ' | b'\t' | b'%') {
-            if let Some(end) = scan_directive(src, p, &mut dir_dead) {
-                p = end;
-                continue;
-            }
-            if let Some(end) = scan_single_line_comment(src, p) {
-                p = end;
-                continue;
-            }
         }
 
         return Err(syntax_error(DiagramType::Radar, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 #[derive(Debug, Clone)]

@@ -3,8 +3,7 @@ use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{tighten, title_room};
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{circle_box, esc, esc_text, label_svg, num, rect_box, xy_attrs};
 use crate::text::entities::decode_entities;
 use crate::text::label::layout_label;
 use crate::util::yaml::YamlValue;
@@ -633,11 +632,10 @@ fn draw(model: &RailroadModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
                     ));
                     if !b.text.is_empty() {
                         nodes_svg.push_str(&format!(
-                            r#"<text class="pele-edge-label pele-count" x="{}" y="{}" font-size="{}" fill="{muted}">{}</text>"#,
-                            num(middle),
-                            num(loop_y + COUNT_SIZE + 3.0),
+                            r#"<text class="pele-edge-label pele-count" {} font-size="{}" fill="{muted}">{}</text>"#,
+                            xy_attrs(middle, loop_y + COUNT_SIZE + 3.0),
                             num(COUNT_SIZE),
-                            esc(&b.text),
+                            esc(&b.text)
                         ));
                     }
                     work.push((kid_id, kx, y));
@@ -649,13 +647,7 @@ fn draw(model: &RailroadModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
                     } else {
                         ""
                     };
-                    let shape = format!(
-                        r#"<rect x="{}" y="{}" width="{}" height="{}""#,
-                        num(x),
-                        num(y - box_top),
-                        num(b.width),
-                        num(m.height),
-                    );
+                    let shape = format!(r#"<rect {}"#, rect_box(x, y - box_top, b.width, m.height));
                     let lbl = format!(r#"<text x="{}" y="{}"{space}"#, num(x + b.width / 2.0), num(y + text_shift));
                     match b.kind {
                         Kind::Terminal => {
@@ -687,13 +679,11 @@ fn draw(model: &RailroadModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
 
         let markers = if radius > 0.0 {
             format!(
-                r#"<circle class="pele-marker pele-start" cx="{}" cy="{}" r="{}" fill="{line_color}"/><circle class="pele-marker pele-end" cx="{}" cy="{}" r="{}" fill="{line_color}"/>"#,
-                num(pad + radius),
-                num(baseline),
-                num(radius),
+                r#"<circle class="pele-marker pele-start" {} fill="{line_color}"/><circle class="pele-marker pele-end" cx="{}" cy="{}" r="{}" fill="{line_color}"/>"#,
+                circle_box(pad + radius, baseline, radius),
                 num(end + radius),
                 num(baseline),
-                num(radius),
+                num(radius)
             )
         } else {
             String::new()
@@ -703,14 +693,7 @@ fn draw(model: &RailroadModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
         } else {
             format!(r#"<path class="pele-marker" d="{arrows}" fill="{line_color}"/>"#)
         };
-        rules_svg.push_str(&format!(
-            r#"<g class="pele-rule" data-id="{}"><text class="pele-rule-name" x="{}" y="{}" font-size="{}" font-weight="{heading_w}" text-anchor="start">{}</text><path class="pele-edge pele-track" d="{track}" fill="none" stroke="{line_color}"{stroke_attr}/>{arrows_el}{markers}{nodes_svg}</g>"#,
-            esc_text(&rule.name),
-            num(pad),
-            num(top + head_height / 2.0 + head_size * 0.35),
-            num(head_size),
-            esc(&name),
-        ));
+        rules_svg.push_str(&format!(r#"<g class="pele-rule" data-id="{}"><text class="pele-rule-name" {} font-size="{}" font-weight="{heading_w}" text-anchor="start">{}</text><path class="pele-edge pele-track" d="{track}" fill="none" stroke="{line_color}"{stroke_attr}/>{arrows_el}{markers}{nodes_svg}</g>"#, esc_text(&rule.name), xy_attrs(pad, top + head_height / 2.0 + head_size * 0.35), num(head_size), esc(&name)));
         width = width.max(end + 2.0 * radius - pad).max(ctx.measurer.width(&name, head_size, TextStyle::BOLD));
         bottom = baseline + root_box.down;
         top = bottom + m.sep + RULE_GAP;
@@ -727,25 +710,11 @@ fn draw(model: &RailroadModel, ctx: &RenderContext<'_>, tight: bool) -> Rendered
         ));
     }
 
-    let svg = svg_document(
+    ctx.finish(
         "railroad",
-        total_width,
-        total_height,
-        base,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (total_width, total_height, base),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-    Rendered {
-        svg,
-        width: total_width,
-        height: total_height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

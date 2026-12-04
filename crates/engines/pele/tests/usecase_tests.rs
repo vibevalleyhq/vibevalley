@@ -14,7 +14,9 @@ use vibevalley_pele::diagram::usecase::types::{
 };
 use vibevalley_pele::{DiagramType, ErrorCode, METRICS_MEASURER, ParseOptions, RenderOptions, TextMeasurer, TextStyle, detect_type, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, fuzz_with, load_fixture, resolved_options,
+};
 
 fn svg_of(body: &str) -> String {
     render(&format!("usecase-beta\n{body}"), &css_options())
@@ -1602,44 +1604,44 @@ fn usecase_security_hostile_payloads_options_proto_and_mutated_fuzz() {
 
     // Mutated fuzzing (1,000 samples from 105-item corpus).
     let corpus = load_fixture("usecase-corpus.json");
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend([
-        "\"",
-        "'",
-        "`",
-        "\"`",
-        "`\"",
-        "{",
-        "}",
-        "[",
-        "]",
-        "(",
-        ")",
-        "\n",
-        ":::",
-        "<<",
-        ">>",
-        "@{",
-        " --> ",
-        " -- ",
-        "style A fill:",
-        "classDef c ",
-        "systemBoundary ",
-        "end\n",
-        "json P@",
-        "note for A ",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    let mut fuzz_rendered = 0usize;
-    for i in 0..1000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000
-            && let Ok(res) = render(&src, &resolved_options())
-        {
-            assert_inert_resolved(&res.svg, &format!("usecase fuzz #{i}"));
-            fuzz_rendered += 1;
-        }
-    }
+    let fuzz_rendered = fuzz_with(
+        &corpus,
+        &[
+            "\"",
+            "'",
+            "`",
+            "\"`",
+            "`\"",
+            "{",
+            "}",
+            "[",
+            "]",
+            "(",
+            ")",
+            "\n",
+            ":::",
+            "<<",
+            ">>",
+            "@{",
+            " --> ",
+            " -- ",
+            "style A fill:",
+            "classDef c ",
+            "systemBoundary ",
+            "end\n",
+            "json P@",
+            "note for A ",
+        ],
+        3,
+        1000,
+        Some(4000),
+        |src| {
+            render(src, &resolved_options()).is_ok_and(|r| {
+                assert_inert_resolved(&r.svg, src);
+                true
+            })
+        },
+    );
     assert!(fuzz_rendered > 50, "only rendered {fuzz_rendered}");
 }
 

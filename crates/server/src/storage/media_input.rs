@@ -447,7 +447,6 @@ mod tests {
     use vibevalley_kit::core::time::{Clock, ManualClock};
 
     use super::*;
-    use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::service::Service;
 
     fn png_request() -> MediaInputRequest {
@@ -462,17 +461,7 @@ mod tests {
 
     async fn test_inputs(clock: Arc<ManualClock>) -> (tempfile::TempDir, Arc<Context>, Arc<MediaInputStorage>) {
         let dir = tempfile::tempdir().unwrap();
-        let service = Service::open(dir.path()).await.unwrap();
-        let ctx = Arc::new(Context::new(
-            service.clone(),
-            TaskGroup::new(),
-            Arc::new(LiveState::new()),
-            Arc::new(Outbox::new(service)),
-            Arc::new(StateFeed::new()),
-            clock,
-            Arc::new(Http),
-            Arc::new(PublicDownload),
-        ));
+        let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock);
         let attachment = AttachmentStorage::open(dir.path(), ctx.clone());
         let inputs = MediaInputStorage::open(dir.path(), ctx.clone(), attachment).await.unwrap();
         (dir, ctx, inputs)

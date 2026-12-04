@@ -9,8 +9,8 @@ use vibevalley_pele::diagram::mindmap::parser::tokenize;
 use vibevalley_pele::{METRICS_MEASURER, MathSvg, ParseOptions, ParsedModel, RenderOptions, TextMeasurer, TextStyle, parse, render, supports};
 
 use crate::support::{
-    Lcg, Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_well_formed, css_options, dark_options, load_fixture,
-    resolved_options,
+    Lcg, PAYLOADS, assert_inert, assert_inert_resolved, assert_render_fast, assert_resvg_parses, assert_well_formed, css_options, dark_options, fuzz_with,
+    load_fixture, resolved_options,
 };
 
 struct BoxRect {
@@ -443,17 +443,16 @@ fn mindmap_is_inert_for_corpus_hostile_and_mutated_inputs() {
         assert!(check_both("mindmap\n  root\n    a\n    ::icon(x)", Some(p), Some(p)));
     }
 
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend_from_slice(&[
-        "\"", "[", "]", "(", ")", "((", "))", "{{", "}}", "\n", "\n    ", ":::", "::icon(", "\"`", "`\"", "%%",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..2000 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            check_both(&src, None, None);
-        }
-    }
+    fuzz_with(
+        &corpus,
+        &[
+            "\"", "[", "]", "(", ")", "((", "))", "{{", "}}", "\n", "\n    ", ":::", "::icon(", "\"`", "`\"", "%%",
+        ],
+        3,
+        2000,
+        Some(4000),
+        |src| check_both(src, None, None),
+    );
 }
 
 #[test]
@@ -521,11 +520,7 @@ fn mindmap_stays_fast_and_handles_deep_and_wide_trees_without_overflow() {
         format!("mindmap\nroot\n::icon({})", "fa ".repeat(N / 3)),
         format!("mindmap\n root\n{} b\n", "  a\n".repeat(16_000)),
     ];
-    for (i, src) in render_cases.iter().enumerate() {
-        let started = Instant::now();
-        let _ = render(src, &big);
-        assert!(started.elapsed().as_millis() < 3000, "slow mindmap render #{i}: {:?}", started.elapsed());
-    }
+    assert_render_fast(&render_cases, &big, 3000);
 
     let wide = render(&wide_16k, &big).unwrap();
     assert!(wide.height.is_finite());

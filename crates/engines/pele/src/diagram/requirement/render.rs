@@ -6,10 +6,9 @@ use crate::diagram::common::{runs_across, turn_to_fit};
 use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, esc_text, label_svg, num, shared_style, span_style, text_style};
+use crate::svg::builder::{circle_box, esc, esc_text, label_svg, num, rect_box, shared_style, span_style, text_style, translate_attr};
 use crate::svg::edges::{EdgePath, edge_label_svg, route_path};
 use crate::svg::ink::ink_fill;
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_style};
 use crate::svg::title::title_label;
 use crate::text::label::{Label, Span, layout_label};
@@ -127,10 +126,8 @@ fn contains_marker(x: f64, y: f64, dx: f64, dy: f64) -> String {
     let cx = x - dx * r;
     let cy = y - dy * r;
     format!(
-        r#"<circle class="pele-marker" cx="{}" cy="{}" r="{}"/><path class="pele-marker" d="M{},{}L{},{}M{},{}L{},{}"/>"#,
-        num(cx),
-        num(cy),
-        num(r),
+        r#"<circle class="pele-marker" {}/><path class="pele-marker" d="M{},{}L{},{}M{},{}L{},{}"/>"#,
+        circle_box(cx, cy, r),
         num(cx - dx * r),
         num(cy - dy * r),
         num(cx + dx * r),
@@ -138,7 +135,7 @@ fn contains_marker(x: f64, y: f64, dx: f64, dy: f64) -> String {
         num(cx + dy * r),
         num(cy - dx * r),
         num(cx - dy * r),
-        num(cy + dx * r),
+        num(cy + dx * r)
     )
 }
 
@@ -160,48 +157,7 @@ fn arrow_marker(x: f64, y: f64, dx: f64, dy: f64) -> String {
 // The layout attaches every edge to the middle of a node's side. Ends that share a side are
 // spread along it, in the order of where they head, so their markers do not sit on each other.
 fn spread_ends(cnodes: &[CNode], cedges: &mut [CEdge], views: &[NodeView<'_>]) {
-    let mut sides: HashMap<usize, Vec<(usize, usize, f64)>> = HashMap::new();
-    for (ei, edge) in cedges.iter().enumerate() {
-        let route = &edge.route;
-        if edge.src == edge.dst || route.len() < 6 {
-            continue;
-        }
-        for at in [0usize, route.len() - 3] {
-            let node = if at == 0 { edge.src } else { edge.dst };
-            let c = &cnodes[node];
-            let dx = route[at] - c.x;
-            let dy = route[at + 1] - c.y;
-            let next = if at == 0 { 3 } else { at - 3 };
-            let side = if (dy.abs() - c.h / 2.0).abs() < 0.5 {
-                if dy < 0.0 { 0usize } else { 2usize }
-            } else if (dx.abs() - c.w / 2.0).abs() < 0.5 {
-                if dx < 0.0 { 3usize } else { 1usize }
-            } else {
-                continue;
-            };
-            let key = node * 4 + side;
-            let toward = route[if side.is_multiple_of(2) { next } else { next + 1 }];
-            sides.entry(key).or_default().push((ei, at, toward));
-        }
-    }
-    for (key, mut list) in sides {
-        if list.len() < 2 {
-            continue;
-        }
-        let node = key >> 2;
-        let vertical = key % 2 == 1;
-        let span = (if vertical { views[node].h } else { views[node].w }) - 2.0 * END_MARGIN;
-        let step = 0.0f64.max(END_STEP.min(span / (list.len() - 1) as f64));
-        list.sort_by(|a, b| a.2.total_cmp(&b.2));
-        for (j, &(ei, at, _)) in list.iter().enumerate() {
-            let offset = (j as f64 - (list.len() - 1) as f64 / 2.0) * step;
-            if vertical {
-                cedges[ei].route[at + 1] = cnodes[node].y + offset;
-            } else {
-                cedges[ei].route[at] = cnodes[node].x + offset;
-            }
-        }
-    }
+    crate::svg::edges::spread_route_ends(cnodes, cedges, |i| (views[i].w, views[i].h), END_MARGIN, END_STEP);
 }
 
 pub fn render_requirement(model: &RequirementDb, ctx: &RenderContext<'_>) -> Rendered {
@@ -223,13 +179,7 @@ fn draw(model: &RequirementDb, ctx: &RenderContext<'_>, turned: bool) -> Rendere
 
     for node in graph.nodes {
         let style = resolve_style(node.css_styles);
-        let mut base = TextStyle::NONE;
-        if style.bold {
-            base |= TextStyle::BOLD;
-        }
-        if style.italic {
-            base |= TextStyle::ITALIC;
-        }
+        let base = style.text_style();
         let name_size = style.font_size.unwrap_or(size);
         let body_size = style.font_size.unwrap_or(small);
         let kind_str = match &node.kind {
@@ -377,14 +327,11 @@ fn draw(model: &RequirementDb, ctx: &RenderContext<'_>, turned: bool) -> Rendere
         let left = -w / 2.0;
         let top = -h / 2.0;
         let mut body = format!(
-            r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{}/>"#,
-            num(left),
-            num(top),
-            num(w),
-            num(h),
+            r#"<rect {} fill="{}" stroke="{}"{}/>"#,
+            rect_box(left, top, w, h),
             ctx.theme.surface(),
             ctx.theme.border(),
-            ctx.theme.rounded(&style.shape),
+            ctx.theme.rounded(&style.shape)
         );
         body.push_str(&label_svg(
             &view.kind,
@@ -449,11 +396,10 @@ fn draw(model: &RequirementDb, ctx: &RenderContext<'_>, turned: bool) -> Rendere
             .or_else(|| view.node.css_classes.strip_prefix("default"))
             .unwrap_or(&view.node.css_classes);
         nodes_out.push_str(&format!(
-            r#"<g class="pele-node {kind_cls}{}" data-id="{}" transform="translate({},{})">{body}</g>"#,
+            r#"<g class="pele-node {kind_cls}{}" data-id="{}" {}>{body}</g>"#,
             class_names(trimmed_cls),
             esc_text(view.node.id),
-            num(cnodes[i].x + ox),
-            num(cnodes[i].y + oy),
+            translate_attr(cnodes[i].x + ox, cnodes[i].y + oy)
         ));
     }
 
@@ -544,26 +490,11 @@ fn draw(model: &RequirementDb, ctx: &RenderContext<'_>, turned: bool) -> Rendere
     }
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
-    let svg = svg_document(
+    ctx.finish(
         "requirement",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
-    );
-
-    Rendered {
-        svg,
-        width,
-        height,
-        links: Vec::new(),
-    }
+        Vec::new(),
+    )
 }

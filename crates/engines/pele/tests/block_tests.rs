@@ -9,7 +9,10 @@ use vibevalley_pele::diagram::block::lexer::tokenize;
 use vibevalley_pele::diagram::block::parser::parse_block;
 use vibevalley_pele::{ErrorCode, METRICS_MEASURER, ParseOptions, ParsedModel, RenderOptions, ThemeMode, detect_type, parse, render, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    Mutator, PAYLOADS, assert_close_msg as assert_close, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture,
+    resolved_options, try_render_css, try_render_resolved,
+};
 
 #[derive(Debug, Clone, Copy)]
 struct RectBox {
@@ -21,14 +24,6 @@ struct RectBox {
 
 fn preview(s: &str) -> String {
     s.chars().take(120).collect()
-}
-
-fn try_render_css(src: &str) -> Option<String> {
-    render(src, &css_options()).ok().map(|r| r.svg)
-}
-
-fn try_render_resolved(src: &str) -> Option<String> {
-    render(src, &resolved_options()).ok().map(|r| r.svg)
 }
 
 fn boxes(svg: &str) -> HashMap<String, RectBox> {
@@ -112,10 +107,6 @@ fn node_label(svg: &str, id: &str) -> Vec<String> {
     } else {
         vec![inner.to_string()]
     }
-}
-
-fn assert_close(a: f64, b: f64, tol: f64, ctx: &str) {
-    assert!((a - b).abs() <= tol, "{ctx}: {a} vs {b} (tol={tol})");
 }
 
 fn expect_separate_labels(src: &str, count: usize) {

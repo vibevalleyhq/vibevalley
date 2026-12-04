@@ -782,3 +782,79 @@ impl RouterTestExt for vibevalley_server::Router {
         vibevalley_kit::rt::block_on(self.invoke_as::<O>(caller, input))
     }
 }
+
+/// Scripted runtime wrapper that records every `SessionOptions` passed to `open()`.
+pub struct RecordingRuntime {
+    pub inner: ScriptedRuntime,
+    pub opened: std::sync::mpsc::Sender<SessionOptions>,
+    pub caps: Option<Capabilities>,
+}
+
+impl RecordingRuntime {
+    pub fn new(inner: ScriptedRuntime, opened: std::sync::mpsc::Sender<SessionOptions>) -> Self {
+        Self { inner, opened, caps: None }
+    }
+
+    pub fn with_caps(inner: ScriptedRuntime, opened: std::sync::mpsc::Sender<SessionOptions>, caps: Capabilities) -> Self {
+        Self {
+            inner,
+            opened,
+            caps: Some(caps),
+        }
+    }
+}
+
+impl Runtime for RecordingRuntime {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+    fn display_name(&self) -> &str {
+        self.inner.display_name()
+    }
+    fn capabilities(&self) -> Capabilities {
+        self.caps.unwrap_or_else(|| self.inner.capabilities())
+    }
+    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
+        self.inner.installation()
+    }
+    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+        self.inner.list_models()
+    }
+    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
+        let _ = self.opened.send(opts.clone());
+        self.inner.open(opts)
+    }
+}
+
+pub fn mcp_rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: serde_json::Value) -> serde_json::Value {
+    let body = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+    vibevalley_kit::rt::block_on(async {
+        let mut req = vibevalley_kit::http::loopback_client().post(url).json(&body);
+        if let Some(tok) = token {
+            req = req.header("authorization", format!("Bearer {tok}"));
+        }
+        req.send().await.expect("POST /mcp").json().await.expect("JSON-RPC response")
+    })
+}
+
+pub fn mcp_text_of(answer: &serde_json::Value) -> String {
+    answer["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
+}
+
+pub fn mcp_token_from(servers: &[vibevalley_oar::McpServer], expected_door: Option<&str>) -> String {
+    servers
+        .iter()
+        .find_map(|s| match s {
+            vibevalley_oar::McpServer::Http { name, url, headers } if name == "vibevalley" => {
+                if let Some(door) = expected_door {
+                    assert_eq!(url, door);
+                }
+                headers
+                    .iter()
+                    .find(|(k, _)| k == "authorization")
+                    .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
+            }
+            _ => None,
+        })
+        .expect("the vibevalley door with a bearer token")
+}

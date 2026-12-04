@@ -185,54 +185,53 @@ impl Default for RetentionPolicy {
 impl RetentionPolicy {
     /// Loads [`RetentionPolicy`] with optional `VIBEVALLEY_RETENTION_*` environment overrides.
     pub fn from_env() -> Self {
-        let mut policy = Self::default();
+        let mut p = Self::default();
+        let days = |name: &str| env_u64(name).map(|d| Duration::from_secs(d.saturating_mul(DAY_SECS)));
+        let hours = |name: &str| env_u64(name).map(|h| Duration::from_secs(h.saturating_mul(HOUR_SECS)));
         if let Some(secs) = env_u64("VIBEVALLEY_RETENTION_INTERVAL_SECS") {
-            policy.interval = Duration::from_secs(secs);
+            p.interval = Duration::from_secs(secs);
         }
-        if let Some(batch) = env_u64("VIBEVALLEY_RETENTION_BATCH_SIZE")
-            && batch > 0
-        {
-            policy.batch_size = batch;
+        if let Some(batch) = env_u64("VIBEVALLEY_RETENTION_BATCH_SIZE").filter(|&b| b > 0) {
+            p.batch_size = batch;
         }
-        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_OUTBOX_DAYS") {
-            policy.outbox_done_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        if let Some(ttl) = days("VIBEVALLEY_RETENTION_OUTBOX_DAYS") {
+            p.outbox_done_ttl = ttl;
         }
-        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_DELIVERY_DAYS") {
-            let ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
-            policy.channel_delivery_ttl = ttl;
-            policy.session_mailbox_ttl = ttl;
+        if let Some(ttl) = days("VIBEVALLEY_RETENTION_DELIVERY_DAYS") {
+            p.channel_delivery_ttl = ttl;
+            p.session_mailbox_ttl = ttl;
         }
         if let Some(keep) = env_u64("VIBEVALLEY_RETENTION_NOTE_CHANGES_KEEP") {
-            policy.note_changes_keep_per_note = keep;
+            p.note_changes_keep_per_note = keep;
         }
-        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_SESSION_EVENTS_DAYS") {
-            policy.departed_session_events_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        if let Some(ttl) = days("VIBEVALLEY_RETENTION_SESSION_EVENTS_DAYS") {
+            p.departed_session_events_ttl = ttl;
         }
         if let Some(keep) = env_u64("VIBEVALLEY_RETENTION_SESSION_EVENTS_KEEP") {
-            policy.active_session_events_keep_per_session = keep;
+            p.active_session_events_keep_per_session = keep;
         }
-        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_DURABLE_DAYS") {
-            policy.durable_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        if let Some(ttl) = days("VIBEVALLEY_RETENTION_DURABLE_DAYS") {
+            p.durable_ttl = ttl;
         }
         if let Some(keep) = env_u64("VIBEVALLEY_RETENTION_DEBUG_BUNDLES_KEEP") {
-            policy.debug_bundles_keep = keep as usize;
+            p.debug_bundles_keep = keep as usize;
         }
-        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_RECORDS_DAYS") {
-            policy.records_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        if let Some(ttl) = days("VIBEVALLEY_RETENTION_RECORDS_DAYS") {
+            p.records_ttl = ttl;
         }
         if let Some(mb) = env_u64("VIBEVALLEY_RETENTION_RECORDS_MAX_MB") {
-            policy.records_max_bytes = mb.saturating_mul(MIB);
+            p.records_max_bytes = mb.saturating_mul(MIB);
         }
-        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_TALK_DAYS") {
-            policy.talk_dirs_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        if let Some(ttl) = days("VIBEVALLEY_RETENTION_TALK_DAYS") {
+            p.talk_dirs_ttl = ttl;
         }
-        if let Some(hours) = env_u64("VIBEVALLEY_RETENTION_ORPHAN_GRACE_HOURS") {
-            policy.orphan_attachment_grace = Duration::from_secs(hours.saturating_mul(HOUR_SECS));
+        if let Some(ttl) = hours("VIBEVALLEY_RETENTION_ORPHAN_GRACE_HOURS") {
+            p.orphan_attachment_grace = ttl;
         }
-        if let Some(hours) = env_u64("VIBEVALLEY_RETENTION_ORPHAN_NOTE_GRACE_HOURS") {
-            policy.orphan_note_dir_grace = Duration::from_secs(hours.saturating_mul(HOUR_SECS));
+        if let Some(ttl) = hours("VIBEVALLEY_RETENTION_ORPHAN_NOTE_GRACE_HOURS") {
+            p.orphan_note_dir_grace = ttl;
         }
-        policy
+        p
     }
 }
 
@@ -987,18 +986,12 @@ mod tests {
     use vibevalley_protocol::{Attachment, Issue, MediaInputKind, MediaInputRequest};
 
     use super::*;
-    use crate::context::{Context, LiveState, Outbox, StateFeed, TaskGroup};
+    use crate::context::Context;
     use crate::service::Service;
     use crate::storage::Storage;
 
     async fn open_test_ctx(home: &Path, clock: Arc<ManualClock>) -> Arc<Context> {
-        let service = Service::open(home).await.unwrap();
-        let task = TaskGroup::new();
-        let live = Arc::new(LiveState::new());
-        let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
-        let feed = Arc::new(StateFeed::new());
-        let http = Arc::new(crate::context::Http);
-        Arc::new(Context::new(service, task, live, outbox, feed, clock, http.clone(), http))
+        Context::test_with_clock(Service::open(home).await.unwrap(), clock)
     }
 
     #[test]

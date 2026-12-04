@@ -8,8 +8,7 @@ use crate::diagram::common::title_room;
 use crate::diagram::xychart::db::js_number_string;
 use crate::error::PeleError;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
-use crate::svg::root::{Accessible, svg_document};
+use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box};
 use crate::svg::theme::resolve_style;
 use crate::text::entities::decode_entities;
 use crate::text::label::layout_label;
@@ -246,15 +245,12 @@ fn draw(
         let name = decode_entities(id);
         let height = node.height.max(1.0);
         nodes_out.push_str(&format!(
-            r#"<rect class="pele-sankey-node" data-id="{}" x="{}" y="{}" width="{}" height="{}" rx="{}" fill="{}"{}/>"#,
+            r#"<rect class="pele-sankey-node" data-id="{}" {} rx="{}" fill="{}"{}/>"#,
             esc_text(id),
-            num(node.x),
-            num(node.y),
-            num(node_width),
-            num(height),
+            rect_box(node.x, node.y, node_width, height),
             num(2.0f64.min(height / 2.0)),
             ctx.theme.series_color(i, ctx.palette),
-            node_style(i),
+            node_style(i)
         ));
 
         let overlaps_label = |labels: &[NodeLabel], self_idx: usize, left: f64, y: f64| -> bool {
@@ -428,19 +424,10 @@ fn draw(
     content.push_str(&format!(r#"<g class="pele-labels" font-size="{}">{labels_out}</g>"#, num(small)));
     content.push_str("</g>");
 
-    let svg = svg_document(
+    let svg = ctx.svg_doc(
         "sankey",
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: model.acc_title.as_deref(),
-            acc_descr: model.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (model.acc_title.as_deref(), model.acc_descr.as_deref()),
         &content,
     );
 

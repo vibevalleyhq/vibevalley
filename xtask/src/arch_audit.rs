@@ -1,15 +1,17 @@
 //! Deterministic architectural audit scanner for the flat `crates/server/src/` layout
 //! and cross-crate concurrency/async ratchets (`crates/server`, `crates/runtime`, `apps/mac`).
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Serialize;
 
-use crate::rust_scan::{
-    LineIndex, RustPathRef as PathRef, RustToken as Token, RustTokenKind as TokenKind, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test,
-    is_snake_case_module_name, scan_rust_string_literals_with_offsets, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals,
-    strip_rust_comments_keep_strings as strip_rust_comments_preserving_strings, strip_rust_non_code, tokenize_rust, walk_matching_files,
+use crate::codegraph::{
+    CodeGraph, CodeSite, LineIndex, RustPathRef as PathRef, RustToken as Token, RustTokenKind as TokenKind, SourceFile, count_non_test_code_lines,
+    extract_cycles_from_scc as cg_extract_cycles, extract_rust_path_refs, extract_sql_table_names, is_pub_or_pub_crate_visibility, is_snake_case_module_name,
+    resolve_crate_relative_segments, scan_rust_string_literals_with_offsets, server_file_module_path, server_rel_path, skip_turbofish, skip_visibility_parens,
+    strip_rust_comments_keep_strings as strip_rust_comments_preserving_strings, tarjan_scc, tokenize_rust, top_level_module_of_server_file,
+    walk_matching_files,
 };
 
 const ARCH_DOC: &str = "docs/architecture.md";
@@ -352,13 +354,6 @@ pub struct ArchAuditReport {
 }
 
 #[derive(Debug, Clone)]
-struct CodeSite {
-    file: String,
-    line: usize,
-    snippet: String,
-}
-
-#[derive(Debug, Clone)]
 struct SyncAsyncDupSite {
     file: String,
     sync_name: String,
@@ -376,79 +371,8 @@ struct InternalValueSigSite {
 
 type ModuleGraph = BTreeMap<String, BTreeMap<String, Vec<CodeSite>>>;
 
-fn server_rel_path(file_path: &str) -> Option<&str> {
-    file_path.strip_prefix("crates/server/src/")
-}
-
-fn top_level_module_of_server_file(file_path: &str) -> Option<String> {
-    let rel = server_rel_path(file_path)?.strip_suffix(".rs")?;
-    let first = rel.split('/').next()?;
-    (!first.is_empty()).then(|| first.to_owned())
-}
-
-fn server_file_module_path(file_path: &str) -> Option<Vec<String>> {
-    let rel = server_rel_path(file_path)?.strip_suffix(".rs")?;
-    if rel == "lib" || rel == "main" {
-        return Some(Vec::new());
-    }
-    let mut parts: Vec<String> = rel.split('/').map(str::to_owned).collect();
-    if parts.last().is_some_and(|p| p == "mod") {
-        parts.pop();
-    }
-    Some(parts)
-}
-
-fn resolve_crate_relative_segments(path_ref: &PathRef, file_mod_path: &[String]) -> Option<Vec<String>> {
-    let segs = &path_ref.segments;
-    if segs.first().is_some_and(|s| s == "crate") {
-        return Some(segs[1..].to_vec());
-    }
-    if segs.first().is_some_and(|s| s == "super") {
-        let mut base = file_mod_path.to_vec();
-        base.extend(path_ref.inline_mods.iter().cloned());
-        let mut idx = 0usize;
-        while segs.get(idx).is_some_and(|s| s == "super") {
-            base.pop()?;
-            idx += 1;
-        }
-        base.extend(segs[idx..].iter().cloned());
-        return Some(base);
-    }
-    None
-}
-
 fn is_dag_ignored_module(name: &str) -> bool {
     DAG_IGNORED_BASE_MODULES.contains(&name) || DAG_ROOT_MODULES.contains(&name)
-}
-
-fn skip_visibility_parens(tokens: &[Token], mut idx: usize) -> usize {
-    if tokens.get(idx).is_some_and(|t| t.text == "(") {
-        let mut depth = 0usize;
-        while idx < tokens.len() {
-            if tokens[idx].text == "(" {
-                depth += 1;
-            } else if tokens[idx].text == ")" {
-                depth = depth.saturating_sub(1);
-                idx += 1;
-                if depth == 0 {
-                    break;
-                }
-                continue;
-            }
-            idx += 1;
-        }
-    }
-    idx
-}
-
-fn is_pub_or_pub_crate_visibility(tokens: &[Token], pub_idx: usize) -> Option<usize> {
-    if tokens.get(pub_idx + 1).is_some_and(|t| t.text == "(") {
-        if tokens.get(pub_idx + 2).is_some_and(|t| t.kind == TokenKind::Ident && t.text == "crate") && tokens.get(pub_idx + 3).is_some_and(|t| t.text == ")") {
-            return Some(pub_idx + 4);
-        }
-        return None;
-    }
-    Some(pub_idx + 1)
 }
 
 fn is_gateway_import_allowed_file(rel: &str) -> bool {
@@ -519,27 +443,6 @@ fn parse_rust_string_literal(raw: &str) -> Option<&str> {
     None
 }
 
-fn extract_sql_table_names(raw: &str, non_test_code: &str, index: &LineIndex) -> Vec<(usize, String)> {
-    let mut found = Vec::new();
-    let mut cursor = 0usize;
-
-    while let Some(rel_idx) = non_test_code[cursor..].find("sql_table!") {
-        let start = cursor + rel_idx;
-        cursor = start + "sql_table!".len();
-        let after_macro = strip_rust_comments_preserving_strings(&raw[cursor..]);
-        let trimmed = after_macro.trim_start();
-        if let Some(body) = trimmed.strip_prefix('{').or_else(|| trimmed.strip_prefix('('))
-            && let Some(paren_open) = body.find('(')
-            && let Some(paren_close) = body[paren_open + 1..].find(')')
-            && let Some(table_name) = parse_rust_string_literal(&body[paren_open + 1..paren_open + 1 + paren_close])
-        {
-            found.push((index.line_at(start), table_name.to_owned()));
-        }
-    }
-
-    found
-}
-
 fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: &str, index: &LineIndex, out: &mut Vec<ArchViolation>) {
     let Some(entity_rel) = rel.strip_prefix("db/entity/") else {
         return;
@@ -603,27 +506,6 @@ fn check_one_table_one_entity_file(file: &SourceFile, rel: &str, non_test_code: 
     }
 }
 
-fn skip_turbofish(tokens: &[Token], mut idx: usize) -> usize {
-    if tokens.get(idx).is_some_and(|t| t.text == "::") && tokens.get(idx + 1).is_some_and(|t| t.text == "<") {
-        let mut depth = 0usize;
-        idx += 1;
-        while idx < tokens.len() {
-            if tokens[idx].text == "<" {
-                depth += 1;
-            } else if tokens[idx].text == ">" {
-                depth = depth.saturating_sub(1);
-                idx += 1;
-                if depth == 0 {
-                    break;
-                }
-                continue;
-            }
-            idx += 1;
-        }
-    }
-    idx
-}
-
 fn check_no_late_bind_hook(file_path: &str, tokens: &[Token], index: &LineIndex, out: &mut Vec<ArchViolation>) {
     let mut seen: BTreeSet<(usize, &str)> = BTreeSet::new();
 
@@ -684,10 +566,6 @@ fn check_no_late_bind_hook(file_path: &str, tokens: &[Token], index: &LineIndex,
             }
         }
     }
-}
-
-fn count_non_test_code_lines(non_test_code: &str) -> usize {
-    non_test_code.split('\n').filter(|line| !line.trim().is_empty()).count()
 }
 
 fn mod_rs_ceiling_for(path: &str) -> usize {
@@ -1364,146 +1242,16 @@ fn check_legacy_items_in_file(file_path: &str, rel: &str, tokens: &[Token], inde
     }
 }
 
-fn find_strongly_connected_components(graph: &ModuleGraph) -> Vec<Vec<String>> {
-    struct Tarjan<'a> {
-        graph: &'a ModuleGraph,
-        next_index: usize,
-        index_map: BTreeMap<String, usize>,
-        lowlink: BTreeMap<String, usize>,
-        on_stack: BTreeSet<String>,
-        stack: Vec<String>,
-        sccs: Vec<Vec<String>>,
-    }
-
-    impl<'a> Tarjan<'a> {
-        fn strong_connect(&mut self, v: &str) {
-            let v_idx = self.next_index;
-            self.index_map.insert(v.to_owned(), v_idx);
-            self.lowlink.insert(v.to_owned(), v_idx);
-            self.next_index += 1;
-            self.stack.push(v.to_owned());
-            self.on_stack.insert(v.to_owned());
-
-            let neighbors: Vec<String> = self.graph.get(v).map(|m| m.keys().cloned().collect()).unwrap_or_default();
-            for w in neighbors {
-                if !self.index_map.contains_key(&w) {
-                    self.strong_connect(&w);
-                    let w_low = self.lowlink[&w];
-                    let v_low = self.lowlink.get_mut(v).expect("v inserted");
-                    *v_low = (*v_low).min(w_low);
-                } else if self.on_stack.contains(&w) {
-                    let w_idx = self.index_map[&w];
-                    let v_low = self.lowlink.get_mut(v).expect("v inserted");
-                    *v_low = (*v_low).min(w_idx);
-                }
-            }
-
-            if self.lowlink[v] == self.index_map[v] {
-                let mut scc = Vec::new();
-                while let Some(w) = self.stack.pop() {
-                    self.on_stack.remove(&w);
-                    let done = w == v;
-                    scc.push(w);
-                    if done {
-                        break;
-                    }
-                }
-                if scc.len() >= 2 {
-                    scc.sort();
-                    self.sccs.push(scc);
-                }
-            }
-        }
-    }
-
-    let mut tarjan = Tarjan {
-        graph,
-        next_index: 0,
-        index_map: BTreeMap::new(),
-        lowlink: BTreeMap::new(),
-        on_stack: BTreeSet::new(),
-        stack: Vec::new(),
-        sccs: Vec::new(),
-    };
-
-    let nodes: Vec<String> = graph.keys().cloned().collect();
-    for node in nodes {
-        if !tarjan.index_map.contains_key(&node) {
-            tarjan.strong_connect(&node);
-        }
-    }
-    tarjan.sccs
+fn graph_adj(graph: &ModuleGraph) -> BTreeMap<String, BTreeSet<String>> {
+    graph.iter().map(|(k, v)| (k.clone(), v.keys().cloned().collect())).collect()
 }
 
-fn canonicalize_cycle(cycle: &[String]) -> Vec<String> {
-    let Some((min_idx, _)) = cycle.iter().enumerate().min_by(|(_, a), (_, b)| a.cmp(b)) else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(cycle.len());
-    out.extend_from_slice(&cycle[min_idx..]);
-    out.extend_from_slice(&cycle[..min_idx]);
-    out
+fn find_strongly_connected_components(graph: &ModuleGraph) -> Vec<Vec<String>> {
+    tarjan_scc(&graph_adj(graph))
 }
 
 fn extract_cycles_from_scc(scc: &[String], graph: &ModuleGraph) -> Vec<Vec<String>> {
-    let in_scc: BTreeSet<&str> = scc.iter().map(String::as_str).collect();
-    let mut seen = BTreeSet::new();
-    let mut cycles = Vec::new();
-
-    for start in scc {
-        let mut prev: BTreeMap<String, String> = BTreeMap::new();
-        let mut queue = VecDeque::new();
-        let mut visited = BTreeSet::new();
-
-        if let Some(edges) = graph.get(start) {
-            for hop in edges.keys() {
-                if in_scc.contains(hop.as_str()) {
-                    prev.insert(hop.clone(), start.clone());
-                    visited.insert(hop.clone());
-                    queue.push_back(hop.clone());
-                }
-            }
-        }
-
-        let mut found = false;
-        while let Some(curr) = queue.pop_front() {
-            if found {
-                break;
-            }
-            let Some(edges) = graph.get(&curr) else {
-                continue;
-            };
-            for next in edges.keys() {
-                if !in_scc.contains(next.as_str()) {
-                    continue;
-                }
-                if next == start {
-                    let mut path = vec![curr.clone()];
-                    let mut p = prev.get(&curr);
-                    while let Some(parent) = p
-                        && parent != start
-                    {
-                        path.push(parent.clone());
-                        p = prev.get(parent);
-                    }
-                    path.push(start.clone());
-                    path.reverse();
-                    let canonical = canonicalize_cycle(&path);
-                    let key = canonical.join(" -> ");
-                    if seen.insert(key) {
-                        cycles.push(canonical);
-                    }
-                    found = true;
-                    break;
-                }
-                if visited.insert(next.clone()) {
-                    prev.insert(next.clone(), curr.clone());
-                    queue.push_back(next.clone());
-                }
-            }
-        }
-    }
-
+    let mut cycles = cg_extract_cycles(scc, &graph_adj(graph));
     cycles.sort_by_key(|a| a.join(" -> "));
     cycles
 }
@@ -1562,54 +1310,40 @@ struct RatchetRuleSpec<'a> {
 }
 
 struct PrepassSources {
-    sorted: Vec<SourceFile>,
+    graph: CodeGraph,
+    files_scanned: usize,
     known_top_level_modules: BTreeSet<String>,
     legacy_dirs_found: BTreeSet<String>,
-    excluded_targets: BTreeSet<String>,
-    non_test_codes: BTreeMap<String, String>,
 }
 
 fn collect_non_test_sources(files: &[SourceFile], existing_legacy_dirs: &BTreeSet<String>) -> PrepassSources {
-    let mut sorted: Vec<SourceFile> = files
-        .iter()
-        .map(|f| SourceFile {
-            path: f.path.replace('\\', "/"),
-            text: f.text.clone(),
-        })
-        .filter(|f| is_audited_rust_path(&f.path))
-        .collect();
-    sorted.sort_by(|a, b| a.path.cmp(&b.path));
-
+    let graph = CodeGraph::from_sources(files, is_audited_rust_path);
+    let mut files_scanned = 0usize;
     let mut known_top_level_modules: BTreeSet<String> = WELL_KNOWN_MODULES.iter().map(|&s| s.to_owned()).collect();
     let mut legacy_dirs_found = existing_legacy_dirs.clone();
-    let mut excluded_targets = BTreeSet::new();
-    let mut non_test_codes = BTreeMap::new();
 
-    for file in &sorted {
-        if let Some(rel) = server_rel_path(&file.path)
+    for file in files {
+        let path = file.path.replace('\\', "/");
+        if !is_audited_rust_path(&path) {
+            continue;
+        }
+        files_scanned += 1;
+        if let Some(rel) = server_rel_path(&path)
             && let Some((first_seg, _)) = rel.split_once('/')
             && LEGACY_SERVER_DIRS.contains(&first_seg)
         {
             legacy_dirs_found.insert(first_seg.to_owned());
         }
-        if let Some(top) = top_level_module_of_server_file(&file.path) {
+        if let Some(top) = top_level_module_of_server_file(&path) {
             known_top_level_modules.insert(top);
         }
-
-        let no_comments = strip_rust_comments_and_literals(&file.text);
-        let stripped = strip_cfg_test_and_collect_excluded(&file.text, &no_comments, &file.path);
-        for target in stripped.excluded_submodules {
-            excluded_targets.insert(target);
-        }
-        non_test_codes.insert(file.path.clone(), stripped.code);
     }
 
     PrepassSources {
-        sorted,
+        graph,
+        files_scanned,
         known_top_level_modules,
         legacy_dirs_found,
-        excluded_targets,
-        non_test_codes,
     }
 }
 
@@ -1931,15 +1665,8 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         });
     }
 
-    for file in &pre.sorted {
-        if is_excluded_by_cfg_test(&file.path, &pre.excluded_targets) {
-            continue;
-        }
-        let non_test_code = pre
-            .non_test_codes
-            .get(&file.path)
-            .map_or_else(|| strip_rust_non_code(&file.text, &file.path), Clone::clone);
-        audit_single_file(file, &non_test_code, &pre.known_top_level_modules, config, &mut acc);
+    for indexed in &pre.graph.files {
+        audit_single_file(&indexed.file, &indexed.non_test_code, &pre.known_top_level_modules, config, &mut acc);
     }
 
     check_server_domain_dag_cycles(&acc.graph, &mut acc.violations);
@@ -2103,7 +1830,7 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
     let total_rwlock_count = lock_inventory.iter().map(|d| d.rwlock_count).sum();
 
     ArchAuditReport {
-        files_scanned: pre.sorted.len(),
+        files_scanned: pre.files_scanned,
         violations: acc.violations,
         violations_by_rule,
         counts_by_rule,

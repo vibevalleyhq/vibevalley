@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap};
-use std::time::Instant;
 
 use regex::Regex;
 use roxmltree::Document;
@@ -8,7 +7,10 @@ use vibevalley_pele::diagram::c4::lexer::tokenize;
 use vibevalley_pele::diagram::c4::types::C4RelKind;
 use vibevalley_pele::{ErrorCode, LinkInfo, ParseOptions, ParsedModel, RenderOptions, parse, render, render_model, supports};
 
-use crate::support::{Mutator, PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, css_options, dark_options, load_fixture, resolved_options};
+use crate::support::{
+    PAYLOADS, assert_inert, assert_inert_resolved, assert_resvg_parses, assert_timed_cases, check_both_modes, css_options, dark_options, fuzz_with,
+    load_fixture, resolved_options,
+};
 
 #[derive(Debug, Clone, Copy)]
 struct BoxRect {
@@ -109,21 +111,6 @@ fn corners(svg: &str) -> Vec<(String, Vec<f64>)> {
         out.push((id, points));
     }
     out
-}
-
-fn check_both_modes(src: &str, extra_css: &RenderOptions<'_>, extra_res: &RenderOptions<'_>) -> bool {
-    let css = match render(src, extra_css) {
-        Ok(r) => r.svg,
-        Err(_) => return false,
-    };
-    let ctx: String = src.chars().take(160).collect();
-    assert_inert(&css, &ctx);
-    assert!(!css.contains("NaN") && !css.contains("Infinity"), "non-finite coord in {ctx}");
-
-    let resolved = render(src, extra_res).expect("resolved render should succeed when css succeeded");
-    assert_inert_resolved(&resolved.svg, &ctx);
-    assert_resvg_parses(&resolved.svg, &ctx);
-    true
 }
 
 #[test]
@@ -1101,28 +1088,27 @@ fn c4_security_corpus_payloads_links_colors_and_mutated_fuzz() {
     assert!(!Regex::new(r"url\(|expression|evil|red|blue").unwrap().is_match(&bad_col));
 
     // Mutated fuzzing
-    let mut frags: Vec<&str> = PAYLOADS.to_vec();
-    frags.extend([
-        "\"",
-        "(",
-        ")",
-        ",",
-        "\n",
-        "{",
-        "}",
-        "$link=\"",
-        "$bgColor=\"",
-        "$offsetX=\"",
-        "Rel(a, b, \"",
-        "UpdateElementStyle(a, \"",
-    ]);
-    let mut mutator = Mutator::new(&corpus, frags, 3);
-    for _ in 0..800 {
-        let src = mutator.next_sample();
-        if src.len() <= 4000 {
-            check_both_modes(&src, &css, &res);
-        }
-    }
+    fuzz_with(
+        &corpus,
+        &[
+            "\"",
+            "(",
+            ")",
+            ",",
+            "\n",
+            "{",
+            "}",
+            "$link=\"",
+            "$bgColor=\"",
+            "$offsetX=\"",
+            "Rel(a, b, \"",
+            "UpdateElementStyle(a, \"",
+        ],
+        3,
+        800,
+        Some(4000),
+        |src| check_both_modes(src, &css, &res),
+    );
 }
 
 #[test]
@@ -1216,12 +1202,7 @@ fn c4_stress_worst_cases() {
             }),
         ),
     ];
-    for (name, run) in cases {
-        let start = Instant::now();
-        run();
-        let elapsed = start.elapsed().as_millis();
-        assert!(elapsed < 5000, "c4 stress '{name}' took {elapsed}ms");
-    }
+    assert_timed_cases(&cases, 5000);
 
     // Default limit refusal
     let err = render(&format!("{h}{}", "System(a, \"A\")\n".repeat(5000)), &css_options()).unwrap_err();

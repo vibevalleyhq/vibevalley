@@ -8,24 +8,16 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::{SeqDb, SeqDbOptions};
 pub use render::{is_line_message, number_messages, render_sequence};
 
-pub struct SequenceDiagram;
-
-impl DiagramSpec for SequenceDiagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::Sequence
-    }
-
-    fn supports_math(&self) -> bool {
-        true
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    SequenceDiagram,
+    DiagramType::Sequence,
+    supports_math = true,
+    parse = |src, ctx| {
         let mut db = SeqDb::new(SeqDbOptions {
             wrap: ctx.config.wrap,
             sequence_wrap: ctx.config.sequence.wrap,
@@ -38,4 +30,4 @@ impl DiagramSpec for SequenceDiagram {
         parser::parse_sequence(src, &mut db, ctx.origin)?;
         Ok(ParsedModel::Sequence(db))
     }
-}
+);

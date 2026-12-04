@@ -38,6 +38,38 @@ const GITHUB_RESERVED: &[&str] = &[
     "trending",
 ];
 
+fn base_meta(provider: EmbedKind, canonical_url: String, site_name: &str, favicon_url: String) -> EmbedMeta {
+    EmbedMeta {
+        provider,
+        canonical_url,
+        embed_url: None,
+        title: None,
+        description: None,
+        author_name: None,
+        author_handle: None,
+        avatar_url: None,
+        site_name: Some(site_name.to_owned()),
+        thumbnail_url: None,
+        favicon_url: Some(favicon_url),
+        published_at: None,
+        duration_secs: None,
+        start_secs: None,
+        page_num: None,
+        bvid: None,
+        stats_label: None,
+    }
+}
+
+fn host_matches(host: &str, domains: &[&str]) -> bool {
+    domains
+        .iter()
+        .any(|d| host == *d || host.strip_suffix(d).is_some_and(|prefix| prefix.ends_with('.')))
+}
+
+fn path_segs(parsed: &url::Url) -> Vec<&str> {
+    parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default()
+}
+
 /// Parses a URL string and returns normalized offline metadata (`YouTube`, `Bilibili`, `Twitter`, `GitHub`, `Figma`, or `Web`).
 pub fn parse_embed_url(raw_url: &str) -> Result<EmbedMeta, String> {
     let parsed = url::Url::parse(raw_url.trim()).map_err(|e| format!("invalid embed url: {e}"))?;
@@ -50,41 +82,28 @@ pub fn parse_embed_url(raw_url: &str) -> Result<EmbedMeta, String> {
         .filter(|h| !h.is_empty())
         .ok_or_else(|| "embed url must include a host".to_owned())?;
 
-    if is_youtube_host(&host) {
+    if host_matches(&host, &["youtu.be", "youtube.com", "youtube-nocookie.com"]) {
         return Ok(parse_youtube(&parsed, &host));
     }
-    if is_bilibili_host(&host) {
+    if host_matches(&host, &["bilibili.com", "b23.tv"]) {
         return Ok(parse_bilibili(&parsed, &host));
     }
-    if is_twitter_host(&host) {
+    if host_matches(&host, &["x.com", "twitter.com"]) {
         return Ok(parse_twitter(&parsed, &host));
     }
-    if is_github_host(&host) {
+    if host_matches(&host, &["github.com"]) {
         return Ok(parse_github(&parsed, &host));
     }
-    if is_figma_host(&host) {
+    if host_matches(&host, &["figma.com"]) {
         return Ok(parse_figma(&parsed, &host));
     }
 
-    Ok(EmbedMeta {
-        provider: EmbedKind::Web,
-        canonical_url: parsed.to_string(),
-        embed_url: None,
-        title: None,
-        description: None,
-        author_name: None,
-        author_handle: None,
-        avatar_url: None,
-        site_name: Some(host.clone()),
-        thumbnail_url: None,
-        favicon_url: Some(format!("{}://{}/favicon.ico", parsed.scheme(), host)),
-        published_at: None,
-        duration_secs: None,
-        start_secs: None,
-        page_num: None,
-        bvid: None,
-        stats_label: None,
-    })
+    Ok(base_meta(
+        EmbedKind::Web,
+        parsed.to_string(),
+        &host,
+        format!("{}://{}/favicon.ico", parsed.scheme(), host),
+    ))
 }
 
 /// Parses OpenGraph / Twitter Card / HTML metadata from an HTML document, resolving relative URLs against `base_url`.
@@ -207,28 +226,8 @@ pub fn enrich_embed_from_html(meta: &mut EmbedMeta, base_url: &str, html: &str) 
     }
 }
 
-fn is_youtube_host(host: &str) -> bool {
-    host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com") || host == "youtube-nocookie.com" || host.ends_with(".youtube-nocookie.com")
-}
-
-fn is_bilibili_host(host: &str) -> bool {
-    host == "bilibili.com" || host.ends_with(".bilibili.com") || host == "b23.tv"
-}
-
-fn is_twitter_host(host: &str) -> bool {
-    host == "x.com" || host.ends_with(".x.com") || host == "twitter.com" || host.ends_with(".twitter.com")
-}
-
-fn is_github_host(host: &str) -> bool {
-    host == "github.com" || host.ends_with(".github.com")
-}
-
-fn is_figma_host(host: &str) -> bool {
-    host == "figma.com" || host.ends_with(".figma.com")
-}
-
 fn parse_youtube(parsed: &url::Url, host: &str) -> EmbedMeta {
-    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    let segs = path_segs(parsed);
     let video_id = if host == "youtu.be" {
         segs.first().copied()
     } else if segs.first() == Some(&"watch") {
@@ -263,28 +262,15 @@ fn parse_youtube(parsed: &url::Url, host: &str) -> EmbedMeta {
     };
 
     EmbedMeta {
-        provider: EmbedKind::Youtube,
-        canonical_url,
         embed_url,
-        title: None,
-        description: None,
-        author_name: None,
-        author_handle: None,
-        avatar_url: None,
-        site_name: Some("YouTube".to_owned()),
         thumbnail_url,
-        favicon_url: Some("https://www.youtube.com/favicon.ico".to_owned()),
-        published_at: None,
-        duration_secs: None,
         start_secs,
-        page_num: None,
-        bvid: None,
-        stats_label: None,
+        ..base_meta(EmbedKind::Youtube, canonical_url, "YouTube", "https://www.youtube.com/favicon.ico".into())
     }
 }
 
 fn parse_bilibili(parsed: &url::Url, _host: &str) -> EmbedMeta {
-    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    let segs = path_segs(parsed);
     let mut bvid: Option<String> = None;
     let mut aid: Option<String> = None;
 
@@ -346,28 +332,16 @@ fn parse_bilibili(parsed: &url::Url, _host: &str) -> EmbedMeta {
     };
 
     EmbedMeta {
-        provider: EmbedKind::Bilibili,
-        canonical_url,
         embed_url,
-        title: None,
-        description: None,
-        author_name: None,
-        author_handle: None,
-        avatar_url: None,
-        site_name: Some("Bilibili".to_owned()),
-        thumbnail_url: None,
-        favicon_url: Some("https://www.bilibili.com/favicon.ico".to_owned()),
-        published_at: None,
-        duration_secs: None,
         start_secs,
         page_num,
         bvid,
-        stats_label: None,
+        ..base_meta(EmbedKind::Bilibili, canonical_url, "Bilibili", "https://www.bilibili.com/favicon.ico".into())
     }
 }
 
 fn parse_twitter(parsed: &url::Url, _host: &str) -> EmbedMeta {
-    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    let segs = path_segs(parsed);
     let (author_handle, canonical_url) = if segs.len() >= 3 && segs[1] == "status" && segs[2].chars().all(|c| c.is_ascii_digit()) {
         let user = segs[0];
         let id = segs[2];
@@ -380,28 +354,13 @@ fn parse_twitter(parsed: &url::Url, _host: &str) -> EmbedMeta {
     };
 
     EmbedMeta {
-        provider: EmbedKind::Twitter,
-        canonical_url,
-        embed_url: None,
-        title: None,
-        description: None,
-        author_name: None,
         author_handle,
-        avatar_url: None,
-        site_name: Some("X".to_owned()),
-        thumbnail_url: None,
-        favicon_url: Some("https://x.com/favicon.ico".to_owned()),
-        published_at: None,
-        duration_secs: None,
-        start_secs: None,
-        page_num: None,
-        bvid: None,
-        stats_label: None,
+        ..base_meta(EmbedKind::Twitter, canonical_url, "X", "https://x.com/favicon.ico".into())
     }
 }
 
 fn parse_github(parsed: &url::Url, _host: &str) -> EmbedMeta {
-    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    let segs = path_segs(parsed);
     let title = if segs.len() >= 2 && !GITHUB_RESERVED.contains(&segs[0].to_ascii_lowercase().as_str()) {
         let repo = segs[1].strip_suffix(".git").unwrap_or(segs[1]);
         Some(format!("{}/{repo}", segs[0]))
@@ -410,28 +369,13 @@ fn parse_github(parsed: &url::Url, _host: &str) -> EmbedMeta {
     };
 
     EmbedMeta {
-        provider: EmbedKind::Github,
-        canonical_url: parsed.to_string(),
-        embed_url: None,
         title,
-        description: None,
-        author_name: None,
-        author_handle: None,
-        avatar_url: None,
-        site_name: Some("GitHub".to_owned()),
-        thumbnail_url: None,
-        favicon_url: Some("https://github.com/favicon.ico".to_owned()),
-        published_at: None,
-        duration_secs: None,
-        start_secs: None,
-        page_num: None,
-        bvid: None,
-        stats_label: None,
+        ..base_meta(EmbedKind::Github, parsed.to_string(), "GitHub", "https://github.com/favicon.ico".into())
     }
 }
 
 fn parse_figma(parsed: &url::Url, _host: &str) -> EmbedMeta {
-    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    let segs = path_segs(parsed);
     let title = if segs.len() >= 3 && matches!(segs[0], "file" | "design" | "board" | "proto") {
         let slug = segs[2].replace('-', " ").trim().to_owned();
         (!slug.is_empty()).then_some(slug)
@@ -440,23 +384,13 @@ fn parse_figma(parsed: &url::Url, _host: &str) -> EmbedMeta {
     };
 
     EmbedMeta {
-        provider: EmbedKind::Figma,
-        canonical_url: parsed.to_string(),
-        embed_url: None,
         title,
-        description: None,
-        author_name: None,
-        author_handle: None,
-        avatar_url: None,
-        site_name: Some("Figma".to_owned()),
-        thumbnail_url: None,
-        favicon_url: Some("https://static.figma.com/app/icon/1/favicon.png".to_owned()),
-        published_at: None,
-        duration_secs: None,
-        start_secs: None,
-        page_num: None,
-        bvid: None,
-        stats_label: None,
+        ..base_meta(
+            EmbedKind::Figma,
+            parsed.to_string(),
+            "Figma",
+            "https://static.figma.com/app/icon/1/favicon.png".into(),
+        )
     }
 }
 

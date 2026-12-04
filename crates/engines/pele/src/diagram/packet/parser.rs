@@ -1,40 +1,23 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline,
-    scan_single_line_comment, scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword,
+    scan_newline, scan_single_line_comment, scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tok {
-    PacketBeta,
-    Packet,
-    Dash,
-    Plus,
-    Colon,
-    AccDescr,
-    AccTitle,
-    Title,
-    Int,
-    String,
-    Newline,
-}
-
-fn tok_name(tok: Tok) -> &'static str {
-    match tok {
-        Tok::PacketBeta => "packet-beta",
-        Tok::Packet => "packet",
-        Tok::Dash => "-",
-        Tok::Plus => "+",
-        Tok::Colon => ":",
-        Tok::AccDescr => "ACC_DESCR",
-        Tok::AccTitle => "ACC_TITLE",
-        Tok::Title => "TITLE",
-        Tok::Int => "INT",
-        Tok::String => "STRING",
-        Tok::Newline => "NEWLINE",
-    }
-}
+define_tok_enum!(enum Tok, tok_name {
+    PacketBeta => "packet-beta",
+    Packet => "packet",
+    Dash => "-",
+    Plus => "+",
+    Colon => ":",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    Int => "INT",
+    String => "STRING",
+    Newline => "NEWLINE",
+});
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PacketBlockAst {
@@ -74,9 +57,7 @@ fn scan_int(src: &str, at: usize) -> Option<usize> {
 }
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
-    let mut kinds: Vec<Option<Tok>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
 
     let mut unclosed_descr = false;
     let mut dead_yaml = false;
@@ -91,17 +72,11 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         if b == b'p' {
             if src[p..].starts_with("packet-beta") {
                 let end = p + 11;
-                kinds.push(Some(Tok::PacketBeta));
-                starts.push(p);
-                ends.push(end);
+                tb.push(Tok::PacketBeta, p, end);
                 p = end;
                 continue;
             }
-            if let Some(end) = scan_keyword(src, p, "packet") {
-                kinds.push(Some(Tok::Packet));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::Packet, scan_keyword(src, p, "packet"), &mut p) {
                 continue;
             }
         }
@@ -113,76 +88,38 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = end;
                 continue;
             }
-            kinds.push(Some(Tok::Dash));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Dash, p, p + 1);
             p += 1;
             continue;
         }
         if b == b'+' {
-            kinds.push(Some(Tok::Plus));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Plus, p, p + 1);
             p += 1;
             continue;
         }
         if b == b':' {
-            kinds.push(Some(Tok::Colon));
-            starts.push(p);
-            ends.push(p + 1);
+            tb.push(Tok::Colon, p, p + 1);
             p += 1;
             continue;
         }
         if matches!(b, b'\t' | b' ' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                kinds.push(Some(Tok::AccDescr));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                kinds.push(Some(Tok::AccTitle));
-                starts.push(p);
-                ends.push(end);
-                p = end;
+            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b'\t' | b' ' | b't')
-            && let Some(end) = scan_title(src, p)
-        {
-            kinds.push(Some(Tok::Title));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title(src, p), &mut p) {
             continue;
         }
-        if b.is_ascii_digit()
-            && let Some(end) = scan_int(src, p)
-        {
-            kinds.push(Some(Tok::Int));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if b.is_ascii_digit() && tb.try_push(Tok::Int, scan_int(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'"' | b'\'')
-            && let Some(end) = scan_string(src, p)
-        {
-            kinds.push(Some(Tok::String));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
             continue;
         }
-        if matches!(b, b'\r' | b'\n')
-            && let Some(end) = scan_newline(src, p)
-        {
-            kinds.push(Some(Tok::Newline));
-            starts.push(p);
-            ends.push(end);
-            p = end;
+        if matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p) {
             continue;
         }
         if matches!(b, b'\t' | b' ')
@@ -204,10 +141,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         return Err(syntax_error(DiagramType::Packet, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 fn end_of_line(r: &mut TokenReader<'_, Tok>) -> Result<(), PeleError> {

@@ -8,11 +8,10 @@ use crate::layout::components::wrap_components;
 use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::{TextMeasurer, TextStyle};
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, xy_attrs};
 use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings, struck_title, title_crossed};
 use crate::svg::edges::{EdgePath, edge_label_svg, route_path};
 use crate::svg::ink::ink_fill;
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::shapes::end_side;
 use crate::svg::theme::{ResolvedStyle, class_names, resolve_style};
 use crate::svg::title::with_title;
@@ -810,11 +809,8 @@ fn draw(db: &ClassDb, ctx: &RenderContext<'_>, turned: bool, tight: bool) -> Ren
                 ));
             }
             clusters.push_str(&format!(
-                r#"<g class="pele-cluster pele-namespace" data-id="{id}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}" fill-opacity="0.5" stroke="{}"{rounded_standalone}/>{}</g>"#,
-                num(x - w / 2.0),
-                num(y - h / 2.0),
-                num(w),
-                num(h),
+                r#"<g class="pele-cluster pele-namespace" data-id="{id}"><rect {} fill="{}" fill-opacity="0.5" stroke="{}"{rounded_standalone}/>{}</g>"#,
+                rect_box(x - w / 2.0, y - h / 2.0, w, h),
                 ctx.theme.surface_alt(),
                 ctx.theme.border(),
                 if struck {
@@ -833,14 +829,11 @@ fn draw(db: &ClassDb, ctx: &RenderContext<'_>, turned: bool, tight: bool) -> Ren
             let member_size = (view.font_size * 0.875).round();
             let line_height = (member_size * 1.5).round();
             let mut body = format!(
-                r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="{}"{}/>"#,
-                num(left),
-                num(top),
-                num(w),
-                num(h),
+                r#"<rect {} fill="{}" stroke="{}"{}/>"#,
+                rect_box(left, top, w, h),
                 ctx.theme.surface(),
                 ctx.theme.border(),
-                ctx.theme.rounded(&view.style.shape),
+                ctx.theme.rounded(&view.style.shape)
             );
             let ink = ink_fill(&view.style.shape, &view.style.text, ctx.theme, None);
             let ann_ink = ink_fill(&view.style.shape, &view.style.text, ctx.theme, Some(ctx.theme.muted()));
@@ -918,10 +911,9 @@ fn draw(db: &ClassDb, ctx: &RenderContext<'_>, turned: bool, tight: bool) -> Ren
                         Classifier::None => format!(r#""{}"#, view.style.text),
                     };
                     out.push_str(&format!(
-                        r#"<text class="pele-member pele-{kind}{mark} x="{}" y="{}">{}</text>"#,
-                        num(left + PAD_X),
-                        num(baseline),
-                        esc(&line.text),
+                        r#"<text class="pele-member pele-{kind}{mark} {}>{}</text>"#,
+                        xy_attrs(left + PAD_X, baseline),
+                        esc(&line.text)
                     ));
                     baseline += line_height;
                 }
@@ -1088,26 +1080,21 @@ fn draw(db: &ClassDb, ctx: &RenderContext<'_>, turned: bool, tight: bool) -> Ren
             ));
         } else {
             cards_out.push_str(&format!(
-                r#"<text class="pele-cardinality" x="{}" y="{}" text-anchor="middle">{}</text>"#,
-                num(item.x + ox),
-                num(item.y + oy + tiny * 0.35),
-                esc(&item.text),
+                r#"<text class="pele-cardinality" {} text-anchor="middle">{}</text>"#,
+                xy_attrs(item.x + ox, item.y + oy + tiny * 0.35),
+                esc(&item.text)
             ));
         }
     }
 
     let mut body = String::new();
-    if !clusters.is_empty() {
-        body.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
+    push_group(&mut body, "pele-clusters", &clusters);
     if !edges_out.is_empty() {
         body.push_str(&format!(
             r#"<g class="pele-edges" fill="none" stroke="{line_color}" stroke-linecap="round">{edges_out}</g>"#
         ));
     }
-    if !struck_titles.is_empty() {
-        body.push_str(&format!(r#"<g class="pele-cluster-titles">{struck_titles}</g>"#));
-    }
+    push_group(&mut body, "pele-cluster-titles", &struck_titles);
     if !labels_out.is_empty() {
         body.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small)));
     }
@@ -1121,26 +1108,11 @@ fn draw(db: &ClassDb, ctx: &RenderContext<'_>, turned: bool, tight: bool) -> Ren
     body.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
     let titled = with_title(db.title.as_deref(), ctx.measurer, size, pad, width, height, body, ctx.theme);
-    let svg = svg_document(
+    ctx.finish(
         "class",
-        titled.width,
-        titled.height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
+        (titled.width, titled.height, size),
+        (db.acc_title.as_deref(), db.acc_descr.as_deref()),
         &titled.content,
-    );
-
-    Rendered {
-        svg,
-        width: titled.width,
-        height: titled.height,
         links,
-    }
+    )
 }

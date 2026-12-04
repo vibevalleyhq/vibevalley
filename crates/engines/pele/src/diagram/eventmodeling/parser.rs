@@ -1,6 +1,7 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenReader, TokenStream, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline, scan_single_line_comment, scan_yaml_block,
+    TokenBuilder, TokenReader, TokenStream, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword, scan_newline, scan_single_line_comment,
+    scan_yaml_block,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::{is_line_end, is_space_char, is_word};
@@ -318,9 +319,7 @@ fn match_word_with_id_longer(src: &str, at: usize, word: &str, kind: EmToken) ->
 }
 
 fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<TokenStream<'a, EmToken>, PeleError> {
-    let mut kinds: Vec<Option<EmToken>> = Vec::new();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut ends: Vec<usize> = Vec::new();
+    let mut tb: TokenBuilder<'_, EmToken> = TokenBuilder::new(src);
     let mut unclosed_descr = false;
     let mut block_dead = false;
     let mut yaml_dead = false;
@@ -331,12 +330,6 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
     let n = bytes.len();
     let mut p = 0usize;
 
-    let push_tok = |kinds: &mut Vec<Option<EmToken>>, starts: &mut Vec<usize>, ends: &mut Vec<usize>, kind: EmToken, s: usize, e: usize| {
-        kinds.push(Some(kind));
-        starts.push(s);
-        ends.push(e);
-    };
-
     'scan: while p < n {
         let b = bytes[p];
 
@@ -346,10 +339,10 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
             if let Some(id_end) = scan_em_id(src, p)
                 && id_end > end
             {
-                push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Id, p, id_end);
+                tb.push(EmToken::Id, p, id_end);
                 p = id_end;
             } else {
-                push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Eventmodeling, p, end);
+                tb.push(EmToken::Eventmodeling, p, end);
                 p = end;
             }
             continue;
@@ -360,7 +353,7 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
                 if word.as_bytes()[0] == b
                     && let Some((resolved, end)) = match_word_with_id_longer(src, p, word, kind)
                 {
-                    push_tok(&mut kinds, &mut starts, &mut ends, resolved, p, end);
+                    tb.push(resolved, p, end);
                     p = end;
                     continue 'scan;
                 }
@@ -368,7 +361,7 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
         }
 
         if b == b'-' && src[p..].starts_with("->>") {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Arrow, p, p + 3);
+            tb.push(EmToken::Arrow, p, p + 3);
             p += 3;
             continue;
         }
@@ -378,7 +371,7 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
                 if word.as_bytes()[0] == b
                     && let Some((resolved, end)) = match_word_with_id_longer(src, p, word, kind)
                 {
-                    push_tok(&mut kinds, &mut starts, &mut ends, resolved, p, end);
+                    tb.push(resolved, p, end);
                     p = end;
                     continue 'scan;
                 }
@@ -386,12 +379,12 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
         }
 
         if b == b'[' && src[p..].starts_with("[[") {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Open, p, p + 2);
+            tb.push(EmToken::Open, p, p + 2);
             p += 2;
             continue;
         }
         if b == b']' && src[p..].starts_with("]]") {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Close, p, p + 2);
+            tb.push(EmToken::Close, p, p + 2);
             p += 2;
             continue;
         }
@@ -399,60 +392,44 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
         if b == b'r'
             && let Some((resolved, end)) = match_word_with_id_longer(src, p, "rf", EmToken::Rf)
         {
-            push_tok(&mut kinds, &mut starts, &mut ends, resolved, p, end);
+            tb.push(resolved, p, end);
             p = end;
             continue;
         }
 
         if b == b'`' {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Tick, p, p + 1);
+            tb.push(EmToken::Tick, p, p + 1);
             p += 1;
             continue;
         }
         if b == b'.' {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Dot, p, p + 1);
+            tb.push(EmToken::Dot, p, p + 1);
             p += 1;
             continue;
         }
 
-        if let Some(end) = scan_em_id(src, p) {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Id, p, end);
-            p = end;
+        if tb.try_push(EmToken::Id, scan_em_id(src, p), &mut p) {
             continue;
         }
-        if let Some(end) = scan_em_fid(src, p) {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::FrameId, p, end);
-            p = end;
+        if tb.try_push(EmToken::FrameId, scan_em_fid(src, p), &mut p) {
             continue;
         }
-        if let Some(end) = scan_data_inline(src, p) {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Inline, p, end);
-            p = end;
+        if tb.try_push(EmToken::Inline, scan_data_inline(src, p), &mut p) {
             continue;
         }
-        if let Some(end) = scan_data_block(src, p, &mut block_dead) {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Block, p, end);
-            p = end;
+        if tb.try_push(EmToken::Block, scan_data_block(src, p, &mut block_dead), &mut p) {
             continue;
         }
 
         if matches!(b, b' ' | b'\t' | b'a') {
-            if let Some(end) = scan_acc_descr(src, p, &mut unclosed_descr) {
-                push_tok(&mut kinds, &mut starts, &mut ends, EmToken::AccDescr, p, end);
-                p = end;
+            if tb.try_push(EmToken::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
                 continue;
             }
-            if let Some(end) = scan_acc_title(src, p) {
-                push_tok(&mut kinds, &mut starts, &mut ends, EmToken::AccTitle, p, end);
-                p = end;
+            if tb.try_push(EmToken::AccTitle, scan_acc_title(src, p), &mut p) {
                 continue;
             }
         }
-        if matches!(b, b' ' | b'\t' | b't')
-            && let Some(end) = scan_em_title(src, p)
-        {
-            push_tok(&mut kinds, &mut starts, &mut ends, EmToken::Title, p, end);
-            p = end;
+        if matches!(b, b' ' | b'\t' | b't') && tb.try_push(EmToken::Title, scan_em_title(src, p), &mut p) {
             continue;
         }
         // Hidden tokens (EM_WS, EM_YAML, EM_DIRECTIVE, EM_SINGLE_LINE_COMMENT, EM_ML_COMMENT, EM_SL_COMMENT).
@@ -490,10 +467,7 @@ fn tokenize_eventmodeling<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> R
         return Err(syntax_error(DiagramType::EventModeling, src, p, "", true, origin));
     }
 
-    kinds.push(None);
-    starts.push(n);
-    ends.push(n);
-    Ok(TokenStream { kinds, starts, ends, src })
+    Ok(tb.finish())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

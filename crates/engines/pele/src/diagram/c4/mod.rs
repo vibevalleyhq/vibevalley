@@ -8,20 +8,15 @@ pub mod tokens;
 pub mod types;
 
 use crate::detect::DiagramType;
-use crate::diagram::{DiagramSpec, ParseContext, ParsedModel};
-use crate::error::PeleError;
+use crate::diagram::{ParsedModel, impl_diagram_spec};
 
 pub use db::C4Db;
 pub use types::{C4Attr, C4Boundary, C4Element, C4ElementRef, C4Named, C4Rel, C4RelKind, C4Shape};
 
-pub struct C4Diagram;
-
-impl DiagramSpec for C4Diagram {
-    fn diagram_type(&self) -> DiagramType {
-        DiagramType::C4
-    }
-
-    fn parse_model(&self, src: &str, ctx: &ParseContext<'_>) -> Result<ParsedModel, PeleError> {
+impl_diagram_spec!(
+    C4Diagram,
+    DiagramType::C4,
+    parse = |src, ctx| {
         let mut db = C4Db::new();
         if let Some(title) = ctx.title
             && !title.is_empty()
@@ -31,4 +26,4 @@ impl DiagramSpec for C4Diagram {
         parser::parse_c4(src, &mut db, ctx.origin)?;
         Ok(ParsedModel::C4(db))
     }
-}
+);

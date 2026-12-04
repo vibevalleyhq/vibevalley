@@ -5,19 +5,16 @@ use crate::diagram::common::{runs_across, tighten, title_room, turn_to_fit};
 use crate::layout::compound::{CEdge, CNode, CompoundResult, Dir, cedge, cnode, compound_layout, direction, inherit_crossed_directions, shift_layout};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr};
 use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings, struck_title, title_crossed};
-use crate::svg::edges::{
-    EdgePath, Fill, OverFill, SideReach, casings_svg, edge_casing, edge_label_svg, loop_path, marker, marker_trim, over_fills, route_path,
-};
+use crate::svg::edges::{EdgePath, Fill, SideReach, append_edge_layers, edge_label_svg, loop_path, marker, marker_trim, resolve_edge_paint, route_path};
 use crate::svg::ink::{ink_fill, paints};
-use crate::svg::root::{Accessible, svg_document};
 use crate::svg::shapes::{ShapeKind, draw_shape, end_side, inset_route, shape_filled, shape_has_label, shape_size, shape_span};
-use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_style, sets_fill};
+use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, resolve_style, sets_fill};
 use crate::svg::title::title_label;
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, layout_label};
-use crate::util::url::{image_url, internal_link, linked, rel_attr, safe_url};
+use crate::util::url::{image_url, linked, linked_internal, safe_url};
 use crate::util::yaml::YamlValue;
 use crate::{IconResolver, LinkInfo, Rendered};
 
@@ -132,20 +129,8 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
     let mut cnodes: Vec<CNode> = Vec::with_capacity(graph.nodes.len());
 
     for node in graph.nodes {
-        let style = if node.css_styles.is_empty() {
-            resolve_style(&node.css_compiled_styles)
-        } else {
-            let mut combined = node.css_compiled_styles.clone();
-            combined.extend(node.css_styles.iter().cloned());
-            resolve_style(&combined)
-        };
-        let mut text_style = TextStyle::NONE;
-        if style.bold {
-            text_style |= TextStyle::BOLD;
-        }
-        if style.italic {
-            text_style |= TextStyle::ITALIC;
-        }
+        let style = resolve_combined_style(&node.css_compiled_styles, &node.css_styles);
+        let text_style = style.text_style();
         let markdown = node.label_type == LabelType::Markdown;
         let font_size = style.font_size.unwrap_or(size);
 
@@ -387,14 +372,11 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
                 label_svg(&view.label, title_x, title_y, &title_attrs, ctx.theme, ctx.icons)
             };
             clusters.push_str(&format!(
-                r#"<g class="pele-cluster{classes}" data-id="{id}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"{fill_opacity} stroke="{}"{}/>{label_part}</g>"#,
-                num(x - c.w / 2.0),
-                num(y - c.h / 2.0),
-                num(c.w),
-                num(c.h),
+                r#"<g class="pele-cluster{classes}" data-id="{id}"><rect {} fill="{}"{fill_opacity} stroke="{}"{}/>{label_part}</g>"#,
+                rect_box(x - c.w / 2.0, y - c.h / 2.0, c.w, c.h),
                 ctx.theme.surface_alt(),
                 ctx.theme.border(),
-                ctx.theme.rounded(&view.style.shape),
+                ctx.theme.rounded(&view.style.shape)
             ));
             continue;
         }
@@ -414,13 +396,10 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
             match image_url(&safe, ctx.options) {
                 None => String::new(),
                 Some(src) => format!(
-                    r#"<image href="{}" x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="{}"/>"#,
+                    r#"<image href="{}" {} preserveAspectRatio="{}"/>"#,
                     esc(src),
-                    num(-aw / 2.0),
-                    num(top),
-                    num(aw),
-                    num(ah),
-                    if node.constraint.as_deref() == Some("on") { "xMidYMid meet" } else { "none" },
+                    rect_box(-aw / 2.0, top, aw, ah),
+                    if node.constraint.as_deref() == Some("on") { "xMidYMid meet" } else { "none" }
                 ),
             }
         } else if let Some(ref icon) = node.icon {
@@ -439,24 +418,18 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
                     view.style.shape,
                 ),
                 other => format!(
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{}"{shape_attrs}{}/>"#,
-                    num(-box_sz / 2.0),
-                    num(top),
-                    num(box_sz),
-                    num(box_sz),
+                    r#"<rect {} rx="{}"{shape_attrs}{}/>"#,
+                    rect_box(-box_sz / 2.0, top, box_sz, box_sz),
                     if other == "iconRounded" { "8" } else { "0" },
-                    view.style.shape,
+                    view.style.shape
                 ),
             };
             let glyph = box_sz * 0.6;
             let icon_inner = ctx.icons.and_then(|f| f(icon)).unwrap_or_default();
             format!(
-                r#"{frame}<svg class="pele-icon" data-icon="{}" x="{}" y="{}" width="{}" height="{}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{icon_inner}</svg>"#,
+                r#"{frame}<svg class="pele-icon" data-icon="{}" {} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{icon_inner}</svg>"#,
                 esc_text(icon),
-                num(-glyph / 2.0),
-                num(top + (box_sz - glyph) / 2.0),
-                num(glyph),
-                num(glyph),
+                rect_box(-glyph / 2.0, top + (box_sz - glyph) / 2.0, glyph, glyph)
             )
         } else {
             let shape_full = format!("{shape_attrs}{}", view.style.shape);
@@ -482,19 +455,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
             && ctx.options.links
         {
             let name = decode_entities(lbl);
-            let safe = internal_link(&name, ctx.options);
-            let target = esc(&name);
-            let href_attr = if safe {
-                format!(r#" href="{target}"{}"#, rel_attr(ctx.options))
-            } else {
-                String::new()
-            };
-            text = format!(r#"<a class="internal-link"{href_attr} data-href="{target}">{text}</a>"#);
-            links.push(LinkInfo {
-                id: node.id.clone(),
-                href: name,
-                internal: true,
-            });
+            text = linked_internal(&text, &name, node.id.clone().as_str(), &mut links, ctx.options);
         }
         let mut body = format!("{inner}{text}");
         if let Some(ref tip) = node.tooltip
@@ -509,10 +470,9 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
             body = linked(&body, url, &node.id, &mut links, ctx.options, &target_attr);
         }
         nodes_out.push_str(&format!(
-            r#"<g class="pele-node pele-shape-{}{classes}" data-id="{id}" transform="translate({},{})">{body}</g>"#,
+            r#"<g class="pele-node pele-shape-{}{classes}" data-id="{id}" {}>{body}</g>"#,
             view.shape_name,
-            num(x),
-            num(y),
+            translate_attr(x, y)
         ));
     }
 
@@ -578,34 +538,18 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
                     Some(arrives),
                 )
             };
-            let over = over_fills(
-                &path.d,
+            let (color, stroke_override) = resolve_edge_paint(
+                &path,
                 &[path.sx, path.sy, path.ex, path.ey],
                 &fills,
                 line_style,
-                path.tokens.as_deref(),
+                style.as_ref().and_then(|s| s.stroke.as_deref()),
+                start_type,
+                end_type,
+                edge.thickness.as_deref() == Some("thick"),
                 ctx.theme,
+                &mut casings,
             );
-            let default_stroke = style
-                .as_ref()
-                .and_then(|s| s.stroke.as_deref())
-                .map(esc)
-                .unwrap_or_else(|| ctx.theme.line().to_string());
-            let (color, stroke_override) = match &over {
-                OverFill::Ink(c) => (c.clone(), format!(r#" stroke="{c}""#)),
-                OverFill::Casing => {
-                    casings.push_str(&edge_casing(
-                        &path,
-                        start_type,
-                        end_type,
-                        line_style,
-                        edge.thickness.as_deref() == Some("thick"),
-                        ctx.theme,
-                    ));
-                    (default_stroke, String::new())
-                }
-                OverFill::None => (default_stroke, String::new()),
-            };
             let path_attrs = match edge.thickness.as_deref() {
                 Some("thick") => r#" stroke-width="2.5""#,
                 Some("dotted") => r#" stroke-dasharray="3 4""#,
@@ -636,39 +580,15 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
     let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
     let mut content = String::new();
     content.push_str(&label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons));
-    if !clusters.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-clusters">{clusters}</g>"#));
-    }
-    content.push_str(&casings_svg(&casings, ctx.theme));
-    if !edges_out.is_empty() {
-        content.push_str(&format!(
-            r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round">{edges_out}</g>"#,
-            ctx.theme.line(),
-        ));
-    }
-    if !struck_titles.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-cluster-titles">{struck_titles}</g>"#));
-    }
-    if !labels_out.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(edge_size),));
-    }
+    push_group(&mut content, "pele-clusters", &clusters);
+    append_edge_layers(&mut content, &casings, &edges_out, &struck_titles, &labels_out, Some(edge_size), ctx.theme);
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
-    let svg = svg_document(
+    ctx.finish(
         variant.map_or("flowchart", FlowVariant::diagram_type),
-        width,
-        height,
-        size,
-        ctx.options,
-        ctx.responsive,
-        ctx.theme,
-        ctx.palette,
-        Accessible {
-            acc_title: db.acc_title.as_deref(),
-            acc_descr: db.acc_descr.as_deref(),
-        },
+        (width, height, size),
+        (db.acc_title.as_deref(), db.acc_descr.as_deref()),
         &content,
-    );
-
-    Rendered { svg, width, height, links }
+        links,
+    )
 }
