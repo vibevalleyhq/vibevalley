@@ -35,7 +35,7 @@ impl Default for DrawingReplayBuffers {
 impl DrawingReplayBuffers {
     pub fn new() -> Self {
         Self {
-            binner: Binner::new(8, 256, false, None),
+            binner: Binner::new(8, 256),
             flat: FlatPath::default(),
             stroker: Stroker::default(),
             path_cmds: Vec::with_capacity(2048),
@@ -134,8 +134,8 @@ impl ReplayState {
 struct SimpleRectMeta {
     /// Device-space bounds `(x0, y0, x1, y1)`.
     dev_bounds: [f64; 4],
-    /// User-space corner radii `[tl, tr, br, bl]`.
-    user_radii: [f64; 4],
+    /// Device-space corner radii `[tl_x, tl_y, tr_x, tr_y, br_x, br_y, bl_x, bl_y]`.
+    dev_radii: [f64; 8],
     /// Whether all corners have zero radius.
     sharp: bool,
 }
@@ -211,9 +211,6 @@ pub fn replay_drawing_into_scene(drawing: &Drawing, scale: f32, width: u32, heig
     bufs.stroke_user_cmds.clear();
     let w = width as isize;
     let h = height as isize;
-    let cols = (w + 15) >> 4;
-    let rows = (h + 15) >> 4;
-    bufs.binner.cull(cols, rows, std::ptr::null(), None);
 
     let mut st = ReplayState::initial(scale);
     let mut stack: Vec<ReplayState> = Vec::with_capacity(16);
@@ -459,7 +456,7 @@ fn record_canvas_gradient(
     }
     let gid = *next_grad_id;
     *next_grad_id += 1;
-    Some(record_gradient(scene, st.alpha, blend, rule, factor, 0, gid, kind, &inv, &c, &stops))
+    Some(record_gradient(scene, st.alpha, blend, rule, factor, gid, kind, &inv, &c, &stops))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -485,11 +482,7 @@ fn emit_shadow(
     let sigma = f64::from((st.shadow_blur * scale * 0.5).max(0.5));
 
     // Analytical rounded-rectangle Gaussian box shadow directly in Raster.metal!
-    if let Some(meta) = simple_rect
-        && st.is_axis_aligned()
-    {
-        let sx = st.matrix[0];
-        let sy = st.matrix[3];
+    if let Some(meta) = simple_rect {
         let x0 = meta.dev_bounds[0] + ox;
         let y0 = meta.dev_bounds[1] + oy;
         let x1 = meta.dev_bounds[2] + ox;
@@ -499,29 +492,14 @@ fn emit_shadow(
         let by0 = (y0 - pad) as f32;
         let bx1 = (x1 + pad) as f32;
         let by1 = (y1 + pad) as f32;
-        let r = meta.user_radii;
-        let c: [f64; 14] = [
-            x0,
-            y0,
-            x1,
-            y1,
-            sigma,
-            0.0,
-            r[0] * sx,
-            r[0] * sy,
-            r[1] * sx,
-            r[1] * sy,
-            r[2] * sx,
-            r[2] * sy,
-            r[3] * sx,
-            r[3] * sy,
-        ];
+        let r = meta.dev_radii;
+        let c: [f64; 14] = [x0, y0, x1, y1, sigma, 0.0, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]];
         let identity_inv = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
         let stops = [[0.0, sr, sg, sb, sa]];
         let gid = *next_grad_id;
         *next_grad_id += 1;
-        let draw = record_gradient(scene, st.alpha, 0, 0, 1.0, 0, gid, GRADIENT_KIND_BOX_SHADOW, &identity_inv, &c, &stops);
-        binner.bin_rect(scene, draw, bx0, by0, bx1, by1, w, h, None, true, false);
+        let draw = record_gradient(scene, st.alpha, 0, 0, 1.0, gid, GRADIENT_KIND_BOX_SHADOW, &identity_inv, &c, &stops);
+        binner.bin_rect(scene, draw, bx0, by0, bx1, by1, w, h);
         return;
     }
 
@@ -536,7 +514,7 @@ fn emit_shadow(
     }
     let draw = record_solid(scene, 0, st.alpha * 0.45, sr, sg, sb, sa, 1.0, 0);
     binner.closed_polylines(&flat.pts, &flat.starts);
-    binner.bin(scene, draw, w, h, false, false, None, true, false);
+    binner.bin(scene, draw, w, h, false);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -555,7 +533,6 @@ fn emit_fill(
     let rule = i32::from(even_odd);
     if let Some(meta) = simple_rect
         && meta.sharp
-        && st.is_axis_aligned()
     {
         let Some(draw) = record_paint(scene, &st.fill, st, rule, 1.0, next_grad_id) else {
             return;
@@ -569,9 +546,6 @@ fn emit_fill(
             meta.dev_bounds[3] as f32,
             w,
             h,
-            None,
-            true,
-            false,
         );
         return;
     }
@@ -587,7 +561,7 @@ fn emit_fill(
         return;
     };
     binner.closed_polylines(&flat.pts, &flat.starts);
-    binner.bin(scene, draw, w, h, even_odd, false, None, true, false);
+    binner.bin(scene, draw, w, h, even_odd);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -664,7 +638,7 @@ fn emit_stroke(
             }
         }
     }
-    binner.bin(scene, draw, w, h, false, false, None, true, false);
+    binner.bin(scene, draw, w, h, false);
 }
 
 fn push_move(dev: &mut Vec<f64>, user: &mut Vec<f64>, st: &ReplayState, x: f64, y: f64) {
@@ -756,7 +730,7 @@ fn append_path_op(
                 let (x1, y1) = st.map_pt(x + rw, y + rh);
                 *slot = Some(SimpleRectMeta {
                     dev_bounds: [x0, y0, x1, y1],
-                    user_radii: [0.0; 4],
+                    dev_radii: [0.0; 8],
                     sharp: true,
                 });
             }
@@ -821,10 +795,12 @@ fn append_path_op(
             {
                 let (x0, y0) = st.map_pt(x, y);
                 let (x1, y1) = st.map_pt(x + rw, y + rh);
+                let sx = st.matrix[0];
+                let sy = st.matrix[3];
                 let sharp = tl == 0.0 && tr == 0.0 && br == 0.0 && bl == 0.0;
                 *slot = Some(SimpleRectMeta {
                     dev_bounds: [x0, y0, x1, y1],
-                    user_radii: [tl, tr, br, bl],
+                    dev_radii: [tl * sx, tl * sy, tr * sx, tr * sy, br * sx, br * sy, bl * sx, bl * sy],
                     sharp,
                 });
             }
@@ -922,6 +898,9 @@ fn append_elliptical_arc(
     ccw: bool,
 ) {
     let sweep = f64::from(arc_sweep(radians(start as f32), radians(end as f32), ccw).0);
+    if !sweep.is_finite() {
+        return;
+    }
     let (s_rot, c_rot) = rot.sin_cos();
     let eval = |theta: f64| -> (f64, f64) {
         let (st_, ct_) = theta.sin_cos();

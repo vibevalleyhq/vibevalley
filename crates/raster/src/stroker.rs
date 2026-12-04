@@ -418,16 +418,20 @@ impl Stroker {
         let n = pts.len();
         let mut total: f32 = 0.0;
         for &d in dashes {
+            if !d.is_finite() || d < 0.0 {
+                self.stroke_impl(pts, closed);
+                return;
+            }
             total += d;
         }
-        if !(total > 0.0) || n < 2 {
+        if !(total > 0.0 && total.is_finite()) || n < 2 {
             self.stroke_impl(pts, closed);
             return;
         }
         let mut idx = 0usize;
         let mut left = dashes[0];
         let mut on = true;
-        let mut o = offset % total;
+        let mut o = if offset.is_finite() { offset % total } else { 0.0 };
         if o < 0.0 {
             o += total;
         }
@@ -452,6 +456,16 @@ impl Stroker {
             let mut a = pts[i];
             let b = pts[(i + 1) % n];
             let mut seg_len = a.dist(b);
+            if !seg_len.is_finite() || seg_len <= 0.0 {
+                continue;
+            }
+            // Guard against f32 precision underflow (`seg_len - step == seg_len`) or pathological dash counts.
+            if total < seg_len * 1e-5 {
+                dp.clear();
+                self.dp_buf = dp;
+                self.stroke_impl(pts, closed);
+                return;
+            }
             while seg_len > 0.0 {
                 let step = if left <= seg_len { left } else { seg_len };
                 let q = a.add(b.sub(a).scale(step / seg_len));
@@ -461,7 +475,11 @@ impl Stroker {
                     }
                     dp.push(q);
                 }
-                seg_len -= step;
+                let next_len = seg_len - step;
+                if next_len >= seg_len && left > 1e-6 {
+                    break;
+                }
+                seg_len = next_len;
                 left -= step;
                 a = q;
                 if left <= 1e-6 {
@@ -587,6 +605,14 @@ mod tests {
         s.dashed(&line, false, &[0.0, 0.0], 0.0);
         assert_eq!(s.out_contours, vec![0]);
         assert_eq!(s.out_segs.len(), 4);
+
+        // Negative dashes, non-finite offsets, and sub-ULP dashes terminate safely without hanging
+        s.dashed(&line, false, &[-1.0, 2.0], 0.5);
+        assert_eq!(s.out_contours, vec![0]);
+        s.dashed(&[P2::new(0.0, 0.0), P2::new(1e4, 0.0)], false, &[1e-6, 1e-6], 0.0);
+        assert_eq!(s.out_contours, vec![0]);
+        s.dashed(&line, false, &[5.0, 5.0], f32::INFINITY);
+        assert!(!s.out_segs.is_empty());
     }
 
     #[test]

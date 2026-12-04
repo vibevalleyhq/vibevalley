@@ -7,9 +7,10 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBuffer, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState, MTLCreateSystemDefaultDevice,
-    MTLDataType, MTLDevice, MTLFunctionConstantValues, MTLLibrary, MTLOrigin, MTLPixelFormat, MTLRegion, MTLResourceOptions, MTLSamplerAddressMode,
-    MTLSamplerDescriptor, MTLSamplerMinMagFilter, MTLSamplerMipFilter, MTLSamplerState, MTLSize, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder, MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState,
+    MTLCreateSystemDefaultDevice, MTLDataType, MTLDevice, MTLFunctionConstantValues, MTLLibrary, MTLOrigin, MTLPixelFormat, MTLRegion, MTLResourceOptions,
+    MTLSamplerAddressMode, MTLSamplerDescriptor, MTLSamplerMinMagFilter, MTLSamplerMipFilter, MTLSamplerState, MTLSize, MTLTexture, MTLTextureDescriptor,
+    MTLTextureUsage,
 };
 
 use crate::encode::{EncodeScratch, prepare_encode, write_encode};
@@ -17,6 +18,7 @@ use crate::strip_scene::StripScene;
 use crate::{Cmd8, Seg4};
 
 const RASTER_METAL_SRC: &str = include_str!("shaders/Raster.metal");
+const MAX_TEXTURE_DIM: u32 = 16384;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -109,6 +111,15 @@ impl MetalRasterizer {
             out_bgra.clear();
             return Ok(());
         }
+        if width > MAX_TEXTURE_DIM || height > MAX_TEXTURE_DIM {
+            return Err(format!("raster target {width}x{height} exceeds Metal max texture dimension {MAX_TEXTURE_DIM}"));
+        }
+        let bytes_per_row = (width as usize)
+            .checked_mul(4)
+            .ok_or_else(|| format!("raster target width {width} overflows row stride"))?;
+        let total_bytes = bytes_per_row
+            .checked_mul(height as usize)
+            .ok_or_else(|| format!("raster target {width}x{height} overflows byte size"))?;
 
         let target = ensure_target_texture(&self.device, &mut self.target_tex, &mut self.target_size, width, height)?;
         let cols = (width as usize).div_ceil(16);
@@ -142,7 +153,7 @@ impl MetalRasterizer {
                 unsafe {
                     let tp = tiles_buf.contents().as_ptr().cast::<[i32; 4]>();
                     let sp = cmds_buf.contents().as_ptr().cast::<Cmd8>();
-                    write_encode(&mut self.scratch, scene, tp, sp, false);
+                    write_encode(&mut self.scratch, scene, tp, sp);
                 }
             }
 
@@ -212,9 +223,11 @@ impl MetalRasterizer {
 
         cmd_buf.commit();
         cmd_buf.waitUntilCompleted();
+        if cmd_buf.status() == MTLCommandBufferStatus::Error {
+            let detail = cmd_buf.error().map(|e| e.to_string()).unwrap_or_else(|| "unknown GPU error".to_owned());
+            return Err(format!("Metal raster command buffer failed: {detail}"));
+        }
 
-        let bytes_per_row = width as usize * 4;
-        let total_bytes = bytes_per_row * height as usize;
         out_bgra.resize(total_bytes, 0);
         let region = MTLRegion {
             origin: MTLOrigin { x: 0, y: 0, z: 0 },
@@ -342,7 +355,10 @@ fn ensure_shared_buffer(
     {
         return Ok(buf.clone());
     }
-    let alloc_len = needed.next_power_of_two().max(256);
+    let alloc_len = needed
+        .checked_next_power_of_two()
+        .ok_or_else(|| format!("Metal buffer size {needed} overflows usize"))?
+        .max(256);
     let buf = device
         .newBufferWithLength_options(alloc_len, MTLResourceOptions::StorageModeShared)
         .ok_or_else(|| format!("failed to allocate {alloc_len}-byte Metal buffer"))?;
@@ -432,23 +448,51 @@ mod tests {
             return;
         };
         let mut scene = StripScene::new();
-        let mut binner = Binner::new(8, 256, false, None);
-        // Opaque background: RGB(240, 244, 248)
+        let mut binner = Binner::new(8, 256);
         scene.set_clear_color(Seg4::new(240.0 / 255.0, 244.0 / 255.0, 248.0 / 255.0, 1.0));
-        // Draw an opaque red square [16..48, 16..48]
-        let draw = record_solid(&mut scene, 0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, -1);
-        binner.bin_rect(&mut scene, draw, 16.0, 16.0, 48.0, 48.0, 64, 64, None, true, false);
+        let draw = record_solid(&mut scene, 0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0);
+        binner.bin_rect(&mut scene, draw, 16.0, 16.0, 48.0, 48.0, 64, 64);
 
         let mut out = Vec::new();
         raster.rasterize_bgra(&scene, 64, 64, &mut out).expect("Metal rasterize succeeds");
         assert_eq!(out.len(), 64 * 64 * 4);
 
-        // Pixel (4, 4) should be background BGRA = [248, 244, 240, 255]
         let bg = &out[(4 * 64 + 4) * 4..][..4];
         assert_eq!(bg, &[248, 244, 240, 255]);
 
-        // Pixel (32, 32) inside square should be red BGRA = [0, 0, 255, 255]
         let fg = &out[(32 * 64 + 32) * 4..][..4];
         assert_eq!(fg, &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn metal_rasterizer_honors_even_odd_solid_donut_and_rejects_oversized_target() {
+        let Ok(mut raster) = MetalRasterizer::new() else {
+            return;
+        };
+        let mut scene = StripScene::new();
+        let mut binner = Binner::new(8, 256);
+        scene.set_clear_color(Seg4::new(1.0, 1.0, 1.0, 1.0));
+        let draw = record_solid(&mut scene, 0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1);
+        let pts = [
+            crate::P2::new(8.0, 8.0),
+            crate::P2::new(56.0, 8.0),
+            crate::P2::new(56.0, 56.0),
+            crate::P2::new(8.0, 56.0),
+            crate::P2::new(20.0, 20.0),
+            crate::P2::new(44.0, 20.0),
+            crate::P2::new(44.0, 44.0),
+            crate::P2::new(20.0, 44.0),
+        ];
+        binner.closed_polylines(&pts, &[0, 4]);
+        binner.bin(&mut scene, draw, 64, 64, true);
+
+        let mut bgra = Vec::new();
+        raster.rasterize_bgra(&scene, 64, 64, &mut bgra).expect("metal rasterize even-odd");
+        let ring = (12 * 64 + 32) * 4;
+        assert_eq!(&bgra[ring..ring + 4], &[0, 0, 255, 255]);
+        let hole = (32 * 64 + 32) * 4;
+        assert_eq!(&bgra[hole..hole + 4], &[255, 255, 255, 255]);
+
+        assert!(raster.rasterize_bgra(&scene, MAX_TEXTURE_DIM + 1, 64, &mut bgra).is_err());
     }
 }

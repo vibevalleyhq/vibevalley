@@ -1,16 +1,16 @@
-//! GPU strip-scene buffers and command flags, matching `StripScene.swift`.
+//! GPU strip-scene buffers and command flags.
 
 use std::collections::HashMap;
 
-use crate::{Cmd8, P2, PodVec, Seg4};
+use crate::{Cmd8, P2, Seg4};
 
 /// Packed pixel box `x0=0, y0=0, x1=16, y1=16` (5 bits per coordinate).
 pub const FULL_TILE: i32 = (16 << 10) | (16 << 15);
 
-/// Bit 30 of `cmd_tile[i]` marks a solid unclipped full-tile command (`pn == 0, cn == 0, cs >= 0, box == fullTile, mt < 0`).
+/// Bit 30 of `cmd_tile[i]` marks a solid full-tile command (`pn == 0, cn == 0, cs >= 0, box == FULL_TILE`).
 pub const SOLID_TILE_FLAG: i32 = 1 << 30;
 
-/// Bit 29 marks a solid unclipped full-tile command whose draw is opaque and active on the tile.
+/// Bit 29 marks a solid full-tile command whose draw is opaque and active on the tile.
 pub const OPAQUE_KILL_FLAG: i32 = 1 << 29;
 
 /// Mask extracting the tile index from a `cmd_tile[i]` entry.
@@ -26,8 +26,7 @@ pub fn pixel_box(x0: f32, y0: f32, x1: f32, y1: f32) -> i32 {
     a | (b << 5) | (c << 10) | (d << 15)
 }
 
-/// Scalar fields of `StripScene` exposed directly to Swift without per-field FFI calls.
-#[repr(C)]
+/// Scalar scene metadata read during encoding and GPU dispatch.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SceneScalars {
     pub clear_color: Seg4,
@@ -39,13 +38,13 @@ pub struct SceneScalars {
 
 /// CPU-side scene buffers flushed to Metal per canvas.
 pub struct StripScene {
-    pub draws: PodVec<f32>,
-    pub opaque_draw: PodVec<u8>,
-    pub cmds: PodVec<Cmd8>,
-    pub cmd_tile: PodVec<i32>,
-    pub pieces: PodVec<Seg4>,
-    pub cross: PodVec<P2>,
-    pub ramps: PodVec<f32>,
+    pub draws: Vec<f32>,
+    pub opaque_draw: Vec<u8>,
+    pub cmds: Vec<Cmd8>,
+    pub cmd_tile: Vec<i32>,
+    pub pieces: Vec<Seg4>,
+    pub cross: Vec<P2>,
+    pub ramps: Vec<f32>,
     pub scalars: SceneScalars,
     pub ramp_slot: HashMap<isize, usize>,
 }
@@ -59,13 +58,13 @@ impl Default for StripScene {
 impl StripScene {
     pub fn new() -> Self {
         Self {
-            draws: PodVec::with_capacity(32 * 16),
-            opaque_draw: PodVec::with_capacity(16),
-            cmds: PodVec::with_capacity(64),
-            cmd_tile: PodVec::with_capacity(64),
-            pieces: PodVec::with_capacity(256),
-            cross: PodVec::with_capacity(64),
-            ramps: PodVec::with_capacity(16),
+            draws: Vec::with_capacity(32 * 16),
+            opaque_draw: Vec::with_capacity(16),
+            cmds: Vec::with_capacity(64),
+            cmd_tile: Vec::with_capacity(64),
+            pieces: Vec::with_capacity(256),
+            cross: Vec::with_capacity(64),
+            ramps: Vec::with_capacity(16),
             scalars: SceneScalars::default(),
             ramp_slot: HashMap::new(),
         }
