@@ -1,13 +1,12 @@
 //! Standalone issue comments (`issue/comment.rs`):
 //! pure issue-domain comment CRUD persisted directly to `issue_comment` via
-//! `ctx.service.issue`, emitting [`IssueEvent::Commented`] without creating or
-//! touching any hidden `channel` thread.
+//! `ctx.service.issue` without creating or touching any hidden `channel` thread.
 
-use vibevalley_core::{IssueEvent, SliceMask};
+use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ActorRef, ApiError, BizCode, Caller, Issue, IssueComment, IssueCommentCreateInput};
 
-use super::board::{Board, effective_assignee};
+use super::board::Board;
 use crate::context::error::{ApiResultExt, refused_t};
 use crate::service::issue::NewIssueComment;
 
@@ -32,7 +31,7 @@ impl Board {
     }
 
     /// Creates a standalone comment directly on `input.id` without touching `channel`.
-    /// Idempotent on `(issue_id, send_key)` and emits [`IssueEvent::Commented`] on insert.
+    /// Idempotent on `(issue_id, send_key)`.
     pub async fn create_comment(&self, caller: Caller, input: &IssueCommentCreateInput) -> Result<IssueComment, ApiError> {
         let (comment, _) = self.create_comment_with_status(caller, input).await?;
         Ok(comment)
@@ -70,14 +69,6 @@ impl Board {
             .map_internal()?;
         if inserted {
             self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
-            self.emit_event(IssueEvent::Commented {
-                issue_id: item.id.clone(),
-                issue_number: item.number,
-                status: item.status,
-                author,
-                assignee: effective_assignee(&item),
-                at,
-            });
         }
         Ok((comment, inserted))
     }
@@ -145,7 +136,6 @@ impl Board {
 mod tests {
     use std::time::Duration;
 
-    use vibevalley_core::IssueEvent;
     use vibevalley_protocol::{ActorRef, BizCode, Caller, IssueCommentCreateInput, IssueStatus};
 
     use crate::context::Context;
@@ -167,7 +157,6 @@ mod tests {
             })
             .await
             .unwrap();
-        let mut events = board.subscribe_events();
 
         // Create comment directly on issue (idempotent on send_key).
         let first = board
@@ -186,18 +175,7 @@ mod tests {
         assert_eq!(first.author, ActorRef::self_user());
         assert_eq!(first.body, "Looks good, please add tests");
 
-        match events.try_recv().expect("create_comment must emit IssueEvent::Commented") {
-            IssueEvent::Commented {
-                issue_id, author, assignee, ..
-            } => {
-                assert_eq!(issue_id, issue.id);
-                assert_eq!(author, ActorRef::self_user());
-                assert_eq!(assignee, Some(ActorRef::Agent { id: "coder".into() }));
-            }
-            other => panic!("expected IssueEvent::Commented, got {other:?}"),
-        }
-
-        // Replaying the same send_key returns the same comment without emitting a duplicate event.
+        // Replaying the same send_key returns the same comment without creating a duplicate.
         let replayed = board
             .create_comment(
                 Caller::User,
@@ -211,7 +189,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(replayed.id, first.id);
-        assert!(events.try_recv().is_err(), "idempotent replay must not emit duplicate event");
+        assert_eq!(
+            board.count_comments(&issue.id).await.unwrap(),
+            1,
+            "idempotent replay must not insert duplicate comment"
+        );
 
         // Zero hidden issue thread channels were created in SQL.
         assert!(

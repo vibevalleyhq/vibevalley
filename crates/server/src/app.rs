@@ -477,7 +477,6 @@ mod tests {
         let running = app.running_services();
         for expected in [
             "storage.retention",
-            "orchestration.issue_dispatch",
             "orchestration.delivery",
             "connector.prune_history",
             "connector.board_events",

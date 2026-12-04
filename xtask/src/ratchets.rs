@@ -44,6 +44,7 @@ pub enum RustRatchetRule {
     NoBlockOnInAsyncServer,
     NoAppHub,
     NoEventBus,
+    NoIssueDispatchDualTrack,
     NoAttachSlot,
     SingularServerStoreNames,
     NoBespokeKeyLock,
@@ -68,6 +69,7 @@ impl RustRatchetRule {
             Self::NoBlockOnInAsyncServer => "no-block-on-in-async-server",
             Self::NoAppHub => "no-app-hub",
             Self::NoEventBus => "no-event-bus",
+            Self::NoIssueDispatchDualTrack => "no-issue-dispatch-dual-track",
             Self::NoAttachSlot => "no-attach-slot",
             Self::SingularServerStoreNames => "singular-server-store-names",
             Self::NoBespokeKeyLock => "no-bespoke-key-lock",
@@ -750,6 +752,31 @@ fn check_no_event_bus(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetViol
     violations
 }
 
+fn check_no_issue_dispatch_dual_track(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetViolation> {
+    let index = LineIndex::new(&file.text);
+    let mut seen_line = BTreeSet::new();
+    let mut violations = Vec::new();
+    for symbol in ["IssueDispatch", "DispatchRule", "IssueDispatchExecutor", "BoardIssueDispatchExecutor"] {
+        for offset in find_prefixed_call_matches(stripped_rust, "", symbol, false) {
+            let line = index.line_at(offset);
+            if !seen_line.insert(line) {
+                continue;
+            }
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoIssueDispatchDualTrack,
+                file: file.path.clone(),
+                line,
+                message: format!("removed `issue_dispatch` dual-track symbol `{symbol}` is forbidden ({})", index.snippet_at(line)),
+                fix: "Route explicit issue dispatch through comment / chat orchestration (`orchestration::issue_chat`) instead of implicit `IssueDispatch` rules."
+                    .to_owned(),
+                see: SPINE_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations
+}
+
 fn check_no_attach_slots(file: &SourceFile, stripped_rust: &str, non_test_code: Option<&str>) -> Vec<RatchetViolation> {
     let index = LineIndex::new(&file.text);
     let mut seen_line = BTreeSet::new();
@@ -971,6 +998,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
         }
         let stripped_rust = strip_rust_comments_and_literals(&file.text);
         violations.extend(check_no_app_hub(file, &stripped_rust));
+        violations.extend(check_no_issue_dispatch_dual_track(file, &stripped_rust));
 
         if file.path.starts_with("crates/server/") || file.path.starts_with("apps/mac/") {
             violations.extend(check_no_event_bus(file, &stripped_rust));

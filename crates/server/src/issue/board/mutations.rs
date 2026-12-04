@@ -1,11 +1,11 @@
-use vibevalley_core::{IssueEvent, Move, status_move};
+use vibevalley_core::{Move, status_move};
 use vibevalley_protocol::{
     ActorRef, Assignment, Deliverable, DeliveryReceipt, Issue, IssueActivityPayload, IssueActivityRecord, IssueCanceled, IssueStageKind as StageKind,
     IssueStatus, Landing, PullRequestState, RunTriggerKind, SessionClose,
 };
 
 use super::super::store::{BoardError, IssueChange, Result, find_issue};
-use super::helpers::{clean_tags, default_words, effective_assignee, normalize_owner_with_port, normalize_timestamp, resolve_blocked_by, resolve_relations};
+use super::helpers::{clean_tags, default_words, normalize_owner_with_port, normalize_timestamp, resolve_blocked_by, resolve_relations};
 use super::{Board, NewIssue};
 
 impl Board {
@@ -45,16 +45,6 @@ impl Board {
             if let Some(was) = prev {
                 let at = self.ctx.now();
                 self.record_issue_activities(&was, &updated, ActorRef::self_user(), at).await;
-                if was.status != updated.status {
-                    self.emit_event(IssueEvent::StatusChanged {
-                        issue_id: updated.id.clone(),
-                        issue_number: updated.number,
-                        from: was.status,
-                        to: updated.status,
-                        assignee: effective_assignee(&updated),
-                        at,
-                    });
-                }
             }
             Ok(updated)
         })
@@ -70,7 +60,6 @@ impl Board {
             }
             None => None,
         };
-        let explicit_owner = new.owner.is_some();
         if !new.agent.trim().is_empty() {
             self.execution.check_agent(new.agent.trim())?;
         }
@@ -207,17 +196,6 @@ impl Board {
             id
         };
         let created = self.stored(&id).await?;
-        if (!created.assignments.is_empty() || explicit_owner)
-            && let Some(assignee) = effective_assignee(&created)
-        {
-            self.emit_event(IssueEvent::Assigned {
-                issue_id: created.id.clone(),
-                issue_number: created.number,
-                status: created.status,
-                assignee,
-                at: created.created_at,
-            });
-        }
         let prompt_markdown = self.read_body_note_markdown(&created).await;
         let links = vibevalley_note::links::extract_markdown_links(&prompt_markdown);
         if let Err(err) = self
@@ -340,20 +318,11 @@ impl Board {
                         revived.delivered = None;
                         revived.queued_at = None;
                         revived.reviewed_at = None;
-                        let assignee = effective_assignee(&revived);
                         self.state.put_issues(&[revived]).await?;
                         if prev_status != IssueStatus::Backlog {
                             let at = self.ctx.now();
                             self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), at)
                                 .await;
-                            self.emit_event(IssueEvent::StatusChanged {
-                                issue_id: issue.id.clone(),
-                                issue_number: issue.number,
-                                from: prev_status,
-                                to: IssueStatus::Backlog,
-                                assignee,
-                                at,
-                            });
                         }
                     }
                     Move::Track | Move::Complete | Move::Cancel | Move::Drop => {}
@@ -382,19 +351,10 @@ impl Board {
                     tracked.delivered = None;
                     tracked.canceled = None;
                     tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
-                    let assignee = effective_assignee(&tracked);
                     self.state.put_issues(&[tracked]).await?;
                     if prev_status != to {
                         let at = self.ctx.now();
                         self.record_status_activity(&issue.id, prev_status, to, ActorRef::self_user(), at).await;
-                        self.emit_event(IssueEvent::StatusChanged {
-                            issue_id: issue.id.clone(),
-                            issue_number: issue.number,
-                            from: prev_status,
-                            to,
-                            assignee,
-                            at,
-                        });
                     }
                 }
                 Move::Complete => {

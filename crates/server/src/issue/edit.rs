@@ -176,26 +176,11 @@ impl Board {
                     tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to write body note");
                 }
             }
-            let prev_assignee = super::board::effective_assignee(&was);
-            let next_assignee = super::board::effective_assignee(&edited[0]);
-            let next_status = edited[0].status;
-            let next_number = edited[0].number;
             self.state.put_issues(&edited).await?;
             self.record_issue_activities(&was, &edited[0], vibevalley_protocol::ActorRef::self_user(), at)
                 .await;
             if let Some(standards) = &upd.acceptance {
                 self.replace_acceptance_standards(&was, &vibevalley_core::refine::kept(standards), at).await?;
-            }
-            if next_assignee != prev_assignee
-                && let Some(assignee) = next_assignee
-            {
-                self.emit_event(vibevalley_core::IssueEvent::Assigned {
-                    issue_id: updated_id.clone(),
-                    issue_number: next_number,
-                    status: next_status,
-                    assignee,
-                    at,
-                });
             }
             if let Some(relations) = resolved_relations {
                 self.ctx.service.link.replace_issue_relations(&updated_id, &relations, "user:self", at).await?;

@@ -1,18 +1,15 @@
 //! L4 issue execution orchestration (`orchestration::issue_execution`):
 //! owns cross-domain runtime dispatch policies that live above the pure work-item
-//! [`Board`] — readonly auto-reviewer dispatch, `@<agent>` readonly collaborator
-//! dispatch, and event-driven [`IssueDispatchExecutor`] execution.
+//! [`Board`] — readonly auto-reviewer dispatch and `@<agent>` readonly collaborator
+//! dispatch.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use vibevalley_agent::durable::BoxFuture;
-use vibevalley_core::DispatchReason;
-use vibevalley_protocol::{ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, NoticeLevel, Outcome, Phase, RunTriggerKind};
+use vibevalley_protocol::{ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, Phase, RunTriggerKind};
 
-use super::issue_dispatch::IssueDispatchExecutor;
-use crate::context::Context;
 use crate::issue::{Board, BoardError, IssueAfterRoundHook, Result};
 use crate::runtime::{Hire, RunMode, Runtime, trigger_of};
 
@@ -272,58 +269,4 @@ pub(crate) async fn dispatch_collaborator(
         )
         .await
         .map_err(Into::into)
-}
-
-/// Default L4 [`IssueDispatchExecutor`] bridging evaluated [`vibevalley_core::DispatchAction`]s
-/// onto [`Board::dispatch_from_orchestration`] and user live notifications.
-pub struct BoardIssueDispatchExecutor {
-    ctx: Arc<Context>,
-    board: Arc<Board>,
-}
-
-impl BoardIssueDispatchExecutor {
-    pub fn new(ctx: Arc<Context>, board: Arc<Board>) -> Self {
-        Self { ctx, board }
-    }
-}
-
-fn trigger_kind_for(reason: DispatchReason) -> RunTriggerKind {
-    match reason {
-        DispatchReason::Assigned | DispatchReason::BecameReady => RunTriggerKind::Issue,
-        DispatchReason::Reopened | DispatchReason::Commented => RunTriggerKind::Comment,
-    }
-}
-
-impl IssueDispatchExecutor for BoardIssueDispatchExecutor {
-    fn start_run<'a>(&'a self, issue_id: &'a str, agent_id: &'a str, reason: DispatchReason) -> BoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move {
-            let Some(issue) = self.board.issue(issue_id).await.map_err(|e| e.to_string())? else {
-                return Ok(());
-            };
-            if issue.status.is_closed() || issue.mandate.is_paused() || self.board.assigned_external(&issue) {
-                return Ok(());
-            }
-            if issue.assigned_agent() != Some(agent_id) {
-                return Ok(());
-            }
-            if self.board.on_board(&issue).await.is_some_and(|s| s.phase.is_working()) {
-                return Ok(());
-            }
-            self.board
-                .dispatch_from_orchestration(issue_id, trigger_kind_for(reason))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn notify_user<'a>(&'a self, issue_id: &'a str, user_id: &'a str, reason: DispatchReason) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            tracing::debug!(issue_id, user_id, ?reason, "orchestration.issue_dispatch notifying user");
-            if let Ok(Some(issue)) = self.board.issue(issue_id).await {
-                let message = format!("Issue #{} ({}) needs attention ({reason:?})", issue.number, issue.title);
-                self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Info, message);
-            }
-        })
-    }
 }

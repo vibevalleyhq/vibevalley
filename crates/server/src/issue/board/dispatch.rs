@@ -182,27 +182,19 @@ impl Board {
         self.send_for_issue_async(id, None, RunTriggerKind::Issue).await.map(Some)
     }
 
-    /// Explicit L4 orchestration entry point for starting or continuing an issue run via
-    /// [`crate::issue::IssueExecutionPort`] in response to a [`vibevalley_core::DispatchAction::StartRun`].
-    pub(crate) async fn dispatch_from_orchestration(&self, id: &str, kind: RunTriggerKind) -> Result<Sent> {
-        let _issue_guard = self.issue_lock(id).await;
-        self.send_for_issue_inner(id, None, kind, true).await
-    }
-
     pub(in crate::issue) fn send_for_issue_async<'a>(
         &'a self,
         id: &'a str,
         words: Option<String>,
         kind: RunTriggerKind,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Sent>> + Send + 'a>> {
-        Box::pin(self.send_for_issue_inner(id, words, kind, false))
+        Box::pin(self.send_for_issue_inner(id, words, kind))
     }
 
     async fn prepare_dispatch(
         &self,
         id: &str,
         words: Option<String>,
-        force_dispatch: bool,
     ) -> Result<std::result::Result<(Issue, Option<Session>, Option<String>, Vec<i64>, Vec<String>, Option<String>), Sent>> {
         let issue = self.stored(id).await?;
         if issue.mandate.is_paused() {
@@ -214,7 +206,7 @@ impl Board {
         let all_issues = self.issues().await?;
         let blocked = vibevalley_core::blocked_issues(&issue, &all_issues);
         let session = self.on_board(&issue).await;
-        if !force_dispatch && !self.execution.supports_direct_dispatch() {
+        if !self.execution.supports_direct_dispatch() {
             self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
             return Ok(Err(Sent::Queued { blocked_by: blocked }));
         }
@@ -227,10 +219,10 @@ impl Board {
         Ok(Ok((issue, session, combined, claimed_ids, heard_ids, explicit_words)))
     }
 
-    async fn send_for_issue_inner(&self, id: &str, words: Option<String>, kind: RunTriggerKind, force_dispatch: bool) -> Result<Sent> {
+    async fn send_for_issue_inner(&self, id: &str, words: Option<String>, kind: RunTriggerKind) -> Result<Sent> {
         let (issue, session, _slot_guard, combined, claimed_ids, heard_ids, explicit_words) = {
             let _work = self.work.lock().await;
-            let (issue, session, combined, claimed_ids, heard_ids, explicit_words) = match self.prepare_dispatch(id, words, force_dispatch).await? {
+            let (issue, session, combined, claimed_ids, heard_ids, explicit_words) = match self.prepare_dispatch(id, words).await? {
                 Ok(ready) => ready,
                 Err(queued) => return Ok(queued),
             };
@@ -312,7 +304,7 @@ impl Board {
         kind: RunTriggerKind,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Sent>> + Send + 'a>> {
         Box::pin(async move {
-            let (issue, session, combined, claimed_ids, heard_ids, explicit_words) = match self.prepare_dispatch(id, words, false).await? {
+            let (issue, session, combined, claimed_ids, heard_ids, explicit_words) = match self.prepare_dispatch(id, words).await? {
                 Ok(ready) => ready,
                 Err(queued) => return Ok(queued),
             };

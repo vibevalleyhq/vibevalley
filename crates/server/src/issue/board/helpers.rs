@@ -4,13 +4,6 @@ use vibevalley_protocol::{ActorRef, Issue, IssueRelation, JsNumber, StuckReason}
 use super::super::store::{BoardConfig, BoardError, Result, find_issue};
 use crate::storage::Storage;
 
-pub(in crate::issue) fn effective_assignee(issue: &Issue) -> Option<ActorRef> {
-    if let Some(active) = issue.assignments.iter().rev().find(|a| a.ended_at.is_none()) {
-        return Some(ActorRef::Agent { id: active.agent.clone() });
-    }
-    issue.owner.clone()
-}
-
 pub(in crate::issue) fn resolve_blocked_by(all_issues: &[Issue], self_id: Option<&str>, refs: &[String]) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for raw in refs {
