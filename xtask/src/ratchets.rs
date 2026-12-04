@@ -862,9 +862,9 @@ fn check_singular_server_store_names(file: &SourceFile, non_test_code: &str) -> 
 
 fn is_bespoke_key_lock_crate_src(path: &str) -> bool {
     (path.starts_with("crates/server/src/")
-        || path.starts_with("crates/oar/src/")
-        || path.starts_with("crates/agent/src/")
-        || path.starts_with("crates/machine/src/"))
+        || path.starts_with("crates/agent/oar/src/")
+        || path.starts_with("crates/agent/brain/src/")
+        || path.starts_with("crates/agent/machine/src/"))
         && path.ends_with(".rs")
 }
 
@@ -965,7 +965,7 @@ fn is_domain_or_server_src_rs(path: &str) -> bool {
             "crates/media/src/",
             "crates/farm/src/",
             "crates/work/src/",
-            "crates/execution/src/",
+            "crates/agent/runtime/src/",
         ]
         .iter()
         .any(|prefix| path.starts_with(prefix))
@@ -1324,7 +1324,7 @@ fn is_cjk_literal_audited_path(rel_path: &str) -> bool {
     if !rel_path.ends_with(".rs") || is_test_path(rel_path) {
         return false;
     }
-    const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "crates/agent/src/"];
+    const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "crates/agent/brain/src/"];
     PREFIXES.iter().any(|p| rel_path.starts_with(p))
 }
 
@@ -1363,9 +1363,9 @@ fn is_secret_field_audited_path(rel_path: &str) -> bool {
     }
     const PREFIXES: &[&str] = &[
         "crates/server/src/",
-        "crates/execution/src/",
-        "crates/oar/src/",
-        "crates/machine/src/",
+        "crates/agent/runtime/src/",
+        "crates/agent/oar/src/",
+        "crates/agent/machine/src/",
         "crates/store-sql/src/",
         "apps/mac/src/",
     ];
@@ -1568,7 +1568,7 @@ fn is_test_only_env_file(path: &str) -> bool {
 fn is_allowed_raw_env_file(path: &str) -> bool {
     matches!(
         path,
-        "crates/env/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/oar/src/process.rs" | "apps/mac/build.rs"
+        "crates/env/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/agent/oar/src/process.rs" | "apps/mac/build.rs"
     )
 }
 
@@ -2038,13 +2038,13 @@ mod tests {
                 "crates/server/src/issue/board.rs",
                 "struct Board { issue_locks: Mutex<HashMap<String, Weak<AsyncMutex<()>>>> }\n",
             ),
-            sf("crates/oar/src/session.rs", "struct Pool { gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }\n"),
+            sf("crates/agent/oar/src/session.rs", "struct Pool { gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }\n"),
             sf(
-                "crates/machine/src/local.rs",
+                "crates/agent/machine/src/local.rs",
                 "struct Local { locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> }\n",
             ),
             sf(
-                "crates/agent/src/runner.rs",
+                "crates/agent/brain/src/runner.rs",
                 "struct Runner { locks: Mutex<HashMap<String, Weak<Mutex<()>>>> }\n",
             ),
             sf(
@@ -2061,9 +2061,9 @@ mod tests {
         assert_eq!(
             tags,
             vec![
-                "no-bespoke-key-lock@crates/agent/src/runner.rs:1",
-                "no-bespoke-key-lock@crates/machine/src/local.rs:1",
-                "no-bespoke-key-lock@crates/oar/src/session.rs:1",
+                "no-bespoke-key-lock@crates/agent/brain/src/runner.rs:1",
+                "no-bespoke-key-lock@crates/agent/machine/src/local.rs:1",
+                "no-bespoke-key-lock@crates/agent/oar/src/session.rs:1",
                 "no-bespoke-key-lock@crates/server/src/issue/board.rs:1",
                 "no-unbounded-resident-cache@crates/note/src/storage.rs:1",
             ]

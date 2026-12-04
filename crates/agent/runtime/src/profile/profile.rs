@@ -24,7 +24,7 @@ fn decode_value<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ApiEr
     serde_json::from_value(value).map_err(|e| ApiError::new(BizCode::InvalidInput, e.to_string()))
 }
 
-static BUILT_IN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../server/assets/agent");
+static BUILT_IN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../server/assets/agent");
 
 /// The files a template is made of: nothing else in its folder is read or
 /// copied.

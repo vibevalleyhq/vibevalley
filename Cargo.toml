@@ -11,12 +11,12 @@ members = [
   "crates/farm",
   "crates/media",
   "crates/work",
-  "crates/execution",
   "crates/git",
   "crates/files",
-  "crates/oar",
-  "crates/machine",
-  "crates/agent",
+  "crates/agent/brain",
+  "crates/agent/oar",
+  "crates/agent/machine",
+  "crates/agent/runtime",
   "crates/store-sql",
   "crates/realtime",
   "crates/server",
@@ -98,23 +98,23 @@ unicode-width = "0.2.3"
 url = "2.5.9"
 usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
-vibevalley-agent = { path = "crates/agent" }
+vibevalley-agent = { path = "crates/agent/brain" }
 vibevalley-core = { path = "crates/core" }
 vibevalley-diorama = { path = "apps/mac/crates/diorama" }
 vibevalley-env = { path = "crates/env" }
-vibevalley-execution = { path = "crates/execution" }
+vibevalley-execution = { path = "crates/agent/runtime" }
 vibevalley-export = { path = "crates/engines/export" }
 vibevalley-farm = { path = "crates/farm" }
 vibevalley-files = { path = "crates/files" }
 vibevalley-git = { path = "crates/git" }
 vibevalley-i18n = { path = "crates/i18n" }
 vibevalley-kit = { path = "crates/kit" }
-vibevalley-machine = { path = "crates/machine" }
+vibevalley-machine = { path = "crates/agent/machine" }
 vibevalley-mcp = { path = "crates/mcp" }
 vibevalley-media = { path = "crates/media" }
 vibevalley-motion = { path = "crates/motion" }
 vibevalley-note = { path = "crates/note" }
-vibevalley-oar = { path = "crates/oar" }
+vibevalley-oar = { path = "crates/agent/oar" }
 vibevalley-onig = { path = "crates/engines/onig" }
 vibevalley-pele = { path = "crates/engines/pele" }
 vibevalley-protocol = { path = "crates/protocol" }

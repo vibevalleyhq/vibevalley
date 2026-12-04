@@ -232,7 +232,7 @@ fn is_json_value_edge_file(rel: &str) -> bool {
         || rel.starts_with("crates/server/src/debug/")
         || rel.starts_with("crates/server/src/agent/tool/")
         || rel.starts_with("crates/mcp/")
-        || rel.starts_with("crates/oar/")
+        || rel.starts_with("crates/agent/oar/")
         || rel.starts_with("crates/engines/")
 }
 

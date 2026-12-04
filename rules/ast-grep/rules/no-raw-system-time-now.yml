@@ -5,21 +5,21 @@ message: "Direct `SystemTime::now()`, `Timestamp::now()`, or `Zoned::now()` is f
 files:
   - "crates/kit/src/**/*.rs"
   - "crates/server/src/**/*.rs"
-  - "crates/execution/src/**/*.rs"
+  - "crates/agent/runtime/src/**/*.rs"
   - "crates/work/src/**/*.rs"
   - "crates/farm/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/store-sql/src/**/*.rs"
-  - "crates/agent/src/**/*.rs"
+  - "crates/agent/brain/src/**/*.rs"
   - "crates/cli/src/**/*.rs"
-  - "crates/oar/src/**/*.rs"
+  - "crates/agent/oar/src/**/*.rs"
   - "apps/mac/src/**/*.rs"
 ignores:
   - "crates/kit/src/core/time/clock.rs"
   - "**/tests.rs"
   - "**/*_tests.rs"
   - "**/tests/**"
-  - "crates/oar/src/bin/**"
+  - "crates/agent/oar/src/bin/**"
 rule:
   any:
     - pattern: "std::time::SystemTime::now()"

@@ -8,7 +8,8 @@ fn vv_test_fixture_bin() -> &'static std::path::Path {
         let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .and_then(|p| p.parent())
-            .expect("crates/agent sits two levels below workspace root");
+            .and_then(|p| p.parent())
+            .expect("crates/agent/brain sits three levels below workspace root");
         let mut candidates = Vec::new();
         if let Ok(exe) = std::env::current_exe()
             && let Some(dir) = exe.parent().and_then(|p| p.parent())

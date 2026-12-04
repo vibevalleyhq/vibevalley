@@ -43,7 +43,7 @@ pub struct Workplaces {
 }
 
 pub static PROMPTS: LazyLock<Prompts> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../../server/assets/orchestrator/prompts.json")).expect("prompts.json"));
+    LazyLock::new(|| serde_json::from_str(include_str!("../../../../server/assets/orchestrator/prompts.json")).expect("prompts.json"));
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -75,9 +75,9 @@ pub fn runtime_presets() -> &'static RuntimePresets {
     static ZH: OnceLock<RuntimePresets> = OnceLock::new();
     static EN: OnceLock<RuntimePresets> = OnceLock::new();
     if vibevalley_i18n::locale() == "en" {
-        EN.get_or_init(|| serde_json::from_str(include_str!("../../../server/assets/agent/presets.en.json")).expect("presets.en.json"))
+        EN.get_or_init(|| serde_json::from_str(include_str!("../../../../server/assets/agent/presets.en.json")).expect("presets.en.json"))
     } else {
-        ZH.get_or_init(|| serde_json::from_str(include_str!("../../../server/assets/agent/presets.json")).expect("presets.json"))
+        ZH.get_or_init(|| serde_json::from_str(include_str!("../../../../server/assets/agent/presets.json")).expect("presets.json"))
     }
 }
 

@@ -5,7 +5,7 @@ message: "Direct `tokio::process::Command::new(...)` is forbidden here; use `vib
 files:
   - "crates/server/src/**/*.rs"
   - "crates/work/src/**/*.rs"
-  - "crates/execution/src/**/*.rs"
+  - "crates/agent/runtime/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/farm/src/**/*.rs"
   - "crates/media/src/**/*.rs"

@@ -64,7 +64,7 @@ pub const MAC_BLOCK_ON_CEILING: usize = 0;
 pub const MAC_OS_THREAD_CEILING: usize = 1;
 
 /// Shrink-only ceiling for non-test `Command::new("git")` sites across workspace production source
-/// (excluding `crates/git/src/`, `crates/oar/src/bin/`, and `fake/`).
+/// (excluding `crates/git/src/`, `crates/agent/oar/src/bin/`, and `fake/`).
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const RAW_GIT_COMMAND_CEILING: usize = 0;
 
@@ -73,7 +73,7 @@ pub const RAW_GIT_COMMAND_CEILING: usize = 0;
 pub const SERVER_SYNC_PROCESS_CEILING: usize = 0;
 
 /// Shrink-only ceiling for non-test `reqwest::blocking` references across workspace production source
-/// (excluding `crates/oar/src/bin/`).
+/// (excluding `crates/agent/oar/src/bin/`).
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const BLOCKING_REQWEST_CEILING: usize = 0;
 
@@ -384,15 +384,15 @@ fn is_server_fake_rel(rel: &str) -> bool {
 }
 
 fn is_runtime_family_src(path: &str) -> bool {
-    path.starts_with("crates/oar/src/") || path.starts_with("crates/machine/src/") || path.starts_with("crates/agent/src/")
+    path.starts_with("crates/agent/oar/src/") || path.starts_with("crates/agent/machine/src/") || path.starts_with("crates/agent/brain/src/")
 }
 
 fn is_raw_git_exempt_file(path: &str) -> bool {
-    path.starts_with("crates/git/src/") || path.starts_with("crates/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
+    path.starts_with("crates/git/src/") || path.starts_with("crates/agent/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
 }
 
 fn is_blocking_reqwest_exempt_file(path: &str) -> bool {
-    path.starts_with("crates/oar/src/bin/")
+    path.starts_with("crates/agent/oar/src/bin/")
 }
 
 fn is_internal_value_sig_exempt_file(rel: &str) -> bool {
@@ -1366,7 +1366,7 @@ fn audit_single_file(file: &SourceFile, non_test_code: &str, known_top_level_mod
     collect_non_export_png_data_url_sites(&file.path, &file.text, non_test_code, &tokens, &index, &mut acc.non_export_png_data_url_sites);
 
     if is_runtime_family_src(&file.path) {
-        if !file.path.starts_with("crates/oar/src/bin/") {
+        if !file.path.starts_with("crates/agent/oar/src/bin/") {
             collect_block_on_sites(&file.path, &tokens, &index, &mut acc.runtime_block_on_sites);
             collect_os_thread_sites(&file.path, &tokens, &index, &mut acc.runtime_os_thread_sites);
         }
@@ -2513,7 +2513,7 @@ mod tests {
             .join("\n")
             .as_str(),
         );
-        dir.write("crates/oar/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
+        dir.write("crates/agent/oar/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
         dir.write(
             "apps/mac/src/shell/mod.rs",
             "#[cfg(test)]\nmod tests { fn t() { vibevalley_kit::rt::block_on(async {}); std::thread::Builder::new(); } }\npub fn ok() {}\n",
@@ -2534,7 +2534,7 @@ mod tests {
         assert_eq!(clean.mac_os_thread_count, 0);
 
         dir.write(
-            "crates/oar/src/runner.rs",
+            "crates/agent/oar/src/runner.rs",
             "pub fn run() {\n    crate::rt::block_on(async {});\n    std::thread::spawn(|| {});\n}\n",
         );
         dir.write(
@@ -2556,8 +2556,8 @@ mod tests {
             vec![
                 "runtime-and-mac-concurrency-ceilings@apps/mac/crates/workspace/src/store/sqlite.rs:2",
                 "runtime-and-mac-concurrency-ceilings@apps/mac/crates/workspace/src/store/sqlite.rs:3",
-                "runtime-and-mac-concurrency-ceilings@crates/oar/src/runner.rs:2",
-                "runtime-and-mac-concurrency-ceilings@crates/oar/src/runner.rs:3",
+                "runtime-and-mac-concurrency-ceilings@crates/agent/oar/src/runner.rs:2",
+                "runtime-and-mac-concurrency-ceilings@crates/agent/oar/src/runner.rs:3",
             ]
         );
     }
@@ -2597,7 +2597,7 @@ mod tests {
             "pub fn stub_bridge() { let _ = tokio::process::Command::new(\"git\"); }\n",
         );
         dir.write(
-            "crates/oar/src/bin/vv_test_fixture.rs",
+            "crates/agent/oar/src/bin/vv_test_fixture.rs",
             "fn main() { let _ = std::process::Command::new(\"git\"); }\n",
         );
         dir.write(
@@ -2636,7 +2636,7 @@ mod tests {
             "use std::process::Command;\npub fn status() { let _ = Command::new(\"git\"); }\n",
         );
         dir.write(
-            "crates/agent/src/eval/grader.rs",
+            "crates/agent/brain/src/eval/grader.rs",
             "use tokio::process::Command;\npub async fn check() { let _ = Command::new(r#\"git\"#); }\n",
         );
         dir.write(
@@ -2651,7 +2651,7 @@ mod tests {
         assert_eq!(details.len(), 4);
         assert!(details.iter().any(|d| d.contains("apps/mac/crates/workspace/src/git.rs:1")));
         assert!(details.iter().any(|d| d.contains("crates/cli/src/machine_agent/worktree.rs:2")));
-        assert!(details.iter().any(|d| d.contains("crates/agent/src/eval/grader.rs:2")));
+        assert!(details.iter().any(|d| d.contains("crates/agent/brain/src/eval/grader.rs:2")));
         assert!(details.iter().any(|d| d.contains("crates/server/src/agent/tool/issue.rs:1")));
     }
 
@@ -2732,7 +2732,7 @@ mod tests {
         let dir = TempDir::new("vv-arch-r14");
         // Allowed: async reqwest::Client, comments (like scripted.rs:397), strings, #[cfg(test)], external test mod, runtime/src/bin fixture.
         dir.write(
-            "crates/oar/src/scripted.rs",
+            "crates/agent/oar/src/scripted.rs",
             [
                 "// Computed test callbacks may perform blocking git/HTTP work (e.g. `reqwest::blocking`).",
                 "const DOC: &str = \"reqwest::blocking::Client\";",
@@ -2742,7 +2742,7 @@ mod tests {
             .as_str(),
         );
         dir.write(
-            "crates/oar/src/bin/vv_test_fixture.rs",
+            "crates/agent/oar/src/bin/vv_test_fixture.rs",
             "fn main() { let _ = reqwest::blocking::Client::new(); }\n",
         );
         dir.write("crates/server/src/gateway/http/mod.rs", "#[cfg(test)]\nmod tests;\npub fn ok() {}\n");
