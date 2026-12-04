@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, host, Scroll, signal, Text, View } from "nsh";
+import { computed, host, Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -13,6 +13,7 @@ import { Bubble } from "../design/Tip";
 import { mix } from "../design/tone";
 import { api, background } from "../infra/api";
 import { act } from "../infra/bridge";
+import { endpointQuery, ready, useQuery } from "../infra/query";
 import { languageShares, number as formatNumber, percent as formatPercent } from "../infra/repos";
 import { ShellIconButton } from "./chrome";
 
@@ -67,34 +68,11 @@ function MetaRow(props: { label: string; value: string; mono?: boolean; toneClas
 
 export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => void }) {
   const { copied, copy } = useCopy();
-  const activity = signal<RepoActivityData | null>(null);
-  const languages = signal<RepoLanguagesData | null>(null);
-
-  let loadedRepoName: string | null = null;
-  let fetchSeq = 0;
-
-  cleanup(() => {
-    fetchSeq += 1;
-  });
-
-  effect(() => {
-    const repoName = props.repo.vibevalley ? props.repo.name : null;
-    if (repoName === loadedRepoName) return;
-    loadedRepoName = repoName;
-    const seq = ++fetchSeq;
-    activity.set(null);
-    languages.set(null);
-    if (!repoName || !host.available()) return;
-
-    void api.repo.activity.get({ id: repoName }).then(
-      (got) => fetchSeq === seq && activity.set(got),
-      () => {},
-    );
-    void api.repo.language.list({ id: repoName }).then(
-      (got) => fetchSeq === seq && languages.set(got),
-      () => {},
-    );
-  });
+  const repoId = () => (props.repo.vibevalley && host.available() ? props.repo.name : undefined);
+  const activityQuery = useQuery(() => endpointQuery("repo.activity.get")({ id: repoId() ?? "" }), { enabled: () => repoId() !== undefined });
+  const languagesQuery = useQuery(() => endpointQuery("repo.language.list")({ id: repoId() ?? "" }), { enabled: () => repoId() !== undefined });
+  const activity = (): RepoActivityData | null => (repoId() !== undefined ? ready(activityQuery, null) : null);
+  const languages = (): RepoLanguagesData | null => (repoId() !== undefined ? ready(languagesQuery, null) : null);
 
   const isGit = computed(() => props.repo.git === true || Boolean(props.repo.branch) || props.repo.worktrees.length > 1);
 

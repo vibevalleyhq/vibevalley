@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, host, signal, Text, View } from "nsh";
+import { computed, host, signal, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { z } from "zod";
 
@@ -10,8 +10,8 @@ import { ICON_PATHS } from "../design/iconPaths.gen";
 import type { IconName } from "../design/icons";
 import { SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { mix, tone } from "../design/tone";
-import { api } from "../infra/api";
 import { act, frame, sliceFrame } from "../infra/bridge";
+import { endpointQuery, ready, useQuery } from "../infra/query";
 import { defineStored } from "../infra/state/stored";
 import { startEllipsis } from "./chrome";
 import {
@@ -81,28 +81,13 @@ export function Palette() {
   const mode = (): PaletteMode => f()?.mode ?? "commands";
 
   const localQuery = signal("");
-  const notes = signal<readonly NoteData[]>([]);
-  const sessions = signal<readonly SessionData[]>([]);
-
-  let fetchSeq = 0;
-  let loadedEntities = false;
-  cleanup(() => {
-    fetchSeq += 1;
-  });
-
-  effect(() => {
-    if (mode() !== "commands" || loadedEntities || !host.available()) return;
-    loadedEntities = true;
-    const seq = ++fetchSeq;
-    void api.note.list({}).then(
-      (list) => fetchSeq === seq && notes.set(list),
-      () => {},
-    );
-    void api.session.list({}).then(
-      (list) => fetchSeq === seq && sessions.set(list),
-      () => {},
-    );
-  });
+  const entitiesEnabled = () => mode() === "commands" && host.available();
+  const notesQuery = useQuery(() => endpointQuery("note.list")({}), { enabled: entitiesEnabled });
+  const sessionsQuery = useQuery(() => endpointQuery("session.list")({}), { enabled: entitiesEnabled });
+  const emptyNotes: readonly NoteData[] = [];
+  const emptySessions: readonly SessionData[] = [];
+  const notes = () => ready(notesQuery, emptyNotes);
+  const sessions = () => ready(sessionsQuery, emptySessions);
 
   const built = computed(() => {
     const baseItems = (f()?.items ?? []).map(toPaletteEntryInput);

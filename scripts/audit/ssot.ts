@@ -282,7 +282,7 @@ export const RULES: readonly Rule[] = [
     id: "domain-module-lines",
     holds: "hand-written domain modules (features/*/model) only shrink (ratchet, lines)",
     fix: "move the rule to crates/core and send its result; keep only view state and wording in the page",
-    budget: 4173,
+    budget: 4171,
     scan: () =>
       domainModules().flatMap((f) =>
         f.text
@@ -303,28 +303,28 @@ export const RULES: readonly Rule[] = [
     holds: "queries come from the generated query table, not hand `defineQuery` (ratchet; target 0 with #256)",
     fix: "read through the generated `useApi.<module>.<op>`",
     // 43: `issue.github.list` (issue detail GitHub cards) has no generated query yet.
-    budget: 43,
+    budget: 12,
     scan: () => grep(appCode(), /\bdefineQuery\(/u),
   },
   {
     id: "hand-invalidate",
     holds: "pages do not invalidate cache keys by hand (ratchet; target 0 with #256: invalidation is declared in Rust)",
     fix: "declare what the op writes in its endpoint row (`writes`) and let the generated mutation invalidate",
-    budget: 81,
+    budget: 2,
     scan: () => grep(appCode(), /\bqueries\.invalidate\(/u),
   },
   {
     id: "hand-mutation",
     holds: "writes go through generated mutations, not hand `createAct` + try/catch + error signals (ratchet)",
     fix: "use the generated `mutate.<module>.<op>` (busy, error and last result included)",
-    budget: 223,
+    budget: 158,
     scan: () => grep(appCode(), /\bcreateAct\(|\berror\.set\(/u),
   },
   {
     id: "stale-response-guard",
     holds: "no hand stale-response counters: the query cache keys by input (ratchet; target 0)",
     fix: "read through a query keyed by its input",
-    budget: 22,
+    budget: 5,
     scan: () => grep(appCode(), /\b(?:fetchSeq|loadSeq|requestSeq)\b/u),
   },
   {
@@ -356,7 +356,7 @@ export const RULES: readonly Rule[] = [
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 197,
+    budget: 193,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
   {
