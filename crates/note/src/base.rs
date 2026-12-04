@@ -168,25 +168,25 @@ fn is_compatible_cell(kind: BaseColumnKind, cell: &BaseCellValue) -> bool {
     }
 }
 
-fn date_prefix(raw: &str) -> Option<&str> {
-    let trimmed = raw.trim();
-    // `get` returns None when byte 10 falls inside a multi-byte character, which is not a date either.
-    if let Some(day) = trimmed.get(..10) {
-        let b = day.as_bytes();
-        if b[0..4].iter().all(u8::is_ascii_digit)
-            && b[4] == b'-'
-            && b[5..7].iter().all(u8::is_ascii_digit)
-            && b[7] == b'-'
-            && b[8..10].iter().all(u8::is_ascii_digit)
-        {
-            let m: u32 = day[5..7].parse().ok()?;
-            let d: u32 = day[8..10].parse().ok()?;
-            if (1..=12).contains(&m) && (1..=31).contains(&d) {
-                return Some(day);
-            }
-        }
+fn parse_iso_ymd(raw: &str) -> Option<(&str, i64, i64, i64)> {
+    let day = raw.trim().get(..10)?;
+    let b = day.as_bytes();
+    if !(b[0..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit))
+    {
+        return None;
     }
-    None
+    let y: i64 = day[0..4].parse().ok()?;
+    let m: i64 = day[5..7].parse().ok()?;
+    let d: i64 = day[8..10].parse().ok()?;
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then_some((day, y, m, d))
+}
+
+fn date_prefix(raw: &str) -> Option<&str> {
+    parse_iso_ymd(raw).map(|(day, ..)| day)
 }
 
 fn validate_date_range(start: &str, end: Option<&str>) -> Result<(Option<String>, Option<String>), String> {
@@ -240,13 +240,31 @@ pub fn rating_range(constraints: Option<&vibevalley_protocol::BaseColumnConstrai
     }
 }
 
-fn push_col_err(errors: &mut Vec<BaseValidationError>, col: &BaseColumn, message: impl Into<String>, allowed_values: Option<Vec<String>>) {
-    errors.push(BaseValidationError {
-        column_id: col.id.clone(),
-        column_name: col.name.clone(),
-        message: message.into(),
-        allowed_values,
-    });
+struct ColValidator<'a> {
+    col: &'a BaseColumn,
+    errors: &'a mut Vec<BaseValidationError>,
+}
+
+impl<'a> ColValidator<'a> {
+    fn err(&mut self, message: impl Into<String>) {
+        self.err_allowed(message, None);
+    }
+
+    fn err_allowed(&mut self, message: impl Into<String>, allowed_values: Option<Vec<String>>) {
+        self.errors.push(BaseValidationError {
+            column_id: self.col.id.clone(),
+            column_name: self.col.name.clone(),
+            message: message.into(),
+            allowed_values,
+        });
+    }
+
+    fn strict_options(&self) -> Option<&[vibevalley_protocol::BaseSelectOption]> {
+        let opts = self.col.options.as_deref().filter(|o| !o.is_empty())?;
+        let constraints = self.col.constraints.as_ref();
+        let allow_create = constraints.and_then(|c| c.allow_create_option) == Some(true);
+        constraints.and_then(|c| c.strict_options).unwrap_or(!allow_create).then_some(opts)
+    }
 }
 
 /// Validates a complete or merged row `cells` map against `sheet.columns` constraints and uniqueness across `existing_rows`.
@@ -276,21 +294,17 @@ pub fn validate_row_cells(
         }
         let cell = cells.get(&col.id);
         let constraints = col.constraints.as_ref();
+        let mut v = ColValidator { col, errors: &mut errors };
 
         if constraints.and_then(|c| c.required) == Some(true) && cell_is_empty(cell) {
-            push_col_err(&mut errors, col, "field is required", None);
+            v.err("field is required");
             continue;
         }
 
         let Some(val) = cell else { continue };
 
         if !is_compatible_cell(col.kind, val) {
-            push_col_err(
-                &mut errors,
-                col,
-                format!("cell tag '{}' is incompatible with column kind '{:?}'", cell_tag_name(val), col.kind),
-                None,
-            );
+            v.err(format!("cell tag '{}' is incompatible with column kind '{:?}'", cell_tag_name(val), col.kind));
             continue;
         }
 
@@ -300,26 +314,19 @@ pub fn validate_row_cells(
                 !row_id.is_some_and(|rid| other.id == rid) && other.cells.get(&col.id).is_some_and(|c| cell_as_text(c).trim().to_ascii_lowercase() == needle)
             });
             if dup {
-                push_col_err(&mut errors, col, format!("value '{}' must be unique", cell_as_text(val).trim()), None);
+                v.err(format!("value '{}' must be unique", cell_as_text(val).trim()));
             }
         }
-
-        let is_strict = || {
-            let allow_create = constraints.and_then(|c| c.allow_create_option) == Some(true);
-            constraints.and_then(|c| c.strict_options).unwrap_or(!allow_create)
-        };
 
         match col.kind {
             BaseColumnKind::Select => {
                 if let BaseCellValue::Text { value } = val
                     && !value.trim().is_empty()
-                    && let Some(opts) = &col.options
-                    && !opts.is_empty()
-                    && is_strict()
+                    && let Some(opts) = v.strict_options()
                     && !opts.iter().any(|o| o.value == value.trim())
                 {
                     let allowed = opts.iter().map(|o| o.value.clone()).collect();
-                    push_col_err(&mut errors, col, format!("option '{}' is not in allowed options", value.trim()), Some(allowed));
+                    v.err_allowed(format!("option '{}' is not in allowed options", value.trim()), Some(allowed));
                 }
             }
             BaseColumnKind::MultiSelect => {
@@ -327,12 +334,9 @@ pub fn validate_row_cells(
                     if let Some(max_sel) = constraints.and_then(|c| c.max_selected)
                         && items.len() > max_sel as usize
                     {
-                        push_col_err(&mut errors, col, format!("selected {} options, max allowed is {max_sel}", items.len()), None);
+                        v.err(format!("selected {} options, max allowed is {max_sel}", items.len()));
                     }
-                    if let Some(opts) = &col.options
-                        && !opts.is_empty()
-                        && is_strict()
-                    {
+                    if let Some(opts) = v.strict_options() {
                         let bad: Vec<String> = items
                             .iter()
                             .filter(|item| !item.trim().is_empty() && !opts.iter().any(|o| o.value == item.trim()))
@@ -340,7 +344,7 @@ pub fn validate_row_cells(
                             .collect();
                         if !bad.is_empty() {
                             let allowed = opts.iter().map(|o| o.value.clone()).collect();
-                            push_col_err(&mut errors, col, format!("invalid multiSelect option(s): {}", bad.join(", ")), Some(allowed));
+                            v.err_allowed(format!("invalid multiSelect option(s): {}", bad.join(", ")), Some(allowed));
                         }
                     }
                 }
@@ -349,22 +353,22 @@ pub fn validate_row_cells(
                 if let BaseCellValue::Number { value } = val {
                     let n = value.0;
                     if !n.is_finite() {
-                        push_col_err(&mut errors, col, "number must be finite", None);
+                        v.err("number must be finite");
                     } else {
                         if let Some(min) = constraints.and_then(|c| c.min)
                             && n < min.0
                         {
-                            push_col_err(&mut errors, col, format!("value {n} is below minimum {}", min.0), None);
+                            v.err(format!("value {n} is below minimum {}", min.0));
                         }
                         if let Some(max) = constraints.and_then(|c| c.max)
                             && n > max.0
                         {
-                            push_col_err(&mut errors, col, format!("value {n} exceeds maximum {}", max.0), None);
+                            v.err(format!("value {n} exceeds maximum {}", max.0));
                         }
                         if let Some(prec) = constraints.and_then(|c| c.precision) {
                             let scaled = n * 10_f64.powi(prec.min(10) as i32);
                             if (scaled - scaled.round()).abs() > 1e-6 {
-                                push_col_err(&mut errors, col, format!("value {n} exceeds {prec} decimal places"), None);
+                                v.err(format!("value {n} exceeds {prec} decimal places"));
                             }
                         }
                     }
@@ -378,7 +382,7 @@ pub fn validate_row_cells(
                         max: JsNumber(max_stars),
                     } = rating_range(constraints);
                     if !n.is_finite() || n < min_stars || n > max_stars {
-                        push_col_err(&mut errors, col, format!("rating {n} must be between {min_stars} and {max_stars}"), None);
+                        v.err(format!("rating {n} must be between {min_stars} and {max_stars}"));
                     }
                 }
             }
@@ -386,17 +390,17 @@ pub fn validate_row_cells(
                 BaseCellValue::Progress { current, total } => {
                     let cur = current.0;
                     if !cur.is_finite() || cur < 0.0 {
-                        push_col_err(&mut errors, col, "progress current value must be >= 0", None);
+                        v.err("progress current value must be >= 0");
                     } else if let Some(tot) = total {
                         if !tot.0.is_finite() || tot.0 <= 0.0 || cur > tot.0 {
-                            push_col_err(&mut errors, col, format!("progress {cur} / {} is out of bounds", tot.0), None);
+                            v.err(format!("progress {cur} / {} is out of bounds", tot.0));
                         }
                     } else if cur > 100.0 {
-                        push_col_err(&mut errors, col, format!("percentage progress {cur} cannot exceed 100"), None);
+                        v.err(format!("percentage progress {cur} cannot exceed 100"));
                     }
                 }
                 BaseCellValue::Number { value } if !value.0.is_finite() || value.0 < 0.0 || value.0 > 100.0 => {
-                    push_col_err(&mut errors, col, format!("progress {} must be between 0 and 100", value.0), None);
+                    v.err(format!("progress {} must be between 0 and 100", value.0));
                 }
                 _ => {}
             },
@@ -407,32 +411,27 @@ pub fn validate_row_cells(
                         && !value.is_empty()
                         && char_len < min_len as usize
                     {
-                        push_col_err(&mut errors, col, format!("length {char_len} is shorter than minimum {min_len}"), None);
+                        v.err(format!("length {char_len} is shorter than minimum {min_len}"));
                     }
                     if let Some(max_len) = constraints.and_then(|c| c.max_len)
                         && char_len > max_len as usize
                     {
-                        push_col_err(&mut errors, col, format!("length {char_len} exceeds maximum {max_len}"), None);
+                        v.err(format!("length {char_len} exceeds maximum {max_len}"));
                     }
                     if let Some(pat) = constraints.and_then(|c| c.pattern.as_deref()).filter(|p| !p.trim().is_empty())
                         && !value.is_empty()
                     {
                         match Regex::new(pat) {
-                            Ok(re) if !re.is_match(value) => push_col_err(&mut errors, col, format!("value does not match pattern '{pat}'"), None),
+                            Ok(re) if !re.is_match(value) => v.err(format!("value does not match pattern '{pat}'")),
                             Ok(_) => {}
-                            Err(e) => push_col_err(&mut errors, col, format!("invalid column regex pattern '{pat}': {e}"), None),
+                            Err(e) => v.err(format!("invalid column regex pattern '{pat}': {e}")),
                         }
                     }
                     if col.kind == BaseColumnKind::Url && !value.trim().is_empty() {
                         match Url::parse(value.trim()) {
                             Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
-                            Ok(parsed) => push_col_err(
-                                &mut errors,
-                                col,
-                                format!("URL scheme '{}' is not allowed (use http or https)", parsed.scheme()),
-                                None,
-                            ),
-                            Err(e) => push_col_err(&mut errors, col, format!("invalid URL: {e}"), None),
+                            Ok(parsed) => v.err(format!("URL scheme '{}' is not allowed (use http or https)", parsed.scheme())),
+                            Err(e) => v.err(format!("invalid URL: {e}")),
                         }
                     }
                 }
@@ -443,16 +442,16 @@ pub fn validate_row_cells(
                         && let Some(s) = start.as_deref().and_then(date_prefix)
                         && s < min_d
                     {
-                        push_col_err(&mut errors, col, format!("date {s} is before minimum {min_d}"), None);
+                        v.err(format!("date {s} is before minimum {min_d}"));
                     }
                     if let Some(max_d) = constraints.and_then(|c| c.max_date.as_deref()).and_then(date_prefix)
                         && let Some(d) = end.as_deref().or(start.as_deref()).and_then(date_prefix)
                         && d > max_d
                     {
-                        push_col_err(&mut errors, col, format!("date {d} exceeds maximum {max_d}"), None);
+                        v.err(format!("date {d} exceeds maximum {max_d}"));
                     }
                 }
-                Err(msg) => push_col_err(&mut errors, col, msg, None),
+                Err(msg) => v.err(msg),
             },
             BaseColumnKind::Checkbox
             | BaseColumnKind::Media
@@ -605,35 +604,37 @@ fn matches_filter(row: &BaseRow, rule: &BaseFilterRule) -> bool {
     let cell = row.cells.get(&rule.column_id);
     let needle = rule.value.as_deref().unwrap_or("");
     let text = cell.map(cell_as_text).unwrap_or_default();
+    let date_lhs = || match cell {
+        Some(BaseCellValue::DateRange { start, .. }) => start.trim(),
+        _ => text.trim(),
+    };
     match rule.op {
         BaseFilterOp::Empty => cell_is_empty(cell),
         BaseFilterOp::NotEmpty => !cell_is_empty(cell),
-        BaseFilterOp::Eq => match cell {
-            Some(BaseCellValue::Strings { items }) => {
-                text.eq_ignore_ascii_case(needle) || items.iter().any(|item| item.trim().eq_ignore_ascii_case(needle.trim()))
-            }
-            _ => text.eq_ignore_ascii_case(needle),
-        },
-        BaseFilterOp::Neq => match cell {
-            Some(BaseCellValue::Strings { items }) => {
-                !text.eq_ignore_ascii_case(needle) && !items.iter().any(|item| item.trim().eq_ignore_ascii_case(needle.trim()))
-            }
-            _ => !text.eq_ignore_ascii_case(needle),
-        },
-        BaseFilterOp::Contains => text.to_ascii_lowercase().contains(&needle.to_ascii_lowercase()),
-        BaseFilterOp::NotContains => !text.to_ascii_lowercase().contains(&needle.to_ascii_lowercase()),
+        BaseFilterOp::Eq | BaseFilterOp::Neq => {
+            let eq = match cell {
+                Some(BaseCellValue::Strings { items }) => {
+                    text.eq_ignore_ascii_case(needle) || items.iter().any(|item| item.trim().eq_ignore_ascii_case(needle.trim()))
+                }
+                _ => text.eq_ignore_ascii_case(needle),
+            };
+            (rule.op == BaseFilterOp::Eq) == eq
+        }
+        BaseFilterOp::Contains | BaseFilterOp::NotContains => {
+            let hit = text.to_ascii_lowercase().contains(&needle.to_ascii_lowercase());
+            (rule.op == BaseFilterOp::Contains) == hit
+        }
         BaseFilterOp::StartsWith => text.to_ascii_lowercase().starts_with(&needle.to_ascii_lowercase()),
         BaseFilterOp::Gt | BaseFilterOp::Gte | BaseFilterOp::Lt | BaseFilterOp::Lte => {
-            if let (Some(a), Ok(b)) = (cell.and_then(cell_as_number), needle.trim().parse::<f64>()) {
-                match rule.op {
-                    BaseFilterOp::Gt => a > b,
-                    BaseFilterOp::Gte => a >= b,
-                    BaseFilterOp::Lt => a < b,
-                    BaseFilterOp::Lte => a <= b,
-                    _ => false,
-                }
-            } else {
-                false
+            let (Some(a), Ok(b)) = (cell.and_then(cell_as_number), needle.trim().parse::<f64>()) else {
+                return false;
+            };
+            match rule.op {
+                BaseFilterOp::Gt => a > b,
+                BaseFilterOp::Gte => a >= b,
+                BaseFilterOp::Lt => a < b,
+                BaseFilterOp::Lte => a <= b,
+                _ => false,
             }
         }
         BaseFilterOp::IsAnyOf | BaseFilterOp::IsNoneOf => {
@@ -645,36 +646,27 @@ fn matches_filter(row: &BaseRow, rule: &BaseFilterRule) -> bool {
                     !trimmed.is_empty() && candidates.iter().any(|c| c.trim().eq_ignore_ascii_case(trimmed))
                 }
             };
-            if rule.op == BaseFilterOp::IsAnyOf { hit } else { !hit }
+            (rule.op == BaseFilterOp::IsAnyOf) == hit
         }
-        BaseFilterOp::Before => {
-            let lhs = match cell {
-                Some(BaseCellValue::DateRange { start, .. }) => start.as_str(),
-                _ => text.as_str(),
-            };
-            !lhs.trim().is_empty() && lhs.trim() < needle.trim()
-        }
-        BaseFilterOp::After => {
-            let lhs = match cell {
-                Some(BaseCellValue::DateRange { start, .. }) => start.as_str(),
-                _ => text.as_str(),
-            };
-            !lhs.trim().is_empty() && lhs.trim() > needle.trim()
+        BaseFilterOp::Before | BaseFilterOp::After => {
+            let lhs = date_lhs();
+            !lhs.is_empty()
+                && if rule.op == BaseFilterOp::Before {
+                    lhs < needle.trim()
+                } else {
+                    lhs > needle.trim()
+                }
         }
         BaseFilterOp::IsBetween => {
             let vals = rule.values.as_deref().unwrap_or(&[]);
-            if let (Some(lo), Some(hi)) = (vals.first(), vals.get(1)) {
-                if let (Some(a), Ok(n_lo), Ok(n_hi)) = (cell.and_then(cell_as_number), lo.trim().parse::<f64>(), hi.trim().parse::<f64>()) {
-                    a >= n_lo && a <= n_hi
-                } else {
-                    let lhs = match cell {
-                        Some(BaseCellValue::DateRange { start, .. }) => start.trim(),
-                        _ => text.trim(),
-                    };
-                    !lhs.is_empty() && lhs >= lo.trim() && lhs <= hi.trim()
-                }
+            let (Some(lo), Some(hi)) = (vals.first(), vals.get(1)) else {
+                return false;
+            };
+            if let (Some(a), Ok(n_lo), Ok(n_hi)) = (cell.and_then(cell_as_number), lo.trim().parse::<f64>(), hi.trim().parse::<f64>()) {
+                a >= n_lo && a <= n_hi
             } else {
-                false
+                let lhs = date_lhs();
+                !lhs.is_empty() && lhs >= lo.trim() && lhs <= hi.trim()
             }
         }
     }
@@ -803,25 +795,15 @@ pub fn compute_base_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig])
     summaries
         .iter()
         .map(|cfg| {
+            let filled = || rows.iter().filter(|r| !cell_is_empty(r.cells.get(&cfg.column_id))).count();
             let value = match cfg.op {
-                BaseSummaryOp::Count => {
-                    let count = rows.iter().filter(|r| !cell_is_empty(r.cells.get(&cfg.column_id))).count();
-                    count.to_string()
-                }
-                BaseSummaryOp::CountEmpty => {
-                    let count = rows.iter().filter(|r| cell_is_empty(r.cells.get(&cfg.column_id))).count();
-                    count.to_string()
-                }
-                BaseSummaryOp::CountFilled => {
-                    let count = rows.iter().filter(|r| !cell_is_empty(r.cells.get(&cfg.column_id))).count();
-                    count.to_string()
-                }
+                BaseSummaryOp::Count | BaseSummaryOp::CountFilled => filled().to_string(),
+                BaseSummaryOp::CountEmpty => (rows.len() - filled()).to_string(),
                 BaseSummaryOp::PercentFilled => {
                     if rows.is_empty() {
                         "0%".to_owned()
                     } else {
-                        let count = rows.iter().filter(|r| !cell_is_empty(r.cells.get(&cfg.column_id))).count();
-                        format!("{}%", (count * 100) / rows.len())
+                        format!("{}%", (filled() * 100) / rows.len())
                     }
                 }
                 BaseSummaryOp::Unique => {
@@ -893,21 +875,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 
 /// Parses a leading `YYYY-MM-DD` token into UTC midnight milliseconds (matching JS `Date.UTC`).
 pub fn parse_iso_day_ms(raw: &str) -> Option<i64> {
-    let s = raw.trim();
-    if s.len() < 10 || !s.is_char_boundary(10) {
-        return None;
-    }
-    let bytes = s.as_bytes();
-    if bytes[4] != b'-' || bytes[7] != b'-' {
-        return None;
-    }
-    let year: i64 = s[0..4].parse().ok()?;
-    let month: i64 = s[5..7].parse().ok()?;
-    let day: i64 = s[8..10].parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    Some(days_from_civil(year, month, day) * BASE_TIMELINE_DAY_MS)
+    parse_iso_ymd(raw).map(|(_, year, month, day)| days_from_civil(year, month, day) * BASE_TIMELINE_DAY_MS)
 }
 
 /// The UTC day of `ms` as `YYYY-MM-DD`, the form a date cell stores.
@@ -1301,23 +1269,11 @@ impl FormulaVal {
     fn from_cell(cell: Option<&BaseCellValue>) -> Self {
         match cell {
             None => Self::Empty,
-            Some(BaseCellValue::Number { value }) => Self::Number(value.0),
             Some(BaseCellValue::Bool { value }) => Self::Bool(*value),
-            Some(BaseCellValue::Progress { current, total }) => Self::Number(match total {
-                Some(t) if t.0 > 0.0 => (current.0 / t.0) * 100.0,
-                _ => current.0,
-            }),
-            Some(BaseCellValue::DateRange { start, end }) => Self::Text(match end {
-                Some(e) if !e.is_empty() && e != start => format!("{start} -> {e}"),
-                _ => start.clone(),
-            }),
-            Some(BaseCellValue::Text { value }) => Self::Text(value.clone()),
+            Some(c @ (BaseCellValue::Number { .. } | BaseCellValue::Progress { .. })) => Self::Number(cell_as_number(c).unwrap_or(0.0)),
             Some(BaseCellValue::Strings { items }) => Self::List(items.clone()),
-            Some(BaseCellValue::IssueRef { issue_id }) => Self::Text(issue_id.clone()),
-            Some(BaseCellValue::NoteRef { note_id }) => Self::Text(note_id.clone()),
-            Some(BaseCellValue::AgentRef { agent_id }) => Self::Text(agent_id.clone()),
-            Some(BaseCellValue::AgentRun { summary, status, .. }) => Self::Text(summary.clone().unwrap_or_else(|| status.clone())),
             Some(BaseCellValue::Compare { shots }) => Self::List(shots.iter().map(|p| p.label.clone()).collect()),
+            Some(other) => Self::Text(cell_as_text(other)),
         }
     }
 
@@ -1478,42 +1434,36 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             continue;
         }
-        if bytes[i..].starts_with(b"==") {
-            out.push(Token::Eq);
-            i += 2;
-        } else if bytes[i..].starts_with(b"!=") || bytes[i..].starts_with(b"<>") {
-            out.push(Token::Neq);
-            i += 2;
-        } else if bytes[i..].starts_with(b"<=") {
-            out.push(Token::Le);
-            i += 2;
-        } else if bytes[i..].starts_with(b">=") {
-            out.push(Token::Ge);
-            i += 2;
-        } else if bytes[i..].starts_with(b"&&") {
-            out.push(Token::And);
-            i += 2;
-        } else if bytes[i..].starts_with(b"||") {
-            out.push(Token::Or);
-            i += 2;
-        } else {
-            let tok = match b {
-                b'+' => Token::Plus,
-                b'-' => Token::Minus,
-                b'*' => Token::Star,
-                b'/' => Token::Slash,
-                b'!' => Token::Bang,
-                b'=' => Token::Eq,
-                b'<' => Token::Lt,
-                b'>' => Token::Gt,
-                b'(' => Token::LParen,
-                b')' => Token::RParen,
-                b',' => Token::Comma,
-                other => return Err(format!("unexpected character '{}'", other as char)),
-            };
+        let two = match bytes.get(i..i + 2) {
+            Some(b"==") => Some(Token::Eq),
+            Some(b"!=" | b"<>") => Some(Token::Neq),
+            Some(b"<=") => Some(Token::Le),
+            Some(b">=") => Some(Token::Ge),
+            Some(b"&&") => Some(Token::And),
+            Some(b"||") => Some(Token::Or),
+            _ => None,
+        };
+        if let Some(tok) = two {
             out.push(tok);
-            i += 1;
+            i += 2;
+            continue;
         }
+        let tok = match b {
+            b'+' => Token::Plus,
+            b'-' => Token::Minus,
+            b'*' => Token::Star,
+            b'/' => Token::Slash,
+            b'!' => Token::Bang,
+            b'=' => Token::Eq,
+            b'<' => Token::Lt,
+            b'>' => Token::Gt,
+            b'(' => Token::LParen,
+            b')' => Token::RParen,
+            b',' => Token::Comma,
+            other => return Err(format!("unexpected character '{}'", other as char)),
+        };
+        out.push(tok);
+        i += 1;
     }
     Ok(out)
 }
@@ -1880,27 +1830,15 @@ pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, 
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| generated_row_id.to_owned());
 
-    if let Some(existing) = sheet.rows.iter_mut().find(|r| r.id == row_id) {
-        for (col_id, val) in &req.cells {
-            existing.cells.insert(col_id.clone(), val.clone());
-        }
-        for col_id in &req.clear_cells {
-            existing.cells.remove(col_id);
-        }
+    let target = if let Some(existing) = sheet.rows.iter_mut().find(|r| r.id == row_id) {
         existing.updated_at = now;
+        &mut existing.cells
     } else {
-        let mut cells = BTreeMap::new();
-        for col in &sheet.columns {
-            if let Some(def_val) = &col.default_value {
-                cells.insert(col.id.clone(), def_val.clone());
-            }
-        }
-        for (col_id, val) in &req.cells {
-            cells.insert(col_id.clone(), val.clone());
-        }
-        for col_id in &req.clear_cells {
-            cells.remove(col_id);
-        }
+        let cells = sheet
+            .columns
+            .iter()
+            .filter_map(|col| col.default_value.as_ref().map(|v| (col.id.clone(), v.clone())))
+            .collect();
         sheet.rows.push(BaseRow {
             id: row_id.clone(),
             cells,
@@ -1909,6 +1847,13 @@ pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, 
             created_at: now,
             updated_at: now,
         });
+        &mut sheet.rows.last_mut().unwrap().cells
+    };
+    for (col_id, val) in &req.cells {
+        target.insert(col_id.clone(), val.clone());
+    }
+    for col_id in &req.clear_cells {
+        target.remove(col_id);
     }
     Ok((sheet_id, row_id))
 }

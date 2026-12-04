@@ -88,44 +88,120 @@ pub enum McpHostId {
     Cursor,
 }
 
+#[derive(Clone, Copy)]
+enum HostFormat {
+    Json {
+        url_key: &'static str,
+        http_type: Option<&'static str>,
+        has_root_disabled: bool,
+    },
+    Toml,
+}
+
+#[derive(Clone, Copy)]
+struct HostSpec {
+    id: McpHostId,
+    slug: &'static str,
+    aliases: &'static [&'static str],
+    label: &'static str,
+    runtime_id: Option<&'static str>,
+    user_config_rel: &'static str,
+    project_config_rel: &'static str,
+    home_markers: &'static [&'static str],
+    system_app: Option<&'static str>,
+    system_binary: Option<&'static str>,
+    format: HostFormat,
+}
+
+const HOST_SPECS: [HostSpec; 4] = [
+    HostSpec {
+        id: McpHostId::Antigravity,
+        slug: "antigravity",
+        aliases: &["agy", "acp:antigravity"],
+        label: "Antigravity",
+        runtime_id: Some("antigravity"),
+        user_config_rel: ".gemini/config/mcp_config.json",
+        project_config_rel: ".gemini/settings.json",
+        home_markers: &[".gemini/antigravity-cli", ".gemini/config/mcp_config.json"],
+        system_app: None,
+        system_binary: None,
+        format: HostFormat::Json {
+            url_key: "httpUrl",
+            http_type: None,
+            has_root_disabled: false,
+        },
+    },
+    HostSpec {
+        id: McpHostId::Claude,
+        slug: "claude",
+        aliases: &["claude-code", "claudecode"],
+        label: "Claude Code",
+        runtime_id: Some("claude"),
+        user_config_rel: ".claude.json",
+        project_config_rel: ".mcp.json",
+        home_markers: &[".claude", ".claude.json"],
+        system_app: None,
+        system_binary: None,
+        format: HostFormat::Json {
+            url_key: "url",
+            http_type: Some("http"),
+            has_root_disabled: true,
+        },
+    },
+    HostSpec {
+        id: McpHostId::Codex,
+        slug: "codex",
+        aliases: &[],
+        label: "Codex",
+        runtime_id: Some("codex"),
+        user_config_rel: ".codex/config.toml",
+        project_config_rel: ".codex/config.toml",
+        home_markers: &[".codex"],
+        system_app: None,
+        system_binary: None,
+        format: HostFormat::Toml,
+    },
+    HostSpec {
+        id: McpHostId::Cursor,
+        slug: "cursor",
+        aliases: &[],
+        label: "Cursor",
+        runtime_id: None,
+        user_config_rel: ".cursor/mcp.json",
+        project_config_rel: ".cursor/mcp.json",
+        home_markers: &[".cursor", "Applications/Cursor.app"],
+        system_app: Some("/Applications/Cursor.app"),
+        system_binary: Some("cursor"),
+        format: HostFormat::Json {
+            url_key: "url",
+            http_type: None,
+            has_root_disabled: false,
+        },
+    },
+];
+
 impl McpHostId {
     pub const ALL: &'static [Self] = &[Self::Antigravity, Self::Claude, Self::Codex, Self::Cursor];
 
+    const fn spec(self) -> &'static HostSpec {
+        &HOST_SPECS[self as usize]
+    }
+
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Antigravity => "antigravity",
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Cursor => "cursor",
-        }
+        self.spec().slug
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Antigravity => "Antigravity",
-            Self::Claude => "Claude Code",
-            Self::Codex => "Codex",
-            Self::Cursor => "Cursor",
-        }
+        self.spec().label
     }
 
     /// Matching built-in OAR runtime id when this host is also driven as a runtime.
     pub fn runtime_id(self) -> Option<&'static str> {
-        match self {
-            Self::Antigravity => Some("antigravity"),
-            Self::Claude => Some("claude"),
-            Self::Codex => Some("codex"),
-            Self::Cursor => None,
-        }
+        self.spec().runtime_id
     }
 
     pub fn project_config_rel_path(self) -> &'static str {
-        match self {
-            Self::Antigravity => ".gemini/settings.json",
-            Self::Claude => ".mcp.json",
-            Self::Codex => ".codex/config.toml",
-            Self::Cursor => ".cursor/mcp.json",
-        }
+        self.spec().project_config_rel
     }
 
     pub fn project_config_path(self, repo_root: &Path) -> PathBuf {
@@ -141,22 +217,12 @@ impl McpHostId {
     }
 
     pub fn config_path(self, home_dir: &Path) -> PathBuf {
-        match self {
-            Self::Antigravity => home_dir.join(".gemini/config/mcp_config.json"),
-            Self::Claude => home_dir.join(".claude.json"),
-            Self::Codex => home_dir.join(".codex/config.toml"),
-            Self::Cursor => home_dir.join(".cursor/mcp.json"),
-        }
+        home_dir.join(self.spec().user_config_rel)
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "antigravity" | "agy" | "acp:antigravity" => Some(Self::Antigravity),
-            "claude" | "claude-code" | "claudecode" => Some(Self::Claude),
-            "codex" => Some(Self::Codex),
-            "cursor" => Some(Self::Cursor),
-            _ => None,
-        }
+        let lower = raw.trim().to_ascii_lowercase();
+        HOST_SPECS.iter().find(|s| s.slug == lower || s.aliases.contains(&lower.as_str())).map(|s| s.id)
     }
 }
 
@@ -206,6 +272,18 @@ pub struct HostMcpServer {
     pub transport: HostMcpTransport,
     pub enabled: bool,
     pub config_path: PathBuf,
+}
+
+impl HostMcpServer {
+    fn new(host: McpHostId, name: impl Into<String>, transport: HostMcpTransport, enabled: bool, config_path: PathBuf) -> Self {
+        Self {
+            host,
+            name: name.into(),
+            transport,
+            enabled,
+            config_path,
+        }
+    }
 }
 
 /// Failure while installing or uninstalling an MCP server entry on a coding agent.
@@ -260,24 +338,16 @@ fn validate_transport(host: McpHostId, transport: &HostMcpTransport) -> Result<(
 }
 
 fn detect_installed(host: McpHostId, home_dir: &Path, probe_system: bool) -> bool {
-    let home_marker = match host {
-        McpHostId::Antigravity => home_dir.join(".gemini/antigravity-cli").exists() || host.config_path(home_dir).exists(),
-        McpHostId::Claude => home_dir.join(".claude").exists() || host.config_path(home_dir).exists(),
-        McpHostId::Codex => home_dir.join(".codex").exists(),
-        McpHostId::Cursor => home_dir.join(".cursor").exists() || home_dir.join("Applications/Cursor.app").exists(),
-    };
-    if home_marker || !probe_system {
-        return home_marker;
+    let spec = host.spec();
+    if spec.home_markers.iter().any(|m| home_dir.join(m).exists()) {
+        return true;
     }
-    match host {
-        McpHostId::Antigravity | McpHostId::Claude | McpHostId::Codex => host
-            .runtime_id()
-            .and_then(runtime_spec)
-            .and_then(|spec| spec.binary)
-            .and_then(find_binary)
-            .is_some(),
-        McpHostId::Cursor => Path::new("/Applications/Cursor.app").exists() || find_binary("cursor").is_some(),
+    if !probe_system {
+        return false;
     }
+    spec.system_app.is_some_and(|p| Path::new(p).exists())
+        || spec.system_binary.and_then(find_binary).is_some()
+        || spec.runtime_id.and_then(runtime_spec).and_then(|s| s.binary).and_then(find_binary).is_some()
 }
 
 fn headers_match(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> bool {
@@ -470,13 +540,7 @@ pub(super) fn upsert_entry_at(
     let prev = previous_name.map(validate_server_name).transpose()?.filter(|&p| p != name);
     validate_transport(host, &config.transport)?;
     HostDoc::upsert(host, config_path, prev, name, &config.transport, enabled)?;
-    Ok(HostMcpServer {
-        host,
-        name: name.to_owned(),
-        transport: config.transport.clone(),
-        enabled,
-        config_path: config_path.to_path_buf(),
-    })
+    Ok(HostMcpServer::new(host, name, config.transport.clone(), enabled, config_path.to_path_buf()))
 }
 
 pub(super) fn remove_server_at(config_path: &Path, host: McpHostId, server_name: &str) -> Result<(), McpInstallError> {
@@ -610,9 +674,9 @@ pub fn remove_host_mcp_server_in(home_dir: &Path, host: McpHostId, server_name: 
 /// Renders a copyable configuration snippet for `config` in `host`'s native config format.
 pub fn render_mcp_snippet(host: McpHostId, config: &McpServerConfig) -> String {
     let cfg = HostMcpConfig::from(config);
-    match host {
-        McpHostId::Codex => CodexTomlDoc::format_snippet(&cfg.name, &cfg.transport),
-        _ => serde_json::to_string_pretty(&json!({
+    match host.spec().format {
+        HostFormat::Toml => CodexTomlDoc::format_snippet(&cfg.name, &cfg.transport),
+        HostFormat::Json { .. } => serde_json::to_string_pretty(&json!({
             "mcpServers": { &cfg.name: JsonHostDoc::encode_entry(host, &cfg.transport, true) }
         }))
         .unwrap_or_default(),
@@ -671,12 +735,12 @@ impl HostDoc {
     fn load_or_empty(host: McpHostId, path: &Path) -> Result<Self, McpInstallError> {
         let raw = read_optional_file(path)?.unwrap_or_default();
         if raw.trim().is_empty() {
-            return Ok(match host {
-                McpHostId::Codex => Self::Toml(CodexTomlDoc {
+            return Ok(match host.spec().format {
+                HostFormat::Toml => Self::Toml(CodexTomlDoc {
                     path: path.to_path_buf(),
                     doc: DocumentMut::new(),
                 }),
-                _ => Self::Json(JsonHostDoc {
+                HostFormat::Json { .. } => Self::Json(JsonHostDoc {
                     host,
                     path: path.to_path_buf(),
                     root: Map::new(),
@@ -687,12 +751,12 @@ impl HostDoc {
     }
 
     fn parse(host: McpHostId, path: &Path, raw: &str) -> Result<Self, McpInstallError> {
-        match host {
-            McpHostId::Codex => Ok(Self::Toml(CodexTomlDoc {
+        match host.spec().format {
+            HostFormat::Toml => Ok(Self::Toml(CodexTomlDoc {
                 path: path.to_path_buf(),
                 doc: raw.parse().map_err(|e| invalid_cfg(path, e))?,
             })),
-            _ => match serde_json::from_str::<Value>(raw).map_err(|e| invalid_cfg(path, e))? {
+            HostFormat::Json { .. } => match serde_json::from_str::<Value>(raw).map_err(|e| invalid_cfg(path, e))? {
                 Value::Object(root) => Ok(Self::Json(JsonHostDoc {
                     host,
                     path: path.to_path_buf(),
@@ -791,8 +855,12 @@ impl JsonHostDoc {
         invalid_cfg(&self.path, msg)
     }
 
+    fn has_root_disabled(&self) -> bool {
+        matches!(self.host.spec().format, HostFormat::Json { has_root_disabled: true, .. })
+    }
+
     fn claude_disabled(&self) -> HashSet<String> {
-        if !matches!(self.host, McpHostId::Claude) {
+        if !self.has_root_disabled() {
             return HashSet::new();
         }
         self.root
@@ -803,7 +871,7 @@ impl JsonHostDoc {
     }
 
     fn clear_claude_disabled(&mut self, name: &str) -> bool {
-        if !matches!(self.host, McpHostId::Claude) {
+        if !self.has_root_disabled() {
             return false;
         }
         let Some(Value::Array(arr)) = self.root.get_mut("disabledMcpServers") else {
@@ -895,17 +963,13 @@ impl JsonHostDoc {
                 }
             }
             HostMcpTransport::StreamableHttp { url, headers, .. } => {
-                match host {
-                    McpHostId::Claude => {
-                        obj.insert("type".into(), json!("http"));
-                        obj.insert("url".into(), json!(url));
+                if let HostFormat::Json { url_key, http_type, .. } = host.spec().format {
+                    if let Some(ty) = http_type {
+                        obj.insert("type".into(), json!(ty));
                     }
-                    McpHostId::Antigravity => {
-                        obj.insert("httpUrl".into(), json!(url));
-                    }
-                    McpHostId::Codex | McpHostId::Cursor => {
-                        obj.insert("url".into(), json!(url));
-                    }
+                    obj.insert(url_key.into(), json!(url));
+                } else {
+                    obj.insert("url".into(), json!(url));
                 }
                 if !headers.is_empty() {
                     obj.insert("headers".into(), json!(headers));
@@ -927,13 +991,7 @@ impl JsonHostDoc {
             .iter()
             .map(|(name, entry)| {
                 let (transport, enabled) = self.decode_entry(entry, disabled.contains(name))?;
-                Ok(HostMcpServer {
-                    host: self.host,
-                    name: name.clone(),
-                    transport,
-                    enabled,
-                    config_path: self.path.clone(),
-                })
+                Ok(HostMcpServer::new(self.host, name.clone(), transport, enabled, self.path.clone()))
             })
             .collect()
     }
@@ -993,13 +1051,7 @@ impl JsonHostDoc {
         }
         let snapshot = entry.clone();
         let (transport, final_enabled) = self.decode_entry(&snapshot, false)?;
-        Ok(HostMcpServer {
-            host,
-            name: name.to_owned(),
-            transport,
-            enabled: final_enabled,
-            config_path: path,
-        })
+        Ok(HostMcpServer::new(host, name, transport, final_enabled, path))
     }
 
     fn remove(&mut self, name: &str) -> Result<bool, McpInstallError> {
@@ -1146,13 +1198,7 @@ impl CodexTomlDoc {
                     .as_table_like()
                     .ok_or_else(|| self.invalid(format!("`mcp_servers.{name}` must be a TOML table")))?;
                 let (transport, enabled) = self.decode_entry(name, entry)?;
-                Ok(HostMcpServer {
-                    host: McpHostId::Codex,
-                    name: name.to_owned(),
-                    transport,
-                    enabled,
-                    config_path: self.path.clone(),
-                })
+                Ok(HostMcpServer::new(McpHostId::Codex, name, transport, enabled, self.path.clone()))
             })
             .collect()
     }
@@ -1221,13 +1267,7 @@ impl CodexTomlDoc {
             entry.insert("enabled", Item::Value(TomlValue::from(false)));
         }
         let (transport, final_enabled) = self.decode_entry(name, self.servers()?.unwrap().get(name).unwrap().as_table_like().unwrap())?;
-        Ok(HostMcpServer {
-            host: McpHostId::Codex,
-            name: name.to_owned(),
-            transport,
-            enabled: final_enabled,
-            config_path: path,
-        })
+        Ok(HostMcpServer::new(McpHostId::Codex, name, transport, final_enabled, path))
     }
 
     fn remove(&mut self, name: &str) -> Result<bool, McpInstallError> {

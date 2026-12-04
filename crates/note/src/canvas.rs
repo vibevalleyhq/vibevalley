@@ -1282,178 +1282,218 @@ const fn zone_spec(
     }
 }
 
-fn template_zones(template: WhiteboardMeetingTemplateId) -> [TemplateZoneSpec; 4] {
+struct MeetingTemplateSpec {
+    zones: [TemplateZoneSpec; 4],
+    /// Sticky zone index by `[Topic, Decision, Risk, Todo]`.
+    sticky_zones: [usize; 4],
+    image_zone: usize,
+}
+
+const MEETING_TEMPLATES: [MeetingTemplateSpec; 4] = {
     use CanvasStickyCategory::{Decision, Risk, Todo, Topic};
+    [
+        // Architecture
+        MeetingTemplateSpec {
+            zones: [
+                zone_spec(
+                    "z1",
+                    "1. 目标与边界",
+                    "water",
+                    540.0,
+                    460.0,
+                    Topic,
+                    "核心目标与非目标",
+                    "明确 SLA、吞吐上限与不纳入本期的范围",
+                ),
+                zone_spec(
+                    "z2",
+                    "2. 系统架构与核心流程",
+                    "lavender",
+                    1120.0,
+                    460.0,
+                    Topic,
+                    "端到端数据流与关键模块",
+                    "在此绘制核心链路流程图或贴入架构草图",
+                ),
+                zone_spec(
+                    "z3",
+                    "3. 风险与权衡",
+                    "peach",
+                    820.0,
+                    420.0,
+                    Risk,
+                    "关键瓶颈与降级策略",
+                    "记录单点故障、并发冲突与方案取舍",
+                ),
+                zone_spec(
+                    "z4",
+                    "4. 行动项",
+                    "leaf",
+                    840.0,
+                    420.0,
+                    Todo,
+                    "拆分一期落地工单与负责人",
+                    "散会归档将自动把待办便签转为工单",
+                ),
+            ],
+            sticky_zones: [0, 0, 2, 3],
+            image_zone: 1,
+        },
+        // Kickoff
+        MeetingTemplateSpec {
+            zones: [
+                zone_spec(
+                    "z1",
+                    "1. 痛点与目标",
+                    "water",
+                    540.0,
+                    460.0,
+                    Topic,
+                    "用户痛点与成功指标",
+                    "写清当前卡点与上线后的可衡量目标",
+                ),
+                zone_spec(
+                    "z2",
+                    "2. 核心用户旅程",
+                    "lavender",
+                    1120.0,
+                    460.0,
+                    Topic,
+                    "关键入口与主链路步骤",
+                    "用流程图梳理从触发到完成的关键节点",
+                ),
+                zone_spec(
+                    "z3",
+                    "3. 界面草图与视觉参考",
+                    "peach",
+                    820.0,
+                    420.0,
+                    Topic,
+                    "低保真草图与竞品参考",
+                    "贴入界面截图、设计稿或概念图",
+                ),
+                zone_spec(
+                    "z4",
+                    "4. 拍板与排期",
+                    "leaf",
+                    840.0,
+                    420.0,
+                    Todo,
+                    "确认里程碑与首周交付项",
+                    "写明关键拍板结论与待跟进工单",
+                ),
+            ],
+            sticky_zones: [0, 3, 0, 3],
+            image_zone: 2,
+        },
+        // Brainstorm
+        MeetingTemplateSpec {
+            zones: [
+                zone_spec(
+                    "z1",
+                    "1. 灵感发散",
+                    "sun",
+                    760.0,
+                    420.0,
+                    Topic,
+                    "先求数量，不急着否决",
+                    "每人 3 分钟快速贴出点子、案例或参考图",
+                ),
+                zone_spec(
+                    "z2",
+                    "2. 方案聚类",
+                    "water",
+                    760.0,
+                    420.0,
+                    Topic,
+                    "合并相近方向，提炼主题",
+                    "把相似便签归组并连线梳理因果关系",
+                ),
+                zone_spec(
+                    "z3",
+                    "3. 争议与约束",
+                    "peach",
+                    760.0,
+                    420.0,
+                    Risk,
+                    "技术、成本与体验约束",
+                    "标出高争议点与需要验证的前提假设",
+                ),
+                zone_spec(
+                    "z4",
+                    "4. 精选落地",
+                    "leaf",
+                    760.0,
+                    420.0,
+                    Todo,
+                    "挑出 Top 2 方案进入原型验证",
+                    "把拍板结论与下一步行动转成可执行待办",
+                ),
+            ],
+            sticky_zones: [0, 3, 2, 3],
+            image_zone: 0,
+        },
+        // Retro
+        MeetingTemplateSpec {
+            zones: [
+                zone_spec(
+                    "z1",
+                    "1. 做得好（顺风）",
+                    "leaf",
+                    760.0,
+                    420.0,
+                    Decision,
+                    "值得继续保持的实践",
+                    "记录本轮提速最明显的方法与协作亮点",
+                ),
+                zone_spec(
+                    "z2",
+                    "2. 卡点（锚点）",
+                    "peach",
+                    760.0,
+                    420.0,
+                    Topic,
+                    "拖慢进度的主要阻力",
+                    "定位反复返工、等待阻塞或信息断层",
+                ),
+                zone_spec(
+                    "z3",
+                    "3. 潜在风险（暗礁）",
+                    "lavender",
+                    760.0,
+                    420.0,
+                    Risk,
+                    "下轮可能爆发的隐患",
+                    "提前标出技术债、性能拐点或外部依赖",
+                ),
+                zone_spec(
+                    "z4",
+                    "4. 下轮改进",
+                    "sun",
+                    760.0,
+                    420.0,
+                    Todo,
+                    "定 1–3 条可验证的改进行动",
+                    "每条行动明确验收方式，散会直接转工单",
+                ),
+            ],
+            sticky_zones: [1, 0, 2, 3],
+            image_zone: 1,
+        },
+    ]
+};
+
+fn meeting_template_spec(template: WhiteboardMeetingTemplateId) -> &'static MeetingTemplateSpec {
     match template {
-        WhiteboardMeetingTemplateId::Architecture => [
-            zone_spec(
-                "z1",
-                "1. 目标与边界",
-                "water",
-                540.0,
-                460.0,
-                Topic,
-                "核心目标与非目标",
-                "明确 SLA、吞吐上限与不纳入本期的范围",
-            ),
-            zone_spec(
-                "z2",
-                "2. 系统架构与核心流程",
-                "lavender",
-                1120.0,
-                460.0,
-                Topic,
-                "端到端数据流与关键模块",
-                "在此绘制核心链路流程图或贴入架构草图",
-            ),
-            zone_spec(
-                "z3",
-                "3. 风险与权衡",
-                "peach",
-                820.0,
-                420.0,
-                Risk,
-                "关键瓶颈与降级策略",
-                "记录单点故障、并发冲突与方案取舍",
-            ),
-            zone_spec(
-                "z4",
-                "4. 行动项",
-                "leaf",
-                840.0,
-                420.0,
-                Todo,
-                "拆分一期落地工单与负责人",
-                "散会归档将自动把待办便签转为工单",
-            ),
-        ],
-        WhiteboardMeetingTemplateId::Kickoff => [
-            zone_spec(
-                "z1",
-                "1. 痛点与目标",
-                "water",
-                540.0,
-                460.0,
-                Topic,
-                "用户痛点与成功指标",
-                "写清当前卡点与上线后的可衡量目标",
-            ),
-            zone_spec(
-                "z2",
-                "2. 核心用户旅程",
-                "lavender",
-                1120.0,
-                460.0,
-                Topic,
-                "关键入口与主链路步骤",
-                "用流程图梳理从触发到完成的关键节点",
-            ),
-            zone_spec(
-                "z3",
-                "3. 界面草图与视觉参考",
-                "peach",
-                820.0,
-                420.0,
-                Topic,
-                "低保真草图与竞品参考",
-                "贴入界面截图、设计稿或概念图",
-            ),
-            zone_spec(
-                "z4",
-                "4. 拍板与排期",
-                "leaf",
-                840.0,
-                420.0,
-                Todo,
-                "确认里程碑与首周交付项",
-                "写明关键拍板结论与待跟进工单",
-            ),
-        ],
-        WhiteboardMeetingTemplateId::Brainstorm => [
-            zone_spec(
-                "z1",
-                "1. 灵感发散",
-                "sun",
-                760.0,
-                420.0,
-                Topic,
-                "先求数量，不急着否决",
-                "每人 3 分钟快速贴出点子、案例或参考图",
-            ),
-            zone_spec(
-                "z2",
-                "2. 方案聚类",
-                "water",
-                760.0,
-                420.0,
-                Topic,
-                "合并相近方向，提炼主题",
-                "把相似便签归组并连线梳理因果关系",
-            ),
-            zone_spec(
-                "z3",
-                "3. 争议与约束",
-                "peach",
-                760.0,
-                420.0,
-                Risk,
-                "技术、成本与体验约束",
-                "标出高争议点与需要验证的前提假设",
-            ),
-            zone_spec(
-                "z4",
-                "4. 精选落地",
-                "leaf",
-                760.0,
-                420.0,
-                Todo,
-                "挑出 Top 2 方案进入原型验证",
-                "把拍板结论与下一步行动转成可执行待办",
-            ),
-        ],
-        WhiteboardMeetingTemplateId::Retro => [
-            zone_spec(
-                "z1",
-                "1. 做得好（顺风）",
-                "leaf",
-                760.0,
-                420.0,
-                Decision,
-                "值得继续保持的实践",
-                "记录本轮提速最明显的方法与协作亮点",
-            ),
-            zone_spec(
-                "z2",
-                "2. 卡点（锚点）",
-                "peach",
-                760.0,
-                420.0,
-                Topic,
-                "拖慢进度的主要阻力",
-                "定位反复返工、等待阻塞或信息断层",
-            ),
-            zone_spec(
-                "z3",
-                "3. 潜在风险（暗礁）",
-                "lavender",
-                760.0,
-                420.0,
-                Risk,
-                "下轮可能爆发的隐患",
-                "提前标出技术债、性能拐点或外部依赖",
-            ),
-            zone_spec(
-                "z4",
-                "4. 下轮改进",
-                "sun",
-                760.0,
-                420.0,
-                Todo,
-                "定 1–3 条可验证的改进行动",
-                "每条行动明确验收方式，散会直接转工单",
-            ),
-        ],
+        WhiteboardMeetingTemplateId::Architecture => &MEETING_TEMPLATES[0],
+        WhiteboardMeetingTemplateId::Kickoff => &MEETING_TEMPLATES[1],
+        WhiteboardMeetingTemplateId::Brainstorm => &MEETING_TEMPLATES[2],
+        WhiteboardMeetingTemplateId::Retro => &MEETING_TEMPLATES[3],
     }
+}
+
+fn template_zones(template: WhiteboardMeetingTemplateId) -> &'static [TemplateZoneSpec; 4] {
+    &meeting_template_spec(template).zones
 }
 
 fn template_frame_id(template: WhiteboardMeetingTemplateId, slot: &str) -> String {
@@ -1544,23 +1584,13 @@ fn compute_grid_rects(origin_x: f64, origin_y: f64, sizes: [(f64, f64); 4]) -> [
 }
 
 fn route_sticky_zone(template: WhiteboardMeetingTemplateId, category: CanvasStickyCategory) -> usize {
-    match (template, category) {
-        (WhiteboardMeetingTemplateId::Architecture, CanvasStickyCategory::Topic | CanvasStickyCategory::Decision) => 0,
-        (WhiteboardMeetingTemplateId::Architecture, CanvasStickyCategory::Risk) => 2,
-        (WhiteboardMeetingTemplateId::Architecture, CanvasStickyCategory::Todo) => 3,
-
-        (WhiteboardMeetingTemplateId::Kickoff, CanvasStickyCategory::Topic | CanvasStickyCategory::Risk) => 0,
-        (WhiteboardMeetingTemplateId::Kickoff, CanvasStickyCategory::Decision | CanvasStickyCategory::Todo) => 3,
-
-        (WhiteboardMeetingTemplateId::Brainstorm, CanvasStickyCategory::Topic) => 0,
-        (WhiteboardMeetingTemplateId::Brainstorm, CanvasStickyCategory::Risk) => 2,
-        (WhiteboardMeetingTemplateId::Brainstorm, CanvasStickyCategory::Decision | CanvasStickyCategory::Todo) => 3,
-
-        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Decision) => 0,
-        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Topic) => 1,
-        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Risk) => 2,
-        (WhiteboardMeetingTemplateId::Retro, CanvasStickyCategory::Todo) => 3,
-    }
+    let idx = match category {
+        CanvasStickyCategory::Topic => 0,
+        CanvasStickyCategory::Decision => 1,
+        CanvasStickyCategory::Risk => 2,
+        CanvasStickyCategory::Todo => 3,
+    };
+    meeting_template_spec(template).sticky_zones[idx]
 }
 
 fn route_flowchart_zone(_template: WhiteboardMeetingTemplateId) -> usize {
@@ -1568,12 +1598,7 @@ fn route_flowchart_zone(_template: WhiteboardMeetingTemplateId) -> usize {
 }
 
 fn route_image_zone(template: WhiteboardMeetingTemplateId) -> usize {
-    match template {
-        WhiteboardMeetingTemplateId::Architecture => 1,
-        WhiteboardMeetingTemplateId::Kickoff => 2,
-        WhiteboardMeetingTemplateId::Brainstorm => 0,
-        WhiteboardMeetingTemplateId::Retro => 1,
-    }
+    meeting_template_spec(template).image_zone
 }
 
 enum OrganizeBlock {
@@ -1592,8 +1617,8 @@ pub fn apply_meeting_template(doc: &mut CanvasDocument, req: &NoteCanvasApplyTem
     let frame_ids: Vec<String> = zones.iter().map(|z| template_frame_id(template, z.slot)).collect();
 
     match mode {
-        WhiteboardTemplateMode::Apply => apply_template_fresh(doc, template, &zones, &frame_ids),
-        WhiteboardTemplateMode::Organize => organize_board_into_template(doc, template, &zones, &frame_ids),
+        WhiteboardTemplateMode::Apply => apply_template_fresh(doc, template, zones, &frame_ids),
+        WhiteboardTemplateMode::Organize => organize_board_into_template(doc, template, zones, &frame_ids),
     }
 }
 

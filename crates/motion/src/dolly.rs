@@ -1332,6 +1332,22 @@ fn stroke_progress_attrs(start: f64, end: f64, line_dash: Option<&[f64]>) -> Str
     }
 }
 
+fn resolve_stroke_attrs(
+    ctx: &mut EvalCtx<'_>,
+    id: Option<&str>,
+    stroke: Option<&DollyPaint>,
+    stroke_width: Option<&AnimNumber>,
+    start: Option<&AnimNumber>,
+    end: Option<&AnimNumber>,
+    line_dash: Option<&[f64]>,
+) -> (String, f64, String) {
+    let stroke_str = ctx.resolve_paint(stroke, ctx.theme.accent);
+    let sw = ctx.resolve_prop(id, "strokeWidth", stroke_width, 2.0);
+    let s = ctx.resolve_prop(id, "start", start, 0.0);
+    let e = ctx.resolve_prop(id, "end", end, 1.0);
+    (stroke_str, sw, stroke_progress_attrs(s, e, line_dash))
+}
+
 fn render_node(
     node: &DollyNode,
     ctx: &mut EvalCtx<'_>,
@@ -1342,21 +1358,16 @@ fn render_node(
 ) -> Result<(), DollyError> {
     let common = node_common(node);
     let measured = size_override.unwrap_or_else(|| measure_node(node, ctx));
-    let pos_opt = if pos_override.0.abs() > 1e-6 || pos_override.1.abs() > 1e-6 {
-        Some(pos_override)
-    } else {
-        None
-    };
+    let pos_opt = (pos_override.0.abs() > 1e-6 || pos_override.1.abs() > 1e-6).then_some(pos_override);
     let g_attrs = build_group_attrs(common, ctx, pos_opt, measured);
     let id = common.id.as_deref();
 
+    let _ = write!(out, "<g{g_attrs}>");
     match node {
         DollyNode::Node { children, .. } => {
-            let _ = write!(out, "<g{g_attrs}>");
             for child in children {
                 render_node(child, ctx, measured, (0.0, 0.0), None, out)?;
             }
-            out.push_str("</g>");
         }
         DollyNode::Layout {
             width,
@@ -1385,11 +1396,9 @@ fn render_node(
                 },
                 ctx,
             );
-            let _ = write!(out, "<g{g_attrs}>");
             for (child, b) in children.iter().zip(boxes.iter()) {
                 render_node(child, ctx, (b.w, b.h), (b.x, b.y), Some((b.w, b.h)), out)?;
             }
-            out.push_str("</g>");
         }
         DollyNode::Rect {
             width,
@@ -1409,7 +1418,7 @@ fn render_node(
             let sw = ctx.resolve_prop(id, "strokeWidth", stroke_width.as_ref(), 1.5);
             let _ = write!(
                 out,
-                "<g{g_attrs}><rect x=\"0\" y=\"0\" width=\"{w:.2}\" height=\"{h:.2}\" rx=\"{rx:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\"/>",
+                "<rect x=\"0\" y=\"0\" width=\"{w:.2}\" height=\"{h:.2}\" rx=\"{rx:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\"/>",
                 escape_xml_attr(&fill_str),
                 escape_xml_attr(&stroke_str),
             );
@@ -1423,7 +1432,6 @@ fn render_node(
                     escape_xml_text(lbl),
                 );
             }
-            out.push_str("</g>");
         }
         DollyNode::Circle {
             cx,
@@ -1442,7 +1450,7 @@ fn render_node(
             let sw = ctx.resolve_prop(id, "strokeWidth", stroke_width.as_ref(), 1.5);
             let _ = write!(
                 out,
-                "<g{g_attrs}><circle cx=\"{center_x:.2}\" cy=\"{center_y:.2}\" r=\"{r:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\"/></g>",
+                "<circle cx=\"{center_x:.2}\" cy=\"{center_y:.2}\" r=\"{r:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\"/>",
                 escape_xml_attr(&fill_str),
                 escape_xml_attr(&stroke_str),
             );
@@ -1463,14 +1471,18 @@ fn render_node(
             let vy1 = ctx.resolve_prop(id, "y1", Some(&y1.0), 0.0);
             let vx2 = ctx.resolve_prop(id, "x2", Some(&x2.0), 120.0);
             let vy2 = ctx.resolve_prop(id, "y2", Some(&y2.0), 0.0);
-            let stroke_str = ctx.resolve_paint(stroke.as_ref(), ctx.theme.accent);
-            let sw = ctx.resolve_prop(id, "strokeWidth", stroke_width.as_ref(), 2.0);
-            let s = ctx.resolve_prop(id, "start", start.as_ref(), 0.0);
-            let e = ctx.resolve_prop(id, "end", end.as_ref(), 1.0);
-            let prog = stroke_progress_attrs(s, e, line_dash.as_deref());
+            let (stroke_str, sw, prog) = resolve_stroke_attrs(
+                ctx,
+                id,
+                stroke.as_ref(),
+                stroke_width.as_ref(),
+                start.as_ref(),
+                end.as_ref(),
+                line_dash.as_deref(),
+            );
             let _ = write!(
                 out,
-                "<g{g_attrs}><line x1=\"{vx1:.2}\" y1=\"{vy1:.2}\" x2=\"{vx2:.2}\" y2=\"{vy2:.2}\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linecap=\"round\"{prog}/></g>",
+                "<line x1=\"{vx1:.2}\" y1=\"{vy1:.2}\" x2=\"{vx2:.2}\" y2=\"{vy2:.2}\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linecap=\"round\"{prog}/>",
                 escape_xml_attr(&stroke_str),
             );
         }
@@ -1485,14 +1497,18 @@ fn render_node(
             ..
         } => {
             let fill_str = ctx.resolve_paint(fill.as_ref(), "none");
-            let stroke_str = ctx.resolve_paint(stroke.as_ref(), ctx.theme.accent);
-            let sw = ctx.resolve_prop(id, "strokeWidth", stroke_width.as_ref(), 2.0);
-            let s = ctx.resolve_prop(id, "start", start.as_ref(), 0.0);
-            let e = ctx.resolve_prop(id, "end", end.as_ref(), 1.0);
-            let prog = stroke_progress_attrs(s, e, line_dash.as_deref());
+            let (stroke_str, sw, prog) = resolve_stroke_attrs(
+                ctx,
+                id,
+                stroke.as_ref(),
+                stroke_width.as_ref(),
+                start.as_ref(),
+                end.as_ref(),
+                line_dash.as_deref(),
+            );
             let _ = write!(
                 out,
-                "<g{g_attrs}><path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{prog}/></g>",
+                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{prog}/>",
                 escape_xml_attr(d),
                 escape_xml_attr(&fill_str),
                 escape_xml_attr(&stroke_str),
@@ -1511,20 +1527,21 @@ fn render_node(
             line_dash,
             ..
         } => {
-            let (x0, y0) = p0.xy();
-            let (x1, y1) = p1.xy();
-            let (x2, y2) = p2.xy();
-            let (x3, y3) = p3.xy();
+            let ((x0, y0), (x1, y1), (x2, y2), (x3, y3)) = (p0.xy(), p1.xy(), p2.xy(), p3.xy());
             let d = format!("M {x0:.2} {y0:.2} C {x1:.2} {y1:.2}, {x2:.2} {y2:.2}, {x3:.2} {y3:.2}");
             let fill_str = ctx.resolve_paint(fill.as_ref(), "none");
-            let stroke_str = ctx.resolve_paint(stroke.as_ref(), ctx.theme.accent);
-            let sw = ctx.resolve_prop(id, "strokeWidth", stroke_width.as_ref(), 2.0);
-            let s = ctx.resolve_prop(id, "start", start.as_ref(), 0.0);
-            let e = ctx.resolve_prop(id, "end", end.as_ref(), 1.0);
-            let prog = stroke_progress_attrs(s, e, line_dash.as_deref());
+            let (stroke_str, sw, prog) = resolve_stroke_attrs(
+                ctx,
+                id,
+                stroke.as_ref(),
+                stroke_width.as_ref(),
+                start.as_ref(),
+                end.as_ref(),
+                line_dash.as_deref(),
+            );
             let _ = write!(
                 out,
-                "<g{g_attrs}><path d=\"{d}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linecap=\"round\"{prog}/></g>",
+                "<path d=\"{d}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linecap=\"round\"{prog}/>",
                 escape_xml_attr(&fill_str),
                 escape_xml_attr(&stroke_str),
             );
@@ -1547,7 +1564,7 @@ fn render_node(
             };
             let _ = write!(
                 out,
-                "<g{g_attrs}><text x=\"0\" y=\"{fs:.2}\" font-family=\"{SYSTEM_FONT_STACK}\" font-size=\"{fs:.2}\" font-weight=\"{}\" text-anchor=\"{anchor}\" fill=\"{}\">{}</text></g>",
+                "<text x=\"0\" y=\"{fs:.2}\" font-family=\"{SYSTEM_FONT_STACK}\" font-size=\"{fs:.2}\" font-weight=\"{}\" text-anchor=\"{anchor}\" fill=\"{}\">{}</text>",
                 escape_xml_attr(fw),
                 escape_xml_attr(&fill_str),
                 escape_xml_text(text),
@@ -1568,15 +1585,13 @@ fn render_node(
                 "fill" => "none",
                 _ => "xMidYMid meet",
             };
-            let clip_attr = if let Some(r) = radius.filter(|&r| r > 0.0) {
+            let clip_attr = radius.filter(|&r| r > 0.0).map_or_else(String::new, |r| {
                 let cid = ctx.emit_clip_rect(0.0, 0.0, w, h, r);
                 format!(" clip-path=\"url(#{cid})\"")
-            } else {
-                String::new()
-            };
+            });
             let _ = write!(
                 out,
-                "<g{g_attrs}><image href=\"{}\" x=\"0\" y=\"0\" width=\"{w:.2}\" height=\"{h:.2}\" preserveAspectRatio=\"{par}\"{clip_attr}/></g>",
+                "<image href=\"{}\" x=\"0\" y=\"0\" width=\"{w:.2}\" height=\"{h:.2}\" preserveAspectRatio=\"{par}\"{clip_attr}/>",
                 escape_xml_attr(src),
             );
         }
@@ -1606,9 +1621,10 @@ fn render_node(
             } else {
                 String::new()
             };
-            let _ = write!(out, "<g{g_attrs}><g{scale_attr}>{decomposed}</g></g>");
+            let _ = write!(out, "<g{scale_attr}>{decomposed}</g>");
         }
     }
+    out.push_str("</g>");
     Ok(())
 }
 

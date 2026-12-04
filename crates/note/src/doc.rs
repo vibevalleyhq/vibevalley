@@ -447,6 +447,77 @@ pub fn markdown_to_blocks(md: &str) -> Vec<DocBlock> {
     parse_markdown_lines(&lines, &mut idx)
 }
 
+fn parse_fenced_block(lang: Option<String>, code: String) -> BlockKind {
+    if let Some(raw_lang) = lang.as_deref() {
+        let mut parts = raw_lang.splitn(2, char::is_whitespace);
+        let head = parts.next().unwrap_or("");
+        let mut title = || parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        if raw_lang.eq_ignore_ascii_case("compare")
+            && let Some(spec) = parse_compare_spec(&code)
+        {
+            return compare_spec_to_block_kind(spec);
+        }
+        if head.eq_ignore_ascii_case("svg-artifact") || head.eq_ignore_ascii_case("svgartifact") {
+            return match serde_json::from_str::<DocBlock>(&code) {
+                Ok(parsed) if matches!(parsed.kind, BlockKind::SvgArtifact { .. }) => parsed.kind,
+                _ => BlockKind::SvgArtifact {
+                    title: title(),
+                    svg_markup: code,
+                    steps: None,
+                    annotations: None,
+                    widget_spec: None,
+                },
+            };
+        }
+        if head.eq_ignore_ascii_case("embed") {
+            return match serde_json::from_str::<DocBlock>(&code) {
+                Ok(parsed) if matches!(parsed.kind, BlockKind::Embed { .. }) => parsed.kind,
+                _ => {
+                    let url = code.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
+                    let meta = super::embed::parse_embed_url(&url).ok();
+                    BlockKind::Embed {
+                        url,
+                        mode: None,
+                        meta,
+                        caption: None,
+                    }
+                }
+            };
+        }
+        if head.eq_ignore_ascii_case("dolly") || head.eq_ignore_ascii_case("motion-scene") {
+            return BlockKind::MotionScene {
+                title: title(),
+                source: code,
+                duration_secs: None,
+                poster_time_secs: None,
+                height: None,
+                autoplay: None,
+                loop_playback: None,
+            };
+        }
+    }
+    BlockKind::Code { language: lang, code }
+}
+
+fn starts_block_line(lines: &[&str], i: usize) -> bool {
+    let t = lines[i].trim();
+    t.is_empty()
+        || t.starts_with('#')
+        || t.starts_with("```")
+        || t.starts_with("$$")
+        || t == "::: columns"
+        || t.starts_with("::: columns ")
+        || t.starts_with("> ")
+        || t == ">"
+        || parse_list_line(lines[i]).is_some()
+        || t.starts_with("<details")
+        || t == "---"
+        || t == "***"
+        || parse_standalone_markdown_image(t).is_some()
+        || (t.starts_with("<!-- compare:") && parse_compare_comment(t).is_some())
+        || parse_pipe_row(t).is_some_and(|h| i + 1 < lines.len() && parse_table_separator(lines[i + 1], h.len()).is_some())
+}
+
 fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
     let mut blocks = Vec::new();
     let next_id = |counter: &mut usize| -> String {
@@ -596,66 +667,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             if i < lines.len() {
                 i += 1;
             }
-            let code = code_lines.join("\n");
-            if lang.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("compare"))
-                && let Some(spec) = parse_compare_spec(&code)
-            {
-                blocks.push(leaf(idx, compare_spec_to_block_kind(spec)));
-                continue;
-            }
-            if let Some(raw_lang) = lang.as_deref() {
-                let mut parts = raw_lang.splitn(2, char::is_whitespace);
-                let head = parts.next().unwrap_or("");
-                if head.eq_ignore_ascii_case("svg-artifact") || head.eq_ignore_ascii_case("svgartifact") {
-                    let title = parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-                    let kind = match serde_json::from_str::<DocBlock>(&code) {
-                        Ok(parsed) if matches!(parsed.kind, BlockKind::SvgArtifact { .. }) => parsed.kind,
-                        _ => BlockKind::SvgArtifact {
-                            title,
-                            svg_markup: code,
-                            steps: None,
-                            annotations: None,
-                            widget_spec: None,
-                        },
-                    };
-                    blocks.push(leaf(idx, kind));
-                    continue;
-                }
-                if head.eq_ignore_ascii_case("embed") {
-                    let kind = match serde_json::from_str::<DocBlock>(&code) {
-                        Ok(parsed) if matches!(parsed.kind, BlockKind::Embed { .. }) => parsed.kind,
-                        _ => {
-                            let url = code.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
-                            let meta = super::embed::parse_embed_url(&url).ok();
-                            BlockKind::Embed {
-                                url,
-                                mode: None,
-                                meta,
-                                caption: None,
-                            }
-                        }
-                    };
-                    blocks.push(leaf(idx, kind));
-                    continue;
-                }
-                if head.eq_ignore_ascii_case("dolly") || head.eq_ignore_ascii_case("motion-scene") {
-                    let title = parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-                    blocks.push(leaf(
-                        idx,
-                        BlockKind::MotionScene {
-                            title,
-                            source: code,
-                            duration_secs: None,
-                            poster_time_secs: None,
-                            height: None,
-                            autoplay: None,
-                            loop_playback: None,
-                        },
-                    ));
-                    continue;
-                }
-            }
-            blocks.push(leaf(idx, BlockKind::Code { language: lang, code }));
+            blocks.push(leaf(idx, parse_fenced_block(lang, code_lines.join("\n"))));
             continue;
         }
         if trimmed.starts_with("<!-- compare:")
@@ -774,28 +786,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
 
         let mut para = vec![line.trim_end()];
         i += 1;
-        while i < lines.len() {
-            let t = lines[i].trim();
-            if t.is_empty()
-                || t.starts_with('#')
-                || t.starts_with("```")
-                || t.starts_with("$$")
-                || t == "::: columns"
-                || t.starts_with("::: columns ")
-                || t.starts_with("> ")
-                || t == ">"
-                || parse_list_line(lines[i]).is_some()
-                || t.starts_with("<details")
-                || t == "---"
-                || t == "***"
-                || parse_standalone_markdown_image(t).is_some()
-                || (t.starts_with("<!-- compare:") && parse_compare_comment(t).is_some())
-                || (parse_pipe_row(t).is_some()
-                    && i + 1 < lines.len()
-                    && parse_pipe_row(t).is_some_and(|h| parse_table_separator(lines[i + 1], h.len()).is_some()))
-            {
-                break;
-            }
+        while i < lines.len() && !starts_block_line(lines, i) {
             para.push(lines[i].trim_end());
             i += 1;
         }
