@@ -12,8 +12,8 @@ use crate::agent::machine::{Machine, machine_bus, open_machine};
 use crate::agent::runtime::Runtime;
 use crate::agent::{Agent, AgentAssemblyParts, PendingExecution};
 use crate::boot::{
-    BoardStack, Foundation, apply_env_overrides, build_runtimes, open_board_stack, open_context, open_foundation, register_session_reported_outbox,
-    seat_orchestrators_and_watch, spawn_skin_event_bridge,
+    BoardStack, Foundation, apply_env_overrides, build_runtimes, open_board_stack, open_context, open_foundation, seat_orchestrators_and_watch,
+    spawn_skin_event_bridge,
 };
 pub use crate::boot::{Overrides, TestOverrides};
 use crate::channel::{Chat, open_chat};
@@ -265,14 +265,16 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     let game = crate::game::open_game(&config.home, ctx.clone(), repo.clone()).await;
     game.count_commits(config.git_emails.clone());
     spawn_skin_event_bridge(&ctx, &game, &runtime, &channel).await;
-    register_session_reported_outbox(
+    crate::orchestration::register_session_reported_outbox(
         &ctx,
-        &orchestration.issue_chat,
-        &orchestration.session_chat,
-        &agent,
-        &game,
-        &runtime,
-        &orchestration.connector,
+        crate::orchestration::SessionReportedTargets {
+            issue_chat: Some(Arc::downgrade(&orchestration.issue_chat)),
+            session_chat: Some(Arc::downgrade(&orchestration.session_chat)),
+            agent: Some(Arc::downgrade(&agent)),
+            game: Some(Arc::downgrade(&game)),
+            runtime: Some(Arc::downgrade(&runtime)),
+            connector: Some(Arc::downgrade(&orchestration.connector)),
+        },
     );
 
     let debug = build_debug_kit(

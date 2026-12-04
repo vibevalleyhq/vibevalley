@@ -14,6 +14,7 @@ pub mod issue_chat;
 pub mod issue_execution;
 pub mod note;
 pub mod notify;
+pub(crate) mod outbox;
 pub mod session_chat;
 pub mod voice;
 
@@ -49,6 +50,7 @@ pub use issue_chat::IssueChat;
 pub use issue_execution::AutoReviewDispatcher;
 pub use note::NoteWorkflow;
 pub use notify::{NotifyDecision, NotifyGate, NotifyOptions, NotifyRouter, QuietHours, SuppressReason};
+pub(crate) use outbox::{SessionReportedTargets, register_session_reported_outbox};
 pub use session_chat::SessionChat;
 pub use voice::VoiceWorkflow;
 
