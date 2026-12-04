@@ -37,6 +37,7 @@ fn io_workers() -> usize {
 fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let next = AtomicUsize::new(0);
         tokio::runtime::Builder::new_multi_thread()
