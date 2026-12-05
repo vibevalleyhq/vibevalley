@@ -20,9 +20,10 @@ use tokio::task::JoinHandle;
 use v_core::sync::{CancellationToken, Mutex};
 use v_core::task::{sleep, spawn, timeout};
 
+use super::delegation_protocol::{InboundEvent, MAX_CONTENT_CHARS, OutboundFrame, Task, decode_inbound, is_valid_content};
 use super::error::{LiveError, LiveErrorCode};
+use super::live::AppendStatus;
 use super::progress::{MAX_PROGRESS_BYTES, ProgressOptions, ProgressSink};
-use super::protocol::{AppendStatus, InboundEvent, MAX_CONTENT_CHARS, OutboundFrame, Task, decode_inbound, is_valid_content};
 
 /// Boxed `Send` future alias used across async runner/sender/summarizer boundaries.
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;

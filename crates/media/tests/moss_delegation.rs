@@ -9,8 +9,8 @@ use v_core::core::Secret;
 use v_core::sync::Mutex;
 use v_core::task::{spawn, timeout};
 use v_net::ws::WsFrame;
-use vibevalley_media::mosslive::testing::{AdapterContractOptions, AdapterFixture, ProgressFixture, verify_adapter_contract, verify_progress_contract};
-use vibevalley_media::mosslive::{
+use vibevalley_media::moss::testing::{AdapterContractOptions, AdapterFixture, ProgressFixture, verify_adapter_contract, verify_progress_contract};
+use vibevalley_media::moss::{
     AppendStatus, BoxFuture, ConnectOptions, ContextLine, DelegationBridge, LiveErrorCode, MemoryScope, OutboundFrame, PassthroughFrame, ProgressOptions,
     RunnerOptions, Task, TaskPurpose, TaskRunner, connect_live, runner_fn, sender_fn,
 };

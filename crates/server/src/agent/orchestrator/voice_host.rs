@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
@@ -41,54 +42,74 @@ pub const TOOL_ASK_ORCHESTRATOR: &str = "ask_orchestrator";
 /// Async dispatch tool name: allocates a non-overlapping Frame and dispatches a local agent to draw flowcharts or pin images.
 pub const TOOL_WHITEBOARD_DISPATCH_AGENT: &str = "whiteboard_dispatch_agent";
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+struct EmptyArgs {}
+
+#[derive(Deserialize, JsonSchema)]
 struct AskOrchestratorArgs {
+    /// What to ask or instruct the orchestrator to do.
     question: String,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardSnapshotArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard in Meeting Mode.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardAddStickyArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
+    /// Sticky note category.
     #[serde(default)]
     category: CanvasStickyCategory,
+    /// Short sticky note title.
     title: String,
+    /// Optional supporting detail.
     body: Option<String>,
+    /// Optional target frame ID.
     #[serde(alias = "frame_id")]
     frame_id: Option<String>,
+    /// Optional anchor element ID to place next to.
     #[serde(alias = "near_element_id")]
     near_element_id: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardApplyTemplateArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
+    /// Meeting template ID.
     template: WhiteboardMeetingTemplateId,
+    /// Use `apply` before a meeting to lay out starter zones, or `organize` to reflow existing elements.
     #[serde(default)]
     mode: WhiteboardTemplateMode,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardDispatchAgentArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
+    /// Title for the auto-allocated non-overlapping Frame.
     #[serde(alias = "frame_title")]
     frame_title: String,
+    /// Detailed task describing the flowchart or image cards to create inside the Frame.
     task: String,
+    /// Optional local agent profile or runtime name to attribute and dispatch.
     #[serde(alias = "agent_profile")]
     agent_profile: Option<String>,
+    /// Optional Frame placement hint.
     placement: Option<CanvasFramePlacement>,
+    /// Optional anchor element ID.
     #[serde(alias = "near_element_id")]
     near_element_id: Option<String>,
 }
@@ -101,46 +122,71 @@ fn voice_maker() -> Maker {
     }
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardFocusArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
+    /// Target element IDs to frame.
     #[serde(default, alias = "element_ids")]
     element_ids: Vec<String>,
+    /// Optional frame ID to focus.
     #[serde(alias = "frame_id")]
     frame_id: Option<String>,
+    /// Optional keyword matching card titles/text if IDs are unknown.
     query: Option<String>,
+    /// Set true to zoom out and show the entire whiteboard.
     #[serde(default, alias = "fit_all")]
     fit_all: bool,
+    /// Optional zoom factor (e.g. 0.8 to 1.5).
     zoom: Option<f64>,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardHighlightArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
+    /// Element IDs to highlight.
     #[serde(default, alias = "element_ids")]
     element_ids: Vec<String>,
+    /// Optional keyword matching card titles/text to highlight.
     query: Option<String>,
+    /// Dim unrelated parts of the canvas for spotlight focus.
     #[serde(default, alias = "dim_others")]
     dim_others: bool,
+    /// Set true to clear all active highlights.
     #[serde(default)]
     clear: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct WhiteboardAnnotateArgs {
+    /// Optional canvas note ID; defaults to the active whiteboard.
     #[serde(alias = "note_id")]
     note_id: Option<String>,
+    /// Target element ID to annotate next to.
     #[serde(alias = "element_id")]
     element_id: Option<String>,
+    /// Optional keyword matching the target card if elementId is unknown.
     query: Option<String>,
+    /// Short annotation callout text.
     label: String,
+    /// Annotation category tone.
     #[serde(default)]
     category: CanvasStickyCategory,
+}
+
+fn tool_schema<T: JsonSchema>() -> serde_json::Value {
+    let mut value = schemars::schema_for!(T).to_value();
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("$schema");
+        obj.remove("title");
+    }
+    value
 }
 
 fn match_elements_by_query(doc: &vibevalley_note::canvas::CanvasDocument, query: &str) -> Vec<String> {
@@ -216,175 +262,47 @@ impl VoiceToolHost for VoiceAgentHost {
             VoiceToolSpec::fast(
                 TOOL_GET_WORKSPACE_STATUS,
                 "Read current active sessions and repository health status without stalling the call.",
-                json!({
-                    "type": "object",
-                    "properties": {}
-                }),
+                tool_schema::<EmptyArgs>(),
             ),
             VoiceToolSpec::fast(
                 TOOL_WHITEBOARD_SNAPSHOT,
                 "Read a concise summary of frames, categorized stickies, flowchart nodes, images, and current selection on the active whiteboard.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": {
-                            "type": "string",
-                            "description": "Optional canvas note ID; defaults to the active whiteboard in Meeting Mode."
-                        }
-                    }
-                }),
+                tool_schema::<WhiteboardSnapshotArgs>(),
             ),
             VoiceToolSpec::fast(
                 TOOL_WHITEBOARD_ADD_STICKY,
                 "Instantly add a categorized sticky note (topic, decision, risk, or todo) onto the whiteboard without blocking audio.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": {
-                            "type": "string",
-                            "description": "Optional canvas note ID; defaults to the active whiteboard."
-                        },
-                        "category": {
-                            "type": "string",
-                            "enum": ["topic", "decision", "risk", "todo"],
-                            "description": "Sticky note category."
-                        },
-                        "title": {
-                            "type": "string",
-                            "description": "Short sticky note title."
-                        },
-                        "body": {
-                            "type": "string",
-                            "description": "Optional supporting detail."
-                        },
-                        "frameId": {
-                            "type": "string",
-                            "description": "Optional target frame ID."
-                        },
-                        "nearElementId": {
-                            "type": "string",
-                            "description": "Optional anchor element ID to place next to."
-                        }
-                    },
-                    "required": ["title"]
-                }),
+                tool_schema::<WhiteboardAddStickyArgs>(),
             ),
             VoiceToolSpec::fast(
                 TOOL_WHITEBOARD_APPLY_TEMPLATE,
                 "Lay out a curated 4-zone meeting template (`apply`) or organize an existing freeform whiteboard into semantic template zones (`organize`) without blocking voice audio.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": {
-                            "type": "string",
-                            "description": "Optional canvas note ID; defaults to the active whiteboard."
-                        },
-                        "template": {
-                            "type": "string",
-                            "enum": ["architecture", "kickoff", "brainstorm", "retro"],
-                            "description": "Meeting template ID."
-                        },
-                        "mode": {
-                            "type": "string",
-                            "enum": ["apply", "organize"],
-                            "description": "Use `apply` before a meeting to lay out starter zones, or `organize` to reflow existing elements into the template."
-                        }
-                    },
-                    "required": ["template"]
-                }),
+                tool_schema::<WhiteboardApplyTemplateArgs>(),
             ),
             VoiceToolSpec::fast(
                 TOOL_WHITEBOARD_FOCUS,
                 "Smoothly pan and zoom the user's whiteboard camera onto specific elements, a frame, a keyword query match, or the whole board (`fitAll`).",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": { "type": "string", "description": "Optional canvas note ID; defaults to the active whiteboard." },
-                        "elementIds": { "type": "array", "items": { "type": "string" }, "description": "Target element IDs to frame." },
-                        "frameId": { "type": "string", "description": "Optional frame ID to focus." },
-                        "query": { "type": "string", "description": "Optional keyword matching card titles/text if IDs are unknown." },
-                        "fitAll": { "type": "boolean", "description": "Set true to zoom out and show the entire whiteboard." },
-                        "zoom": { "type": "number", "description": "Optional zoom factor (e.g. 0.8 to 1.5)." }
-                    }
-                }),
+                tool_schema::<WhiteboardFocusArgs>(),
             ),
             VoiceToolSpec::fast(
                 TOOL_WHITEBOARD_HIGHLIGHT,
                 "Spotlight or highlight specific cards/zones on the whiteboard while discussing them, or clear active highlights.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": { "type": "string", "description": "Optional canvas note ID; defaults to the active whiteboard." },
-                        "elementIds": { "type": "array", "items": { "type": "string" }, "description": "Element IDs to highlight." },
-                        "query": { "type": "string", "description": "Optional keyword matching card titles/text to highlight." },
-                        "dimOthers": { "type": "boolean", "description": "Dim unrelated parts of the canvas for spotlight focus." },
-                        "clear": { "type": "boolean", "description": "Set true to clear all active highlights." }
-                    }
-                }),
+                tool_schema::<WhiteboardHighlightArgs>(),
             ),
             VoiceToolSpec::fast(
                 TOOL_WHITEBOARD_ANNOTATE,
                 "Pin a short callout annotation next to a specific card on the whiteboard and focus/highlight it immediately.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": { "type": "string", "description": "Optional canvas note ID; defaults to the active whiteboard." },
-                        "elementId": { "type": "string", "description": "Target element ID to annotate next to." },
-                        "query": { "type": "string", "description": "Optional keyword matching the target card if elementId is unknown." },
-                        "label": { "type": "string", "description": "Short annotation callout text." },
-                        "category": { "type": "string", "enum": ["topic", "decision", "risk", "todo"], "description": "Annotation category tone." }
-                    },
-                    "required": ["label"]
-                }),
+                tool_schema::<WhiteboardAnnotateArgs>(),
             ),
             VoiceToolSpec::async_dispatch(
                 TOOL_ASK_ORCHESTRATOR,
                 "Delegate a question, board action, or coding task to the background orchestrator.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "question": {
-                            "type": "string",
-                            "description": "What to ask or instruct the orchestrator to do."
-                        }
-                    },
-                    "required": ["question"]
-                }),
+                tool_schema::<AskOrchestratorArgs>(),
             ),
             VoiceToolSpec::async_dispatch(
                 TOOL_WHITEBOARD_DISPATCH_AGENT,
                 "Allocate a non-overlapping Frame on the whiteboard and dispatch a local agent in the background to draw flowcharts or pin images without blocking voice audio.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "noteId": {
-                            "type": "string",
-                            "description": "Optional canvas note ID; defaults to the active whiteboard."
-                        },
-                        "frameTitle": {
-                            "type": "string",
-                            "description": "Title for the auto-allocated non-overlapping Frame."
-                        },
-                        "task": {
-                            "type": "string",
-                            "description": "Detailed task describing the flowchart or image cards to create inside the Frame."
-                        },
-                        "agentProfile": {
-                            "type": "string",
-                            "description": "Optional local agent profile or runtime name to attribute and dispatch."
-                        },
-                        "placement": {
-                            "type": "string",
-                            "enum": ["auto", "rightOf", "below"],
-                            "description": "Optional Frame placement hint."
-                        },
-                        "nearElementId": {
-                            "type": "string",
-                            "description": "Optional anchor element ID."
-                        }
-                    },
-                    "required": ["frameTitle", "task"]
-                }),
+                tool_schema::<WhiteboardDispatchAgentArgs>(),
             ),
         ]
     }

@@ -64,7 +64,7 @@ impl Endpoint {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum MemoryScope {
+pub enum MemoryScope {
     #[default]
     Session,
     User,
@@ -383,11 +383,9 @@ pub(crate) struct ChunkRef {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum AppendStatus {
+pub enum AppendStatus {
     Completed,
-    #[allow(dead_code, reason = "protocol commentary status variant")]
     InProgress,
-    #[allow(dead_code, reason = "protocol commentary status variant")]
     Failed,
 }
 
