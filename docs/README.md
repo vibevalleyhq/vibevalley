@@ -37,7 +37,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [app.md](docs/subsystems/app.md) | 客户端：原生应用 `apps/mac`（GPUI 窗口、进程里的服务端、页面和服务端之间的桥、nsh TSX 的工作台、宿主能力） |
 | [farm.md](docs/subsystems/farm.md) | 农场的皮：Rust `wgpu` 3D 纸雕江南院落、地里长什么、偶人走位、开场与农场手机 |
 | [agent.md](docs/subsystems/agent.md) | 档案和农机：档案和它的角色、种子、农机的探测和清单、技能书 |
-| [process.md](docs/subsystems/process.md) | 工程流程：双层 SSOT（Issue 与子系统文档）、`xtask` 导航与 QA 门禁、检查、skill、写作规范、素材流水线 |
+| [process.md](docs/subsystems/process.md) | 工程流程：双层 SSOT（Issue 与子系统文档）、`v-ward` 四角色治理引擎（`ward.toml` / `ward.lock`）、检查、skill、写作规范、素材流水线 |
 | [site.md](docs/subsystems/site.md) | 官网：Vite + Solid 2 静态生成、图从游戏来 |
 
 查的东西（`reference/`）：

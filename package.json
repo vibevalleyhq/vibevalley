@@ -16,7 +16,6 @@
     "icons:gen": "vpx scripts/gen/icons.ts",
     "rich:gen": "vpx scripts/gen/rich.ts",
     "ui:gallery": "vpx scripts/audit/ui-gallery.ts",
-    "patrol": "vpx scripts/audit/patrol.ts",
     "vdp": "vpx scripts/vdp/run.ts",
     "i18n:gen": "vpx scripts/gen/i18n.ts gen",
     "nsh:install": "sh scripts/release/install-nsh.sh 0.7.1",

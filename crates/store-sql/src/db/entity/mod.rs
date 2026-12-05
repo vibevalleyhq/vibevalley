@@ -31,7 +31,7 @@ pub mod session_event;
 pub mod session_mailbox;
 pub mod session_run;
 
-/// Exhaustive catalog of every SQL table owned by `vibevalley-store-sql` and `vibevalley-kit`
+/// Exhaustive catalog of every SQL table owned by `vibevalley-store-sql` and `v-db`
 /// in `server.db` (excluding `durable_*` tables, which live in [`v_agent::durable::DurableTable`]).
 ///
 /// Adding a new entity under `db/entity/` requires adding a variant here (enforced by unit test),

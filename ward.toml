@@ -1,0 +1,1208 @@
+# VibeValley declarative governance configuration (`v/ward`).
+# Single source of truth for Guard (保安), Doctor (医生), Clean (保洁), and Tend (保姆).
+
+[workspace]
+roots = ["v", "crates", "apps", "packages", "scripts", "docs", ".agents"]
+ignore = [
+  "**/target/**",
+  "**/node_modules/**",
+  "**/.git/**",
+  "**/.ward/**",
+  "**/.nsh/**",
+  "**/dist/**",
+  "**/build-shell/**",
+  "apps/mac/ui/build/**",
+  "apps/mobile/build/**",
+  "**/.build/**",
+  "**/coverage/**",
+]
+exempt_data = [
+  "crates/rich/src/engine/pinyin/table.rs",
+  "v/shiki/src/onig/unicode/props_data.rs",
+  "v/shiki/src/onig/unicode/fold_data.rs",
+  "v/shiki/src/onig/unicode/segment_data.rs",
+]
+
+# ── 1. Guard (保安): Boundaries, DAGs, Forbidden Patterns, Security, SSOT ────
+
+[guard]
+kit_prefix = "v/"
+product_crate_prefix = "vibevalley-"
+
+[guard.crate_budget]
+target = "aarch64-apple-darwin"
+lock_total_key = "third_party_crates_mac"
+lock_dup_key = "duplicate_crate_versions"
+
+[[guard.forbid_deps]]
+id = "no-direct-kit-owned-deps"
+in = ["crates/**/Cargo.toml", "apps/**/Cargo.toml"]
+crates = ["reqwest", "axum", "tokio-tungstenite", "parking_lot", "arc-swap", "tokio-stream", "rustls", "sha2", "hex", "subtle", "tokio-util", "pollster"]
+fix = "Consume networking, sync, crypto, and stream primitives via `v-core` / `v-net` instead of direct third-party crates."
+
+[[guard.forbid_deps]]
+id = "no-pollster-in-kit"
+in = ["v/**/Cargo.toml"]
+crates = ["pollster"]
+fix = "Use the shared Tokio runtime (`v-core::rt`) instead of `pollster`."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/protocol/Cargo.toml"
+forbid = ["tokio", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
+fix = "Keep `crates/protocol` as a pure wire-contract leaf crate."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/core/Cargo.toml"
+forbid = ["tokio", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-server", "vibevalley-store-sql", "vibevalley-note", "vibevalley-media", "vibevalley-agent"]
+fix = "Keep `crates/core` pure and free of async runtimes, SQL, and higher domain crates."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/note/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "vibevalley-server", "vibevalley-store-sql", "vibevalley-media", "vibevalley-agent"]
+fix = "Keep L1 domain crate `crates/note` isolated from SQL and sibling domain crates."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/media/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "vibevalley-server", "vibevalley-store-sql", "vibevalley-note", "vibevalley-agent"]
+fix = "Keep L1 domain crate `crates/media` isolated from SQL and sibling domain crates."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/agent/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "vibevalley-server", "vibevalley-store-sql", "vibevalley-note", "vibevalley-media"]
+fix = "Keep L1 domain crate `crates/agent` isolated from SQL and sibling domain crates."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/store-sql/Cargo.toml"
+forbid = ["vibevalley-server"]
+fix = "Keep `crates/store-sql` strictly below `crates/server`."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/workspace/Cargo.toml"
+forbid = ["vibevalley-server"]
+fix = "Keep desktop workspace store decoupled from `vibevalley-server`."
+
+[[guard.module_dags]]
+id = "server-dag"
+src_root = "crates/server/src"
+crate_alias = "vibevalley_server"
+spine_files = [
+  "crates/server/src/lib.rs",
+  "crates/server/src/log/**",
+  "crates/server/src/db/**",
+  "crates/server/src/service/**",
+  "crates/server/src/context/**",
+  "crates/server/src/gateway/**",
+]
+spine_allowed_targets = [
+  "log",
+  "db",
+  "service",
+  "context",
+  "gateway",
+  "config",
+  "error",
+  "reconcile",
+  "fake",
+  "app",
+  "router",
+  "boot",
+  "projection",
+  "debug_sources",
+]
+layers = ["L1", "L2", "L3", "L4"]
+peer_domains = ["issue", "note", "agent/memory", "connector", "voice", "cron", "game"]
+check_cycles = true
+ignore_cycle_modules = [
+  "context",
+  "log",
+  "db",
+  "service",
+  "setting",
+  "provider",
+  "fake",
+  "app",
+  "router",
+  "boot",
+  "projection",
+  "debug_sources",
+  "config",
+  "error",
+  "reconcile",
+]
+
+[guard.module_dags.module_layers]
+setting = "L1"
+provider = "L1"
+repo = "L1"
+storage = "L1"
+debug = "L1"
+machine = "L1"
+runtime = "L1"
+channel = "L1"
+"agent/profile" = "L1"
+"agent/runtime" = "L1"
+"agent/machine" = "L1"
+issue = "L2"
+note = "L2"
+"agent/memory" = "L2"
+connector = "L2"
+voice = "L2"
+cron = "L2"
+game = "L2"
+agent = "L3"
+"agent/drive" = "L3"
+"agent/tool" = "L3"
+"agent/mcp" = "L3"
+"agent/orchestrator" = "L3"
+orchestration = "L4"
+
+[[guard.module_dags]]
+id = "mac-dag"
+src_root = "apps/mac/src"
+check_cycles = true
+
+[[guard.rules]]
+id = "core-purity"
+in = ["crates/protocol/src/**/*.rs", "crates/core/src/**/*.rs"]
+skip_tests = true
+patterns = ["tokio::", "std::fs::", "std::net::", "std::process::", "SystemTime::now", "Instant::now", "parking_lot::", "std::sync::Mutex", "std::sync::RwLock"]
+message = "impure IO, clock, or lock primitive in pure contract/core crate"
+fix = "Pass plain values/timestamps into pure domain functions."
+
+[[guard.rules]]
+id = "kit-zero-product-source"
+in = ["v/*/src/**/*.rs"]
+skip_tests = true
+patterns = ["vibevalley_", "sea_orm::"]
+message = "Ring-0 `v/*` crate references product crate or ORM macro"
+fix = "Keep `v/*` strictly domain-agnostic."
+
+[[guard.rules]]
+id = "no-sync-fs-in-server"
+in = ["crates/server/src/**/*.rs"]
+exclude = ["crates/server/src/fake/**"]
+skip_tests = true
+patterns = ["std::fs::"]
+message = "blocking `std::fs::` call on async server runtime"
+fix = "Use `v_core::fs` or `tokio::fs`."
+
+[[guard.rules]]
+id = "no-sync-process-in-server"
+in = ["crates/server/src/**/*.rs"]
+exclude = ["crates/server/src/fake/**"]
+skip_tests = true
+patterns = ["std::process::Command"]
+message = "blocking `std::process::Command` in `crates/server/src/`"
+fix = "Use `v_core::process::command` or `tokio::process::Command`."
+
+[[guard.rules]]
+id = "no-blocking-reqwest"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/oar/src/bin/**"]
+skip_tests = true
+patterns = ["reqwest::blocking"]
+message = "blocking HTTP client in async workspace"
+fix = "Use async `v_net::http::Client`."
+
+[[guard.rules]]
+id = "no-direct-kit-crates-in-rust"
+in = ["crates/**/*.rs", "apps/mac/src/**/*.rs"]
+skip_tests = true
+patterns = [
+  "arc_swap::",
+  "axum::",
+  "parking_lot::",
+  "reqwest::",
+  "rustls::",
+  "sha2::",
+  "subtle::",
+  "tokio_stream::",
+  "tokio_tungstenite::",
+  "tokio_util::",
+  "pollster::",
+]
+message = "direct usage of `v/*`-encapsulated third-party crate"
+fix = "Import through `v_core` or `v_net` facades."
+
+[[guard.rules]]
+id = "no-raw-tokio-sleep-timeout"
+in = ["crates/**/*.rs", "apps/mac/src/**/*.rs"]
+skip_tests = true
+patterns = ["tokio::time::sleep(", "tokio::time::timeout("]
+message = "direct `tokio::time::{sleep,timeout}` outside `v/`"
+fix = "Use `v_core::task::{sleep, timeout}`."
+
+[[guard.rules]]
+id = "no-raw-system-time-now"
+in = [
+  "v/*/src/**/*.rs",
+  "crates/server/src/**/*.rs",
+  "crates/agent/src/**/*.rs",
+  "crates/note/src/**/*.rs",
+  "crates/store-sql/src/**/*.rs",
+  "crates/cli/src/**/*.rs",
+  "apps/mac/src/**/*.rs",
+]
+exclude = ["v/core/src/core/time/**", "v/pele/src/diagram/gantt/db.rs", "v/oar/src/bin/**", "v/ward/**"]
+skip_tests = true
+patterns = ["SystemTime::now()", "Timestamp::now()", "Zoned::now()"]
+message = "uninjected wall-clock read breaks virtual-clock determinism"
+fix = "Read time via injected `v_core::time::Clock` or `v_core::time::now_ms()`."
+
+[[guard.rules]]
+id = "no-std-sync-lock-in-app"
+in = [
+  "crates/server/src/**/*.rs",
+  "crates/agent/src/**/*.rs",
+  "crates/note/src/**/*.rs",
+  "crates/media/src/**/*.rs",
+  "crates/store-sql/src/**/*.rs",
+  "apps/mac/src/**/*.rs",
+]
+skip_tests = true
+patterns = ["std::sync::Mutex", "std::sync::RwLock"]
+message = "poisoning `std::sync::{Mutex,RwLock}` in service/app crate"
+fix = "Use non-poisoning `v_core::sync::{Mutex, RwLock}`."
+
+[[guard.rules]]
+id = "no-scattered-env"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["crates/env/src/**", "v/core/src/rt/runtime.rs", "v/oar/src/process.rs", "v/ward/**"]
+surface = "raw"
+skip_tests = true
+patterns = ["std::env::var(\"VIBEVALLEY_", "std::env::var_os(\"VIBEVALLEY_", "std::env::var(\"DEEPSEEK_", "std::env::var_os(\"DEEPSEEK_"]
+message = "direct `std::env::var` for `VIBEVALLEY_*` / `DEEPSEEK_*` outside `crates/env`"
+fix = "Decode environment variables once through `vibevalley_env`."
+
+[[guard.rules]]
+id = "no-mac-server-internal-import"
+in = ["apps/mac/src/**/*.rs"]
+skip_tests = true
+patterns = [
+  "vibevalley_server::issue",
+  "vibevalley_server::note",
+  "vibevalley_server::agent",
+  "vibevalley_server::channel",
+  "vibevalley_server::connector",
+  "vibevalley_server::voice",
+  "vibevalley_server::cron",
+  "vibevalley_server::game",
+  "vibevalley_server::orchestration",
+  "vibevalley_server::service",
+  "vibevalley_server::db",
+]
+message = "desktop host imports `vibevalley_server` internal domain module"
+fix = "Import narrow ports from `vibevalley_server::gateway::api` or types from `vibevalley_protocol`."
+
+[[guard.rules]]
+id = "no-ts-debugger"
+in = ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "packages/**/*.tsx", "scripts/**/*.ts"]
+word_boundary = true
+patterns = ["debugger"]
+message = "`debugger` statement in TypeScript source"
+fix = "Remove `debugger` before committing."
+
+[[guard.ratchets]]
+id = "cjk_literals"
+in = ["crates/server/src/**/*.rs", "crates/core/src/**/*.rs", "v/agent/src/**/*.rs"]
+detector = "cjk_literal"
+message = "Rust CJK string literals exceeded shrink-only ceiling"
+fix = "Move user-facing strings to `crates/core/locales/` and prompts to `crates/server/assets/`."
+
+[[guard.ratchets]]
+id = "mirror_enum_branches"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs"]
+exclude = ["v/core/src/core/mirror.rs", "v/ward/**"]
+detector = "mirror_enum_branch"
+message = "mirror enum conversion arms (`A::X => B::X`) exceeded ceiling"
+fix = "Share a single enum in `crates/protocol` or generate conversions via `v_core::mirror_enum!`."
+
+[[guard.ratchets]]
+id = "redundant_async_suffix"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+detector = "redundant_async_suffix"
+message = "`async fn *_async` definitions exceeded ceiling"
+fix = "Drop the redundant `_async` suffix on `async fn` declarations."
+
+[[guard.ratchets]]
+id = "raw_path_joins"
+in = ["crates/note/src/storage.rs", "crates/server/src/storage/**/*.rs", "crates/server/src/agent/tool/**/*.rs"]
+detector = "raw_path_join"
+message = "raw `.join(` path calls in storage/tool zones exceeded ceiling"
+fix = "Construct confined paths via `v_core::fs::RootedPath` + `RelPath`."
+
+[[guard.ratchets]]
+id = "mac_os_threads"
+in = ["apps/mac/src/**/*.rs", "crates/workspace/src/**/*.rs"]
+detector = "pattern"
+patterns = ["thread::spawn(", "thread::Builder::new("]
+message = "OS thread spawns in desktop/workspace crates exceeded ceiling"
+fix = "Run async work on GPUI executors or shared Tokio tasks."
+
+[[guard.ratchets]]
+id = "raw_git_commands"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/core/src/git/**", "v/oar/src/bin/**", "v/ward/**", "**/fake/**", "**/fake.rs"]
+surface = "raw"
+detector = "pattern"
+patterns = ["Command::new(\"git\")"]
+message = "raw `Command::new(\"git\")` sites exceeded ceiling"
+fix = "Route git commands through `v_core::git`."
+
+[guard.secret_fields]
+in = ["crates/server/src/**/*.rs", "crates/agent/src/**/*.rs", "crates/store-sql/src/**/*.rs", "apps/mac/src/**/*.rs"]
+suffixes = ["api_key", "secret_key", "private_key", "access_token", "refresh_token", "auth_token", "github_token", "api_token", "bearer_token", "bot_token"]
+forbid_types = ["String", "Option<String>"]
+fix = "Wrap credentials in `Secret` (or `Option<Secret>`) and expose only at outbound request boundaries."
+
+[guard.gpui_tokio_io]
+in = ["apps/mac/src/**/*.rs"]
+
+[[guard.entity_tables]]
+dir = "crates/store-sql/src/db/entity"
+macro_name = "sql_table"
+
+[guard.queue_reconcile]
+enums_file = "crates/store-sql/src/db/enums.rs"
+entity_dir = "crates/store-sql/src/db/entity"
+verify_file = "crates/store-sql/src/db/verify.rs"
+reconcile_file = "crates/server/src/reconcile.rs"
+app_file = "crates/server/src/app.rs"
+
+[guard.ssot]
+contract_dir = "crates/protocol/src/contract"
+ts_dirs = ["apps/mac/ui", "apps/mobile"]
+host_dto_dir = "apps/mac/src"
+host_dto_allowlist = [
+  [
+    "apps/mac/src/theme.rs",
+    "ThemeChoice",
+  ],
+  [
+    "apps/mac/src/theme.rs",
+    "MotionChoice",
+  ],
+  [
+    "apps/mac/src/theme.rs",
+    "Settings",
+  ],
+  [
+    "apps/mac/src/hosted/connection.rs",
+    "Mode",
+  ],
+  [
+    "apps/mac/src/debug/vdp.rs",
+    "TokenQuery",
+  ],
+  [
+    "apps/mac/src/update/releases.rs",
+    "Build",
+  ],
+  [
+    "apps/mac/src/update/releases.rs",
+    "Release",
+  ],
+  [
+    "apps/mac/src/update/releases.rs",
+    "ListedRelease",
+  ],
+  [
+    "apps/mac/src/update/releases.rs",
+    "ListedAsset",
+  ],
+  [
+    "apps/mac/src/live_voice.rs",
+    "Attached",
+  ],
+  [
+    "apps/mac/src/live_voice.rs",
+    "Updated",
+  ],
+  [
+    "apps/mac/src/live_voice.rs",
+    "Piece",
+  ],
+  [
+    "apps/mac/src/live_voice.rs",
+    "Turn",
+  ],
+  [
+    "apps/mac/src/live_voice.rs",
+    "Transcript",
+  ],
+  [
+    "apps/mac/src/live_voice.rs",
+    "Event",
+  ],
+  [
+    "apps/mac/src/voice_asr.rs",
+    "Attached",
+  ],
+  [
+    "apps/mac/src/voice_asr.rs",
+    "Updated",
+  ],
+  [
+    "apps/mac/src/voice_asr.rs",
+    "Transcript",
+  ],
+  [
+    "apps/mac/src/voice_asr.rs",
+    "Event",
+  ],
+  [
+    "apps/mac/src/applet/protocol.rs",
+    "Modifiers",
+  ],
+  [
+    "apps/mac/src/applet/protocol.rs",
+    "MouseButtonKind",
+  ],
+  [
+    "apps/mac/src/applet/protocol.rs",
+    "ScrollPhaseKind",
+  ],
+  [
+    "apps/mac/src/applet/protocol.rs",
+    "ShimToHost",
+  ],
+  [
+    "apps/mac/src/applet/protocol.rs",
+    "HostToShim",
+  ],
+  [
+    "apps/mac/src/island.rs",
+    "Row",
+  ],
+  [
+    "apps/mac/src/island.rs",
+    "Glance",
+  ],
+  [
+    "apps/mac/src/island.rs",
+    "Strip",
+  ],
+  [
+    "apps/mac/src/island.rs",
+    "Open",
+  ],
+  [
+    "apps/mac/src/hosted/debug.rs",
+    "DebugFrameRecord",
+  ],
+  [
+    "apps/mac/src/hosted/debug.rs",
+    "DebugCacheEntry",
+  ],
+  [
+    "apps/mac/src/diorama/preview.rs",
+    "DioramaCameraPreset",
+  ],
+  [
+    "apps/mac/src/diorama/scene.rs",
+    "DioramaSceneManifest",
+  ],
+  [
+    "apps/mac/src/diorama/scene.rs",
+    "DioramaActorSpec",
+  ],
+  [
+    "apps/mac/src/diorama/scene.rs",
+    "DioramaPropSpec",
+  ],
+  [
+    "apps/mac/src/platform/memory_ffi.rs",
+    "ProcessMemorySnapshot",
+  ],
+]
+env_registry_file = "crates/env/src/home.rs"
+doc_blocks_rust_dirs = ["crates/core/src/**", "crates/note/src/**", "crates/server/src/**"]
+doc_blocks_ts_dirs = ["apps/mac/ui/features/note/**", "apps/mobile/src/**"]
+doc_blocks_allowlist = [
+  "crates/note/src/doc.rs",
+  "crates/note/src/collab/doc.rs",
+  "crates/server/src/note/export_html/html.rs",
+  "apps/mac/ui/features/note/doc/docOps.ts",
+  "apps/mac/ui/features/note/PresenterPage.tsx",
+]
+
+[guard.ts_rules]
+locales_zh_dir = "crates/core/locales/zh"
+cjk_in = ["apps/*/src/**/*.ts", "apps/*/src/**/*.tsx", "apps/mac/ui/**/*.ts", "apps/mac/ui/**/*.tsx", "packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"]
+cjk_exclude = [
+  "packages/i18n/src/catalogs.ts",
+  "apps/site/src/i18n/**",
+  "apps/mac/ui/infra/polyfill.ts",
+  "apps/mac/ui/**/*.samples.ts",
+  "**/*.story.tsx",
+  "**/story.tsx",
+  "**/stories/**",
+  "**/fixtures/**",
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  "packages/*/src/testing/**",
+]
+style_attrs_in = ["apps/site/src/**/*.tsx", "apps/mac/ui/**/*.tsx", "apps/mobile/src/**/*.tsx"]
+style_attrs_exclude = ["apps/mac/ui/infra/**", "**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**"]
+ui_root = "apps/mac/ui"
+no_react_isms_in = ["apps/mac/ui/**/*.tsx", "apps/mobile/src/**/*.tsx", "apps/site/src/**/*.tsx"]
+no_test_sleep_in = ["apps/**/*.test.ts", "apps/**/*.test.tsx", "packages/**/*.test.ts"]
+no_cargo_spawn_in = ["scripts/**/*.ts"]
+no_cargo_spawn_exclude = ["scripts/release/package.ts", "scripts/audit/ui-gallery.ts", "**/*.test.ts"]
+child_process_forbid_in = ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts"]
+child_process_exclude = ["**/scripts/**", "packages/vdp/src/process.ts"]
+ui_tokens_in = ["apps/mac/ui/features/**/*.tsx", "apps/mac/ui/app/**/*.tsx", "apps/mac/ui/workspace/**/*.tsx"]
+ui_tokens_exclude = ["apps/mac/ui/farm/**", "apps/mac/ui/features/whiteboard/**", "apps/mac/ui/features/note/**"]
+
+# ── 2. Doctor (医生): Numerical Management Ledgers & Budgets ──────────────────
+
+[doctor.budgets]
+mod_rs_lines = 200
+default_rust_warn = 600
+default_rust_deny = 1000
+default_ts_warn = 450
+default_ts_deny = 900
+max_cognitive_complexity = 25
+max_lcom4 = 2
+
+[doctor.budgets.file_overrides]
+"crates/server/src/app.rs" = 350
+"crates/server/src/router.rs" = 350
+"crates/server/src/boot.rs" = 280
+"crates/server/src/projection.rs" = 310
+"crates/server/src/router/glue.rs" = 270
+
+[doctor.budgets.crate_ceilings]
+"v/pele/" = 1200
+"v/gfx/" = 1200
+"v/shiki/" = 1200
+"v/term/" = 800
+"v/diorama/" = 800
+"crates/rich/" = 1000
+
+[doctor.battlefields.v_framework]
+label = "v/* Reusable Framework & Engines"
+globs = ["v/**"]
+target_cut_pct = 15
+
+[doctor.battlefields.server_store]
+label = "Server, SQL Store, Protocol & CLI"
+globs = ["crates/server/**", "crates/store-sql/**", "crates/protocol/**", "crates/cli/**"]
+target_cut_pct = 22
+
+[doctor.battlefields.domain_crates]
+label = "Core, Note, Agent, Media, Rich & Whiteboard"
+globs = [
+  "crates/core/**",
+  "crates/note/**",
+  "crates/agent/**",
+  "crates/media/**",
+  "crates/rich/**",
+  "crates/whiteboard/**",
+  "crates/env/**",
+  "crates/workspace/**",
+]
+target_cut_pct = 20
+
+[doctor.battlefields.mac_native]
+label = "macOS GPUI Native Host"
+globs = ["apps/mac/src/**"]
+target_cut_pct = 20
+
+[doctor.battlefields.ui_ts]
+label = "Desktop, Mobile, Site & Shared TS Packages"
+globs = ["apps/mac/ui/**", "apps/mobile/**", "apps/site/**", "packages/**", "scripts/**"]
+target_cut_pct = 25
+
+# ── 3. Clean (保洁): Clone Radar, Retired Relics & Cache GC ───────────────────
+
+[clean]
+clone_min_lines = 22
+clone_similarity = 0.80
+relic_words = ["vibevalley-kit", "vibevalley_kit", "crates/farm", "crates/work", "AppHub", "IssueDispatch"]
+relic_exclude = ["scripts/docs/stale-names.ts", "scripts/docs/stale-names.test.ts", "docs/**"]
+gc_paths = ["target/flow", ".ward/runs"]
+
+# ── 4. Tend (保姆): Docs Budgets & Declarative Task Graph ─────────────────────
+
+[tend]
+loom_packages = ["v-core", "v-oar", "vibevalley-agent", "vibevalley-server"]
+
+[tend.docs]
+skill_dir = ".agents/skills"
+skill_total_bytes = 25600
+skill_desc_total_bytes = 1200
+skill_single_desc_bytes = 300
+check_links_in = ["AGENTS.md", "README.md", "crates/AGENTS.md", "apps/AGENTS.md", "docs/**/*.md", ".agents/**/*.md"]
+
+[tend.docs.byte_budgets]
+"AGENTS.md" = 5120
+"crates/AGENTS.md" = 3072
+"apps/AGENTS.md" = 3072
+"docs/AGENTS.md" = 3072
+
+[tend.views]
+check = [
+  "ward-guard",
+  "ward-docs",
+  "rust-fmt",
+  "rust-clippy",
+  "gen-protocol-check",
+  "gen-rich-check",
+  "gen-capabilities-check",
+  "gen-primitives-check",
+  "gen-icons-check",
+  "gen-tokens-check",
+  "gen-i18n-check",
+  "gen-workbench-check",
+  "packages-build",
+  "packages-test",
+  "ts-check",
+  "scripts-test",
+  "mac-nsh-check",
+  "mac-build-app",
+  "mac-build-shell",
+  "mac-tests",
+  "mac-lint",
+  "mobile-nsh-check",
+  "mobile-build",
+  "mobile-tests",
+  "mobile-lint",
+  "docs-glossary",
+]
+pr = [
+  "ward-guard",
+  "ward-docs",
+  "rust-fmt",
+  "rust-clippy",
+  "gen-protocol-check",
+  "gen-rich-check",
+  "gen-capabilities-check",
+  "gen-primitives-check",
+  "gen-icons-check",
+  "gen-tokens-check",
+  "gen-i18n-check",
+  "gen-workbench-check",
+  "packages-build",
+  "packages-test",
+  "ts-check",
+  "scripts-test",
+  "mac-nsh-check",
+  "mac-build-app",
+  "mac-build-shell",
+  "mac-tests",
+  "mac-lint",
+  "mobile-nsh-check",
+  "mobile-build",
+  "mobile-tests",
+  "mobile-lint",
+  "docs-glossary",
+  "deadcode",
+]
+release-check = [
+  "ward-guard-full",
+  "ward-doctor-strict",
+  "ward-docs",
+  "rust-fmt",
+  "rust-clippy",
+  "rust-tests",
+  "rust-doctest",
+  "build-server-fake",
+  "build-cli",
+  "verify-server-test",
+  "gen-protocol-check",
+  "gen-rich-check",
+  "gen-capabilities-check",
+  "gen-primitives-check",
+  "gen-icons-check",
+  "gen-tokens-check",
+  "gen-i18n-check",
+  "gen-workbench-check",
+  "packages-build",
+  "packages-test",
+  "ts-check",
+  "scripts-test",
+  "mac-nsh-check",
+  "mac-build-app",
+  "mac-build-shell",
+  "mac-tests",
+  "mac-lint",
+  "mobile-nsh-check",
+  "mobile-build",
+  "mobile-tests",
+  "mobile-lint",
+  "docs-glossary",
+  "docs-stale-names",
+  "deadcode",
+]
+ci = [
+  "ward-docs",
+  "gen-capabilities-check",
+  "gen-primitives-check",
+  "gen-icons-check",
+  "gen-tokens-check",
+  "gen-i18n-check",
+  "packages-build",
+  "packages-test",
+  "ts-check",
+  "scripts-test",
+  "docs-glossary",
+  "docs-stale-names",
+  "deadcode",
+]
+gen = [
+  "packages-build",
+  "gen-protocol",
+  "gen-capabilities",
+  "gen-primitives",
+  "gen-icons",
+  "gen-rich",
+  "gen-tokens",
+  "gen-i18n",
+  "gen-goldens",
+  "gen-scenarios",
+  "gen-workbench",
+  "gen-fixtures-fmt",
+]
+gen-check = [
+  "gen-protocol-check",
+  "gen-rich-check",
+  "gen-capabilities-check",
+  "gen-primitives-check",
+  "gen-icons-check",
+  "gen-tokens-check",
+  "gen-i18n-check",
+  "gen-workbench-check",
+]
+fix = ["fix-rust", "fix-ts"]
+
+[tend.tasks.ward-guard]
+cmd = "\"$VV_WARD\" guard"
+stage = "static"
+lane = "audit"
+resource = "light"
+inputs = ["v/", "crates/", "apps/", "packages/", "scripts/", "ward.toml", "ward.lock", "Cargo.toml"]
+
+[tend.tasks.ward-guard-full]
+cmd = "\"$VV_WARD\" guard --crate-budget"
+stage = "static"
+lane = "audit"
+resource = "cargo"
+inputs = ["v/", "crates/", "apps/", "packages/", "scripts/", "ward.toml", "ward.lock", "Cargo.toml", "Cargo.lock"]
+
+[tend.tasks.ward-doctor-strict]
+cmd = "\"$VV_WARD\" doctor --strict"
+stage = "static"
+lane = "audit"
+resource = "light"
+inputs = ["v/", "crates/", "apps/", "packages/", "ward.toml", "ward.lock"]
+
+[tend.tasks.ward-docs]
+cmd = "\"$VV_WARD\" tend docs"
+stage = "static"
+lane = "docs"
+resource = "light"
+inputs = ["docs/", "AGENTS.md", "crates/AGENTS.md", "apps/AGENTS.md", "README.md", ".agents/", "ward.toml"]
+
+[tend.tasks.rust-fmt]
+cmd = "cargo fmt --all --check"
+stage = "static"
+lane = "rust"
+resource = "light"
+scope = "dirty_rs"
+inputs = ["v/", "crates/", "apps/mac/src/", "apps/mac/build.rs", "rustfmt.toml"]
+
+[tend.tasks.rust-clippy]
+cmd = "cargo clippy {{args}} --lib --bins -- -D warnings"
+stage = "lanes"
+lane = "rust"
+resource = "cargo"
+scope = "rust_rmeta"
+inputs = ["v/", "crates/", "apps/mac/src/", "apps/mac/build.rs", "apps/mac/Cargo.toml", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/", "assets/"]
+
+[tend.tasks.rust-tests]
+cmd = "cargo test {{args}} --no-fail-fast"
+stage = "lanes"
+lane = "rust"
+resource = "cargo"
+scope = "rust_rdeps"
+deps = ["rust-clippy"]
+inputs = [
+  "v/",
+  "crates/",
+  "apps/mac/src/",
+  "apps/mac/build.rs",
+  "apps/mac/Cargo.toml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  ".cargo/",
+  "assets/",
+  "apps/mac/ui/fixtures/",
+]
+
+[tend.tasks.rust-doctest]
+cmd = "cargo test --workspace --doc"
+stage = "lanes"
+lane = "rust"
+resource = "cargo"
+deps = ["rust-tests"]
+inputs = ["v/", "crates/", "Cargo.toml", "Cargo.lock"]
+
+[tend.tasks.build-server-fake]
+cmd = "cargo build -q -p vibevalley-server --features fake"
+stage = "lanes"
+lane = "rust"
+resource = "cargo"
+inputs = ["v/", "crates/", "Cargo.toml", "Cargo.lock"]
+
+[tend.tasks.build-cli]
+cmd = "cargo build -q -p vibevalley-cli"
+stage = "lanes"
+lane = "rust"
+resource = "cargo"
+inputs = ["v/", "crates/", "Cargo.toml", "Cargo.lock"]
+
+[tend.tasks.verify-server-test]
+cmd = "vp test run scripts/release/verify-server.test.ts"
+stage = "lanes"
+lane = "ts"
+resource = "heavy"
+deps = ["build-server-fake", "build-cli"]
+inputs = ["v/", "crates/", "scripts/release/", "package.json", "pnpm-lock.yaml"]
+
+[tend.tasks.packages-build]
+cmd = "vp run --filter './packages/*' build"
+stage = "static"
+lane = "ts"
+resource = "light"
+inputs = ["packages/", "package.json", "pnpm-lock.yaml", "tsconfig.base.json"]
+
+[tend.tasks.packages-test]
+cmd = "vp run --filter @vibevalley/protocol --filter @vibevalley/i18n --filter @vibevalley/vdp test"
+stage = "lanes"
+lane = "ts"
+resource = "light"
+deps = ["packages-build"]
+inputs = ["packages/", "crates/protocol/golden/", "apps/mac/ui/", "package.json", "pnpm-lock.yaml"]
+
+[tend.tasks.ts-check]
+cmd = "vp check --deny-warnings"
+stage = "static"
+lane = "ts"
+resource = "light"
+deps = ["packages-build"]
+inputs = [
+  "scripts/",
+  "packages/",
+  "apps/mac/ui/",
+  "apps/mobile/",
+  "apps/site/",
+  "vite.config.ts",
+  "package.json",
+  "pnpm-lock.yaml",
+  "tsconfig.json",
+  "tsconfig.base.json",
+]
+
+[tend.tasks.scripts-test]
+cmd = "vp test run --exclude scripts/release/verify-server.test.ts"
+stage = "lanes"
+lane = "ts"
+resource = "heavy"
+deps = ["packages-build"]
+inputs = [
+  "scripts/",
+  "packages/",
+  "design/",
+  "docs/style/code.md",
+  "crates/protocol/src/contract/note.rs",
+  "crates/server/assets/",
+  "apps/mac/ui/nsh.json",
+  "apps/mac/ui/design/theme.json",
+  "apps/mobile/nsh.json",
+  "apps/mobile/design/theme.json",
+  "apps/site/src/ui/global.css",
+  "vite.config.ts",
+  "package.json",
+]
+
+[tend.tasks.deadcode]
+cmd = "vpx scripts/audit/deadcode.ts"
+stage = "lanes"
+lane = "ts"
+resource = "light"
+deps = ["packages-build"]
+inputs = ["knip.ts", "scripts/", "packages/", "apps/mac/ui/", "apps/mobile/", "apps/site/", "package.json", "pnpm-lock.yaml"]
+
+[tend.tasks.gen-protocol-check]
+cmd = "cargo test -q -p vibevalley-protocol --features ts-gen --test typescript"
+stage = "static"
+lane = "gen"
+resource = "cargo"
+inputs = ["crates/protocol/", "packages/protocol/", "Cargo.toml", "Cargo.lock"]
+
+[tend.tasks.gen-protocol]
+cmd = "VIBEVALLEY_WRITE_TS=1 cargo test -q -p vibevalley-protocol --features ts-gen --test typescript"
+stage = "static"
+lane = "gen"
+resource = "cargo"
+writes = true
+
+[tend.tasks.gen-rich-check]
+cmd = "cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_meta | vpx scripts/gen/rich.ts --stdin --check"
+stage = "static"
+lane = "gen"
+resource = "cargo"
+inputs = ["crates/rich/", "scripts/gen/rich.ts", "apps/mac/ui/infra/rich.gen.ts", "Cargo.toml", "Cargo.lock"]
+
+[tend.tasks.gen-rich]
+cmd = "cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_meta | vpx scripts/gen/rich.ts --stdin"
+stage = "static"
+lane = "gen"
+resource = "cargo"
+writes = true
+
+[tend.tasks.gen-capabilities-check]
+cmd = "vpx scripts/gen/capabilities.ts --check"
+stage = "static"
+lane = "gen"
+resource = "light"
+inputs = ["scripts/gen/capabilities.ts", "scripts/gen/capabilities-zh.json", "packages/protocol/src/api.ts", "docs/reference/capabilities.md"]
+
+[tend.tasks.gen-capabilities]
+cmd = "vpx scripts/gen/capabilities.ts"
+stage = "static"
+lane = "gen"
+resource = "light"
+deps = ["gen-protocol"]
+writes = true
+
+[tend.tasks.gen-primitives-check]
+cmd = "vpx scripts/gen/primitives.ts --check"
+stage = "static"
+lane = "gen"
+resource = "light"
+inputs = ["scripts/gen/primitives.ts", "packages/protocol/src/ui/", "apps/mac/ui/infra/", "docs/reference/primitives.md"]
+
+[tend.tasks.gen-primitives]
+cmd = "vpx scripts/gen/primitives.ts"
+stage = "static"
+lane = "gen"
+resource = "light"
+writes = true
+
+[tend.tasks.gen-icons-check]
+cmd = "vpx scripts/gen/icons.ts --check"
+stage = "static"
+lane = "gen"
+resource = "light"
+inputs = ["scripts/gen/icons.ts", "crates/rich/src/icon.rs", "apps/mac/ui/design/icons.ts", "apps/mac/ui/design/iconPaths.gen.ts", "apps/mobile/design/"]
+
+[tend.tasks.gen-icons]
+cmd = "vpx scripts/gen/icons.ts"
+stage = "static"
+lane = "gen"
+resource = "light"
+writes = true
+
+[tend.tasks.gen-tokens-check]
+cmd = "vpx scripts/gen/tokens.ts --check"
+stage = "static"
+lane = "gen"
+resource = "light"
+inputs = [
+  "scripts/gen/tokens.ts",
+  "design/tokens.json",
+  "apps/mac/ui/design/theme.json",
+  "apps/mac/ui/nsh.json",
+  "apps/mac/src/theme_tokens.rs",
+  "apps/site/src/ui/global.css",
+  "apps/mobile/nsh.json",
+  "apps/mobile/design/theme.json",
+]
+
+[tend.tasks.gen-tokens]
+cmd = "vpx scripts/gen/tokens.ts"
+stage = "static"
+lane = "gen"
+resource = "light"
+writes = true
+
+[tend.tasks.gen-i18n-check]
+cmd = "vpx scripts/gen/i18n.ts check"
+stage = "static"
+lane = "gen"
+resource = "light"
+inputs = [
+  "scripts/gen/i18n.ts",
+  "scripts/gen/i18n-uses.ts",
+  "crates/core/",
+  "packages/i18n/",
+  "docs/README.md",
+  "apps/mac/ui/",
+  "apps/mobile/",
+  "packages/protocol/",
+]
+
+[tend.tasks.gen-i18n]
+cmd = "vpx scripts/gen/i18n.ts gen"
+stage = "static"
+lane = "gen"
+resource = "light"
+writes = true
+
+[tend.tasks.gen-goldens]
+cmd = "VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core -p vibevalley-note"
+stage = "static"
+lane = "gen"
+resource = "cargo"
+writes = true
+
+[tend.tasks.gen-scenarios]
+cmd = "cargo run -q -p vibevalley-core --example export_scenarios -- apps/mac/ui/fixtures"
+stage = "static"
+lane = "gen"
+resource = "cargo"
+writes = true
+
+[tend.tasks.gen-workbench-check]
+cmd = "sh apps/mac/ui/fixtures/write.sh --check"
+stage = "static"
+lane = "gen"
+resource = "light"
+deps = ["packages-build"]
+needs_nsh = true
+inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/"]
+
+[tend.tasks.gen-workbench]
+cmd = "sh apps/mac/ui/fixtures/write.sh"
+stage = "static"
+lane = "gen"
+resource = "light"
+deps = ["packages-build", "gen-protocol", "gen-i18n", "gen-scenarios"]
+needs_nsh = true
+writes = true
+
+[tend.tasks.gen-fixtures-fmt]
+cmd = "vp fmt apps/mac/ui/fixtures"
+stage = "static"
+lane = "gen"
+resource = "light"
+deps = ["gen-scenarios", "gen-workbench"]
+writes = true
+
+[tend.tasks.mac-nsh-check]
+cmd = "../../../.tools/bin/nsh check"
+cwd = "apps/mac/ui"
+stage = "lanes"
+lane = "mac"
+resource = "light"
+deps = ["packages-build"]
+needs_nsh = true
+inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/", "package.json", "pnpm-lock.yaml"]
+
+[tend.tasks.mac-build-app]
+cmd = "vpx scripts/audit/nsh-build.ts apps/mac/ui App.tsx build"
+stage = "lanes"
+lane = "mac"
+resource = "light"
+deps = ["mac-nsh-check"]
+needs_nsh = true
+inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/"]
+
+[tend.tasks.mac-build-shell]
+cmd = "vpx scripts/audit/nsh-build.ts apps/mac/ui ShellApp.tsx build-shell"
+stage = "lanes"
+lane = "mac"
+resource = "light"
+deps = ["mac-nsh-check"]
+needs_nsh = true
+inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/"]
+
+[tend.tasks.mac-tests]
+cmd = "vpx scripts/audit/mac-tests.ts"
+stage = "lanes"
+lane = "mac"
+resource = "heavy"
+deps = ["mac-nsh-check"]
+needs_nsh = true
+inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/"]
+
+[tend.tasks.mac-lint]
+cmd = "vp lint --deny-warnings apps/mac/ui"
+stage = "lanes"
+lane = "mac"
+resource = "light"
+scope = "dirty_mac_ts"
+deps = ["mac-nsh-check"]
+needs_nsh = true
+inputs = ["apps/mac/ui/", "packages/", "vite.config.ts"]
+
+[tend.tasks.mobile-nsh-check]
+cmd = "../../.tools/bin/nsh check"
+cwd = "apps/mobile"
+stage = "lanes"
+lane = "mobile"
+resource = "light"
+deps = ["packages-build"]
+needs_nsh = true
+inputs = ["apps/mobile/", "packages/", "design/", "assets/", "crates/core/locales/", "package.json", "pnpm-lock.yaml"]
+
+[tend.tasks.mobile-build]
+cmd = "vpx scripts/audit/nsh-build.ts apps/mobile App.tsx build"
+stage = "lanes"
+lane = "mobile"
+resource = "light"
+deps = ["mobile-nsh-check"]
+needs_nsh = true
+inputs = ["apps/mobile/", "packages/", "design/", "assets/", "crates/core/locales/"]
+
+[tend.tasks.mobile-tests]
+cmd = "../../.tools/bin/nsh test"
+cwd = "apps/mobile"
+stage = "lanes"
+lane = "mobile"
+resource = "heavy"
+deps = ["mobile-build"]
+needs_nsh = true
+inputs = ["apps/mobile/", "packages/", "design/", "assets/", "crates/core/locales/"]
+
+[tend.tasks.mobile-lint]
+cmd = "vp lint --deny-warnings apps/mobile"
+stage = "lanes"
+lane = "mobile"
+resource = "light"
+scope = "dirty_mobile_ts"
+deps = ["mobile-build"]
+needs_nsh = true
+inputs = ["apps/mobile/", "packages/", "vite.config.ts"]
+
+[tend.tasks.docs-glossary]
+cmd = "vpx scripts/docs/glossary.ts"
+stage = "static"
+lane = "docs"
+resource = "light"
+inputs = ["docs/README.md", "crates/core/", "scripts/docs/glossary.ts"]
+
+[tend.tasks.docs-stale-names]
+cmd = "vpx scripts/docs/stale-names.ts"
+stage = "static"
+lane = "docs"
+resource = "light"
+inputs = ["v/", "crates/", "apps/", "packages/", "docs/", "scripts/docs/stale-names.ts"]
+
+[tend.tasks.fix-rust]
+cmd = "cargo fmt --all"
+stage = "static"
+lane = "fix"
+resource = "light"
+writes = true
+
+[tend.tasks.fix-ts]
+cmd = "vp check --fix --deny-warnings"
+stage = "static"
+lane = "fix"
+resource = "light"
+deps = ["packages-build"]
+writes = true

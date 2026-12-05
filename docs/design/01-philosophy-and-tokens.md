@@ -24,7 +24,7 @@
 | `apps/mac/src/theme_tokens.rs` | 原生壳 `DARK_*`/`LIGHT_*`、终端 16 色与语法 16 色常量 |
 | `apps/site/src/ui/global.css` | `--ease-out` 曲线（`cubic-bezier(0.2, 0, 0, 1)`） |
 
-`scripts/audit/ui-tokens.ts` 扫描 `apps/mac/ui/{app,features,design}` 与 `apps/mac/ui/workspace`，拦截硬编码 hex/`rgb()`、任意 Tailwind 值、绕过 `Toggle`/`Checkbox` 的裸控件及位移式条件边框/内边距。
+`ward guard`（[ts_guard.rs](v/ward/src/ts_guard.rs) 与 [ward.toml](ward.toml)）扫描 `apps/mac/ui/{app,features,design}` 与 `apps/mac/ui/workspace`，拦截硬编码 hex/`rgb()` 与非语义色令牌。
 
 ### 工作台双主题令牌（`apps/mac/ui/design/theme.json`）
 

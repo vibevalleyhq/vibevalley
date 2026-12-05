@@ -24,7 +24,7 @@
 | 官网首图与切片 | `render_shots --mode publication`、`build_tile_kit.py`、`pack_all.sh` | 四时段横竖构图，见 [官网素材](apps/site/README.md) |
 | 头像与引擎徽标 | `build_avatars.py`/`build_engines.py` + `design/sync-assets.sh` | `assets/avatars/`（14 角色/8 物种/6 助手/用户）、`assets/engines/`（10 引擎 + 3 连接器）；`apps/mac/ui/design/art.ts` 经 `host.assetsDir` 拼 `file://` URL |
 | 工作台线条图标 | `crates/rich/src/icon.rs`、`apps/mac/ui/design/icons.ts`、`scripts/gen/icons.ts` | 97 枚 `reicon` 下沉 `VvIcon`（`OnceLock<Vec<Path>>`）；TS 留 `IconName`/`actionIcon`/`<Icon name>`，非 GPUI 走 `iconPaths.gen.ts` |
-| 多端令牌与护栏 | `design/tokens.json`、`scripts/gen/tokens.ts`、`scripts/audit/ui-tokens.ts` | 生成 `theme.json`/`nsh.json`/`theme_tokens.rs`/`global.css`；AST 扫描 `apps/mac/ui/{app,features,design,workspace}` |
+| 多端令牌与护栏 | `design/tokens.json`、`scripts/gen/tokens.ts`、`v/ward/src/ts_guard.rs` | 生成 `theme.json`/`nsh.json`/`theme_tokens.rs`/`global.css`；`ward guard` 扫描 `apps/mac/ui/{app,features,design,workspace}` |
 
 ## 7.3 多密级测试场景与自动化验收管线
 

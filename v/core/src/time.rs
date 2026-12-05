@@ -1,4 +1,4 @@
-//! Clock and virtual-time-compatible instant facade (`vibevalley_kit::time`).
+//! Clock and virtual-time-compatible instant facade (`v_core::time`).
 //!
 //! Business crates should obtain wall-clock timestamps through [`Clock`] / [`now_ms`] and
 //! async deadlines through [`Instant`] (re-exported from `tokio::time::Instant` so tests

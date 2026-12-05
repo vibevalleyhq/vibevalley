@@ -1,0 +1,68 @@
+# Auto-maintained numerical governance ledger (`ward tend tighten`).
+# Shrink-only watermarks: lowering is automatic; raising fails `ward guard` / `ward doctor --strict`.
+
+[ratchets]
+cjk_literals = 50
+duplicate_crate_versions = 54
+mac_os_threads = 1
+mirror_enum_branches = 7
+raw_git_commands = 1
+raw_path_joins = 54
+redundant_async_suffix = 1
+third_party_crates_mac = 707
+
+[battlefields]
+domain_crates = { prod_loc = 96557, prod_tokens = 802972 }
+mac_native = { prod_loc = 34174, prod_tokens = 294409 }
+server_store = { prod_loc = 86325, prod_tokens = 732003 }
+ui_ts = { prod_loc = 131702, prod_tokens = 1138994 }
+v_framework = { prod_loc = 175365, prod_tokens = 1426239 }
+
+[grandfather_files]
+"apps/mac/src/diff.rs" = 1361
+"apps/mac/src/diorama/scene.rs" = 1066
+"apps/mac/src/shell/mod.rs" = 245
+"apps/mac/src/whiteboard/mod.rs" = 625
+"apps/mac/ui/features/issue/views/IssueTimeline.tsx" = 908
+"apps/mac/ui/features/note/BlockDocView.tsx" = 1524
+"apps/mac/ui/features/note/doc/BlockItem.tsx" = 1329
+"apps/mac/ui/features/note/doc/EmbedBlocks.tsx" = 1235
+"apps/mac/ui/features/note/doc/RichInlineField.tsx" = 1030
+"apps/mac/ui/features/note/doc/StructuredBlocks.tsx" = 1421
+"apps/mac/ui/features/note/views/BaseCell.tsx" = 1108
+"apps/mac/ui/features/note/views/BaseView.tsx" = 1261
+"apps/mac/ui/workspace/chat/ActivityWidgets.tsx" = 1200
+"crates/agent/src/profile/mod.rs" = 233
+"crates/agent/src/profile/profile.rs" = 1219
+"crates/agent/src/profile/runtime.rs" = 1013
+"crates/agent/src/runtime/session/engine.rs" = 1777
+"crates/agent/src/runtime/session/workspace.rs" = 1125
+"crates/core/src/scenario.rs" = 1670
+"crates/core/src/trajectory.rs" = 1145
+"crates/media/src/job.rs" = 1210
+"crates/media/src/vendor.rs" = 1382
+"crates/note/src/base.rs" = 1709
+"crates/note/src/canvas.rs" = 1767
+"crates/note/src/collab/doc.rs" = 1225
+"crates/note/src/doc.rs" = 1256
+"crates/note/src/service/collab_ops.rs" = 1148
+"crates/note/src/storage.rs" = 1249
+"crates/protocol/src/contract/host.rs" = 1503
+"crates/protocol/src/contract/issue.rs" = 1495
+"crates/protocol/src/contract/note.rs" = 2474
+"crates/protocol/src/contract/session.rs" = 1816
+"crates/protocol/src/vdp.rs" = 1181
+"crates/server/src/debug/trajectory.rs" = 1422
+"crates/store-sql/src/service/issue.rs" = 1162
+"packages/vdp/src/dsl.ts" = 912
+"v/agent/src/core/engine.rs" = 1619
+"v/agent/src/durable/storage/memory.rs" = 1078
+"v/agent/src/extensions/oar.rs" = 1094
+"v/db/src/query.rs" = 1082
+"v/gfx/src/motion/dolly.rs" = 1655
+"v/oar/src/acp/antigravity.rs" = 1087
+"v/oar/src/acp/session.rs" = 1134
+"v/oar/src/claude.rs" = 1829
+"v/oar/src/codex.rs" = 1275
+"v/oar/src/core.rs" = 1322
+"v/oar/src/mcp_install.rs" = 1114

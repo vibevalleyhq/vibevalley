@@ -42,23 +42,23 @@ vp run build:alpha|beta|release -- --bump    # bump 并产出 .app、.dmg、.zip
 
 ### 原子命令和视图
 
-`justfile` 定义原子命令（`just --list --unsorted`），按道分 `rust`/`audit`/`gen`/`ts`/`mac`/`mobile`/`docs`/`site`，由 `cargo xtask flow`（[xtask/src/flow](xtask/src/flow/mod.rs)）编排为视图：
+`justfile` 定义原子命令（`just --list --unsorted`），统一委托给预编译四角色治理引擎 [scripts/ward.sh](scripts/ward.sh)（按 `v/ward/` 指纹自动引导 `[profile.ward]` 二进制 `.tools/bin/ward`，零 Cargo 锁开销）下的 [v/ward](v/ward/src/lib.rs)（配置声明于 [ward.toml](ward.toml)，棘轮水位锁定于 [ward.lock](ward.lock)）：
 
-| 视图 | 范围 |
+| 视图 / 角色 | 范围 |
 |---|---|
-| `just check` | 日常门禁：相对 `--base`（默认 `origin/main`）裁剪的静态检查、`rust-fmt`/裁剪 `rust-clippy`、桌面与移动 TS、生成物检查与文档 |
-| `just pr` / `just ci` | `pr` 为 `check` + `deadcode`；`ci` 为 Linux CI 跑的非 Rust/非原生集 |
-| `just gen` / `just gen-check` / `just fix` | 写全量生成物；校验生成物最新；`cargo fmt` + `vp check --fix` |
+| `just guard` / `just doctor` / `just clean` | **保安**（分层无环、声明式模式禁令、SSOT、并发棘轮、TS/UI 护栏）· **医生**（数目字管理账本、单文件上限、`syn` 认知复杂度、`LCOM4` 内聚、Git 热点）· **保洁**（AST 归一化 shingle 结构克隆雷达、废弃遗迹、临时缓存清理） |
+| `just check` / `just pr` / `just ci` | **保姆**（`ward tend`）：`check` 相对 `--base`（默认 `origin/main`）增量裁剪静态门禁、`rust-fmt`、`rust-clippy`、桌面与移动 TS、生成物与文档；`pr` 为 `check` + `deadcode`；`ci` 为 Linux CI 非 Rust 集 |
+| `just gen` / `just gen-check` / `just fix` / `just tighten` | 写全量生成物；校验生成物最新；`cargo fmt` + `vp check --fix`；单向收紧 [ward.lock](ward.lock) 水位 |
 
-- **调度与裁剪**：分静态、分道、慢三段，同段并行（`--jobs N`，默认 6，单 Cargo 进程）；`--keep-going` 遇错继续；`just rust-loom` 不进视图应单跑。`check` 按 [scope.rs](xtask/src/flow/scope.rs) 裁剪，支持 `--all`、`--only`/`--skip <lane|atom>`。
-- **缓存与诊断**：按命令、工具链与读取文件指纹复用结果（`--fresh` 关闭）；修完跑 `just resume`。查看用 `just plan [view]`、`just status`、`just explain`、`just log <atom>`；产物与账本在 `target/flow/`（`last`、`ledger.json`、`history.jsonl`、`report.json`）。
+- **调度与裁剪**：分 `static → lanes → slow` 三段并行（`--jobs N`，默认 6）；`--keep-going` 遇错继续；`just rust-loom` 不进视图单跑。`check`/`pr` 按 [tend.rs](v/ward/src/tend.rs)（单次 `RepoSnapshot` 指纹）与 [scan.rs](v/ward/src/scan.rs)（`.rmeta` 公开签名未变时截断反向依赖 `clippy` 级联）裁剪，并仅对改动文件增量执行 `rustfmt` 与页面 `oxlint`；支持 `--all`、`--only`/`--skip <lane|atom>`。
+- **增量索引与账本**：源码事实与 AST 指标持久化于 `.ward/index.v1`（按 `(path, len, sha256)` 增量复用，`just index`），任务哈希复用账本与日志存于 `.ward/ledger.json` 与 `.ward/runs/`（`--fresh` 关闭缓存，修完跑 `just resume`；查看用 `just plan [view]`、`just status`、`just explain`、`just log <atom>`）。
 
 ### 各道查什么
 
 | 道 / 工具 | 检查内容 |
 |---|---|
 | `rust` | `fmt`、`clippy -D warnings`、`cargo test` 与 doctest；`vibevalley-core` 含 golden 与场景校验（改投影后跑 `just gen-goldens`、`just gen-scenarios`）；单 crate 用 `just rust-tests <crate>` |
-| `audit` | [boundaries.rs](xtask/src/boundaries.rs)（分层与无环）、[ratchets.rs](xtask/src/ratchets.rs)（并发棘轮）、[deps_budget.rs](xtask/src/deps_budget.rs)（精确依赖上限，增减均报错）、`audit-arch`/`uml`/`deps-ui`/`rust-ssot`/`contract` 与 `deadcode`；导航工具 `just xtask trace|map|deps|ssot` |
+| `audit` | 全仓规则声明于 [ward.toml](ward.toml)、数目字棘轮锁定于 [ward.lock](ward.lock)（改配置免重编）：单进程毫秒级并行执行 `ward guard`、`ward doctor --strict`、`ward clean --strict` 与 `deadcode`（[deadcode.ts](scripts/audit/deadcode.ts)） |
 | `gen` | `gen-protocol-check` 及工作台样例、capabilities、primitives、图标、rich、令牌、词典校验 |
 | `mac` / `mobile` | nsh 类型检查、打包（`mac-build-app`/`shell`）、虚拟时钟测试（[scenarios](apps/mac/ui/app/scenarios.test.tsx)、[interactions](apps/mac/ui/app/interactions.test.tsx)、[theme](apps/mac/ui/app/theme.test.tsx)、[workspace](apps/mac/ui/workspace/workspace.test.tsx)）、令牌与 lint；`vp run ui:gallery` 跑隔离截图画廊 |
 | `ts` / `docs` / `site` | `vp check --deny-warnings`、包声明与测试、`scripts-test`、`verify-server-test`；`docs-skills`/`links`/`stale-names`/`glossary`；`just site-check`/`site-build`（不进 `check`/`pr`） |

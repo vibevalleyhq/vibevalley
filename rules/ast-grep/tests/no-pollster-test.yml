@@ -1,9 +1,0 @@
-id: no-pollster
-valid:
-  - |
-    fn run() { v_core::rt::block_on(async {}); }
-invalid:
-  - |
-    use pollster::FutureExt;
-  - |
-    fn run() { pollster::block_on(async {}); }

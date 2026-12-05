@@ -2,7 +2,7 @@
 //!
 //! Ensures forward-only SQL migrations cannot silently skip an older
 //! un-migrated database (via `CREATE TABLE IF NOT EXISTS`) or allow column
-//! drift between [`crate::db::entity`] (29 business tables) + `vibevalley-kit`
+//! drift between [`crate::db::entity`] (29 business tables) + `v-db`
 //! mechanism tables (`outbox_item`, `seq_counter`) and the live database schema.
 
 use std::collections::{BTreeMap, BTreeSet};

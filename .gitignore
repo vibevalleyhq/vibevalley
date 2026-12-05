@@ -32,7 +32,8 @@ target/
 target-*/
 .tools/
 
-# Local quality-gate snapshots and UML workbench cache
+# Local quality-gate snapshots, Ward fact index, and UML workbench cache
+.ward/
 .metrics/
 .uml/
 

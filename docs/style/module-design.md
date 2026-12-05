@@ -10,7 +10,7 @@
 - **三道防线**：
   - **类型化**：用结构体、带数据 enum、newtype（`Secret`）与 `Result` 让非法状态不可编译；门内不传 `serde_json::Value`、不按字符串分支、不夹带 `ok: bool`。
   - **静态化**：服务端在 [lib.rs](crates/server/src/lib.rs) 暴露窄结构体，在 [app.rs](crates/server/src/app.rs) 静态装配并按 `Hub::on::<O: Op>` 注册，不运行期拼装。
-  - **可分析化**：能交给编译器、clippy（`-D warnings`）与 [oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts) 的约束静态化。
+  - **可分析化**：能交给编译器、clippy（`-D warnings`）与 [ward.toml](ward.toml)（[v/ward](v/ward/src/lib.rs)）的约束静态化。
 - **可测试性三要素**：**可控制**（边界控输入/时间/交错，不改私有状态）、**可观察**（看结果/状态/事件，不暴露内部字段）、**可关闭**（明确资源归属与停止完成）。测试设施应具备截止与取消、替身拒意外调用、观察不漏窗口。设计是否变好以「去掉测试后模块仍更清晰、难误用」为准。
 
 ## 契约与证据
@@ -64,4 +64,4 @@ API 细节见 [apps/AGENTS.md](apps/AGENTS.md)，验收见 [开发](docs/develop
 |---|---|---|
 | 解码与装配 | serde、`Secret`、Zod（`satisfies Codec<T.X>`）；[app.rs](crates/server/src/app.rs)、[tests/issue.rs](crates/server/tests/issue.rs) | 装配前替换依赖，不另建测试装配 |
 | 外部端口 | oar [scripted.rs](v/oar/src/scripted.rs)、替身 `pi`（[runtime.rs](crates/server/src/fake/runtime.rs)） | 只控协议不复制业务，意外调用应失败 |
-| 页面与门禁 | `AbortSignal`、`cleanup`、`nsh/test`、[应用验收](.agents/skills/vv-acceptance/references/app.md)；`just rust-clippy`、`just check --only audit`、[oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts)、`just check --only mac` | 页面与服务端时钟独立；工具堆积先查架构边界 |
+| 页面与门禁 | `AbortSignal`、`cleanup`、`nsh/test`、[应用验收](.agents/skills/vv-acceptance/references/app.md)；`just rust-clippy`、`just guard`、[ward.toml](ward.toml)、`just check --only mac` | 页面与服务端时钟独立；工具堆积先查架构边界 |

@@ -101,7 +101,7 @@ impl<E, F: Fn(&E) -> bool> ConflictCheck<E> for FnConflict<F> {
 /// Starts a fluent transaction builder bound to `backend`.
 ///
 /// ```ignore
-/// vibevalley_kit::db::tx(&self.db)
+/// v_db::tx(&self.db)
 ///     .locked(&self.locks, key)
 ///     .attempts(5)
 ///     .retry_if(|e: &MyErr| e.is_conflict())

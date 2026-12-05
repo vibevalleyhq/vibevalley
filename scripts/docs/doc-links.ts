@@ -19,7 +19,7 @@ const LINK = /\]\(([^)\s]+)\)/gu;
 const CODE_PATH = /`((?:\.\.?\/)*[\w-][\w.-]*\/[\w./-]+\.(?:ts|tsx|css|swift|sql|json|yaml|sh|py|gz|rs|toml))`/gu;
 
 /** A repository-rooted file or directory path in inline code (`crates/server/src/gateway/http`). */
-const REPO_PATH = /`((?:crates|apps|packages|scripts|xtask|docs|\.agents)\/[\w./-]+)`/gu;
+const REPO_PATH = /`((?:v|crates|apps|packages|scripts|docs|\.agents)\/[\w./-]+)`/gu;
 const BUILD_DIR_PATH = /\/(?:build|build-shell|dist|node_modules)\/?$/u;
 
 /** A script a command block runs (`vpx scripts/release/verify-server.ts …`): from the root, or from inside a package. */
@@ -149,10 +149,6 @@ function agentsDirectoryTreeErrors(): string[] {
       }
     }
   }
-  if (existsSync(resolve(root, "xtask/Cargo.toml")) && !documented.has("xtask")) {
-    errors.push("AGENTS.md: workspace directory `xtask/` exists on disk but is missing from `## 目录`");
-  }
-
   return errors;
 }
 

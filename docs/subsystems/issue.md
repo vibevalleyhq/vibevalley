@@ -44,7 +44,7 @@ stateDiagram-v2
 ## 模型和不变量
 
 - **写意图、派生态，拖卡零副作用**：用户只写 `backlog`/`todo`/`done`/`canceled`；`backlog -> todo` 一律返回 `Move::Track`（纯改状态，不隐式启会话）；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
-- **显式双入口归一派单**：工单评论 `@<agent>` 与 Chat UI 私聊 `@#<number>` 经同一条 `IssueChat::deliver_comment -> Board::dispatch_to_agent_async` 通道执行（Chat 侧自动以 `send_key = "chat:<message_id>"` 幂等落盘来源评论）；已删除闲置的 `issue_dispatch` 隐式规则双轨（由 `xtask` `no-issue-dispatch-dual-track` 零容忍门禁锁死，净减 914 行）。
+- **显式双入口归一派单**：工单评论 `@<agent>` 与 Chat UI 私聊 `@#<number>` 经同一条 `IssueChat::deliver_comment -> Board::dispatch_to_agent_async` 通道执行（Chat 侧自动以 `send_key = "chat:<message_id>"` 幂等落盘来源评论）；已删除闲置的 `issue_dispatch` 隐式规则双轨（由 `ward.toml` `no-issue-dispatch-dual-track` 零容忍门禁锁死，净减 914 行）。
 - **先落单再派活**：即时派活先落库再启 `Session`，启动失败且干净时撤回；无并发空位时留 `todo`（`queued`），空位释放由 `Board::refresh_queue` 按看板顺序补派。
 - **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
 - **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派 `ReadOnlyReview`（`PermissionMode::Plan`）。

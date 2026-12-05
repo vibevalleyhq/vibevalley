@@ -18,7 +18,7 @@
 | `utils`、`helpers`、`common`、`misc`、`lib`、`text.ts` | 归属概念名，或下沉到共同依赖层；文本按用途命名（`digest.ts`、`mentions.ts`） |
 | `XManager`、`XHandler`、`XUtil`、自造黑话 | 数据服务放 `crates/store-sql/src/service/`（`Service` / `<Domain>Service`）；深业务域用 `<domain>::Service`；基础模块用朴素单数名（`Storage`、`Setting`、`Provider`、`Repo`、`Game`）；组合根 `App`、路由门 `Router`、上下文 `Context`、工作树 `worktree` |
 
-代码技术性质不进名字，由静态检查守住：`scripts/audit/ssot.ts`（`protocol-rules-import: 0`、`rust-mirror-fn: 0`）与 `vibevalley/page-layers`。仅有检查守住的约定位置例外：`prompts.ts`、`index.ts`、`packages/protocol/src/ui`（[契约](docs/subsystems/foundation.md#契约规则和数据库)）、`testing/` 与 `testing.ts`。
+代码技术性质不进名字，由静态检查守住：`ward guard`（`ts-ui-layer-boundaries` 与 `ts-subpackage-layers`）。仅有检查守住的约定位置例外：`prompts.ts`、`index.ts`、`packages/protocol/src/ui`（[契约](docs/subsystems/foundation.md#契约规则和数据库)）、`testing/` 与 `testing.ts`。
 
 ## 单数和复数
 
@@ -53,7 +53,7 @@
 
 | 词 | 保留含义 | 拆出改名 |
 |---|---|---|
-| `rules` | 测试金字塔规则层 | 业务纯函数按决策命名；lint 规则在 `oxlint-plugin.ts`；给 agent 的叫「规矩」 |
+| `rules` | 测试金字塔规则层 | 业务纯函数按决策命名；lint 规则在 `ward.toml` 与 `v/ward/src/ts_guard.rs`；给 agent 的叫「规矩」 |
 | `open` | 未了结形容词（`openQuestions`） | 新建改 `create`；上线改 `goLive`；会话投递改 `deliveriesOf` |
 | `input` | 媒体输入（`media.input.*`） | 信封改 `envelope`/`EnvelopeContext`；提示改 `prompt` |
 | `orchestrator` | 主助手职务（`AgentRole`、`isOrchestrator`） | 常驻 `isOnDuty`、雇来 `isHired`、位置 `isHosted`、频道成员 `orchestratorIn`（[角色](docs/subsystems/agent.md#模型和不变量)） |

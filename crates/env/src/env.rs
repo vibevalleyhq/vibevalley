@@ -3,7 +3,7 @@
 //!
 //! Every `VIBEVALLEY_*` and `DEEPSEEK_*` process lookup across workspace crates flows
 //! through this module so names, types, defaults, secret redaction, and parse errors
-//! have one source of truth (enforced by `xtask` ratchet `no-scattered-vibevalley-env`).
+//! have one source of truth (enforced by `v-ward` rule `no-scattered-vibevalley-env`).
 
 use std::ffi::OsString;
 use std::fmt;

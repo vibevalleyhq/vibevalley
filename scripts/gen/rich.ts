@@ -292,7 +292,7 @@ export function renderRichGenTs(meta: RichMetadata): string {
     body.push("}", "");
   }
 
-  const header = [RICH_GEN_HEADER, "/* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */"];
+  const header = [RICH_GEN_HEADER];
   for (const module of ["nsh", "nsh/base", CONTRACT_MODULE]) {
     const names = imports.get(module);
     if (names && names.size > 0) header.push(`import type { ${[...names].toSorted(byCodeUnit).join(", ")} } from "${module}";`);
