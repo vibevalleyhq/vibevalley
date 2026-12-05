@@ -197,7 +197,7 @@ impl Board {
             if issue.status.is_closed() {
                 return Err(BoardError::Api(ApiError::new(
                     BizCode::IssueRefused,
-                    vibevalley_i18n::t("server.issue.closedReopen", &[]),
+                    vibevalley_core::i18n::t("server.issue.closedReopen", &[]),
                 )));
             }
             self.execution.check_agent(agent)?;

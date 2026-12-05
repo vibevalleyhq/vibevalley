@@ -55,7 +55,7 @@ export function areaOf(path: string): string {
     return `server/${parts[3]}`;
   }
   if (parts[0] === "apps" && parts[1] === "mac" && parts[2] === "ui" && parts[3] === "features" && parts.length > 4) return `mac/${parts[4]}`;
-  if (parts[0] === "crates" || parts[0] === "apps" || parts[0] === "packages") return `${parts[0]}/${parts[1]}`;
+  if (parts[0] === "v" || parts[0] === "crates" || parts[0] === "apps" || parts[0] === "packages") return `${parts[0]}/${parts[1]}`;
   return parts[0] ?? path;
 }
 

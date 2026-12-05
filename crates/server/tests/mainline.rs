@@ -6,21 +6,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use v_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
 use v_core::core::time::{Clock, ManualClock, SharedClock};
-use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
-use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_oar::{McpServer, Registry};
+use v_oar::scripted::{Script, ScriptedRuntime, Step};
+use v_oar::{McpServer, Registry};
 use vibevalley_protocol::{BizCode, Caller, IssueStageKind, IssueStatus};
 use vibevalley_server::{App, Config};
 
 struct Model(Mutex<VecDeque<Completion>>);
 
 impl ModelClient for Model {
-    fn complete<'a>(
-        &'a self,
-        _: &'a ChatRequest,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, _: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
         let answer = self.0.lock().unwrap().pop_front().unwrap_or_else(|| answer(None));
         if let Some(text) = &answer.message.content {
             on(Delta::Text(text.clone()));
@@ -96,9 +92,9 @@ fn app_inputs(home: &Path, model: Arc<Model>, clock: SharedClock) -> (Config, vi
         if reply.get("error").is_some() || !reply["result"].is_object() || reply["result"]["isError"] == true { return Err(reply.to_string()); }
         Ok(vec![
             Step::text(format!("committed {file}")),
-            Step::Emit(vibevalley_oar::EventKind::TurnFinished {
-                reason: vibevalley_oar::StopReason::Completed,
-                usage: vibevalley_oar::Usage {
+            Step::Emit(v_oar::EventKind::TurnFinished {
+                reason: v_oar::StopReason::Completed,
+                usage: v_oar::Usage {
                     input_tokens: Some(30),
                     output_tokens: Some(12),
                     cost_usd: Some(0.001),
@@ -121,7 +117,7 @@ fn app_inputs(home: &Path, model: Arc<Model>, clock: SharedClock) -> (Config, vi
 
 #[test]
 fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = Arc::new(Model(Mutex::new(VecDeque::new())));

@@ -278,7 +278,7 @@ fn spine_target_domain_path(file_path: &str, path_ref: &PathRef) -> Option<Strin
 }
 
 fn is_mac_source_file(file_path: &str) -> bool {
-    (file_path.starts_with("apps/mac/src/") || file_path.starts_with("apps/mac/crates/")) && file_path.ends_with(".rs")
+    file_path.starts_with("apps/mac/src/") && file_path.ends_with(".rs")
 }
 
 enum TargetResolution {
@@ -347,28 +347,30 @@ const FORBIDDEN_KIT_WORKSPACE_CRATES: &[&str] = &[
     "vibevalley_env",
     "vibevalley-core",
     "vibevalley_core",
-    "vibevalley-i18n",
-    "vibevalley_i18n",
+    "vibevalley-note",
+    "vibevalley_note",
+    "vibevalley-media",
+    "vibevalley_media",
+    "vibevalley-farm",
+    "vibevalley_farm",
+    "vibevalley-work",
+    "vibevalley_work",
+    "vibevalley-store-sql",
+    "vibevalley_store_sql",
     "vibevalley-server",
     "vibevalley_server",
-    "vibevalley-oar",
-    "vibevalley_oar",
-    "vibevalley-machine",
-    "vibevalley_machine",
     "vibevalley-agent",
     "vibevalley_agent",
     "vibevalley-rich",
     "vibevalley_rich",
-    "vibevalley-export",
-    "vibevalley_export",
-    "vibevalley-git",
-    "vibevalley_git",
-    "vibevalley-files",
-    "vibevalley_files",
-    "vibevalley-mcp",
-    "vibevalley_mcp",
+    "vibevalley-whiteboard",
+    "vibevalley_whiteboard",
+    "vibevalley-workspace",
+    "vibevalley_workspace",
     "vibevalley-cli",
     "vibevalley_cli",
+    "vibevalley-mac",
+    "vibevalley_mac",
 ];
 
 fn check_kit_cargo_toml(file_path: &str, raw: &str, violations: &mut Vec<BoundaryViolation>) {
@@ -461,6 +463,9 @@ fn check_kit_source_file(file_path: &str, code: &str, index: &LineIndex, violati
         }
     }
 
+    if file_path.starts_with("v/oar/src/") {
+        return;
+    }
     let mut seen_global = BTreeSet::new();
     for pattern in [
         "OnceLock<Mutex<",
@@ -891,15 +896,12 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             continue;
         }
         check_no_direct_third_party_cargo_toml(&file.path, &file.text, &mut violations);
-        if file.path == "crates/agent/brain/Cargo.toml" {
-            continue;
-        }
         if let Some(self_crate) = match file.path.as_str() {
             "crates/note/Cargo.toml" => Some("vibevalley-note"),
             "crates/farm/Cargo.toml" => Some("vibevalley-farm"),
             "crates/media/Cargo.toml" => Some("vibevalley-media"),
             "crates/work/Cargo.toml" => Some("vibevalley-work"),
-            "crates/agent/runtime/Cargo.toml" => Some("vibevalley-execution"),
+            "crates/agent/Cargo.toml" => Some("vibevalley-agent"),
             _ => None,
         } {
             for forbidden in [
@@ -911,7 +913,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
                 "vibevalley-farm",
                 "vibevalley-media",
                 "vibevalley-work",
-                "vibevalley-execution",
+                "vibevalley-agent",
             ] {
                 if forbidden != self_crate && file.text.contains(forbidden) {
                     violations.push(BoundaryViolation {
@@ -941,7 +943,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             }
             continue;
         }
-        if file.path.starts_with("apps/mac/crates/") && file.path.ends_with("/Cargo.toml") {
+        if (file.path.starts_with("apps/mac/crates/") || file.path == "crates/workspace/Cargo.toml") && file.path.ends_with("/Cargo.toml") {
             if file.text.contains("vibevalley-server") {
                 violations.push(BoundaryViolation {
                     rule: BoundaryRule::MacNoServerModuleImport,
@@ -1306,7 +1308,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
         let in_domain_crate = file.path.ends_with(".rs")
             && (file.path.starts_with("crates/server/src/")
                 || file.path.starts_with("crates/work/src/")
-                || file.path.starts_with("crates/agent/runtime/src/")
+                || file.path.starts_with("crates/agent/src/")
                 || file.path.starts_with("crates/note/src/")
                 || file.path.starts_with("crates/media/src/")
                 || file.path.starts_with("crates/farm/src/"));
@@ -1349,30 +1351,26 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
             "crates/agent",
             "crates/store-sql",
             "crates/server/src",
+            "crates/workspace",
             "apps/mac/src",
-            "apps/mac/crates",
         ],
         |rel| {
             matches!(
                 rel,
-                "v/core/Cargo.toml"
-                    | "v/net/Cargo.toml"
-                    | "v/db/Cargo.toml"
-                    | "crates/note/Cargo.toml"
+                "crates/note/Cargo.toml"
                     | "crates/farm/Cargo.toml"
                     | "crates/media/Cargo.toml"
                     | "crates/work/Cargo.toml"
-                    | "crates/agent/brain/Cargo.toml"
+                    | "crates/agent/Cargo.toml"
                     | "crates/store-sql/Cargo.toml"
-            ) || (rel.starts_with("v/") && rel.contains("/src/") && rel.ends_with(".rs"))
+            ) || (rel.starts_with("v/") && (rel.ends_with("/Cargo.toml") || (rel.contains("/src/") && rel.ends_with(".rs"))))
                 || (rel.starts_with("crates/note/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/work/src/") && rel.ends_with(".rs"))
-                || (rel.starts_with("crates/agent/brain/src/") && rel.ends_with(".rs"))
-                || (rel.starts_with("crates/agent/runtime/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/agent/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/store-sql/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/server/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("apps/mac/src/") && rel.ends_with(".rs"))
-                || (rel.starts_with("apps/mac/crates/") && (rel.ends_with(".rs") || rel.ends_with("/Cargo.toml")))
+                || (rel.starts_with("crates/workspace/") && (rel.ends_with(".rs") || rel.ends_with("/Cargo.toml")))
         },
     )?;
     let files_scanned = files.len();

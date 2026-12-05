@@ -38,7 +38,7 @@ fn eval_export_and_inspect_work_end_to_end_on_sqlite_and_jsonl() {
     }
 
     v_core::rt::block_on(async {
-        let store = vibevalley_agent::durable::Store::open(&db_path).await.unwrap();
+        let store = v_agent::durable::Store::open(&db_path).await.unwrap();
         store
             .write(|tx| {
                 Box::pin(async move {

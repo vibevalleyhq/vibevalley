@@ -14,10 +14,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use v_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
 use v_core::core::time::{Clock, ManualClock};
-use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
-use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_oar::{EventKind, McpServer, PermissionMode, Registry, Runtime, StopReason};
+use v_oar::scripted::{Script, ScriptedRuntime, Step};
+use v_oar::{EventKind, McpServer, PermissionMode, Registry, Runtime, StopReason};
 use vibevalley_protocol::{Caller, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, StuckReason};
 use vibevalley_server::agent::profile::text::ANSWER_ONLY;
 
@@ -58,11 +58,7 @@ impl ScriptedModel {
 }
 
 impl ModelClient for ScriptedModel {
-    fn complete<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
         {
             self.seen.lock().unwrap().push(request.clone());
             self.cond.notify_all();
@@ -244,7 +240,7 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
 
 #[test]
 fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let main = repo(dir.path(), "farm");
 

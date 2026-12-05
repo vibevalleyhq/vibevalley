@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
+use v_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 use vibevalley_protocol::{Caller, DEFAULT_ORCHESTRATOR, ORCHESTRATOR_RUNTIME, ParticipantId, SessionController};
 use vibevalley_server::agent::runtime::MailboxSource;
 use vibevalley_server::channel::{Posting, Saying, Seat};
@@ -59,11 +59,7 @@ impl RecordingModel {
 }
 
 impl ModelClient for RecordingModel {
-    fn complete<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
         {
             self.seen.lock().unwrap().push(request.clone());
             self.changed.notify_all();
@@ -97,7 +93,7 @@ fn ok(env: vibevalley_protocol::Envelope) -> Value {
 
 #[test]
 fn multi_human_and_multi_agent_mentions_and_human_dm() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let app = v_core::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
@@ -170,7 +166,7 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
 
 #[test]
 fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let app = v_core::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
@@ -282,7 +278,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
 
 #[test]
 fn daemon_session_passive_context_mailbox_and_restart_recovery() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let model = RecordingModel::new([say("了解，已结合旁听上下文回复。")]);
     let cfg = vibevalley_server::Config {

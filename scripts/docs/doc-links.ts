@@ -95,7 +95,7 @@ function agentsDirectoryTreeErrors(): string[] {
   const errors: string[] = [];
   const agentsPath = resolve(root, "AGENTS.md");
   if (!existsSync(agentsPath)) {
-    const hasWorkspaceRootDirs = ["crates", "apps", "packages"].some((p) => existsSync(resolve(root, p)));
+    const hasWorkspaceRootDirs = ["v", "crates", "apps", "packages"].some((p) => existsSync(resolve(root, p)));
     return hasWorkspaceRootDirs ? ["AGENTS.md: missing file"] : [];
   }
   const text = readFileSync(agentsPath, "utf8");
@@ -136,7 +136,7 @@ function agentsDirectoryTreeErrors(): string[] {
     }
   }
 
-  for (const parent of ["crates", "apps", "packages"]) {
+  for (const parent of ["v", "crates", "apps", "packages"]) {
     const parentAbs = resolve(root, parent);
     if (!existsSync(parentAbs)) continue;
     for (const entry of readdirSync(parentAbs, { withFileTypes: true })) {

@@ -5,14 +5,14 @@ What is said to a model is not here: it is in `crates/server/assets`.
 
 | Where | What |
 |---|---|
-| `crates/i18n/locales/<locale>/<namespace>.json` | the catalogs, one file per host and module (`web.setting`, `server.issue`, `cli`, `desktop`, `shared`); zh is the source; the Rust server embeds its own (`server.*`, `cli`, `shared`) |
+| `crates/core/locales/<locale>/<namespace>.json` | the catalogs, one file per host and module (`web.setting`, `server.issue`, `cli`, `desktop`, `shared`); zh is the source; the Rust server embeds its own (`server.*`, `cli`, `shared`) |
 | `src/index.ts` | `t(key, params?)`, `list(items)`, `currentLocale`, `setLocale`, `format`, `placeholders`, `placeholderKinds` |
 | `src/format.ts` | `{name}`, `{n, plural, …}` (`#` is the count), `{n, selectordinal, …}`, `{flag, select, true {…} other {…}}` |
 | `src/catalogs.ts` | written by `just gen-i18n`: the catalogs as data, and every key with its params' types |
-| `crates/i18n/same.json` | messages every language says the same way (a language's own name) |
+| `crates/core/same.json` | messages every language says the same way (a language's own name) |
 
 ```bash
-just gen-i18n                 # after editing crates/i18n/locales/: rewrite catalogs.ts
+just gen-i18n                 # after editing crates/core/locales/: rewrite catalogs.ts
 vpx scripts/gen/i18n.ts check     # in docs:verify: missing, unused, untranslated, mismatched placeholders
 vpx scripts/gen/i18n.ts find 存好  # which key says it
 vp run test                   # vitest: t, the formats, the types

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use include_dir::{Dir, include_dir};
-use vibevalley_mcp::SkillCatalog;
+use v_oar::mcp::SkillCatalog;
 
 static NOTE_SKILL_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets/note/types");
 static AGENT_SKILL_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets/agent/skills");

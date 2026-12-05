@@ -8,10 +8,10 @@ use vibevalley_protocol::Caller;
 
 #[test]
 fn a_repo_is_made_by_name_and_an_issue_names_it() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             link_previews: true,
@@ -110,8 +110,8 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
 fn a_closed_farm_opens_again_in_the_same_process() {
     let dir = tempfile::tempdir().unwrap();
     let open = || {
-        let mut registry = vibevalley_oar::Registry::new();
-        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
         (
             vibevalley_server::Config::for_test(dir.path()),
             vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
@@ -136,8 +136,8 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let work = dir.path().join("work");
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             home,
@@ -191,8 +191,8 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
 #[test]
 fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
@@ -264,7 +264,7 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
 
 #[test]
 fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let ext_root = tempfile::tempdir().unwrap();
     let ext_repo = ext_root.path().join("external-service");
@@ -295,8 +295,8 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
             .success()
     );
 
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             link_previews: true,

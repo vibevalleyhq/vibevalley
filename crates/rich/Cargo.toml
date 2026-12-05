@@ -48,11 +48,10 @@ tokio = { workspace = true }
 ttf-parser = { workspace = true }
 usvg = { workspace = true, features = ["default"] }
 vibevalley-core = { workspace = true }
-vibevalley-i18n = { workspace = true }
 vibevalley-note = { workspace = true }
-vibevalley-pele = { workspace = true }
+v-pele = { workspace = true }
 vibevalley-protocol = { workspace = true }
-vibevalley-shiki = { workspace = true }
+v-shiki = { workspace = true }
 zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]

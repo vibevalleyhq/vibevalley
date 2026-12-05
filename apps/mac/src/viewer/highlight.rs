@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use vibevalley_files::{HighlightKind, HighlightSpan, Language};
+use v_vfs::{HighlightKind, HighlightSpan, Language};
 
 pub struct Line {
     pub text: String,
@@ -115,7 +115,7 @@ pub fn prepare(text: &str, language: Option<&Language>) -> Vec<Line> {
 }
 
 /// Highlight ranges clipped to the line and to char boundaries.
-pub fn clip_spans(text: &str, spans: &[HighlightSpan]) -> Vec<(Range<usize>, vibevalley_files::HighlightKind)> {
+pub fn clip_spans(text: &str, spans: &[HighlightSpan]) -> Vec<(Range<usize>, v_vfs::HighlightKind)> {
     spans
         .iter()
         .filter_map(|s| {

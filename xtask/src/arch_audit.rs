@@ -55,16 +55,16 @@ pub const RUNTIME_BLOCK_ON_CEILING: usize = 0;
 /// Initialized to 0 for full Tokio adoption; never raise this ceiling.
 pub const RUNTIME_OS_THREAD_CEILING: usize = 0;
 
-/// Shrink-only ceiling for non-test `block_on(` calls under `apps/mac/src/` and `apps/mac/crates/workspace/src/`.
+/// Shrink-only ceiling for non-test `block_on(` calls under `apps/mac/src/` and `crates/workspace/src/`.
 /// Zero-ceiling ratchet: all desktop callers run asynchronously on GPUI or shared Tokio tasks.
 pub const MAC_BLOCK_ON_CEILING: usize = 0;
 
-/// Shrink-only ceiling for non-test `thread::spawn` / `std::thread::Builder` sites under `apps/mac/src/` and `apps/mac/crates/workspace/src/`.
+/// Shrink-only ceiling for non-test `thread::spawn` / `std::thread::Builder` sites under `apps/mac/src/` and `crates/workspace/src/`.
 /// Locked at 1 (`audio/device.rs`); lower as sites migrate to async and never raise this ceiling.
 pub const MAC_OS_THREAD_CEILING: usize = 1;
 
 /// Shrink-only ceiling for non-test `Command::new("git")` sites across workspace production source
-/// (excluding `crates/git/src/`, `crates/agent/oar/src/bin/`, and `fake/`).
+/// (excluding `crates/git/src/`, `v/oar/src/bin/`, and `fake/`).
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const RAW_GIT_COMMAND_CEILING: usize = 0;
 
@@ -73,7 +73,7 @@ pub const RAW_GIT_COMMAND_CEILING: usize = 0;
 pub const SERVER_SYNC_PROCESS_CEILING: usize = 0;
 
 /// Shrink-only ceiling for non-test `reqwest::blocking` references across workspace production source
-/// (excluding `crates/agent/oar/src/bin/`).
+/// (excluding `v/oar/src/bin/`).
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const BLOCKING_REQWEST_CEILING: usize = 0;
 
@@ -104,7 +104,7 @@ pub const DIORAMA_FILE_NON_TEST_LINE_CEILING: usize = 800;
 /// Generated static lookup-table files exempt from the per-file size ratchet.
 const FILE_SIZE_RATCHET_EXEMPT_DATA_FILES: &[&str] = &[
     "crates/rich/src/engine/pinyin/table.rs",
-    "crates/engines/onig/src/unicode/props_data.rs",
+    "v/shiki/src/onig/unicode/props_data.rs",
     "crates/engines/onig/src/unicode/fold_data.rs",
     "crates/engines/onig/src/unicode/segment_data.rs",
 ];
@@ -384,15 +384,15 @@ fn is_server_fake_rel(rel: &str) -> bool {
 }
 
 fn is_runtime_family_src(path: &str) -> bool {
-    path.starts_with("crates/agent/oar/src/") || path.starts_with("crates/agent/machine/src/") || path.starts_with("crates/agent/brain/src/")
+    path.starts_with("v/oar/src/") || path.starts_with("crates/agent/src/machine/") || path.starts_with("v/agent/src/")
 }
 
 fn is_raw_git_exempt_file(path: &str) -> bool {
-    path.starts_with("v/core/src/git/") || path.starts_with("crates/agent/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
+    path.starts_with("v/core/src/git/") || path.starts_with("v/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
 }
 
 fn is_blocking_reqwest_exempt_file(path: &str) -> bool {
-    path.starts_with("crates/agent/oar/src/bin/")
+    path.starts_with("v/oar/src/bin/")
 }
 
 fn is_internal_value_sig_exempt_file(rel: &str) -> bool {
@@ -602,11 +602,11 @@ fn file_size_ceiling_for(path: &str) -> Option<usize> {
     }
     if path.starts_with("crates/rich/src/") {
         Some(RICH_FILE_NON_TEST_LINE_CEILING)
-    } else if path.starts_with("crates/engines/") && path.contains("/src/") {
+    } else if path.starts_with("v/pele/src/") || path.starts_with("v/shiki/src/") {
         Some(ENGINES_FILE_NON_TEST_LINE_CEILING)
-    } else if path.starts_with("apps/mac/crates/terminal/src/") {
+    } else if path.starts_with("v/term/src/") {
         Some(TERMINAL_FILE_NON_TEST_LINE_CEILING)
-    } else if path.starts_with("apps/mac/crates/diorama/src/") {
+    } else if path.starts_with("v/diorama/src/") {
         Some(DIORAMA_FILE_NON_TEST_LINE_CEILING)
     } else {
         None
@@ -1257,7 +1257,9 @@ fn extract_cycles_from_scc(scc: &[String], graph: &ModuleGraph) -> Vec<Vec<Strin
 }
 
 fn is_audited_rust_path(path: &str) -> bool {
-    path.ends_with(".rs") && (path.starts_with("v/") || path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.contains("/src/")
+    path.ends_with(".rs")
+        && (path.starts_with("v/") || path.starts_with("crates/") || (path.starts_with("apps/mac/") || path.starts_with("crates/workspace/src/")))
+        && path.contains("/src/")
 }
 
 fn push_ratchet_ceiling_violation(out: &mut Vec<ArchViolation>, rule: ArchAuditRule, sites: &[CodeSite], ceiling: usize, zone: &str, subject: &str, fix: &str) {
@@ -1366,13 +1368,13 @@ fn audit_single_file(file: &SourceFile, non_test_code: &str, known_top_level_mod
     collect_non_export_png_data_url_sites(&file.path, &file.text, non_test_code, &tokens, &index, &mut acc.non_export_png_data_url_sites);
 
     if is_runtime_family_src(&file.path) {
-        if !file.path.starts_with("crates/agent/oar/src/bin/") {
+        if !file.path.starts_with("v/oar/src/bin/") {
             collect_block_on_sites(&file.path, &tokens, &index, &mut acc.runtime_block_on_sites);
             collect_os_thread_sites(&file.path, &tokens, &index, &mut acc.runtime_os_thread_sites);
         }
         return;
     }
-    if file.path.starts_with("apps/mac/src/") || file.path.starts_with("apps/mac/crates/workspace/src/") {
+    if file.path.starts_with("apps/mac/src/") || file.path.starts_with("crates/workspace/src/") {
         collect_block_on_sites(&file.path, &tokens, &index, &mut acc.mac_block_on_sites);
         collect_os_thread_sites(&file.path, &tokens, &index, &mut acc.mac_os_thread_sites);
         return;
@@ -2527,7 +2529,7 @@ mod tests {
             .join("\n")
             .as_str(),
         );
-        dir.write("crates/agent/oar/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
+        dir.write("v/oar/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
         dir.write(
             "apps/mac/src/shell/mod.rs",
             "#[cfg(test)]\nmod tests { fn t() { v_core::rt::block_on(async {}); std::thread::Builder::new(); } }\npub fn ok() {}\n",
@@ -2548,7 +2550,7 @@ mod tests {
         assert_eq!(clean.mac_os_thread_count, 0);
 
         dir.write(
-            "crates/agent/oar/src/runner.rs",
+            "v/oar/src/runner.rs",
             "pub fn run() {\n    crate::rt::block_on(async {});\n    std::thread::spawn(|| {});\n}\n",
         );
         dir.write(
@@ -2556,7 +2558,7 @@ mod tests {
             "pub fn call() {\n    v_core::rt::block_on(async {});\n    let _ = std::thread::Builder::new();\n}\n",
         );
         dir.write(
-            "apps/mac/crates/workspace/src/store/sqlite.rs",
+            "crates/workspace/src/store/sqlite.rs",
             "pub fn bad() {\n    v_core::rt::block_on(async {});\n    std::thread::spawn(|| {});\n}\n",
         );
 
@@ -2568,10 +2570,10 @@ mod tests {
         assert_eq!(
             tags(&dirty.violations),
             vec![
-                "runtime-and-mac-concurrency-ceilings@apps/mac/crates/workspace/src/store/sqlite.rs:2",
-                "runtime-and-mac-concurrency-ceilings@apps/mac/crates/workspace/src/store/sqlite.rs:3",
-                "runtime-and-mac-concurrency-ceilings@crates/agent/oar/src/runner.rs:2",
-                "runtime-and-mac-concurrency-ceilings@crates/agent/oar/src/runner.rs:3",
+                "runtime-and-mac-concurrency-ceilings@apps/mac/src/hosted/remote.rs:2",
+                "runtime-and-mac-concurrency-ceilings@apps/mac/src/hosted/remote.rs:3",
+                "runtime-and-mac-concurrency-ceilings@v/oar/src/runner.rs:2",
+                "runtime-and-mac-concurrency-ceilings@v/oar/src/runner.rs:3",
             ]
         );
     }
@@ -2611,7 +2613,7 @@ mod tests {
             "pub fn stub_bridge() { let _ = tokio::process::Command::new(\"git\"); }\n",
         );
         dir.write(
-            "crates/agent/oar/src/bin/vv_test_fixture.rs",
+            "v/oar/src/bin/vv_test_fixture.rs",
             "fn main() { let _ = std::process::Command::new(\"git\"); }\n",
         );
         dir.write(
@@ -2650,22 +2652,22 @@ mod tests {
             "use std::process::Command;\npub fn status() { let _ = Command::new(\"git\"); }\n",
         );
         dir.write(
-            "crates/agent/brain/src/eval/grader.rs",
+            "v/agent/src/eval/grader.rs",
             "use tokio::process::Command;\npub async fn check() { let _ = Command::new(r#\"git\"#); }\n",
         );
         dir.write(
-            "apps/mac/crates/workspace/src/git.rs",
+            "crates/workspace/src/git.rs",
             "pub fn head() { let _ = std::process::Command::new(/* tool */ \"git\"); }\n",
         );
 
         let dirty = audit_server_architecture_strict(&dir.0).unwrap();
         assert_eq!(dirty.raw_git_command_count, 4);
-        assert_eq!(tags(&dirty.violations), vec!["no-raw-git-command@apps/mac/crates/workspace/src/git.rs:1"]);
+        assert_eq!(tags(&dirty.violations), vec!["no-raw-git-command@crates/cli/src/machine_agent/worktree.rs:2"]);
         let details = &dirty.violations[0].details;
         assert_eq!(details.len(), 4);
-        assert!(details.iter().any(|d| d.contains("apps/mac/crates/workspace/src/git.rs:1")));
+        assert!(details.iter().any(|d| d.contains("crates/workspace/src/git.rs:1")));
         assert!(details.iter().any(|d| d.contains("crates/cli/src/machine_agent/worktree.rs:2")));
-        assert!(details.iter().any(|d| d.contains("crates/agent/brain/src/eval/grader.rs:2")));
+        assert!(details.iter().any(|d| d.contains("v/agent/src/eval/grader.rs:2")));
         assert!(details.iter().any(|d| d.contains("crates/server/src/agent/tool/issue.rs:1")));
     }
 
@@ -2746,7 +2748,7 @@ mod tests {
         let dir = TempDir::new("vv-arch-r14");
         // Allowed: async reqwest::Client, comments (like scripted.rs:397), strings, #[cfg(test)], external test mod, runtime/src/bin fixture.
         dir.write(
-            "crates/agent/oar/src/scripted.rs",
+            "v/oar/src/scripted.rs",
             [
                 "// Computed test callbacks may perform blocking git/HTTP work (e.g. `reqwest::blocking`).",
                 "const DOC: &str = \"reqwest::blocking::Client\";",
@@ -2755,10 +2757,7 @@ mod tests {
             .join("\n")
             .as_str(),
         );
-        dir.write(
-            "crates/agent/oar/src/bin/vv_test_fixture.rs",
-            "fn main() { let _ = reqwest::blocking::Client::new(); }\n",
-        );
+        dir.write("v/oar/src/bin/vv_test_fixture.rs", "fn main() { let _ = reqwest::blocking::Client::new(); }\n");
         dir.write("crates/server/src/gateway/http/mod.rs", "#[cfg(test)]\nmod tests;\npub fn ok() {}\n");
         dir.write(
             "crates/server/src/gateway/http/tests.rs",
@@ -2841,51 +2840,30 @@ mod tests {
         rich_at_ceiling.push_str(&make_lines(300));
         rich_at_ceiling.push_str("}\n");
         dir.write("crates/rich/src/whiteboard/state.rs", &rich_at_ceiling);
-        dir.write(
-            "crates/engines/pele/src/layout/layered/pipeline.rs",
-            &make_lines(ENGINES_FILE_NON_TEST_LINE_CEILING),
-        );
-        dir.write(
-            "apps/mac/crates/terminal/src/session/engine.rs",
-            &make_lines(TERMINAL_FILE_NON_TEST_LINE_CEILING),
-        );
-        dir.write(
-            "apps/mac/crates/diorama/src/world/domain_sync.rs",
-            &make_lines(DIORAMA_FILE_NON_TEST_LINE_CEILING),
-        );
+        dir.write("v/pele/src/layout/layered/pipeline.rs", &make_lines(ENGINES_FILE_NON_TEST_LINE_CEILING));
+        dir.write("v/term/src/session/engine.rs", &make_lines(TERMINAL_FILE_NON_TEST_LINE_CEILING));
+        dir.write("v/diorama/src/world/domain_sync.rs", &make_lines(DIORAMA_FILE_NON_TEST_LINE_CEILING));
         // Generated lookup tables remain exempt even when larger than the code ceiling.
         dir.write("crates/rich/src/engine/pinyin/table.rs", &make_lines(RICH_FILE_NON_TEST_LINE_CEILING + 500));
-        dir.write(
-            "crates/engines/onig/src/unicode/props_data.rs",
-            &make_lines(ENGINES_FILE_NON_TEST_LINE_CEILING + 500),
-        );
+        dir.write("v/shiki/src/onig/unicode/props_data.rs", &make_lines(ENGINES_FILE_NON_TEST_LINE_CEILING + 500));
 
         let clean = audit_server_architecture_strict(&dir.0).unwrap();
         assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
 
         // Exceeding each crate family ceiling by 1 line triggers `file-size-ratchet`.
         dir.write("crates/rich/src/whiteboard/state.rs", &make_lines(RICH_FILE_NON_TEST_LINE_CEILING + 1));
-        dir.write(
-            "crates/engines/shiki/src/highlighter/engine.rs",
-            &make_lines(ENGINES_FILE_NON_TEST_LINE_CEILING + 1),
-        );
-        dir.write(
-            "apps/mac/crates/terminal/src/links/file.rs",
-            &make_lines(TERMINAL_FILE_NON_TEST_LINE_CEILING + 1),
-        );
-        dir.write(
-            "apps/mac/crates/diorama/src/metal/passes.rs",
-            &make_lines(DIORAMA_FILE_NON_TEST_LINE_CEILING + 1),
-        );
+        dir.write("v/shiki/src/highlighter/engine.rs", &make_lines(ENGINES_FILE_NON_TEST_LINE_CEILING + 1));
+        dir.write("v/term/src/links/file.rs", &make_lines(TERMINAL_FILE_NON_TEST_LINE_CEILING + 1));
+        dir.write("v/diorama/src/metal/passes.rs", &make_lines(DIORAMA_FILE_NON_TEST_LINE_CEILING + 1));
 
         let dirty = audit_server_architecture_strict(&dir.0).unwrap();
         assert_eq!(
             tags(&dirty.violations),
             vec![
-                "file-size-ratchet@apps/mac/crates/diorama/src/metal/passes.rs:1",
-                "file-size-ratchet@apps/mac/crates/terminal/src/links/file.rs:1",
-                "file-size-ratchet@crates/engines/shiki/src/highlighter/engine.rs:1",
                 "file-size-ratchet@crates/rich/src/whiteboard/state.rs:1",
+                "file-size-ratchet@v/diorama/src/metal/passes.rs:1",
+                "file-size-ratchet@v/shiki/src/highlighter/engine.rs:1",
+                "file-size-ratchet@v/term/src/links/file.rs:1",
             ]
         );
     }

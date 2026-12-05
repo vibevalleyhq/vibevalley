@@ -11,8 +11,8 @@ use vibevalley_protocol::{BizCode, Caller, Envelope, NoteType};
 use vibevalley_server::Server as _;
 
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
@@ -36,7 +36,7 @@ fn last_message(call: &dyn Fn(&str, Value) -> Envelope, channel: &str) -> Value 
 
 #[test]
 fn directory_notes_all_4_types_guides_versions_and_refusals() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path());
     let hub = started.router().clone();

@@ -20,7 +20,7 @@
 ## 8.3 状态、键盘与多语言
 
 - **状态只读与显式模型**：TS 组件不应推算工单阶段、作物状态或排队位置；缺字段应改 `crates/protocol/src/contract/` 与 Rust `reduce` 后跑 `just gen-protocol`。复杂交互应抽入纯函数模型（`closeFlow.ts`/`draftSubmit.ts`/`libraryView.ts`），销毁用 `ConfirmButton`，发消息与建单用 `createAct`/`newSendKey` 防重放，不应硬编码睡眠等待。
-- **键盘与词典**：可点击 `<View>` 应配 `role="button"`、`accessibilityLabel` 与 `focus-visible:outline-2 focus-visible:outline-focus`；新快捷键应登记 `apps/mac/ui/design/shortcuts.ts`（入 `ShortcutSheet`）。用户可见文案应录入 `crates/i18n/locales/{zh,en}/` 并以 `t("key")` 调用。
+- **键盘与词典**：可点击 `<View>` 应配 `role="button"`、`accessibilityLabel` 与 `focus-visible:outline-2 focus-visible:outline-focus`；新快捷键应登记 `apps/mac/ui/design/shortcuts.ts`（入 `ShortcutSheet`）。用户可见文案应录入 `crates/core/locales/{zh,en}/` 并以 `t("key")` 调用。
 
 ## 8.4 提交前自查清单
 

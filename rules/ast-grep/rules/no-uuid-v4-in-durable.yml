@@ -1,10 +1,10 @@
 id: no-uuid-v4-in-durable
 language: Rust
 severity: error
-message: "Using `Uuid::new_v4()` in `crates/agent/brain/src/durable/` is forbidden; use `v_core::id::new_v7()` for time-ordered durable IDs."
+message: "Using `Uuid::new_v4()` in `v/agent/src/durable/` is forbidden; use `v_core::id::new_v7()` for time-ordered durable IDs."
 note: "Time-ordered UUID v7 identifiers keep durable event, run, and step records monotonically sortable across Memory, JSONL, and SeaORM backends."
 files:
-  - "crates/agent/brain/src/durable/**/*.rs"
+  - "v/agent/src/durable/**/*.rs"
 rule:
   any:
     - pattern: "Uuid::new_v4()"

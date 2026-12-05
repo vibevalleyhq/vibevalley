@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollStrategy, UniformListScrollHandle, Window};
 use nsh_platform_gpui::{App as NshApp, AppOptions, AppView, Appearance};
-use vibevalley_files::FileContent;
+use v_vfs::FileContent;
 
 use crate::host::EditorTarget;
 use crate::theme::Ui;
@@ -210,7 +210,7 @@ impl FileViewer {
         let path = self.path.clone();
         let is_html = is_html_path(&path);
         let task = cx.background_spawn(async move {
-            match vibevalley_files::load_file(&path, MAX_BYTES) {
+            match v_vfs::load_file(&path, MAX_BYTES) {
                 Ok(FileContent::Text { text, language }) => {
                     let lines = prepare(&text, language.as_ref());
                     let html_doc = is_html.then(|| Arc::<str>::from(build_html_preview_document(&text)));

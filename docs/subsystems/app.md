@@ -15,7 +15,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `apps/mac/src/`、`apps/mac/crates/` | GPUI 窗口外壳、`hosted/`（`nsh` 引擎与桥）、`update/`、`debug/`（VDP）、`applet/` 与独占支撑 crate（`diorama`/`terminal`/`workspace`） |
+| `apps/mac/src/`、`crates/workspace/` | GPUI 窗口外壳、`hosted/`（`nsh` 引擎与桥）、`update/`、`debug/`（VDP）、`applet/` 与独占支撑 crate（`diorama`/`terminal`/`workspace`） |
 | `apps/mac/ui/` | 双入口 TSX（`App.tsx` 工作台、`ShellApp.tsx` 壳面板），单向依赖 `infra → design → features → {app, farm, workspace}` |
 | `crates/rich/` | 原生富内容组件（`VvMarkdown`、`VvIcon`、`VvI18n`、离线程代码块/图表/白板） |
 | `apps/mobile/`、`apps/island/`、`apps/shim/` | 独立移动端、Swift 灵动岛与轻应用 WebView/GPU 宿主 |

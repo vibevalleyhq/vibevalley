@@ -112,7 +112,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        let no_project = || vibevalley_i18n::t("desktop.terminal.noProject", &[]);
+        let no_project = || vibevalley_core::i18n::t("desktop.terminal.noProject", &[]);
         self.workspace.terminal_notice = None;
         let mut spec = SpawnSpec::shell(cwd);
         spec.title = title.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
@@ -245,7 +245,7 @@ impl Shell {
         }
         spec.hooks = resolved_hooks;
         let history_dir = terminal_history_dir();
-        vibevalley_terminal::history::configure_env(&mut spec.env, &history_dir.join("zdotdir"), &terminal_history_path_in(&history_dir, id));
+        v_term::history::configure_env(&mut spec.env, &history_dir.join("zdotdir"), &terminal_history_path_in(&history_dir, id));
         let cwd = spec.cwd.clone();
         let initial_title = spec.title.clone();
         let view = cx.new(|cx| TerminalView::new(spec, cx));
@@ -312,7 +312,7 @@ impl Shell {
                             .unwrap_or("VibeValley")
                             .to_string();
                         let display = crate::terminal::agent_display_name(agent, label);
-                        let body = vibevalley_i18n::t("desktop.terminal.agentTurnDone", &[("agent", display.into())]);
+                        let body = vibevalley_core::i18n::t("desktop.terminal.agentTurnDone", &[("agent", display.into())]);
                         Self::bg(
                             cx,
                             move || crate::host::notify(&title, &body),
@@ -342,10 +342,10 @@ impl Shell {
         TerminalSlot { view, _sub: sub }
     }
 
-    fn open_terminal_link(&mut self, target: vibevalley_terminal::LinkTarget, owner: ProjectId, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_terminal_link(&mut self, target: v_term::LinkTarget, owner: ProjectId, window: &mut Window, cx: &mut Context<Self>) {
         match target {
-            vibevalley_terminal::LinkTarget::Url(url) => cx.open_url(&url),
-            vibevalley_terminal::LinkTarget::File { path, line, col: _ } => {
+            v_term::LinkTarget::Url(url) => cx.open_url(&url),
+            v_term::LinkTarget::File { path, line, col: _ } => {
                 let project_root = self
                     .workspace
                     .ws

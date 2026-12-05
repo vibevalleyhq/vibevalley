@@ -141,12 +141,12 @@ fn regression_all_rich_ui_i18n_keys_resolve_in_zh_and_en() {
             "web.base.rich.less",
             "web.base.rich.diagram",
         ] {
-            let value = vibevalley_i18n::t_in(lang, key, &[]);
+            let value = vibevalley_core::i18n::t_in(lang, key, &[]);
             assert!(!value.starts_with("web."), "{lang} key {key} resolved to raw key {value:?}");
         }
-        let lines = vibevalley_i18n::t_in(lang, "web.base.rich.lines", &[("n", 24i64.into())]);
+        let lines = vibevalley_core::i18n::t_in(lang, "web.base.rich.lines", &[("n", 24i64.into())]);
         assert!(!lines.starts_with("web."), "{lang} lines resolved to {lines:?}");
-        let failed = vibevalley_i18n::t_in(lang, "web.base.rich.diagramFailed", &[("why", "syntax".into())]);
+        let failed = vibevalley_core::i18n::t_in(lang, "web.base.rich.diagramFailed", &[("why", "syntax".into())]);
         assert!(!failed.starts_with("web."), "{lang} diagramFailed resolved to {failed:?}");
     }
 }
@@ -162,7 +162,7 @@ fn rich_preview_modal_i18n_keys_resolve_in_zh_and_en() {
             "web.base.rich.zoomOut",
             "web.base.rich.zoomReset",
         ] {
-            let value = vibevalley_i18n::t_in(lang, key, &[]);
+            let value = vibevalley_core::i18n::t_in(lang, key, &[]);
             assert!(!value.starts_with("web."), "{lang} key {key} resolved to raw key {value:?}");
         }
     }

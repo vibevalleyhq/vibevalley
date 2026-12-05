@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use v_core::sync::Mutex;
-use vibevalley_oar::Registry;
+use v_oar::Registry;
 use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, PublishPlatform, PullRequestState};
 
 use super::publish::{Answer, HostRun, Publisher};
@@ -90,7 +90,7 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = test_context(dir.path()).await;
     let mut reg = Registry::new();
-    reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    reg.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
         .await
         .unwrap();
@@ -347,7 +347,7 @@ async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_crede
     use crate::repo::GitHubRest;
     use crate::setting::Secret;
 
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let router = v_net::web::Router::new()
         .route(
             "/repos/acme/demo/pulls/12",

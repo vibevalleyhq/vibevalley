@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     AcceptanceCheck, AcceptancePreset, ActorKind, BacklogTriageSuggestInput, Caller, Deliverable, DeliveryReceipt, HumanPauseSource, Issue, IssueAnswer,
     IssueDigestGetInput, IssueFilter, IssueMandate, IssueRefineInput, IssueRelation, IssueReportMemory, IssueReviewInput, IssueStatus, IssueStatusUpdateInput,

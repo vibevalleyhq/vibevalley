@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use vibevalley_protocol::{BizCode, Caller, Envelope};
 
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),

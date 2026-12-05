@@ -1,0 +1,33 @@
+[package]
+name = "v-gfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "v framework 2D graphics: Vello-style sparse-strip Metal rasterizer, Dolly 2D motion engine, and rough marks geometry"
+
+[dependencies]
+roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+v-core = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = [
+  "MTLBuffer",
+  "MTLCommandBuffer",
+  "MTLCommandEncoder",
+  "MTLCommandQueue",
+  "MTLComputeCommandEncoder",
+  "MTLComputePipeline",
+  "MTLDataType",
+  "MTLDevice",
+  "MTLFunctionConstantValues",
+  "MTLLibrary",
+  "MTLPixelFormat",
+  "MTLResource",
+  "MTLSampler",
+  "MTLTexture",
+  "MTLTypes",
+] }

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use vibevalley_oar::SessionOptions;
-use vibevalley_oar::scripted::ScriptedRuntime;
+use v_oar::SessionOptions;
+use v_oar::scripted::ScriptedRuntime;
 use vibevalley_protocol::{Caller, MachineMcpRequest};
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
@@ -40,10 +40,10 @@ fn upload_text_attachment(app: &vibevalley_server::App, name: &str, bytes: &[u8]
 
 #[test]
 fn a_helper_calls_its_tools_through_the_door_it_was_given() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -319,9 +319,9 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
 
 #[test]
 fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -432,11 +432,11 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
 
 #[test]
 fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
 
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -503,7 +503,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
 
     // Reopen server and reconnect the persisted workspace session (triggers `launch_workspace_agent_async`).
     let (reopened_tx, reopened_rx) = std::sync::mpsc::channel();
-    let mut registry2 = vibevalley_oar::Registry::new();
+    let mut registry2 = v_oar::Registry::new();
     registry2.register(Arc::new(Recording::new(ScriptedRuntime::demo(), reopened_tx)));
     let app2 = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -538,10 +538,10 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
 
 #[test]
 fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -625,7 +625,7 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
 #[test]
 fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),

@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use vibevalley_i18n::{maybe, t};
+use vibevalley_core::i18n::{maybe, t};
 use vibevalley_protocol::{DEFAULT_ORCHESTRATOR, EVERYONE, Embed};
 
 use vibevalley_protocol::LOCAL_USER_PARTICIPANT as LOCAL_USER_WIRE;

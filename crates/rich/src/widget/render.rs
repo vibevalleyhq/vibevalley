@@ -7,7 +7,7 @@ use nsh_base::{SliderValue, slider, switch};
 use nsh_core::element::{ImageSrc, input};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 
 use crate::chart::vv_chart;
 use crate::diagram::vv_diagram;

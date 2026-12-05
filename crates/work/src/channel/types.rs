@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     Actor, AgentRole, ApiError, Attachment, BizCode, ChannelCommand, ChannelType, ChatMessage, Embed, MessageKind, NoteCard, NoteViewContext, Notify, Outcome,
     ParticipantId, Reaction, Spent, SubjectKind,

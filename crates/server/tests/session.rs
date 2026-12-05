@@ -116,7 +116,7 @@ fn test_ctx(home: &std::path::Path) -> Arc<Context> {
 
 #[test]
 fn a_log_is_kept_read_back_and_only_grows() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let ctx = test_ctx(home.path());
     let tr = Trajectory::open(vibevalley_server::agent::runtime::runtime_host(ctx.clone(), None));
@@ -186,10 +186,10 @@ fn until<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
 
 #[test]
 fn a_sent_issue_is_logged_listed_and_watched() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app: App = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             link_previews: true,
@@ -261,10 +261,10 @@ fn a_sent_issue_is_logged_listed_and_watched() {
 
 #[test]
 fn session_telemetry_rolls_up_without_migrations() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app: App = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             link_previews: true,
@@ -325,8 +325,8 @@ fn session_telemetry_rolls_up_without_migrations() {
     });
     v_core::rt::block_on(app.close());
 
-    let mut registry2 = vibevalley_oar::Registry::new();
-    registry2.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry2 = v_oar::Registry::new();
+    registry2.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app2: App = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             link_previews: true,
@@ -358,10 +358,10 @@ fn session_telemetry_rolls_up_without_migrations() {
 
 #[test]
 fn session_compact_and_run_code_respect_runtime_capabilities() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app: App = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             link_previews: true,

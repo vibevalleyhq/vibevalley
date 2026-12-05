@@ -3,11 +3,11 @@ use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
 use tracing::Instrument as _;
+use v_agent::ai::CancelToken;
+use v_agent::durable::Error as DurableError;
+use v_agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
 use v_core::sync::CancellationToken;
-use vibevalley_agent::ai::CancelToken;
-use vibevalley_agent::durable::Error as DurableError;
-use vibevalley_agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalResolveInput,
     SessionCompactResult, SessionController, SessionRunCodeInput, SessionRunCodeResult,
@@ -54,7 +54,7 @@ impl Orchestrator {
         });
     }
 
-    pub async fn open(mut p: Parts) -> vibevalley_agent::durable::Result<Arc<Orchestrator>> {
+    pub async fn open(mut p: Parts) -> v_agent::durable::Result<Arc<Orchestrator>> {
         let store = p.runtime.durable_store().clone();
         let pending = p.pending_execution.take();
         let o = Arc::new_cyclic(|weak| {
@@ -405,11 +405,11 @@ impl Orchestrator {
         };
         me.route.set(route.clone());
         let cannot_reason = if self.client.is_none() && !self.setting.has_any_chat_key() {
-            Some(vibevalley_i18n::t("server.orchestrator.noKey", &[]))
+            Some(vibevalley_core::i18n::t("server.orchestrator.noKey", &[]))
         } else {
             match self.model_of(&me.id) {
                 Ok(_) => None,
-                Err(why) => Some(vibevalley_i18n::t("server.orchestrator.cannotStart", &[("why", why.into())])),
+                Err(why) => Some(vibevalley_core::i18n::t("server.orchestrator.cannotStart", &[("why", why.into())])),
             }
         };
         if let Some(why) = cannot_reason {
@@ -495,7 +495,7 @@ impl Orchestrator {
             return map_manual_compact(id, res);
         }
         let session = self.require_open_session(id, session).await?;
-        if session.runtime != vibevalley_agent::runtime::ID {
+        if session.runtime != v_agent::runtime::ID {
             self.runtime.session_engine().compact_live(id).await?;
             return Ok(compact_result(id, true, None, None));
         }
@@ -550,7 +550,7 @@ impl Orchestrator {
             id.to_owned()
         } else {
             let session = self.require_open_session(id, session).await?;
-            if session.runtime != vibevalley_agent::runtime::ID {
+            if session.runtime != v_agent::runtime::ID {
                 return Err(ApiError::new(
                     BizCode::RuntimeRefused,
                     t("server.session.codemode.unsupportedRuntime", &[("runtime", session.runtime.into())]),

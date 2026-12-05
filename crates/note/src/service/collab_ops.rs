@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 use v_core::crypt::sha256_hex;
 use v_core::queue::Sink;
 use vibevalley_core::error::ApiResultExt as _;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
     NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryCompactRequest, NoteHistoryEntry,

@@ -42,7 +42,7 @@ impl Shell {
                 Err(missing) => {
                     reply.send(refusal(
                         BizCode::Refused,
-                        vibevalley_i18n::t("desktop.files.missingInWorktree", &[("path", missing.into())]),
+                        vibevalley_core::i18n::t("desktop.files.missingInWorktree", &[("path", missing.into())]),
                     ));
                 }
             }

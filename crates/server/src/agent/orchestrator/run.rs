@@ -1,10 +1,10 @@
 use std::sync::atomic::Ordering;
 
 use tokio::sync::mpsc;
-use vibevalley_agent::{AgentEvent, TurnOutcome};
+use v_agent::{AgentEvent, TurnOutcome};
+use v_oar::BoxFuture;
 use vibevalley_core::SliceMask;
-use vibevalley_i18n::t;
-use vibevalley_oar::BoxFuture;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{Doing, NoticeLevel, ORCHESTRATOR_RUNTIME, Outcome, Phase, PhaseResting, PhaseWorking, SessionAction, SessionEventType};
 
 use super::execution::RunSink;
@@ -15,12 +15,12 @@ use crate::agent::tool::Route;
 use crate::channel::{Chat, Posting};
 
 v_core::mirror_enum!(
-    fn outcome_to_stop_reason(Outcome) -> vibevalley_oar::StopReason {
+    fn outcome_to_stop_reason(Outcome) -> v_oar::StopReason {
         Completed,
     }
     extra {
-        Outcome::Interrupted => vibevalley_oar::StopReason::Aborted,
-        Outcome::Failed => vibevalley_oar::StopReason::Error,
+        Outcome::Interrupted => v_oar::StopReason::Aborted,
+        Outcome::Failed => v_oar::StopReason::Error,
     }
 );
 
@@ -36,7 +36,7 @@ pub(super) struct Run<'a> {
     /// The live answers this turn's words also go to, read out as they are.
     pub(super) ports: Vec<mpsc::Sender<String>>,
     /// Per-turn `oar-voyage/3` JSONL recorder (`<home>/records/<id>.jsonl`).
-    recorder: Option<vibevalley_oar::record::Recorder>,
+    recorder: Option<v_oar::record::Recorder>,
     record_seq: u64,
 }
 
@@ -45,7 +45,7 @@ impl<'a> Run<'a> {
         Self::start(o, me, route, format!("run-{}", uuid::Uuid::now_v7()), None).await
     }
 
-    async fn open_recorder(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<vibevalley_oar::record::Recorder> {
+    async fn open_recorder(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<v_oar::record::Recorder> {
         let dir = vibevalley_env::home::records_dir(&o.home);
         tokio::fs::create_dir_all(&dir).await.ok()?;
         let path = dir.join(format!("{id}.jsonl"));
@@ -53,8 +53,8 @@ impl<'a> Run<'a> {
         let root = o.repo.root().to_path_buf();
         let model_owned = model.map(str::to_string);
         v_core::task::blocking(move || {
-            let file = vibevalley_oar::record::open_file(Some(&path)).ok()??;
-            vibevalley_oar::record::Recorder::start(Some(file), ORCHESTRATOR_RUNTIME, &id_owned, &root, model_owned.as_deref())
+            let file = v_oar::record::open_file(Some(&path)).ok()??;
+            v_oar::record::Recorder::start(Some(file), ORCHESTRATOR_RUNTIME, &id_owned, &root, model_owned.as_deref())
         })
         .await
     }
@@ -90,17 +90,17 @@ impl<'a> Run<'a> {
         self.o.runtime.trajectory().record_step(&self.me.id, "", step);
     }
 
-    fn record_event(&mut self, event: &vibevalley_oar::Event) {
+    fn record_event(&mut self, event: &v_oar::Event) {
         let Some(rec) = self.recorder.as_mut() else { return };
-        let mut row = vibevalley_oar::voyage::Record::event(self.me.id.clone(), event);
+        let mut row = v_oar::voyage::Record::event(self.me.id.clone(), event);
         row.seq = self.record_seq;
         self.record_seq += 1;
         row.span_id = self.run.clone();
         let _ = rec.write(&row);
     }
 
-    fn agent(&mut self, kind: vibevalley_oar::EventKind) {
-        let event = vibevalley_oar::Event {
+    fn agent(&mut self, kind: v_oar::EventKind) {
+        let event = v_oar::Event {
             seq: 0,
             agent_path: vec![],
             at_ms: self.o.ctx.now() as u64,
@@ -111,11 +111,11 @@ impl<'a> Run<'a> {
     }
 
     pub(super) async fn asked(&mut self, text: &str) {
-        let turn_started = vibevalley_oar::Event {
+        let turn_started = v_oar::Event {
             seq: 0,
             agent_path: vec![],
             at_ms: self.o.ctx.now() as u64,
-            kind: vibevalley_oar::EventKind::TurnStarted { prompt: text.into() },
+            kind: v_oar::EventKind::TurnStarted { prompt: text.into() },
         };
         self.record_event(&turn_started);
         if self
@@ -194,7 +194,7 @@ impl<'a> Run<'a> {
     }
 
     pub(super) async fn on(&mut self, e: AgentEvent) {
-        use vibevalley_oar::EventKind as K;
+        use v_oar::EventKind as K;
         match e {
             AgentEvent::TextDelta { delta } => {
                 if self.said.is_empty() {
@@ -241,7 +241,7 @@ impl<'a> Run<'a> {
         }
     }
 
-    pub(super) async fn finish(mut self, outcome: vibevalley_agent::Result<TurnOutcome>) {
+    pub(super) async fn finish(mut self, outcome: v_agent::Result<TurnOutcome>) {
         self.say().await;
         let outcome = match outcome {
             Ok(TurnOutcome::Completed) => Outcome::Completed,
@@ -258,13 +258,13 @@ impl<'a> Run<'a> {
             }
         };
         let stop_reason = outcome_to_stop_reason(outcome);
-        self.record_event(&vibevalley_oar::Event {
+        self.record_event(&v_oar::Event {
             seq: 0,
             agent_path: vec![],
             at_ms: self.o.ctx.now() as u64,
-            kind: vibevalley_oar::EventKind::TurnFinished {
+            kind: v_oar::EventKind::TurnFinished {
                 reason: stop_reason,
-                usage: vibevalley_oar::Usage::default(),
+                usage: v_oar::Usage::default(),
             },
         });
         self.step(Step::RunEnded {

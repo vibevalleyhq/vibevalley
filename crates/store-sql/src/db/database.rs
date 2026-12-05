@@ -130,7 +130,7 @@ async fn backup_sqlite_before_migration(pool: &SqlPool, db_path: &Path, force_ba
     }
     if !force_backup {
         let server_pending = migration::has_pending_migrations(pool).await?;
-        let durable_pending = vibevalley_agent::durable::migration::has_pending_migrations(pool)
+        let durable_pending = v_agent::durable::migration::has_pending_migrations(pool)
             .await
             .map_err(|e| DbError::custom(e.to_string()))?;
         if !server_pending && !durable_pending {
@@ -178,7 +178,7 @@ pub struct Database {
     write_pool: SqlPool,
     seq: SeqAllocator,
     sql_outbox: SqlOutbox,
-    durable: Mutex<Option<vibevalley_agent::durable::Store>>,
+    durable: Mutex<Option<v_agent::durable::Store>>,
     metrics: Arc<QueryMetrics>,
     optimize_cancel: CancellationToken,
     optimize_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -201,9 +201,7 @@ async fn run_migrations_and_verify(pool: &SqlPool, backend: DbBackend, db_path: 
     }
     tracing::info!(backend = ?backend, path = ?db_path, "running database migrations");
     migration::up(pool).await?;
-    vibevalley_agent::durable::migration::up(pool)
-        .await
-        .map_err(|e| DbError::custom(e.to_string()))?;
+    v_agent::durable::migration::up(pool).await.map_err(|e| DbError::custom(e.to_string()))?;
 
     if let Err(err) = verify::verify_schema(pool, backend, db_path).await {
         if let Some(report) = err.schema_mismatch() {
@@ -367,19 +365,16 @@ impl Database {
     }
 
     /// Returns the process-wide `durable::Store` handle backed by this [`Database`].
-    pub async fn durable(&self) -> vibevalley_agent::durable::Result<vibevalley_agent::durable::Store> {
+    pub async fn durable(&self) -> v_agent::durable::Result<v_agent::durable::Store> {
         if let Some(store) = self.durable.lock().clone() {
             return Ok(store);
         }
         let store = match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
-                vibevalley_agent::durable::Store::from_sql_pools(self.write_pool.clone(), Some(self.read_pool.clone()), vibevalley_agent::durable::now_ms)
-                    .await?
+                v_agent::durable::Store::from_sql_pools(self.write_pool.clone(), Some(self.read_pool.clone()), v_agent::durable::now_ms).await?
             }
             #[cfg(feature = "postgres")]
-            DbBackendState::Postgres => {
-                vibevalley_agent::durable::Store::from_sql_pools(self.write_pool.clone(), None, vibevalley_agent::durable::now_ms).await?
-            }
+            DbBackendState::Postgres => v_agent::durable::Store::from_sql_pools(self.write_pool.clone(), None, v_agent::durable::now_ms).await?,
         };
         let mut slot = self.durable.lock();
         if let Some(existing) = slot.as_ref() {

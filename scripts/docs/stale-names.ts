@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 const TS_DIRS = ["apps/mac/ui/app", "apps/mac/ui/features", "apps/mac/ui/design", "apps/mac/ui/infra", "apps/mac/ui/farm", "packages/protocol/src"];
-// The native port keeps oar's and its own Rust/workspace words where rules do not name `dirs`.
-const NATIVE_DIRS = ["crates", "apps/mac/src", "apps/mac/ui"];
+// The native port keeps v/'s, crates/', and its own Rust/workspace words where rules do not name `dirs`.
+const NATIVE_DIRS = ["v", "crates", "apps/mac/src", "apps/mac/ui"];
 const DIRS = [...TS_DIRS, ...NATIVE_DIRS];
 const GLOB_DIRS = ["packages/protocol/src", ...NATIVE_DIRS];
 
@@ -271,7 +271,7 @@ const RULES: readonly Rule[] = [
     name: "a word list for an issue's or a session's state outside the protocol's rules",
     pattern:
       /(?<!Partial<)Record<(Outcome|StuckReason|IssueStatus|IssueStageKind|IssueAct|Landing|IssueCanceled|Deliverable|SessionClose|Priority), string>|\bcompleted: "做完|\binterrupted: "(叫停|被叫停|停下)/u,
-    says: "the shared catalog's words (crates/i18n/locales/*/shared.json: status, attention, stuck, act, outcome, delivered, canceled, deliverable, priority): say a sentence with them, do not keep another list",
+    says: "the shared catalog's words (crates/core/locales/*/shared.json: status, attention, stuck, act, outcome, delivered, canceled, deliverable, priority): say a sentence with them, do not keep another list",
     except: /^packages\/protocol\/src\/rules\//u,
   },
 
@@ -420,7 +420,7 @@ const RULES: readonly Rule[] = [
 ];
 
 // A catalog says what the user reads, in the glossary's words (docs/README.md).
-const userWords = (source: string) => source.startsWith("crates/i18n/locales/");
+const userWords = (source: string) => source.startsWith("crates/core/locales/");
 const han = /\p{Script=Han}/u;
 const COMPILED_RULES = RULES.map((rule) => ({ ...rule, hasHan: han.test(rule.pattern.source) }));
 
@@ -448,7 +448,7 @@ function placeOf(ns: string): string {
 export function staleNamesIn(source: string, text: string): string[] {
   const hits: string[] = [];
   const isCatalog = userWords(source);
-  const file = source.startsWith("crates/i18n/locales/") ? placeOf(source.split("/").pop()!.slice(0, -".json".length)) : source;
+  const file = source.startsWith("crates/core/locales/") ? placeOf(source.split("/").pop()!.slice(0, -".json".length)) : source;
   const defaultInScope = isCatalog || TS_DIRS.some((dir) => file.startsWith(dir + "/"));
   const scopedRules = COMPILED_RULES.filter((rule) => {
     const inScope = rule.dirs ? rule.dirs.some((dir) => file.startsWith(dir + "/")) : defaultInScope;
@@ -470,12 +470,12 @@ export function staleNamesIn(source: string, text: string): string[] {
 }
 
 if (import.meta.main) {
-  for (const dir of [...DIRS, "crates/i18n/locales"]) {
+  for (const dir of [...DIRS, "crates/core/locales"]) {
     if (!existsSync(resolve(root, dir))) {
       throw new Error(`stale-names: expected directory does not exist: ${dir}`);
     }
   }
-  const catalogs = globSync("crates/i18n/locales/*/*.json", { cwd: root }).toSorted();
+  const catalogs = globSync("crates/core/locales/*/*.json", { cwd: root }).toSorted();
   const files = [
     ...new Set(
       GLOB_DIRS.flatMap((dir) =>

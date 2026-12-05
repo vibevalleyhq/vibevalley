@@ -4,8 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 use v_core::crypt::{Digest as _, Sha256};
+use vibevalley_core::i18n::{locale as current_locale, t, t_in};
 use vibevalley_core::rules::actor_role_of;
-use vibevalley_i18n::{locale as current_locale, t, t_in};
 use vibevalley_protocol::{
     AgentRole, Channel, ChannelType, ChatMessage, ConnectorID, Issue, IssueStageKind, MessageKind, Millis, Outcome, Session, Spent, StuckReason,
 };
@@ -681,7 +681,7 @@ mod tests {
 
     #[test]
     fn what_waited_is_one_digest_of_first_lines() {
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let lines: Vec<String> = ["一", "二", "三", "四"].iter().map(|w| format!("【助手】\n收到：{w}\n第二行")).collect();
         assert_eq!(
             digest(&lines),

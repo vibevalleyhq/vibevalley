@@ -75,7 +75,7 @@ fn mandate(who: &Who) -> Result<MediaSource, String> {
             agent: here.agent.clone(),
             channel: here.channel.clone(),
         }),
-        _ => Err(vibevalley_i18n::t("server.media.userRequired", &[])),
+        _ => Err(vibevalley_core::i18n::t("server.media.userRequired", &[])),
     }
 }
 
@@ -83,7 +83,7 @@ pub(super) async fn image_for_who(f: &ToolRegistry, who: &Who, req: MediaImageRe
     match who {
         Who::Orchestrator(here) => {
             if !here.user {
-                return Err(vibevalley_i18n::t("server.media.userRequired", &[]));
+                return Err(vibevalley_core::i18n::t("server.media.userRequired", &[]));
             }
             let source = MediaSource::Orchestrator {
                 agent: here.agent.clone(),
@@ -97,7 +97,7 @@ pub(super) async fn image_for_who(f: &ToolRegistry, who: &Who, req: MediaImageRe
 
 pub(super) async fn understand(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<String, String> {
     let MediaSource::Orchestrator { agent, channel } = mandate(who)? else {
-        return Err(vibevalley_i18n::t("server.media.userRequired", &[]));
+        return Err(vibevalley_core::i18n::t("server.media.userRequired", &[]));
     };
     json_string(&f.note.media.start_understanding(&a.id, &agent, &channel).await.tool_msg()?)
 }

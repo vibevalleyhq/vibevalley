@@ -3,7 +3,7 @@
 //! `ctx.service.issue` without creating or touching any hidden `channel` thread.
 
 use vibevalley_core::SliceMask;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ActorRef, ApiError, BizCode, Caller, Issue, IssueComment, IssueCommentCreateInput};
 
 use super::board::Board;

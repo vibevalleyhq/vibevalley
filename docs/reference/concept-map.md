@@ -31,9 +31,9 @@
 |---|---|---|---|
 | Host、空间 | `ServerConfig`（`home`、`work_root`，`crates/server/src/app.rs` 照次序打开全部模块） | `$VIBEVALLEY_HOME`、`$VIBEVALLEY_WORK_ROOT` | — |
 | 仓库 | `Repos`（`repo.rs`），git 经 `v/core/src/git` | Space 的 `repos/` 与工单检出 `worktrees/` | 会话的 `cwd` |
-| 助手 | `Orchestrator`（`orchestrator/mod.rs`） | `agent/<档案 id>/conversation.jsonl` | 不经 oar：跑在 `crates/agent/brain/src` 的对话循环上（[VibeValley 自己的 agent](docs/subsystems/brain.md)） |
-| 档案、技能 | `Agents`（`crates/agent/runtime/src/profile/profile.rs`、`presets.rs`） | `config.json`、`agent-templates/` | — |
-| 农机 | `Agents` 的农机部分（`crates/agent/runtime/src/profile/runtime.rs`；接口仍是 `runtime.*`） | `config.json` 农机设置 | `Runtime`、`Registry` |
+| 助手 | `Orchestrator`（`orchestrator/mod.rs`） | `agent/<档案 id>/conversation.jsonl` | 不经 oar：跑在 `v/agent/src` 的对话循环上（[VibeValley 自己的 agent](docs/subsystems/brain.md)） |
+| 档案、技能 | `Agents`（`crates/agent/src/profile/profile.rs`、`presets.rs`） | `config.json`、`agent-templates/` | — |
+| 农机 | `Agents` 的农机部分（`crates/agent/src/profile/runtime.rs`；接口仍是 `runtime.*`） | `config.json` 农机设置 | `Runtime`、`Registry` |
 | 工单、父子工单 | `Board`（`crates/server/src/issue/board/mod.rs`），接口在 `issue/mod.rs` | `server.db`、`issues/` | — |
 | 帮工、一轮 | `Sessions`（`session/engine.rs`、`mailbox.rs`）与 `runs.rs`，农机经 `drivers.rs` 开会话；轨迹在 `session/journal.rs` | `server.db`（`session*`、`session_mailbox`、`session_event`）、`records/` | 一个帮工是一个 oar `Session`，一轮对应一个 turn |
 | 频道、附件 | `Chat`（`channel/mod.rs`）、`dispatch.rs`（纯受众与刹车）、`Attachments`（`attachment.rs`） | `server.db` 的 `channel*`、`channel_delivery`、`attachment` 表 | 异步投递成帮工会话里的一段话 |
@@ -44,7 +44,7 @@
 
 ## oar 那一层
 
-oar 是驱动各家编码 agent 的运行时；VibeValley 用的是它的 Rust 实现 `crates/agent/oar/src`（Claude Code、Codex、ACP、scripted 和自研的 `vibevalley`）。它的术语和 VibeValley 的用法对照：
+oar 是驱动各家编码 agent 的运行时；VibeValley 用的是它的 Rust 实现 `v/oar/src`（Claude Code、Codex、ACP、scripted 和自研的 `vibevalley`）。它的术语和 VibeValley 的用法对照：
 
 | oar | 是什么 | 我们这边用在哪 |
 |---|---|---|

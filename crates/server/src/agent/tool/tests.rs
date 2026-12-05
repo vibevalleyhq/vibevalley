@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::json;
-use vibevalley_oar::Registry;
-use vibevalley_oar::scripted::ScriptedRuntime;
+use v_oar::Registry;
+use v_oar::scripted::ScriptedRuntime;
 use vibevalley_protocol::{
     ActorKind, Agent, AgentRole, Build, CronRequest, CronWhen, CronWhenEvery, CronWhenOnce, ExecutionPolicy, Head, Look, MandateStrength, PersonaMode, Session,
     SessionController, Toolset,

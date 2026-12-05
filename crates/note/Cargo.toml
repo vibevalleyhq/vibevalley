@@ -19,7 +19,6 @@ manager = [
 v-core = { workspace = true }
 v-net = { workspace = true, optional = true }
 vibevalley-core = { workspace = true }
-vibevalley-i18n = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
 base64 = { workspace = true }

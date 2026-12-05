@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use vibevalley_i18n::{list, t};
+use crate::i18n::{list, t};
 use vibevalley_protocol::*;
 
 /// The length JavaScript gives `s.length`.

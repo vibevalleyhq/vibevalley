@@ -13,7 +13,7 @@ fn now() -> i64 {
 }
 use std::path::PathBuf;
 use tokio::sync::mpsc;
-use vibevalley_oar::{ContentBlock, PermissionDecision};
+use v_oar::{ContentBlock, PermissionDecision};
 use vibevalley_protocol::*;
 
 mod mailbox_tests {
@@ -313,8 +313,8 @@ mod journal_tests {
 
     #[test]
     fn localize_oar_error_maps_missing_api_key_with_typed_fix() {
-        let (text, fix) = localize_oar_error("no API key is set for the model", Some(vibevalley_oar::ErrorCode::MissingApiKey));
-        assert_eq!(text, vibevalley_i18n::t("server.runtime.missingApiKey", &[]));
+        let (text, fix) = localize_oar_error("no API key is set for the model", Some(v_oar::ErrorCode::MissingApiKey));
+        assert_eq!(text, vibevalley_core::i18n::t("server.runtime.missingApiKey", &[]));
         assert_eq!(fix, Some(vibevalley_protocol::Missing::DeepseekKey));
 
         let (plain_text, plain_fix) = localize_oar_error("exit status 1", None);
@@ -330,7 +330,7 @@ mod workspace_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use vibevalley_oar::{
+    use v_oar::{
         Capabilities, ControlAction, ControlOutcome, ControlStatus, Event, Installation, ModelInfo, Registry, Runtime as OarRuntime, Session as OarSession,
         SessionOptions, SessionStatus, voyage,
     };
@@ -359,7 +359,7 @@ mod workspace_tests {
             _: &'a str,
             input_id: &'a str,
             span_id: &'a str,
-        ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<ControlOutcome>> {
+        ) -> v_oar::BoxFuture<'a, v_oar::Result<ControlOutcome>> {
             Box::pin(async move {
                 Ok(ControlOutcome {
                     action,
@@ -393,28 +393,28 @@ mod workspace_tests {
             self.rx.lock().take().unwrap_or_else(|| mpsc::channel(1).1)
         }
 
-        fn prompt(&self, _: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn prompt(&self, _: Vec<ContentBlock>) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn steer(&self, _: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn steer(&self, _: Vec<ContentBlock>) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn queue(&self, _: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn queue(&self, _: Vec<ContentBlock>) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn abort(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn abort(&self) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
             self.aborts.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Ok(()) })
         }
 
-        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<()>> {
+        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> v_oar::BoxFuture<'a, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn dispose(&self) -> vibevalley_oar::BoxFuture<'_, ()> {
+        fn dispose(&self) -> v_oar::BoxFuture<'_, ()> {
             self.signal_dispose();
             Box::pin(async {})
         }
@@ -425,7 +425,7 @@ mod workspace_tests {
                 seq: 0,
                 at_ms: 0,
                 agent_path: vec![],
-                kind: vibevalley_oar::EventKind::SessionEnded,
+                kind: v_oar::EventKind::SessionEnded,
             });
         }
     }
@@ -448,7 +448,7 @@ mod workspace_tests {
             Capabilities::default()
         }
 
-        fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
+        fn installation(&self) -> v_oar::BoxFuture<'_, Installation> {
             Box::pin(async {
                 Installation::Available {
                     version: None,
@@ -457,11 +457,11 @@ mod workspace_tests {
             })
         }
 
-        fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+        fn list_models(&self) -> v_oar::BoxFuture<'_, v_oar::Result<Vec<ModelInfo>>> {
             Box::pin(async { Ok(vec![]) })
         }
 
-        fn open(&self, _: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn OarSession>>> {
+        fn open(&self, _: SessionOptions) -> v_oar::BoxFuture<'_, v_oar::Result<Arc<dyn OarSession>>> {
             let aborts = self.aborts.clone();
             let disposes = self.disposes.clone();
             Box::pin(async move {
@@ -746,9 +746,9 @@ mod engine_tests {
     use std::time::Duration;
 
     use tokio::sync::mpsc;
+    use v_agent::durable::BoxFuture;
     use v_core::sync::Mutex;
-    use vibevalley_agent::durable::BoxFuture;
-    use vibevalley_oar::{
+    use v_oar::{
         Capabilities, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation, ModelInfo, PermissionDecision, Registry,
         Runtime as OarRuntime, Session as OarSession, SessionOptions, SessionStatus, voyage,
     };
@@ -770,13 +770,7 @@ mod engine_tests {
             self.id.clone()
         }
 
-        fn control<'a>(
-            &'a self,
-            action: ControlAction,
-            _: &'a str,
-            input_id: &'a str,
-            span_id: &'a str,
-        ) -> BoxFuture<'a, vibevalley_oar::Result<ControlOutcome>> {
+        fn control<'a>(&'a self, action: ControlAction, _: &'a str, input_id: &'a str, span_id: &'a str) -> BoxFuture<'a, v_oar::Result<ControlOutcome>> {
             Box::pin(async move {
                 Ok(ControlOutcome {
                     action,
@@ -810,23 +804,23 @@ mod engine_tests {
             self.rx.lock().take().unwrap_or_else(|| mpsc::channel(1).1)
         }
 
-        fn prompt(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn prompt(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn steer(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn steer(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn queue(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn queue(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn abort(&self) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+        fn abort(&self) -> BoxFuture<'_, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
+        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> BoxFuture<'a, v_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -869,11 +863,11 @@ mod engine_tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+        fn list_models(&self) -> BoxFuture<'_, v_oar::Result<Vec<ModelInfo>>> {
             Box::pin(async { Ok(vec![]) })
         }
 
-        fn open(&self, _: SessionOptions) -> BoxFuture<'_, vibevalley_oar::Result<Arc<dyn OarSession>>> {
+        fn open(&self, _: SessionOptions) -> BoxFuture<'_, v_oar::Result<Arc<dyn OarSession>>> {
             Box::pin(async {
                 let (tx, rx) = mpsc::channel(64);
                 Ok(Arc::new(StubSession {

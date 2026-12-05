@@ -1111,9 +1111,9 @@ fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
 
 #[test]
 fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
-    use vibevalley_mcp::{
+    use v_oar::mcp::{
         EXT_SKILLS, HEADER_METHOD, HEADER_NAME, HEADER_PROTOCOL_VERSION, McpHandler, PROTOCOL_STATELESS, RequestContext, RpcError, ServerCapabilities,
-        ServerInfo, SkillCatalog, ToolCallResult, ToolDef, builtin_note_skills, dispatch_json, error_code,
+        ServerInfo, SkillCatalog, ToolCallResult, ToolDef, dispatch_json, error_code,
     };
 
     struct GatewayMcpDoor {
@@ -1133,7 +1133,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
             Some(&self.skills)
         }
 
-        fn list_tools<'a>(&'a self, _ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
+        fn list_tools<'a>(&'a self, _ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
             Box::pin(async {
                 Ok(vec![ToolDef {
                     name: "vv_note_list".into(),
@@ -1143,12 +1143,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
             })
         }
 
-        fn call_tool<'a>(
-            &'a self,
-            _ctx: &'a RequestContext,
-            name: &'a str,
-            arguments: Value,
-        ) -> vibevalley_mcp::BoxFuture<'a, Result<ToolCallResult, RpcError>> {
+        fn call_tool<'a>(&'a self, _ctx: &'a RequestContext, name: &'a str, arguments: Value) -> v_oar::mcp::BoxFuture<'a, Result<ToolCallResult, RpcError>> {
             let name = name.to_owned();
             Box::pin(async move { Ok(ToolCallResult::json(&json!({ "tool": name, "arguments": arguments }))) })
         }
@@ -1172,7 +1167,9 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         }
     }
 
-    let door = Arc::new(GatewayMcpDoor { skills: builtin_note_skills() });
+    let door = Arc::new(GatewayMcpDoor {
+        skills: crate::note::types::builtin_note_skills(),
+    });
     let server = WithPorts::shared(
         Arc::new(FakeServer::new()),
         GatewayPorts {

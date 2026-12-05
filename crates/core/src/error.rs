@@ -1,6 +1,6 @@
 //! Shared API refusal helpers (`LookIn`, `missing`, `refused`, `internal`, `ApiResultExt`).
 
-use vibevalley_i18n::{Params, t};
+use crate::i18n::{Params, t};
 use vibevalley_protocol::{ApiError, BizCode, Next};
 
 /// Hint listing where a missing resource can be inspected, and the `BizCode` a miss returns.

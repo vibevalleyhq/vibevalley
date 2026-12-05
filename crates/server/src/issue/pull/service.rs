@@ -6,7 +6,7 @@ use std::time::Duration;
 use v_core::cache::ReadThrough;
 use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, GitHubRef, PublishPlatform, PullRequest, PullRequestState, SubmitBranch};
 
 use super::super::board::Board;

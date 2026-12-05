@@ -1,10 +1,10 @@
-//! Thin server adapter projecting [`vibevalley_agent::orchestrator::InboxProjection`]
+//! Thin server adapter projecting [`v_agent::orchestrator::InboxProjection`]
 //! alerts into [`crate::context::LiveState`] and dirtying `SliceMask::INBOX`.
 
-use vibevalley_agent::durable;
-use vibevalley_agent::orchestrator::{INBOX_DOC_KIND, InboxAlert, InboxAlertKind, InboxProjection};
+use v_agent::durable;
+use v_agent::orchestrator::{INBOX_DOC_KIND, InboxAlert, InboxAlertKind, InboxProjection};
 use vibevalley_core::SliceMask;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{InboxFrom, InboxFromRuntime, InboxItem, InboxKind, InboxTarget, InboxTargetRuntime, InboxWords};
 
 use crate::context::Context;

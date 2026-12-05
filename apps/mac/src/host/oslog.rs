@@ -15,13 +15,13 @@ pub(super) fn oslog_category_index(target: &str) -> usize {
         0
     } else if target_matches(target, "vibevalley_server") {
         1
-    } else if target_matches(target, "vibevalley_oar") || target_matches(target, "vibevalley_agent") || target_matches(target, "vibevalley_machine") {
+    } else if target_matches(target, "v_oar") || target_matches(target, "v_agent") || target_matches(target, "vibevalley_agent::machine") {
         2
     } else if target_matches(target, "vibevalley_core") {
         3
     } else if target_matches(target, "v_core::git") {
         4
-    } else if target_matches(target, "vibevalley_files") {
+    } else if target_matches(target, "v_vfs") {
         5
     } else if target_matches(target, "vibevalley_rich") {
         6

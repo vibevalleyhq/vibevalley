@@ -20,7 +20,7 @@ required-features = ["eval"]
 
 [features]
 default = []
-eval = ["dep:vibevalley-agent"]
+eval = ["dep:v-agent"]
 
 [dependencies]
 v-core = { workspace = true }
@@ -33,10 +33,10 @@ serde_json = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vibevalley-agent = { workspace = true, optional = true }
+v-agent = { workspace = true, optional = true }
 vibevalley-core = { workspace = true }
 vibevalley-note = { workspace = true }
-vibevalley-oar = { workspace = true }
+v-oar = { workspace = true }
 vibevalley-protocol = { workspace = true, features = ["clap"] }
 vibevalley-env = { workspace = true }
 which = { workspace = true }

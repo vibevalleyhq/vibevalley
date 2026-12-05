@@ -60,7 +60,7 @@ impl Board {
             let att = map.get(id).cloned().ok_or_else(|| {
                 BoardError::Api(ApiError::new(
                     BizCode::NotFound,
-                    vibevalley_i18n::t("server.attachment.noAttachment", &[("id", id.clone().into())]),
+                    vibevalley_core::i18n::t("server.attachment.noAttachment", &[("id", id.clone().into())]),
                 ))
             })?;
             out.push(att);

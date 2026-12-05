@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use vibevalley_i18n::t;
-use vibevalley_oar::McpServer;
+use v_oar::McpServer;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{Agent, AgentExecutionMode, AgentRole, ApiError, BizCode, Deliverable, Issue, MCPServer, Next, PersonaMode, RuntimeRef, Skill};
 
 use crate::BoxFuture;

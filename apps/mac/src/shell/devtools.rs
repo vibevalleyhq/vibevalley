@@ -757,7 +757,7 @@ impl Shell {
                     .text_color(colors.bg)
                     .font_family(mono.clone())
                     .text_xs()
-                    .child(vibevalley_i18n::t("desktop.devtools.inspectingHint", &[])),
+                    .child(vibevalley_core::i18n::t("desktop.devtools.inspectingHint", &[])),
             );
         }
         if let Some(sel) = hit

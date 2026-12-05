@@ -5,8 +5,8 @@
 
 use std::sync::{Arc, Weak};
 
-use vibevalley_agent::durable::BoxFuture;
-use vibevalley_oar::{Registry, StopReason};
+use v_agent::durable::BoxFuture;
+use v_oar::{Registry, StopReason};
 use vibevalley_protocol::{Issue, Outcome, Session, SessionClose};
 
 use super::super::execution_port::{
@@ -530,7 +530,7 @@ impl Board {
         if let Err(err) = sessions.end_run(&session.id, outcome, &said_back, spent.clone()).await {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to record run end");
         }
-        let name = |key: &str, extra: (&str, String)| vibevalley_i18n::t(key, &[("name", session.name.clone().into()), (extra.0, extra.1.into())]);
+        let name = |key: &str, extra: (&str, String)| vibevalley_core::i18n::t(key, &[("name", session.name.clone().into()), (extra.0, extra.1.into())]);
         let mut drafted_standards: Option<Vec<String>> = None;
         let (told, final_change) = match read {
             Ok(draft) => {

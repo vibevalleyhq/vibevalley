@@ -8,7 +8,7 @@ use gpui::{
     App, AppContext as _, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     ParentElement as _, Pixels, Point, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use vibevalley_terminal::{Mods, ResolvedTerminalHooks, Snapshot, SpawnOptions, TermEvent, TermSession, TermSize};
+use v_term::{Mods, ResolvedTerminalHooks, Snapshot, SpawnOptions, TermEvent, TermSession, TermSize};
 
 use super::element::{Geometry, RowCache, TerminalElement};
 use super::keys;
@@ -46,12 +46,12 @@ pub struct TerminalView {
     /// Left button went down inside the grid (selection or reported drag).
     pub(super) dragging: bool,
     /// Cell where a click started, and whether its selection is still unstarted.
-    pub(super) drag_anchor: Option<(vibevalley_terminal::Point, bool)>,
+    pub(super) drag_anchor: Option<(v_term::Point, bool)>,
     /// Cell where a plain (non-Cmd, non-Shift) single click started when no
     /// selection was active; cleared as soon as the pointer drags to another cell.
-    pub(super) plain_click_cell: Option<vibevalley_terminal::Point>,
-    pub(super) hovered_cell: Option<vibevalley_terminal::Point>,
-    pub(super) hover_eval_key: Option<(u64, vibevalley_terminal::Point, bool)>,
+    pub(super) plain_click_cell: Option<v_term::Point>,
+    pub(super) hovered_cell: Option<v_term::Point>,
+    pub(super) hover_eval_key: Option<(u64, v_term::Point, bool)>,
     pub(super) hovered_link: Option<HoveredLink>,
     pub(super) preview_gen: u64,
     pub(super) image_preview: Option<preview::ImagePreview>,
@@ -319,8 +319,8 @@ impl TerminalView {
 
     pub fn send_line(&mut self, line: &str) {
         self.send_text(line);
-        self.input(Input::Key(vibevalley_terminal::KeyInput {
-            key: vibevalley_terminal::Key::Enter,
+        self.input(Input::Key(v_term::KeyInput {
+            key: v_term::Key::Enter,
             mods: Mods::default(),
             text: None,
         }));
@@ -658,8 +658,8 @@ impl TerminalView {
 
     fn clear(&mut self, _: &Clear, _: &mut Window, _cx: &mut Context<Self>) {
         if let Some(session) = self.session() {
-            session.send_key(vibevalley_terminal::KeyInput {
-                key: vibevalley_terminal::Key::Char("l".into()),
+            session.send_key(v_term::KeyInput {
+                key: v_term::Key::Char("l".into()),
                 mods: Mods { ctrl: true, ..Mods::default() },
                 text: None,
             });

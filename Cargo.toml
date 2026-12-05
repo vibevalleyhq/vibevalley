@@ -4,36 +4,29 @@ members = [
   "v/core",
   "v/net",
   "v/db",
+  "v/vfs",
+  "v/term",
+  "v/oar",
+  "v/agent",
+  "v/shiki",
+  "v/pele",
+  "v/gfx",
+  "v/diorama",
   "crates/protocol",
   "crates/env",
-  "crates/mcp",
-  "crates/i18n",
-  "crates/note",
   "crates/core",
-  "crates/farm",
+  "crates/note",
+  "crates/agent",
   "crates/media",
+  "crates/farm",
   "crates/work",
-  "crates/files",
-  "crates/agent/brain",
-  "crates/agent/oar",
-  "crates/agent/machine",
-  "crates/agent/runtime",
   "crates/store-sql",
-  "crates/realtime",
-  "crates/server",
-  "crates/cli",
-  "crates/motion",
-  "crates/raster",
   "crates/rich",
   "crates/whiteboard",
-  "crates/engines/onig",
-  "crates/engines/pele",
-  "crates/engines/shiki",
-  "crates/engines/export",
+  "crates/workspace",
+  "crates/server",
+  "crates/cli",
   "apps/mac",
-  "apps/mac/crates/diorama",
-  "apps/mac/crates/terminal",
-  "apps/mac/crates/workspace",
   "xtask",
 ]
 exclude = ["apps/mac/ui"]
@@ -99,37 +92,30 @@ unicode-width = "0.2.3"
 url = "2.5.9"
 usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
-vibevalley-agent = { path = "crates/agent/brain" }
+v-agent = { path = "v/agent" }
+vibevalley-agent = { path = "crates/agent" }
 vibevalley-core = { path = "crates/core" }
-vibevalley-diorama = { path = "apps/mac/crates/diorama" }
+v-diorama = { path = "v/diorama" }
 vibevalley-env = { path = "crates/env" }
-vibevalley-execution = { path = "crates/agent/runtime" }
-vibevalley-export = { path = "crates/engines/export" }
 vibevalley-farm = { path = "crates/farm" }
-vibevalley-files = { path = "crates/files" }
-vibevalley-i18n = { path = "crates/i18n" }
 v-core = { path = "v/core" }
 v-db = { path = "v/db" }
 v-net = { path = "v/net" }
-vibevalley-machine = { path = "crates/agent/machine" }
-vibevalley-mcp = { path = "crates/mcp" }
 vibevalley-media = { path = "crates/media" }
-vibevalley-motion = { path = "crates/motion" }
 vibevalley-note = { path = "crates/note" }
-vibevalley-oar = { path = "crates/agent/oar" }
-vibevalley-onig = { path = "crates/engines/onig" }
-vibevalley-pele = { path = "crates/engines/pele" }
+v-oar = { path = "v/oar" }
+v-pele = { path = "v/pele" }
+v-gfx = { path = "v/gfx" }
+v-term = { path = "v/term" }
+v-vfs = { path = "v/vfs" }
 vibevalley-protocol = { path = "crates/protocol" }
-vibevalley-raster = { path = "crates/raster" }
-vibevalley-realtime = { path = "crates/realtime" }
 vibevalley-rich = { path = "crates/rich" }
 vibevalley-server = { path = "crates/server" }
-vibevalley-shiki = { path = "crates/engines/shiki" }
+v-shiki = { path = "v/shiki" }
 vibevalley-store-sql = { path = "crates/store-sql" }
-vibevalley-terminal = { path = "apps/mac/crates/terminal" }
 vibevalley-whiteboard = { path = "crates/whiteboard" }
 vibevalley-work = { path = "crates/work" }
-vibevalley-workspace = { path = "apps/mac/crates/workspace" }
+vibevalley-workspace = { path = "crates/workspace" }
 wgpu = "29.0.4"
 which = "8.0.6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
@@ -173,16 +159,13 @@ opt-level = 2
 [profile.dev.package.ttf-parser]
 opt-level = 2
 
-[profile.dev.package.vibevalley-pele]
+[profile.dev.package.v-pele]
 opt-level = 2
 debug = false
 strip = "none"
 
-[profile.dev.package.vibevalley-onig]
-debug = false
-strip = "none"
 
-[profile.dev.package.vibevalley-shiki]
+[profile.dev.package.v-shiki]
 debug = false
 strip = "none"
 
@@ -198,13 +181,6 @@ strip = "none"
 debug = false
 strip = "none"
 
-[profile.dev.package.vibevalley-motion]
-debug = false
-strip = "none"
-
-[profile.dev.package.vibevalley-raster]
-debug = false
-strip = "none"
 
 [profile.dev.package.vibevalley-note]
 debug = false
@@ -218,7 +194,7 @@ strip = "none"
 debug = false
 strip = "none"
 
-[profile.dev.package.vibevalley-execution]
+[profile.dev.package.vibevalley-agent]
 debug = false
 strip = "none"
 

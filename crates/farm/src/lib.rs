@@ -20,8 +20,8 @@ use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 use vibevalley_core::game::progress::{Folded, family_entry, progress_fold, progress_step};
 pub use vibevalley_core::game::*;
+use vibevalley_core::i18n::t;
 use vibevalley_core::rules::farm_of;
-use vibevalley_i18n::t;
 use vibevalley_protocol::{
     AchievementList, Actor, AgentRole, ApiError, BizCode, ChooseTitleRequest, CommitCount, Doing, FarmShopView, GameEffect, Issue, IssueStatus, IssueTemplate,
     LedgerEntry, LedgerEntryCalled, LedgerEntryCheckPassed, LedgerEntryConflicted, LedgerEntryDailySettled, LedgerEntryDelivered, LedgerEntryFailed,

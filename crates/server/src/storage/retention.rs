@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use v_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
 use v_core::app::service;
 use v_core::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
 use v_core::sync::{CancellationToken, Mutex as SyncMutex};
-use vibevalley_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
 use vibevalley_env::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
 use vibevalley_protocol::ApiError;
 use vibevalley_store_sql::SchemaTable;
@@ -1502,8 +1502,8 @@ mod tests {
     #[tokio::test]
     async fn debug_snapshot_exposes_outbox_dead_letters_and_debug_kit_replays() {
         let dir = tempfile::tempdir().unwrap();
-        let mut registry = vibevalley_oar::Registry::new();
-        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
         let app = crate::app::create_app_with_overrides(
             crate::Config {
                 debug_enabled: true,
@@ -1613,7 +1613,7 @@ mod tests {
 
     #[tokio::test]
     async fn housekeeper_prunes_active_events_talk_dirs_durable_tables_orphan_attachments_and_note_dirs() {
-        use vibevalley_agent::durable::{SubmissionStatus, Task, TaskStatus};
+        use v_agent::durable::{SubmissionStatus, Task, TaskStatus};
         use vibevalley_protocol::{ExecutionPolicy, Session, SessionController};
 
         use crate::service::note::NewNote;

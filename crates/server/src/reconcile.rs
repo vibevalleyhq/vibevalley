@@ -59,8 +59,8 @@ mod tests {
     use std::time::Duration;
 
     use v_core::core::time::ManualClock;
-    use vibevalley_execution::store_types::{MailboxSource, MailboxStatus};
-    use vibevalley_oar::Registry;
+    use v_oar::Registry;
+    use vibevalley_agent::store_types::{MailboxSource, MailboxStatus};
     use vibevalley_protocol::{ActorKind, ConnectorID, CronRequest, CronWhen, CronWhenOnce};
     use vibevalley_store_sql::service::connector::DEFAULT_CONNECTOR_OUTBOX_LEASE_MS;
     use vibevalley_store_sql::service::outbox::DEFAULT_OUTBOX_LEASE_MS;

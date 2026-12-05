@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use vibevalley_mcp::{ContentBlock, ToolCallResult, ToolDef};
+use v_oar::mcp::{ContentBlock, ToolCallResult, ToolDef};
 use vibevalley_protocol::ApiError;
 
 use super::{agent, issue, media, note_defs, vdp};
@@ -21,7 +21,7 @@ macro_rules! external_tool {
             server_home: Option<&'a std::path::Path>,
             name: &'static str,
             raw_args: serde_json::Value,
-        ) -> crate::BoxFuture<'a, vibevalley_mcp::ToolCallResult> {
+        ) -> crate::BoxFuture<'a, v_oar::mcp::ToolCallResult> {
             Box::pin(async move {
                 let res: $crate::agent::tool::external::util::ToolResult = async {
                     let args: $args = $crate::agent::tool::external::util::decode_args(name, raw_args)?;
@@ -30,7 +30,7 @@ macro_rules! external_tool {
                 .await;
                 match res {
                     Ok(ok) => ok,
-                    Err(msg) => vibevalley_mcp::ToolCallResult::error(msg),
+                    Err(msg) => v_oar::mcp::ToolCallResult::error(msg),
                 }
             })
         }

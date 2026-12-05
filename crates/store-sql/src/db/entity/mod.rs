@@ -32,7 +32,7 @@ pub mod session_mailbox;
 pub mod session_run;
 
 /// Exhaustive catalog of every SQL table owned by `vibevalley-store-sql` and `vibevalley-kit`
-/// in `server.db` (excluding `durable_*` tables, which live in [`vibevalley_agent::durable::DurableTable`]).
+/// in `server.db` (excluding `durable_*` tables, which live in [`v_agent::durable::DurableTable`]).
 ///
 /// Adding a new entity under `db/entity/` requires adding a variant here (enforced by unit test),
 /// which in turn forces an explicit retention strategy in `crates/server/src/storage/retention.rs`.

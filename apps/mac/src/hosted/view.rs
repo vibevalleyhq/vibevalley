@@ -80,7 +80,7 @@ impl HostedView {
             // The launch params were taken at construction; the locale and motion may have changed since.
             let host = app.host();
             let mut params = host.params();
-            params.insert("locale".into(), json!(vibevalley_i18n::locale()));
+            params.insert("locale".into(), json!(vibevalley_core::i18n::locale()));
             params.insert("motion".into(), json!(motion.as_str()));
             host.set_params(params);
             load(app, &view, cx);
@@ -123,7 +123,7 @@ impl HostedView {
             let host = app.host();
             let mut params = params;
             params.insert("view".into(), json!(name));
-            params.entry("locale").or_insert_with(|| json!(vibevalley_i18n::locale()));
+            params.entry("locale").or_insert_with(|| json!(vibevalley_core::i18n::locale()));
             params.entry("motion").or_insert_with(|| json!(motion.as_str()));
             params.entry("connectionMode").or_insert_with(|| json!(active_connection.as_str()));
             params.entry("randomSeed").or_insert_with(|| json!(crate::host::random_seed_hex()));

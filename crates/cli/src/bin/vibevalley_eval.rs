@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
-use vibevalley_agent::OpenAiClient;
-use vibevalley_agent::ai::types::ModelClient;
-use vibevalley_agent::durable::{ExportOptions, Store, read_telemetry_jsonl};
-use vibevalley_agent::eval::{EvalRunner, EvalSuite, ReplaySpec, analyze_store, export_html, render_timeline, resolve_root_conversation, run_replay};
+use v_agent::OpenAiClient;
+use v_agent::ai::types::ModelClient;
+use v_agent::durable::{ExportOptions, Store, read_telemetry_jsonl};
+use v_agent::eval::{EvalRunner, EvalSuite, ReplaySpec, analyze_store, export_html, render_timeline, resolve_root_conversation, run_replay};
 use vibevalley_cli::{Done, Failure, Output, exit, no_dry_run, run_cli_async};
 
 /// Durable trajectory export, inspection, replay, and evaluation runner.
@@ -110,7 +110,10 @@ fn resolve_deepseek_client() -> Result<Arc<dyn ModelClient>, Failure> {
             "no DeepSeek API key found (set DEEPSEEK_API_KEY or configure it in settings.json)",
         ));
     };
-    Ok(Arc::new(OpenAiClient::deepseek(move || Some(key.clone()))))
+    Ok(Arc::new(OpenAiClient::new(
+        vibevalley_env::env::var_trimmed("DEEPSEEK_BASE_URL").unwrap_or_else(|| "https://api.deepseek.com".to_string()),
+        move || Some(key.clone()),
+    )))
 }
 
 async fn run(cli: EvalCli) -> Done {

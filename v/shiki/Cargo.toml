@@ -1,0 +1,12 @@
+[package]
+name = "v-shiki"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust TextMate grammar and Shiki syntax highlighting engine"
+
+[dependencies]
+rustc-hash = "2.1.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

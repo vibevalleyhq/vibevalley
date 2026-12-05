@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use v_net::ws::{WsError, WsFrame, WsStream};
+use v_oar::mcp::{ContentBlock, ToolCallResult, scrub_tool_result};
 use vibevalley_env::home;
-use vibevalley_mcp::{ContentBlock, ToolCallResult, scrub_tool_result};
 use vibevalley_protocol::{
     AttachmentUpload, Secret, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpInputResult,
     VdpMouseButton, VdpMouseEventKind, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpShellNavigateParams, VdpShellResizeParams,

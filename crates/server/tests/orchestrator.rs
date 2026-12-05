@@ -11,8 +11,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use v_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
 use v_core::core::time::{Clock, ManualClock};
-use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
 use vibevalley_protocol::Caller;
 
 struct Scripted {
@@ -21,11 +21,7 @@ struct Scripted {
 }
 
 impl ModelClient for Scripted {
-    fn complete<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
         self.seen.lock().unwrap().push(request.clone());
         let answer = self.answers.lock().unwrap().pop_front().unwrap_or_else(|| say("好的。"));
         if let Some(t) = &answer.message.content {
@@ -70,11 +66,7 @@ impl SignaledScripted {
 }
 
 impl ModelClient for SignaledScripted {
-    fn complete<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
         {
             self.seen.lock().unwrap().push(request.clone());
             self.seen_changed.notify_all();
@@ -133,7 +125,7 @@ fn call(id: &str, name: &str, args: Value) -> Completion {
 
 #[test]
 fn the_orchestrator_hears_the_user_and_records_an_issue() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = SignaledScripted::new([
@@ -142,8 +134,8 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
         call("c2", "cron_list", json!({})),
         say("到点了，看过了。"),
     ]);
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
@@ -217,12 +209,12 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
     let page = user("session.event.list", json!({ "id": "orchestrator" }));
     assert!(page.to_string().contains("issue_create"), "{page}");
     let record_path = dir.path().join("records").join("orchestrator.jsonl");
-    let (header, recorded_events) = vibevalley_oar::read_record_with_header(&record_path).unwrap();
+    let (header, recorded_events) = v_oar::read_record_with_header(&record_path).unwrap();
     assert_eq!(header.as_ref().map(|h| h.format.as_str()), Some("oar-voyage/3"));
     assert!(
         recorded_events
             .iter()
-            .any(|e| matches!(&e.kind, vibevalley_oar::EventKind::ToolCallStarted { name, .. } if name == "issue_create")),
+            .any(|e| matches!(&e.kind, v_oar::EventKind::ToolCallStarted { name, .. } if name == "issue_create")),
         "{recorded_events:?}"
     );
 
@@ -270,7 +262,7 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
 }
 
 fn approval_fixture(home: &std::path::Path) -> (Arc<SignaledScripted>, vibevalley_server::Config, vibevalley_server::app::TestOverrides) {
-    use vibevalley_agent::extensions::governance::Policy;
+    use v_agent::extensions::governance::Policy;
     let model = SignaledScripted::new([call("approval-1", "issue_create", json!({"title":"Approved work"})), say("done")]);
     let mut cfg = vibevalley_server::Config {
         orchestrator_listens: true,
@@ -362,11 +354,7 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         calls: AtomicUsize,
     }
     impl ModelClient for CrashModel {
-        fn complete<'a>(
-            &'a self,
-            request: &'a ChatRequest,
-            on: &'a mut (dyn FnMut(Delta) + Send),
-        ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+        fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
             let n = self.calls.fetch_add(1, Ordering::AcqRel);
             if self.crash && n == 0 {
                 return Box::pin(async { Ok(call("append-once", "bash", json!({"command":"printf x >> durable-count.txt"}))) });
@@ -480,11 +468,11 @@ fn vv_test_fixture_bin() -> &'static std::path::Path {
             return found.clone();
         }
         let status = std::process::Command::new("cargo")
-            .args(["build", "-q", "-p", "vibevalley-oar", "--bin", "vv_test_fixture"])
+            .args(["build", "-q", "-p", "v-oar", "--bin", "vv_test_fixture"])
             .current_dir(workspace_root)
             .status()
             .expect("spawn cargo build for vv_test_fixture");
-        assert!(status.success(), "cargo build -p vibevalley-oar --bin vv_test_fixture failed: {status}");
+        assert!(status.success(), "cargo build -p v-oar --bin vv_test_fixture failed: {status}");
         candidates
             .into_iter()
             .find(|p| p.is_file())
@@ -494,7 +482,7 @@ fn vv_test_fixture_bin() -> &'static std::path::Path {
 
 #[test]
 fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases() {
-    use vibevalley_agent::extensions::governance::{Permissions, Policy};
+    use v_agent::extensions::governance::{Permissions, Policy};
     use vibevalley_protocol::{MCPServer, MCPServerStdio};
 
     let dir = tempfile::tempdir().unwrap();
@@ -511,7 +499,7 @@ fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases(
             ..vibevalley_server::Config::for_test(dir.path())
         },
         vibevalley_server::app::TestOverrides::new()
-            .with_registry(Arc::new(vibevalley_oar::Registry::new()))
+            .with_registry(Arc::new(v_oar::Registry::new()))
             .with_model_client(model.clone()),
     ))
     .unwrap();
@@ -695,15 +683,15 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
 
 #[test]
 fn channel_command_invokes_user_skill_on_demand_and_orchestrator_toolsets_narrow_tools() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = SignaledScripted::new([
         call("c1", "load_skill", json!({ "name": "release-check" })),
         say("已按 release-check 核对完成。"),
     ]);
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
@@ -776,7 +764,7 @@ fn channel_command_invokes_user_skill_on_demand_and_orchestrator_toolsets_narrow
 
 #[test]
 fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = SignaledScripted::new([
@@ -785,8 +773,8 @@ fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
         say("third ack"),
         say("## Goal\nManual orchestrator summary"),
     ]);
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
@@ -862,7 +850,7 @@ fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
 
 #[test]
 fn orchestrator_exposes_web_tools_uses_primary_binding_and_rejects_unknown_provider() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let model = SignaledScripted::new([say("routed via binding")]);
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
@@ -871,7 +859,7 @@ fn orchestrator_exposes_web_tools_uses_primary_binding_and_rejects_unknown_provi
             ..vibevalley_server::Config::for_test(dir.path())
         },
         vibevalley_server::app::TestOverrides::new()
-            .with_registry(Arc::new(vibevalley_oar::Registry::new()))
+            .with_registry(Arc::new(v_oar::Registry::new()))
             .with_model_client(model.clone()),
     ))
     .unwrap();

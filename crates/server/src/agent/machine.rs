@@ -1,13 +1,13 @@
-//! Thin server adapter for [`vibevalley_execution::machine`].
+//! Thin server adapter for [`vibevalley_agent::machine`].
 
 use std::sync::Arc;
 
 use v_core::task::TaskGroup;
+use v_oar::Registry;
 use vibevalley_core::SliceMask;
-use vibevalley_oar::Registry;
 use vibevalley_protocol::{ApiError, BizCode, Machine as ProtocolMachine};
 
-pub use vibevalley_execution::machine::*;
+pub use vibevalley_agent::machine::*;
 
 use crate::context::Context;
 use crate::storage::Storage;

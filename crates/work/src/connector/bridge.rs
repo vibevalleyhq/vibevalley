@@ -15,7 +15,7 @@ use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
 use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
@@ -1322,7 +1322,7 @@ mod tests {
         }
 
         for (channel, max_chars) in [(ConnectorID::Weixin, 1800), (ConnectorID::Feishu, 4000), (ConnectorID::Qq, 2000)] {
-            vibevalley_i18n::set_locale("zh");
+            vibevalley_core::i18n::set_locale("zh");
             let store = FakeConnectorStore::new();
             let env = Arc::new(Env {
                 store: store.clone(),

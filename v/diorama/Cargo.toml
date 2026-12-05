@@ -1,0 +1,13 @@
+[package]
+name = "v-diorama"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+v-core = { workspace = true }
+bytemuck = { workspace = true }
+image = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+wgpu = { workspace = true }

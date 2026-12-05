@@ -11,8 +11,8 @@ use vibevalley_protocol::{BizCode, Caller};
 use vibevalley_server::{App, Config};
 
 fn server(dir: &std::path::Path, clock: SharedClock) -> App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).with_clock(clock),
@@ -22,7 +22,7 @@ fn server(dir: &std::path::Path, clock: SharedClock) -> App {
 
 #[test]
 fn crons_are_kept_refused_and_run_when_due() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let app = server(dir.path(), clock.clone());

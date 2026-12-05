@@ -10,7 +10,7 @@ pub(crate) struct TerminalHookMenuEntry {
     pub description: Option<String>,
     pub tab_enabled: bool,
     pub workspace_enabled: bool,
-    pub source: Option<vibevalley_terminal::HookSource>,
+    pub source: Option<v_term::HookSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +82,7 @@ impl Shell {
         };
         let tid = terminal_id.clone();
         let resolved_before = self.workspace.terminal_hooks.resolve_for_tab(Some(&root), hooks);
-        let norm_id = vibevalley_terminal::hooks::normalize_hook_id(hook_id).unwrap_or_else(|| hook_id.to_string());
+        let norm_id = v_term::hooks::normalize_hook_id(hook_id).unwrap_or_else(|| hook_id.to_string());
         let currently_enabled = resolved_before.active.iter().any(|h| h.id == norm_id);
         hooks.set_enabled(&norm_id, workspace_default, !currently_enabled);
         self.schedule_save(cx);

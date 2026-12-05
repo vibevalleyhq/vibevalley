@@ -1,7 +1,7 @@
 //! Farm shop catalog: sells ONLY yard decorations and issue templates.
 //! Concurrency slots and execution productivity boosts are strictly forbidden.
 
-use vibevalley_i18n::t;
+use crate::i18n::t;
 use vibevalley_protocol::{IssueTemplate, JsNumber, RepoStack, ShopItem, ShopItemKind, TemplateBlank, YardDecoration, YardDecorationPlacement};
 
 #[derive(Debug, Clone, Copy)]
@@ -142,7 +142,7 @@ fn fill_done_placeholders(raw: &str, stack: Option<&RepoStack>) -> String {
         let token = format!("{{{name}}}");
         let value = match cmd {
             Some(c) => format!("`{c}`"),
-            None => vibevalley_i18n::maybe(&format!("server.issue.template.commands.{name}")).unwrap_or_else(|| name.to_string()),
+            None => crate::i18n::maybe(&format!("server.issue.template.commands.{name}")).unwrap_or_else(|| name.to_string()),
         };
         input.replace(&token, &value)
     };

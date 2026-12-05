@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use nsh_core::prelude::module;
 use serde::Deserialize;
-use vibevalley_i18n::{Params, Value};
+use vibevalley_core::i18n::{Params, Value};
 
 use crate::wire::JsonObject;
 
@@ -51,10 +51,10 @@ fn lookup_with_web(locale: &str, key: &str, params: Params) -> String {
         return if params.is_empty() {
             template.clone()
         } else {
-            vibevalley_i18n::format(template, params)
+            vibevalley_core::i18n::format(template, params)
         };
     }
-    vibevalley_i18n::t_in(locale, key, params)
+    vibevalley_core::i18n::t_in(locale, key, params)
 }
 
 #[derive(Debug, Deserialize)]

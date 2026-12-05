@@ -98,10 +98,16 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
             return Ok(http_caller_context(&parts.headers, CallerPrincipal::LocalOwner));
         }
         if token.starts_with(LOCAL_TOKEN_PREFIX) {
-            return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+            return Err(ApiError::new(
+                BizCode::Unauthorized,
+                vibevalley_core::i18n::t("server.remote.unauthorized", &[]),
+            ));
         }
         let Some(auth) = remote_auth else {
-            return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+            return Err(ApiError::new(
+                BizCode::Unauthorized,
+                vibevalley_core::i18n::t("server.remote.unauthorized", &[]),
+            ));
         };
         let identity = auth.verify_bearer_async(token.to_string()).await?;
         return Ok(CallerContext {
@@ -127,7 +133,10 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
         }
         if let Some((did, exp, sig)) = signed_media_query(&parts.uri) {
             let Some(auth) = remote_auth else {
-                return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+                return Err(ApiError::new(
+                    BizCode::Unauthorized,
+                    vibevalley_core::i18n::t("server.remote.unauthorized", &[]),
+                ));
             };
             let identity = auth.verify_signed_media_url_async(normalized_path.to_string(), did, exp, sig).await?;
             if identity.device_id == "local" {
@@ -253,12 +262,12 @@ impl FromRequestParts<HttpState> for MachineAuth {
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .or_else(|| query_tok.as_deref().map(str::trim).filter(|t| !t.is_empty()))
-            .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])))?;
+            .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_core::i18n::t("server.remote.unauthorized", &[])))?;
 
         let auth = state
             .ports()
             .remote
-            .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])))?;
+            .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_core::i18n::t("server.remote.unauthorized", &[])))?;
 
         let identity = auth.verify_bearer_async(token.to_string()).await?;
         let ctx = principal_context(&CallerPrincipal::RemoteDevice {

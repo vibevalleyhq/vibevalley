@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
+use v_agent::voice::VoiceToolSpec;
 use v_core::sync::Mutex;
-use vibevalley_agent::voice::VoiceToolSpec;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
+use vibevalley_media::moss::{LiveModel, Setup, ToolCall};
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
-use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall};
 
 use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
 use crate::context::Context;
@@ -536,7 +536,7 @@ struct Tools {
 }
 
 /// The MOSS Live session of a farm call, without its socket: the host
-/// drives [`vibevalley_realtime::moss::Session`] with [`MossLine::setup`],
+/// drives [`vibevalley_media::moss::Session`] with [`MossLine::setup`],
 /// delivers [`MossLine::take_outgoing`] frames, notifies [`MossLine::on_ready`]
 /// once the session is live, and forwards [`MossLine::on_tool_call`].
 pub struct MossLine {

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use v_core::app::service;
 use v_core::sync::CancellationToken;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Caller, Cron, CronRequest, CronWhen, IssueMandate, IssueStatus, Millis, NoticeLevel};
 
 use super::connector::ConnectorWorkflow;
@@ -329,7 +329,7 @@ mod tests {
     use v_core::sync::Mutex;
 
     use v_core::core::time::{Clock, ManualClock};
-    use vibevalley_oar::Registry;
+    use v_oar::Registry;
     use vibevalley_protocol::{ConnectorID, CronWhenEvery, CronWhenOnce};
 
     use super::*;
@@ -339,7 +339,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn manual_clock_drives_once_due_execution_and_reenable_timestamps_without_sleep() {
-        vibevalley_i18n::set_locale("en");
+        vibevalley_core::i18n::set_locale("en");
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).await.unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));

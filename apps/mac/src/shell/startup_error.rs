@@ -8,7 +8,7 @@ use gpui::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     div, hsla, px,
 };
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 
 use crate::hosted::{StartupFailure, StartupFailureKind};
 use crate::theme::Ui;

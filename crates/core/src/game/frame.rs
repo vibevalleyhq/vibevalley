@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
+use crate::i18n::t;
 use serde::Deserialize;
-use vibevalley_i18n::t;
 use vibevalley_protocol::*;
 
 use crate::rules::{Need, farm_of, need_of, plot_key_of, session_issues_map};
@@ -418,7 +418,7 @@ pub fn achievements() -> &'static [AchievementDef] {
     static ZH: OnceLock<Vec<AchievementDef>> = OnceLock::new();
     static EN: OnceLock<Vec<AchievementDef>> = OnceLock::new();
     let parse = |text: &str| serde_json::from_str::<Seeds>(text).expect("bundled seeds").achievements;
-    if vibevalley_i18n::locale() == "en" {
+    if crate::i18n::locale() == "en" {
         EN.get_or_init(|| parse(include_str!("../../data/seeds.en.json")))
     } else {
         ZH.get_or_init(|| parse(include_str!("../../data/seeds.json")))

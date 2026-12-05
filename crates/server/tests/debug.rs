@@ -11,11 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vibevalley_agent::durable::Store;
-use vibevalley_agent::eval::{ReplaySpec, analyze_store};
+use v_agent::durable::Store;
+use v_agent::eval::{ReplaySpec, analyze_store};
+use v_oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Record as VoyageRecord, Writer as VoyageWriter};
+use v_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver, Registry, StopReason, Usage as OarUsage};
 use vibevalley_core::SliceMask;
-use vibevalley_oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Record as VoyageRecord, Writer as VoyageWriter};
-use vibevalley_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver, Registry, StopReason, Usage as OarUsage};
 use vibevalley_protocol::{
     BizCode, Caller, DebugBundleResult, DebugOverrideConfig, DebugSnapshot, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTrajectoryDetail,
     DebugTrajectoryExportResult, DebugTrajectoryKind, DebugTrajectorySummary, EventTokens, Execution, ExecutionPolicy, Issue, Phase, Session, SessionAction,
@@ -33,7 +33,7 @@ fn start_server(dir: &Path, debug_enabled: bool, deepseek_key: &str) -> App {
 
 fn start_server_with_host(dir: &Path, debug_enabled: bool, deepseek_key: &str, host_debug: Option<Arc<dyn HostDebugBridge>>) -> App {
     let mut registry = Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             deepseek_api_key: deepseek_key.into(),
@@ -102,7 +102,7 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
     assert!(!started.test_internals().debug.is_enabled());
     assert!(!started.router().has_observer(), "disabled server must not attach observer");
     assert!(!started.router().has_fault_gate(), "disabled server must not attach fault gate");
-    assert!(!vibevalley_oar::has_observer(), "disabled server must not attach global oar observer");
+    assert!(!v_oar::has_observer(), "disabled server must not attach global oar observer");
 
     let cases: [(&str, Value); 6] = [
         ("debug.snapshot", json!({})),
@@ -186,7 +186,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
     assert!(started.test_internals().debug.is_enabled());
     assert!(started.router().has_observer());
     assert!(started.router().has_fault_gate());
-    assert!(vibevalley_oar::has_observer());
+    assert!(v_oar::has_observer());
 
     let call_ctx = CallerContext {
         caller: Caller::User,
@@ -327,7 +327,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
     }
 
     v_core::rt::block_on(started.close());
-    assert!(!vibevalley_oar::has_observer());
+    assert!(!v_oar::has_observer());
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path(), true, "");
     // Detach the process-global OarObserver and clear startup events so concurrent suite tests do not perturb ring counts.
-    vibevalley_oar::set_observer(None);
+    v_oar::set_observer(None);
     assert_eq!(started.router().call_as_sync(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
     let collector = started.test_internals().debug.collector();
 

@@ -11,13 +11,13 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
+use v_agent::durable::now_ms;
 use v_core::sync::{CancellationToken, DropGuard};
 use v_db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
 use v_db::qb::exec_raw_sql;
 use v_net::web::Router;
 use v_net::web::extract::Query;
 use v_net::web::routing::{get, post};
-use vibevalley_agent::durable::now_ms;
 use vibevalley_protocol::{Caller, PublishPlatform, PullRequestState, SliceKind};
 use vibevalley_server::channel::Noticing;
 use vibevalley_server::connector::{Options as ConnectorOptions, Vendors};
@@ -208,8 +208,8 @@ impl MockWeixin {
 }
 
 fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let vendors = Vendors {
         weixin: weixin_url.to_string(),
         ..Vendors::default()

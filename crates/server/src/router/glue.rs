@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
+use v_oar::{Registry, set_observer};
 use vibevalley_core::SliceMask;
-use vibevalley_oar::{Registry, set_observer};
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, EndpointId, NativeEndpointId, Op, ParticipantId, RepoTemplates, SayRequest, SessionSendInput, SubscriptionId, ops,
 };
@@ -280,8 +280,8 @@ mod tests {
     #[tokio::test]
     async fn router_issue_comment_list_create_delete_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let mut registry = vibevalley_oar::Registry::new();
-        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
         let app = create_app_with_overrides(Config::for_test(dir.path()), TestOverrides::new().with_registry(Arc::new(registry)))
             .await
             .unwrap();

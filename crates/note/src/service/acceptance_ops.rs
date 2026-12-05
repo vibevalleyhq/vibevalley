@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{AcceptanceCheck, ApiError, BizCode, ComparePair, EvidenceSide, IssueEvidenceInput, NoteAssetImportRequest, NoteType};
 
 use crate::acceptance::{apply_acceptance_check, attach_compare_evidence, ensure_compare_column, is_acceptance_table, settle_acceptance_edit};

@@ -20,7 +20,7 @@ static SOURCE_HEADS: LazyLock<SourceHeadsAsset> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../assets/orchestrator/source_heads.json")).expect("valid orchestrator/source_heads.json"));
 
 /// Who woke the orchestrator: what the input's words are worth.
-pub use vibevalley_agent::orchestrator::Source;
+pub use v_agent::orchestrator::Source;
 
 /// `sourceHead`: localized prompt prefix for a [`Source`].
 pub fn source_head(source: Source) -> &'static str {
@@ -135,7 +135,7 @@ pub fn news(lines: &str) -> String {
 
 /// `situationDelta`: what changed, line by line.
 pub fn situation_delta(before: &str, now: &str) -> String {
-    vibevalley_agent::orchestrator::situation_delta(before, now, &WORDS.situation_delta_head)
+    v_agent::orchestrator::situation_delta(before, now, &WORDS.situation_delta_head)
 }
 
 pub fn events_line(lines: &str) -> String {

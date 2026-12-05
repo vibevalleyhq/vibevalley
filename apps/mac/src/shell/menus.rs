@@ -52,7 +52,7 @@ gpui::actions!(
 
 pub fn update_menus(cx: &mut gpui::App) {
     use gpui::{Menu, MenuItem, OsAction, SystemMenuType};
-    use vibevalley_i18n::t;
+    use vibevalley_core::i18n::t;
     let app = [("app", "VibeValley".into())];
     let mut view_items = vec![
         MenuItem::action(t("desktop.menu.toggleSidebar", &[]), ToggleSidebar),
@@ -163,11 +163,11 @@ pub(super) fn context_palette_commands(route: Option<&str>) -> Vec<HostPaletteIt
     if path != "/issues" {
         return Vec::new();
     }
-    let group = vibevalley_i18n::t("desktop.palette.context.group", &[]);
+    let group = vibevalley_core::i18n::t("desktop.palette.context.group", &[]);
     let cmd = |target: &str, key: &str, shortcut: Option<&str>| {
         HostPaletteItem::Command(HostPaletteCommand {
             id: format!("route:{target}"),
-            label: vibevalley_i18n::t(key, &[]),
+            label: vibevalley_core::i18n::t(key, &[]),
             detail: Some(target.to_string()),
             group: group.clone(),
             shortcut: shortcut.map(str::to_string),

@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use v_core::sync::Mutex;
 
 use serde_json::{Value, json};
-use vibevalley_diorama::pick::pick;
-use vibevalley_diorama::world::is_cutaway_building;
-use vibevalley_diorama::{
+use v_diorama::pick::pick;
+use v_diorama::world::is_cutaway_building;
+use v_diorama::{
     AssetBundle, CameraPreset, DecorationSync, DioramaHit, DioramaWorld, DofMode, HelperTaskSync, MetalRenderer, PlotStage, PlotTicketSync, RenderQuality,
     RenderSceneInput, ScreenAnchor, TimeOfDay, YardSnapshotSync, prepare_scene_input,
 };

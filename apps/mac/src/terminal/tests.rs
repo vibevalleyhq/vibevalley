@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::{point, px};
-use vibevalley_terminal::{TermEvent, TermSize};
+use v_term::{TermEvent, TermSize};
 
 use super::status::{
     AgentTurnTracker, HookBadgeItem, HookToggleAction, classify_busy_label, classify_hook_toggle_action, classify_terminal_status, coalesce_term_events,
@@ -24,8 +24,8 @@ fn geometry_cell_at_exact_rejects_padding_and_out_of_bounds() {
     };
     assert_eq!(g.cell_at_exact(point(px(2.0), px(10.0))), None);
     assert_eq!(g.cell_at_exact(point(px(10.0), px(2.0))), None);
-    assert_eq!(g.cell_at_exact(point(px(6.0), px(6.0))), Some(vibevalley_terminal::Point { row: 0, col: 0 }));
-    assert_eq!(g.cell_at_exact(point(px(85.0), px(69.0))), Some(vibevalley_terminal::Point { row: 3, col: 9 }));
+    assert_eq!(g.cell_at_exact(point(px(6.0), px(6.0))), Some(v_term::Point { row: 0, col: 0 }));
+    assert_eq!(g.cell_at_exact(point(px(85.0), px(69.0))), Some(v_term::Point { row: 3, col: 9 }));
     assert_eq!(g.cell_at_exact(point(px(86.0), px(69.0))), None);
     assert_eq!(g.cell_at_exact(point(px(85.0), px(70.0))), None);
 }
@@ -196,7 +196,7 @@ fn classify_busy_label_distinguishes_idle_running_agent_and_exited() {
 #[test]
 fn terminal_hook_status_badge_and_toggle_action_behave_as_expected() {
     use std::path::PathBuf;
-    use vibevalley_terminal::{HookSource, TabHookOverrides, TerminalHooksConfig};
+    use v_term::{HookSource, TabHookOverrides, TerminalHooksConfig};
 
     let spec = SpawnSpec::shell(PathBuf::from("/work/repo"));
     assert!(spec.hooks.is_empty());
@@ -233,7 +233,7 @@ fn terminal_hook_status_badge_and_toggle_action_behave_as_expected() {
     };
     assert_eq!(hook_badge_label(&multi).as_deref(), Some("idegraph +1"));
 
-    let pending = TerminalHookStatus::from_resolved(&vibevalley_terminal::ResolvedTerminalHooks::default(), &resolved_one);
+    let pending = TerminalHookStatus::from_resolved(&v_term::ResolvedTerminalHooks::default(), &resolved_one);
     assert!(pending.pending_restart);
     assert_eq!(hook_badge_label(&pending).as_deref(), Some("idegraph"));
     assert!(hook_badge_tooltip(&pending).contains("idegraph"));

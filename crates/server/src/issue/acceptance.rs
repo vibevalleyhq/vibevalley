@@ -95,7 +95,7 @@ impl Board {
         repo: Option<&str>,
         at: i64,
     ) -> Result<AcceptanceProgress> {
-        let title = vibevalley_i18n::t("server.acceptance.title", &[]);
+        let title = vibevalley_core::i18n::t("server.acceptance.title", &[]);
         let doc = acceptance_base_document(preset, standards, repo, at);
         let base_json = serialize_base_document(&doc).map_err(other)?;
         let manifest_json = serialize_manifest(&default_manifest(note_id, NoteType::Base, &title)).map_err(other)?;

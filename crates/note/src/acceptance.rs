@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     AcceptanceCheck, AcceptancePreset, AcceptanceProgress, AcceptanceResult, BaseAgentColumnConfig, BaseCellValue, BaseColumn, BaseColumnKind, BaseRow,
     BaseSelectOption, BaseSheet, BaseSummaryConfig, BaseSummaryOp, BaseViewConfig, BaseViewKind, BlockKind, ComparePair, DocBlock, EvidenceSide, NoteType,

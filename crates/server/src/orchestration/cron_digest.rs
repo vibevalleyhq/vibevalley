@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_i18n::locale as current_locale;
-use vibevalley_i18n::t_in;
+use vibevalley_core::i18n::locale as current_locale;
+use vibevalley_core::i18n::t_in;
 use vibevalley_protocol::{
     BacklogTriageSuggestion, ConnectorID, Issue, IssueStageKind, IssueStatus, Millis, MorningDigest, Outcome, RepoHealth, RepoHealthStatus, Run, Session,
     StuckReason,

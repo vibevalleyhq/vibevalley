@@ -44,7 +44,7 @@ use crate::voice::{Parts as VoiceParts, Voice};
 pub struct TestInternals<'a> {
     pub ctx: &'a Arc<Context>,
     pub service: &'a Arc<Service>,
-    pub registry: &'a Arc<vibevalley_oar::Registry>,
+    pub registry: &'a Arc<v_oar::Registry>,
     pub setting: &'a Arc<Setting>,
     pub provider: &'a Arc<Provider>,
     pub storage: &'a Arc<Storage>,
@@ -353,8 +353,8 @@ mod tests {
     use super::*;
 
     fn test_app_inputs(dir: &std::path::Path) -> (Config, TestOverrides) {
-        let mut registry = vibevalley_oar::Registry::new();
-        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
         let cfg = Config {
             tick_crons: true,
             ..Config::for_test(dir)
@@ -405,7 +405,7 @@ mod tests {
         cmd.arg("60");
         let mut orphan = {
             let _enter = v_core::rt::handle().enter();
-            vibevalley_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep")
+            v_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep")
         };
         let pgid = orphan.id().expect("orphan pid");
         v_core::rt::block_on(first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid))).unwrap();

@@ -32,8 +32,8 @@ use std::sync::Arc;
 
 use gpui::{AnyWindowHandle, Entity, FocusHandle, Subscription};
 use serde_json::Value;
-use vibevalley_files::FsChange;
-use vibevalley_terminal::TermSession;
+use v_term::TermSession;
+use v_vfs::FsChange;
 use vibevalley_workspace::{ProjectId, Store, TabId, Workspace};
 
 use crate::host_types::SplitBounds;
@@ -64,7 +64,7 @@ pub struct WorkspaceProjects {
     pub chat_statuses: HashMap<(ProjectId, TabId), ChatTabStatus>,
     pub(super) chat_watches: HashMap<String, (u64, gpui::Task<()>)>,
     pub chat_menu_group: Option<vibevalley_workspace::GroupId>,
-    pub terminal_hooks: vibevalley_terminal::TerminalHooksConfig,
+    pub terminal_hooks: v_term::TerminalHooksConfig,
     pub terminal_hooks_menu_group: Option<vibevalley_workspace::GroupId>,
     pub(super) save_pending: bool,
     pub(super) fs_tx: tokio::sync::mpsc::UnboundedSender<(ProjectId, Vec<FsChange>)>,

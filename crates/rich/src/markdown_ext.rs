@@ -4,7 +4,7 @@ use nsh_base::text_view::{TextViewPart, TextViewParts};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
 
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::IssueStatusTone;
 
 use crate::issue_chip;

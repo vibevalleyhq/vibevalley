@@ -2,7 +2,7 @@
 //! `Channel*` endpoints, keeping `router.rs` free of channel domain logic.
 
 use vibevalley_core::error::{LookIn, missing};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{Agent, ApiError, BizCode, Channel, ChannelUnread, ChannelUpdate, ChatMessage, MessageHit, Op, ParticipantId, Preview, ops};
 
 use super::service::Chat;

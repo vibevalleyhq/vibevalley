@@ -1,7 +1,7 @@
 //! Words the issue module says to a session and about an issue (`split_brief`,
 //! `findings_of`, `cure_words`, `resume_words`, `milestones_of`, `failed_text`).
 
-use vibevalley_i18n::t;
+use crate::i18n::t;
 use vibevalley_protocol::*;
 
 use crate::rules::{closed_text, plain_text, short_title};

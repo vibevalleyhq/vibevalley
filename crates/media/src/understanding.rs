@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, LitFalse, MediaCleanup, MediaInputKind, MediaInputPhase, MediaInputReference, MediaSource, MediaUnderstandingAuthorization,
     MediaUnderstandingAuthorizationRequest, MediaUnderstandingJob, MediaUnderstandingJobKind, MediaUnderstandingRequest, MediaUnderstandingStatus,
@@ -359,7 +359,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_clock_drives_understanding_approval_expiry_without_sleep() {
-        vibevalley_i18n::set_locale("en");
+        vibevalley_core::i18n::set_locale("en");
         let dir = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
         let host = FakeMediaHost::new(dir.path().to_path_buf(), clock.clone());

@@ -92,7 +92,7 @@ impl Board {
                 .as_deref()
                 .map(str::trim)
                 .filter(|c| !c.is_empty())
-                .map(|c| vibevalley_i18n::t("server.acceptance.checkPasses", &[("check", c.to_owned().into())]))
+                .map(|c| vibevalley_core::i18n::t("server.acceptance.checkPasses", &[("check", c.to_owned().into())]))
                 .into_iter()
                 .collect();
             let notes = self

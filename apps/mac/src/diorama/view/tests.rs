@@ -1,4 +1,4 @@
-use vibevalley_diorama::TimeOfDay;
+use v_diorama::TimeOfDay;
 
 use super::bridge::{DioramaSlice, pump_diorama_slices};
 use super::hud::{HudPalette, hud_cutaway_label_key, hud_tod_label_key, phone_overlay_size, resolve_dark};
@@ -65,17 +65,17 @@ fn hud_i18n_keys_resolve_in_zh_and_en() {
     ];
 
     for key in keys {
-        let zh = vibevalley_i18n::t_in("zh", key, &[]);
-        let en = vibevalley_i18n::t_in("en", key, &[]);
+        let zh = vibevalley_core::i18n::t_in("zh", key, &[]);
+        let en = vibevalley_core::i18n::t_in("en", key, &[]);
         assert!(!zh.is_empty() && zh != key, "zh missing translation for {key}: {zh:?}");
         assert!(!en.is_empty() && en != key, "en missing translation for {key}: {en:?}");
         assert_ne!(zh, en, "zh and en translations should differ for {key}");
     }
 
-    assert_eq!(vibevalley_i18n::t_in("zh", hud_cutaway_label_key(false), &[]), "掀顶");
-    assert_eq!(vibevalley_i18n::t_in("zh", hud_cutaway_label_key(true), &[]), "合顶");
-    assert_eq!(vibevalley_i18n::t_in("en", hud_cutaway_label_key(false), &[]), "Lift roof");
-    assert_eq!(vibevalley_i18n::t_in("en", hud_cutaway_label_key(true), &[]), "Close roof");
+    assert_eq!(vibevalley_core::i18n::t_in("zh", hud_cutaway_label_key(false), &[]), "掀顶");
+    assert_eq!(vibevalley_core::i18n::t_in("zh", hud_cutaway_label_key(true), &[]), "合顶");
+    assert_eq!(vibevalley_core::i18n::t_in("en", hud_cutaway_label_key(false), &[]), "Lift roof");
+    assert_eq!(vibevalley_core::i18n::t_in("en", hud_cutaway_label_key(true), &[]), "Close roof");
 }
 
 #[test]

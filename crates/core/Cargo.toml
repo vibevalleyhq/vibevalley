@@ -9,7 +9,6 @@ description = "VibeValley's domain state reduction, slice projections, and sched
 name = "export_scenarios"
 
 [dependencies]
-vibevalley-i18n = { workspace = true }
 vibevalley-protocol = { workspace = true }
 jiff = { workspace = true }
 regex = { workspace = true }

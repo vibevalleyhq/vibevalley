@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 
 use crate::highlight::{HighlightedCode, cached_highlight_code_arc, highlight_code_arc, run_offloaded};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette, shiki_rgba_to_hsla};

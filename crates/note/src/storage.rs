@@ -16,7 +16,7 @@ use v_core::core::time::SharedClock;
 use v_core::crypt::sha256_hex;
 use v_core::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
 use vibevalley_core::error::internal;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };

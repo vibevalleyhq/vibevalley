@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use vibevalley_files::{HighlightKind, HighlightSpan, Language};
+use v_vfs::{HighlightKind, HighlightSpan, Language};
 
 use super::HtmlViewMode;
 use super::highlight::{clip_spans, prepare};
@@ -56,7 +56,7 @@ fn splits_file_name_from_parent_directory() {
 
 #[test]
 fn prepare_highlights_every_supported_language() {
-    for &name in vibevalley_files::SUPPORTED {
+    for &name in v_vfs::SUPPORTED {
         let sample = match name {
             "rust" => "pub fn greet() -> i32 { 42 }",
             "typescript" | "javascript" => "export const count: number = 1;",
@@ -133,10 +133,10 @@ fn html_preview_bundle_denies_external_hosts_and_renders_localized_labels() {
     assert_eq!(caps["webview"]["hosts"], serde_json::json!([]));
     assert!(build_html_preview_bundle().is_ok());
 
-    let prev = vibevalley_i18n::locale();
-    vibevalley_i18n::set_locale("zh");
+    let prev = vibevalley_core::i18n::locale();
+    vibevalley_core::i18n::set_locale("zh");
     assert_eq!(html_mode_labels(), ("预览".to_string(), "源码".to_string()));
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     assert_eq!(html_mode_labels(), ("Preview".to_string(), "Source".to_string()));
-    vibevalley_i18n::set_locale(&prev);
+    vibevalley_core::i18n::set_locale(&prev);
 }

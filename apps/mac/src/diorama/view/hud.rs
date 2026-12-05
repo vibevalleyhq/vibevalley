@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Styled as _, Window, div, px};
 use serde_json::json;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 
 use super::super::scene::DioramaAction;
 use super::{DioramaEvent, DioramaView, SceneState};
@@ -26,8 +26,8 @@ pub(super) struct HudPalette {
 impl HudPalette {
     /// Selects a Papertrails warm-paper HUD surface for daytime light mode, and a
     /// deep translucent warm-charcoal surface whenever dark theme or night lighting is active.
-    pub(super) fn for_scene(ui_dark: bool, tod: vibevalley_diorama::TimeOfDay) -> Self {
-        if ui_dark || matches!(tod, vibevalley_diorama::TimeOfDay::Night) {
+    pub(super) fn for_scene(ui_dark: bool, tod: v_diorama::TimeOfDay) -> Self {
+        if ui_dark || matches!(tod, v_diorama::TimeOfDay::Night) {
             Self::dark(&crate::theme::Palette::dark())
         } else {
             Self::light(&crate::theme::Palette::light())
@@ -81,12 +81,12 @@ impl HudPalette {
     }
 }
 
-pub(super) const fn hud_tod_label_key(tod: vibevalley_diorama::TimeOfDay) -> &'static str {
+pub(super) const fn hud_tod_label_key(tod: v_diorama::TimeOfDay) -> &'static str {
     match tod {
-        vibevalley_diorama::TimeOfDay::Dawn => "web.farm.hud.dawn",
-        vibevalley_diorama::TimeOfDay::Noon => "web.farm.hud.noon",
-        vibevalley_diorama::TimeOfDay::Dusk => "web.farm.hud.dusk",
-        vibevalley_diorama::TimeOfDay::Night => "web.farm.hud.night",
+        v_diorama::TimeOfDay::Dawn => "web.farm.hud.dawn",
+        v_diorama::TimeOfDay::Noon => "web.farm.hud.noon",
+        v_diorama::TimeOfDay::Dusk => "web.farm.hud.dusk",
+        v_diorama::TimeOfDay::Night => "web.farm.hud.night",
     }
 }
 
@@ -236,11 +236,11 @@ impl DioramaView {
             .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
             .unwrap_or(d.view_size);
         let hovered_text = d.hovered.as_ref().map(|h| match h {
-            vibevalley_diorama::DioramaHit::Plot { title, .. } => title.clone(),
-            vibevalley_diorama::DioramaHit::Building { label, .. } => label.clone(),
-            vibevalley_diorama::DioramaHit::Helper { name, .. } => name.clone(),
-            vibevalley_diorama::DioramaHit::Prop { label, .. } => label.clone(),
-            vibevalley_diorama::DioramaHit::Ground => String::new(),
+            v_diorama::DioramaHit::Plot { title, .. } => title.clone(),
+            v_diorama::DioramaHit::Building { label, .. } => label.clone(),
+            v_diorama::DioramaHit::Helper { name, .. } => name.clone(),
+            v_diorama::DioramaHit::Prop { label, .. } => label.clone(),
+            v_diorama::DioramaHit::Ground => String::new(),
         });
         let toast_text = d.active_toast().map(str::to_string);
         let has_missed = d.phone.ringing.is_some() || d.phone.missed(d.frame.inbox_items()).next().is_some();
@@ -256,9 +256,9 @@ impl DioramaView {
 
         let active_preset = d.world.camera.preset;
         let region_buttons = [
-            (vibevalley_diorama::CameraPreset::Village, "web.farm.hud.village"),
-            (vibevalley_diorama::CameraPreset::Town, "web.farm.hud.town"),
-            (vibevalley_diorama::CameraPreset::Overview, "web.farm.hud.overview"),
+            (v_diorama::CameraPreset::Village, "web.farm.hud.village"),
+            (v_diorama::CameraPreset::Town, "web.farm.hud.town"),
+            (v_diorama::CameraPreset::Overview, "web.farm.hud.overview"),
         ]
         .into_iter()
         .map(|(preset, label_key)| {
@@ -278,10 +278,10 @@ impl DioramaView {
         });
 
         let tod_buttons = [
-            vibevalley_diorama::TimeOfDay::Dawn,
-            vibevalley_diorama::TimeOfDay::Noon,
-            vibevalley_diorama::TimeOfDay::Dusk,
-            vibevalley_diorama::TimeOfDay::Night,
+            v_diorama::TimeOfDay::Dawn,
+            v_diorama::TimeOfDay::Noon,
+            v_diorama::TimeOfDay::Dusk,
+            v_diorama::TimeOfDay::Night,
         ]
         .into_iter()
         .map(|tod| {

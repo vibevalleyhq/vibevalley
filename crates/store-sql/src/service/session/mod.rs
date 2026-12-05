@@ -15,7 +15,7 @@ mod trajectory;
 pub use host::{RuntimeEnv, SqlRuntimeHost};
 pub use mailbox::DEFAULT_MAILBOX_LEASE_MS;
 use trajectory::TelemetryCache;
-pub use vibevalley_execution::store_types::{MailboxEntry, MailboxSource, MailboxStatus, SessionConfig, SessionExtra};
+pub use vibevalley_agent::store_types::{MailboxEntry, MailboxSource, MailboxStatus, SessionConfig, SessionExtra};
 
 #[derive(Clone)]
 pub struct SessionService {

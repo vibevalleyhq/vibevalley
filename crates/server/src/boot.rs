@@ -7,8 +7,8 @@ mod stages;
 
 use std::sync::{Arc, OnceLock};
 
-use vibevalley_agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
-use vibevalley_oar::Registry;
+use v_agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
+use v_oar::Registry;
 use vibevalley_protocol::ProviderScene;
 
 pub(crate) use overrides::apply_env_overrides;
@@ -87,8 +87,8 @@ pub(crate) async fn seed_starter_issues_on_boot(config: &Config, overrides: &Tes
 
 pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, execution: SharedExecution, model: Option<Arc<dyn ModelClient>>) -> Registry {
     let mut registry = Registry::new();
-    for r in vibevalley_oar::default_runtimes().list() {
-        if r.id() != vibevalley_agent::runtime::ID && r.id() != "scripted" {
+    for r in v_oar::default_runtimes().list() {
+        if r.id() != v_agent::runtime::ID && r.id() != "scripted" {
             registry.register(r.clone());
         }
     }

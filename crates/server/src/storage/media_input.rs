@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 use v_core::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas};
 use v_core::sync::Mutex as SyncMutex;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, AttachmentFile, BizCode, MediaInput, MediaInputKind, MediaInputPhase, MediaInputRequest, Preview};
 
 use super::attachment::AttachmentStorage;

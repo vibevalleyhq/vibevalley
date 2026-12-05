@@ -16,7 +16,7 @@ VibeValley 在同一套核心状态与协议之上提供两张视觉皮肤，并
 | 载体 | 技术栈 | 代码位置 | 样式与令牌来源 |
 | --- | --- | --- | --- |
 | **工作台 Hosted Views** | `nsh` + Solid 2 兼容层 + Tailwind 令牌引擎 | `apps/mac/ui/{app,features,infra}/`、`apps/mac/ui/farm/` | `apps/mac/ui/design/theme.json`、`apps/mac/ui/nsh.json` |
-| **原生应用外壳与 3D 纸雕场景** | Rust GPUI + `wgpu`/WGSL 纸雕渲染引擎 | `apps/mac/src/`、`apps/mac/crates/diorama/` | `apps/mac/src/theme.rs`、`assets/diorama/`、`assets/brand/` |
+| **原生应用外壳与 3D 纸雕场景** | Rust GPUI + `wgpu`/WGSL 纸雕渲染引擎 | `apps/mac/src/`、`v/diorama/` | `apps/mac/src/theme.rs`、`assets/diorama/`、`assets/brand/` |
 | **宿主集成面** | `nsh` 基础元素 + Tailwind 令牌 class（复用 `design` 原语与 `workspace/chrome.tsx`） | `apps/mac/ui/workspace/`、`apps/mac/ui/App.tsx` | `apps/mac/ui/design/theme.json`、`apps/mac/ui/nsh.json` |
 | **刘海灵动岛** | Swift `NSPanel` + AppKit / SwiftUI | `apps/island/Sources/VibeValleyIsland/Island.swift`、`apps/island/Sources/IslandCore/Geometry.swift` | 内部硬编码暖棕色与状态四色 |
 | **官网静态站点** | Vite + Solid 2 + Tailwind CSS v4 | `apps/site/` | `apps/site/src/ui/global.css` |

@@ -4,7 +4,7 @@ use std::time::Duration;
 use gpui::{
     AnyElement, InteractiveElement as _, IntoElement as _, ObjectFit, ParentElement as _, Pixels, Point, Styled as _, StyledImage as _, div, img, point, px,
 };
-use vibevalley_terminal::LinkSpan;
+use v_term::LinkSpan;
 
 use super::element::{self, Geometry};
 use crate::theme::Palette;
@@ -185,7 +185,7 @@ pub(crate) fn render_popover(meta: &PreviewMeta, geometry: &Geometry, span: Link
 mod tests {
     use std::fs::{self, File};
 
-    use vibevalley_terminal::TermSize;
+    use v_term::TermSize;
 
     use super::*;
 

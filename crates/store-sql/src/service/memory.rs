@@ -5,7 +5,7 @@ use std::sync::Arc;
 use v_db::{IntoExec, RowSetter, table};
 use vibevalley_protocol::{Memory, MemoryKind};
 
-pub use vibevalley_execution::store_types::NewMemory;
+pub use vibevalley_agent::store_types::NewMemory;
 
 use super::sql::ReborrowExec;
 use super::{MAX_SQL_BIND_PARAMS, with_write_tx};

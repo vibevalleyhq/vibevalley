@@ -24,7 +24,6 @@ const RUST: &[&str] = &[
     "v/",
     "crates/",
     "apps/mac/src/",
-    "apps/mac/crates/",
     "apps/mac/build.rs",
     "apps/mac/Cargo.toml",
     "xtask/",
@@ -47,7 +46,7 @@ const NODE: &[&str] = &[
 ];
 const XTASK: &[&str] = &["xtask/", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/"];
 const PACKAGES: &[&str] = &["packages/", "crates/protocol/golden/", "apps/mac/ui/"];
-const PAGES: &[&str] = &["packages/", "design/", "assets/", "crates/i18n/locales/"];
+const PAGES: &[&str] = &["packages/", "design/", "assets/", "crates/core/locales/"];
 const MAC: &[&str] = &["apps/mac/ui/"];
 const MOBILE: &[&str] = &["apps/mobile/"];
 const SITE: &[&str] = &["apps/site/", "assets/"];
@@ -66,16 +65,7 @@ const SCRIPTS_TEST: &[&str] = &[
     "apps/mobile/design/theme.json",
     "apps/site/src/ui/global.css",
 ];
-const AUDIT_RUST_CODE: &[&str] = &[
-    "v/",
-    "crates/",
-    "apps/mac/src/",
-    "apps/mac/crates/",
-    "apps/mac/Cargo.toml",
-    "xtask/",
-    "Cargo.toml",
-    "Cargo.lock",
-];
+const AUDIT_RUST_CODE: &[&str] = &["v/", "crates/", "apps/mac/src/", "apps/mac/Cargo.toml", "xtask/", "Cargo.toml", "Cargo.lock"];
 const AUDIT_SSOT_RUST: &[&str] = &[
     "v/",
     "crates/",
@@ -142,7 +132,7 @@ const GEN_TOKENS: &[&str] = &[
 const GEN_I18N: &[&str] = &[
     "scripts/gen/i18n.ts",
     "scripts/gen/i18n-uses.ts",
-    "crates/i18n/",
+    "crates/core/",
     "packages/i18n/",
     "docs/README.md",
     "apps/mac/ui/",
@@ -159,7 +149,7 @@ const DOCS_LINKS: &[&str] = &[
     ".agents/",
     "scripts/docs/doc-links.ts",
 ];
-const DOCS_GLOSSARY: &[&str] = &["docs/README.md", "crates/i18n/", "scripts/docs/glossary.ts"];
+const DOCS_GLOSSARY: &[&str] = &["docs/README.md", "crates/core/", "scripts/docs/glossary.ts"];
 const AUDIT_AST: &[&str] = &["v/", "crates/", "apps/", "packages/", "scripts/", "sgconfig.yml", "rules/ast-grep/"];
 
 impl StepId {

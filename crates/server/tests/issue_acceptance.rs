@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::support::{RecordingRuntime as Recording, RouterTestExt as _, mcp_rpc, mcp_text_of as text_of, mcp_token_from};
 
 use serde_json::{Value, json};
-use vibevalley_oar::SessionOptions;
-use vibevalley_oar::scripted::ScriptedRuntime;
+use v_oar::SessionOptions;
+use v_oar::scripted::ScriptedRuntime;
 use vibevalley_protocol::Caller;
 
 const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -39,10 +39,10 @@ fn rows_of(view: &Value) -> Vec<(String, String, String, String)> {
 
 #[test]
 fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by_row() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),

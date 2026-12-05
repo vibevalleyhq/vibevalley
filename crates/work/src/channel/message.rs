@@ -1,6 +1,6 @@
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing};
-use vibevalley_i18n::{list, t};
+use vibevalley_core::i18n::{list, t};
 use vibevalley_protocol::{ApiError, Attachment, BizCode, ChatMessage, MessageHit, MessageKind, NoteCard, NoticeLevel, ParticipantId, Preview, SubjectKind};
 
 use super::model::{WriteTx, message_of};

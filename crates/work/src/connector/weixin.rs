@@ -8,7 +8,7 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin, ConnectorState};
 
 use super::adapter::{Adapter, AppFailed, ConnectorHttp, FailedKind, Inbound, Linked, LoginIo, Progress, Receiving, VendorId, timed};
@@ -449,7 +449,7 @@ mod tests {
                         {"type":1,"ref_msg":{"svr_id":7445566778899001100,"message_item":{"type":1}}}]},
           {"message_id":"2","from_user_id":"bot","message_type":2,"item_list":[]},
           {"message_id":"3","from_user_id":"u@im.wechat","group_id":"g1","item_list":[]}]}"#;
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let updates: Updates = serde_json::from_str(page).unwrap();
         let inbound = inbound_of(&updates);
         assert_eq!(
@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn http_and_ilink_failures_classify_stale_and_restricted_without_leaking_secrets() {
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let stale_http = http_failure("sendmessage", 401, b"");
         assert_eq!(stale_http.kind, FailedKind::Stale);
 

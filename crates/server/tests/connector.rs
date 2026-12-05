@@ -568,9 +568,9 @@ impl World {
 }
 
 fn start(dir: &std::path::Path, world: &World) -> App {
-    vibevalley_i18n::set_locale("zh");
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_core::i18n::set_locale("zh");
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides {
@@ -1083,12 +1083,12 @@ fn start_with_clock_and_notify(
     notify: vibevalley_server::orchestration::NotifyOptions,
 ) -> App {
     use crate::support::{HookRuntime, quick};
-    use vibevalley_oar::StopReason;
-    use vibevalley_oar::scripted::{Script, Step};
+    use v_oar::StopReason;
+    use v_oar::scripted::{Script, Step};
 
-    vibevalley_i18n::set_locale("zh");
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_core::i18n::set_locale("zh");
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     registry.register(HookRuntime::new("ask", quick(), |turn| {
         if turn.index == 0 {
             turn.report(r#"{"status":"blocked","summary":"need answer","questions":[{"question":"是否启用安静时段？","options":[]}]}"#);
@@ -1367,8 +1367,8 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
 fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     use crate::support::{HookRuntime, quick, repo, wait_stage};
     use v_core::core::time::{Clock, ManualClock, SystemClock};
-    use vibevalley_oar::StopReason;
-    use vibevalley_oar::scripted::{Script, Step};
+    use v_oar::StopReason;
+    use v_oar::scripted::{Script, Step};
     use vibevalley_protocol::{IssueStageKind as StageKind, IssueStatus, SessionPermissionMode};
     use vibevalley_server::issue::NewIssue;
     use vibevalley_server::orchestration::NotifyOptions;
@@ -1378,9 +1378,9 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let main_repo = repo(dir.path(), "app");
     let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
 
-    vibevalley_i18n::set_locale("zh");
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_core::i18n::set_locale("zh");
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     registry.register(HookRuntime::new("qa_flow", quick(), |turn| {
         if turn.index == 0 {
             turn.report(r#"{"status":"blocked","summary":"need choice","questions":[{"question":"确认部署端口吗？","options":[]}]}"#);

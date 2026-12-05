@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use vibevalley_i18n::t;
-use vibevalley_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
+use v_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
+use vibevalley_core::i18n::t;
 
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
@@ -128,7 +128,7 @@ pub(crate) fn render_diagram_arc(source: &str, dark: bool, max_width: Option<f32
         ..RenderOptions::default()
     };
 
-    let result = vibevalley_pele::render(source, &options)
+    let result = v_pele::render(source, &options)
         .map(|rendered| {
             Arc::new(RenderedDiagram {
                 diagram_type: rendered.diagram_type,

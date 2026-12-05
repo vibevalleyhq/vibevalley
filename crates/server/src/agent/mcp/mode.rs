@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use vibevalley_mcp::{ToolCallResult, ToolDef};
+use v_oar::mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::Session;
 
 use super::resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire};

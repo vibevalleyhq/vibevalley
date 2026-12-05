@@ -19,12 +19,12 @@ use v_net::web::http::{HeaderMap, Method, StatusCode as AxumStatusCode, Uri, hea
 use v_net::web::response::{IntoResponse, Response};
 use v_net::web::routing::get;
 use v_net::ws::{WsFrame, WsStream};
+use v_oar::scripted::{Script, ScriptedRuntime, Step};
+use v_oar::{Event, EventKind, McpServer, Registry};
 use vibevalley_cli::machine_agent::session::{EVENT_RING_CAPACITY, EventRingBuffer, InputDeduplicator, InputOutcome};
 use vibevalley_cli::machine_agent::{
     MACHINE_AUTH_FILE, MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret, load_machine_auth, machine_ws_url, save_machine_auth,
 };
-use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_oar::{Event, EventKind, McpServer, Registry};
 use vibevalley_protocol::{
     MachineHello, MachineHelloAck, MachineInputKind, MachineMcpResponse, MachinePing, MachinePlatform, MachineSessionAttach, MachineSessionEvent,
     MachineSessionInput, MachineSessionOpen, MachineSessionRespond, MachineWireFrame,

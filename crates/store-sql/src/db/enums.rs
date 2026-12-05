@@ -167,7 +167,7 @@ sql_enum! {
 }
 
 sql_enum! {
-    pub(crate) enum DbMailboxSource <=> vibevalley_execution::store_types::MailboxSource {
+    pub(crate) enum DbMailboxSource <=> vibevalley_agent::store_types::MailboxSource {
         WorkspaceUser = "workspace_user",
         ChannelDirect = "channel_direct",
         ChannelOrchestrator = "channel_orchestrator",
@@ -177,7 +177,7 @@ sql_enum! {
 }
 
 sql_enum! {
-    pub(crate) enum DbMailboxStatus <=> vibevalley_execution::store_types::MailboxStatus {
+    pub(crate) enum DbMailboxStatus <=> vibevalley_agent::store_types::MailboxStatus {
         Pending = "pending",
         Claimed = "claimed",
         Done = "done",

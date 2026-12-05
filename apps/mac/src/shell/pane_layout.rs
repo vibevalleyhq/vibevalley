@@ -22,7 +22,7 @@ pub fn render_main(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         }
         let text = match &shell.workspace.load_error {
             Some(e) => format!("Could not open the project store: {e}"),
-            None => vibevalley_i18n::t("desktop.terminal.noProject", &[]),
+            None => vibevalley_core::i18n::t("desktop.terminal.noProject", &[]),
         };
         return div()
             .size_full()
@@ -436,7 +436,7 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
                         .items_center()
                         .gap(px(8.0))
                         .child(gpui_icon("terminal", 13.0, colors.muted))
-                        .child(vibevalley_i18n::t("desktop.workspace.newTerminal", &[])),
+                        .child(vibevalley_core::i18n::t("desktop.workspace.newTerminal", &[])),
                 )
                 .child(div().text_size(px(11.0)).text_color(colors.faint).child("⌘T"))
                 .on_click(cx.listener(move |shell, _, window, cx| {
@@ -459,8 +459,8 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
                 .gap(px(8.0))
                 .text_size(px(11.0))
                 .text_color(colors.faint)
-                .child(vibevalley_i18n::t("desktop.workspace.newChat", &[]))
-                .child(vibevalley_i18n::t("desktop.workspace.chooseRuntime", &[])),
+                .child(vibevalley_core::i18n::t("desktop.workspace.newChat", &[]))
+                .child(vibevalley_core::i18n::t("desktop.workspace.chooseRuntime", &[])),
         );
     for (idx, (rt_id, rt_label)) in choices.iter().enumerate() {
         let rt_owned = (*rt_id).to_string();
@@ -473,7 +473,7 @@ fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>
                         .items_center()
                         .gap(px(8.0))
                         .child(gpui_icon("chat", 13.0, colors.accent))
-                        .child(vibevalley_i18n::t("desktop.workspace.newChatWith", &[("runtime", (*rt_label).into())])),
+                        .child(vibevalley_core::i18n::t("desktop.workspace.newChatWith", &[("runtime", (*rt_label).into())])),
                 )
                 .children((idx == 0).then(|| div().text_size(px(11.0)).text_color(colors.faint).child("⇧⌘T")))
                 .on_click(cx.listener(move |shell, _, window, cx| {
@@ -582,13 +582,13 @@ fn render_terminal_hooks_popover(
                     div()
                         .text_size(px(12.5))
                         .text_color(colors.text)
-                        .child(vibevalley_i18n::t("desktop.terminal.hooks.title", &[])),
+                        .child(vibevalley_core::i18n::t("desktop.terminal.hooks.title", &[])),
                 )
                 .child(
                     div()
                         .text_size(px(11.0))
                         .text_color(colors.muted)
-                        .child(vibevalley_i18n::t("desktop.terminal.hooks.subtitle", &[])),
+                        .child(vibevalley_core::i18n::t("desktop.terminal.hooks.subtitle", &[])),
                 ),
         )
         .child(div().h(px(1.0)).bg(colors.border))
@@ -598,15 +598,15 @@ fn render_terminal_hooks_popover(
                 .pt(px(2.0))
                 .text_size(px(11.0))
                 .text_color(colors.faint)
-                .child(vibevalley_i18n::t("desktop.terminal.hooks.tabSection", &[])),
+                .child(vibevalley_core::i18n::t("desktop.terminal.hooks.tabSection", &[])),
         );
 
     for (idx, entry) in model.entries.iter().enumerate() {
         let hook_id = entry.id.clone();
         let source_label = match entry.source {
-            Some(vibevalley_terminal::HookSource::Workspace) => vibevalley_i18n::t("desktop.terminal.hooks.sourceWorkspace", &[]),
-            Some(vibevalley_terminal::HookSource::Tab) => vibevalley_i18n::t("desktop.terminal.hooks.sourceTab", &[]),
-            None => vibevalley_i18n::t("desktop.terminal.hooks.sourceOff", &[]),
+            Some(v_term::HookSource::Workspace) => vibevalley_core::i18n::t("desktop.terminal.hooks.sourceWorkspace", &[]),
+            Some(v_term::HookSource::Tab) => vibevalley_core::i18n::t("desktop.terminal.hooks.sourceTab", &[]),
+            None => vibevalley_core::i18n::t("desktop.terminal.hooks.sourceOff", &[]),
         };
         let row = div()
             .id(("terminal-hook-tab-toggle", (group_id as usize) * 32 + idx))
@@ -656,12 +656,12 @@ fn render_terminal_hooks_popover(
             .pt(px(2.0))
             .text_size(px(11.0))
             .text_color(colors.faint)
-            .child(vibevalley_i18n::t("desktop.terminal.hooks.workspaceSection", &[])),
+            .child(vibevalley_core::i18n::t("desktop.terminal.hooks.workspaceSection", &[])),
     );
 
     for (idx, entry) in model.entries.iter().enumerate() {
         let hook_id = entry.id.clone();
-        let label = vibevalley_i18n::t(
+        let label = vibevalley_core::i18n::t(
             "desktop.terminal.hooks.workspaceToggle",
             &[("hook", entry.label.clone().into()), ("repo", model.repo_name.clone().into())],
         );
@@ -693,9 +693,9 @@ fn render_terminal_hooks_popover(
 
     let summary = if has_active {
         let names = crate::terminal::hook_names_csv(&model.status.active_hooks);
-        vibevalley_i18n::t("desktop.terminal.hooks.activeSummary", &[("hooks", names.into())])
+        vibevalley_core::i18n::t("desktop.terminal.hooks.activeSummary", &[("hooks", names.into())])
     } else {
-        vibevalley_i18n::t("desktop.terminal.hooks.disabledSummary", &[])
+        vibevalley_core::i18n::t("desktop.terminal.hooks.disabledSummary", &[])
     };
     panel = panel.child(div().my(px(2.0)).h(px(1.0)).bg(colors.border)).child(
         div()
@@ -725,7 +725,7 @@ fn render_terminal_hooks_popover(
                         .flex_1()
                         .text_size(px(11.0))
                         .text_color(colors.warning)
-                        .child(vibevalley_i18n::t("desktop.terminal.hooks.pendingRestart", &[])),
+                        .child(vibevalley_core::i18n::t("desktop.terminal.hooks.pendingRestart", &[])),
                 )
                 .child(
                     div()
@@ -737,7 +737,7 @@ fn render_terminal_hooks_popover(
                         .text_size(px(11.0))
                         .text_color(colors.on_accent)
                         .cursor_pointer()
-                        .child(vibevalley_i18n::t("desktop.terminal.hooks.restartAction", &[]))
+                        .child(vibevalley_core::i18n::t("desktop.terminal.hooks.restartAction", &[]))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |shell, _, _, cx| {
                             shell.restart_terminal_tab(pid, active_tab_id, cx);

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use vibevalley_export::{DocHtmlInput, render_doc_html};
+use super::export_html::{DocHtmlInput, render_doc_html};
 use vibevalley_note::doc::parse_doc_document;
 use vibevalley_protocol::{ApiError, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 

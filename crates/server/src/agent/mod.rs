@@ -13,8 +13,8 @@ pub mod tool;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vibevalley_agent::ModelClient;
-use vibevalley_agent::extensions::governance::Permissions;
+use v_agent::ModelClient;
+use v_agent::extensions::governance::Permissions;
 
 use crate::agent::runtime::Runtime;
 use crate::channel::Chat;

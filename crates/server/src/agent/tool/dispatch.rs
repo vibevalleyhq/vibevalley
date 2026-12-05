@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use v_core::sync::Snapshot;
-use vibevalley_mcp::{ToolCallResult, ToolDef};
+use v_oar::mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::{Agent, Session};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
@@ -284,9 +284,9 @@ pub struct Held {
     pub route: Arc<Snapshot<Route>>,
 }
 
-impl vibevalley_agent::Tool for Held {
-    fn spec(&self) -> vibevalley_agent::ToolSpec {
-        vibevalley_agent::ToolSpec {
+impl v_agent::Tool for Held {
+    fn spec(&self) -> v_agent::ToolSpec {
+        v_agent::ToolSpec {
             name: self.tool.words.name.clone(),
             description: self.tool.words.description.clone(),
             parameters: self.tool.words.parameters.clone(),
@@ -297,25 +297,25 @@ impl vibevalley_agent::Tool for Held {
         self.tool.replay_safe()
     }
 
-    fn execute<'a>(&'a self, args: &'a Value) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::ToolOutput> {
+    fn execute<'a>(&'a self, args: &'a Value) -> v_oar::BoxFuture<'a, v_agent::ToolOutput> {
         let tool = self.tool.clone();
         let tools = self.tools.clone();
         let route = (**self.route.load()).clone();
         let raw_json = args.to_string();
         Box::pin(async move {
             match tool.run(&tools, &Who::Orchestrator(route), &raw_json).await {
-                Ok(text) => vibevalley_agent::ToolOutput::ok(text),
-                Err(why) => vibevalley_agent::ToolOutput::error(why),
+                Ok(text) => v_agent::ToolOutput::ok(text),
+                Err(why) => v_agent::ToolOutput::error(why),
             }
         })
     }
 }
 
-pub fn held(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
+pub fn held(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>) -> Vec<Box<dyn v_agent::Tool>> {
     held_for(tools, route, None)
 }
 
-pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>, agent: Option<&Agent>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
+pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>, agent: Option<&Agent>) -> Vec<Box<dyn v_agent::Tool>> {
     orchestrator()
         .into_iter()
         .filter(|t| toolset::allows(agent, &t.words.op, &t.words.name, toolset::Role::Orchestrator))
@@ -324,7 +324,7 @@ pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>, agent: 
                 tool,
                 tools: tools.clone(),
                 route: route.clone(),
-            }) as Box<dyn vibevalley_agent::Tool>
+            }) as Box<dyn v_agent::Tool>
         })
         .collect()
 }

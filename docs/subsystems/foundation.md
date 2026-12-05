@@ -8,7 +8,7 @@
 |---|---|
 | Cargo/pnpm 工作区依赖边界、服务端扁平单数分层与 `xtask` 静态门禁 | 各包对外细节（各包 `README.md`）与业务规则（各子系统文档） |
 | 契约真源生成（`crates/protocol` → `packages/protocol`）与双后端 SQL 底座 | 核心状态推流与路由（[核心状态](docs/subsystems/core.md)） |
-| 测试金字塔、词典（`crates/i18n`）与模型提示（`assets/`）分工 | 页面分层（[客户端](docs/subsystems/app.md)）、用语标准（[用语表](docs/README.md#用语)） |
+| 测试金字塔、词典（`crates/core`）与模型提示（`assets/`）分工 | 页面分层（[客户端](docs/subsystems/app.md)）、用语标准（[用语表](docs/README.md#用语)） |
 
 ## 在哪
 
@@ -17,7 +17,7 @@
 | `Cargo.toml`、`justfile`、`xtask/` | 工作区、门禁视图与零新依赖边界/棘轮/架构审计 |
 | `pnpm-workspace.yaml`、`vite.config.ts`、`scripts/` | TS catalog、oxlint、生成器与文档/发版脚本 |
 | `v/`、`crates/protocol/`、`crates/store-sql/` | Ring 0 通用框架（[v](docs/subsystems/kit.md)）、契约源与双后端持久化服务 |
-| `crates/server/src/{app,router}.rs`、`crates/i18n/` | 不可变组合根、薄路由与中英双语词典 |
+| `crates/server/src/{app,router}.rs`、`crates/core/` | 不可变组合根、薄路由与中英双语词典 |
 
 ## 分层拓扑与契约流
 
@@ -50,11 +50,11 @@ flowchart TD
 | 规则 | 纯函数 | 各 crate `#[cfg(test)]` |
 | 模块 | 真 git + `scripted` 运行时 | `crates/server/tests/` |
 | 整体 | 真 HTTP 服务端 | `crates/server/tests/start.rs`、`crates/cli/tests/cli.rs` |
-| 页面/纸雕 | `nsh/test` 与 `diorama` 单测 | `apps/mac/ui/`、`apps/mac/crates/diorama/` |
+| 页面/纸雕 | `nsh/test` 与 `diorama` 单测 | `apps/mac/ui/`、`v/diorama/` |
 
 ### 话放在哪
 
-对用户的话进 `crates/i18n/locales/{zh,en}/`（TS 禁硬编码中文，`web.*` 经 `crates/rich` 嵌入）；对模型的话只用中文写进 `crates/server/assets/`，要求模型按用户语言回复。
+对用户的话进 `crates/core/locales/{zh,en}/`（TS 禁硬编码中文，`web.*` 经 `crates/rich` 嵌入）；对模型的话只用中文写进 `crates/server/assets/`，要求模型按用户语言回复。
 
 ## 为什么这样
 

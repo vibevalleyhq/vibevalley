@@ -8,8 +8,8 @@
 use std::collections::BTreeMap;
 
 use nsh_core::prelude::{AdaptiveColor, Hsla, rgba};
-use vibevalley_pele::ThemePalette as PeleThemePalette;
-use vibevalley_shiki::{RawTheme, RawThemeSetting, RawTokenSettings, ScopePatternList, ThemeType};
+use v_pele::ThemePalette as PeleThemePalette;
+use v_shiki::{RawTheme, RawThemeSetting, RawTokenSettings, ScopePatternList, ThemeType};
 
 /// Name of VibeValley's built-in warm light Shiki theme.
 pub const SHIKI_LIGHT_THEME: &str = "vibevalley-warm-light";
@@ -82,13 +82,13 @@ impl AdaptiveUi {
     pub const INLINE_CODE_BG: AdaptiveColor = Self::pair(UiPalette::LIGHT.inline_code_bg, UiPalette::DARK.inline_code_bg);
 }
 
-/// Converts a `vibevalley_shiki::Rgba` color into an `nsh_core::Hsla` color.
-pub(crate) fn shiki_rgba_to_hsla(c: vibevalley_shiki::Rgba) -> Hsla {
+/// Converts a `v_shiki::Rgba` color into an `nsh_core::Hsla` color.
+pub(crate) fn shiki_rgba_to_hsla(c: v_shiki::Rgba) -> Hsla {
     let packed = (u32::from(c.r) << 24) | (u32::from(c.g) << 16) | (u32::from(c.b) << 8) | u32::from(c.a);
     rgba(packed).to_hsla()
 }
 
-/// Builds a resolved `vibevalley_pele::ThemePalette` matching `apps/mac/ui/design/theme.json`.
+/// Builds a resolved `v_pele::ThemePalette` matching `apps/mac/ui/design/theme.json`.
 ///
 /// Always uses concrete hex colors (zero CSS `var()`/`color-mix()`) so `nsh_core::svg::rasterize`
 /// renders text and shapes identically on macOS retina displays.

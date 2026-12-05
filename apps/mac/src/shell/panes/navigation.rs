@@ -168,10 +168,10 @@ impl Shell {
             TabCloseAction::CloseNow => self.force_close_tab(pid, tab, window, cx),
             TabCloseAction::ConfirmBusy { label } => {
                 let title_text = super::super::tab_title(self, tab_ref, cx);
-                let title = vibevalley_i18n::t("desktop.tab.closeBusy.title", &[("title", title_text.into())]);
-                let detail = vibevalley_i18n::t("desktop.tab.closeBusy.detail", &[("process", label.into())]);
-                let cancel = vibevalley_i18n::t("desktop.tab.closeBusy.cancel", &[]);
-                let confirm = vibevalley_i18n::t("desktop.tab.closeBusy.confirm", &[]);
+                let title = vibevalley_core::i18n::t("desktop.tab.closeBusy.title", &[("title", title_text.into())]);
+                let detail = vibevalley_core::i18n::t("desktop.tab.closeBusy.detail", &[("process", label.into())]);
+                let cancel = vibevalley_core::i18n::t("desktop.tab.closeBusy.cancel", &[]);
+                let confirm = vibevalley_core::i18n::t("desktop.tab.closeBusy.confirm", &[]);
                 let rx = window.prompt(
                     gpui::PromptLevel::Warning,
                     &title,
@@ -205,7 +205,7 @@ impl Shell {
         let Some(closed) = project.close_tab(tab) else { return };
         if let PaneKind::Terminal { terminal_id, .. } = &closed {
             self.workspace.terminals.remove(terminal_id);
-            vibevalley_terminal::history::remove_history_file(&terminal_history_path(terminal_id));
+            v_term::history::remove_history_file(&terminal_history_path(terminal_id));
         }
         if let Some(session_id) = closed_chat_session_id(Some(&closed))
             && let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>()

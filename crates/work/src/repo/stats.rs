@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use v_core::cache::Cache;
 use v_core::task::{blocking, map_bounded, try_blocking};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, Author, DayCount, Issue, IssueTemplate, JsNumber, LanguageCount, RepoActivity, RepoLanguages, RepoStack, RepoTemplates, TemplateBlank,
     TemplateKind,
@@ -76,7 +76,7 @@ impl Repo {
         let Some(p) = self.find(name).await else { return Ok(None) };
         let path = p.path;
         let stats = try_blocking(
-            move || vibevalley_files::count_loc(&path).map_err(|e| refused(e.to_string())),
+            move || v_vfs::count_loc(&path).map_err(|e| refused(e.to_string())),
             || refused("blocking task cancelled".into()),
         )
         .await?;
@@ -498,7 +498,7 @@ struct Catalog {
 }
 
 fn catalog() -> Catalog {
-    let body = if vibevalley_i18n::locale().starts_with("en") {
+    let body = if vibevalley_core::i18n::locale().starts_with("en") {
         include_str!("../../../server/assets/agent/template_catalog.en.json")
     } else {
         include_str!("../../../server/assets/agent/template_catalog.json")
@@ -521,7 +521,7 @@ fn filled_template(s: &WrittenTemplate, stack: &RepoStack) -> IssueTemplate {
             };
             match command {
                 Some(cmd) => hole.replace(&format!("{{{name}}}"), &format!("`{cmd}`")),
-                None => vibevalley_i18n::maybe(&format!("server.issue.template.commands.{name}")).unwrap_or_else(|| hole.to_string()),
+                None => vibevalley_core::i18n::maybe(&format!("server.issue.template.commands.{name}")).unwrap_or_else(|| hole.to_string()),
             }
         })
         .into_owned();
