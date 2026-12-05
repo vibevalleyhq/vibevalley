@@ -76,15 +76,7 @@ fn sign_or_one(v: f64) -> f64 {
     if v < 0.0 { -1.0 } else { 1.0 }
 }
 
-fn sign_zero(v: f64) -> f64 {
-    if v > 0.0 {
-        1.0
-    } else if v < 0.0 {
-        -1.0
-    } else {
-        0.0
-    }
-}
+use crate::svg::graph_render::sign_zero;
 
 #[allow(clippy::too_many_arguments)]
 pub fn route_path(route: &[f64], curve: Option<&str>, start_trim: f64, end_trim: f64, start_reach: Option<f64>, end_reach: Option<f64>) -> EdgePath {

@@ -86,16 +86,7 @@ pub fn queue_rx(h: f64) -> f64 {
     12.0f64.min(h / 4.0)
 }
 
-#[inline]
-fn sign_zero(v: f64) -> f64 {
-    if v > 0.0 {
-        1.0
-    } else if v < 0.0 {
-        -1.0
-    } else {
-        0.0
-    }
-}
+use crate::svg::graph_render::sign_zero;
 
 fn hit_rect([x0, y0, x1, y1]: [f64; 4], [px, py, dx, dy]: [f64; 4]) -> f64 {
     let mut enter = 0.0f64;

@@ -279,21 +279,11 @@ impl ClassDb {
     }
 
     pub fn set_acc_title(&mut self, text: &str) {
-        self.acc_title = Some(text.trim_start_matches(is_space_char).to_string());
+        self.acc_title = Some(crate::diagram::common::trim_acc_title(text));
     }
 
     pub fn set_acc_description(&mut self, text: &str) {
-        let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars().peekable();
-        while let Some(ch) = chars.next() {
-            out.push(ch);
-            if ch == '\n' {
-                while chars.peek().is_some_and(|&c| is_space_char(c)) {
-                    chars.next();
-                }
-            }
-        }
-        self.acc_descr = Some(out);
+        self.acc_descr = Some(crate::diagram::common::collapse_newline_ws(text));
     }
 
     pub fn add_namespace(&mut self, id: &str, label: Option<&str>) -> String {

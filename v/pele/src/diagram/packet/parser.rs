@@ -1,7 +1,7 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_directive, scan_keyword,
-    scan_newline, scan_single_line_comment, scan_string, scan_title, scan_whitespace, scan_yaml_block, string_value, title_value,
+    HiddenScanner, TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_directive, scan_keyword, scan_newline,
+    scan_single_line_comment, scan_string, scan_whitespace, scan_yaml_block, string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
@@ -58,10 +58,7 @@ fn scan_int(src: &str, at: usize) -> Option<usize> {
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
     let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
-
-    let mut unclosed_descr = false;
-    let mut dead_yaml = false;
-    let mut dead_dir = false;
+    let mut hidden = HiddenScanner::default();
 
     let bytes = src.as_bytes();
     let n = bytes.len();
@@ -82,7 +79,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
         }
         if b == b'-' {
             // Front matter starts with dashes, so YAML wins as LONGER_ALT over '-'.
-            if let Some(end) = scan_yaml_block(src, p, &mut dead_yaml)
+            if let Some(end) = scan_yaml_block(src, p, &mut hidden.dead_yaml)
                 && end > p + 1
             {
                 p = end;
@@ -92,34 +89,16 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             p += 1;
             continue;
         }
-        if b == b'+' {
-            tb.push(Tok::Plus, p, p + 1);
+        if b == b'+' || b == b':' {
+            tb.push(if b == b'+' { Tok::Plus } else { Tok::Colon }, p, p + 1);
             p += 1;
             continue;
         }
-        if b == b':' {
-            tb.push(Tok::Colon, p, p + 1);
-            p += 1;
-            continue;
-        }
-        if matches!(b, b'\t' | b' ' | b'a') {
-            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
-                continue;
-            }
-            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
-                continue;
-            }
-        }
-        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title(src, p), &mut p) {
-            continue;
-        }
-        if b.is_ascii_digit() && tb.try_push(Tok::Int, scan_int(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p) {
+        if hidden.try_acc_and_title(&mut tb, src, &mut p, (Tok::AccDescr, Tok::AccTitle, Tok::Title))
+            || (b.is_ascii_digit() && tb.try_push(Tok::Int, scan_int(src, p), &mut p))
+            || (matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p))
+            || (matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p))
+        {
             continue;
         }
         if matches!(b, b'\t' | b' ')
@@ -129,7 +108,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             continue;
         }
         if matches!(b, b'\t' | b' ' | b'%') {
-            if let Some(end) = scan_directive(src, p, &mut dead_dir) {
+            if let Some(end) = scan_directive(src, p, &mut hidden.dead_dir) {
                 p = end;
                 continue;
             }

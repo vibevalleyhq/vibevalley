@@ -5,15 +5,16 @@ use indexmap::IndexMap;
 use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{icon_svg, parse_generic_types, runs_across, turn_to_fit};
-use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, shift_layout};
+use crate::layout::compound::{CEdge, CNode, CompoundResult, Dir, cedge, cnode, compound_layout, direction};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num, rect_box, shared_style, span_style, text_style, translate_attr, xy_attrs};
-use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings};
-use crate::svg::edges::{Fill, FillRelation, casing, casings_svg, edge_label_svg, fill_under, route_path};
-use crate::svg::ink::{InkTone, extract_css_prop, ink, ink_fill, ink_tone, paints};
+use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, shared_style, span_style, text_style, translate_attr, xy_attrs};
+use crate::svg::cluster::cluster_title_x;
+use crate::svg::edges::{Fill, FillRelation, append_edge_layers, casing, edge_label_svg, fill_under, route_path};
+use crate::svg::graph_render::{collect_crossings, frame_compound_layout, hollow_on, sign_zero};
+use crate::svg::ink::{InkTone, ink, ink_fill, ink_tone, paints};
 use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, sets_fill};
-use crate::svg::title::title_label;
+use crate::svg::title::title_svg;
 use crate::text::entities::decode_entities;
 use crate::text::label::{Label, Span, layout_label};
 use crate::util::chars::is_space_char;
@@ -150,13 +151,6 @@ fn strip_leading_default(raw: &str) -> &str {
     }
 }
 
-fn hollow_on(markers: &str, fill: &Fill, bg: &str) -> String {
-    match extract_css_prop(&fill.shape, "fill").map(str::trim).filter(|s| !s.is_empty()) {
-        Some(color) => markers.replace(&format!(r#" fill="{bg}""#), &format!(r#" fill="{color}""#)),
-        None => markers.to_string(),
-    }
-}
-
 pub fn render_er(db: &ErDb, ctx: &RenderContext<'_>) -> Rendered {
     if !runs_across(Some(db.direction.as_str())) {
         return draw(db, ctx, false);
@@ -169,7 +163,6 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
     let monospaced = ctx.options.monospace.contains(&MonospacePart::Attributes);
     let size = ctx.options.font_size.unwrap_or(16.0);
     let small_size = (size * 0.875).round();
-    let pad = ctx.options.padding.unwrap_or(8.0);
     let box_attrs = ctx.theme.shape_attrs();
 
     let mut index: HashMap<String, usize> = HashMap::with_capacity(graph.nodes.len());
@@ -422,23 +415,20 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
         layout_width = layout_width.max(c.x + c.w / 2.0 + MARKER_LENGTH + LOOP * 0.75 + 10.0 + reach);
     }
 
-    let title = title_label(db.title.as_deref(), ctx.measurer, size, 4000.0);
-    let title_height = if title.height > 0.0 { title.height + 12.0 } else { 0.0 };
-    let inner = layout_width.max(title.width);
-    let ox = pad + (inner - layout_width) / 2.0;
-    let oy = pad + title_height;
-    shift_layout(&mut cnodes, &mut cedges, ox, oy);
-    let width = (inner + 2.0 * pad).ceil();
-    let height = (layout.height + title_height + 2.0 * pad).ceil();
+    let framed = frame_compound_layout(
+        &mut cnodes,
+        &mut cedges,
+        &CompoundResult {
+            width: layout_width,
+            height: layout.height,
+        },
+        db.title.as_deref(),
+        size,
+        4000.0,
+        ctx,
+    );
     let mut links: Vec<LinkInfo> = Vec::new();
-
-    let mut crossings: Crossings = Crossings::new();
-    let any_group = cnodes.iter().any(|c| c.is_group);
-    if any_group {
-        for e in &cedges {
-            mark_crossings(&mut crossings, &e.route);
-        }
-    }
+    let crossings = collect_crossings(&cnodes, &cedges);
 
     let mut clusters = String::new();
     let mut fills: Vec<Fill> = Vec::new();
@@ -704,8 +694,8 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
             }
             FillRelation::Inside(fill) => match ink(&fill.shape, "", ctx.theme) {
                 Some(color) => {
-                    start = hollow_on(&start, fill, bg);
-                    end = hollow_on(&end, fill, bg);
+                    start = hollow_on(&start, &fill.shape, bg);
+                    end = hollow_on(&end, &fill.shape, bg);
                     Some(color)
                 }
                 None => {
@@ -732,34 +722,18 @@ fn draw(db: &ErDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
         }
     }
 
-    let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
-    let content = format!(
-        "{}{}{}{}{}<g class=\"pele-nodes\">{nodes_out}</g>",
-        label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None),
-        if clusters.is_empty() {
-            String::new()
-        } else {
-            format!(r#"<g class="pele-clusters">{clusters}</g>"#)
-        },
-        casings_svg(&casings, ctx.theme),
-        if edges_out.is_empty() {
-            String::new()
-        } else {
-            format!(
-                r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round">{edges_out}</g>"#,
-                ctx.theme.line(),
-            )
-        },
-        if labels_out.is_empty() {
-            String::new()
-        } else {
-            format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small_size))
-        },
-    );
+    let mut content = title_svg(&framed.title, framed.width / 2.0, framed.pad + framed.title.height / 2.0, ctx.theme, None);
+    push_group(&mut content, "pele-clusters", &clusters);
+    append_edge_layers(&mut content, &casings, &edges_out, "", &labels_out, Some(small_size), ctx.theme);
+    content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
-    let svg = ctx.svg_doc("er", (width, height, size), (db.acc_title.as_deref(), db.acc_descr.as_deref()), &content);
-
-    Rendered { svg, width, height, links }
+    ctx.finish(
+        "er",
+        (framed.width, framed.height, size),
+        (db.acc_title.as_deref(), db.acc_descr.as_deref()),
+        &content,
+        links,
+    )
 }
 
 fn straighten(route: &[f64]) -> Vec<f64> {
@@ -798,17 +772,6 @@ fn spread_ends(cedges: &mut [CEdge], cnodes: &[CNode], views: &[NodeView]) {
         PORT_MARGIN,
         PORT_GAP,
     );
-}
-
-#[inline]
-fn sign_zero(v: f64) -> f64 {
-    if v > 0.0 {
-        1.0
-    } else if v < 0.0 {
-        -1.0
-    } else {
-        0.0
-    }
 }
 
 /// Moves a route end from a self-loop-padded layout box onto the entity's drawn box side.

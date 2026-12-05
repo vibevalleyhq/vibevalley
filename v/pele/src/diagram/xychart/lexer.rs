@@ -60,27 +60,7 @@ fn byte_at(bytes: &[u8], i: usize) -> u8 {
     bytes.get(i).copied().unwrap_or(0)
 }
 
-fn run_spaces(src: &str, mut q: usize) -> usize {
-    let bytes = src.as_bytes();
-    while q < bytes.len() {
-        let b = bytes[q];
-        if b < 128 {
-            if is_space(b as u32) {
-                q += 1;
-            } else {
-                break;
-            }
-        } else {
-            let ch = src[q..].chars().next().unwrap();
-            if is_space(ch as u32) {
-                q += ch.len_utf8();
-            } else {
-                break;
-            }
-        }
-    }
-    q
-}
+use crate::diagram::common::skip_spaces as run_spaces;
 
 fn run_digits(bytes: &[u8], mut q: usize) -> usize {
     while q < bytes.len() && is_digit(bytes[q] as u32) {

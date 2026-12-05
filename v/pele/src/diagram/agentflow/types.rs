@@ -2,28 +2,7 @@ use indexmap::IndexMap;
 
 use crate::util::yaml::YamlValue;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LabelType {
-    Text,
-    String,
-    Markdown,
-}
-
-impl LabelType {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::String => "string",
-            Self::Markdown => "markdown",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FlowText {
-    pub text: String,
-    pub label_type: LabelType,
-}
+pub use crate::diagram::flowchart::types::{FlowClassDef as AgentClassDef, FlowText, LabelType};
 
 /// Source span matching Jison's numbering: lines start at 1, columns at 0.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -113,13 +92,6 @@ pub struct AgentEdge {
     pub animate: Option<YamlValue>,
     pub animation: Option<YamlValue>,
     pub metadata: Option<Metadata>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentClassDef {
-    pub id: String,
-    pub styles: Vec<String>,
-    pub text_styles: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

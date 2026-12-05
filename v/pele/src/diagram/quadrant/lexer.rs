@@ -1,5 +1,5 @@
 use crate::diagram::common::{is_space_at, word_at};
-use crate::util::chars::{is_digit, is_letter, is_line_end, is_space, is_word};
+use crate::util::chars::{is_digit, is_letter, is_line_end, is_word};
 
 use super::tokens::QuadrantToken;
 
@@ -72,27 +72,7 @@ fn run_ascii_spaces(bytes: &[u8], mut q: usize) -> usize {
     q
 }
 
-fn run_spaces(src: &str, mut q: usize) -> usize {
-    let bytes = src.as_bytes();
-    while q < bytes.len() {
-        let b = bytes[q];
-        if b < 128 {
-            if is_space(b as u32) {
-                q += 1;
-            } else {
-                break;
-            }
-        } else {
-            let ch = src[q..].chars().next().unwrap();
-            if is_space(ch as u32) {
-                q += ch.len_utf8();
-            } else {
-                break;
-            }
-        }
-    }
-    q
-}
+use crate::diagram::common::skip_spaces as run_spaces;
 
 /// Mermaid's `(1)|(0(.\d+)?)`, where the dot is any character within a line.
 fn scan_coordinate(src: &str, q: usize) -> Option<usize> {

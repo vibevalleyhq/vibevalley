@@ -2,48 +2,24 @@ use crate::util::chars::{is_space_char, is_word};
 
 use super::scan::{AccKinds, ScanTokens, byte_at, char_at, keyword_at, line_end, scan_accessibility, skip_trivia};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimelineToken {
-    End,
-    Eof,
-    Invalid,
-    Newline,
-    Timeline,
-    TimelineLr,
-    TimelineTd,
-    Title,
-    AccTitle,
-    AccTitleValue,
-    AccDescr,
-    AccDescrValue,
-    AccDescrMultilineValue,
-    Section,
-    Period,
-    Event,
-}
-
-impl TimelineToken {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::End => "1",
-            Self::Eof => "EOF",
-            Self::Invalid => "INVALID",
-            Self::Newline => "NEWLINE",
-            Self::Timeline => "timeline",
-            Self::TimelineLr => "timeline_lr",
-            Self::TimelineTd => "timeline_td",
-            Self::Title => "title",
-            Self::AccTitle => "acc_title",
-            Self::AccTitleValue => "acc_title_value",
-            Self::AccDescr => "acc_descr",
-            Self::AccDescrValue => "acc_descr_value",
-            Self::AccDescrMultilineValue => "acc_descr_multiline_value",
-            Self::Section => "section",
-            Self::Period => "period",
-            Self::Event => "event",
-        }
-    }
-}
+crate::diagram::common::define_named_token!(pub enum TimelineToken {
+    End => "1",
+    Eof => "EOF",
+    Invalid => "INVALID",
+    Newline => "NEWLINE",
+    Timeline => "timeline",
+    TimelineLr => "timeline_lr",
+    TimelineTd => "timeline_td",
+    Title => "title",
+    AccTitle => "acc_title",
+    AccTitleValue => "acc_title_value",
+    AccDescr => "acc_descr",
+    AccDescrValue => "acc_descr_value",
+    AccDescrMultilineValue => "acc_descr_multiline_value",
+    Section => "section",
+    Period => "period",
+    Event => "event",
+});
 
 const ACC_KINDS: AccKinds<TimelineToken> = AccKinds {
     acc_title: TimelineToken::AccTitle,

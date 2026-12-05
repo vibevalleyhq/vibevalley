@@ -2,11 +2,7 @@ use crate::util::chars::{is_digit, is_space_char, is_word};
 
 use super::tokens::ErToken;
 
-pub struct ErTokens {
-    pub types: Vec<ErToken>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type ErTokens = crate::diagram::common::OwnedTokens<ErToken>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {

@@ -2,8 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
-use crate::util::chars::is_space_char;
-
 use super::types::{DocItem, ErAttribute, ErClassDef, ErEntity, ErLabelType, ErRelationship, ErSubgraph, ParsedAttribute, RelSpec};
 
 #[derive(Debug, Clone)]
@@ -181,24 +179,10 @@ impl ErDb {
     }
 
     pub fn set_acc_title(&mut self, text: &str) {
-        self.acc_title = Some(text.trim_start_matches(is_space_char).to_string());
+        self.acc_title = Some(crate::diagram::common::trim_acc_title(text));
     }
 
     pub fn set_acc_description(&mut self, text: &str) {
-        let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars().peekable();
-        while let Some(c) = chars.next() {
-            out.push(c);
-            if c == '\n' {
-                while let Some(&next) = chars.peek() {
-                    if is_space_char(next) {
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                }
-            }
-        }
-        self.acc_descr = Some(out);
+        self.acc_descr = Some(crate::diagram::common::collapse_newline_ws(text));
     }
 }

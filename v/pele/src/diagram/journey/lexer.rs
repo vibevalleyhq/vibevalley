@@ -1,46 +1,23 @@
 use crate::diagram::timeline::scan::{AccKinds, ScanTokens, byte_at, char_at, keyword_at, scan_accessibility, skip_trivia};
 use crate::util::chars::{is_space_char, is_word};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JourneyToken {
-    End,
-    Eof,
-    Invalid,
-    Newline,
-    Journey,
-    Title,
-    AccTitle,
-    AccTitleValue,
-    AccDescr,
-    AccDescrValue,
-    AccDescrMultilineValue,
-    Section,
-    TaskName,
-    TaskData,
-    Colon,
-}
-
-impl JourneyToken {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::End => "1",
-            Self::Eof => "EOF",
-            Self::Invalid => "INVALID",
-            Self::Newline => "NEWLINE",
-            Self::Journey => "journey",
-            Self::Title => "title",
-            Self::AccTitle => "acc_title",
-            Self::AccTitleValue => "acc_title_value",
-            Self::AccDescr => "acc_descr",
-            Self::AccDescrValue => "acc_descr_value",
-            Self::AccDescrMultilineValue => "acc_descr_multiline_value",
-            Self::Section => "section",
-            Self::TaskName => "taskName",
-            Self::TaskData => "taskData",
-            Self::Colon => ":",
-        }
-    }
-}
+crate::diagram::common::define_named_token!(pub enum JourneyToken {
+    End => "1",
+    Eof => "EOF",
+    Invalid => "INVALID",
+    Newline => "NEWLINE",
+    Journey => "journey",
+    Title => "title",
+    AccTitle => "acc_title",
+    AccTitleValue => "acc_title_value",
+    AccDescr => "acc_descr",
+    AccDescrValue => "acc_descr_value",
+    AccDescrMultilineValue => "acc_descr_multiline_value",
+    Section => "section",
+    TaskName => "taskName",
+    TaskData => "taskData",
+    Colon => ":",
+});
 
 const ACC_KINDS: AccKinds<JourneyToken> = AccKinds {
     acc_title: JourneyToken::AccTitle,

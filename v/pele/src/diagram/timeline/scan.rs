@@ -1,27 +1,6 @@
 use crate::util::chars::is_space_char;
 
-/// Token stream shared by the Jison-derived `timeline` and `journey` lexers.
-pub struct ScanTokens<T> {
-    pub types: Vec<T>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
-
-impl<T> ScanTokens<T> {
-    pub fn new() -> Self {
-        Self {
-            types: Vec::new(),
-            texts: Vec::new(),
-            starts: Vec::new(),
-        }
-    }
-
-    pub fn push(&mut self, kind: T, text: &str, start: usize) {
-        self.types.push(kind);
-        self.texts.push(text.to_string());
-        self.starts.push(start);
-    }
-}
+pub use crate::diagram::common::{OwnedTokens as ScanTokens, collapse_newline_ws, trim_acc_title as trim_leading_ws};
 
 pub fn char_at(src: &str, p: usize) -> Option<char> {
     src.get(p..)?.chars().next()
@@ -133,24 +112,4 @@ pub fn scan_accessibility<T: Copy>(src: &str, p: usize, out: &mut ScanTokens<T>,
         q = end;
     }
     q + 1
-}
-
-/// Matches JS `text.replace(/^\s+/g, '')`.
-pub fn trim_leading_ws(text: &str) -> String {
-    text.trim_start_matches(is_space_char).to_string()
-}
-
-/// Matches JS `text.replace(/\n\s+/g, '\n')`.
-pub fn collapse_newline_ws(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        out.push(ch);
-        if ch == '\n' {
-            while chars.peek().is_some_and(|&c| is_space_char(c)) {
-                chars.next();
-            }
-        }
-    }
-    out
 }

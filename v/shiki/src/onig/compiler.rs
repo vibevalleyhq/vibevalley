@@ -731,108 +731,29 @@ impl<'a> Compiler<'a> {
 }
 
 fn collect_called_groups(expr: &Expr, out: &mut [bool]) {
-    match expr {
-        Expr::Call { target_group } => out[*target_group] = true,
-        Expr::Seq(items) | Expr::Alt(items) => {
-            for item in items {
-                collect_called_groups(item, out);
-            }
+    expr.visit_preorder(&mut |e| {
+        if let Expr::Call { target_group } = e {
+            out[*target_group] = true;
         }
-        Expr::Repeat { expr, .. }
-        | Expr::Capture { expr, .. }
-        | Expr::Atomic(expr)
-        | Expr::Lookaround { expr, .. }
-        | Expr::AbsentRepeater(expr)
-        | Expr::AbsentStopper(expr) => collect_called_groups(expr, out),
-        Expr::AbsentExpression { absent, expr } => {
-            collect_called_groups(absent, out);
-            collect_called_groups(expr, out);
-        }
-        Expr::Condition {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            match cond {
-                ConditionKind::Expr(e) => collect_called_groups(e, out),
-                ConditionKind::BackrefValid { .. } => {}
-            }
-            collect_called_groups(then_branch, out);
-            if let Some(e) = else_branch {
-                collect_called_groups(e, out);
-            }
-        }
-        Expr::Empty
-        | Expr::Fail
-        | Expr::Literal { .. }
-        | Expr::AnyChar { .. }
-        | Expr::GeneralNewline
-        | Expr::TextSegment(_)
-        | Expr::CharClass(_)
-        | Expr::Anchor(_)
-        | Expr::Keep
-        | Expr::Backref { .. }
-        | Expr::RangeClear => {}
-    }
+    });
 }
 
 fn detect_level_backref(expr: &Expr, out: &mut bool) {
-    if *out {
-        return;
-    }
-    match expr {
-        Expr::Backref {
-            target: BackrefTarget::WithLevel { .. },
-            ..
-        }
-        | Expr::Condition {
-            cond: ConditionKind::BackrefValid { level: Some(_), .. },
-            ..
-        } => *out = true,
-        Expr::Backref {
-            target: BackrefTarget::Groups(_),
-            ..
-        } => {}
-        Expr::Seq(items) | Expr::Alt(items) => {
-            for item in items {
-                detect_level_backref(item, out);
-            }
-        }
-        Expr::Repeat { expr, .. }
-        | Expr::Capture { expr, .. }
-        | Expr::Atomic(expr)
-        | Expr::Lookaround { expr, .. }
-        | Expr::AbsentRepeater(expr)
-        | Expr::AbsentStopper(expr) => detect_level_backref(expr, out),
-        Expr::AbsentExpression { absent, expr } => {
-            detect_level_backref(absent, out);
-            detect_level_backref(expr, out);
-        }
-        Expr::Condition {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            match cond {
-                ConditionKind::Expr(e) => detect_level_backref(e, out),
-                ConditionKind::BackrefValid { .. } => {}
-            }
-            detect_level_backref(then_branch, out);
-            if let Some(e) = else_branch {
-                detect_level_backref(e, out);
-            }
-        }
-        Expr::Empty
-        | Expr::Fail
-        | Expr::Literal { .. }
-        | Expr::AnyChar { .. }
-        | Expr::GeneralNewline
-        | Expr::TextSegment(_)
-        | Expr::CharClass(_)
-        | Expr::Anchor(_)
-        | Expr::Keep
-        | Expr::Call { .. }
-        | Expr::RangeClear => {}
+    if !*out
+        && expr.any_node(&|e| {
+            matches!(
+                e,
+                Expr::Backref {
+                    target: BackrefTarget::WithLevel { .. },
+                    ..
+                } | Expr::Condition {
+                    cond: ConditionKind::BackrefValid { level: Some(_), .. },
+                    ..
+                }
+            )
+        })
+    {
+        *out = true;
     }
 }
 
@@ -844,10 +765,6 @@ fn expr_has_captures(expr: &Expr, group_bodies: &[Option<&Expr>]) -> bool {
 fn expr_has_captures_rec(expr: &Expr, group_bodies: &[Option<&Expr>], visited: &mut [bool]) -> bool {
     match expr {
         Expr::Capture { .. } => true,
-        Expr::Seq(items) | Expr::Alt(items) => items.iter().any(|i| expr_has_captures_rec(i, group_bodies, visited)),
-        Expr::Repeat { expr, .. } | Expr::Atomic(expr) | Expr::Lookaround { expr, .. } | Expr::AbsentRepeater(expr) | Expr::AbsentStopper(expr) => {
-            expr_has_captures_rec(expr, group_bodies, visited)
-        }
         Expr::AbsentExpression { expr, .. } => expr_has_captures_rec(expr, group_bodies, visited),
         Expr::Call { target_group } => {
             if visited[*target_group] {
@@ -858,29 +775,15 @@ fn expr_has_captures_rec(expr: &Expr, group_bodies: &[Option<&Expr>], visited: &
             visited[*target_group] = false;
             res
         }
-        Expr::Condition {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            let c = match cond {
-                ConditionKind::Expr(e) => expr_has_captures_rec(e, group_bodies, visited),
-                ConditionKind::BackrefValid { .. } => false,
-            };
-            c || expr_has_captures_rec(then_branch, group_bodies, visited)
-                || else_branch.as_deref().is_some_and(|e| expr_has_captures_rec(e, group_bodies, visited))
+        _ => {
+            let mut found = false;
+            expr.for_each_child(|child| {
+                if !found && expr_has_captures_rec(child, group_bodies, visited) {
+                    found = true;
+                }
+            });
+            found
         }
-        Expr::Empty
-        | Expr::Fail
-        | Expr::Literal { .. }
-        | Expr::AnyChar { .. }
-        | Expr::GeneralNewline
-        | Expr::TextSegment(_)
-        | Expr::CharClass(_)
-        | Expr::Anchor(_)
-        | Expr::Keep
-        | Expr::Backref { .. }
-        | Expr::RangeClear => false,
     }
 }
 

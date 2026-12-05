@@ -2,11 +2,15 @@ pub mod color_slots;
 pub mod db;
 pub mod diagnostics;
 pub mod graph;
-pub mod lexer;
+pub mod lexer {
+    pub use crate::diagram::flowchart::lexer::{AgentTokens, tokenize_agentflow as tokenize};
+}
 pub mod parser;
 pub mod render;
 pub mod shapes;
-pub mod tokens;
+pub mod tokens {
+    pub use crate::diagram::flowchart::tokens::FlowToken as AgentToken;
+}
 pub mod types;
 
 use crate::detect::DiagramType;

@@ -46,11 +46,7 @@ pub fn token_name(tok: Tok, kanban: bool) -> &'static str {
     }
 }
 
-pub struct Tokens {
-    pub types: Vec<Tok>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type Tokens = crate::diagram::common::OwnedTokens<Tok>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeShape {

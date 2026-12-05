@@ -55,20 +55,7 @@ fn split_dividers(doc: &mut Vec<Stmt>, divider_count: &mut usize) {
 }
 
 fn collapse_newline_indent(text: &str) -> String {
-    if !text.contains('\n') {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        out.push(ch);
-        if ch == '\n' {
-            while chars.peek().is_some_and(|&c| is_space_char(c)) {
-                chars.next();
-            }
-        }
-    }
-    out
+    crate::diagram::common::collapse_newline_ws(text)
 }
 
 impl StateDb {

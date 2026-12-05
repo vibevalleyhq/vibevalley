@@ -4,11 +4,7 @@ use crate::util::mirror::mirror_enum;
 
 use super::tokens::GanttToken;
 
-pub struct GanttTokens {
-    pub types: Vec<GanttToken>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type GanttTokens = crate::diagram::common::OwnedTokens<GanttToken>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {

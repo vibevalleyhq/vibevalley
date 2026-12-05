@@ -1,4 +1,9 @@
-use crate::diagram::common::{scan_directive, scan_single_line_comment, scan_yaml_block};
+use crate::detect::DiagramType;
+use crate::diagram::common::{
+    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, scan_directive, scan_keyword, scan_single_line_comment, scan_string,
+    scan_yaml_block, title_value,
+};
+use crate::error::{PeleError, SourceMap};
 use crate::util::chars::{is_space_char, is_word};
 
 use super::types::{RailroadNode, RailroadRule};
@@ -241,4 +246,153 @@ pub fn choice(mut alternatives: Vec<RailroadNode>) -> RailroadNode {
     } else {
         RailroadNode::Choice(alternatives)
     }
+}
+
+pub struct RrLexState {
+    pub unclosed_descr: usize,
+    pub dead_yaml: bool,
+    pub dead_dir: bool,
+    pub dead_block: bool,
+}
+
+impl Default for RrLexState {
+    fn default() -> Self {
+        Self {
+            unclosed_descr: usize::MAX,
+            dead_yaml: false,
+            dead_dir: false,
+            dead_block: false,
+        }
+    }
+}
+
+impl RrLexState {
+    pub fn try_keyword<K: Copy + Eq>(
+        tb: &mut TokenBuilder<'_, K>,
+        src: &str,
+        p: &mut usize,
+        kw: &str,
+        toks: (K, K),
+        scan_id: fn(&str, usize) -> Option<usize>,
+    ) -> bool {
+        let at = *p;
+        if let Some(kw_end) = scan_keyword(src, at, kw) {
+            let id_end = scan_id(src, at).unwrap_or(0);
+            let (tok, end) = if id_end > kw_end { (toks.1, id_end) } else { (toks.0, kw_end) };
+            tb.push(tok, at, end);
+            *p = end;
+            return true;
+        }
+        false
+    }
+
+    pub fn try_meta<K: Copy + Eq>(&mut self, tb: &mut TokenBuilder<'_, K>, src: &str, p: &mut usize, allow_underscore: bool, toks: (K, K, K)) -> bool {
+        let b = src.as_bytes()[*p];
+        if b == b't' && tb.try_push(toks.0, scan_rr_title(src, *p, allow_underscore), p) {
+            return true;
+        }
+        if b == b'a' {
+            if tb.try_push(toks.1, scan_rr_acc_title(src, *p), p) {
+                return true;
+            }
+            if tb.try_push(toks.2, scan_rr_acc_descr(src, *p, &mut self.unclosed_descr), p) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn try_hidden(&mut self, src: &str, p: &mut usize, allow_block: bool) -> bool {
+        if let Some(end) = scan_rr_hidden(src, *p, &mut self.dead_yaml, &mut self.dead_dir) {
+            *p = end;
+            return true;
+        }
+        if allow_block
+            && src.as_bytes()[*p] == b'/'
+            && let Some(end) = scan_block_comment(src, *p, &mut self.dead_block)
+        {
+            *p = end;
+            return true;
+        }
+        false
+    }
+}
+
+pub fn try_scan_rr_id_or_string<K: Copy + Eq>(tb: &mut TokenBuilder<'_, K>, src: &str, p: &mut usize, id_tok: K, str_tok: K) -> bool {
+    let b = src.as_bytes()[*p];
+    if (b.is_ascii_alphabetic() || b == b'_') && tb.try_push(id_tok, scan_rr_id(src, *p), p) {
+        return true;
+    }
+    if matches!(b, b'"' | b'\'') && tb.try_push(str_tok, scan_string(src, *p), p) {
+        return true;
+    }
+    false
+}
+
+pub struct AltFrame<M> {
+    pub alternatives: Vec<RailroadNode>,
+    pub elements: Vec<RailroadNode>,
+    pub meta: M,
+}
+
+impl<M> AltFrame<M> {
+    pub fn new(meta: M) -> Self {
+        Self {
+            alternatives: Vec::new(),
+            elements: Vec::new(),
+            meta,
+        }
+    }
+
+    pub fn flush_sequence(&mut self) {
+        let seq = sequence(std::mem::take(&mut self.elements));
+        self.alternatives.push(seq);
+    }
+
+    pub fn finish_choice(mut self) -> RailroadNode {
+        self.flush_sequence();
+        choice(self.alternatives)
+    }
+}
+
+pub struct GrammarToks<K> {
+    pub keyword: K,
+    pub title: K,
+    pub acc_title: K,
+    pub acc_descr: K,
+    pub name: K,
+    pub semicolon: K,
+    pub unescape_title: bool,
+}
+
+pub fn parse_grammar<K: Copy + Eq>(
+    tokens: TokenStream<'_, K>,
+    origin: Option<&SourceMap<'_>>,
+    tok_name: fn(K) -> &'static str,
+    toks: GrammarToks<K>,
+    expect_sep: fn(&mut TokenReader<'_, K>) -> Result<(), PeleError>,
+    parse_def: fn(&mut TokenReader<'_, K>) -> Result<RailroadNode, PeleError>,
+) -> Result<ParsedGrammar, PeleError> {
+    let mut r = TokenReader::new(tokens, DiagramType::Railroad, origin, tok_name);
+    let mut out = ParsedGrammar::default();
+    r.expect(toks.keyword)?;
+    loop {
+        match r.kind() {
+            Some(k) if k == toks.title => {
+                let raw = title_value(r.take());
+                out.title = Some(unquote_title(&raw, toks.unescape_title));
+            }
+            Some(k) if k == toks.acc_title => out.acc_title = Some(acc_title_value(r.take())),
+            Some(k) if k == toks.acc_descr => out.acc_descr = Some(acc_descr_value(r.take())),
+            _ => break,
+        }
+    }
+    while r.kind().is_some() {
+        let name = r.expect(toks.name)?.to_string();
+        expect_sep(&mut r)?;
+        let definition = parse_def(&mut r)?;
+        r.expect(toks.semicolon)?;
+        out.rules.push(RailroadRule { name, definition });
+    }
+    Ok(out)
 }

@@ -1,7 +1,7 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_hidden, scan_keyword,
-    scan_newline, scan_string, scan_title, string_value, title_value,
+    HiddenScanner, TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, scan_newline, scan_string,
+    string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
@@ -75,9 +75,7 @@ impl NumberScanner {
 fn tokenize_pie<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<TokenStream<'a, PieToken>, PeleError> {
     let mut tb: TokenBuilder<'_, PieToken> = TokenBuilder::new(src);
     let mut num_scanner = NumberScanner::new();
-    let mut unclosed_descr = false;
-    let mut yaml_dead = false;
-    let mut dir_dead = false;
+    let mut hidden = HiddenScanner::default();
     let bytes = src.as_bytes();
     let n = bytes.len();
     let mut p = 0;
@@ -85,39 +83,19 @@ fn tokenize_pie<'a>(src: &'a str, origin: Option<&SourceMap<'_>>) -> Result<Toke
     while p < n {
         let b = bytes[p];
         // Match rules in exact upstream PIE_TOKENS priority order.
-        if b == b's' && tb.try_push(PieToken::ShowData, scan_keyword(src, p, "showData"), &mut p) {
-            continue;
-        }
-        if b == b'p' && tb.try_push(PieToken::Pie, scan_keyword(src, p, "pie"), &mut p) {
-            continue;
-        }
         if b == b':' {
             tb.push(PieToken::Colon, p, p + 1);
             p += 1;
             continue;
         }
-        if (b == b'-' || b.is_ascii_digit()) && tb.try_push(PieToken::Number, num_scanner.scan(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b' ' | b'\t' | b'a') {
-            if tb.try_push(PieToken::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
-                continue;
-            }
-            if tb.try_push(PieToken::AccTitle, scan_acc_title(src, p), &mut p) {
-                continue;
-            }
-        }
-        if matches!(b, b' ' | b'\t' | b't') && tb.try_push(PieToken::Title, scan_title(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'"' | b'\'') && tb.try_push(PieToken::String, scan_string(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'\r' | b'\n') && tb.try_push(PieToken::Newline, scan_newline(src, p), &mut p) {
-            continue;
-        }
-        if let Some(end) = scan_hidden(src, p, &mut yaml_dead, &mut dir_dead) {
-            p = end;
+        if (b == b's' && tb.try_push(PieToken::ShowData, scan_keyword(src, p, "showData"), &mut p))
+            || (b == b'p' && tb.try_push(PieToken::Pie, scan_keyword(src, p, "pie"), &mut p))
+            || ((b == b'-' || b.is_ascii_digit()) && tb.try_push(PieToken::Number, num_scanner.scan(src, p), &mut p))
+            || hidden.try_acc_and_title(&mut tb, src, &mut p, (PieToken::AccDescr, PieToken::AccTitle, PieToken::Title))
+            || (matches!(b, b'"' | b'\'') && tb.try_push(PieToken::String, scan_string(src, p), &mut p))
+            || (matches!(b, b'\r' | b'\n') && tb.try_push(PieToken::Newline, scan_newline(src, p), &mut p))
+            || hidden.try_hidden(src, &mut p)
+        {
             continue;
         }
         return Err(syntax_error(DiagramType::Pie, src, p, "", true, origin));

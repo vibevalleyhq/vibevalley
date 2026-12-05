@@ -17,7 +17,7 @@ pub struct FlowDbOptions {
     pub direction: Option<String>,
 }
 
-fn unquote(text: &str) -> &str {
+pub(crate) fn unquote(text: &str) -> &str {
     if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
         &text[1..text.len() - 1]
     } else {
@@ -42,7 +42,7 @@ fn yaml_to_string(v: &YamlValue) -> String {
     }
 }
 
-fn is_truthy_yaml(v: &YamlValue) -> bool {
+pub(crate) fn is_truthy_yaml(v: &YamlValue) -> bool {
     match v {
         YamlValue::Null => false,
         YamlValue::Bool(b) => *b,
@@ -50,6 +50,61 @@ fn is_truthy_yaml(v: &YamlValue) -> bool {
         YamlValue::String(s) => !s.is_empty(),
         YamlValue::Seq(_) | YamlValue::Map(_) => true,
     }
+}
+
+pub(crate) fn flow_edge_index(edge_len: usize, pos: &str, diagram: DiagramType) -> Result<usize, PeleError> {
+    if let Ok(idx) = pos.parse::<usize>()
+        && idx < edge_len
+    {
+        return Ok(idx);
+    }
+    let last = edge_len as isize - 1;
+    Err(PeleError::new(
+        format!(
+            "The index {pos} for linkStyle is out of bounds. Valid indices for linkStyle are between 0 and {last}. (Help: Ensure that the index is within the range of existing edges.)"
+        ),
+        ErrorCode::Semantic,
+    )
+    .with_diagram_type(diagram))
+}
+
+pub(crate) fn insert_flow_classes(classes: &mut IndexMap<String, FlowClassDef>, ids: &str, styles: &[String]) {
+    let joined = styles.join(",");
+    let escaped = joined.replace("\\,", "§§§").replace(',', ";").replace("§§§", ",");
+    let parts: Vec<&str> = escaped.split(';').collect();
+    for id in ids.split(',') {
+        let entry = classes.entry(id.to_string()).or_insert_with(|| FlowClassDef {
+            id: id.to_string(),
+            styles: Vec::new(),
+            text_styles: Vec::new(),
+        });
+        for &s in &parts {
+            if s.contains("color") {
+                entry.text_styles.push(s.replacen("fill", "bgFill", 1));
+            }
+            entry.styles.push(s.to_string());
+        }
+    }
+}
+
+pub(crate) fn normalize_flow_direction(dir: &str) -> String {
+    let mut d = dir.trim();
+    if d.contains('<') {
+        d = "RL";
+    }
+    if d.contains('^') {
+        d = "BT";
+    }
+    if d.contains('>') {
+        d = "LR";
+    }
+    if d.contains('v') {
+        d = "TB";
+    }
+    if d == "TD" {
+        d = "TB";
+    }
+    d.to_string()
 }
 
 fn destruct_start_link(raw: &str) -> (String, String) {
@@ -413,19 +468,7 @@ impl FlowDb {
     }
 
     fn edge_index(&self, pos: &str) -> Result<usize, PeleError> {
-        if let Ok(idx) = pos.parse::<usize>()
-            && idx < self.edges.len()
-        {
-            return Ok(idx);
-        }
-        let last = self.edges.len() as isize - 1;
-        Err(PeleError::new(
-            format!(
-                "The index {pos} for linkStyle is out of bounds. Valid indices for linkStyle are between 0 and {last}. (Help: Ensure that the index is within the range of existing edges.)"
-            ),
-            ErrorCode::Semantic,
-        )
-        .with_diagram_type(DiagramType::Flowchart))
+        flow_edge_index(self.edges.len(), pos, DiagramType::Flowchart)
     }
 
     pub fn update_link_interpolate(&mut self, positions: &[String], interpolate: &str) -> Result<(), PeleError> {
@@ -456,42 +499,11 @@ impl FlowDb {
     }
 
     pub fn add_class(&mut self, ids: &str, styles: &[String]) {
-        let joined = styles.join(",");
-        let escaped = joined.replace("\\,", "§§§").replace(',', ";").replace("§§§", ",");
-        let parts: Vec<&str> = escaped.split(';').collect();
-        for id in ids.split(',') {
-            let entry = self.classes.entry(id.to_string()).or_insert_with(|| FlowClassDef {
-                id: id.to_string(),
-                styles: Vec::new(),
-                text_styles: Vec::new(),
-            });
-            for &s in &parts {
-                if s.contains("color") {
-                    entry.text_styles.push(s.replacen("fill", "bgFill", 1));
-                }
-                entry.styles.push(s.to_string());
-            }
-        }
+        insert_flow_classes(&mut self.classes, ids, styles);
     }
 
     pub fn set_direction(&mut self, dir: &str) {
-        let mut d = dir.trim();
-        if d.contains('<') {
-            d = "RL";
-        }
-        if d.contains('^') {
-            d = "BT";
-        }
-        if d.contains('>') {
-            d = "LR";
-        }
-        if d.contains('v') {
-            d = "TB";
-        }
-        if d == "TD" {
-            d = "TB";
-        }
-        self.direction = Some(d.to_string());
+        self.direction = Some(normalize_flow_direction(dir));
     }
 
     pub fn set_class(&mut self, ids: &str, class_name: &str) {
@@ -537,20 +549,7 @@ impl FlowDb {
     }
 
     pub fn set_acc_description(&mut self, text: &str) {
-        let mut out = String::with_capacity(text.len());
-        let mut after_nl = false;
-        for ch in text.chars() {
-            if ch == '\n' {
-                out.push('\n');
-                after_nl = true;
-            } else if after_nl && ch.is_whitespace() {
-                continue;
-            } else {
-                after_nl = false;
-                out.push(ch);
-            }
-        }
-        self.acc_descr = Some(out);
+        self.acc_descr = Some(crate::diagram::common::collapse_newline_ws(text));
     }
 
     pub fn add_subgraph(&mut self, id_text: Option<&FlowText>, list: &[DocItem], title_text: Option<&FlowText>, same_id_and_title: bool) -> String {

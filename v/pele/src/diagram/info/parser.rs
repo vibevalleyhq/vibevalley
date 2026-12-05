@@ -1,7 +1,6 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_hidden, scan_keyword,
-    scan_newline, scan_title, title_value,
+    HiddenScanner, TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, scan_newline, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
@@ -23,10 +22,7 @@ pub struct InfoAst {
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
     let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
-
-    let mut unclosed_descr = false;
-    let mut dead_yaml = false;
-    let mut dead_dir = false;
+    let mut hidden = HiddenScanner::default();
 
     let bytes = src.as_bytes();
     let n = bytes.len();
@@ -34,28 +30,12 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
 
     while p < n {
         let b = bytes[p];
-        if b == b's' && tb.try_push(Tok::ShowInfo, scan_keyword(src, p, "showInfo"), &mut p) {
-            continue;
-        }
-        if b == b'i' && tb.try_push(Tok::Info, scan_keyword(src, p, "info"), &mut p) {
-            continue;
-        }
-        if matches!(b, b'\t' | b' ' | b'a') {
-            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
-                continue;
-            }
-            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
-                continue;
-            }
-        }
-        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p) {
-            continue;
-        }
-        if let Some(end) = scan_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
-            p = end;
+        if (b == b's' && tb.try_push(Tok::ShowInfo, scan_keyword(src, p, "showInfo"), &mut p))
+            || (b == b'i' && tb.try_push(Tok::Info, scan_keyword(src, p, "info"), &mut p))
+            || hidden.try_acc_and_title(&mut tb, src, &mut p, (Tok::AccDescr, Tok::AccTitle, Tok::Title))
+            || (matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p))
+            || hidden.try_hidden(src, &mut p)
+        {
             continue;
         }
         return Err(syntax_error(DiagramType::Info, src, p, "", true, origin));
