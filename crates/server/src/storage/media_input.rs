@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Mutex as AsyncMutex;
-use v_core::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas};
+use v_core::storage::{CasError, StageError, StageLimits, StagingArea, cas_sha256_stem, verify_file_cas};
 use v_core::sync::Mutex as SyncMutex;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, AttachmentFile, BizCode, MediaInput, MediaInputKind, MediaInputPhase, MediaInputRequest, Preview};
@@ -77,7 +77,7 @@ fn stage_upload_blocking(directory: &Path, r: &MediaInput, source: Box<dyn Read 
             StageError::Empty | StageError::TooLarge { .. } | StageError::SizeMismatch { .. } | StageError::Rejected(_) => refused("inputInvalid"),
             StageError::Io(e) => storage(e),
         })?;
-    if r.hash.as_ref().is_some_and(|h| h != &staged.sha256) {
+    if r.hash.as_ref().is_some_and(|h| cas_sha256_stem(h).unwrap_or(h.as_str()) != staged.sha256) {
         return Err(refused("inputChanged"));
     }
     Ok((staged.path, staged.sha256))
@@ -300,9 +300,10 @@ impl MediaInputStorage {
         if r.kind == MediaInputKind::Audio {
             validate::audio(&path, &r.mime).await?;
         }
+        let att_id = AttachmentStorage::staged_cas_id(&path, &hash, &r.name, &r.mime).await?;
         {
             let _inner = self.inner.lock().await;
-            self.ctx.service.storage.set_media_input_hash(&r.id, &hash).await.or_storage()?;
+            self.ctx.service.storage.set_media_input_hash(&r.id, &att_id).await.or_storage()?;
         }
         self.attachment.keep_staged(path, hash, r.size, r.name.clone(), r.mime.clone()).await?;
         {
@@ -363,9 +364,10 @@ impl MediaInputStorage {
         if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.ctx.now()) {
             return Err(refused("inputMissing"));
         }
-        let hash = r.hash.clone().ok_or_else(|| refused("inputMissing"))?;
-        let path = self.attachment.materialize_local(&hash).await.or_media_refused("inputMissing")?;
-        verify_content(&path, r.size as u64, &hash).await?;
+        let att_id = r.hash.clone().ok_or_else(|| refused("inputMissing"))?;
+        let expected_sha256 = cas_sha256_stem(&att_id).ok_or_else(|| refused("inputChanged"))?;
+        let path = self.attachment.materialize_local(&att_id).await.or_media_refused("inputMissing")?;
+        verify_content(&path, r.size as u64, expected_sha256).await?;
         Ok(AttachmentFile {
             path: path.to_string_lossy().into_owned(),
             r#type: r.mime,

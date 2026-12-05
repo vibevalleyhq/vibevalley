@@ -1462,6 +1462,41 @@ pub(crate) fn file_as_text(cwd: &std::path::Path, path: &std::path::Path, lines:
     Ok(format!("File: {} (lines {from}-{to})\n```\n{}\n```", full.display(), excerpt.join("\n")))
 }
 
+/// Sniffs supported image MIME types from magic bytes first, falling back to lowercase extension.
+pub(crate) fn detect_image_mime(bytes: &[u8], path: &std::path::Path) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Reads an image block from disk and determines its MIME type via magic bytes or extension.
+pub(crate) fn read_image_bytes(
+    cwd: &std::path::Path,
+    path: &std::path::Path,
+    unsupported_msg: impl FnOnce(&std::path::Path) -> String,
+) -> Result<(&'static str, Vec<u8>)> {
+    let full = absolute(cwd, path);
+    let bytes = std::fs::read(&full).map_err(|e| rejected(rejection::UNSUPPORTED, format!("cannot read {}: {e}", full.display())))?;
+    let mime = detect_image_mime(&bytes, &full).ok_or_else(|| rejected(rejection::UNSUPPORTED, unsupported_msg(&full)))?;
+    Ok((mime, bytes))
+}
+
 /// Options every process adapter checks the same way, before anything starts.
 pub fn check_cwd(cwd: &std::path::Path) -> Result<()> {
     if cwd.as_os_str().is_empty() {

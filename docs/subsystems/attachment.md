@@ -14,8 +14,8 @@
 
 ## 模型和不变量
 
-- **内容寻址与原子发布**：id 为字节 SHA-256，同字节去重保留首次元数据；本地经临时文件 `rename` 落盘，只增不删；`keep_staged` 遇同名先验哈希，损坏则覆盖。
-- **可插拔后端与安全边界**：`VIBEVALLEY_STORAGE_URL` 解析 `file://`/`s3://`/`memory://`，S3 凭据仅经环境变量 `Secret` 注入不拼 URL；`normalize_key` 拦截路径穿越；远端读穿缓存至 `<home>/.cache/storage/attachments/<sha256>`。
+- **内容寻址与原子发布**：id 为 `<sha256>[.<ext>]`（存储键 `attachments/<id>`，`<ext>` 按文件头魔数 → 声明 MIME → 文件名后缀确定性归一），同字节同扩展去重保留首次元数据；本地经临时文件 `rename` 落盘，只增不删；`keep_staged` 遇同名先验哈希，损坏则覆盖。
+- **可插拔后端与安全边界**：`VIBEVALLEY_STORAGE_URL` 解析 `file://`/`s3://`/`memory://`，S3 凭据仅经环境变量 `Secret` 注入不拼 URL；`normalize_key` 拦截路径穿越；远端读穿缓存至 `<home>/.cache/storage/attachments/<id>`。
 - **上限与沙箱读回**：`attachment.create` 限 25 MB，媒体暂存限 512 MB；`GET /api/v1/attachment/<id>` 统一带 `Accept-Ranges: bytes`、`nosniff`、`Content-Security-Policy: sandbox` 与不可变缓存。
 
 ## 为什么这样

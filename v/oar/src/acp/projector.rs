@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::antigravity;
 use super::spec::AcpFlavor;
-use crate::core::{absolute, file_as_text, rejected, rejection};
+use crate::core::{absolute, file_as_text, read_image_bytes, rejected, rejection};
 pub(super) use crate::provider::str_of;
 use crate::{ContentBlock, EventKind, FileChangeKind, Result, StopReason};
 
@@ -242,18 +242,10 @@ pub(super) fn prompt_blocks(cwd: &Path, image_input: bool, content: &[ContentBlo
             }
             ContentBlock::File { path, lines } => Ok(json!({ "type": "text", "text": file_as_text(cwd, path, *lines)? })),
             ContentBlock::Image { path } => {
-                let full = absolute(cwd, path);
                 if !image_input {
                     return Err(rejected(rejection::UNSUPPORTED, "this agent does not take image input"));
                 }
-                let mime = match full.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
-                    Some("png") => "image/png",
-                    Some("jpg" | "jpeg") => "image/jpeg",
-                    Some("gif") => "image/gif",
-                    Some("webp") => "image/webp",
-                    _ => return Err(rejected(rejection::UNSUPPORTED, format!("{}: unknown image type", full.display()))),
-                };
-                let bytes = std::fs::read(&full).map_err(|e| rejected(rejection::UNSUPPORTED, format!("cannot read {}: {e}", full.display())))?;
+                let (mime, bytes) = read_image_bytes(cwd, path, |full| format!("{}: unknown image type", full.display()))?;
                 Ok(json!({
                     "type": "image",
                     "mimeType": mime,
@@ -262,4 +254,29 @@ pub(super) fn prompt_blocks(cwd: &Path, image_input: bool, content: &[ContentBlo
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // regression: extensionless CAS image attachments failed ACP prompt projection with "unknown image type"
+    #[test]
+    fn regression_prompt_blocks_sniffs_extensionless_cas_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let cas_png = dir.path().join("d3fd959e622352a7b26c8666b0b38f430699ce6d41d1ac5466d04355b123594b");
+        let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+        std::fs::write(&cas_png, png_bytes).unwrap();
+
+        let blocks = prompt_blocks(dir.path(), true, &[ContentBlock::Image { path: cas_png.clone() }]).unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["type"], "image");
+        assert_eq!(blocks[0]["mimeType"], "image/png");
+        assert_eq!(blocks[0]["data"], base64::engine::general_purpose::STANDARD.encode(png_bytes));
+
+        let cas_bad = dir.path().join("not_an_image_without_ext");
+        std::fs::write(&cas_bad, b"plain text bytes").unwrap();
+        let err = prompt_blocks(dir.path(), true, &[ContentBlock::Image { path: cas_bad }]).unwrap_err();
+        assert!(err.to_string().contains("unknown image type"), "unexpected error: {err}");
+    }
 }
