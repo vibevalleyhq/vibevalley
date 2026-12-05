@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Styled as _, canvas, div, px, rgb,
+    StatefulInteractiveElement as _, Styled as _, canvas, div, px, rgb,
 };
 use vibevalley_core::i18n::t_in;
 use vibevalley_whiteboard::engine::{
@@ -14,6 +14,7 @@ use vibevalley_whiteboard::engine::{
 
 use super::WhiteboardView;
 use super::chrome::{WbIcon, floating_card, floating_pill, hex_hsla, pill_divider, pill_icon_btn, pill_icon_text_btn, pill_text_btn};
+use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
 use crate::theme::Palette;
 
 impl WhiteboardView {
@@ -66,24 +67,34 @@ impl WhiteboardView {
                     .child(count_txt),
             )
             .child(pill_divider(colors))
-            .child(pill_icon_btn("wb-m-undo", WbIcon::Undo, false, !can_undo || ro, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    if can_undo && !ro {
-                        this.run_action(BoardAction::Undo, cx);
-                    }
-                }),
-            ))
-            .child(pill_icon_btn("wb-m-redo", WbIcon::Redo, false, !can_redo || ro, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    if can_redo && !ro {
-                        this.run_action(BoardAction::Redo, cx);
-                    }
-                }),
-            ))
+            .child(
+                pill_icon_btn("wb-m-undo", WbIcon::Undo, false, !can_undo || ro, colors)
+                    .tooltip(gpui_tooltip(if is_en { "Undo (⌘Z)" } else { "撤销 (⌘Z)" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if can_undo && !ro {
+                                this.run_action(BoardAction::Undo, cx);
+                            }
+                        }),
+                    ),
+            )
+            .child(
+                pill_icon_btn("wb-m-redo", WbIcon::Redo, false, !can_redo || ro, colors)
+                    .tooltip(gpui_tooltip(if is_en { "Redo (⇧⌘Z)" } else { "重做 (⇧⌘Z)" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if can_redo && !ro {
+                                this.run_action(BoardAction::Redo, cx);
+                            }
+                        }),
+                    ),
+            )
             .child(pill_divider(colors))
             .child(pill_text_btn("wb-m-grid", grid_lbl, false, false, colors).on_mouse_down(
                 MouseButton::Left,
@@ -350,42 +361,67 @@ impl WhiteboardView {
         let active_tool = self.controller.tool.clone();
         let ro = self.read_only;
 
-        let tool_btn = |id: &'static str, icon: WbIcon, tool: Tool, cx: &mut Context<Self>| {
+        let is_en = locale.starts_with("en");
+        let tool_btn = |id: &'static str, icon: WbIcon, tip_en: &'static str, tip_zh: &'static str, tool: Tool, cx: &mut Context<Self>| {
             let is_active = active_tool == tool;
-            pill_icon_btn(id, icon, is_active, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    let _ = this.controller.set_tool(tool.clone());
-                    this.bump_frame();
-                    cx.notify();
-                }),
-            )
+            pill_icon_btn(id, icon, is_active, false, colors)
+                .tooltip(gpui_tooltip(if is_en { tip_en } else { tip_zh }, colors))
+                .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        let _ = this.controller.set_tool(tool.clone());
+                        this.bump_frame();
+                        cx.notify();
+                    }),
+                )
         };
 
         let mut dock = floating_pill(colors)
             .gap(px(2.0))
             .px(px(6.0))
             .py(px(4.0))
-            .child(tool_btn("wb-m-t-sel", WbIcon::Cursor, Tool::Select, cx))
-            .child(tool_btn("wb-m-t-hand", WbIcon::Hand, Tool::Hand, cx));
+            .child(tool_btn("wb-m-t-sel", WbIcon::Cursor, "Select (V)", "选择 (V)", Tool::Select, cx))
+            .child(tool_btn("wb-m-t-hand", WbIcon::Hand, "Hand / Pan (H)", "抓手拖拽 (H)", Tool::Hand, cx));
 
         if !ro {
             dock = dock
                 .child(pill_divider(colors))
-                .child(tool_btn("wb-m-t-text", WbIcon::Text, Tool::Text, cx))
-                .child(tool_btn("wb-m-t-frame", WbIcon::Frame, Tool::Container, cx))
-                .child(tool_btn("wb-m-t-card", WbIcon::Card, Tool::Card, cx))
-                .child(tool_btn("wb-m-t-sticky", WbIcon::Sticky, Tool::Sticky, cx))
-                .child(tool_btn("wb-m-t-rect", WbIcon::Rect, Tool::Shape(ShapeKind::Rect), cx))
-                .child(tool_btn("wb-m-t-arrow", WbIcon::Arrow, Tool::Arrow, cx))
-                .child(tool_btn("wb-m-t-tl", WbIcon::Timeline, Tool::Timeline, cx))
-                .child(tool_btn("wb-m-t-tbl", WbIcon::Table, Tool::Table, cx))
+                .child(tool_btn("wb-m-t-text", WbIcon::Text, "Text (T)", "文本 (T)", Tool::Text, cx))
+                .child(tool_btn("wb-m-t-frame", WbIcon::Frame, "Frame (F)", "分区框架 (F)", Tool::Container, cx))
+                .child(tool_btn("wb-m-t-card", WbIcon::Card, "Card", "卡片", Tool::Card, cx))
+                .child(tool_btn("wb-m-t-sticky", WbIcon::Sticky, "Sticky note (S)", "便签 (S)", Tool::Sticky, cx))
+                .child(tool_btn(
+                    "wb-m-t-rect",
+                    WbIcon::Rect,
+                    "Rectangle (R)",
+                    "矩形 (R)",
+                    Tool::Shape(ShapeKind::Rect),
+                    cx,
+                ))
+                .child(tool_btn(
+                    "wb-m-t-arrow",
+                    WbIcon::Arrow,
+                    "Arrow / Connector (A)",
+                    "连线箭头 (A)",
+                    Tool::Arrow,
+                    cx,
+                ))
+                .child(tool_btn("wb-m-t-tl", WbIcon::Timeline, "Timeline", "时间轴", Tool::Timeline, cx))
+                .child(tool_btn("wb-m-t-tbl", WbIcon::Table, "Table", "表格", Tool::Table, cx))
                 .child(pill_divider(colors))
-                .child(tool_btn("wb-m-t-pen", WbIcon::Pen, Tool::Pen, cx))
-                .child(tool_btn("wb-m-t-hi", WbIcon::Highlighter, Tool::Highlighter, cx))
-                .child(tool_btn("wb-m-t-era", WbIcon::Eraser, Tool::Eraser, cx))
-                .child(tool_btn("wb-m-t-stk", WbIcon::Sticker, Tool::Sticker("rocket".to_owned()), cx));
+                .child(tool_btn("wb-m-t-pen", WbIcon::Pen, "Pen (P)", "画笔 (P)", Tool::Pen, cx))
+                .child(tool_btn("wb-m-t-hi", WbIcon::Highlighter, "Highlighter", "荧光笔", Tool::Highlighter, cx))
+                .child(tool_btn("wb-m-t-era", WbIcon::Eraser, "Eraser (E)", "橡皮擦 (E)", Tool::Eraser, cx))
+                .child(tool_btn(
+                    "wb-m-t-stk",
+                    WbIcon::Sticker,
+                    "Sticker",
+                    "贴纸",
+                    Tool::Sticker("rocket".to_owned()),
+                    cx,
+                ));
         }
 
         let ask_label = t_in(locale.as_str(), "web.note.whiteboard.chatWithOrchestrator", &[]);
@@ -526,21 +562,29 @@ impl WhiteboardView {
                 .child(mm_canvas)
         });
 
+        let is_en = vibevalley_core::i18n::locale().starts_with("en");
         let zoom_bar = floating_pill(colors)
             .rounded(px(10.0))
             .gap(px(2.0))
             .px(px(4.0))
             .py(px(3.0))
-            .child(pill_icon_btn("wb-m-zout", WbIcon::Minus, false, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.run_action(BoardAction::ZoomBy(-0.15), cx);
-                }),
-            ))
+            .child(
+                pill_icon_btn("wb-m-zout", WbIcon::Minus, false, false, colors)
+                    .tooltip(gpui_tooltip(if is_en { "Zoom out" } else { "缩小" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.run_action(BoardAction::ZoomBy(-0.15), cx);
+                        }),
+                    ),
+            )
             .child(
                 pill_text_btn("wb-m-zrst", format!("{zoom_pct}%"), false, false, colors)
                     .px(px(6.0))
+                    .tooltip(gpui_tooltip(if is_en { "Reset zoom (100%)" } else { "重置缩放 (100%)" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
@@ -549,29 +593,44 @@ impl WhiteboardView {
                         }),
                     ),
             )
-            .child(pill_icon_btn("wb-m-zin", WbIcon::Plus, false, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.run_action(BoardAction::ZoomBy(0.15), cx);
-                }),
-            ))
+            .child(
+                pill_icon_btn("wb-m-zin", WbIcon::Plus, false, false, colors)
+                    .tooltip(gpui_tooltip(if is_en { "Zoom in" } else { "放大" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.run_action(BoardAction::ZoomBy(0.15), cx);
+                        }),
+                    ),
+            )
             .child(pill_divider(colors))
-            .child(pill_icon_btn("wb-m-fit", WbIcon::Fit, false, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.run_action(BoardAction::FitToContent, cx);
-                }),
-            ))
-            .child(pill_icon_btn("wb-m-mm", WbIcon::Minimap, minimap_open, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.minimap_open = !this.minimap_open;
-                    cx.notify();
-                }),
-            ));
+            .child(
+                pill_icon_btn("wb-m-fit", WbIcon::Fit, false, false, colors)
+                    .tooltip(gpui_tooltip(if is_en { "Fit to content" } else { "自适应全览" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.run_action(BoardAction::FitToContent, cx);
+                        }),
+                    ),
+            )
+            .child(
+                pill_icon_btn("wb-m-mm", WbIcon::Minimap, minimap_open, false, colors)
+                    .tooltip(gpui_tooltip(if is_en { "Toggle minimap" } else { "切换小地图" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.minimap_open = !this.minimap_open;
+                            cx.notify();
+                        }),
+                    ),
+            );
 
         div()
             .absolute()
