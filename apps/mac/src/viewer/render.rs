@@ -625,6 +625,12 @@ impl Render for FileViewer {
                                 .flex_col()
                                 .gap(px(1.0))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .children(((self.image_zoom - 1.0).abs() > 0.01).then(|| {
+                                    row("img-ctx-reset-zoom", "refresh", "Reset zoom (100%)").on_click(cx.listener(|v, _, _, cx| {
+                                        v.set_image_context_menu(None, cx);
+                                        v.zoom_reset(cx);
+                                    }))
+                                }))
                                 .child(row("img-ctx-copy", "copy", "Copy path").on_click(cx.listener(|v, _, _, cx| {
                                     v.set_image_context_menu(None, cx);
                                     v.copy_path(cx);

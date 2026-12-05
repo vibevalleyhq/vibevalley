@@ -1,4 +1,5 @@
-import { computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
+import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
@@ -6,11 +7,13 @@ import { type Agent, type Channel, isHumanParticipant, type SessionView } from "
 import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { ActiveBar, Kbd, SidebarSection } from "../../../design/layout";
+import { ContextMenu } from "../../../design/Menu";
 import { motionClass } from "../../../design/motion";
 import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { type DotTone } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
+import { toast } from "../../../design/toasts";
 import { mix, tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent, useOrchestrators } from "../../../infra/agents";
@@ -459,45 +462,72 @@ function ChannelRow(props: {
         return "text-muted";
     }
   };
+  const copyLabel = () => (props.channel.type === "channel" ? `#${channelName(props.channel)}` : channelName(props.channel));
   return (
-    <View
-      role="button"
-      testID={`channel-row-${props.channel.id}`}
-      accessibilityLabel={channelName(props.channel)}
-      accessibilityState={{ selected: props.here }}
-      onPress={() => props.onClick()}
-      class={`relative flex-row items-center gap-2.5 rounded-md px-2 py-2 focus-visible:outline-2 focus-visible:outline-focus ${
-        props.here ? "bg-selected" : "hover:bg-hover"
-      }`}
-    >
-      <If when={props.here}>
-        <ActiveBar />
-      </If>
-      <ChannelAvatar channel={props.channel} size={36} dot={dotTone()} />
-      <View class="min-w-0 flex-1 gap-0.5">
-        <Text class={`truncate text-sm ${props.unread > 0 ? "font-semibold" : "font-medium"} ${quiet() && !props.here ? "text-muted" : "text-ink"}`}>
-          {channelName(props.channel)}
-        </Text>
-        <Text class={`truncate text-xs ${previewToneClass()}`}>{preview().text}</Text>
-      </View>
-      <View testID="channel-row-meta" class="shrink-0 items-end gap-0.5 self-stretch">
-        <View class="h-5 justify-center">
-          <If when={timeText()}>{(label) => <Text class="text-2xs text-faint tabular-nums">{label()}</Text>}</If>
-        </View>
-        <View class="h-4 flex-row items-center gap-1">
-          <If when={props.channel.notify === "none"}>
-            <View tooltip={<Bubble text={t("web.channel.manage.muted")} />}>
-              <Icon name="hide" size={12} tone="faint" />
+    <ContextMenu
+      class="min-w-40 rounded-lg border border-line bg-elevated p-1 shadow-float"
+      trigger={
+        <View
+          role="button"
+          testID={`channel-row-${props.channel.id}`}
+          accessibilityLabel={channelName(props.channel)}
+          accessibilityState={{ selected: props.here }}
+          onPress={() => props.onClick()}
+          class={`relative flex-row items-center gap-2.5 rounded-md px-2 py-2 focus-visible:outline-2 focus-visible:outline-focus ${
+            props.here ? "bg-selected" : "hover:bg-hover"
+          }`}
+        >
+          <If when={props.here}>
+            <ActiveBar />
+          </If>
+          <ChannelAvatar channel={props.channel} size={36} dot={dotTone()} />
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class={`truncate text-sm ${props.unread > 0 ? "font-semibold" : "font-medium"} ${quiet() && !props.here ? "text-muted" : "text-ink"}`}>
+              {channelName(props.channel)}
+            </Text>
+            <Text class={`truncate text-xs ${previewToneClass()}`}>{preview().text}</Text>
+          </View>
+          <View testID="channel-row-meta" class="shrink-0 items-end gap-0.5 self-stretch">
+            <View class="h-5 justify-center">
+              <If when={timeText()}>{(label) => <Text class="text-2xs text-faint tabular-nums">{label()}</Text>}</If>
             </View>
-          </If>
-          <If when={props.channel.notify === "mentions"}>
-            <Text class="text-2xs text-faint">{t("web.channel.manage.mentionsOnly")}</Text>
-          </If>
-          <If when={props.unread > 0}>
-            <Count n={props.unread} />
-          </If>
+            <View class="h-4 flex-row items-center gap-1">
+              <If when={props.channel.notify === "none"}>
+                <View tooltip={<Bubble text={t("web.channel.manage.muted")} />}>
+                  <Icon name="hide" size={12} tone="faint" />
+                </View>
+              </If>
+              <If when={props.channel.notify === "mentions"}>
+                <Text class="text-2xs text-faint">{t("web.channel.manage.mentionsOnly")}</Text>
+              </If>
+              <If when={props.unread > 0}>
+                <Count n={props.unread} />
+              </If>
+            </View>
+          </View>
         </View>
-      </View>
-    </View>
+      }
+    >
+      <MenuItem
+        testID={`channel-ctx-open-${props.channel.id}`}
+        onSelect={() => props.onClick()}
+        class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
+      >
+        <Icon name="chat" size={12} tone="muted" />
+        <Text class="text-xs text-ink">{t("web.farm.helper.openChat")}</Text>
+      </MenuItem>
+      <MenuItem
+        testID={`channel-ctx-copy-${props.channel.id}`}
+        onSelect={() => {
+          const text = copyLabel();
+          void Clipboard.writeText(text);
+          toast(text);
+        }}
+        class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
+      >
+        <Icon name="copy" size={12} tone="muted" />
+        <Text class="text-xs text-ink">{`${t("web.base.rich.copy")} ${copyLabel()}`}</Text>
+      </MenuItem>
+    </ContextMenu>
   );
 }
