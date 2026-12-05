@@ -1,4 +1,4 @@
-//! Web server facade (`net-web`) encapsulating `axum`, SSE channel adapters, server WebSockets,
+//! Web server facade (`net`) encapsulating `axum`, SSE channel adapters, server WebSockets,
 //! graceful shutdown serving, and loopback test servers.
 
 pub mod pipeline;

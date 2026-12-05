@@ -22,7 +22,6 @@ use vibevalley_protocol::{
     SuggestionEventKind, SuggestionStatus, TemplateCategory, TodoStepStatus, ToolAction, ToolConnectionStatus, Toolset, TrajectoryWaterfallLane, VerifyMethod,
     Via, WebSearchEngine, all_issue_status_specs, all_phase_specs,
 };
-#[cfg(feature = "host")]
 use vibevalley_protocol::{
     DesktopConnectionMode, DesktopConnectionSource, HostCapability, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, HostMotionChoice,
     HostOpeningPhase, HostPaletteMode, HostPanel, HostRailRunningState, HostSoundName, HostThemeChoice,
@@ -92,22 +91,19 @@ fn every_wire_enum_roundtrips_with_serde_and_from_str() {
     assert_wire_enum_roundtrip::<Crop>();
     assert_wire_enum_roundtrip::<BadgeTone>();
     assert_wire_enum_roundtrip::<LedgerEntryMomentKind>();
-    #[cfg(feature = "host")]
-    {
-        assert_wire_enum_roundtrip::<HostPanel>();
-        assert_wire_enum_roundtrip::<HostRailRunningState>();
-        assert_wire_enum_roundtrip::<HostPaletteMode>();
-        assert_wire_enum_roundtrip::<HostThemeChoice>();
-        assert_wire_enum_roundtrip::<HostMotionChoice>();
-        assert_wire_enum_roundtrip::<HostOpeningPhase>();
-        assert_wire_enum_roundtrip::<DesktopConnectionMode>();
-        assert_wire_enum_roundtrip::<DesktopConnectionSource>();
-        assert_wire_enum_roundtrip::<HostSoundName>();
-        assert_wire_enum_roundtrip::<HostIslandTriggerMode>();
-        assert_wire_enum_roundtrip::<HostIslandCompactStyle>();
-        assert_wire_enum_roundtrip::<HostIslandAgentVisibility>();
-        assert_wire_enum_roundtrip::<HostCapability>();
-    }
+    assert_wire_enum_roundtrip::<HostPanel>();
+    assert_wire_enum_roundtrip::<HostRailRunningState>();
+    assert_wire_enum_roundtrip::<HostPaletteMode>();
+    assert_wire_enum_roundtrip::<HostThemeChoice>();
+    assert_wire_enum_roundtrip::<HostMotionChoice>();
+    assert_wire_enum_roundtrip::<HostOpeningPhase>();
+    assert_wire_enum_roundtrip::<DesktopConnectionMode>();
+    assert_wire_enum_roundtrip::<DesktopConnectionSource>();
+    assert_wire_enum_roundtrip::<HostSoundName>();
+    assert_wire_enum_roundtrip::<HostIslandTriggerMode>();
+    assert_wire_enum_roundtrip::<HostIslandCompactStyle>();
+    assert_wire_enum_roundtrip::<HostIslandAgentVisibility>();
+    assert_wire_enum_roundtrip::<HostCapability>();
     assert_wire_enum_roundtrip::<Caller>();
     assert_wire_enum_roundtrip::<AcceptanceRowKind>();
     assert_wire_enum_roundtrip::<VerifyMethod>();

@@ -9,9 +9,8 @@ description = "VibeValley's wire protocol and generated TypeScript contract"
 [features]
 default = []
 clap = ["dep:clap"]
-host = []
 schema = ["dep:schemars"]
-ts-gen = ["host", "dep:ts-rs"]
+ts-gen = ["dep:ts-rs"]
 
 [dependencies]
 clap = { workspace = true, optional = true }

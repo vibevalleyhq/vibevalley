@@ -166,7 +166,7 @@ impl Reportable for crate::process::ProcessError {
     }
 }
 
-#[cfg(feature = "net-gateway")]
+#[cfg(feature = "net")]
 impl fmt::Display for crate::net::gateway::remote::PairingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -177,10 +177,10 @@ impl fmt::Display for crate::net::gateway::remote::PairingError {
     }
 }
 
-#[cfg(feature = "net-gateway")]
+#[cfg(feature = "net")]
 impl std::error::Error for crate::net::gateway::remote::PairingError {}
 
-#[cfg(feature = "net-gateway")]
+#[cfg(feature = "net")]
 impl Reportable for crate::net::gateway::remote::PairingError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -190,7 +190,6 @@ impl Reportable for crate::net::gateway::remote::PairingError {
     }
 }
 
-#[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 impl Reportable for crate::storage::StorageError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -202,7 +201,6 @@ impl Reportable for crate::storage::StorageError {
     }
 }
 
-#[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 impl Reportable for crate::storage::CasError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -212,7 +210,6 @@ impl Reportable for crate::storage::CasError {
     }
 }
 
-#[cfg(feature = "storage-fs")]
 impl Reportable for crate::storage::StageError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -250,7 +247,7 @@ impl Reportable for crate::db::QueryBuildError {
     }
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl Reportable for crate::http::HttpError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -270,14 +267,14 @@ impl Reportable for crate::http::HttpError {
     }
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl Reportable for crate::net::outbound::FetchError {
     fn error_class(&self) -> ErrorClass {
         ErrorClass::Unavailable
     }
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl Reportable for crate::net::outbound::PublicDownloadError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -328,7 +325,7 @@ mod tests {
         assert!(wire.message.contains("disk full"));
     }
 
-    #[cfg(feature = "net-gateway")]
+    #[cfg(feature = "net")]
     #[test]
     fn pairing_error_reportable() {
         use crate::net::gateway::remote::PairingError;

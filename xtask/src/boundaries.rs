@@ -558,17 +558,17 @@ fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations
         (
             BoundaryRule::NoDirectReqwest,
             "reqwest",
-            "Use `vibevalley_kit::http` (`features = [\"net-client\"]` or `[\"net-client-blocking\"]`) instead of depending on `reqwest` directly.",
+            "Use `vibevalley_kit::http` (`features = [\"net\"]`) instead of depending on `reqwest` directly.",
         ),
         (
             BoundaryRule::NoDirectAxum,
             "axum",
-            "Use `vibevalley_kit::web` (`features = [\"net-web\"]`) instead of depending on `axum` directly.",
+            "Use `vibevalley_kit::web` (`features = [\"net\"]`) instead of depending on `axum` directly.",
         ),
         (
             BoundaryRule::NoDirectTokioTungstenite,
             "tokio-tungstenite",
-            "Use `vibevalley_kit::ws` (`features = [\"net-ws\"]`) or `vibevalley_kit::web::ws` (`features = [\"net-web\"]`) instead of depending on `tokio-tungstenite` directly.",
+            "Use `vibevalley_kit::ws` or `vibevalley_kit::web::ws` (`features = [\"net\"]`) instead of depending on `tokio-tungstenite` directly.",
         ),
         (
             BoundaryRule::NoDirectParkingLot,
@@ -583,7 +583,7 @@ fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations
         (
             BoundaryRule::NoDirectTokioStream,
             "tokio-stream",
-            "Use `vibevalley_kit::web::sse` (`features = [\"net-web\"]`) or `vibevalley_kit::stream` instead of depending on `tokio-stream` directly.",
+            "Use `vibevalley_kit::web::sse` (`features = [\"net\"]`) or `vibevalley_kit::stream` instead of depending on `tokio-stream` directly.",
         ),
         (
             BoundaryRule::NoDirectRustls,
@@ -1911,15 +1911,15 @@ mod tests {
             ),
             sf(
                 "crates/agent/brain/Cargo.toml",
-                "[dependencies]\nrmcp = { version = \"3.12.0\", features = [\"transport-streamable-http-client-reqwest\", \"reqwest-tls-no-provider\"] }\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
+                "[dependencies]\nrmcp = { version = \"3.12.0\", features = [\"transport-streamable-http-client-reqwest\", \"reqwest-tls-no-provider\"] }\nvibevalley-kit = { workspace = true, features = [\"net\"] }\n",
             ),
             sf(
                 "crates/server/Cargo.toml",
-                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\", \"net-ws\"] }\n",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net\"] }\n",
             ),
             sf(
                 "apps/mac/Cargo.toml",
-                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\", \"net-ws\"] }\n",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net\"] }\n",
             ),
         ];
         assert!(audit_files(&clean).is_empty());

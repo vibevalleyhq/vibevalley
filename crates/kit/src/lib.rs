@@ -14,9 +14,9 @@
 //! - [`cache`]: explicit-capacity `Cache`, `LruCache`, `ShardedLruCache`, `TtlCache`, and `ReadThrough`.
 //! - [`fs`]: async filesystem facade with atomic-by-default `write`, `write_json`, and `WriteFile`.
 //! - [`process`]: bounded subprocess `command(prog)` runner enforcing `.kill_on_drop(true)`.
-//! - [`http`]: UTF-8-safe `SseDecoder` and (with `net-client`) pooled `Client`, bounded body readers, and SSE streams.
-//! - [`storage`] (opt-in `storage-fs` / `storage-s3`): `StorageBackend` (Local/Memory/S3), path/CAS guards, `StagingArea`, and `OrphanSweeper`.
-//! - [`net`] (opt-in `net-client` / `net-gateway`): SSRF-guarded HTTP client and gateway RPC/SSE/bridge/remote primitives.
+//! - [`http`]: UTF-8-safe `SseDecoder` and (with `net`) pooled `Client`, bounded body readers, and SSE streams.
+//! - [`storage`]: `StorageBackend` (Local/Memory, plus S3 with `net`), path/CAS guards, `StagingArea`, and `OrphanSweeper`.
+//! - [`net`] (opt-in `net`): SSRF-guarded HTTP client and gateway RPC/SSE/bridge/remote primitives.
 //! - [`testing`]: deterministic `ManualClock`, `MemoryOutbox`, and `Kit::fake`.
 //! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup` / `map_bounded`, and tracing.
 
@@ -38,18 +38,17 @@ pub mod process;
 pub mod queue;
 pub mod rt;
 pub mod schedule;
-#[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 pub mod storage;
-#[cfg(any(feature = "net-client", feature = "net-gateway", feature = "net-web", feature = "net-ws"))]
+#[cfg(feature = "net")]
 pub mod stream;
 pub mod sync;
 pub mod task;
 pub mod testing;
 pub mod time;
 pub mod trace;
-#[cfg(feature = "net-web")]
+#[cfg(feature = "net")]
 pub mod web;
-#[cfg(feature = "net-ws")]
+#[cfg(feature = "net")]
 pub mod ws;
 
 use std::sync::Arc;

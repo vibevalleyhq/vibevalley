@@ -5,13 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "VibeValley's domain state reduction, slice projections, and schedule rules"
 
-[features]
-default = []
-scenarios = []
-
 [[example]]
 name = "export_scenarios"
-required-features = ["scenarios"]
 
 [dependencies]
 vibevalley-i18n = { workspace = true }

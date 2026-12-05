@@ -12,8 +12,8 @@ vibevalley-core = { workspace = true }
 vibevalley-files = { workspace = true }
 vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-ws"] }
-vibevalley-protocol = { workspace = true, features = ["host"] }
+vibevalley-kit = { workspace = true, features = ["net"] }
+vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
 vibevalley-raster = { workspace = true }
 vibevalley-realtime = { workspace = true }

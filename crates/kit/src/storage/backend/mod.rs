@@ -3,10 +3,9 @@
 //! [`S3Storage`]), and a shared conformance test suite.
 
 pub mod config;
-#[cfg(feature = "storage-fs")]
 pub mod local;
 pub mod memory;
-#[cfg(feature = "storage-s3")]
+#[cfg(feature = "net")]
 pub mod s3;
 
 use std::fmt;
@@ -18,10 +17,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 pub use config::{ENV_S3_ACCESS_KEY_ID, ENV_S3_ENDPOINT, ENV_S3_REGION, ENV_S3_SECRET_ACCESS_KEY, ENV_STORAGE_URL, S3Config, StorageConfig};
-#[cfg(feature = "storage-fs")]
 pub use local::LocalFsStorage;
 pub use memory::MemoryStorage;
-#[cfg(feature = "storage-s3")]
+#[cfg(feature = "net")]
 pub use s3::{S3Storage, SigV4Headers, presign_v4_get, sign_v4_request};
 
 /// Boxed `Send` future returned by [`StorageBackend`] trait methods.
@@ -134,26 +132,16 @@ pub trait StorageBackend: Send + Sync {
 /// Constructs a concrete [`StorageBackend`] from a validated [`StorageConfig`].
 pub fn build_backend(config: &StorageConfig) -> Result<Arc<dyn StorageBackend>, StorageError> {
     match config {
-        StorageConfig::LocalFs { root } => {
-            #[cfg(feature = "storage-fs")]
-            {
-                Ok(Arc::new(LocalFsStorage::new(root)))
-            }
-            #[cfg(not(feature = "storage-fs"))]
-            {
-                let _ = root;
-                Err(StorageError::Config("`storage-fs` feature is not enabled".into()))
-            }
-        }
+        StorageConfig::LocalFs { root } => Ok(Arc::new(LocalFsStorage::new(root))),
         StorageConfig::S3(s3) => {
-            #[cfg(feature = "storage-s3")]
+            #[cfg(feature = "net")]
             {
                 Ok(Arc::new(S3Storage::new(s3.clone())?))
             }
-            #[cfg(not(feature = "storage-s3"))]
+            #[cfg(not(feature = "net"))]
             {
                 let _ = s3;
-                Err(StorageError::Config("`storage-s3` feature is not enabled".into()))
+                Err(StorageError::Config("`net` feature is not enabled".into()))
             }
         }
         StorageConfig::Memory => Ok(Arc::new(MemoryStorage::new())),
@@ -239,7 +227,6 @@ mod conformance_tests {
         assert_storage_conformance(&mem).await;
     }
 
-    #[cfg(feature = "storage-fs")]
     #[tokio::test]
     async fn local_fs_storage_satisfies_conformance_contract() {
         let dir = tempfile::tempdir().unwrap();

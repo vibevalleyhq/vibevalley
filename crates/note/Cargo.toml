@@ -7,13 +7,12 @@ description = "VibeValley's unified 3+1 note primitives, structured block docs, 
 
 [features]
 default = []
-unfurl = ["dep:percent-encoding", "vibevalley-kit/net-client"]
 manager = [
-    "unfurl",
     "dep:imagesize",
+    "dep:percent-encoding",
     "dep:tokio",
     "dep:uuid",
-    "vibevalley-kit/storage-fs",
+    "vibevalley-kit/net",
 ]
 
 [dependencies]

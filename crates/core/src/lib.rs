@@ -27,7 +27,6 @@ pub mod refine;
 pub mod repo;
 pub mod retro;
 pub mod rules;
-#[cfg(any(test, feature = "scenarios"))]
 pub mod scenario;
 pub mod schedule;
 pub mod sidebar;

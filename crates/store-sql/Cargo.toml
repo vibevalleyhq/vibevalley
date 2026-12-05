@@ -6,8 +6,7 @@ license.workspace = true
 description = "VibeValley's L2 dual-backend SQL persistence adapter (SQLite + PostgreSQL): sql_table! entities, migrations, transactions, and typed data services"
 
 [features]
-default = ["sqlite"]
-sqlite = []
+default = []
 fake = []
 postgres = [
   "vibevalley-kit/postgres",
@@ -23,12 +22,12 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true }
 vibevalley-core = { workspace = true }
-vibevalley-execution = { workspace = true, features = ["service"] }
+vibevalley-execution = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["db-sql"] }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
-vibevalley-work = { workspace = true, features = ["service"] }
+vibevalley-work = { workspace = true }
 [dev-dependencies]
 sqlx = { workspace = true }
 tempfile = { workspace = true }

@@ -1,6 +1,6 @@
 use std::mem;
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 use std::{
     collections::VecDeque,
     fmt,
@@ -8,12 +8,12 @@ use std::{
     task::{Context, Poll},
 };
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 use futures_util::Stream;
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 use tokio_util::sync::CancellationToken;
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 use super::client::{ByteChunkStream, HttpError, Response};
 
 const DEFAULT_MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -239,14 +239,14 @@ impl SseDecoder {
 }
 
 /// Error returned by [`drive_sse_lines`] and [`drive_sse_events`].
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 #[derive(Debug)]
 pub enum SseDriveError<E> {
     Transport(HttpError),
     Callback(E),
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl<E: fmt::Display> fmt::Display for SseDriveError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -256,7 +256,7 @@ impl<E: fmt::Display> fmt::Display for SseDriveError<E> {
     }
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl<E: std::error::Error + 'static> std::error::Error for SseDriveError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -267,7 +267,7 @@ impl<E: std::error::Error + 'static> std::error::Error for SseDriveError<E> {
 }
 
 /// Async stream of [`SseEvent`]s decoded from an HTTP [`Response`].
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 pub struct SseStream {
     chunks: ByteChunkStream,
     decoder: SseDecoder,
@@ -276,7 +276,7 @@ pub struct SseStream {
     eof: bool,
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl SseStream {
     pub(crate) fn new(chunks: ByteChunkStream, cancel: Option<CancellationToken>) -> Self {
         Self {
@@ -294,7 +294,7 @@ impl SseStream {
     }
 }
 
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 impl Stream for SseStream {
     type Item = Result<SseEvent, HttpError>;
 
@@ -341,7 +341,7 @@ impl Stream for SseStream {
 }
 
 /// Drives UTF-8 chunk-split-safe SSE lines from `response` until EOF, cancellation, or `on_line` returning `Ok(true)`.
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 pub async fn drive_sse_lines<F, E>(response: Response, cancel: &CancellationToken, mut on_line: F) -> Result<(), SseDriveError<E>>
 where
     F: FnMut(&str) -> Result<bool, E>,
@@ -392,7 +392,7 @@ where
 }
 
 /// Drives decoded [`SseEvent`] frames from `response` until EOF, cancellation, or `on_event` returning `Ok(true)`.
-#[cfg(feature = "net-client")]
+#[cfg(feature = "net")]
 pub async fn drive_sse_events<F, E>(response: Response, cancel: &CancellationToken, mut on_event: F) -> Result<(), SseDriveError<E>>
 where
     F: FnMut(SseEvent) -> Result<bool, E>,

@@ -15,12 +15,11 @@ pub use crate::events::{CommitEvents, Event, EventBus};
 pub use crate::id;
 pub use crate::queue::{Job, JobContext, KeyedLane, MemoryOutbox, OutboxDispatcher, OutboxStore, QueueWorker};
 pub use crate::schedule::{CronExpr, Schedule, ScheduledHandle, Ticker, Zone};
-#[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 pub use crate::storage::StorageBackend;
 pub use crate::sync::{
     CancellationToken, DropGuard, FlightGroup, IntoCancelToken, KeyLock, PendingRpcGuard, PendingRpcTable, RpcWaitError, Snapshot, WakeGate,
 };
 pub use crate::task::{TaskGroup, blocking, spawn, spawn_blocking, try_blocking};
 pub use crate::time::{self, DurationExt};
-#[cfg(feature = "net-web")]
+#[cfg(feature = "net")]
 pub use crate::web::{self, BoxFuture, Middleware, Next, Pipeline};

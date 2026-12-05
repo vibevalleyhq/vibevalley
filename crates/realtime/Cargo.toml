@@ -12,4 +12,4 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-ws"] }
+vibevalley-kit = { workspace = true, features = ["net"] }

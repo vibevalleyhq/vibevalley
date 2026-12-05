@@ -19,7 +19,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-core = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client"] }
+vibevalley-kit = { workspace = true, features = ["net"] }
 vibevalley-protocol = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
