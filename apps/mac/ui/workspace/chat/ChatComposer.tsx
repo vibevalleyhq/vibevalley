@@ -28,7 +28,7 @@ import {
   type WorkspaceRuntimeOption,
 } from "../chatSession";
 import { menuPopupClass, ShellIconButton } from "../chrome";
-import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
+import { thoughtLabel, TodoProgressPanel, WorkingSpinner } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { BranchChip, type ComposerBranch } from "./BranchChip";
 import {
@@ -330,13 +330,6 @@ export function ChatComposer(props: {
 
   return (
     <View class="relative shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
-      <If when={props.latestTodos}>
-        {(todo) => (
-          <View class="pointer-events-box-none absolute right-3 bottom-full left-3 z-10 pb-1.5">
-            <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />
-          </View>
-        )}
-      </If>
       <If when={props.errorText}>
         {(err) => (
           <View testID="chat-error" class="flex-row items-center gap-1.5 rounded-md bg-bad-soft px-2.5 py-1">
@@ -357,12 +350,100 @@ export function ChatComposer(props: {
 
       <If when={props.effectivePhase === "starting"}>
         <View testID="chat-starting-badge" class="flex-row items-center gap-1.5 px-1">
-          <Dot tone="water" size={6} ring={false} />
+          <WorkingSpinner size={11} />
           <Text class="text-2xs font-medium text-water">{t("web.shell.chat.startingSession")}</Text>
         </View>
       </If>
 
-      <View testID="chat-composer-card" class={`rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
+      <View testID="chat-composer-card" class={`relative rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
+        <If when={props.latestTodos !== undefined || hasComposerParts()}>
+          <View class="pointer-events-box-none absolute right-0 bottom-full left-0 z-10 gap-1.5 pb-1.5">
+            <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
+            <If when={hasComposerParts()}>
+              <View
+                testID="chat-composer-attachments"
+                class="flex-row flex-wrap items-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 py-1.5 shadow-float"
+              >
+                <Each of={draftParts()} key={(p) => p.key}>
+                  {(part) => {
+                    const filePath = () => {
+                      const p = part();
+                      return p.kind === "file" ? p.path : undefined;
+                    };
+                    const pillStyle = () => {
+                      const p = part();
+                      switch (p.kind) {
+                        case "skill":
+                          return { box: "border-accent/40 bg-selected", text: "font-medium text-accent", icon: skillIconFor(p.label), tone: "accent" as const };
+                        case "issue":
+                          return { box: "border-line bg-warn-soft", text: "font-medium text-warn-ink", icon: "issues" as const, tone: "warn-ink" as const };
+                        case "note":
+                          return { box: "border-line bg-ok-soft", text: "font-medium text-ok-ink", icon: "notes" as const, tone: "ok-ink" as const };
+                        case "file":
+                          return {
+                            box: "border-line bg-side",
+                            text: "text-ink",
+                            icon: p.isImage ? ("media" as const) : ("file" as const),
+                            tone: "muted" as const,
+                          };
+                      }
+                    };
+                    return (
+                      <View
+                        testID={`chat-part-${part().kind}-${part().label}`}
+                        tooltip={filePath() !== undefined ? <Bubble text={filePath() ?? ""} /> : undefined}
+                        class={`h-6 max-w-48 flex-row items-center gap-1.5 rounded-md border pr-1 pl-2 ${pillStyle().box}`}
+                      >
+                        <Icon name={pillStyle().icon} size={12} tone={pillStyle().tone} />
+                        <Text class={`min-w-0 shrink truncate font-mono text-2xs ${pillStyle().text}`}>{part().label}</Text>
+                        <View
+                          role="button"
+                          testID={`chat-part-remove-${part().label}`}
+                          accessibilityLabel={t("web.shell.chat.removeFile", { name: part().label })}
+                          onPress={() => props.onDraftChange(removeDraftPart(props.draft, part().token))}
+                          class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                        >
+                          <Icon name="close" size={10} tone="muted" />
+                        </View>
+                      </View>
+                    );
+                  }}
+                </Each>
+                <Each of={props.attachedFiles} key={(f) => f.path}>
+                  {(file) => (
+                    <View
+                      testID={`chat-attachment-${file().name}`}
+                      tooltip={<Bubble text={file().path} />}
+                      class="h-6 max-w-44 flex-row items-center gap-1.5 rounded-md border border-line bg-side pr-1 pl-2"
+                    >
+                      <If
+                        when={file().attachmentId}
+                        else={
+                          <View class="shrink-0">
+                            <Icon name={file().mime.startsWith("image/") ? "media" : "file"} size={12} tone="muted" />
+                          </View>
+                        }
+                      >
+                        {(id) => <AttachmentThumbs ids={[id()]} size={18} />}
+                      </If>
+                      <Text class="min-w-0 shrink truncate font-mono text-2xs text-ink">{file().name}</Text>
+                      <View
+                        role="button"
+                        testID={`chat-attachment-remove-${file().name}`}
+                        accessibilityLabel={t("web.shell.chat.removeFile", { name: file().name })}
+                        tooltip={<Bubble text={t("web.shell.chat.removeFile", { name: file().name })} />}
+                        onPress={() => props.onRemoveAttachment(file().path)}
+                        class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                      >
+                        <Icon name="close" size={10} tone="muted" />
+                      </View>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        </If>
         <If when={slashOpen()}>
           <SlashMenu items={slashOptions()} active={slashActive()} onPick={pickSlash} />
         </If>
@@ -371,81 +452,6 @@ export function ChatComposer(props: {
         </If>
         <If when={hashOpen()}>
           <HashRefMenu items={hashOptions()} active={hashActive()} onPick={pickHash} />
-        </If>
-        <If when={hasComposerParts()}>
-          <View testID="chat-composer-attachments" class="flex-row flex-wrap items-center gap-1.5 border-b border-line px-3 pt-2.5 pb-2">
-            <Each of={draftParts()} key={(p) => p.key}>
-              {(part) => {
-                const filePath = () => {
-                  const p = part();
-                  return p.kind === "file" ? p.path : undefined;
-                };
-                const pillStyle = () => {
-                  const p = part();
-                  switch (p.kind) {
-                    case "skill":
-                      return { box: "border-accent/40 bg-selected", text: "font-medium text-accent", icon: skillIconFor(p.label), tone: "accent" as const };
-                    case "issue":
-                      return { box: "border-line bg-warn-soft", text: "font-medium text-warn-ink", icon: "issues" as const, tone: "warn-ink" as const };
-                    case "note":
-                      return { box: "border-line bg-ok-soft", text: "font-medium text-ok-ink", icon: "notes" as const, tone: "ok-ink" as const };
-                    case "file":
-                      return { box: "border-line bg-side", text: "text-ink", icon: p.isImage ? ("media" as const) : ("file" as const), tone: "muted" as const };
-                  }
-                };
-                return (
-                  <View
-                    testID={`chat-part-${part().kind}-${part().label}`}
-                    tooltip={filePath() !== undefined ? <Bubble text={filePath() ?? ""} /> : undefined}
-                    class={`h-6 max-w-48 flex-row items-center gap-1.5 rounded-md border pr-1 pl-2 ${pillStyle().box}`}
-                  >
-                    <Icon name={pillStyle().icon} size={12} tone={pillStyle().tone} />
-                    <Text class={`min-w-0 shrink truncate font-mono text-2xs ${pillStyle().text}`}>{part().label}</Text>
-                    <View
-                      role="button"
-                      testID={`chat-part-remove-${part().label}`}
-                      accessibilityLabel={t("web.shell.chat.removeFile", { name: part().label })}
-                      onPress={() => props.onDraftChange(removeDraftPart(props.draft, part().token))}
-                      class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Icon name="close" size={10} tone="muted" />
-                    </View>
-                  </View>
-                );
-              }}
-            </Each>
-            <Each of={props.attachedFiles} key={(f) => f.path}>
-              {(file) => (
-                <View
-                  testID={`chat-attachment-${file().name}`}
-                  tooltip={<Bubble text={file().path} />}
-                  class="h-6 max-w-44 flex-row items-center gap-1.5 rounded-md border border-line bg-side pr-1 pl-2"
-                >
-                  <If
-                    when={file().attachmentId}
-                    else={
-                      <View class="shrink-0">
-                        <Icon name={file().mime.startsWith("image/") ? "media" : "file"} size={12} tone="muted" />
-                      </View>
-                    }
-                  >
-                    {(id) => <AttachmentThumbs ids={[id()]} size={18} />}
-                  </If>
-                  <Text class="min-w-0 shrink truncate font-mono text-2xs text-ink">{file().name}</Text>
-                  <View
-                    role="button"
-                    testID={`chat-attachment-remove-${file().name}`}
-                    accessibilityLabel={t("web.shell.chat.removeFile", { name: file().name })}
-                    tooltip={<Bubble text={t("web.shell.chat.removeFile", { name: file().name })} />}
-                    onPress={() => props.onRemoveAttachment(file().path)}
-                    class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <Icon name="close" size={10} tone="muted" />
-                  </View>
-                </View>
-              )}
-            </Each>
-          </View>
         </If>
 
         <Input

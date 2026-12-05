@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { Canvas, Clipboard, colorScheme, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { MenuItem, MenuSeparator, TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -11,8 +11,8 @@ import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
 import { ContextMenu } from "../../design/Menu";
-import { Dot } from "../../design/Tag";
-import { mix } from "../../design/tone";
+import { motionClass } from "../../design/motion";
+import { mix, tone } from "../../design/tone";
 import { api, background } from "../../infra/api";
 import { useNow, variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
@@ -195,6 +195,48 @@ function DisclosureChevron(props: { open: boolean }) {
   );
 }
 
+/** Crisp spinning arc ring for active agent/tool work (replaces static dots). */
+export function WorkingSpinner(props: { size?: number | undefined }) {
+  const s = () => props.size ?? 12;
+  return (
+    <View class={`shrink-0 items-center justify-center ${motionClass("animate-spin")}`} style={{ width: s(), height: s() }}>
+      <Canvas
+        class="shrink-0"
+        style={{ width: s(), height: s() }}
+        draw={(cx) => {
+          colorScheme();
+          const sz = s();
+          const c = sz / 2;
+          const r = c - 1.5;
+          cx.lineWidth = 1.6;
+          cx.lineCap = "round";
+          cx.strokeStyle = mix("water", 0.22);
+          cx.beginPath();
+          cx.arc(c, c, r, 0, Math.PI * 2);
+          cx.stroke();
+          cx.strokeStyle = tone("water");
+          cx.beginPath();
+          cx.arc(c, c, r, -Math.PI / 2, Math.PI * 0.75);
+          cx.stroke();
+        }}
+      />
+    </View>
+  );
+}
+
+/**
+ * Single-node text with a soft breathing sheen while active.
+ * Uses native `animate-pulse` (zero JS timers) and keeps `<Text>` as one intact node
+ * so truncation, accessibility, and tests stay fast and deterministic.
+ */
+export function ShimmerText(props: { text: string; active: boolean; class: string }) {
+  return (
+    <View class={`min-w-0 flex-1 ${props.active ? motionClass("animate-pulse") : ""}`}>
+      <Text class={props.class}>{props.text}</Text>
+    </View>
+  );
+}
+
 function normalizeThinkingText(raw: string): string {
   return raw
     .replace(/\r\n/gu, "\n")
@@ -247,7 +289,7 @@ function TodoChecklistRows(props: { readonly steps: readonly TodoStep[] }) {
             </If>
             <If when={visual().glyph === "active"}>
               <View class="size-3 shrink-0 items-center justify-center">
-                <Dot tone="water" size={6} ring={false} />
+                <WorkingSpinner size={10} />
               </View>
             </If>
             <If when={visual().glyph === "pending"}>
@@ -300,7 +342,7 @@ export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; re
             </If>
           }
         >
-          <Dot tone="water" size={6} ring={false} />
+          <WorkingSpinner size={11} />
         </If>
         <Text class="shrink-0 text-xs font-medium text-ink">{t("web.shell.chat.todoTitle")}</Text>
         <If when={!open() && props.checklist.activeStep !== undefined}>
@@ -353,15 +395,19 @@ export function ThinkingBlock(props: {
         onPress={() => setToggled(!open())}
         class={
           embedded()
-            ? "min-h-6 flex-row items-center gap-1 rounded-sm py-0.5 pr-2 pl-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             : "min-h-7 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
-        <DisclosureChevron open={open()} />
-        <Icon name="idea" size={embedded() ? 11 : 12} tone={props.running === true ? "water" : "muted"} />
+        <If when={!embedded()}>
+          <DisclosureChevron open={open()} />
+        </If>
+        <View class="size-3.5 shrink-0 items-center justify-center">
+          <Icon name="idea" size={12} tone={props.running === true ? "water" : "muted"} />
+        </View>
         <Text class={`shrink-0 text-xs font-medium ${props.running === true ? "text-water" : "text-muted"}`}>{t("web.shell.chat.thinking")}</Text>
         <If when={!open() && preview().length > 0}>
-          <Text class="min-w-0 flex-1 truncate pl-1 text-xs text-faint">{preview()}</Text>
+          <Text class="min-w-0 flex-1 truncate pl-0.5 text-xs text-faint">{preview()}</Text>
         </If>
         <If when={open() || preview().length === 0}>
           <View class="flex-1" />
@@ -371,7 +417,7 @@ export function ThinkingBlock(props: {
         </If>
       </View>
       <If when={open() && bodyText().length > 0}>
-        <View class={embedded() ? "flex-row items-start gap-1 pr-1 pb-1 pl-5" : "ml-2 flex-row items-start gap-1 border-l border-line py-0.5 pr-1 pl-2.5"}>
+        <View class={embedded() ? "flex-row items-start gap-1 pr-1 pb-1 pl-7" : "ml-2 flex-row items-start gap-1 border-l border-line py-0.5 pr-1 pl-2.5"}>
           <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{bodyText()}</Text>
           <CopyTextButton text={bodyText()} />
         </View>
@@ -492,21 +538,29 @@ export function ToolCallCard(props: {
 
   return (
     <View testID={`chat-tool-${props.step.seq}`} class={embedded() ? "bg-transparent" : "rounded-lg border border-line bg-side"}>
-      <View class={embedded() ? "min-h-6 flex-row items-center gap-1 py-0 pr-2 pl-1.5" : "min-h-8 flex-row items-center gap-1.5 px-2 py-1"}>
+      <View class={embedded() ? "min-h-6 flex-row items-center gap-1 py-0 pr-2 pl-0" : "min-h-8 flex-row items-center gap-1.5 px-2 py-1"}>
         <View
           role="button"
           testID={`chat-tool-toggle-${props.step.seq}`}
           accessibilityLabel={label()}
           accessibilityState={{ expanded: open() }}
           onPress={() => setToggled(!open())}
-          class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          class={
+            embedded()
+              ? "min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-1 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+              : "min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          }
         >
-          <DisclosureChevron open={open()} />
-          <Icon
-            name={todo() !== undefined ? "ticked" : plan() !== undefined ? "log" : actionIconFor(props.step.action)}
-            size={embedded() ? 12 : 14}
-            tone={iconTone()}
-          />
+          <If when={!embedded()}>
+            <DisclosureChevron open={open()} />
+          </If>
+          <View class="size-3.5 shrink-0 items-center justify-center">
+            <Icon
+              name={todo() !== undefined ? "ticked" : plan() !== undefined ? "log" : actionIconFor(props.step.action)}
+              size={embedded() ? 12 : 14}
+              tone={iconTone()}
+            />
+          </View>
           <If when={!iconSays()}>
             <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
           </If>
@@ -530,7 +584,7 @@ export function ToolCallCard(props: {
               when={running()}
               else={<Icon name={denied() ? "lock" : failed() ? "cross" : "check"} size={12} tone={denied() ? "warn-ink" : failed() ? "berry" : "faint"} />}
             >
-              <Dot tone="water" size={6} ring={false} />
+              <WorkingSpinner size={11} />
             </If>
             <If when={running() || denied() || failed()}>
               <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : "text-water"}`}>{statusText()}</Text>
@@ -734,7 +788,9 @@ export function MemoryRecalledRow(props: { step: SessionEvent; embedded?: boolea
           : "flex-row items-center gap-1.5 rounded-lg border border-line bg-side px-2.5 py-1.5"
       }
     >
-      <Icon name="log" size={12} tone="muted" />
+      <View class="size-3.5 shrink-0 items-center justify-center">
+        <Icon name="log" size={12} tone="muted" />
+      </View>
       <Text class="min-w-0 flex-1 truncate text-xs text-muted">{props.step.text || t("web.session.runs.span.recalled")}</Text>
     </View>
   );
@@ -787,9 +843,13 @@ export function ActivityGroup(props: {
             </If>
           }
         >
-          <Dot tone="water" size={6} ring={false} />
+          <WorkingSpinner size={12} />
         </If>
-        <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${failed() ? "text-berry" : running() ? "text-water" : "text-muted"}`}>{label()}</Text>
+        <ShimmerText
+          text={label()}
+          active={running()}
+          class={`truncate text-xs font-medium ${failed() ? "text-berry" : running() ? "text-water" : "text-muted"}`}
+        />
         <View class="shrink-0 flex-row items-center gap-1.5">
           <If when={failed()}>
             <View class="rounded-sm bg-bad-soft px-1.5 py-px">
@@ -826,7 +886,7 @@ export function ActivityGroup(props: {
               />
             }
           >
-            <Dot tone="water" size={5} ring={false} />
+            <WorkingSpinner size={10} />
           </If>
         </View>
       </If>
@@ -989,7 +1049,7 @@ export function SubagentGroup(props: {
             <LiveDurationPill startedAt={props.item.task.time} />
           </If>
           <If when={running()} else={<Icon name={failed() ? "cross" : "check"} size={12} tone={failed() ? "berry" : "faint"} />}>
-            <Dot tone="water" size={6} ring={false} />
+            <WorkingSpinner size={11} />
           </If>
         </View>
       </View>
@@ -1094,7 +1154,7 @@ export function InteractionCard(props: { interaction: SessionInteractionRequest;
     <View
       testID={`chat-interaction-${props.interaction.requestId}`}
       class="gap-2.5 rounded-lg border border-line bg-elevated p-3 shadow-raise"
-      style={{ borderLeftColor: mix("wheat", 0.95) }}
+      style={{ borderColor: mix("wheat", 0.55) }}
     >
       <View class="flex-row flex-wrap items-center gap-2">
         <View class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-2">
@@ -1180,7 +1240,7 @@ export function PermissionCard(props: {
     <View
       testID={`chat-permission-${props.permission.requestId}`}
       class="gap-2 rounded-lg border border-line bg-elevated p-3 shadow-raise"
-      style={{ borderLeftColor: mix("wheat", 0.95) }}
+      style={{ borderColor: mix("wheat", 0.55) }}
     >
       <View class="flex-row items-center gap-2">
         <View class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-2">

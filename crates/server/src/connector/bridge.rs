@@ -125,19 +125,69 @@ struct DrainPlan {
     batches: Vec<DrainBatch>,
 }
 
-fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<(String, String)> {
-    let mut grouped: Vec<(String, String)> = Vec::new();
+struct CoalescedOutgoing {
+    message: String,
+    body: String,
+    seqs: Vec<i64>,
+}
+
+fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<CoalescedOutgoing> {
+    let mut grouped: Vec<CoalescedOutgoing> = Vec::new();
     for row in rows {
-        if let Some((_, existing_body)) = grouped.iter_mut().find(|(msg, _)| msg == &row.message) {
-            if !existing_body.is_empty() && !row.body.is_empty() {
-                existing_body.push('\n');
+        if let Some(existing) = grouped.iter_mut().find(|g| g.message == row.message) {
+            if !existing.body.is_empty() && !row.body.is_empty() {
+                existing.body.push('\n');
             }
-            existing_body.push_str(&row.body);
+            existing.body.push_str(&row.body);
+            existing.seqs.push(row.seq);
         } else {
-            grouped.push((row.message.clone(), row.body.clone()));
+            grouped.push(CoalescedOutgoing {
+                message: row.message.clone(),
+                body: row.body.clone(),
+                seqs: vec![row.seq],
+            });
         }
     }
     grouped
+}
+
+/// Packs a missed-batch digest into channel-sized batches so each delivered message immediately
+/// acknowledges its own `seqs`. If a later batch hits WeChat's reachability/rate restriction,
+/// earlier batches stay confirmed sent and are never re-sent on the next wake.
+fn plan_digest_batches(channel: ConnectorID, coalesced: Vec<CoalescedOutgoing>, max_chars: usize) -> Vec<DrainBatch> {
+    let items: Vec<(DigestEntry, Vec<i64>)> = coalesced
+        .into_iter()
+        .map(|group| (parse_digest_entry(&group.message, &group.body), group.seqs))
+        .collect();
+    let mut batches: Vec<DrainBatch> = Vec::new();
+    let mut chunk_entries: Vec<DigestEntry> = Vec::new();
+    let mut chunk_seqs: Vec<i64> = Vec::new();
+
+    for (entry, seqs) in items {
+        if !chunk_entries.is_empty() {
+            chunk_entries.push(entry.clone());
+            let candidate_len = render_digest(channel, &chunk_entries).chars().count();
+            chunk_entries.pop();
+            if candidate_len > max_chars {
+                let rendered = render_digest(channel, &chunk_entries);
+                let pieces = split_text(&rendered, max_chars);
+                batches.push(DrainBatch {
+                    seqs: std::mem::take(&mut chunk_seqs),
+                    pieces,
+                });
+                chunk_entries.clear();
+            }
+        }
+        chunk_entries.push(entry);
+        chunk_seqs.extend(seqs);
+    }
+
+    if !chunk_entries.is_empty() {
+        let rendered = render_digest(channel, &chunk_entries);
+        let pieces = split_text(&rendered, max_chars);
+        batches.push(DrainBatch { seqs: chunk_seqs, pieces });
+    }
+    batches
 }
 
 pub struct Bridge {
@@ -451,13 +501,7 @@ impl Bridge {
         let mut batches: Vec<DrainBatch> = Vec::new();
         let coalesced = coalesce_outgoing(&regular);
         if late && coalesced.len() > DIGEST_OVER {
-            let entries: Vec<DigestEntry> = coalesced.into_iter().map(|(message_id, body)| parse_digest_entry(&message_id, &body)).collect();
-            let rendered = render_digest(id, &entries);
-            let pieces = split_text(&rendered, self.app.max_chars());
-            batches.push(DrainBatch {
-                seqs: regular.iter().map(|r| r.seq).collect(),
-                pieces,
-            });
+            batches.extend(plan_digest_batches(id, coalesced, self.app.max_chars()));
         } else {
             for r in regular {
                 let text = if r.message.starts_with("push:") {
@@ -1377,6 +1421,116 @@ mod tests {
                     assert!(text.contains("\n\n---\n完整的在默认频道里。"), "{text}");
                 }
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn digest_drain_acknowledges_each_chunk_before_next_restricted_failure() {
+        struct FailAtSendApp {
+            max_chars: usize,
+            fail_on_call: Mutex<Option<usize>>,
+            calls: Mutex<usize>,
+            sent: Mutex<Vec<String>>,
+        }
+        impl App for FailAtSendApp {
+            fn id(&self) -> ConnectorID {
+                ConnectorID::Weixin
+            }
+            fn max_chars(&self) -> usize {
+                self.max_chars
+            }
+            fn reads(&self, _: &Secret) -> bool {
+                true
+            }
+            fn login<'a>(
+                &'a self,
+                _: &'a ConnectorLogin,
+                _: &'a LoginIo<'a>,
+                _: &'a CancellationToken,
+            ) -> super::super::adapter::BoxFuture<'a, Option<Result<Linked<Secret>, AppFailed>>> {
+                unreachable!()
+            }
+            fn receive<'a>(&'a self, _: &'a Secret, _: &'a Receiving<'a>) -> super::super::adapter::BoxFuture<'a, AppFailed> {
+                unreachable!()
+            }
+            fn send<'a>(&'a self, _: &'a Secret, _: &'a str, text: &'a str, _: &'a str) -> super::super::adapter::BoxFuture<'a, Result<String, AppFailed>> {
+                let mut calls = self.calls.lock();
+                *calls += 1;
+                let call_no = *calls;
+                if *self.fail_on_call.lock() == Some(call_no) {
+                    return Box::pin(async {
+                        Err(AppFailed {
+                            kind: FailedKind::Restricted,
+                            message: "wechat reachability limit".into(),
+                        })
+                    });
+                }
+                let mut sent = self.sent.lock();
+                sent.push(text.to_owned());
+                let ext = format!("ext-{call_no}");
+                Box::pin(async move { Ok(ext) })
+            }
+        }
+
+        vibevalley_core::i18n::set_locale("zh");
+        let store = FakeConnectorStore::new();
+        let env = Arc::new(Env {
+            store: store.clone(),
+            host: Arc::new(AlwaysUnseenHost),
+            outbox: OutboxDispatcherConfig {
+                retry_policy: v_core::queue::outbox::OutboxRetryPolicy::new(i64::MAX, Duration::from_millis(50), Duration::from_millis(200)),
+                poll_interval: OUTBOX_IDLE_POLL,
+                lease_ms: Some(DEFAULT_OUTBOX_LEASE_MS),
+                ..Default::default()
+            },
+            reconnect: Duration::from_millis(50),
+            moment: Duration::from_millis(50),
+            closing: AtomicBool::new(false),
+        });
+        // Small max_chars forces 12 notifications to split across 4+ digest chunks.
+        let app = Arc::new(FailAtSendApp {
+            max_chars: 140,
+            fail_on_call: Mutex::new(Some(3)),
+            calls: Mutex::new(0),
+            sent: Mutex::new(Vec::new()),
+        });
+        let bridge = Bridge::new(app.clone(), env);
+        store.connect_async(ConnectorID::Weixin, "{}", "peer-1", None, 1_000, "ctx-1").await.unwrap();
+        bridge.load().await;
+
+        for n in 1..=12 {
+            let body = format!("【待你验收 · #{n} [UX/微信] 工单标题 {n}】\n[UX/微信] 工单标题 {n}\n\n请在工作台验收或回复意见。");
+            store
+                .add_outgoing_once_async(ConnectorID::Weixin, &format!("push:run:reviewing:r-{n}"), &[body], 2_000 + n)
+                .await
+                .unwrap();
+        }
+        assert_eq!(store.count_pending_async(ConnectorID::Weixin).await.unwrap(), 12);
+
+        let cancel = CancellationToken::new();
+        // First drain sends chunks 1 and 2, then hits Restricted on chunk 3.
+        assert!(!bridge.drain(true, &cancel).await);
+        let sent_first = app.sent.lock().clone();
+        assert_eq!(sent_first.len(), 2, "chunks 1 and 2 must be sent before chunk 3 fails");
+        let remaining_after_first = store.count_pending_async(ConnectorID::Weixin).await.unwrap();
+        assert!(
+            remaining_after_first > 0 && remaining_after_first < 12,
+            "chunks 1 and 2 must already be acknowledged as sent (remaining={remaining_after_first})"
+        );
+
+        // User reactivates WeChat: second drain sends only the remaining unsent items without resending #1.
+        *app.fail_on_call.lock() = None;
+        assert!(bridge.drain(true, &cancel).await);
+        assert_eq!(store.count_pending_async(ConnectorID::Weixin).await.unwrap(), 0);
+        let all_sent = app.sent.lock().clone();
+        let combined = all_sent.join("\n");
+        for n in 1..=12 {
+            let marker = format!("#{n} [UX/微信] 工单标题 {n}");
+            assert_eq!(
+                combined.matches(&marker).count(),
+                1,
+                "item {n} should be delivered exactly once across retries: {combined}"
+            );
         }
     }
 }

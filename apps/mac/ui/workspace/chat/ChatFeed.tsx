@@ -28,9 +28,11 @@ import {
   LiveDurationPill,
   MemoryRecalledRow,
   PermissionCard,
+  ShimmerText,
   SubagentGroup,
   ThinkingBlock,
   ToolCallCard,
+  WorkingSpinner,
 } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
@@ -322,10 +324,12 @@ export function ChatFeed(props: {
       <View class="gap-3">
         <If when={waitingForFirstToken()}>
           <View testID="chat-working-indicator" class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3 py-2">
-            <Dot tone="water" size={6} ring={false} />
-            <Text class="min-w-0 flex-1 text-xs font-medium text-water">
-              {props.effectivePhase === "starting" ? t("web.shell.chat.startingSession") : t("web.shell.chat.thinkingBeforeReply")}
-            </Text>
+            <WorkingSpinner size={12} />
+            <ShimmerText
+              text={props.effectivePhase === "starting" ? t("web.shell.chat.startingSession") : t("web.shell.chat.thinkingBeforeReply")}
+              active
+              class="truncate text-xs font-medium text-water"
+            />
             <LiveDurationPill startedAt={workingStartedAt()} />
           </View>
         </If>
@@ -411,7 +415,7 @@ export function ChatFeed(props: {
                       {(step) => (
                         <View
                           class="group relative gap-1 rounded-lg border border-line bg-side px-3 py-2"
-                          style={props.steeredSeqs.has(step().seq) ? { borderLeftColor: mix("water", 0.9), backgroundColor: mix("water", 0.08) } : undefined}
+                          style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
                         >
                           <If when={props.steeredSeqs.has(step().seq)}>
                             <View class="flex-row items-center gap-1.5">
