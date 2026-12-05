@@ -469,7 +469,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         },
         () => {
           if (disposed) return;
-          retry = setTimeout(watch, delayMs);
+          const jitteredMs = Math.round(delayMs * (0.75 + Math.random() * 0.5));
+          retry = setTimeout(watch, jitteredMs);
           delayMs = Math.min(delayMs * 2, WATCH_RETRY_MAX_MS);
         },
       );

@@ -365,12 +365,16 @@ impl Render for Shell {
                     cx.stop_propagation();
                     return;
                 }
-                if (s.workspace.chat_menu_group.is_some() || s.workspace.tab_list_menu_group.is_some() || s.workspace.terminal_hooks_menu_group.is_some())
+                if (s.workspace.chat_menu_group.is_some()
+                    || s.workspace.tab_list_menu_group.is_some()
+                    || s.workspace.tab_context_menu.is_some()
+                    || s.workspace.terminal_hooks_menu_group.is_some())
                     && e.keystroke.key == "escape"
                     && !e.keystroke.modifiers.modified()
                 {
                     s.workspace.chat_menu_group = None;
                     s.workspace.tab_list_menu_group = None;
+                    s.workspace.tab_context_menu = None;
                     s.workspace.terminal_hooks_menu_group = None;
                     cx.stop_propagation();
                     cx.notify();
