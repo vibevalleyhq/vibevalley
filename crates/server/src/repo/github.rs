@@ -4,7 +4,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::now_ms as now;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use v_core::cache::LruCache;
@@ -13,6 +12,7 @@ use v_core::sync::Mutex;
 use v_core::sync::Snapshot;
 use v_core::task::map_bounded;
 use v_core::time::DurationExt;
+use v_core::time::now_ms as now;
 use v_net::http::{HttpError, Method, client as http_client};
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{GitHubAuthMode, GitHubStatus, PullRequestCapability, Secret};

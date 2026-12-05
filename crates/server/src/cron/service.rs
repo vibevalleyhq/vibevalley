@@ -1,5 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -7,39 +5,11 @@ use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing, refused};
 use vibevalley_core::i18n::t;
-use vibevalley_protocol::{ActorKind, ApiError, BizCode, Cron, CronRequest, Millis, NoticeLevel, Preview};
+use vibevalley_protocol::{ActorKind, ApiError, BizCode, Cron, CronRequest, NoticeLevel, Preview};
+
+pub use crate::service::cron::{CronBoxFuture, CronHost, DueCron};
 
 pub const DEFAULT_CHANNEL: &str = "general";
-
-pub type CronBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// Narrow persistence and live-state port decoupling [`Scheduler`] from `Context` and SQL.
-pub trait CronHost: Send + Sync + 'static {
-    fn now(&self) -> Millis;
-    fn mark_dirty(&self, mask: SliceMask);
-    fn publish_notice(&self, at: Millis, level: NoticeLevel, message: String);
-    fn list_crons_async(&self) -> CronBoxFuture<'_, Result<Vec<Cron>, ApiError>>;
-    fn get_cron_with_revision_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<Option<(Cron, i64)>, ApiError>>;
-    fn issue_of_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Option<String>>;
-    fn cron_of_issue_async<'a>(&'a self, issue_id: &'a str) -> CronBoxFuture<'a, Option<String>>;
-    fn upsert_cron_checked_async<'a>(
-        &'a self,
-        cron: &'a Cron,
-        issue_id: Option<&'a str>,
-        expected_revision: Option<i64>,
-    ) -> CronBoxFuture<'a, Result<i64, ApiError>>;
-    /// Atomically persists the advanced cron `last_run` and enqueues its durable
-    /// dispatch event in a single transaction.
-    fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
-        let _ = due;
-        Box::pin(async move {
-            self.upsert_cron_checked_async(cron, issue_id, None).await?;
-            Ok(())
-        })
-    }
-    fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>>;
-    fn remove_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<(), ApiError>>;
-}
 
 /// `$TZ` when it names a zone, else the system's.
 fn local_zone() -> String {
@@ -48,15 +18,6 @@ fn local_zone() -> String {
         .filter(|tz| !tz.is_empty() && vibevalley_core::cron::given_zone(tz).is_some())
         .or_else(|| jiff::tz::TimeZone::system().iana_name().map(String::from))
         .unwrap_or_else(|| "UTC".into())
-}
-
-/// A cron job that became due and had its `last_run` durably advanced.
-#[derive(Debug, Clone)]
-pub struct DueCron {
-    pub cron: Cron,
-    pub words: String,
-    pub prev_last_run: Option<Millis>,
-    pub at: Millis,
 }
 
 /// Pure scheduled cron store and due-job evaluator backed directly by [`CronHost`] (no memory shadow).

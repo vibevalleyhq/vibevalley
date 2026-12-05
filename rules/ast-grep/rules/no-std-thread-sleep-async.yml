@@ -5,9 +5,7 @@ message: "Blocking `std::thread::sleep` is forbidden in async domain crates; use
 files:
   - "crates/server/src/**/*.rs"
   - "crates/agent/src/**/*.rs"
-  - "crates/work/src/**/*.rs"
   - "crates/note/src/**/*.rs"
-  - "crates/farm/src/**/*.rs"
   - "crates/media/src/**/*.rs"
   - "v/oar/src/**/*.rs"
 ignores:

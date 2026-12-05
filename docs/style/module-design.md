@@ -25,7 +25,7 @@
 | 执行 | 在锁与事务内应用决定、调外部能力、发事实 | 并发安全、失败残留、持久化与恢复 |
 | 驱动 | 响应接口/事件/周期并管生命周期 | 接线、启动次序、取消与关闭 |
 
-三者留在原模块内，仅在可独立命名且降耦合时拆出（例：[到期计算](crates/core/src/cron/mod.rs) 与 [服务执行](crates/work/src/cron/mod.rs)）。提取纯决定时应保住「读–判–提交」并发边界，防止把判断挪出锁外读到过期快照。
+三者留在原模块内，仅在可独立命名且降耦合时拆出（例：[到期计算](crates/core/src/cron/mod.rs) 与 [服务执行](crates/server/src/cron/mod.rs)）。提取纯决定时应保住「读–判–提交」并发边界，防止把判断挪出锁外读到过期快照。
 
 ### 类型驱动与进门解码
 
@@ -37,7 +37,7 @@
 
 ### 显式状态与错误契约
 
-- **显式状态**：线性状态机用带数据 enum（Rust `match` 穷尽，如 [job.rs](crates/media/src/job.rs) `Held`、[dispatch.rs](crates/work/src/channel/dispatch.rs) `HeldBy`）或 TS 判别联合（如 [intent.ts](apps/mac/ui/infra/state/intent.ts) `IntentAt`），不写三个以上松散布尔；正交维度分开放（如 [form.ts](apps/mac/ui/infra/form/form.ts)）；删除冗余副本；异步中断前先同步记原因；闭包改写状态放入具名类型属性；页面整帧（[frame.ts](apps/mac/ui/infra/frame.ts)）不拆，列表用 `<Each>` 保行。
+- **显式状态**：线性状态机用带数据 enum（Rust `match` 穷尽，如 [job.rs](crates/media/src/job.rs) `Held`、[dispatch.rs](crates/server/src/channel/dispatch.rs) `HeldBy`）或 TS 判别联合（如 [intent.ts](apps/mac/ui/infra/state/intent.ts) `IntentAt`），不写三个以上松散布尔；正交维度分开放（如 [form.ts](apps/mac/ui/infra/form/form.ts)）；删除冗余副本；异步中断前先同步记原因；闭包改写状态放入具名类型属性；页面整帧（[frame.ts](apps/mac/ui/infra/frame.ts)）不拆，列表用 `<Each>` 保行。
 - **三层错误**：外部 I/O 失败包模块错误保原因；业务拒绝返 `ApiError`（带 `BizCode` 与可选 `next`，[db/mod.rs](crates/store-sql/src/db/mod.rs)）；内部自相矛盾按缺陷报。内部失败走 `Result`，多步资源靠 `Drop` 逆序回滚；客户端 `faultOf`（[api.ts](apps/mac/ui/infra/api.ts)）无损映射 `ApiError` 为 `UiFault`。
 
 ### 从测试困难诊断设计

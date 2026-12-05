@@ -10,9 +10,8 @@ use vibevalley_protocol::{
 };
 
 use super::Service;
-use super::channel::{NewMessage, ParticipantRow, SearchParams, SqlChannelWriteTx};
+use super::channel::{ChannelWriteTx as _, NewMessage, ParticipantRow, SearchParams, SqlChannelWriteTx};
 use super::memory::NewMemory;
-use vibevalley_work::channel::ChannelWriteTx as _;
 
 async fn sqlite_explain_lines(svc: &Service, sql: &str) -> Vec<String> {
     let rows = query_all(svc.database().read_pool(), &format!("EXPLAIN QUERY PLAN {sql}"), &[])

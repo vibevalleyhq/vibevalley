@@ -38,3 +38,6 @@ pub use crate::context::{Sink, SliceFeed, SliceFrame, SliceSubscription, install
 pub use crate::gateway::api::*;
 pub use crate::log::spawn_blocking_traced;
 pub use crate::router::{Router, SHUTDOWN_BUDGET};
+
+#[cfg(test)]
+pub(crate) static LOCALE_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

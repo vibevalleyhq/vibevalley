@@ -1166,7 +1166,7 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
 const DOC_BLOCKS_LOOP_ALLOWLIST: &[&str] = &[
     "crates/note/src/doc.rs",
     "crates/note/src/collab/doc.rs",
-    "crates/engines/export/src/html.rs",
+    "crates/server/src/note/export_html/html.rs",
     "apps/mac/ui/features/note/doc/docOps.ts",
     "apps/mac/ui/features/note/PresenterPage.tsx",
 ];
@@ -1198,7 +1198,7 @@ fn check_doc_blocks_loops(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Strin
     let mut diagnostics = Vec::new();
     let mut scanned = Vec::new();
 
-    let rust_files = collect_non_test_rust_files(root, &["crates/core/src", "crates/note/src", "crates/farm/src", "crates/server/src"])?;
+    let rust_files = collect_non_test_rust_files(root, &["crates/core/src", "crates/note/src", "crates/server/src"])?;
     for (file, stripped) in &rust_files {
         scanned.push(file.path.clone());
         if DOC_BLOCKS_LOOP_ALLOWLIST.contains(&file.path.as_str()) {

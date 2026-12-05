@@ -6,7 +6,7 @@ use vibevalley_protocol::{Actor, ChannelType, EVERYONE, MessageKind, Outcome, Pa
 
 use super::model::ChatModel;
 use super::types::{Committed, HeldBy, Reach, Reason, actor_of, agent_seat_id, channel_type, message_kind, meta_of};
-use crate::store_types::ParticipantRow;
+use vibevalley_store_sql::store_types::ParticipantRow;
 
 /// How many times Agent -> Agent words may wake another agent in one place
 /// before a human speaks there again. Never limits human messages or Agent -> Human mentions.
@@ -473,7 +473,7 @@ mod tests {
 
     use super::*;
     use crate::channel::types::Place;
-    use crate::store_types::{ChannelRow, MsgRow};
+    use vibevalley_store_sql::store_types::{ChannelRow, MsgRow};
 
     fn agent(id: &str, role: AgentRole) -> Actor {
         Actor::Agent {

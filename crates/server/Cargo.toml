@@ -44,6 +44,7 @@ v-core = { workspace = true }
 v-gfx = { workspace = true }
 v-db = { workspace = true }
 v-net = { workspace = true }
+v-vfs = { workspace = true }
 base64 = { workspace = true }
 crc32fast = "1.5.6"
 flate2 = "1.1.11"
@@ -69,7 +70,6 @@ uuid = { workspace = true }
 v-agent = { workspace = true }
 vibevalley-core = { workspace = true }
 vibevalley-agent = { workspace = true }
-vibevalley-farm = { workspace = true }
 vibevalley-media = { workspace = true }
 vibevalley-note = { workspace = true, features = ["manager"] }
 v-oar = { workspace = true }
@@ -83,7 +83,6 @@ v-shiki = { workspace = true }
 vibevalley-protocol = { workspace = true, features = ["schema"] }
 vibevalley-env = { workspace = true }
 vibevalley-store-sql = { workspace = true }
-vibevalley-work = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]

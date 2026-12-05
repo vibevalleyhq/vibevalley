@@ -18,8 +18,6 @@ members = [
   "crates/note",
   "crates/agent",
   "crates/media",
-  "crates/farm",
-  "crates/work",
   "crates/store-sql",
   "crates/rich",
   "crates/whiteboard",
@@ -97,7 +95,6 @@ vibevalley-agent = { path = "crates/agent" }
 vibevalley-core = { path = "crates/core" }
 v-diorama = { path = "v/diorama" }
 vibevalley-env = { path = "crates/env" }
-vibevalley-farm = { path = "crates/farm" }
 v-core = { path = "v/core" }
 v-db = { path = "v/db" }
 v-net = { path = "v/net" }
@@ -114,7 +111,6 @@ vibevalley-server = { path = "crates/server" }
 v-shiki = { path = "v/shiki" }
 vibevalley-store-sql = { path = "crates/store-sql" }
 vibevalley-whiteboard = { path = "crates/whiteboard" }
-vibevalley-work = { path = "crates/work" }
 vibevalley-workspace = { path = "crates/workspace" }
 wgpu = "29.0.4"
 which = "8.0.6"
@@ -187,10 +183,6 @@ debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-media]
-debug = false
-strip = "none"
-
-[profile.dev.package.vibevalley-work]
 debug = false
 strip = "none"
 

@@ -28,7 +28,6 @@ vibevalley-agent = { workspace = true }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
-vibevalley-work = { workspace = true }
 [dev-dependencies]
 sqlx = { workspace = true }
 tempfile = { workspace = true }

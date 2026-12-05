@@ -280,14 +280,11 @@ fn is_thread_sleep_zeroed_zone(path: &str) -> bool {
         || path.starts_with("crates/cli/src/")
         || path.starts_with("crates/core/")
         || path.starts_with("crates/note/")
-        || path.starts_with("crates/farm/")
         || path.starts_with("crates/media/")
         || path.starts_with("crates/store-sql/")
         || path.starts_with("crates/protocol/")
-        || path.starts_with("crates/core/")
         || path.starts_with("crates/rich/")
-        || path.starts_with("crates/workspace/")
-        || path.starts_with("apps/mac/crates/terminal/src/"))
+        || path.starts_with("crates/workspace/"))
         && path.ends_with(".rs")
 }
 
@@ -961,8 +958,6 @@ fn is_domain_or_server_src_rs(path: &str) -> bool {
             "crates/store-sql/src/",
             "crates/note/src/",
             "crates/media/src/",
-            "crates/farm/src/",
-            "crates/work/src/",
             "crates/agent/src/",
         ]
         .iter()
@@ -1010,11 +1005,6 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
                 }
             }
         }
-        if file.path.starts_with("crates/work/src/") && !is_excluded_by_cfg_test(&file.path, &excluded_server_tests) {
-            let code = strip_rust_non_code(&file.text, &file.path);
-            violations.extend(check_no_unbounded_command_output(file, &code));
-        }
-
         if is_thread_sleep_zeroed_zone(&file.path) {
             violations.extend(check_thread_sleep(file, &stripped_rust));
         }
@@ -2160,7 +2150,7 @@ pub struct Sample {
                 "pub fn f() { let _ = tokio::process::Command::new(\"gh\").output(); }\n",
             ),
             sf(
-                "crates/work/src/repo/bad.rs",
+                "crates/server/src/repo/bad.rs",
                 "pub fn g() { let _ = std::process::Command::new(\"git\").output(); }\n",
             ),
         ];

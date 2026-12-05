@@ -6,8 +6,6 @@ files:
   - "v/*/src/**/*.rs"
   - "crates/server/src/**/*.rs"
   - "crates/agent/src/**/*.rs"
-  - "crates/work/src/**/*.rs"
-  - "crates/farm/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/store-sql/src/**/*.rs"
   - "v/agent/src/**/*.rs"

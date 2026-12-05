@@ -5,5 +5,6 @@
 
 pub mod db;
 pub mod service;
+pub mod store_types;
 
 pub use service::{SchemaTable, Service};

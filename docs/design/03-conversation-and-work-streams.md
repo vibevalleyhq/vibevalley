@@ -8,7 +8,7 @@
   - 全宽左对齐无气泡排布，靠左侧 `28px` 头像、名称与角色标签区分；同人连发折叠头，跨人/跨日/未读分界线（`DayLine`）恢复完整头；高度超 `foldPx = 360` 自动折叠。
   - 正文走 `Markdown.tsx`，内嵌 `CodeBlock.tsx`（超 16 行默认折叠）、`Diagram.tsx`（Mermaid）、`AttachmentTile` 与引用条；`presence.tsx` 显示在线与 `ThinkingDots`；`MessageList.tsx` 离底超 `awayPx = 240` 时锁定滚动并浮现 `to-latest` 回底按钮。
 - **输入栏（`apps/mac/ui/features/channel/views/Composer.tsx` 及 `commands.ts`、`composing.ts`、`mentions.ts`）**：
-  - 行首 `/` 展开指令浮层（`z-20`）；`@` 提及使用 `mentions.ts` 前导断言 `(?<![\p{Script=Latin}\p{N}_@])`（与服务端 `crates/work/src/channel/words.rs` 一致），邮箱不误触发、中文后直连 `@` 可触发。
+  - 行首 `/` 展开指令浮层（`z-20`）；`@` 提及使用 `mentions.ts` 前导断言 `(?<![\p{Script=Latin}\p{N}_@])`（与服务端 `crates/server/src/channel/words.rs` 一致），邮箱不误触发、中文后直连 `@` 可触发。
   - 拖拽/粘贴附件经 SHA-256 去重后以 `AttachmentTile` 挂载；`Enter` 发送、`Shift+Enter` 换行、空栏 `up` 编辑上条、`Esc` 退出引用。
 
 ## 3.2 运行中心（`/runs`）与瀑布轨迹

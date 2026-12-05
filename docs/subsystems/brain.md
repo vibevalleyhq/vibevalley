@@ -1,6 +1,6 @@
 # VibeValley 自研 Agent
 
-主助手与 `vibevalley` 环境的执行会话运行在 `crates/agent`：单向分层收拢三协议族模型路由（`OpenAICompat` / `Anthropic` / `Gemini`）、Durable SQL 持久引擎、类型化工具（含三层联网 Deep Search）、上下文压缩、QuickJS `codemode` 与 OAR 双向调度。
+主助手与 `vibevalley` 环境的执行会话运行在 `v/agent`（`v-agent`）与 `crates/agent`：单向分层收拢三协议族模型路由（`OpenAICompat` / `Anthropic` / `Gemini`）、Durable SQL 持久引擎、类型化工具（含三层联网 Deep Search）、上下文压缩、QuickJS `codemode` 与 OAR 双向调度。
 
 ## 管什么，不管什么
 

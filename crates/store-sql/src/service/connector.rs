@@ -2,14 +2,14 @@
 //! accounts (`connector_account`), inbound messages (`connector_inbound`),
 //! and outgoing delivery queue (`connector_outbox`).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use v_core::task::TaskGroup;
 use v_db::{TableQuery, table};
 use vibevalley_core::SliceMask;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorStatus};
-use vibevalley_work::connector::ConnectorStore;
-use vibevalley_work::connector::adapter::BoxFuture;
 
 use super::sql::ReborrowExec;
 use super::{internal_db, with_write_tx};
@@ -18,7 +18,60 @@ use crate::db::entity::connector_inbound::{self, cols as in_cols};
 use crate::db::entity::connector_outbox::{self, cols as outbox_cols};
 use crate::db::enums::DbConnectorOutboxState;
 use crate::db::{Database, DbResult};
-pub use vibevalley_work::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
+pub use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
+
+pub type ConnectorBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+type BoxFuture<'a, T> = ConnectorBoxFuture<'a, T>;
+
+/// Narrow persistence and live-state port decoupling `Connector` from SQL and `Context`.
+pub trait ConnectorStore: Send + Sync + 'static {
+    fn now(&self) -> i64;
+    fn task(&self) -> &TaskGroup;
+    fn upsert_live_connector(&self, status: ConnectorStatus) -> bool;
+    fn mark_dirty(&self, mask: SliceMask);
+
+    fn account_async(&self, id: ConnectorID) -> ConnectorBoxFuture<'_, Result<Option<ConnectorAccountRow>, ApiError>>;
+    fn connect_async<'a>(
+        &'a self,
+        id: ConnectorID,
+        secrets: &'a str,
+        user: &'a str,
+        pair_code: Option<&'a str>,
+        at: i64,
+        retired: &'a str,
+    ) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn disconnect_async<'a>(&'a self, id: ConnectorID, retired: &'a str) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn pause_async(&self, id: ConnectorID, until: Option<i64>) -> ConnectorBoxFuture<'_, Result<(), ApiError>>;
+    fn paired_async<'a>(&'a self, id: ConnectorID, from: &'a str, ext_id: &'a str, reply: &'a str, at: i64) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn replied_async<'a>(&'a self, id: ConnectorID, reply: &'a str, at: i64) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn set_channel_async<'a>(&'a self, id: ConnectorID, channel: Option<&'a str>) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn accept_async<'a>(
+        &'a self,
+        id: ConnectorID,
+        messages: &'a [ConnectorInboundRow],
+        cursor: &'a str,
+        at: i64,
+    ) -> ConnectorBoxFuture<'a, Result<bool, ApiError>>;
+    fn pending_inbound_async(&self, id: ConnectorID) -> ConnectorBoxFuture<'_, Result<Vec<ConnectorInboundRow>, ApiError>>;
+    fn delivered_async<'a>(&'a self, id: ConnectorID, ext: &'a str, message: Option<&'a str>) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn add_outgoing_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], at: i64) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn add_outgoing_once_async<'a>(
+        &'a self,
+        id: ConnectorID,
+        message: &'a str,
+        pieces: &'a [String],
+        at: i64,
+    ) -> ConnectorBoxFuture<'a, Result<bool, ApiError>>;
+    fn pending_outgoing_async(&self, id: ConnectorID) -> ConnectorBoxFuture<'_, Result<Vec<ConnectorOutgoingRow>, ApiError>>;
+    fn count_pending_async(&self, id: ConnectorID) -> ConnectorBoxFuture<'_, Result<i64, ApiError>>;
+    fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], at: i64, lease_ms: i64) -> ConnectorBoxFuture<'a, Result<bool, ApiError>>;
+    fn reclaim_expired_outbox_async(&self, at: i64) -> ConnectorBoxFuture<'_, Result<u64, ApiError>>;
+    fn withdraw_async<'a>(&'a self, message: &'a str) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn sent_async<'a>(&'a self, rows: &'a [i64], at: i64, ext: &'a str) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn not_sent_async<'a>(&'a self, rows: &'a [i64], error: &'a str) -> ConnectorBoxFuture<'a, Result<(), ApiError>>;
+    fn message_of_ext_async<'a>(&'a self, id: ConnectorID, ext: &'a str) -> ConnectorBoxFuture<'a, Result<Option<String>, ApiError>>;
+    fn prune_async(&self, before: i64) -> ConnectorBoxFuture<'_, Result<(), ApiError>>;
+}
 
 /// Default crash-recovery lease duration for claimed `connector_outbox` rows (5 minutes).
 pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = v_core::queue::outbox::DEFAULT_OUTBOX_LEASE_MS;

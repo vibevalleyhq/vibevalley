@@ -5,10 +5,8 @@ message: "Direct `eprintln!` in library crates is forbidden; emit structured `tr
 note: "Library crates must not write unstructured text directly to stderr. (`crates/{agent,rich}/src/**` will be added here once their remaining `eprintln!` sites are migrated to `tracing`.)"
 files:
   - "crates/core/src/**/*.rs"
-  - "crates/farm/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/media/src/**/*.rs"
-  - "crates/work/src/**/*.rs"
   - "crates/agent/src/**/*.rs"
   - "crates/store-sql/src/**/*.rs"
   - "v/oar/src/**/*.rs"

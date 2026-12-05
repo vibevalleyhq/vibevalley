@@ -12045,18 +12045,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vibevalley-farm"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "tempfile",
- "tokio",
- "v-core",
- "vibevalley-core",
- "vibevalley-protocol",
-]
-
-[[package]]
 name = "vibevalley-mac"
 version = "0.1.0"
 dependencies = [
@@ -12244,16 +12232,15 @@ dependencies = [
  "v-oar",
  "v-pele",
  "v-shiki",
+ "v-vfs",
  "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-env",
- "vibevalley-farm",
  "vibevalley-media",
  "vibevalley-note",
  "vibevalley-protocol",
  "vibevalley-server",
  "vibevalley-store-sql",
- "vibevalley-work",
  "zip",
 ]
 
@@ -12277,7 +12264,6 @@ dependencies = [
  "vibevalley-env",
  "vibevalley-note",
  "vibevalley-protocol",
- "vibevalley-work",
 ]
 
 [[package]]
@@ -12300,27 +12286,6 @@ dependencies = [
  "vibevalley-note",
  "vibevalley-protocol",
  "vibevalley-rich",
-]
-
-[[package]]
-name = "vibevalley-work"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "jiff 1.1.0",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "url",
- "uuid",
- "v-core",
- "v-net",
- "v-vfs",
- "vibevalley-core",
- "vibevalley-protocol",
 ]
 
 [[package]]

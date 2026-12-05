@@ -1,10 +1,19 @@
-//! Server adapter for [`vibevalley_work::repo`], binding `Setting` GitHub
-//! credentials and `Context` background task spawning.
+//! `repo.*` and `github.*`: the repositories under `<work root>/repos`,
+//! created or cloned by name, their activity and languages, and whether `gh`
+//! can open pull requests on them.
+
+mod github;
+mod local;
+pub mod publish;
+mod stats;
 
 use std::path::Path;
 use std::sync::Arc;
 
-pub use vibevalley_work::repo::*;
+pub use github::{DEFAULT_GITHUB_API_BASE, GitHubApiError, GitHubRest, TokenSource, github_origin};
+pub use local::{Repo, RepoFolder, good_name, repo_problem};
+pub use publish::{Answer, HostRun, HostedRepo, NetFuture, Network, Publisher, check_repository, hosted_origin};
+pub use stats::{activity_of, contributions_of, stack_of};
 
 use crate::context::Context;
 use crate::setting::Setting;

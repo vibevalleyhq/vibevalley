@@ -1,13 +1,14 @@
-//! Thin server-side [`FarmHost`] adapter wiring [`vibevalley_farm::Game`] to
-//! [`Context`](crate::context::Context) and [`Repo`](crate::repo::Repo).
+//! Papertrails farm domain (`game/`): ledger folding, daily tasks, shop catalog,
+//! plot state rules, [`Game`] service, and [`Context`](crate::context::Context) adapter.
+
+mod service;
 
 use std::path::Path;
 use std::sync::Arc;
 
+pub use service::*;
 use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
-pub use vibevalley_farm::Game;
-use vibevalley_farm::{FarmBoxFuture, FarmHost};
 use vibevalley_protocol::{CommitCount, GameEffect, Issue, Millis, Progress, Repo as RepoContribution};
 
 use crate::context::Context;

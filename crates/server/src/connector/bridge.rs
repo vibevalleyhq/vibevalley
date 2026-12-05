@@ -20,7 +20,7 @@ use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState,
 
 use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
 use super::render::{DIGEST_OVER, DigestEntry, adapt_notification, is_pairing, parse_digest_entry, render_digest, short_id, split_text};
-use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
+use vibevalley_store_sql::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
 
 /// WeChat's official client rests this long too.
 const STALE_PAUSE_MS: i64 = 60 * 60_000;

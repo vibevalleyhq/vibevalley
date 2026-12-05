@@ -1,5 +1,6 @@
 // `DocBlock[]` to one self-contained, print-ready HTML page.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -18,9 +19,9 @@ const BODY_PT: f32 = 10.5;
 pub struct DocHtmlInput<'a> {
     pub title: &'a str,
     pub blocks: &'a [DocBlock],
-    /// The note's directory: `asset/...` sources under it are inlined as data URIs.
-    pub note_dir: Option<&'a Path>,
-    pub cover_path: Option<&'a Path>,
+    /// Preloaded `asset/<file>` -> `data:image/...;base64,...` map for inlined note images.
+    pub assets: &'a BTreeMap<String, String>,
+    pub cover_data_uri: Option<&'a str>,
     pub cover_focal_y: Option<f64>,
     pub preset: NoteExportPreset,
     pub include_speaker_notes: bool,
@@ -50,7 +51,7 @@ pub fn render_doc_html(input: &DocHtmlInput<'_>) -> String {
     };
 
     let mut body = String::with_capacity(8192);
-    if let Some(src) = input.cover_path.and_then(file_data_uri) {
+    if let Some(src) = input.cover_data_uri {
         let focal = input.cover_focal_y.map(|y| (y.clamp(0.0, 1.0) * 100.0).round()).unwrap_or(50.0);
         let _ = write!(body, r#"<img class="cover" src="{src}" alt="" style="object-position: 50% {focal}%">"#);
     }
@@ -355,7 +356,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
                 asset_figure(after_label, after_asset, ctx)
             );
         }
-        BlockKind::Media { media_kind, src, caption, .. } => match note_asset_data_uri(src, ctx.input.note_dir).filter(|_| *media_kind == MediaKind::Image) {
+        BlockKind::Media { media_kind, src, caption, .. } => match note_asset_data_uri(src, ctx.input.assets).filter(|_| *media_kind == MediaKind::Image) {
             Some(data) => {
                 let caption = non_empty(caption.as_deref())
                     .map(|c| format!("<figcaption>{}</figcaption>", esc(c)))
@@ -655,32 +656,67 @@ fn hh_mm_ss(secs: u32) -> String {
 }
 
 fn asset_figure(label: &str, asset: &str, ctx: &Ctx<'_>) -> String {
-    match note_asset_data_uri(asset, ctx.input.note_dir) {
+    match note_asset_data_uri(asset, ctx.input.assets) {
         Some(data) => format!(r#"<figure><img src="{data}" alt=""><figcaption>{}</figcaption></figure>"#, esc(label)),
         None => format!(r#"<div class="box"><strong>{}:</strong> {}</div>"#, esc(label), esc(asset)),
     }
 }
 
-/// A note asset (`asset/...`, never outside the note) as a data URI, or `None` when it is not a readable image.
-fn note_asset_data_uri(raw: &str, note_dir: Option<&Path>) -> Option<String> {
+fn sanitize_note_asset_rel(raw: &str) -> Option<&str> {
     let rel = raw.trim().trim_start_matches("./");
     if !rel.starts_with("asset/") || rel.split('/').any(|part| part == "..") {
         return None;
     }
-    file_data_uri(&note_dir?.join(rel))
+    Some(rel)
 }
 
-fn file_data_uri(path: &Path) -> Option<String> {
-    let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        _ => return None,
-    };
-    let bytes = std::fs::read(path).ok().filter(|b| !b.is_empty())?;
+/// A note asset (`asset/...`, never outside the note) as a data URI, or `None` when it is not a readable image.
+fn note_asset_data_uri<'a>(raw: &str, assets: &'a BTreeMap<String, String>) -> Option<&'a str> {
+    let rel = sanitize_note_asset_rel(raw)?;
+    assets.get(rel).map(String::as_str)
+}
+
+fn image_mime(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "svg" => Some("image/svg+xml"),
+        _ => None,
+    }
+}
+
+async fn read_image_data_uri(path: &Path) -> Option<String> {
+    let mime = image_mime(path)?;
+    let bytes = tokio::fs::read(path).await.ok().filter(|b| !b.is_empty())?;
     Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// Asynchronously loads all image assets under `<note_dir>/asset/` and the optional cover image as data URIs.
+pub async fn load_note_assets(note_dir: Option<&Path>, cover_path: Option<&Path>) -> (BTreeMap<String, String>, Option<String>) {
+    let mut assets = BTreeMap::new();
+    if let Some(dir) = note_dir
+        && let Ok(mut entries) = tokio::fs::read_dir(dir.join("asset")).await
+    {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type().await else { continue };
+            if !ft.is_file() {
+                continue;
+            }
+            if let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && let Some(uri) = read_image_data_uri(&path).await
+            {
+                assets.insert(format!("asset/{name}"), uri);
+            }
+        }
+    }
+    let cover = match cover_path {
+        Some(p) => read_image_data_uri(p).await,
+        None => None,
+    };
+    (assets, cover)
 }
 
 pub(crate) fn esc(s: &str) -> String {
@@ -797,12 +833,17 @@ mod tests {
         }
     }
 
+    fn empty_assets() -> &'static BTreeMap<String, String> {
+        static EMPTY: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
+        EMPTY.get_or_init(BTreeMap::new)
+    }
+
     fn input<'a>(blocks: &'a [DocBlock], preset: NoteExportPreset, print: bool) -> DocHtmlInput<'a> {
         DocHtmlInput {
             title: "Gateway <Notes>",
             blocks,
-            note_dir: None,
-            cover_path: None,
+            assets: empty_assets(),
+            cover_data_uri: None,
             cover_focal_y: None,
             preset,
             include_speaker_notes: true,
@@ -904,14 +945,15 @@ mod tests {
         assert!(html.contains(r#"<div class="box math-source">\frac{1}{</div>"#));
     }
 
-    #[test]
-    fn assets_outside_the_note_are_never_read() {
+    #[tokio::test]
+    async fn assets_outside_the_note_are_never_read() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("asset")).unwrap();
         std::fs::write(dir.path().join("asset/a.png"), [1u8, 2, 3]).unwrap();
-        assert!(note_asset_data_uri("asset/a.png", Some(dir.path())).is_some_and(|u| u.starts_with("data:image/png;base64,")));
-        assert_eq!(note_asset_data_uri("asset/../../etc/passwd.png", Some(dir.path())), None);
-        assert_eq!(note_asset_data_uri("/etc/a.png", Some(dir.path())), None);
+        let (assets, _) = load_note_assets(Some(dir.path()), None).await;
+        assert!(note_asset_data_uri("asset/a.png", &assets).is_some_and(|u| u.starts_with("data:image/png;base64,")));
+        assert_eq!(note_asset_data_uri("asset/../../etc/passwd.png", &assets), None);
+        assert_eq!(note_asset_data_uri("/etc/a.png", &assets), None);
     }
 
     #[test]
