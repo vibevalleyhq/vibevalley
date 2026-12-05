@@ -572,7 +572,7 @@ export function ChatFeed(props: {
       </List>
 
       <If when={scrolledUp()}>
-        <View class="pointer-events-box-none absolute right-4 bottom-3">
+        <View style={{ pointerEvents: "box-none" }} class="absolute right-4 bottom-3">
           <Button size="compact" testID="chat-jump-latest" onPress={jumpToLatest} class="rounded-full border border-line bg-elevated px-2.5 shadow-float">
             {unreadCount() > 0
               ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.unreadCount", { n: unreadCount() })}`

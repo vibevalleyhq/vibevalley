@@ -8,14 +8,15 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty, Toggle } from "../../design/layout";
 import { Tag } from "../../design/Tag";
-import { createAct } from "../../infra/act";
-import { api, reasonOf } from "../../infra/api";
+import { reasonOf } from "../../infra/api";
 import { wallClockText } from "../../infra/base/format";
+import { defineEndpointQuery, ready, useEndpointMutation, useQuery } from "../../infra/query";
 import { formatJson, isSlowEvent, laneLabel, laneTone, slowBadgeTone, TIMELINE_LANES, type TimelineJumpFocus, type TimelineLaneFilter } from "./format";
 import { JsonPreview } from "./shared";
 
 const TIMELINE_LIMIT = 60;
 const TIMELINE_JUMP_LIMIT = 200;
+const timelineListQuery = defineEndpointQuery("debug.timeline.list", { gcTime: 0 });
 
 export function TimelineTab(props: {
   fallbackEvents: () => readonly DebugTimelineEvent[];
@@ -27,17 +28,13 @@ export function TimelineTab(props: {
   const lane = signal<TimelineLaneFilter>("all");
   const search = signal("");
   const slowOnly = signal(false);
-  const page = signal<DebugTimelinePage | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
+  const limit = signal(TIMELINE_LIMIT);
+  const pendingFocus = signal<TimelineJumpFocus | undefined>(undefined);
   const expandedId = signal<number | undefined>(undefined);
   const highlightedId = signal<number | undefined>(undefined);
-  const clearAct = createAct((msg) => error.set(msg));
-  const clearing = clearAct.busy;
+  const clearMut = useEndpointMutation("debug.timeline.clear", { toastError: false, awaitInvalidation: false });
+  const clearing = clearMut.pending;
 
-  let inFlight = false;
-  let activeLane: TimelineLaneFilter | undefined;
-  let pendingLane: TimelineLaneFilter | undefined;
-  let loadSeq = 0;
   let handledFocusKey = -1;
 
   const findMatchingEvent = (events: readonly DebugTimelineEvent[], focus: TimelineJumpFocus): DebugTimelineEvent | undefined => {
@@ -60,54 +57,33 @@ export function TimelineTab(props: {
     return undefined;
   };
 
-  const load = async (targetLane: TimelineLaneFilter, force = false, limit = TIMELINE_LIMIT, applyFocus?: TimelineJumpFocus) => {
-    if (inFlight && !applyFocus) {
-      if (force || pendingLane !== undefined || targetLane !== activeLane) {
-        pendingLane = targetLane;
-      }
-      return;
-    }
-    let nextLane: TimelineLaneFilter | undefined = targetLane;
-    inFlight = true;
-    try {
-      while (nextLane !== undefined) {
-        const current = nextLane;
-        activeLane = current;
-        pendingLane = undefined;
-        const seq = ++loadSeq;
-        try {
-          const res = await api.debug.timeline.list({
-            ...(current !== "all" ? { lane: current } : {}),
-            limit,
-          });
-          if (seq === loadSeq) {
-            page.set(res);
-            error.set(undefined);
-            if (applyFocus) {
-              const matched = findMatchingEvent(res.events, applyFocus);
-              if (matched) {
-                expandedId.set(matched.id);
-                highlightedId.set(matched.id);
-              }
-            }
-          }
-        } catch (e) {
-          if (seq === loadSeq) error.set(reasonOf(e));
-        }
-        nextLane = pendingLane;
-      }
-    } finally {
-      inFlight = false;
-      activeLane = undefined;
-    }
-  };
+  const timelineQuery = useQuery(
+    () => {
+      const current = lane();
+      return timelineListQuery({
+        ...(current !== "all" ? { lane: current } : {}),
+        limit: limit(),
+      });
+    },
+    { keepPrevious: true },
+  );
 
+  let seenRefreshTick = untracked(props.refreshTick);
   effect(() => {
-    const currentLane = lane();
-    void props.refreshTick();
-    untracked(() => {
-      void load(currentLane);
-    });
+    const tick = props.refreshTick();
+    if (tick === seenRefreshTick) return;
+    seenRefreshTick = tick;
+    if (!untracked(timelineQuery.fetching)) {
+      void timelineQuery.refetch();
+    }
+  });
+
+  const page = computed<DebugTimelinePage | undefined>(() => ready(timelineQuery, undefined));
+  const error = computed(() => {
+    const clearErr = clearMut.error();
+    if (clearErr !== undefined) return clearErr;
+    const queryErr = timelineQuery.error();
+    return queryErr !== undefined ? reasonOf(queryErr) : undefined;
   });
 
   effect(() => {
@@ -115,16 +91,31 @@ export function TimelineTab(props: {
     if (!f || f.key === handledFocusKey) return;
     handledFocusKey = f.key;
     untracked(() => {
+      const sameParams = lane() === "all" && limit() === TIMELINE_JUMP_LIMIT;
       lane.set("all");
       slowOnly.set(false);
+      limit.set(TIMELINE_JUMP_LIMIT);
       search.set(f.traceId !== undefined ? "" : (f.search ?? ""));
+      pendingFocus.set(f);
       const localMatch = findMatchingEvent(page()?.events ?? props.fallbackEvents(), f);
       if (localMatch) {
         expandedId.set(localMatch.id);
         highlightedId.set(localMatch.id);
       }
-      void load("all", true, TIMELINE_JUMP_LIMIT, f);
+      if (sameParams) void timelineQuery.refetch();
     });
+  });
+
+  effect(() => {
+    const data = ready(timelineQuery, undefined);
+    const f = pendingFocus();
+    if (!data || !f) return;
+    const matched = findMatchingEvent(data.events, f);
+    if (matched) {
+      expandedId.set(matched.id);
+      highlightedId.set(matched.id);
+    }
+    pendingFocus.set(undefined);
   });
 
   const visibleEvents = computed(() => {
@@ -144,14 +135,11 @@ export function TimelineTab(props: {
   });
 
   const clearTimeline = async () => {
-    await clearAct.run(async () => {
-      await api.debug.timeline.clear();
-      loadSeq += 1;
-      expandedId.set(undefined);
-      page.set({ events: [], latestId: 0, dropped: 0 });
-      await load(lane(), true);
-      props.onCleared?.();
-    });
+    const ok = await clearMut.mutate(undefined);
+    if (ok === undefined) return;
+    expandedId.set(undefined);
+    await timelineQuery.refetch();
+    props.onCleared?.();
   };
 
   const dropped = () => page()?.dropped ?? 0;

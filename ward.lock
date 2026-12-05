@@ -10,8 +10,8 @@ raw_git_commands = 0
 raw_path_joins = 53
 redundant_async_suffix = 0
 third_party_crates_mac = 707
-ts_manual_define_query = 8
-ts_manual_stale_seq_guard = 1
+ts_manual_define_query = 0
+ts_manual_stale_seq_guard = 0
 ts_page_zod_objects = 8
 
 [battlefields]

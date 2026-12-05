@@ -8,17 +8,16 @@ import { Select, TextArea, TextInput } from "../../../design/Field";
 import { Banner, Quiet } from "../../../design/layout";
 import { CountPill } from "../../../design/Tag";
 import { createAct } from "../../../infra/act";
-import { api, createRequestKey, reasonOf } from "../../../infra/api";
+import { createRequestKey, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
 import { useSessionsMap } from "../../../infra/frame";
 import {
   defineEndpointQuery,
-  defineQuery,
+  keyedQuery,
   mutateEndpoint,
   ready,
-  resourceTag,
   retryRead,
   useEndpointMutation,
   useQuery,
@@ -31,12 +30,7 @@ const everywhere = "*";
 
 const memoryEndpoint = defineEndpointQuery("memory.list", retryRead);
 const memoryQuery = (agent: string) => memoryEndpoint({ agent });
-const recallQuery = defineQuery({
-  key: (a: { agent: string; repo: string; text: string; version: number }) => ["memory.recall", a.agent, a.repo, a.text, a.version],
-  tags: (a) => [resourceTag.memory(a.agent)],
-  fetch: (a, context) => api.memory.recall({ agent: a.agent, repo: a.repo, text: a.text }, context),
-  ...retryRead,
-});
+const recallQuery = defineEndpointQuery("memory.recall", retryRead);
 const useMemory = (agent: () => string) => useQuery(() => memoryQuery(agent()));
 
 /** Forgetting a memory, from either panel: a refusal in the error tone. */
@@ -260,7 +254,7 @@ function RecallPreview(props: { agent: string }) {
   const text = signal("");
   const where = computed(() => repo() || repos()[0] || "");
   const memory = useMemory(() => props.agent);
-  const previewQuery = useQuery(() => recallQuery({ agent: props.agent, repo: where(), text: text(), version: memory.snapshot().record?.updatedAt ?? 0 }), {
+  const previewQuery = useQuery(() => keyedQuery(recallQuery({ agent: props.agent, repo: where(), text: text() }), memory.snapshot().record?.updatedAt ?? 0), {
     enabled: () => where() !== "",
   });
   const preview = computed(() => ready(previewQuery, undefined));

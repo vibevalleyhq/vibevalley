@@ -12,16 +12,10 @@ import { Tag } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAction, createForm } from "../../infra/action";
 import { currentHost } from "../../infra/host";
-import { defineQuery, ready, useQuery, useQueryClient } from "../../infra/query";
+import { defineEndpointQuery, ready, useQuery, useQueryClient } from "../../infra/query";
 import { kindLabel, noteIcon } from "./NoteCard";
 
-const appletsQuery = defineQuery({
-  key: () => ["host", "applets"],
-  fetch: () => {
-    const applet = currentHost().applet;
-    return applet ? applet.list() : Promise.resolve([]);
-  },
-});
+const appletsQuery = defineEndpointQuery("host.appletList", { key: () => ["host", "applets"] });
 
 export function useInstalledApplets() {
   const list = useQuery(() => appletsQuery(), { enabled: () => currentHost().applet !== undefined });
