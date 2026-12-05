@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, signal, Text, View, type JSX } from "nsh";
+import { computed, effect, signal, Text, View, type JSX } from "nsh";
 import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -50,8 +50,6 @@ import { isOwnSuggestionAuthor, suggestionAuthorName } from "./suggestionAuthor"
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
-import { WhiteboardMeetingBar } from "./WhiteboardMeetingBar";
-import { type MeetingDemoController, type MeetingDemoProgress, startWhiteboardMeetingDemo } from "./whiteboardMeetingDemo";
 
 type NoteChat = (props: {
   channel?: string | undefined;
@@ -237,36 +235,6 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const activeSheetId = signal<string | undefined>(undefined);
   const activeViewId = signal<string | undefined>(undefined);
   const baseQuery = signal("");
-  const meetingActive = signal(false);
-  const canvasMeta = signal<{ readonly elementCount: number; readonly selectedIds: readonly string[]; readonly selectedLabels: readonly string[] }>({
-    elementCount: 0,
-    selectedIds: [],
-    selectedLabels: [],
-  });
-  const demoProgress = signal<MeetingDemoProgress | undefined>(undefined);
-  let demoController: MeetingDemoController | undefined;
-  const stopMeetingDemo = () => {
-    demoController?.stop();
-    demoController = undefined;
-  };
-  const playMeetingDemo = () => {
-    if (isHistorical()) return;
-    stopMeetingDemo();
-    meetingActive.set(true);
-    demoController = startWhiteboardMeetingDemo(
-      props.note.id,
-      (progress) => demoProgress.set(progress),
-      () => {
-        demoController = undefined;
-      },
-    );
-  };
-  const togglePauseMeetingDemo = () => {
-    demoController?.togglePause();
-  };
-  cleanup(() => {
-    stopMeetingDemo();
-  });
 
   const writeDocMut = useEndpointMutation("note.file.write", {
     awaitInvalidation: false,
@@ -452,34 +420,6 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
         class="bg-page"
         right={
           <>
-            <If when={props.note.noteType === "canvas" && !showFiles()}>
-              <WhiteboardMeetingBar
-                inline
-                noteId={props.note.id}
-                title={props.note.title}
-                active={meetingActive()}
-                readOnly={isHistorical()}
-                elementCount={canvasMeta().elementCount}
-                peers={presence.peers().map((p) => ({
-                  id: p.id,
-                  name: p.name,
-                  kind: p.kind,
-                  avatar: p.avatar,
-                }))}
-                selectedIds={canvasMeta().selectedIds}
-                selectedLabels={canvasMeta().selectedLabels}
-                demoProgress={demoProgress()}
-                onToggle={() => meetingActive.set(!meetingActive())}
-                onPlayDemo={playMeetingDemo}
-                onPauseDemo={togglePauseMeetingDemo}
-                onStopDemo={() => {
-                  stopMeetingDemo();
-                  demoProgress.set(undefined);
-                }}
-                onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
-              />
-              <View class="h-3.5 w-px bg-line" />
-            </If>
             <View testID="note-version-badge" class="h-6 shrink-0 items-center justify-center rounded-sm px-1.5">
               <Text class="text-2xs font-medium text-faint tabular-nums">
                 {displayVersion() > 0 ? t("web.note.card.version", { version: displayVersion() }) : t("web.note.page.liveVersion")}
@@ -779,11 +719,8 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <If when={props.note.noteType === "canvas"}>
                   <CanvasView
                     note={props.note}
-                    hideMeetingBar
-                    onCanvasMeta={(meta) => canvasMeta.set(meta)}
                     onRefresh={() => void queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes()])}
                     onOpenChat={() => railOpen.set(true)}
-                    onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                   />
                 </If>
                 <If when={props.note.noteType === "media"}>

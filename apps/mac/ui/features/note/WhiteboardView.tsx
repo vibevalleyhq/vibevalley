@@ -28,20 +28,34 @@ import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveTextFile, useNoteDirectory } from "./views/noteFiles";
-import { MEETING_TEMPLATES, templateCopy, WhiteboardMeetingBar } from "./WhiteboardMeetingBar";
 
 const BOARD_FILE_PATH = "structure/board.json";
+
+const STARTER_TEMPLATES: readonly { readonly id: WhiteboardMeetingTemplateId; readonly dot: "water" | "leaf" | "wheat" | "berry" }[] = [
+  { id: "architecture", dot: "water" },
+  { id: "kickoff", dot: "leaf" },
+  { id: "brainstorm", dot: "wheat" },
+  { id: "retro", dot: "berry" },
+];
+
+function templateName(id: WhiteboardMeetingTemplateId): string {
+  switch (id) {
+    case "architecture":
+      return t("web.note.whiteboard.meeting.templates.architecture.name");
+    case "kickoff":
+      return t("web.note.whiteboard.meeting.templates.kickoff.name");
+    case "brainstorm":
+      return t("web.note.whiteboard.meeting.templates.brainstorm.name");
+    case "retro":
+      return t("web.note.whiteboard.meeting.templates.retro.name");
+  }
+}
 
 interface WhiteboardViewerProps {
   readonly note: Note;
   readonly version?: number | undefined;
   readonly onOpenChat?: (() => void) | undefined;
-  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onRefresh?: (() => void) | undefined;
-  readonly hideMeetingBar?: boolean | undefined;
-  readonly onCanvasMeta?:
-    | ((meta: { readonly elementCount: number; readonly selectedIds: readonly string[]; readonly selectedLabels: readonly string[] }) => void)
-    | undefined;
   readonly frameClass?: string | undefined;
 }
 
@@ -237,27 +251,10 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const sessionsSlice = useSessionsSlice();
   const act = createAct();
   const selectedIds = signal<readonly string[]>([]);
-  const meetingActive = signal(false);
-  const liveViewport = signal<ViewportRect | undefined>(undefined);
 
   const seq = () => (snapshot().seq > 0 ? snapshot().seq : props.note.seq);
   const boardRaw = () => snapshot().contents.get(BOARD_FILE_PATH)?.content;
   const boardDoc = computed(() => parseBoardDocument(boardRaw()));
-  const selectedLabels = computed(() =>
-    selectedIds().map((id) => {
-      const raw = boardDoc().elements[id];
-      const el = raw !== undefined ? parseBoardElement(id, raw, "selection") : undefined;
-      return (el ? labelOfElement(el) : "") || id;
-    }),
-  );
-
-  effect(() => {
-    props.onCanvasMeta?.({
-      elementCount: Object.keys(boardDoc().elements).length,
-      selectedIds: selectedIds(),
-      selectedLabels: selectedLabels(),
-    });
-  });
 
   const presences = computed((): PresenceWire[] => {
     const out: PresenceWire[] = [];
@@ -428,8 +425,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       if (props.version !== undefined || act.busy()) return;
       void act.run(async () => {
         const res = await api.note.canvas.applyTemplate({ id: props.note.id, template, mode: "apply" });
-        const copy = templateCopy(template);
-        toast(t("web.note.whiteboard.meeting.templates.appliedToast", { name: copy.name, n: res.frameIds.length }), "info");
+        toast(t("web.note.whiteboard.meeting.templates.appliedToast", { name: templateName(template), n: res.frameIds.length }), "info");
       });
     };
 
@@ -504,12 +500,12 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
                 </View>
               </View>
               <View class="flex-row flex-wrap items-center gap-1.5">
-                <Each of={MEETING_TEMPLATES} key={(item) => item.id}>
+                <Each of={STARTER_TEMPLATES} key={(item) => item.id}>
                   {(item) => (
                     <Button size="compact" tone="plain" testID={`wb-empty-tpl-${item().id}`} disabled={act.busy()} onPress={() => runQuickStarter(item().id)}>
                       <View class="flex-row items-center gap-1.5">
                         <Dot tone={item().dot} size={6} ring={false} />
-                        <Text class="text-xs text-ink">{templateCopy(item().id).name}</Text>
+                        <Text class="text-xs text-ink">{templateName(item().id)}</Text>
                       </View>
                     </Button>
                   )}
@@ -536,9 +532,6 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       presences={presences}
       client={client}
       selectedIds={selectedIds}
-      selectedLabels={selectedLabels}
-      meetingActive={meetingActive}
-      viewport={liveViewport}
       readOnly={props.version !== undefined}
       onSelectIds={(ids) => {
         selectedIds.set(ids);
@@ -549,8 +542,6 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
         props.onRefresh?.();
       }}
       onOpenChat={props.onOpenChat}
-      onOpenNote={props.onOpenNote}
-      hideMeetingBar={props.hideMeetingBar}
     />
   );
 }
@@ -566,18 +557,10 @@ interface HeadlessProps {
     (): readonly string[];
     set: (next: readonly string[]) => void;
   };
-  readonly selectedLabels: Accessor<readonly string[]>;
-  readonly meetingActive: {
-    (): boolean;
-    set: (next: boolean) => void;
-  };
-  readonly viewport: Accessor<ViewportRect | undefined>;
   readonly readOnly: boolean;
   readonly onSelectIds: (ids: readonly string[]) => void;
   readonly onRefresh?: (() => void) | undefined;
   readonly onOpenChat?: (() => void) | undefined;
-  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
-  readonly hideMeetingBar?: boolean | undefined;
 }
 
 function WhiteboardHeadlessFallback(props: HeadlessProps) {
@@ -722,31 +705,8 @@ function WhiteboardHeadlessFallback(props: HeadlessProps) {
         </View>
       </View>
 
-      <If when={props.hideMeetingBar !== true}>
-        <View class="pointer-events-none absolute top-15 right-3 left-3 z-20 items-center">
-          <WhiteboardMeetingBar
-            noteId={props.noteId}
-            title={props.title}
-            active={props.meetingActive()}
-            readOnly={props.readOnly}
-            elementCount={elements().length}
-            peers={filterRemotePresences(props.presences(), LOCAL_USER_PARTICIPANT)}
-            selectedIds={props.selectedIds()}
-            selectedLabels={props.selectedLabels()}
-            viewport={props.viewport()}
-            onToggle={() => props.meetingActive.set(!untracked(props.meetingActive))}
-            onOpenNote={props.onOpenNote}
-            onTemplateApplied={() => props.onRefresh?.()}
-          />
-        </View>
-      </If>
-
       <View class="min-h-0 min-w-0 flex-1 flex-row">
-        <View
-          testID="wb-canvas"
-          accessibilityLabel={props.title}
-          class={`min-h-0 min-w-0 flex-1 bg-side px-4 pb-4 ${props.meetingActive() ? "pt-28" : "pt-24"}`}
-        >
+        <View testID="wb-canvas" accessibilityLabel={props.title} class="min-h-0 min-w-0 flex-1 bg-side px-4 pt-16 pb-4">
           <If
             when={elements().length > 0}
             else={

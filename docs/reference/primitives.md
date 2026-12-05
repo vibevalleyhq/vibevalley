@@ -360,7 +360,6 @@
 | `voiceHudState` | `state/voiceHud.ts` | Latest live voice snapshot observed globally across all surfaces. |
 | `openVoiceHud` | `state/voiceHud.ts` |  |
 | `closeVoiceHud` | `state/voiceHud.ts` |  |
-| `toggleVoiceHud` | `state/voiceHud.ts` |  |
 | `voiceHudStepCount` | `state/voiceHud.ts` |  |
 | `setVoiceHudState` | `state/voiceHud.ts` |  |
 | `setNativeCanvasLease` | `state/voiceHud.ts` | Ref-counted tracker for mounted native Metal whiteboard viewports (safe across keep-alive tabs). |
