@@ -48,6 +48,8 @@ final class IslandPanel: NSPanel {
     hasShadow = false
     isMovable = false
     hidesOnDeactivate = false
+    ignoresMouseEvents = false
+    acceptsMouseMovedEvents = true
   }
 
   override var canBecomeKey: Bool { false }
@@ -68,7 +70,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let pointerArea { removeTrackingArea(pointerArea) }
-    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
     addTrackingArea(area)
     pointerArea = area
   }
@@ -76,6 +78,11 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
   override func mouseEntered(with event: NSEvent) {
     guard event.trackingArea === pointerArea else { return super.mouseEntered(with: event) }
     hovered(true)
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    hovered(true)
+    super.mouseMoved(with: event)
   }
 
   override func mouseExited(with event: NSEvent) {
@@ -89,6 +96,9 @@ final class IslandController {
   private let model = IslandModel()
   private let panel = IslandPanel()
   private var closing: DispatchWorkItem?
+  private var pointerInside = false
+  private var globalMouseMonitor: Any?
+  private var localMouseMonitor: Any?
 
   private let font: String?
 
@@ -96,8 +106,19 @@ final class IslandController {
     let font = fontPath.flatMap(registerFont)
     self.font = font
     let host = IslandHostingView(rootView: IslandView(model: model, font: font, onOpen: { [weak self] in self?.openIssue($0) }))
-    host.hovered = { [weak self] inside in self?.hover(inside) }
+    host.hovered = { [weak self] _ in self?.syncPointerHover() }
     panel.contentView = host
+    // Accessory panels over the menu bar / notch often miss NSTrackingArea enter/exit while another
+    // app is frontmost; track global + local pointer moves against the panel's screen hit rect too.
+    globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self?.syncPointerHover() }
+      }
+    }
+    localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
+      MainActor.assumeIsolated { self?.syncPointerHover() }
+      return event
+    }
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.place(animated: false) }
     }
@@ -109,6 +130,8 @@ final class IslandController {
     }
     let shouldShow = !g.rows.isEmpty || g.triggerMode == .always
     guard shouldShow else {
+      closing?.cancel()
+      pointerInside = false
       if model.open { model.open = false }
       if panel.isVisible { panel.orderOut(nil) }
       return
@@ -118,6 +141,7 @@ final class IslandController {
     }
     place(animated: panel.isVisible)
     if !panel.isVisible { panel.orderFrontRegardless() }
+    syncPointerHover()
   }
 
   /**
@@ -135,7 +159,8 @@ final class IslandController {
         on: shape,
         open: open,
         rows: model.glance.openLines,
-        compactStyle: model.glance.compactStyle
+        compactStyle: model.glance.compactStyle,
+        hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
       )
       lines.append("\(open ? "open" : "closed") \(frame)")
       let renderer = ImageRenderer(content: IslandView(model: model, font: font, onOpen: { _ in }).frame(width: frame.width, height: frame.height))
@@ -148,6 +173,22 @@ final class IslandController {
     try? lines.joined(separator: "\n").write(toFile: dir + "/frames.txt", atomically: true, encoding: .utf8)
   }
 
+  private func syncPointerHover() {
+    guard panel.isVisible, let screen = islandScreen() else {
+      if pointerInside {
+        pointerInside = false
+        hover(false)
+      }
+      return
+    }
+    let hit = IslandLayout.hitFrame(for: panel.frame, on: shapeOf(screen), open: model.open)
+    let inside = hit.contains(NSEvent.mouseLocation)
+    if inside != pointerInside || (inside && !model.open && model.glance.openLines > 0) {
+      pointerInside = inside
+      hover(inside)
+    }
+  }
+
   private func hover(_ inside: Bool) {
     closing?.cancel()
     if inside {
@@ -155,7 +196,12 @@ final class IslandController {
       setOpen(true)
     } else {
       // A short grace, so a pointer passing over the edge does not make it flicker.
-      let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.setOpen(false) } }
+      let item = DispatchWorkItem { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, !self.pointerInside else { return }
+          self.setOpen(false)
+        }
+      }
       closing = item
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
     }
@@ -171,6 +217,7 @@ final class IslandController {
     islandLog.info("opening issue from island")
     print(openLine(issue: issue))
     fflush(stdout)
+    pointerInside = false
     setOpen(false)
   }
 
@@ -189,7 +236,8 @@ final class IslandController {
       on: shape,
       open: model.open,
       rows: model.glance.openLines,
-      compactStyle: model.glance.compactStyle
+      compactStyle: model.glance.compactStyle,
+      hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
     )
     guard panel.frame != frame else { return }
     guard animated else { return panel.setFrame(frame, display: true) }
@@ -302,9 +350,13 @@ private func formatElapsed(_ seconds: Int) -> String {
   return remMins > 0 ? "\(hours)h\(remMins)m" : "\(hours)h"
 }
 
-private func monogram(for row: IslandRow) -> String {
-  let source = (row.agentName?.isEmpty == false ? row.agentName! : row.title).trimmingCharacters(in: .whitespacesAndNewlines)
-  guard let first = source.first else { return "?" }
+private func agentMonogram(for row: IslandRow) -> String? {
+  guard let name = row.agentName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+    return nil
+  }
+  guard let first = name.first(where: { $0.isLetter || $0.isNumber }) ?? name.first else {
+    return nil
+  }
   return String(first).uppercased()
 }
 
@@ -367,10 +419,14 @@ private struct AgentAvatarView: View {
             .scaledToFill()
             .frame(width: size - 3, height: size - 3)
             .clipShape(Circle())
-        } else {
-          Text(monogram(for: row))
+        } else if let initial = agentMonogram(for: row) {
+          Text(initial)
             .font(font)
             .foregroundStyle(barkDark)
+        } else {
+          Image(systemName: activitySymbol(row.activityKind))
+            .font(.system(size: max(8, size * 0.45), weight: .semibold))
+            .foregroundStyle(ring)
         }
       }
       .frame(width: size, height: size)
@@ -441,6 +497,14 @@ struct IslandView: View {
                 onOpen: onOpen
               )
             }
+            let overflow = IslandLayout.overflowCount(for: model.glance)
+            if overflow > 0 {
+              Text("+\(overflow) more")
+                .font(text(10, weight: .medium))
+                .foregroundStyle(dim)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(height: IslandLayout.overflowFooterHeight)
+            }
           }
         }
         .padding(.vertical, IslandLayout.openPadding)
@@ -485,8 +549,9 @@ struct IslandView: View {
           .lineLimit(1)
       }
     } else {
-      let shown = Array(model.glance.rows.prefix(2))
-      let extra = max(0, model.glance.rows.count - shown.count)
+      let shown = IslandLayout.compactAvatars(from: model.glance.rows, limit: 2)
+      let total = max(model.glance.rows.count, model.glance.working + model.glance.waiting)
+      let extra = max(0, total - shown.count)
       HStack(spacing: 4) {
         HStack(spacing: -5) {
           ForEach(Array(shown.enumerated()), id: \.element.id) { idx, row in

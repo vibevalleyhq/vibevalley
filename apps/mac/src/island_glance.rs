@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
-    Agent, AgentRole, BoardSlice, HostIslandAgentPolicy, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, Issue, IssueStageKind,
-    LiveEvent, OpsSlice, OrchestratorLook, PhaseView, SessionAction, SessionView, SessionsSlice, Species, StuckReason, ToolAction,
+    ActorRef, Agent, AgentRole, BoardSlice, HostIslandAgentPolicy, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, Issue,
+    IssueStageKind, LiveEvent, OpsSlice, OrchestratorLook, PhaseView, SessionAction, SessionView, SessionsSlice, Species, StuckReason, ToolAction,
 };
 pub use vibevalley_protocol::{HostIslandActivityKind as ActivityKind, HostIslandGlance as Glance, HostIslandGlanceRow as Row, HostIslandGlanceStrip as Strip};
 
@@ -193,7 +193,10 @@ impl IslandState {
                     bound_sessions.insert(s.id.clone());
                 }
                 let live = session.and_then(|s| live_sessions.get(&s.id));
-                let agent_id = session.and_then(|s| s.profile.clone()).or_else(|| active_assignment_agent(issue));
+                let agent_id = session
+                    .and_then(|s| s.profile.clone())
+                    .or_else(|| active_assignment_agent(issue))
+                    .or_else(|| owner_agent_id(issue));
                 let agent = agent_id.as_deref().and_then(|id| agents.get(id));
                 let policy = agent_id.as_deref().and_then(|id| settings.agent_policies.get(id));
                 let row = build_issue_row(issue, tone, session, live, agent_id, agent, policy, asset_cache, &ctx);
@@ -216,7 +219,7 @@ impl IslandState {
 
         let working = entries.iter().filter(|(_, r)| r.tone == "working").count();
         let waiting = entries.len() - working;
-        entries.sort_by_key(|(pinned, r)| (!*pinned, r.tone == "working", r.number == 0, r.number, r.issue.clone()));
+        entries.sort_by_key(|(pinned, r)| (!*pinned, row_priority(r), r.agent_id.is_none(), r.number == 0, r.number, r.issue.clone()));
         entries.truncate(12);
 
         Glance {
@@ -264,6 +267,26 @@ fn should_keep_row(row: &Row, policy: Option<&HostIslandAgentPolicy>, trigger: H
         HostIslandAgentVisibility::Pinned | HostIslandAgentVisibility::Normal => {}
     }
     !(trigger == HostIslandTriggerMode::AlertsOnly && row.tone == "working" && !row.needs_human)
+}
+
+fn row_priority(row: &Row) -> u8 {
+    match (row.tone.as_str(), row.activity_kind) {
+        ("waiting", ActivityKind::Asking) => 0,
+        ("stuck", _) => 1,
+        ("working", _) => 2,
+        // Passive review backlog never crowds out actively working agents or urgent blockers.
+        _ => 3,
+    }
+}
+
+fn owner_agent_id(issue: &Issue) -> Option<String> {
+    match issue.owner.as_ref()? {
+        ActorRef::Agent { id } => {
+            let trimmed = id.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        ActorRef::User { .. } => None,
+    }
 }
 
 fn active_assignment_agent(issue: &Issue) -> Option<String> {
@@ -947,5 +970,35 @@ mod tests {
         let alerts_glance = state.build_glance(&alerts_settings);
         assert_eq!(alerts_glance.rows.len(), 1);
         assert_eq!(alerts_glance.rows[0].issue, "i-2");
+    }
+
+    #[test]
+    fn regression_working_agents_sort_ahead_of_passive_reviewing_backlog_and_survive_truncation() {
+        let mut issues = Vec::new();
+        for n in 1..=15 {
+            let mut rev = Issue::new(format!("rev-{n}"), n, format!("[验收] 待看 #{n}"), 1);
+            rev.stage.state = IssueStageKind::Reviewing;
+            issues.push(rev);
+        }
+        let mut working = Issue::new("work-1", 99, "修灵动岛", 2);
+        working.stage.state = IssueStageKind::Working;
+        working.owner = Some(ActorRef::Agent { id: "fox-1".into() });
+        issues.push(working);
+
+        let mut state = IslandState::default();
+        state.set_agents(vec![test_agent("fox-1", "阿狐", "W-01", Some("avatar-frontend"), "claude")]);
+        state.apply_board(Arc::new(BoardSlice {
+            seq: 1,
+            issues,
+            ..Default::default()
+        }));
+
+        let out = state.build_glance(&IslandSettings::default());
+        assert_eq!(out.working, 1);
+        assert_eq!(out.waiting, 15);
+        assert_eq!(out.rows.len(), 12);
+        assert_eq!(out.rows[0].issue, "work-1");
+        assert_eq!(out.rows[0].agent_id.as_deref(), Some("fox-1"));
+        assert!(out.rows[0].avatar_path.as_deref().unwrap_or("").ends_with("avatar-frontend.png"));
     }
 }
