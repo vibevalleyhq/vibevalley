@@ -374,22 +374,27 @@ export function ChatComposer(props: {
                   const p = part();
                   return p.kind === "file" ? p.path : undefined;
                 };
+                const pillStyle = () => {
+                  const p = part();
+                  switch (p.kind) {
+                    case "skill":
+                      return { box: "border-accent/40 bg-selected", text: "font-medium text-accent", icon: skillIconFor(p.label), tone: "accent" as const };
+                    case "issue":
+                      return { box: "border-line bg-warn-soft", text: "font-medium text-warn-ink", icon: "issues" as const, tone: "warn-ink" as const };
+                    case "note":
+                      return { box: "border-line bg-ok-soft", text: "font-medium text-ok-ink", icon: "notes" as const, tone: "ok-ink" as const };
+                    case "file":
+                      return { box: "border-line bg-side", text: "text-ink", icon: p.isImage ? ("media" as const) : ("file" as const), tone: "muted" as const };
+                  }
+                };
                 return (
                   <View
                     testID={`chat-part-${part().kind}-${part().label}`}
                     tooltip={filePath() !== undefined ? <Bubble text={filePath() ?? ""} /> : undefined}
-                    class={`h-6 max-w-48 flex-row items-center gap-1.5 rounded-md border pr-1 pl-2 ${
-                      part().kind === "skill" ? "border-accent/40 bg-selected" : "border-line bg-side"
-                    }`}
+                    class={`h-6 max-w-48 flex-row items-center gap-1.5 rounded-md border pr-1 pl-2 ${pillStyle().box}`}
                   >
-                    <Icon
-                      name={part().kind === "skill" ? skillIconFor(part().label) : part().kind === "issue" ? "issues" : "file"}
-                      size={12}
-                      tone={part().kind === "skill" ? "accent" : "muted"}
-                    />
-                    <Text class={`min-w-0 shrink truncate font-mono text-2xs ${part().kind === "skill" ? "font-medium text-accent" : "text-ink"}`}>
-                      {part().label}
-                    </Text>
+                    <Icon name={pillStyle().icon} size={12} tone={pillStyle().tone} />
+                    <Text class={`min-w-0 shrink truncate font-mono text-2xs ${pillStyle().text}`}>{part().label}</Text>
                     <View
                       role="button"
                       testID={`chat-part-remove-${part().label}`}

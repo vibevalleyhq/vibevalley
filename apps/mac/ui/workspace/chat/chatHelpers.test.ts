@@ -132,13 +132,20 @@ describe("prioritizeMentionFiles & draft inline parts", () => {
     ]);
   });
 
-  test("extracts and removes /skill, @file, and #issue inline parts", () => {
-    const draft = "/vv-pr review @apps/mac/src/main.rs and #411 please";
+  test("extracts and removes /skill, @file, #issue, and [[note]] inline parts", () => {
+    const draft = "/vv-pr review @apps/mac/src/main.rs @shot.png #411 and [[Audit]] please";
     const parts = extractDraftParts(draft);
-    expect(parts.map((p) => `${p.kind}:${p.label}`)).toEqual(["skill:/vv-pr", "file:main.rs", "issue:#411"]);
-    expect(removeDraftPart(draft, "/vv-pr")).toBe("review @apps/mac/src/main.rs and #411 please");
-    expect(removeDraftPart(draft, "@apps/mac/src/main.rs")).toBe("/vv-pr review and #411 please");
-    expect(removeDraftPart(draft, "#411")).toBe("/vv-pr review @apps/mac/src/main.rs and please");
+    expect(parts.map((p) => `${p.kind}:${p.label}${p.kind === "file" && p.isImage ? ":img" : ""}`)).toEqual([
+      "skill:/vv-pr",
+      "file:main.rs",
+      "file:shot.png:img",
+      "issue:#411",
+      "note:Audit",
+    ]);
+    expect(removeDraftPart(draft, "/vv-pr")).toBe("review @apps/mac/src/main.rs @shot.png #411 and [[Audit]] please");
+    expect(removeDraftPart(draft, "@apps/mac/src/main.rs")).toBe("/vv-pr review @shot.png #411 and [[Audit]] please");
+    expect(removeDraftPart(draft, "#411")).toBe("/vv-pr review @apps/mac/src/main.rs @shot.png and [[Audit]] please");
+    expect(removeDraftPart(draft, "[[Audit]]")).toBe("/vv-pr review @apps/mac/src/main.rs @shot.png #411 and please");
   });
 
   test("parses, filters, and applies # issue and note references", () => {

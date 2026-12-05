@@ -161,12 +161,15 @@ export function filterHashRefs(items: readonly HashRefItem[], query: string, lim
 
 export type DraftInlinePart =
   | { readonly key: string; readonly kind: "skill"; readonly token: string; readonly label: string }
-  | { readonly key: string; readonly kind: "file"; readonly token: string; readonly label: string; readonly path: string }
-  | { readonly key: string; readonly kind: "issue"; readonly token: string; readonly label: string };
+  | { readonly key: string; readonly kind: "file"; readonly token: string; readonly label: string; readonly path: string; readonly isImage: boolean }
+  | { readonly key: string; readonly kind: "issue"; readonly token: string; readonly label: string }
+  | { readonly key: string; readonly kind: "note"; readonly token: string; readonly label: string };
+
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/iu;
 
 /**
- * Extracts structured inline tokens from the composer draft (`/skill`, `@file`, `#123`)
- * so the composer can render them as rich removable Part pills above the input.
+ * Extracts structured inline tokens from the composer draft (`/skill`, `@file`, `#123`, `[[note]]`)
+ * so the composer and feed can render them as rich color-coded Part pills.
  */
 export function extractDraftParts(draft: string): readonly DraftInlinePart[] {
   const parts: DraftInlinePart[] = [];
@@ -185,7 +188,7 @@ export function extractDraftParts(draft: string): readonly DraftInlinePart[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const label = path.split("/").at(-1) ?? path;
-    parts.push({ key, kind: "file", token: `@${path}`, label, path });
+    parts.push({ key, kind: "file", token: `@${path}`, label, path, isImage: IMAGE_EXT_RE.test(label) });
   }
   const issueRe = /(?:^|\s)(#\d+)(?=\s|$)/gu;
   for (const m of draft.matchAll(issueRe)) {
@@ -195,6 +198,16 @@ export function extractDraftParts(draft: string): readonly DraftInlinePart[] {
     if (seen.has(key)) continue;
     seen.add(key);
     parts.push({ key, kind: "issue", token: tag, label: tag });
+  }
+  const noteRe = /\[\[([^[\]]+)\]\]/gu;
+  for (const m of draft.matchAll(noteRe)) {
+    const title = m[1]?.trim();
+    if (!title) continue;
+    const token = `[[${m[1]}]]`;
+    const key = `note:${title}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push({ key, kind: "note", token, label: title });
   }
   return parts;
 }

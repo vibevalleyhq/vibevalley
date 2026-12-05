@@ -103,7 +103,15 @@ export function DictateButton(props: { dictate: Dictation; testid: string; disab
         onPress={() => void props.dictate.toggle()}
         class={`h-7 shrink-0 flex-row items-center gap-1.5 rounded-full bg-hover pr-1 pl-2.5 hover:bg-selected focus-visible:outline-2 focus-visible:outline-focus ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px ${props.class ?? ""}`}
       >
-        <If when={props.dictate.phase() === "listening"} else={<Text class="text-2xs font-medium text-muted">{phaseLabel(props.dictate.phase())}</Text>}>
+        <If
+          when={props.dictate.phase() === "listening"}
+          else={
+            <>
+              <Dot tone="water" size={6} ring={false} class={motionClass("animate-pulse")} />
+              <Text class="text-2xs font-medium text-muted">{phaseLabel(props.dictate.phase())}</Text>
+            </>
+          }
+        >
           <Dot tone="berry" size={6} ring={false} class={motionClass("animate-pulse")} />
           <Text testID={`${props.testid}-timer`} class="text-2xs font-medium text-ink tabular-nums">
             {props.dictate.elapsed()}

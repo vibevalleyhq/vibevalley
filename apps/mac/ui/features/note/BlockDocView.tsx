@@ -32,7 +32,7 @@ import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
-import { api } from "../../infra/api";
+import { api, reasonOf } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { docListOrdinals } from "../../infra/rich";
 import { reportIgnored } from "../../infra/uiLogger";
@@ -382,6 +382,7 @@ export function BlockDocView(props: BlockDocViewProps) {
       titleDraft.set(incomingTitle);
       blocks.set(incomingBlocks ?? []);
       dirty.set(false);
+      saveError.set(undefined);
       coverOverride.set(undefined);
       aiImagePromptState.set(undefined);
       focusedBlockId.set(undefined);
@@ -452,12 +453,15 @@ export function BlockDocView(props: BlockDocViewProps) {
     return { ...props.note, cover: ov.cover };
   });
 
+  const saveError = signal<string | undefined>(undefined);
+
   const flushSave = async () => {
     if (!untracked(dirty)) return;
     const snapshot = untracked(blocks);
     const ops = computeDocMutationOps(syncedSnapshot, snapshot);
     inFlightSaveCount += 1;
     saving.set(true);
+    saveError.set(undefined);
     try {
       let persistedViaOps = false;
       if (ops.length > 0 && host.available()) {
@@ -477,8 +481,9 @@ export function BlockDocView(props: BlockDocViewProps) {
       if (untracked(blocks) === snapshot) {
         dirty.set(false);
       }
-    } catch {
+    } catch (err) {
       dirty.set(true);
+      saveError.set(reasonOf(err));
     } finally {
       inFlightSaveCount -= 1;
       saving.set(false);
@@ -1124,10 +1129,24 @@ export function BlockDocView(props: BlockDocViewProps) {
             class="min-w-0 flex-1 bg-transparent px-0 text-3xl font-bold leading-tight text-ink placeholder:text-faint"
           />
           <View class="shrink-0 flex-row items-center gap-2">
-            <If when={dirty() || saving()}>
-              <Text testID="doc-save-status" class="text-2xs text-faint">
-                {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
-              </Text>
+            <If
+              when={saveError()}
+              else={
+                <If when={dirty() || saving()}>
+                  <Text testID="doc-save-status" class="text-2xs text-faint">
+                    {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
+                  </Text>
+                </If>
+              }
+            >
+              {(err) => (
+                <View testID="doc-save-error" class="flex-row items-center gap-1.5">
+                  <Text class="max-w-44 truncate text-2xs text-berry">{err()}</Text>
+                  <Button size="compact" icon="retry" testID="doc-save-retry" onPress={() => void flushSave()}>
+                    {t("web.base.dashboard.retro.retry")}
+                  </Button>
+                </View>
+              )}
             </If>
             <If when={stats().slideCount > 1 && props.onOpenPresenter !== undefined}>
               {/* An icon, not a labelled button: a label here pushed the title's last character onto a line of its own. */}
