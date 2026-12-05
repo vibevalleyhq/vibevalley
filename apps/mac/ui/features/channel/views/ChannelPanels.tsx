@@ -102,7 +102,7 @@ export function Members(props: { channel: Channel }) {
   const settings = useQuery(settingsQuery);
   const orchReady = () => ready(settings, undefined)?.readiness.orchestrator?.ready !== false;
   const router = useRouter();
-  const act = createAct();
+  const act = createAct(bad);
   const now = useNow();
   const orchestrators = useOrchestrators();
   const isOrchestrator = (id: string) => orchestrators().some((a) => a.id === id);
@@ -134,8 +134,20 @@ export function Members(props: { channel: Channel }) {
       <Each of={inside()} key={(id) => id}>
         {(id) => {
           const mood = () => orchestratorMood(sessions()?.sessions, id(), orchReady());
+          const inSameDirect = () => props.channel.type === "direct" && directPeerOf(props.channel) === id();
+          const openDirect = () => {
+            if (inSameDirect()) return;
+            const agent = id();
+            void act.run(async () => router.navigate(`/chat/${await api.channel.direct.create({ agent })}`));
+          };
           return (
-            <View testID={`member-orchestrator-${id()}`} class="flex-row items-center gap-2 rounded-md px-2 py-1.5">
+            <View
+              testID={`member-orchestrator-${id()}`}
+              role={inSameDirect() ? undefined : "button"}
+              accessibilityLabel={inSameDirect() ? undefined : t("web.channel.direct.open", { name: nameOf(id()) })}
+              onPress={inSameDirect() ? undefined : openDirect}
+              class={`flex-row items-center gap-2 rounded-md px-2 py-1.5 ${inSameDirect() ? "" : "hover:bg-hover active:bg-selected"}`}
+            >
               <View class="relative shrink-0">
                 <OrchestratorFace size={28} agent={id()} />
                 <View class="absolute -right-0.5 -bottom-0.5">
@@ -147,6 +159,16 @@ export function Members(props: { channel: Channel }) {
                 <Text class="truncate text-xs text-muted">{t("web.channel.members.inChannel")}</Text>
               </View>
               <Text class="shrink-0 text-2xs text-muted">{orchestratorMoodLabels[mood()]}</Text>
+              <If when={!inSameDirect()}>
+                <BarButton
+                  icon="thread"
+                  size={14}
+                  compact
+                  testid={`member-orchestrator-chat-${id()}`}
+                  label={t("web.channel.direct.open", { name: nameOf(id()) })}
+                  onPress={openDirect}
+                />
+              </If>
             </View>
           );
         }}

@@ -74,7 +74,7 @@ export function NoteCard(props: { readonly card?: NoteCardData | undefined; read
     <If when={resolved()}>
       {(c) => (
         <ContextMenu
-          class="min-w-44 rounded-lg border border-line bg-elevated p-1 shadow-float"
+          popupClass="min-w-44 rounded-lg border border-line bg-elevated p-1 shadow-float"
           trigger={
             <A
               href={href()}

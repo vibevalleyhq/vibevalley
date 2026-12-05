@@ -31,14 +31,16 @@ export type ContentBucket =
 
 export type ContentTemplateCategory = "recommended" | "apps" | "engineering" | "doc" | "base" | "canvas" | "media" | "ai";
 
-export const contentSidebarOpen = defineStored("content.sidebar", z.boolean(), true);
+export const contentSidebarOpen = defineAtom<boolean>(true);
 export const contentBrowseBucket = signal<ContentBucket>({ kind: "recent" });
 export const activeNoteType = signal<NoteType | undefined>(undefined);
 export const contentPresenting = signal(false);
 export const contentFocusMediaId = signal<string | undefined>(undefined);
 
 const pinnedStorage = defineStored("content.pinned", z.array(z.string()), []);
-const lastContentPathStorage = defineStored("content.lastPath", z.string(), "/library");
+// Keep last visited content path in-memory per session so cold launches always land on the
+// Notes library hub (`/library`) instead of opening a stale whiteboard/note directly.
+const lastContentPathStorage = defineAtom<string>("/library");
 
 export interface TemplatePickerInitial {
   readonly category: ContentTemplateCategory;

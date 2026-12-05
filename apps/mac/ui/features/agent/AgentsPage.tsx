@@ -7,12 +7,14 @@ import { Button, ButtonLink } from "../../design/Button";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../design/domain/Face";
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
+import { IconButton } from "../../design/IconButton";
 import { Empty, Toggle } from "../../design/layout";
 import { MoreMenu } from "../../design/MoreMenu";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Dot } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
 import { Bubble } from "../../design/Tip";
+import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { sortRuntimes, useAgentProblems, useOrchestrators, useWorkAgents } from "../../infra/agents";
 import { api } from "../../infra/api";
@@ -404,7 +406,7 @@ function RowShell(props: {
       <If when={props.wide}>
         <View class="w-36 shrink-0 flex-row items-center">{props.runtimePill}</View>
       </If>
-      <View class="w-16 shrink-0 flex-row items-center justify-end gap-2">
+      <View class="shrink-0 flex-row items-center justify-end gap-2">
         {props.action}
         <A
           href={props.to}
@@ -419,8 +421,14 @@ function RowShell(props: {
 }
 
 function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean }) {
+  const router = useRouter();
+  const talking = createAct((msg) => toast(msg, "bad"));
   const isDefault = () => props.agent.id === DEFAULT_ORCHESTRATOR;
   const summary = () => props.agent.model || t("web.agent.list.orchestratorSummary");
+  const openDirect = () => {
+    const agent = props.agent.id;
+    void talking.run(async () => router.navigate(`/chat/${await api.channel.direct.create({ agent })}`));
+  };
   return (
     <RowShell
       agent={props.agent}
@@ -428,9 +436,19 @@ function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean })
       first={props.first}
       wide={props.wide}
       action={
-        <View testID="orchestrator-always-on" tooltip={<Bubble text={t("web.agent.list.alwaysOn")} />} class="w-7 shrink-0 items-center justify-center">
-          <Icon name="lock" size={13} tone="faint" />
-        </View>
+        <>
+          <IconButton
+            icon="chat"
+            size={14}
+            label={t("web.agent.talk")}
+            testid={`orchestrator-talk-${props.agent.id}`}
+            disabled={talking.busy()}
+            onClick={openDirect}
+          />
+          <View testID="orchestrator-always-on" tooltip={<Bubble text={t("web.agent.list.alwaysOn")} />} class="w-6 shrink-0 items-center justify-center">
+            <Icon name="lock" size={13} tone="faint" />
+          </View>
+        </>
       }
       runtimePill={
         <View tooltip={<Bubble text={summary()} />} class="h-6 max-w-full flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2">

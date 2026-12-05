@@ -353,7 +353,14 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
                 </If>
                 <Each of={places.filter((p) => p.group === group() && p.id !== "settings")} key={(p) => p.id}>
                   {(p) => {
-                    const to = () => (p().id === "workspace" && globalShell ? "/workspace" : p().id === "content" ? safeLastContentPath() : p().path);
+                    const to = () =>
+                      p().id === "workspace" && globalShell
+                        ? "/workspace"
+                        : p().id === "content"
+                          ? location().pathname.startsWith("/notes/")
+                            ? "/library"
+                            : safeLastContentPath()
+                          : p().path;
                     const isCurrent = () =>
                       p().id === "workspace" ? location().pathname === "/workspace" || p() === props.here : p().id === "farm" ? props.farm : p() === props.here;
                     return (
