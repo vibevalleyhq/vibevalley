@@ -31,6 +31,7 @@ pub mod scenario;
 pub mod schedule;
 pub mod sidebar;
 pub mod status;
+pub mod store_types;
 pub mod telemetry;
 pub mod text;
 pub mod tool_preview;

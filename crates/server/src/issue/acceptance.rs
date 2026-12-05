@@ -226,23 +226,20 @@ impl Board {
         let preview = extract_note_preview(NoteType::Base, &files);
         let progress = acceptance_progress(doc);
         let new_seq = row.seq + 1;
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let nid = note_id.to_owned();
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid, &snapshot, at).await?;
-                svc_tx.note.set_preview_in_tx(tx, &nid, Some(&preview), at).await?;
-                svc_tx.note.set_seq_in_tx(tx, &nid, new_seq, at).await?;
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(tx, &nid, new_seq, "user", Some(&frontiers_b64), &paths, &[], at)
+        let svc = &self.ctx.service;
+        svc.tx()
+            .once(|tx| async move {
+                let tx = tx.conn();
+                svc.note.upsert_collab_snapshot_in_tx(tx, note_id, &snapshot, at).await?;
+                svc.note.set_preview_in_tx(tx, note_id, Some(&preview), at).await?;
+                svc.note.set_seq_in_tx(tx, note_id, new_seq, at).await?;
+                svc.note
+                    .add_file_change_in_tx(tx, note_id, new_seq, "user", Some(&frontiers_b64), &paths, &[], at)
                     .await?;
-                svc_tx.issue.set_acceptance_progress_in_tx(tx, &nid, &progress).await?;
-                Ok(())
+                svc.issue.set_acceptance_progress_in_tx(tx, note_id, &progress).await?;
+                Ok::<_, DbError>(())
             })
-        })
-        .await?;
+            .await?;
         self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
         Ok(())
     }

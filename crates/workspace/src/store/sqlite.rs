@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use v_db::engine::{SqlitePoolConfig, connect_sqlite_pool};
+use v_db::engine::SqlitePoolConfig;
 use v_db::{IntoExec, SqlPool, SqlTx, table};
 
 use super::schema::{self, layouts, projects, settings, terminals};
@@ -42,18 +42,15 @@ fn changed(rows: u64) -> Result<()> {
 impl Store {
     /// Opens (creating and migrating as needed) the database at `path`.
     pub async fn open(path: &Path) -> Result<Store> {
-        let cfg = SqlitePoolConfig::writer(path).with_keep_alive(true).with_slow_query_threshold(None);
-        Self::connect_with_config(&cfg).await
+        let pool = SqlPool::open_sqlite_file(path).await.map_err(|e| StoreError::Io(e.to_string()))?;
+        schema::migrate(&pool).await?;
+        Ok(Self { pool })
     }
 
     pub async fn open_in_memory() -> Result<Store> {
-        let cfg = SqlitePoolConfig::in_memory();
-        Self::connect_with_config(&cfg).await
-    }
-
-    async fn connect_with_config(cfg: &SqlitePoolConfig) -> Result<Store> {
-        let sqlite = connect_sqlite_pool(cfg).await.map_err(|e| StoreError::Io(e.to_string()))?;
-        let pool = SqlPool::Sqlite(sqlite);
+        let pool = SqlPool::open_sqlite(&SqlitePoolConfig::in_memory())
+            .await
+            .map_err(|e| StoreError::Io(e.to_string()))?;
         schema::migrate(&pool).await?;
         Ok(Self { pool })
     }

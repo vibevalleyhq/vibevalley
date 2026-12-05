@@ -12,7 +12,7 @@ use super::publish::{HostRunner, HostedRepo, remote_pull_state};
 use super::service::{DEFAULT_POLL_SECONDS, Pull};
 use super::snapshot::{GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, checks_fingerprint, checks_verdict, failed_job_log, fetch_snapshot};
 use crate::repo::GitHubRest;
-use crate::service::issue::{KnownPullEvent, PullRecord};
+use crate::service::pull::{KnownPullEvent, PullRecord};
 
 const POLL_CONCURRENCY: usize = 4;
 

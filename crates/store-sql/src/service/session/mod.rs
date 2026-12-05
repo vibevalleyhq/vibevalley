@@ -7,15 +7,13 @@ use v_core::sync::Mutex;
 
 use crate::db::Database;
 
-mod host;
 mod mailbox;
 mod query;
 mod trajectory;
 
-pub use host::{RuntimeEnv, SqlRuntimeHost};
 pub use mailbox::DEFAULT_MAILBOX_LEASE_MS;
 use trajectory::TelemetryCache;
-pub use vibevalley_agent::store_types::{MailboxEntry, MailboxSource, MailboxStatus, SessionConfig, SessionExtra};
+pub use vibevalley_core::store_types::{MailboxEntry, MailboxSource, MailboxStatus, SessionConfig, SessionExtra};
 
 #[derive(Clone)]
 pub struct SessionService {

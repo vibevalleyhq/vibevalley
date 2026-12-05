@@ -1,5 +1,7 @@
 //! Domain persistence value types for channels, threads, participants, deliveries, and external connectors.
 
+use vibevalley_protocol::{ActorKind, ChannelType, MessageKind, Notify, ParticipantId};
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConnectorAccountRow {
     pub secrets: String,
@@ -46,10 +48,18 @@ pub struct ConnectorOutgoingRow {
     pub body: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryStatus {
+    Pending,
+    Delivered,
+    Withdrawn,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelRow {
     pub id: String,
-    pub r#type: String,
+    pub r#type: ChannelType,
     pub is_default: bool,
     pub root_id: Option<String>,
     pub root_number: Option<i64>,
@@ -64,14 +74,14 @@ pub struct ChannelRow {
     pub category: Option<String>,
     pub position: Option<i64>,
     pub archived_at: Option<i64>,
-    pub notify: String,
+    pub notify: Notify,
 }
 
 impl ChannelRow {
-    pub fn empty(id: &str, kind: &str, created_at: i64) -> ChannelRow {
+    pub fn empty(id: &str, kind: ChannelType, created_at: i64) -> ChannelRow {
         ChannelRow {
             id: id.into(),
-            r#type: kind.into(),
+            r#type: kind,
             is_default: false,
             root_id: None,
             root_number: None,
@@ -86,9 +96,19 @@ impl ChannelRow {
             category: None,
             position: None,
             archived_at: None,
-            notify: "all".into(),
+            notify: Notify::All,
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct NewChannel<'a> {
+    pub id: &'a str,
+    pub is_default: bool,
+    pub name: &'a str,
+    pub description: Option<&'a str>,
+    pub repo: Option<&'a str>,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -104,7 +124,7 @@ pub struct NewThread<'a> {
 pub struct ParticipantRow {
     pub channel_id: String,
     pub id: String,
-    pub kind: String,
+    pub kind: ActorKind,
     pub name: String,
     pub agent_id: Option<String>,
     pub is_home: bool,
@@ -116,11 +136,11 @@ pub struct ParticipantRow {
 }
 
 impl ParticipantRow {
-    pub fn directory(id: impl Into<String>, kind: impl Into<String>, name: impl Into<String>, agent_id: Option<String>, at: i64) -> Self {
+    pub fn directory(id: impl Into<String>, kind: ActorKind, name: impl Into<String>, agent_id: Option<String>, at: i64) -> Self {
         Self {
             channel_id: String::new(),
             id: id.into(),
-            kind: kind.into(),
+            kind,
             name: name.into(),
             agent_id,
             is_home: false,
@@ -139,7 +159,7 @@ pub struct MsgRow {
     pub channel_id: String,
     pub number: i64,
     pub sender_id: String,
-    pub kind: String,
+    pub kind: MessageKind,
     pub body: String,
     pub meta: Option<String>,
     pub send_key: Option<String>,
@@ -151,7 +171,7 @@ pub struct MsgRow {
     pub pinned_at: Option<i64>,
     pub reactions: Option<String>,
     pub sender_name: String,
-    pub sender_kind: String,
+    pub sender_kind: ActorKind,
     pub sender_agent: Option<String>,
 }
 
@@ -160,12 +180,11 @@ pub struct DeliveryRow {
     pub id: i64,
     pub message_id: String,
     pub channel_id: String,
-    pub recipient_kind: String,
-    pub recipient_id: String,
+    pub recipient: ParticipantId,
     pub reason: String,
     pub wakes: bool,
     pub held_by: Option<String>,
-    pub status: String,
+    pub status: DeliveryStatus,
     pub created_at: i64,
     pub settled_at: Option<i64>,
 }
@@ -173,7 +192,7 @@ pub struct DeliveryRow {
 #[derive(Debug, Clone)]
 pub struct PlacedRow {
     pub row: MsgRow,
-    pub channel_type: String,
+    pub channel_type: ChannelType,
     pub root_number: Option<i64>,
     pub top_id: String,
     pub channel_name: String,
@@ -181,7 +200,7 @@ pub struct PlacedRow {
 
 #[derive(Debug, Clone)]
 pub struct UnreadRow {
-    pub r#type: String,
+    pub r#type: ChannelType,
     pub root_number: Option<i64>,
     pub channel_name: String,
     pub unread: i64,
@@ -207,10 +226,10 @@ pub struct NewMessage<'a> {
     pub id: &'a str,
     pub channel_id: &'a str,
     pub sender: &'a str,
-    pub sender_kind: &'a str,
+    pub sender_kind: ActorKind,
     pub sender_name: &'a str,
     pub sender_agent: Option<&'a str>,
-    pub kind: &'a str,
+    pub kind: MessageKind,
     pub body: &'a str,
     pub meta: Option<&'a str>,
     pub system_code: Option<&'a str>,
@@ -224,8 +243,7 @@ pub struct NewMessage<'a> {
 pub struct NewDelivery<'a> {
     pub message_id: &'a str,
     pub channel_id: &'a str,
-    pub recipient_kind: &'a str,
-    pub recipient_id: &'a str,
+    pub recipient: &'a ParticipantId,
     pub reason: &'a str,
     pub wakes: bool,
     pub held_by: Option<&'a str>,

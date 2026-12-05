@@ -34,8 +34,8 @@ fn from_kit_err(err: OutboxError) -> ApiError {
     }
 }
 
-fn to_kit_err(err: ApiError) -> OutboxError {
-    OutboxError::Store(err.message)
+fn to_kit_err(err: crate::service::DbError) -> OutboxError {
+    OutboxError::Store(err.to_string())
 }
 
 #[derive(Clone)]
@@ -320,7 +320,7 @@ impl Outbox {
 
     async fn enqueue_event_in_tx_at(&self, tx: &Tx, event: &OutboxEvent, now_ms: i64) -> Result<i64, ApiError> {
         let payload_json = event.serialize_payload_json()?;
-        self.service.outbox.enqueue_in_tx(tx, event.topic(), &payload_json, now_ms).await
+        Ok(self.service.outbox.enqueue_in_tx(tx, event.topic(), &payload_json, now_ms).await?)
     }
 
     #[cfg(test)]
@@ -330,7 +330,7 @@ impl Outbox {
 
     #[cfg(test)]
     async fn enqueue_in_tx_at(&self, tx: &Tx, topic: &str, payload_json: &str, now_ms: i64) -> Result<i64, ApiError> {
-        self.service.outbox.enqueue_in_tx(tx, topic, payload_json, now_ms).await
+        Ok(self.service.outbox.enqueue_in_tx(tx, topic, payload_json, now_ms).await?)
     }
 
     /// Registers the sole async handler for `topic`, replacing any previous handler on that topic.
@@ -406,33 +406,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn transactional_enqueue_commits_and_rolls_back_atomically_with_write_dirty() {
+    async fn transactional_enqueue_commits_and_rolls_back_atomically_with_dirty_mask() {
         let (_dir, service) = test_service().await;
         let outbox = Arc::new(Outbox::new(service.clone()));
 
         let outbox_c = outbox.clone();
-        let aborted: Result<((), SliceMask), ApiError> = service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    outbox_c.enqueue_in_tx_at(tx, "channel.deliver", r#"{"id":"never"}"#, 1_000).await?;
-                    Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "abort tx"))
-                })
+        let aborted: Result<((), v_core::core::DirtyMask), ApiError> = service
+            .tx()
+            .run_once(move |tx| async move {
+                outbox_c.enqueue_in_tx_at(tx.conn(), "channel.deliver", r#"{"id":"never"}"#, 1_000).await?;
+                Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "abort tx"))
             })
             .await;
         assert!(aborted.is_err());
         assert!(service.outbox.list().await.unwrap().is_empty());
 
         let outbox_c = outbox.clone();
-        let (item_id, dirty): (i64, SliceMask) = service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    let id = outbox_c.enqueue_in_tx_at(tx, "channel.deliver", r#"{"id":"ok"}"#, 1_000).await?;
-                    Ok::<_, ApiError>((id, SliceMask::COLLAB))
-                })
+        let (item_id, dirty) = service
+            .tx()
+            .run_once(move |tx| async move {
+                let id = outbox_c.enqueue_in_tx_at(tx.conn(), "channel.deliver", r#"{"id":"ok"}"#, 1_000).await?;
+                tx.mark_dirty(v_core::core::DirtyMask::from_bits(u32::from(SliceMask::COLLAB.bits())));
+                Ok::<_, ApiError>(id)
             })
             .await
             .unwrap();
-        assert_eq!(dirty, SliceMask::COLLAB);
+        assert_eq!(crate::context::events::slice_mask_from_dirty(dirty), SliceMask::COLLAB);
 
         let rows = service.outbox.list().await.unwrap();
         assert_eq!(rows.len(), 1);
@@ -476,16 +475,14 @@ mod tests {
 
         let outbox_c = outbox.clone();
         let (ok_id, fail_id) = service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    let a = outbox_c.enqueue_in_tx_at(tx, "retry.then.ok", r#"{"n":1}"#, 1_000).await?;
-                    let b = outbox_c.enqueue_in_tx_at(tx, "always.fail", r#"{"n":2}"#, 1_000).await?;
-                    Ok::<_, ApiError>(((a, b), SliceMask::NONE))
-                })
+            .tx()
+            .once(move |tx| async move {
+                let a = outbox_c.enqueue_in_tx_at(tx.conn(), "retry.then.ok", r#"{"n":1}"#, 1_000).await?;
+                let b = outbox_c.enqueue_in_tx_at(tx.conn(), "always.fail", r#"{"n":2}"#, 1_000).await?;
+                Ok::<_, ApiError>((a, b))
             })
             .await
-            .unwrap()
-            .0;
+            .unwrap();
 
         assert_eq!(outbox.drain_once(1_000).await.unwrap(), 2);
         let rows = service.outbox.list().await.unwrap();
@@ -527,13 +524,9 @@ mod tests {
         ));
 
         let outbox_c = outbox.clone();
-        let (id, _) = service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    let id = outbox_c.enqueue_in_tx_at(tx, "job.run", r#"{"hello":"world"}"#, 500).await?;
-                    Ok::<_, ApiError>((id, SliceMask::OPS))
-                })
-            })
+        let id = service
+            .tx()
+            .once(move |tx| async move { outbox_c.enqueue_in_tx_at(tx.conn(), "job.run", r#"{"hello":"world"}"#, 500).await })
             .await
             .unwrap();
         let claimed = service.outbox.claim_pending(500, 10).await.unwrap();
@@ -566,11 +559,10 @@ mod tests {
         });
         let outbox_c = outbox.clone();
         service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    outbox_c.enqueue_in_tx(tx, "job.two", r#"{"two":true}"#).await?;
-                    Ok::<_, ApiError>(((), SliceMask::NONE))
-                })
+            .tx()
+            .once(move |tx| async move {
+                outbox_c.enqueue_in_tx(tx.conn(), "job.two", r#"{"two":true}"#).await?;
+                Ok::<_, ApiError>(())
             })
             .await
             .unwrap();
@@ -613,11 +605,10 @@ mod tests {
 
         let outbox_c = outbox.clone();
         service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    outbox_c.enqueue_in_tx(tx, "dup.topic", r#"{"ok":true}"#).await?;
-                    Ok::<_, ApiError>(((), SliceMask::NONE))
-                })
+            .tx()
+            .once(move |tx| async move {
+                outbox_c.enqueue_in_tx(tx.conn(), "dup.topic", r#"{"ok":true}"#).await?;
+                Ok::<_, ApiError>(())
             })
             .await
             .unwrap();
@@ -673,16 +664,14 @@ mod tests {
 
         let outbox_c = outbox.clone();
         let (id1, id2) = service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    let a = outbox_c.enqueue_in_tx_at(tx, "dlq.topic", r#"{"n":1}"#, 10_000).await?;
-                    let b = outbox_c.enqueue_in_tx_at(tx, "dlq.topic", r#"{"n":2}"#, 10_000).await?;
-                    Ok::<_, ApiError>(((a, b), SliceMask::NONE))
-                })
+            .tx()
+            .once(move |tx| async move {
+                let a = outbox_c.enqueue_in_tx_at(tx.conn(), "dlq.topic", r#"{"n":1}"#, 10_000).await?;
+                let b = outbox_c.enqueue_in_tx_at(tx.conn(), "dlq.topic", r#"{"n":2}"#, 10_000).await?;
+                Ok::<_, ApiError>((a, b))
             })
             .await
-            .unwrap()
-            .0;
+            .unwrap();
 
         assert_eq!(outbox.drain_once(10_000).await.unwrap(), 2);
         assert_eq!(outbox.failed_count().await.unwrap(), 0);

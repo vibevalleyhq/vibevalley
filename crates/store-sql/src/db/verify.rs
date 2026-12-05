@@ -2,8 +2,8 @@
 //!
 //! Ensures forward-only SQL migrations cannot silently skip an older
 //! un-migrated database (via `CREATE TABLE IF NOT EXISTS`) or allow column
-//! drift between [`crate::db::entity`] (29 business tables) + `v-db`
-//! mechanism tables (`outbox_item`, `seq_counter`) and the live database schema.
+//! drift between [`crate::db::entity`] (30 business tables), `v-db`
+//! mechanism tables (`outbox_item`, `seq_counter`), and `v-agent` durable tables (6).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -12,62 +12,12 @@ use v_db::schema::{ActualColumn, ExpectedTable, collect_drifts, is_sqlite_fts_au
 pub use v_db::schema::{SchemaMismatchReport, TableDrift};
 use v_db::{SqlPool, query_all};
 
+use crate::db::entity::expected_server_entity_schema;
 use crate::db::migration::SERVER_MIGRATIONS_TABLE;
 use crate::db::{DbBackend, DbError, DbResult};
 
 #[cfg(test)]
 const EXPECTED_KIT_TABLES: &[&str] = &["outbox_item", "seq_counter"];
-
-const EXPECTED_DURABLE_TABLES: &[&str] = &[
-    "durable_conversation",
-    "durable_document",
-    "durable_entry",
-    "durable_signal",
-    "durable_submission",
-    "durable_task",
-];
-
-macro_rules! entity_table {
-    ($mod_name:ident) => {{
-        let def = crate::db::entity::$mod_name::TABLE;
-        ExpectedTable::new(def.name, def.columns.iter().copied())
-    }};
-}
-
-fn expected_server_entity_schema() -> Vec<ExpectedTable> {
-    vec![
-        entity_table!(attachment),
-        entity_table!(channel),
-        entity_table!(channel_delivery),
-        entity_table!(channel_mention),
-        entity_table!(channel_message),
-        entity_table!(channel_participant),
-        entity_table!(connector_account),
-        entity_table!(connector_inbound),
-        entity_table!(connector_outbox),
-        entity_table!(cron),
-        entity_table!(entity_link),
-        entity_table!(issue),
-        entity_table!(issue_activity),
-        entity_table!(issue_comment),
-        entity_table!(media_input),
-        entity_table!(media_input_pin),
-        entity_table!(media_job),
-        entity_table!(media_library_item),
-        entity_table!(memory),
-        entity_table!(note),
-        entity_table!(note_change),
-        entity_table!(note_collab),
-        entity_table!(note_suggestion),
-        entity_table!(note_version),
-        entity_table!(pull),
-        entity_table!(remote_device),
-        entity_table!(session),
-        entity_table!(session_event),
-        entity_table!(session_mailbox),
-        entity_table!(session_run),
-    ]
-}
 
 fn expected_kit_schema() -> Vec<ExpectedTable> {
     vec![
@@ -92,6 +42,7 @@ fn expected_kit_schema() -> Vec<ExpectedTable> {
 fn expected_full_schema() -> Vec<ExpectedTable> {
     let mut all = expected_server_entity_schema();
     all.extend(expected_kit_schema());
+    all.extend(v_agent::durable::entities::expected_durable_schema());
     all
 }
 
@@ -162,14 +113,14 @@ async fn load_actual_columns(pool: &SqlPool, backend: DbBackend, existing_tables
     Ok(out)
 }
 
-/// Verifies after running migrations that every business entity table (29), kit mechanism table (2),
+/// Verifies after running migrations that every business entity table (30), mechanism table (2),
 /// and durable execution table (6) exists with all expected columns and no blocking legacy columns.
 pub(crate) async fn verify_schema(pool: &SqlPool, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
     let existing_tables = list_existing_tables(pool, backend).await?;
     let applied_migrations = list_applied_migrations(pool, &existing_tables).await?;
     let actual_columns = load_actual_columns(pool, backend, &existing_tables).await?;
     let expected = expected_full_schema();
-    let drifts = collect_drifts(&expected, EXPECTED_DURABLE_TABLES, &existing_tables, &actual_columns);
+    let drifts = collect_drifts(&expected, &[], &existing_tables, &actual_columns);
     if drifts.is_empty() {
         return Ok(());
     }
@@ -202,7 +153,7 @@ mod tests {
         let existing = list_existing_tables(db.write_pool(), DbBackend::Sqlite).await.unwrap();
         let expected_entity_names: BTreeSet<String> = expected_server_entity_schema().into_iter().map(|t| t.name).collect();
         let kit_names: BTreeSet<&str> = EXPECTED_KIT_TABLES.iter().copied().collect();
-        let durable_names: BTreeSet<&str> = EXPECTED_DURABLE_TABLES.iter().copied().collect();
+        let durable_names: BTreeSet<String> = v_agent::durable::entities::expected_durable_schema().into_iter().map(|t| t.name).collect();
 
         let entity_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/db/entity");
         let mut entity_files = BTreeSet::new();

@@ -97,7 +97,7 @@ fn call_tool(id: &str, name: &str, args: Value) -> Completion {
 async fn path1_human_to_oar_drives_scripted_and_vibevalley_symmetrically() {
     // 1. Default registry includes scripted & vibevalley with expected capabilities.
     let reg = default_registry();
-    let vv = reg.require("vibevalley").unwrap();
+    let vv = reg.require(v_agent::runtime::ID).unwrap();
     let caps = vv.capabilities();
     assert!(caps.steer && caps.permission_requests && caps.subagents && caps.resume && caps.queue);
 

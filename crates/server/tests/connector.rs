@@ -612,7 +612,7 @@ fn start(dir: &std::path::Path, world: &World) -> App {
                 },
             };
             if let ChannelEvent::Posted(c) = event
-                && c.row.sender_kind == "user"
+                && c.row.sender_kind == vibevalley_protocol::ActorKind::User
             {
                 let _ = chat
                     .post(Posting {

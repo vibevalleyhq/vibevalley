@@ -2,16 +2,18 @@
 //! unreads, and room metadata updates.
 
 use v_db::{IntoExec, RawQuery, SqlVal, table};
+use vibevalley_protocol::Notify;
 
-use super::{ChannelRow, ChannelService, NewThread, UnreadRow, limit_u64};
+use super::{ChannelRow, ChannelService, NewChannel, NewThread, UnreadRow, limit_u64};
 use crate::db::entity::channel::{self, cols};
 use crate::db::entity::channel_message::{self, cols as msg_cols};
+use crate::db::enums::{DbChannelNotify, DbChannelType};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 fn channel_row_from_model(r: channel::Row) -> ChannelRow {
     ChannelRow {
         id: r.id,
-        r#type: r.channel_type,
+        r#type: r.channel_type.into(),
         is_default: r.is_default,
         root_id: r.root_id,
         root_number: r.root_number,
@@ -26,17 +28,12 @@ fn channel_row_from_model(r: channel::Row) -> ChannelRow {
         category: r.category,
         position: r.position,
         archived_at: r.archived_at,
-        notify: r.notify,
+        notify: r.notify.into(),
     }
 }
 
 async fn default_id_on<'a>(db: impl IntoExec<'a>) -> DbResult<Option<String>> {
     Ok(table(channel::TABLE).where_eq(cols::is_default, true).value(cols::id, db).await?)
-}
-
-pub(super) async fn default_id_impl(tx: &Tx) -> DbResult<Option<String>> {
-    let mut guard = tx.lock().await;
-    default_id_on(&mut *guard).await
 }
 
 async fn create_channel_on<'a>(
@@ -51,7 +48,7 @@ async fn create_channel_on<'a>(
     table(channel::TABLE)
         .insert(|s| {
             s.set(cols::id, id)
-                .set(cols::channel_type, "channel")
+                .set(cols::channel_type, DbChannelType::Channel)
                 .set(cols::is_default, is_default)
                 .set(cols::root_id, Option::<String>::None)
                 .set(cols::root_number, Option::<i64>::None)
@@ -66,24 +63,16 @@ async fn create_channel_on<'a>(
                 .set(cols::category, Option::<String>::None)
                 .set(cols::position, Option::<i64>::None)
                 .set(cols::archived_at, Option::<i64>::None)
-                .set(cols::notify, "all")
+                .set(cols::notify, DbChannelNotify::All)
         })
         .exec(db)
         .await?;
     Ok(())
 }
 
-pub(super) async fn create_channel_impl(
-    tx: &Tx,
-    id: &str,
-    is_default: bool,
-    name: &str,
-    description: Option<&str>,
-    repo: Option<&str>,
-    at: i64,
-) -> DbResult<()> {
+pub(super) async fn create_channel_impl(tx: &Tx, ch: &NewChannel<'_>) -> DbResult<()> {
     let mut guard = tx.lock().await;
-    create_channel_on(&mut *guard, id, is_default, name, description, repo, at).await
+    create_channel_on(&mut *guard, ch.id, ch.is_default, ch.name, ch.description, ch.repo, ch.at).await
 }
 
 pub(super) async fn create_direct_impl(tx: &Tx, id: &str, at: i64) -> DbResult<()> {
@@ -93,7 +82,7 @@ pub(super) async fn create_direct_impl(tx: &Tx, id: &str, at: i64) -> DbResult<(
             &[cols::id.name()],
             |s| {
                 s.set(cols::id, id)
-                    .set(cols::channel_type, "direct")
+                    .set(cols::channel_type, DbChannelType::Direct)
                     .set(cols::is_default, false)
                     .set(cols::root_id, Option::<String>::None)
                     .set(cols::root_number, Option::<i64>::None)
@@ -108,7 +97,7 @@ pub(super) async fn create_direct_impl(tx: &Tx, id: &str, at: i64) -> DbResult<(
                     .set(cols::category, Option::<String>::None)
                     .set(cols::position, Option::<i64>::None)
                     .set(cols::archived_at, Option::<i64>::None)
-                    .set(cols::notify, "all")
+                    .set(cols::notify, DbChannelNotify::All)
             },
             |spec| spec,
         )
@@ -131,7 +120,7 @@ pub(super) async fn make_default_impl(tx: &Tx, id: &str) -> DbResult<()> {
     let mut guard = tx.lock().await;
     table(channel::TABLE)
         .where_eq(cols::id, id)
-        .where_eq(cols::channel_type, "channel")
+        .where_eq(cols::channel_type, DbChannelType::Channel)
         .update(|s| s.set(cols::is_default, true))
         .exec(&mut *guard)
         .await?;
@@ -142,7 +131,7 @@ pub(super) async fn update_channel_impl(tx: &Tx, id: &str, description: Option<&
     let mut guard = tx.lock().await;
     table(channel::TABLE)
         .where_eq(cols::id, id)
-        .where_eq(cols::channel_type, "channel")
+        .where_eq(cols::channel_type, DbChannelType::Channel)
         .update(|s| s.set(cols::description, description).set(cols::repo, repo))
         .exec(&mut *guard)
         .await?;
@@ -154,7 +143,7 @@ pub(super) async fn create_thread_impl(tx: &Tx, thread: &NewThread<'_>) -> DbRes
     table(channel::TABLE)
         .insert(|s| {
             s.set(cols::id, thread.id)
-                .set(cols::channel_type, "thread")
+                .set(cols::channel_type, DbChannelType::Thread)
                 .set(cols::is_default, false)
                 .set(cols::root_id, Some(thread.root_id))
                 .set(cols::root_number, Some(thread.root_number))
@@ -169,7 +158,7 @@ pub(super) async fn create_thread_impl(tx: &Tx, thread: &NewThread<'_>) -> DbRes
                 .set(cols::category, Option::<String>::None)
                 .set(cols::position, Option::<i64>::None)
                 .set(cols::archived_at, Option::<i64>::None)
-                .set(cols::notify, "all")
+                .set(cols::notify, DbChannelNotify::All)
         })
         .exec(&mut *guard)
         .await?;
@@ -262,8 +251,9 @@ async fn unread_of_impl(db: &Database, participant: &str, channel_id: &str) -> D
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let mentions_you: i64 = row.get("mentions_you")?;
+        let channel_type: DbChannelType = row.get("channel_type")?;
         out.push(UnreadRow {
-            r#type: row.get("channel_type")?,
+            r#type: channel_type.into(),
             root_number: row.get("root_number")?,
             channel_name: row.get("channel_name")?,
             unread: row.get("unread")?,
@@ -289,7 +279,7 @@ pub(super) async fn rename_channel_impl(tx: &Tx, id: &str, name: Option<&str>) -
     let mut guard = tx.lock().await;
     table(channel::TABLE)
         .where_eq(cols::id, id)
-        .where_ne(cols::channel_type, "direct")
+        .where_ne(cols::channel_type, DbChannelType::Direct)
         .update(|s| s.set(cols::name, name))
         .exec(&mut *guard)
         .await?;
@@ -300,7 +290,7 @@ pub(super) async fn set_category_impl(tx: &Tx, id: &str, category: Option<&str>)
     let mut guard = tx.lock().await;
     table(channel::TABLE)
         .where_eq(cols::id, id)
-        .where_eq(cols::channel_type, "channel")
+        .where_eq(cols::channel_type, DbChannelType::Channel)
         .update(|s| s.set(cols::category, category))
         .exec(&mut *guard)
         .await?;
@@ -323,9 +313,9 @@ pub(super) async fn set_archived_impl(tx: &Tx, id: &str, at: Option<i64>) -> DbR
     Ok(())
 }
 
-pub(super) async fn set_notify_impl(tx: &Tx, id: &str, notify: &str) -> DbResult<()> {
+pub(super) async fn set_notify_impl(tx: &Tx, id: &str, notify: Notify) -> DbResult<()> {
     let mut guard = tx.lock().await;
-    super::super::update_col_by_id(&mut *guard, channel::TABLE, cols::id, id, cols::notify, notify).await
+    super::super::update_col_by_id(&mut *guard, channel::TABLE, cols::id, id, cols::notify, DbChannelNotify::from(notify)).await
 }
 
 pub(super) async fn delete_channel_impl(tx: &Tx, id: &str) -> DbResult<()> {
@@ -377,16 +367,68 @@ impl ChannelService {
         pub read fn all_channels() -> DbResult<Vec<ChannelRow>> => all_channels_impl;
     }
 
+    pub async fn clear_default_in_tx(&self, tx: &Tx) -> DbResult<()> {
+        clear_default_impl(tx).await
+    }
+
+    pub async fn create_channel_in_tx(&self, tx: &Tx, ch: &NewChannel<'_>) -> DbResult<()> {
+        create_channel_impl(tx, ch).await
+    }
+
+    pub async fn create_direct_in_tx(&self, tx: &Tx, id: &str, at: i64) -> DbResult<()> {
+        create_direct_impl(tx, id, at).await
+    }
+
+    pub async fn make_default_in_tx(&self, tx: &Tx, id: &str) -> DbResult<()> {
+        make_default_impl(tx, id).await
+    }
+
+    pub async fn update_channel_in_tx(&self, tx: &Tx, id: &str, description: Option<&str>, repo: Option<&str>) -> DbResult<()> {
+        update_channel_impl(tx, id, description, repo).await
+    }
+
+    pub async fn create_thread_in_tx(&self, tx: &Tx, thread: &NewThread<'_>) -> DbResult<()> {
+        create_thread_impl(tx, thread).await
+    }
+
+    pub async fn touch_channel_in_tx(&self, tx: &Tx, id: &str, number: i64) -> DbResult<()> {
+        touch_channel_impl(tx, id, number).await
+    }
+
+    pub async fn bump_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<i64> {
+        bump_revision_impl(tx, id).await
+    }
+
+    pub async fn rename_channel_in_tx(&self, tx: &Tx, id: &str, name: Option<&str>) -> DbResult<()> {
+        rename_channel_impl(tx, id, name).await
+    }
+
+    pub async fn set_category_in_tx(&self, tx: &Tx, id: &str, category: Option<&str>) -> DbResult<()> {
+        set_category_impl(tx, id, category).await
+    }
+
+    pub async fn place_channel_in_tx(&self, tx: &Tx, id: &str, position: i64) -> DbResult<()> {
+        place_channel_impl(tx, id, position).await
+    }
+
+    pub async fn set_archived_in_tx(&self, tx: &Tx, id: &str, at: Option<i64>) -> DbResult<()> {
+        set_archived_impl(tx, id, at).await
+    }
+
+    pub async fn set_notify_in_tx(&self, tx: &Tx, id: &str, notify: Notify) -> DbResult<()> {
+        set_notify_impl(tx, id, notify).await
+    }
+
+    pub async fn delete_channel_in_tx(&self, tx: &Tx, id: &str) -> DbResult<()> {
+        delete_channel_impl(tx, id).await
+    }
+
     pub async fn recent_channels(&self, n: i64) -> DbResult<Vec<ChannelRow>> {
         recent_channels_impl(&self.db, n).await
     }
 
     pub async fn unread_of(&self, participant: &str, channel_id: &str) -> DbResult<Vec<UnreadRow>> {
         unread_of_impl(&self.db, participant, channel_id).await
-    }
-
-    pub async fn bump_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<i64> {
-        bump_revision_impl(tx, id).await
     }
 
     pub async fn topic_threads_in(&self, id: &str) -> DbResult<i64> {

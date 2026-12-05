@@ -6,8 +6,8 @@
 use v_db::sql_enum;
 use vibevalley_protocol::{
     ActorKind, AgentRole, ChannelType, Deliverable, EntityKind, IssueCanceled, IssueStatus, Landing, LibraryOriginKind, LinkOrigin, MediaInputPhase,
-    MemoryKind, MessageKind, Missing, NoteType, Outcome, Priority, PublishPlatform, PullRequestState, RelationKind, RemotePlatform, SessionController,
-    SessionPermissionMode, SuggestionStatus,
+    MemoryKind, MessageKind, Missing, NoteType, Notify, Outcome, ParticipantId, Priority, PublishPlatform, PullRequestState, RelationKind, RemotePlatform,
+    SessionController, SessionPermissionMode, SuggestionStatus,
 };
 
 sql_enum! {
@@ -167,7 +167,7 @@ sql_enum! {
 }
 
 sql_enum! {
-    pub(crate) enum DbMailboxSource <=> vibevalley_agent::store_types::MailboxSource {
+    pub(crate) enum DbMailboxSource <=> vibevalley_core::store_types::MailboxSource {
         WorkspaceUser = "workspace_user",
         ChannelDirect = "channel_direct",
         ChannelOrchestrator = "channel_orchestrator",
@@ -177,7 +177,7 @@ sql_enum! {
 }
 
 sql_enum! {
-    pub(crate) enum DbMailboxStatus <=> vibevalley_agent::store_types::MailboxStatus {
+    pub(crate) enum DbMailboxStatus <=> vibevalley_core::store_types::MailboxStatus {
         Pending = "pending",
         Claimed = "claimed",
         Done = "done",
@@ -257,7 +257,7 @@ sql_enum! {
 }
 
 sql_enum! {
-    pub(crate) enum DbChannelNotify {
+    pub(crate) enum DbChannelNotify <=> Notify {
         All = "all",
         Mentions = "mentions",
         None = "none",
@@ -281,8 +281,26 @@ sql_enum! {
     }
 }
 
+impl DbDeliveryRecipientKind {
+    pub(crate) fn split(recipient: &ParticipantId) -> (Self, &str) {
+        match recipient {
+            ParticipantId::User(id) => (Self::User, id.as_str()),
+            ParticipantId::Agent(id) => (Self::Agent, id.as_str()),
+            ParticipantId::Session(id) => (Self::Session, id.as_str()),
+        }
+    }
+
+    pub(crate) fn into_participant(self, id: String) -> ParticipantId {
+        match self {
+            Self::User => ParticipantId::User(id),
+            Self::Agent => ParticipantId::Agent(id),
+            Self::Session => ParticipantId::Session(id),
+        }
+    }
+}
+
 sql_enum! {
-    pub(crate) enum DbDeliveryStatus {
+    pub(crate) enum DbDeliveryStatus <=> crate::store_types::DeliveryStatus {
         Pending = "pending",
         Delivered = "delivered",
         Withdrawn = "withdrawn",

@@ -170,24 +170,24 @@ impl Board {
                 }];
             }
             self.state.put_issues(std::slice::from_ref(&issue)).await?;
-            let link_svc = self.ctx.service.link.clone();
+            let link_svc = &self.ctx.service.link;
             let created_id = id.clone();
             let repo_id = issue.repo.clone();
             if let Err(err) = self
                 .ctx
                 .service
-                .transaction::<_, crate::service::DbError>(move |tx| {
-                    Box::pin(async move {
-                        if !relations.is_empty() {
-                            link_svc.replace_issue_relations_in_tx(tx, &created_id, &relations, "user:self", at).await?;
-                        }
-                        if let Some(r) = repo_id.as_deref() {
-                            link_svc
-                                .sync_primary_project_in_tx(tx, &vibevalley_protocol::EntityRef::Issue { id: created_id.clone() }, Some(r), "user:self", at)
-                                .await?;
-                        }
-                        Ok(())
-                    })
+                .tx()
+                .once(|tx| async move {
+                    let tx = tx.conn();
+                    if !relations.is_empty() {
+                        link_svc.replace_issue_relations_in_tx(tx, &created_id, &relations, "user:self", at).await?;
+                    }
+                    if let Some(r) = repo_id.as_deref() {
+                        link_svc
+                            .sync_primary_project_in_tx(tx, &vibevalley_protocol::EntityRef::Issue { id: created_id.clone() }, Some(r), "user:self", at)
+                            .await?;
+                    }
+                    Ok::<_, crate::service::DbError>(())
                 })
                 .await
             {

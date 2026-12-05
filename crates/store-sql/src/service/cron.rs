@@ -1,60 +1,15 @@
 //! Dual-backend persistence for scheduled cron rows (`cron`).
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use v_core::sync::KeyLock;
-use v_db::{IntoExec, RowSetter, query_all, table};
-use vibevalley_core::SliceMask;
-use vibevalley_core::events::{OutboxCronDue, OutboxEvent};
-use vibevalley_protocol::{ApiError, Cron, Millis, NoticeLevel};
+use v_db::{IntoExec, Json, RowSetter, query_all, table};
+use vibevalley_protocol::Cron;
 
 use super::sql::ReborrowExec;
-use super::{Service, internal_db, with_write_tx};
-use crate::db::column::DbJson;
 use crate::db::entity::cron::{self, cols};
 use crate::db::enums::DbActorKind;
-use crate::db::{Database, DbResult};
-
-pub type CronBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// A cron job that became due and had its `last_run` durably advanced.
-#[derive(Debug, Clone)]
-pub struct DueCron {
-    pub cron: Cron,
-    pub words: String,
-    pub prev_last_run: Option<Millis>,
-    pub at: Millis,
-}
-
-/// Narrow persistence and live-state port decoupling the cron scheduler from `Context` and SQL.
-pub trait CronHost: Send + Sync + 'static {
-    fn now(&self) -> Millis;
-    fn mark_dirty(&self, mask: SliceMask);
-    fn publish_notice(&self, at: Millis, level: NoticeLevel, message: String);
-    fn list_crons_async(&self) -> CronBoxFuture<'_, Result<Vec<Cron>, ApiError>>;
-    fn get_cron_with_revision_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<Option<(Cron, i64)>, ApiError>>;
-    fn issue_of_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Option<String>>;
-    fn cron_of_issue_async<'a>(&'a self, issue_id: &'a str) -> CronBoxFuture<'a, Option<String>>;
-    fn upsert_cron_checked_async<'a>(
-        &'a self,
-        cron: &'a Cron,
-        issue_id: Option<&'a str>,
-        expected_revision: Option<i64>,
-    ) -> CronBoxFuture<'a, Result<i64, ApiError>>;
-    /// Atomically persists the advanced cron `last_run` and enqueues its durable
-    /// dispatch event in a single transaction.
-    fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
-        let _ = due;
-        Box::pin(async move {
-            self.upsert_cron_checked_async(cron, issue_id, None).await?;
-            Ok(())
-        })
-    }
-    fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>>;
-    fn remove_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<(), ApiError>>;
-}
+use crate::db::{Database, DbResult, Tx};
 
 fn read(r: cron::Row) -> Cron {
     Cron {
@@ -85,7 +40,7 @@ fn set_cron_fields(s: RowSetter, c: &Cron, issue_id: Option<&str>) -> RowSetter 
         .set(cols::agent, c.agent.as_deref())
         .set(cols::repo, c.repo.as_deref())
         .set(cols::issue_id, issue_id)
-        .set(cols::spec, DbJson(c.when.clone()))
+        .set(cols::spec, Json(c.when.clone()))
         .set(cols::tz, c.tz.as_str())
         .set(cols::enabled, c.enabled)
         .set(cols::created_at, c.created)
@@ -216,14 +171,20 @@ impl CronService {
         upsert_impl(self.db.write_pool(), cron, issue_id).await
     }
 
+    pub async fn upsert_in_tx(&self, tx: &Tx, cron: &Cron, issue_id: Option<&str>) -> DbResult<()> {
+        let mut guard = tx.lock().await;
+        upsert_impl(&mut *guard, cron, issue_id).await
+    }
+
     /// Inserts (`expected_revision = None`) or updates (`expected_revision = Some(rev)`) a cron row
     /// with optimistic-locking verification, returning the new revision or [`crate::db::DbError::RevisionConflict`].
     pub async fn upsert_checked(&self, cron: &Cron, issue_id: Option<&str>, expected_revision: Option<i64>) -> DbResult<i64> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            upsert_checked_impl(&mut *guard, cron, issue_id, expected_revision).await
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                upsert_checked_impl(&mut *guard, cron, issue_id, expected_revision).await
+            })
+            .await
     }
 
     /// Mutates a stored cron under sharded per-cron lock with automatic CAS conflict retry.
@@ -252,112 +213,16 @@ impl CronService {
     }
 
     pub async fn set_issue(&self, id: &str, issue_id: Option<&str>) -> DbResult<()> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            set_issue_impl(&mut *guard, id, issue_id).await
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                set_issue_impl(&mut *guard, id, issue_id).await
+            })
+            .await
     }
 
     pub async fn remove(&self, id: &str) -> DbResult<()> {
         super::delete_by_id(self.db.write_pool(), cron::TABLE, cols::id, id).await
-    }
-}
-
-/// Non-persistence host callbacks required by [`SqlCronHost`].
-pub trait CronEnv: Send + Sync + 'static {
-    fn now(&self) -> Millis;
-    fn mark_dirty(&self, mask: SliceMask);
-    fn publish_notice(&self, at: Millis, level: NoticeLevel, message: String);
-    fn wake_outbox(&self);
-}
-
-/// Direct [`CronHost`] implementation backed by [`Service`] and [`CronEnv`].
-pub struct SqlCronHost<E> {
-    service: Arc<Service>,
-    env: Arc<E>,
-}
-
-impl<E> SqlCronHost<E> {
-    pub fn new(service: Arc<Service>, env: E) -> Self {
-        Self { service, env: Arc::new(env) }
-    }
-}
-
-impl<E: CronEnv> CronHost for SqlCronHost<E> {
-    fn now(&self) -> Millis {
-        self.env.now()
-    }
-
-    fn mark_dirty(&self, mask: SliceMask) {
-        self.env.mark_dirty(mask);
-    }
-
-    fn publish_notice(&self, at: Millis, level: NoticeLevel, message: String) {
-        self.env.publish_notice(at, level, message);
-    }
-
-    super::delegate_async_port! {
-        target = self.service.cron,
-        future = CronBoxFuture,
-        err = ApiError,
-        map_err = internal_db;
-
-        fn list_crons_async(&self) -> Vec<Cron> => list;
-        fn get_cron_with_revision_async<'a>(&'a self, cron_id: &'a str) -> Option<(Cron, i64)> => get_with_revision;
-        fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> () => set_issue;
-        fn remove_cron_async<'a>(&'a self, cron_id: &'a str) -> () => remove;
-    }
-
-    super::delegate_async_port! {
-        target = self.service.cron,
-        future = CronBoxFuture,
-        err = ApiError,
-        map_err = ApiError::from;
-
-        fn upsert_cron_checked_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, expected_revision: Option<i64>) -> i64 => upsert_checked;
-    }
-
-    fn issue_of_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Option<String>> {
-        Box::pin(async move { self.service.cron.issue_of_cron(cron_id).await.ok().flatten() })
-    }
-
-    fn cron_of_issue_async<'a>(&'a self, issue_id: &'a str) -> CronBoxFuture<'a, Option<String>> {
-        Box::pin(async move { self.service.cron.cron_of_issue(issue_id).await.ok().flatten() })
-    }
-
-    fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
-        Box::pin(async move {
-            let now_ms = self.env.now();
-            let payload = Arc::new((
-                cron.clone(),
-                issue_id.map(str::to_owned),
-                OutboxEvent::CronDue(OutboxCronDue {
-                    cron: due.cron.clone(),
-                    words: due.words.clone(),
-                    prev_last_run: due.prev_last_run,
-                    at: due.at,
-                }),
-            ));
-            v_db::tx(self.service.as_ref())
-                .run(move |tx| {
-                    let service = self.service.clone();
-                    let env = self.env.clone();
-                    let payload = Arc::clone(&payload);
-                    async move {
-                        let (cron_owned, issue_owned, event) = payload.as_ref();
-                        {
-                            let mut guard = tx.conn().lock().await;
-                            upsert_impl(&mut *guard, cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
-                        }
-                        service.outbox.enqueue_event_in_tx(tx.conn(), event, now_ms).await?;
-                        tx.on_commit(move || env.wake_outbox());
-                        Ok::<_, ApiError>(())
-                    }
-                })
-                .await
-                .map(|_| ())
-        })
     }
 }
 

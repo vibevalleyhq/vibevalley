@@ -4,12 +4,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing, refused};
+use vibevalley_core::events::{OutboxCronDue, OutboxEvent};
 use vibevalley_core::i18n::t;
-use vibevalley_protocol::{ActorKind, ApiError, BizCode, Cron, CronRequest, NoticeLevel, Preview};
+use vibevalley_protocol::{ActorKind, ApiError, BizCode, Cron, CronRequest, Millis, NoticeLevel, Preview};
 
-pub use crate::service::cron::{CronBoxFuture, CronHost, DueCron};
+use crate::context::Context;
+use crate::service::internal_db;
 
 pub const DEFAULT_CHANNEL: &str = "general";
+
+/// A cron job that became due and had its `last_run` durably advanced.
+#[derive(Debug, Clone)]
+pub struct DueCron {
+    pub cron: Cron,
+    pub words: String,
+    pub prev_last_run: Option<Millis>,
+    pub at: Millis,
+}
 
 /// `$TZ` when it names a zone, else the system's.
 fn local_zone() -> String {
@@ -20,9 +31,9 @@ fn local_zone() -> String {
         .unwrap_or_else(|| "UTC".into())
 }
 
-/// Pure scheduled cron store and due-job evaluator backed directly by [`CronHost`] (no memory shadow).
+/// Scheduled cron store and due-job evaluator backed directly by `ctx.service.cron` (no memory shadow).
 pub struct Scheduler {
-    host: Arc<dyn CronHost>,
+    ctx: Arc<Context>,
     /// Serializes mutations and due-job claiming across callers and the ticker.
     lock: AsyncMutex<()>,
     closed: AtomicBool,
@@ -30,17 +41,17 @@ pub struct Scheduler {
 
 impl Scheduler {
     /// Opens the scheduler and marks initial projection slices dirty if stored crons exist.
-    pub async fn open(host: Arc<dyn CronHost>) -> Result<Arc<Scheduler>, ApiError> {
-        let stored = host.list_crons_async().await?;
+    pub async fn open(ctx: Arc<Context>) -> Result<Arc<Scheduler>, ApiError> {
+        let stored = ctx.service.cron.list().await.map_err(internal_db)?;
         if !stored.is_empty() {
             let mut dirty = SliceMask::OPS;
             if stored.iter().any(|c| c.pending) {
                 dirty |= SliceMask::INBOX;
             }
-            host.mark_dirty(dirty);
+            ctx.mark_dirty(dirty);
         }
         Ok(Arc::new(Scheduler {
-            host,
+            ctx,
             lock: AsyncMutex::new(()),
             closed: AtomicBool::new(false),
         }))
@@ -57,63 +68,92 @@ impl Scheduler {
 
     /// Reads all scheduled crons directly from persistent storage.
     pub async fn list(&self) -> Result<Vec<Cron>, ApiError> {
-        self.host.list_crons_async().await
+        self.ctx.service.cron.list().await.map_err(internal_db)
     }
 
     pub async fn issue_of(&self, cron_id: &str) -> Option<String> {
-        self.host.issue_of_cron_async(cron_id).await
+        self.ctx.service.cron.issue_of_cron(cron_id).await.ok().flatten()
     }
 
     pub async fn cron_of(&self, issue_id: &str) -> Option<String> {
-        self.host.cron_of_issue_async(issue_id).await
+        self.ctx.service.cron.cron_of_issue(issue_id).await.ok().flatten()
     }
 
     /// Persists `cron` with optimistic-locking verification (keeping its linked issue, if any)
     /// and marks dirty slices.
     async fn put_checked(&self, cron: &Cron, prev_pending: bool, expected_revision: Option<i64>) -> Result<(), ApiError> {
         let issue_id = if expected_revision.is_some() { self.issue_of(&cron.id).await } else { None };
-        self.host.upsert_cron_checked_async(cron, issue_id.as_deref(), expected_revision).await?;
+        self.ctx
+            .service
+            .cron
+            .upsert_checked(cron, issue_id.as_deref(), expected_revision)
+            .await
+            .map_err(ApiError::from)?;
         let mut dirty = SliceMask::OPS;
         if prev_pending || cron.pending {
             dirty |= SliceMask::INBOX;
         }
-        self.host.mark_dirty(dirty);
+        self.ctx.mark_dirty(dirty);
         Ok(())
     }
 
     async fn advance_due(&self, due: &DueCron, prev_pending: bool) -> Result<(), ApiError> {
         let issue_id = self.issue_of(&due.cron.id).await;
-        self.host.advance_and_enqueue_due_async(&due.cron, issue_id.as_deref(), due).await?;
+        let event = OutboxEvent::CronDue(OutboxCronDue {
+            cron: due.cron.clone(),
+            words: due.words.clone(),
+            prev_last_run: due.prev_last_run,
+            at: due.at,
+        });
+        let ctx = &self.ctx;
+        ctx.service
+            .tx()
+            .once(|tx| async move {
+                ctx.service
+                    .cron
+                    .upsert_in_tx(tx.conn(), &due.cron, issue_id.as_deref())
+                    .await
+                    .map_err(internal_db)?;
+                ctx.outbox.enqueue_event_in_tx_with_hooks(&tx, &event).await?;
+                Ok::<_, ApiError>(())
+            })
+            .await?;
         let mut dirty = SliceMask::OPS;
         if prev_pending || due.cron.pending {
             dirty |= SliceMask::INBOX;
         }
-        self.host.mark_dirty(dirty);
+        self.ctx.mark_dirty(dirty);
         Ok(())
     }
 
     /// Links (or unlinks) `cron_id` with `issue_id` and marks issue slices dirty.
     pub async fn link_issue(&self, cron_id: &str, issue_id: Option<&str>) -> Result<(), ApiError> {
         let prev = self.issue_of(cron_id).await;
-        self.host.set_cron_issue_async(cron_id, issue_id).await?;
+        self.ctx.service.cron.set_issue(cron_id, issue_id).await.map_err(internal_db)?;
         if prev.as_deref() != issue_id {
-            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX | SliceMask::FARM);
+            self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX | SliceMask::FARM);
         }
         Ok(())
     }
 
     pub async fn find(&self, id: &str) -> Result<Cron, ApiError> {
-        self.host
-            .get_cron_with_revision_async(id)
-            .await?
+        self.ctx
+            .service
+            .cron
+            .get_with_revision(id)
+            .await
+            .map_err(internal_db)?
             .map(|(cron, _)| cron)
             .ok_or_else(|| missing(t("server.cron.noCron", &[("id", id.into())]), LookIn::Cron))
     }
 
     async fn find_with_revision(&self, id: &str) -> Result<(Cron, i64), ApiError> {
-        self.host
-            .get_cron_with_revision_async(id)
-            .await?
+        self.ctx
+            .service
+            .cron
+            .get_with_revision(id)
+            .await
+            .map_err(internal_db)?
             .ok_or_else(|| missing(t("server.cron.noCron", &[("id", id.into())]), LookIn::Cron))
     }
 
@@ -128,7 +168,7 @@ impl Scheduler {
         agent: Option<String>,
     ) -> Result<Cron, ApiError> {
         let _l = self.lock.lock().await;
-        let at = self.host.now();
+        let at = self.ctx.now();
         let rules = vibevalley_core::cron_request_to_rules(&req);
         let problem = vibevalley_core::cron::cron_problem(&rules, at);
         if !problem.is_empty() {
@@ -168,7 +208,7 @@ impl Scheduler {
             ..was.clone()
         };
         if enabled && !was.enabled && !matches!(was.when, vibevalley_protocol::CronWhen::Once(_)) {
-            cron.last_run = Some(self.host.now());
+            cron.last_run = Some(self.ctx.now());
         }
         self.put_checked(&cron, was.pending, Some(rev)).await?;
         Ok(cron)
@@ -178,7 +218,7 @@ impl Scheduler {
         let _l = self.lock.lock().await;
         let was = self.find(id).await?;
         let prev_issue = self.issue_of(id).await;
-        self.host.remove_cron_async(id).await?;
+        self.ctx.service.cron.remove(id).await.map_err(internal_db)?;
         let mut dirty = SliceMask::OPS;
         if was.pending {
             dirty |= SliceMask::INBOX;
@@ -186,7 +226,7 @@ impl Scheduler {
         if prev_issue.is_some() {
             dirty |= SliceMask::BOARD | SliceMask::INBOX | SliceMask::FARM;
         }
-        self.host.mark_dirty(dirty);
+        self.ctx.mark_dirty(dirty);
         Ok(was)
     }
 
@@ -208,12 +248,13 @@ impl Scheduler {
     /// orchestration dispatch.
     pub async fn take_due(&self) -> Vec<DueCron> {
         let _l = self.lock.lock().await;
-        let at = self.host.now();
+        let at = self.ctx.now();
         let all = match self.list().await {
             Ok(all) => all,
             Err(e) => {
-                self.host
-                    .publish_notice(self.host.now(), NoticeLevel::Warn, format!("cron list: {}", e.message));
+                self.ctx
+                    .live
+                    .publish_notice(self.ctx.now(), NoticeLevel::Warn, format!("cron list: {}", e.message));
                 return Vec::new();
             }
         };
@@ -242,8 +283,9 @@ impl Scheduler {
             };
             if let Err(e) = self.advance_due(&due, prev_pending).await {
                 // Not kept: due again at the next tick.
-                self.host
-                    .publish_notice(self.host.now(), NoticeLevel::Warn, format!("cron {}: {}", due.cron.id, e.message));
+                self.ctx
+                    .live
+                    .publish_notice(self.ctx.now(), NoticeLevel::Warn, format!("cron {}: {}", due.cron.id, e.message));
                 continue;
             }
             claimed.push(due);

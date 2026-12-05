@@ -268,6 +268,36 @@ where
     }
 }
 
+impl<'a, B, K> TxBuilder<'a, B, K, NeverConflict>
+where
+    B: TxBackend,
+    K: Eq + Hash + Clone,
+{
+    /// Runs a single-attempt transaction (`FnOnce`) with full [`PostCommitHooks`] support.
+    pub async fn run_once<T, E, F, Fut>(mut self, body: F) -> Result<(T, DirtyMask), E>
+    where
+        E: From<B::Error>,
+        F: FnOnce(TxContext<B::Tx>) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+    {
+        self.max_attempts = 1;
+        let mut body = Some(body);
+        self.run(move |ctx| (body.take().expect("single-attempt transaction invoked more than once"))(ctx))
+            .await
+    }
+
+    /// Shorthand single-attempt transaction (`FnOnce`) returning `Result<T, E>` directly.
+    pub async fn once<T, E, F, Fut>(self, body: F) -> Result<T, E>
+    where
+        E: From<B::Error>,
+        F: FnOnce(TxContext<B::Tx>) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+    {
+        let (value, _) = self.run_once(body).await?;
+        Ok(value)
+    }
+}
+
 /// Fluent transaction builder collecting typed post-commit domain events `Ev` via `tx.emit(ev)`.
 pub struct EventTxBuilder<'a, B, Ev, K = (), P = NeverConflict> {
     inner: TxBuilder<'a, B, K, P>,

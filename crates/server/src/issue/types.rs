@@ -13,7 +13,7 @@ use vibevalley_protocol::{
 
 use crate::agent::runtime::{Report, ReportQuestion, ReportStatus, RuntimeConfig, RuntimeError};
 use crate::service::DbError;
-use crate::service::issue::PullRecord;
+use crate::service::pull::PullRecord;
 
 /// Configuration for the issue board (aliased to [`RuntimeConfig`]).
 pub type BoardConfig = RuntimeConfig;
@@ -67,8 +67,8 @@ pub(crate) fn find_issue<'a>(issues: &'a [Issue], reference: &str) -> Option<&'a
     vibevalley_protocol::find_issue_by_ref(issues, reference)
 }
 
-pub(crate) use crate::service::issue::prefers_pull_for_issue;
-use crate::service::issue::pull_record_to_summary;
+pub(crate) use crate::service::pull::prefers_pull_for_issue;
+use crate::service::pull::pull_record_to_summary;
 
 /// Projects the primary [`PullRequest`] per issue id from persisted [`PullRecord`] rows.
 pub(crate) fn best_pulls_by_issue(rows: &[PullRecord]) -> HashMap<String, PullRequest> {

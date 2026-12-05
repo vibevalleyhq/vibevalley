@@ -4,15 +4,14 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 
 use v_core::cache::LruCache;
-use v_db::{IntoExec, RawQuery, SqlVal, TableQuery, query_all, table};
+use v_db::{IntoExec, Json, RawQuery, SqlVal, TableQuery, query_all, table};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
 use vibevalley_protocol::{SessionEvent, SessionTelemetry};
 
+use super::super::MAX_SQL_BIND_PARAMS;
 use super::super::sql::ReborrowExec;
-use super::super::{MAX_SQL_BIND_PARAMS, with_write_tx};
 use super::SessionService;
 use crate::db::DbResult;
-use crate::db::column::DbJson;
 use crate::db::entity::{session, session_event};
 
 const TELEMETRY_EVENT_TYPES: [&str; 3] = ["llm/usage", "llm/retry", "run/error"];
@@ -61,13 +60,13 @@ async fn upsert_events_batch_impl<'a>(db: impl IntoExec<'a>, writes: &[(String, 
         return Ok(());
     }
 
-    type SessionEventWriteRow<'b> = (&'b str, i64, Option<String>, String, DbJson<SessionEvent>);
+    type SessionEventWriteRow<'b> = (&'b str, i64, Option<String>, String, Json<SessionEvent>);
     let mut index_by_key: HashMap<(&str, i64), usize> = HashMap::with_capacity(total_events);
     let mut rows: Vec<SessionEventWriteRow<'_>> = Vec::with_capacity(total_events);
     for (session_id, events) in writes {
         for e in events {
             let event_type = e.event_type().as_str().to_owned();
-            let payload = DbJson(e.clone());
+            let payload = Json(e.clone());
             let key = (session_id.as_str(), e.seq);
             if let Some(&idx) = index_by_key.get(&key) {
                 let existing = &mut rows[idx];
@@ -118,11 +117,12 @@ impl SessionService {
         if writes.iter().all(|(_, events)| events.is_empty()) {
             return Ok(());
         }
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            upsert_events_batch_impl(&mut *guard, writes).await
-        })
-        .await?;
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                upsert_events_batch_impl(&mut *guard, writes).await
+            })
+            .await?;
         self.telemetry_cache
             .lock()
             .invalidate_many(writes.iter().filter(|(_, events)| !events.is_empty()).map(|(id, _)| id.as_str()));
@@ -151,7 +151,7 @@ impl SessionService {
             .pluck(session_event::cols::payload, self.db.read_pool())
             .await?
             .into_iter()
-            .map(DbJson::into_inner)
+            .map(Json::into_inner)
             .collect();
         rows.reverse();
         Ok(rows)
@@ -173,7 +173,7 @@ impl SessionService {
             .pluck(session_event::cols::payload, self.db.read_pool())
             .await?
             .into_iter()
-            .map(DbJson::into_inner)
+            .map(Json::into_inner)
             .collect())
     }
 
@@ -198,7 +198,7 @@ impl SessionService {
                     .pluck(session_event::cols::payload, self.db.read_pool()),
             )
             .await?;
-        let events: Vec<SessionEvent> = rows.into_iter().map(DbJson::into_inner).collect();
+        let events: Vec<SessionEvent> = rows.into_iter().map(Json::into_inner).collect();
         let folded = fold_session_telemetry(&events);
         let mut cache = self.telemetry_cache.lock();
         if cache.generation == read_gen {
@@ -256,7 +256,7 @@ impl SessionService {
             let rows = q.query_all(pool).await?;
             for row in rows {
                 let session_id: String = row.get_index(0)?;
-                let payload: DbJson<SessionEvent> = row.get_index(1)?;
+                let payload: Json<SessionEvent> = row.get_index(1)?;
                 let event = payload.into_inner();
                 match fetched.entry(session_id) {
                     std::collections::hash_map::Entry::Occupied(mut entry) => {
@@ -296,83 +296,84 @@ impl SessionService {
         if limit == 0 {
             return Ok(0);
         }
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            let backend = guard.backend();
-            let mut departed_q = RawQuery::new(backend);
-            departed_q
-                .sql("SELECT \"id\", \"hired_at\" FROM \"session\" WHERE \"departed\" = ")
-                .bind(SqlVal::Bool(true));
-            let departed_rows = departed_q.query_all(&mut *guard).await?;
-            if departed_rows.is_empty() {
-                return Ok((0, Vec::new()));
-            }
-            let mut departed: Vec<(String, i64)> = Vec::with_capacity(departed_rows.len());
-            for row in departed_rows {
-                departed.push((row.get_index(0)?, row.get_index(1)?));
-            }
-            let departed_ids: Vec<String> = departed.iter().map(|(id, _)| id.clone()).collect();
-            let latest_ended = latest_run_ended_by_session(&mut *guard, &departed_ids).await?;
-            let expired_ids: Vec<String> = departed
-                .into_iter()
-                .filter(|(sid, hired_at)| latest_ended.get(sid).copied().unwrap_or(*hired_at) < before_ms)
-                .map(|(sid, _)| sid)
-                .collect();
-            if expired_ids.is_empty() {
-                return Ok((0, Vec::new()));
-            }
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let backend = guard.backend();
+                let mut departed_q = RawQuery::new(backend);
+                departed_q
+                    .sql("SELECT \"id\", \"hired_at\" FROM \"session\" WHERE \"departed\" = ")
+                    .bind(SqlVal::Bool(true));
+                let departed_rows = departed_q.query_all(&mut *guard).await?;
+                if departed_rows.is_empty() {
+                    return Ok((0, Vec::new()));
+                }
+                let mut departed: Vec<(String, i64)> = Vec::with_capacity(departed_rows.len());
+                for row in departed_rows {
+                    departed.push((row.get_index(0)?, row.get_index(1)?));
+                }
+                let departed_ids: Vec<String> = departed.iter().map(|(id, _)| id.clone()).collect();
+                let latest_ended = latest_run_ended_by_session(&mut *guard, &departed_ids).await?;
+                let expired_ids: Vec<String> = departed
+                    .into_iter()
+                    .filter(|(sid, hired_at)| latest_ended.get(sid).copied().unwrap_or(*hired_at) < before_ms)
+                    .map(|(sid, _)| sid)
+                    .collect();
+                if expired_ids.is_empty() {
+                    return Ok((0, Vec::new()));
+                }
 
-            let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
-            let mut pairs: Vec<(String, i64)> = Vec::new();
-            for chunk in expired_ids.chunks(MAX_SQL_BIND_PARAMS.saturating_sub(1).max(1)) {
-                if remaining == 0 {
-                    break;
+                let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
+                let mut pairs: Vec<(String, i64)> = Vec::new();
+                for chunk in expired_ids.chunks(MAX_SQL_BIND_PARAMS.saturating_sub(1).max(1)) {
+                    if remaining == 0 {
+                        break;
+                    }
+                    let chunk_vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
+                    let mut q = RawQuery::new(backend);
+                    q.sql("SELECT \"session_id\", \"seq\" FROM \"session_event\" WHERE \"session_id\" IN (")
+                        .bind_in(&chunk_vals)
+                        .sql(") ORDER BY \"session_id\" ASC, \"seq\" ASC LIMIT ")
+                        .bind(SqlVal::Int(i64::try_from(remaining).unwrap_or(i64::MAX)));
+                    let batch_rows = q.query_all(&mut *guard).await?;
+                    remaining = remaining.saturating_sub(batch_rows.len());
+                    for row in batch_rows {
+                        pairs.push((row.get_index(0)?, row.get_index(1)?));
+                    }
                 }
-                let chunk_vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
-                let mut q = RawQuery::new(backend);
-                q.sql("SELECT \"session_id\", \"seq\" FROM \"session_event\" WHERE \"session_id\" IN (")
-                    .bind_in(&chunk_vals)
-                    .sql(") ORDER BY \"session_id\" ASC, \"seq\" ASC LIMIT ")
-                    .bind(SqlVal::Int(i64::try_from(remaining).unwrap_or(i64::MAX)));
-                let batch_rows = q.query_all(&mut *guard).await?;
-                remaining = remaining.saturating_sub(batch_rows.len());
-                for row in batch_rows {
-                    pairs.push((row.get_index(0)?, row.get_index(1)?));
+                if pairs.is_empty() {
+                    return Ok((0, Vec::new()));
                 }
-            }
-            if pairs.is_empty() {
-                return Ok((0, Vec::new()));
-            }
-            let mut by_session: HashMap<String, Vec<i64>> = HashMap::new();
-            for (sid, seq) in pairs {
-                by_session.entry(sid).or_default().push(seq);
-            }
-            let mut deleted = 0u64;
-            let mut pruned_sessions: Vec<String> = Vec::with_capacity(by_session.len());
-            for (sid, seqs) in by_session {
-                let sid_deleted = super::super::delete_by_parent_and_ids_chunked(
-                    &mut *guard,
-                    session_event::TABLE,
-                    session_event::cols::session_id,
-                    sid.as_str(),
-                    session_event::cols::seq,
-                    &seqs,
-                )
-                .await?;
-                if sid_deleted > 0 {
-                    deleted += sid_deleted;
-                    pruned_sessions.push(sid);
+                let mut by_session: HashMap<String, Vec<i64>> = HashMap::new();
+                for (sid, seq) in pairs {
+                    by_session.entry(sid).or_default().push(seq);
                 }
-            }
-            Ok((deleted, pruned_sessions))
-        })
-        .await
-        .map(|(deleted, pruned_sessions)| {
-            if !pruned_sessions.is_empty() {
-                self.telemetry_cache.lock().invalidate_many(pruned_sessions.iter().map(String::as_str));
-            }
-            deleted
-        })
+                let mut deleted = 0u64;
+                let mut pruned_sessions: Vec<String> = Vec::with_capacity(by_session.len());
+                for (sid, seqs) in by_session {
+                    let sid_deleted = super::super::delete_by_parent_and_ids_chunked(
+                        &mut *guard,
+                        session_event::TABLE,
+                        session_event::cols::session_id,
+                        sid.as_str(),
+                        session_event::cols::seq,
+                        &seqs,
+                    )
+                    .await?;
+                    if sid_deleted > 0 {
+                        deleted += sid_deleted;
+                        pruned_sessions.push(sid);
+                    }
+                }
+                Ok((deleted, pruned_sessions))
+            })
+            .await
+            .map(|(deleted, pruned_sessions)| {
+                if !pruned_sessions.is_empty() {
+                    self.telemetry_cache.lock().invalidate_many(pruned_sessions.iter().map(String::as_str));
+                }
+                deleted
+            })
     }
 
     pub async fn prune_excess_active_events_batch(&self, keep_per_session: u64, limit: u64) -> DbResult<u64> {

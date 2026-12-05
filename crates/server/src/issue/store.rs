@@ -157,7 +157,7 @@ impl IssueState {
 
     pub async fn issues(&self) -> Result<Vec<Issue>> {
         let (raw_issues, sessions, pulls) = tokio::try_join!(self.raw_issues(), self.sessions(), async {
-            self.ctx.service.issue.list_pulls().await.map_err(BoardError::from)
+            self.ctx.service.pull.list().await.map_err(BoardError::from)
         })?;
         let pulls_by_issue = best_pulls_by_issue(&pulls);
         let mut derived = derive_all_issues(&raw_issues, &sessions);
@@ -184,7 +184,7 @@ impl IssueState {
             }
         }
         let sid_vec: Vec<String> = session_ids.into_iter().collect();
-        let (stored_sessions, pulls) = tokio::try_join!(self.ctx.service.sessions_for_issues(&sid_vec, &issue_ids), self.ctx.service.issue.list_pulls(),)?;
+        let (stored_sessions, pulls) = tokio::try_join!(self.ctx.service.sessions_for_issues(&sid_vec, &issue_ids), self.ctx.service.pull.list(),)?;
         let overlays = self.ctx.live.core_session_overlays();
         let sessions = overlay_sessions(&stored_sessions, &overlays);
         let mut derived = derive_single_issue(&target, &descendants, &sessions);

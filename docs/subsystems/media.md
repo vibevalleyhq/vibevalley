@@ -15,7 +15,7 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/media/src/` | 共用任务机（`job.rs`）、音频/理解/远端清理、MOSS 厂商客户端、容器/PNG 校验与媒体库 |
-| `crates/server/src/gateway/http/media.rs`、`crates/server/src/storage/media_input.rs` | 流式上传、Range 音频流与本机输入暂存配额回收 |
+| `crates/store-sql/src/service/media.rs`、`crates/server/src/gateway/http/media.rs`、`crates/server/src/storage/media_input.rs` | `media_job`/`media_library_item` 持久化、流式上传、Range 音频流与输入暂存配额回收 |
 | `crates/server/src/agent/tool/content.rs`、`crates/server/src/fake/moss.rs` | 模型媒体工具与离线 MOSS 替身 |
 | `crates/protocol/src/contract/media.rs`、`apps/mac/ui/features/media/` | 跨端契约与 `/library` 页面 |
 

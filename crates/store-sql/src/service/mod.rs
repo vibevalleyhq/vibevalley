@@ -6,19 +6,19 @@ use std::sync::Arc;
 use crate::db::DbBackend;
 pub use crate::db::entity::SchemaTable;
 pub use crate::db::error::internal_db;
-use crate::db::{BoxFuture, Database, commit_tx, rollback_tx};
+use crate::db::{Database, commit_tx, rollback_tx};
 pub use crate::db::{DatabaseConfig, DbError, DbResult, EventTxBuilder, PostCommitHooks, Tx, TxBuilder, TxContext};
-#[cfg(any(test, feature = "fake"))]
-use vibevalley_core::SliceMask;
 
 pub mod channel;
 pub mod connector;
 pub mod cron;
 pub mod issue;
 pub mod link;
+pub mod media;
 pub mod memory;
 pub mod note;
 pub mod outbox;
+pub mod pull;
 #[cfg(test)]
 mod query_perf_tests;
 pub mod remote;
@@ -31,15 +31,17 @@ pub use connector::ConnectorService;
 pub use cron::CronService;
 pub use issue::IssueService;
 pub use link::EntityLinkService;
+pub use media::MediaService;
 pub use memory::MemoryService;
 pub use note::NoteService;
 pub use outbox::OutboxService;
+pub use pull::PullService;
 pub use remote::RemoteService;
 pub use session::SessionService;
 use sql::{
-    DEFAULT_CAS_ATTEMPTS, MAX_SQL_BIND_PARAMS, batch_chunk_rows, db_delegate, delegate_async_port, delete_by_id, delete_by_ids_chunked,
-    delete_by_parent_and_ids_chunked, escape_like, exec_cas_update, fts5_trigram_phrase, prune_by_cutoff_batch, prune_excess_per_parent_batch, query_chunked,
-    query_chunked_in, query_chunked_with, update_col_by_id, with_write_tx,
+    DEFAULT_CAS_ATTEMPTS, MAX_SQL_BIND_PARAMS, batch_chunk_rows, db_delegate, delete_by_id, delete_by_ids_chunked, delete_by_parent_and_ids_chunked,
+    escape_like, exec_cas_update, fts5_trigram_phrase, prune_by_cutoff_batch, prune_excess_per_parent_batch, query_chunked, query_chunked_in,
+    query_chunked_with, update_col_by_id,
 };
 pub use storage::StorageService;
 
@@ -49,11 +51,13 @@ pub struct Service {
     database: Arc<Database>,
     pub outbox: OutboxService,
     pub storage: StorageService,
+    pub media: MediaService,
     pub channel: ChannelService,
     pub connector: ConnectorService,
     pub note: NoteService,
     pub session: SessionService,
     pub issue: IssueService,
+    pub pull: PullService,
     pub link: EntityLinkService,
     pub memory: MemoryService,
     pub cron: CronService,
@@ -79,11 +83,13 @@ macro_rules! impl_domain_service_di {
 impl_domain_service_di!(
     (outbox, OutboxService),
     (storage, StorageService),
+    (media, MediaService),
     (channel, ChannelService),
     (connector, ConnectorService),
     (note, NoteService),
     (session, SessionService),
     (issue, IssueService),
+    (pull, PullService),
     (link, EntityLinkService),
     (memory, MemoryService),
     (cron, CronService),
@@ -95,11 +101,13 @@ impl Service {
         Arc::new(Self {
             outbox: OutboxService::new(database.clone()),
             storage: StorageService::new(database.clone()),
+            media: MediaService::new(database.clone()),
             channel: ChannelService::new(database.clone()),
             connector: ConnectorService::new(database.clone()),
             note: NoteService::new(database.clone()),
             session: SessionService::new(database.clone()),
             issue: IssueService::new(database.clone()),
+            pull: PullService::new(database.clone()),
             link: EntityLinkService::new(database.clone()),
             memory: MemoryService::new(database.clone()),
             cron: CronService::new(database.clone()),
@@ -145,8 +153,8 @@ impl Service {
         self.database.query_metrics()
     }
 
-    pub async fn durable(&self) -> v_agent::durable::Result<v_agent::durable::Store> {
-        self.database.durable().await
+    pub fn durable(&self) -> &v_agent::durable::Store {
+        self.database.durable()
     }
 
     pub async fn next_seq(&self, name: &str, at_least: i64) -> DbResult<i64> {
@@ -163,18 +171,6 @@ impl Service {
 
     pub async fn rollback_tx(&self, tx: Tx) -> DbResult<()> {
         rollback_tx(tx).await
-    }
-
-    pub async fn transaction<T, E: From<DbError>>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<T, E>> + Send) -> Result<T, E> {
-        self.database.transaction(f).await
-    }
-
-    #[cfg(any(test, feature = "fake"))]
-    pub async fn write_dirty<T, E: From<DbError>>(
-        &self,
-        f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send,
-    ) -> Result<(T, SliceMask), E> {
-        self.database.write_dirty(f).await
     }
 
     pub fn tx(&self) -> TxBuilder<'_, Self> {
@@ -351,9 +347,11 @@ mod batch_tests {
         let sessions_ref: &SessionService = svc.as_ref().as_ref();
         let _outbox = OutboxService::from(&svc);
         let _storage = StorageService::from(&svc);
+        let _media = MediaService::from(&svc);
         let _channel = ChannelService::from(&svc);
         let _connector = ConnectorService::from(&svc);
         let _note = NoteService::from(&svc);
+        let _pull = PullService::from(&svc);
         let _memory = MemoryService::from(&svc);
         let _cron = CronService::from(&svc);
         let _remote = RemoteService::from(&svc);

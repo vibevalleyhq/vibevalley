@@ -331,6 +331,16 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
             .biz_code,
         0
     );
+    assert_eq!(
+        started
+            .router()
+            .call(
+                "issue.comment.create",
+                json!({ "id": &issue_id, "text": format!("@{agent_id} ship the PR"), "sendKey": "pub-dispatch-1" }),
+            )
+            .biz_code,
+        0
+    );
 
     let worktree = crate::support::wait_until_transition(started.ctx(), Duration::from_secs(5), "InReview", || {
         let issue = crate::support::board_issue(started.test_internals().board, &issue_id)?;

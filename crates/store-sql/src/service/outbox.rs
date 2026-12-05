@@ -7,11 +7,8 @@ pub use v_core::queue::outbox::OutboxItem;
 use v_core::queue::outbox::OutboxStore as _;
 #[cfg(any(test, feature = "fake"))]
 pub use v_core::queue::outbox::{OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING};
-use v_db::outbox::{DEFAULT_OUTBOX_TABLE, enqueue_outbox_sql};
-use v_db::{SqlVal, query_scalar_params};
-use vibevalley_protocol::ApiError;
 
-use crate::db::{Database, DbError, Tx};
+use crate::db::{Database, DbError, DbResult, Tx};
 
 /// Default crash-recovery lease duration for claimed `outbox_item` rows (5 minutes).
 pub const DEFAULT_OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
@@ -26,130 +23,80 @@ impl OutboxService {
         Self { db }
     }
 
-    /// Enqueues an outbox item standalone on the write pool.
-    pub async fn enqueue(&self, topic: &str, payload_json: &str, now_ms: i64) -> Result<i64, ApiError> {
-        self.db
-            .sql_outbox()
-            .enqueue(topic, payload_json, now_ms)
-            .await
-            .map_err(|e| DbError::from(e).into())
+    pub async fn enqueue(&self, topic: &str, payload_json: &str, now_ms: i64) -> DbResult<i64> {
+        Ok(self.db.sql_outbox().enqueue(topic, payload_json, now_ms).await?)
     }
 
-    /// Enqueues an outbox item standalone scheduled for `available_at` (ms).
-    pub async fn enqueue_at(&self, topic: &str, payload_json: &str, created_at: i64, available_at: i64) -> Result<i64, ApiError> {
-        self.db
-            .sql_outbox()
-            .enqueue_at(topic, payload_json, created_at, available_at)
-            .await
-            .map_err(|e| DbError::from(e).into())
+    pub async fn enqueue_at(&self, topic: &str, payload_json: &str, created_at: i64, available_at: i64) -> DbResult<i64> {
+        Ok(self.db.sql_outbox().enqueue_at(topic, payload_json, created_at, available_at).await?)
     }
 
     /// Single-roundtrip parameterized SQL enqueue inside an open write transaction.
-    pub async fn enqueue_in_tx(&self, tx: &Tx, topic: &str, payload_json: &str, now_ms: i64) -> Result<i64, ApiError> {
-        let sql = enqueue_outbox_sql(tx.backend(), DEFAULT_OUTBOX_TABLE).map_err(DbError::from)?;
+    pub async fn enqueue_in_tx(&self, tx: &Tx, topic: &str, payload_json: &str, now_ms: i64) -> DbResult<i64> {
         let mut guard = tx.lock().await;
-        let id: i64 = query_scalar_params(
-            &mut *guard,
-            &sql,
-            &[
-                SqlVal::Text(topic.to_owned()),
-                SqlVal::Text(payload_json.to_owned()),
-                SqlVal::Int(now_ms),
-                SqlVal::Int(now_ms),
-            ],
-        )
-        .await
-        .map_err(DbError::from)?
-        .ok_or_else(|| DbError::custom("outbox_item insert returned no row"))?;
-        Ok(id)
+        Ok(self.db.sql_outbox().enqueue_in_tx(&mut guard, topic, payload_json, now_ms, now_ms).await?)
     }
 
-    pub(in crate::service) async fn enqueue_event(&self, event: &vibevalley_core::events::OutboxEvent, now_ms: i64) -> Result<i64, ApiError> {
-        let payload_json = event.serialize_payload_json()?;
+    pub async fn enqueue_event(&self, event: &vibevalley_core::events::OutboxEvent, now_ms: i64) -> DbResult<i64> {
+        let payload_json = event.serialize_payload_json().map_err(|e| DbError::custom(e.message))?;
         self.enqueue(event.topic(), &payload_json, now_ms).await
     }
 
-    pub(in crate::service) async fn enqueue_event_in_tx(&self, tx: &Tx, event: &vibevalley_core::events::OutboxEvent, now_ms: i64) -> Result<i64, ApiError> {
-        let payload_json = event.serialize_payload_json()?;
+    pub async fn enqueue_event_in_tx(&self, tx: &Tx, event: &vibevalley_core::events::OutboxEvent, now_ms: i64) -> DbResult<i64> {
+        let payload_json = event.serialize_payload_json().map_err(|e| DbError::custom(e.message))?;
         self.enqueue_in_tx(tx, event.topic(), &payload_json, now_ms).await
     }
 
-    /// Requeues any rows left in `processing` from an unclean shutdown back to `pending`.
-    pub async fn recover_processing(&self, now_ms: i64) -> Result<u64, ApiError> {
-        self.db.sql_outbox().recover_processing(now_ms).await.map_err(|e| DbError::from(e).into())
+    pub async fn recover_processing(&self, now_ms: i64) -> DbResult<u64> {
+        Ok(self.db.sql_outbox().recover_processing(now_ms).await?)
     }
 
-    /// Requeues `processing` rows whose `locked_until` lease has expired (`<= now_ms`) back to `pending`.
-    pub async fn reclaim_expired_leases(&self, now_ms: i64) -> Result<u64, ApiError> {
-        self.db.sql_outbox().reclaim_expired_leases(now_ms).await.map_err(|e| DbError::from(e).into())
+    pub async fn reclaim_expired_leases(&self, now_ms: i64) -> DbResult<u64> {
+        Ok(self.db.sql_outbox().reclaim_expired_leases(now_ms).await?)
     }
 
-    /// Atomically claims up to `limit` due `pending` outbox rows with [`DEFAULT_OUTBOX_LEASE_MS`],
-    /// marking them `processing` and incrementing `attempts`.
-    pub async fn claim_pending(&self, now_ms: i64, limit: u64) -> Result<Vec<OutboxItem>, ApiError> {
-        self.db
-            .sql_outbox()
-            .claim_with_lease(now_ms, limit, Some(DEFAULT_OUTBOX_LEASE_MS))
-            .await
-            .map_err(|e| DbError::from(e).into())
+    pub async fn claim_pending(&self, now_ms: i64, limit: u64) -> DbResult<Vec<OutboxItem>> {
+        Ok(self.db.sql_outbox().claim_with_lease(now_ms, limit, Some(DEFAULT_OUTBOX_LEASE_MS)).await?)
     }
 
-    /// Earliest `available_at` timestamp among `pending` items, if any.
-    pub async fn next_pending_at(&self) -> Result<Option<i64>, ApiError> {
-        self.db.sql_outbox().next_pending_at().await.map_err(|e| DbError::from(e).into())
+    pub async fn next_pending_at(&self) -> DbResult<Option<i64>> {
+        Ok(self.db.sql_outbox().next_pending_at().await?)
     }
 
-    /// Marks an outbox item delivered (`done`) and clears `last_error`.
-    pub async fn complete(&self, id: i64) -> Result<(), ApiError> {
-        self.db.sql_outbox().complete(id).await.map_err(|e| DbError::from(e).into())
+    pub async fn complete(&self, id: i64) -> DbResult<()> {
+        Ok(self.db.sql_outbox().complete(id).await?)
     }
 
-    /// Returns an outbox item to `pending` for retry at `available_at`, recording `error`.
-    pub async fn reschedule(&self, id: i64, available_at: i64, error: &str) -> Result<(), ApiError> {
-        self.db
-            .sql_outbox()
-            .reschedule(id, available_at, error)
-            .await
-            .map_err(|e| DbError::from(e).into())
+    pub async fn reschedule(&self, id: i64, available_at: i64, error: &str) -> DbResult<()> {
+        Ok(self.db.sql_outbox().reschedule(id, available_at, error).await?)
     }
 
-    /// Dead-letters an outbox item as `failed`, recording `error`.
-    pub async fn fail(&self, id: i64, error: &str) -> Result<(), ApiError> {
-        self.db.sql_outbox().fail(id, error).await.map_err(|e| DbError::from(e).into())
+    pub async fn fail(&self, id: i64, error: &str) -> DbResult<()> {
+        Ok(self.db.sql_outbox().fail(id, error).await?)
     }
 
-    /// Lists dead-lettered (`failed`) outbox items newest first, up to `limit`.
-    pub async fn list_failed(&self, limit: u64) -> Result<Vec<OutboxItem>, ApiError> {
-        self.db.sql_outbox().list_failed(limit).await.map_err(|e| DbError::from(e).into())
+    pub async fn list_failed(&self, limit: u64) -> DbResult<Vec<OutboxItem>> {
+        Ok(self.db.sql_outbox().list_failed(limit).await?)
     }
 
-    /// Counts dead-lettered (`failed`) outbox items.
-    pub async fn count_failed(&self) -> Result<u64, ApiError> {
-        self.db.sql_outbox().count_failed().await.map_err(|e| DbError::from(e).into())
+    pub async fn count_failed(&self) -> DbResult<u64> {
+        Ok(self.db.sql_outbox().count_failed().await?)
     }
 
-    /// Requeues a single dead-lettered (`failed`) item back to `pending` with `attempts = 0`.
-    pub async fn replay_failed(&self, id: i64, now_ms: i64) -> Result<bool, ApiError> {
-        self.db.sql_outbox().replay_failed(id, now_ms).await.map_err(|e| DbError::from(e).into())
+    pub async fn replay_failed(&self, id: i64, now_ms: i64) -> DbResult<bool> {
+        Ok(self.db.sql_outbox().replay_failed(id, now_ms).await?)
     }
 
-    /// Requeues all dead-lettered (`failed`) items back to `pending` with `attempts = 0`.
-    pub async fn replay_all_failed(&self, now_ms: i64) -> Result<u64, ApiError> {
-        self.db.sql_outbox().replay_all_failed(now_ms).await.map_err(|e| DbError::from(e).into())
+    pub async fn replay_all_failed(&self, now_ms: i64) -> DbResult<u64> {
+        Ok(self.db.sql_outbox().replay_all_failed(now_ms).await?)
     }
 
-    /// Deletes up to `limit` completed (`done`) outbox rows older than `before_ms`.
-    pub async fn prune_done_batch(&self, before_ms: i64, limit: u64) -> Result<u64, ApiError> {
-        self.db
-            .sql_outbox()
-            .prune_done_batch(before_ms, limit)
-            .await
-            .map_err(|e| DbError::from(e).into())
+    pub async fn prune_done_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
+        Ok(self.db.sql_outbox().prune_done_batch(before_ms, limit).await?)
     }
 
-    /// Lists all outbox items in insertion order.
     #[cfg(any(test, feature = "fake"))]
-    pub async fn list(&self) -> Result<Vec<OutboxItem>, ApiError> {
-        self.db.sql_outbox().list_all().await.map_err(|e| DbError::from(e).into())
+    pub async fn list(&self) -> DbResult<Vec<OutboxItem>> {
+        Ok(self.db.sql_outbox().list_all().await?)
     }
 }

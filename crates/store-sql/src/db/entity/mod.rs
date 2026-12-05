@@ -1,150 +1,79 @@
-//! Dual-backend (SQLite + PostgreSQL) typed SQL table descriptors (one table per file).
+//! Single-source catalog of all 30 business `sql_table!` entities in `server.db`.
 
-pub mod attachment;
-pub mod channel;
-pub mod channel_delivery;
-pub mod channel_mention;
-pub mod channel_message;
-pub mod channel_participant;
-pub mod connector_account;
-pub mod connector_inbound;
-pub mod connector_outbox;
-pub mod cron;
-pub mod entity_link;
-pub mod issue;
-pub mod issue_activity;
-pub mod issue_comment;
-pub mod media_input;
-pub mod media_input_pin;
-pub mod media_job;
-pub mod media_library_item;
-pub mod memory;
-pub mod note;
-pub mod note_change;
-pub mod note_collab;
-pub mod note_suggestion;
-pub mod note_version;
-pub mod pull;
-pub mod remote_device;
-pub mod session;
-pub mod session_event;
-pub mod session_mailbox;
-pub mod session_run;
+use v_db::ExpectedTable;
 
-/// Exhaustive catalog of every SQL table owned by `vibevalley-store-sql` and `v-db`
-/// in `server.db` (excluding `durable_*` tables, which live in [`v_agent::durable::DurableTable`]).
-///
-/// Adding a new entity under `db/entity/` requires adding a variant here (enforced by unit test),
-/// which in turn forces an explicit retention strategy in `crates/server/src/storage/retention.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SchemaTable {
-    Attachment,
-    Channel,
-    ChannelDelivery,
-    ChannelMention,
-    ChannelMessage,
-    ChannelParticipant,
-    ConnectorAccount,
-    ConnectorInbound,
-    ConnectorOutbox,
-    Cron,
-    EntityLink,
-    Issue,
-    IssueActivity,
-    IssueComment,
-    MediaInput,
-    MediaInputPin,
-    MediaJob,
-    MediaLibraryItem,
-    Memory,
-    Note,
-    NoteChange,
-    NoteCollab,
-    NoteSuggestion,
-    NoteVersion,
-    OutboxItem,
-    Pull,
-    RemoteDevice,
-    SeqCounter,
-    Session,
-    SessionEvent,
-    SessionMailbox,
-    SessionRun,
-}
+macro_rules! define_business_entities {
+    ($(($variant:ident, $mod_name:ident, $table_name:literal)),+ $(,)?) => {
+        $(pub mod $mod_name;)+
 
-impl SchemaTable {
-    pub const ALL: &'static [Self] = &[
-        Self::Attachment,
-        Self::Channel,
-        Self::ChannelDelivery,
-        Self::ChannelMention,
-        Self::ChannelMessage,
-        Self::ChannelParticipant,
-        Self::ConnectorAccount,
-        Self::ConnectorInbound,
-        Self::ConnectorOutbox,
-        Self::Cron,
-        Self::EntityLink,
-        Self::Issue,
-        Self::IssueActivity,
-        Self::IssueComment,
-        Self::MediaInput,
-        Self::MediaInputPin,
-        Self::MediaJob,
-        Self::MediaLibraryItem,
-        Self::Memory,
-        Self::Note,
-        Self::NoteChange,
-        Self::NoteCollab,
-        Self::NoteSuggestion,
-        Self::NoteVersion,
-        Self::OutboxItem,
-        Self::Pull,
-        Self::RemoteDevice,
-        Self::SeqCounter,
-        Self::Session,
-        Self::SessionEvent,
-        Self::SessionMailbox,
-        Self::SessionRun,
-    ];
-
-    pub const fn table_name(self) -> &'static str {
-        match self {
-            Self::Attachment => "attachment",
-            Self::Channel => "channel",
-            Self::ChannelDelivery => "channel_delivery",
-            Self::ChannelMention => "channel_mention",
-            Self::ChannelMessage => "channel_message",
-            Self::ChannelParticipant => "channel_participant",
-            Self::ConnectorAccount => "connector_account",
-            Self::ConnectorInbound => "connector_inbound",
-            Self::ConnectorOutbox => "connector_outbox",
-            Self::Cron => "cron",
-            Self::EntityLink => "entity_link",
-            Self::Issue => "issue",
-            Self::IssueActivity => "issue_activity",
-            Self::IssueComment => "issue_comment",
-            Self::MediaInput => "media_input",
-            Self::MediaInputPin => "media_input_pin",
-            Self::MediaJob => "media_job",
-            Self::MediaLibraryItem => "media_library_item",
-            Self::Memory => "memory",
-            Self::Note => "note",
-            Self::NoteChange => "note_change",
-            Self::NoteCollab => "note_collab",
-            Self::NoteSuggestion => "note_suggestion",
-            Self::NoteVersion => "note_version",
-            Self::OutboxItem => "outbox_item",
-            Self::Pull => "pull",
-            Self::RemoteDevice => "remote_device",
-            Self::SeqCounter => "seq_counter",
-            Self::Session => "session",
-            Self::SessionEvent => "session_event",
-            Self::SessionMailbox => "session_mailbox",
-            Self::SessionRun => "session_run",
+        /// Exhaustive catalog of every SQL table owned by `vibevalley-store-sql` and `v-db`
+        /// in `server.db` (excluding `durable_*` tables, which live in [`v_agent::durable::DurableTable`]).
+        ///
+        /// Adding a new entity under `db/entity/` requires adding an entry here (enforced by unit test),
+        /// which in turn forces an explicit retention strategy in `crates/server/src/storage/retention.rs`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum SchemaTable {
+            $($variant,)+
+            OutboxItem,
+            SeqCounter,
         }
-    }
+
+        impl SchemaTable {
+            pub const ALL: &'static [Self] = &[
+                $(Self::$variant,)+
+                Self::OutboxItem,
+                Self::SeqCounter,
+            ];
+
+            pub const fn table_name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $table_name,)+
+                    Self::OutboxItem => "outbox_item",
+                    Self::SeqCounter => "seq_counter",
+                }
+            }
+        }
+
+        pub(crate) fn expected_server_entity_schema() -> Vec<ExpectedTable> {
+            vec![
+                $(ExpectedTable::new($mod_name::TABLE.name, $mod_name::TABLE.columns.iter().copied()),)+
+            ]
+        }
+    };
 }
+
+define_business_entities!(
+    (Attachment, attachment, "attachment"),
+    (Channel, channel, "channel"),
+    (ChannelDelivery, channel_delivery, "channel_delivery"),
+    (ChannelMention, channel_mention, "channel_mention"),
+    (ChannelMessage, channel_message, "channel_message"),
+    (ChannelParticipant, channel_participant, "channel_participant"),
+    (ConnectorAccount, connector_account, "connector_account"),
+    (ConnectorInbound, connector_inbound, "connector_inbound"),
+    (ConnectorOutbox, connector_outbox, "connector_outbox"),
+    (Cron, cron, "cron"),
+    (EntityLink, entity_link, "entity_link"),
+    (Issue, issue, "issue"),
+    (IssueActivity, issue_activity, "issue_activity"),
+    (IssueComment, issue_comment, "issue_comment"),
+    (MediaInput, media_input, "media_input"),
+    (MediaInputPin, media_input_pin, "media_input_pin"),
+    (MediaJob, media_job, "media_job"),
+    (MediaLibraryItem, media_library_item, "media_library_item"),
+    (Memory, memory, "memory"),
+    (Note, note, "note"),
+    (NoteChange, note_change, "note_change"),
+    (NoteCollab, note_collab, "note_collab"),
+    (NoteSuggestion, note_suggestion, "note_suggestion"),
+    (NoteVersion, note_version, "note_version"),
+    (Pull, pull, "pull"),
+    (RemoteDevice, remote_device, "remote_device"),
+    (Session, session, "session"),
+    (SessionEvent, session_event, "session_event"),
+    (SessionMailbox, session_mailbox, "session_mailbox"),
+    (SessionRun, session_run, "session_run"),
+);
 
 #[cfg(test)]
 mod tests {
@@ -156,18 +85,14 @@ mod tests {
     #[test]
     fn schema_table_enum_matches_every_entity_file() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/db/entity");
-        let mut entity_files = BTreeSet::new();
+        let mut expected = BTreeSet::new();
         for entry in std::fs::read_dir(&dir).expect("read entity dir") {
             let entry = entry.expect("dir entry");
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name == "mod.rs" || !name.ends_with(".rs") {
-                continue;
+            if name != "mod.rs" && name.ends_with(".rs") {
+                expected.insert(name.trim_end_matches(".rs").to_owned());
             }
-            entity_files.insert(name.trim_end_matches(".rs").to_owned());
         }
-
-        // `outbox_item` and `seq_counter` are kit-owned parameterized SQL tables rather than SeaORM entity files.
-        let mut expected = entity_files;
         expected.insert("outbox_item".to_owned());
         expected.insert("seq_counter".to_owned());
 
@@ -175,7 +100,7 @@ mod tests {
         assert_eq!(actual.len(), SchemaTable::ALL.len(), "duplicate variant in SchemaTable::ALL");
         assert_eq!(
             actual, expected,
-            "SchemaTable::ALL must match every table under src/db/entity/ plus outbox_item and seq_counter"
+            "SchemaTable::ALL must match every table under src/db/entity/ plus mechanism tables"
         );
     }
 }

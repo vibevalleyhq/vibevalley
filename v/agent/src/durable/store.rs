@@ -25,7 +25,7 @@ pub struct Read<'a> {
 pub struct Tx<'a> {
     pub(crate) read: Read<'a>,
     pub(crate) write: &'a dyn StorageWrite,
-    pub(crate) db_tx: Option<&'a DbTx<'a>>,
+    pub(crate) db_tx: Option<&'a DbTx>,
     pub now_ms: i64,
     pub(crate) events: Vec<DocumentEvent>,
     pub(crate) tasks_changed: bool,
@@ -231,7 +231,7 @@ impl Store {
                 &'tx mut self,
                 ops: &'tx dyn StorageRead,
                 write: &'tx dyn StorageWrite,
-                db_tx: Option<&'tx DbTx<'tx>>,
+                db_tx: Option<&'tx DbTx>,
                 now_ms: i64,
             ) -> BoxFuture<'tx, Result<WriteOutcome>>
             where
@@ -297,7 +297,7 @@ impl Store {
                 &'tx mut self,
                 ops: &'tx dyn StorageRead,
                 write: &'tx dyn StorageWrite,
-                db_tx: Option<&'tx DbTx<'tx>>,
+                db_tx: Option<&'tx DbTx>,
                 now_ms: i64,
             ) -> BoxFuture<'tx, Result<WriteOutcome>>
             where
@@ -405,7 +405,7 @@ impl<'a> Tx<'a> {
     }
 
     /// Returns the active SQL transaction handle when running on `SqlStorage`.
-    pub fn db_tx(&self) -> Option<&DbTx<'a>> {
+    pub fn db_tx(&self) -> Option<&DbTx> {
         self.db_tx
     }
 

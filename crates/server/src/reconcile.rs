@@ -21,7 +21,7 @@ pub struct ReconcileEntry {
 pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[
     ReconcileEntry {
         table: "outbox_item",
-        run: |ctx| Box::pin(async move { ctx.service.outbox.recover_processing(ctx.now()).await.map_err(|e| e.message) }),
+        run: |ctx| Box::pin(async move { ctx.service.outbox.recover_processing(ctx.now()).await.map_err(|e| e.to_string()) }),
     },
     ReconcileEntry {
         table: "session_mailbox",

@@ -36,6 +36,18 @@ impl DurableTable {
     }
 }
 
+/// Returns expected table + column descriptors for all 6 durable execution tables.
+pub fn expected_durable_schema() -> Vec<v_db::ExpectedTable> {
+    vec![
+        v_db::ExpectedTable::new(durable_conversation::TABLE.name, durable_conversation::TABLE.columns.iter().copied()),
+        v_db::ExpectedTable::new(durable_document::TABLE.name, durable_document::TABLE.columns.iter().copied()),
+        v_db::ExpectedTable::new(durable_entry::TABLE.name, durable_entry::TABLE.columns.iter().copied()),
+        v_db::ExpectedTable::new(durable_signal::TABLE.name, durable_signal::TABLE.columns.iter().copied()),
+        v_db::ExpectedTable::new(durable_submission::TABLE.name, durable_submission::TABLE.columns.iter().copied()),
+        v_db::ExpectedTable::new(durable_task::TABLE.name, durable_task::TABLE.columns.iter().copied()),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

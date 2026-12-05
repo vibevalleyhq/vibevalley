@@ -1,15 +1,16 @@
 //! Dual-backend persistence for channel messages, events, search, receipts, and deliveries.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use v_db::{Col, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, SqlNullKind, SqlRow, SqlVal, table};
+use vibevalley_protocol::ParticipantId;
 
-use super::{ChannelService, DeliveryRow, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, limit_u64, limit_usize};
+use super::{ChannelService, DeliveryRow, DeliveryStatus, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, limit_u64, limit_usize};
 use crate::db::entity::channel_delivery::{self, cols as deliv_cols};
 use crate::db::entity::channel_message::{self, cols as msg_cols};
 use crate::db::entity::channel_participant::{self, cols as part_cols};
-use crate::db::entity::entity_link::{self, cols as link_cols};
-use crate::db::enums::{DbEntityKind, DbRelationKind};
+use crate::db::enums::{DbActorKind, DbChannelType, DbDeliveryRecipientKind, DbDeliveryStatus, DbMessageKind};
 use crate::db::{Database, DbBackend, DbError, DbResult, Tx};
 
 fn opt_text(v: Option<&str>) -> SqlVal {
@@ -31,12 +32,11 @@ fn delivery_row_from_model(r: channel_delivery::Row) -> DeliveryRow {
         id: r.id,
         message_id: r.message_id,
         channel_id: r.channel_id,
-        recipient_kind: r.recipient_kind,
-        recipient_id: r.recipient_id,
+        recipient: r.recipient_kind.into_participant(r.recipient_id),
         reason: r.reason,
         wakes: r.wakes,
         held_by: r.held_by,
-        status: r.status,
+        status: r.status.into(),
         created_at: r.created_at,
         settled_at: r.settled_at,
     }
@@ -48,7 +48,7 @@ fn msg_row_from_model(r: channel_message::Row) -> MsgRow {
         channel_id: r.channel_id,
         number: r.number,
         sender_id: r.sender_id,
-        kind: r.kind,
+        kind: r.kind.into(),
         body: r.body,
         meta: r.meta,
         send_key: r.send_key,
@@ -60,43 +60,35 @@ fn msg_row_from_model(r: channel_message::Row) -> MsgRow {
         pinned_at: r.pinned_at,
         reactions: r.reactions,
         sender_name: r.sender_name,
-        sender_kind: r.sender_kind,
+        sender_kind: r.sender_kind.into(),
         sender_agent: r.sender_agent,
     }
 }
 
-const PLACED_MSG_SELECT: &str = "\
-    SELECT \
-        \"channel_message\".\"id\" AS \"id\", \
-        \"channel_message\".\"channel_id\" AS \"channel_id\", \
-        \"channel_message\".\"number\" AS \"number\", \
-        \"channel_message\".\"sender_id\" AS \"sender_id\", \
-        \"channel_message\".\"kind\" AS \"kind\", \
-        \"channel_message\".\"body\" AS \"body\", \
-        \"channel_message\".\"meta\" AS \"meta\", \
-        \"channel_message\".\"send_key\" AS \"send_key\", \
-        \"channel_message\".\"created_at\" AS \"created_at\", \
-        \"channel_message\".\"revision\" AS \"revision\", \
-        \"channel_message\".\"reply_number\" AS \"reply_number\", \
-        \"channel_message\".\"edited_at\" AS \"edited_at\", \
-        \"channel_message\".\"deleted_at\" AS \"deleted_at\", \
-        \"channel_message\".\"pinned_at\" AS \"pinned_at\", \
-        \"channel_message\".\"reactions\" AS \"reactions\", \
-        \"channel_message\".\"sender_name\" AS \"sender_name\", \
-        \"channel_message\".\"sender_kind\" AS \"sender_kind\", \
-        \"channel_message\".\"sender_agent\" AS \"sender_agent\", \
-        c.\"type\" AS \"channel_type\", \
-        c.\"root_number\" AS \"root_number\", \
-        COALESCE(c.\"parent_id\", c.\"id\") AS \"top_id\", \
-        COALESCE(ch.\"name\", c.\"name\", '') AS \"channel_name\" \
-    FROM \"channel_message\" \
-    INNER JOIN \"channel\" c ON c.\"id\" = \"channel_message\".\"channel_id\" \
-    LEFT JOIN \"channel\" ch ON ch.\"id\" = c.\"parent_id\"";
+static PLACED_MSG_SELECT: LazyLock<String> = LazyLock::new(|| {
+    let cols: Vec<String> = channel_message::TABLE
+        .columns
+        .iter()
+        .map(|c| format!("\"channel_message\".\"{c}\" AS \"{c}\""))
+        .collect();
+    format!(
+        "SELECT {}, \
+            c.\"type\" AS \"channel_type\", \
+            c.\"root_number\" AS \"root_number\", \
+            COALESCE(c.\"parent_id\", c.\"id\") AS \"top_id\", \
+            COALESCE(ch.\"name\", c.\"name\", '') AS \"channel_name\" \
+         FROM \"channel_message\" \
+         INNER JOIN \"channel\" c ON c.\"id\" = \"channel_message\".\"channel_id\" \
+         LEFT JOIN \"channel\" ch ON ch.\"id\" = c.\"parent_id\"",
+        cols.join(", ")
+    )
+});
 
 fn placed_row_from_sql_row(r: &SqlRow) -> Result<PlacedRow, QbError> {
+    let channel_type: DbChannelType = r.get("channel_type")?;
     Ok(PlacedRow {
         row: msg_row_from_model(channel_message::Row::from_sql_row(r)?),
-        channel_type: r.get("channel_type")?,
+        channel_type: channel_type.into(),
         root_number: r.get("root_number")?,
         top_id: r.get("top_id")?,
         channel_name: r.get("channel_name")?,
@@ -142,13 +134,13 @@ pub(super) async fn insert_message_impl(tx: &Tx, msg: &NewMessage<'_>) -> DbResu
     .sql("), ")
     .bind(SqlVal::Text(msg.sender.to_owned()))
     .sql(", ")
-    .bind(SqlVal::Text(msg.sender_kind.to_owned()))
+    .bind(SqlVal::Text(DbActorKind::from(msg.sender_kind).as_str().to_owned()))
     .sql(", ")
     .bind(SqlVal::Text(msg.sender_name.to_owned()))
     .sql(", ")
     .bind(opt_text(msg.sender_agent))
     .sql(", ")
-    .bind(SqlVal::Text(msg.kind.to_owned()))
+    .bind(SqlVal::Text(DbMessageKind::from(msg.kind).as_str().to_owned()))
     .sql(", ")
     .bind(SqlVal::Text(msg.body.to_owned()))
     .sql(", ")
@@ -179,7 +171,7 @@ pub(super) async fn insert_message_impl(tx: &Tx, msg: &NewMessage<'_>) -> DbResu
 
 async fn user_mentions_impl(db: &Database, viewer: &str) -> DbResult<Vec<PlacedRow>> {
     let mut q = RawQuery::new(db.backend());
-    q.sql(PLACED_MSG_SELECT)
+    q.sql(&PLACED_MSG_SELECT)
         .sql(
             " INNER JOIN \"channel_mention\" \
                 ON \"channel_mention\".\"message_id\" = \"channel_message\".\"id\" \
@@ -228,7 +220,7 @@ async fn user_unread_impl<'a>(db: impl IntoExec<'a>, channel_id: &str, viewer: &
         .where_eq(msg_cols::channel_id, channel_id)
         .where_gt(msg_cols::number, read)
         .where_ne(msg_cols::sender_id, viewer)
-        .where_ne(msg_cols::kind, "notice")
+        .where_ne(msg_cols::kind, DbMessageKind::Notice)
         .where_null(msg_cols::deleted_at)
         .count(db)
         .await?)
@@ -314,14 +306,6 @@ async fn messages_by_channel_numbers_impl(db: &Database, pairs: &[(&str, i64)]) 
         }
     }
     Ok(out)
-}
-
-async fn latest_number_impl<'a>(db: impl IntoExec<'a>, channel_id: &str) -> DbResult<i64> {
-    Ok(table(channel_message::TABLE)
-        .where_eq(msg_cols::channel_id, channel_id)
-        .max(msg_cols::number, db)
-        .await?
-        .unwrap_or(0))
 }
 
 async fn callers_of_impl(db: &Database, speaker: &str, channel_id: &str, before: &str, n: i64) -> DbResult<Vec<String>> {
@@ -483,7 +467,7 @@ async fn search_messages_impl(db: &Database, q: &SearchParams<'_>) -> DbResult<V
     };
 
     let mut rq = RawQuery::new(backend);
-    rq.sql(PLACED_MSG_SELECT);
+    rq.sql(&PLACED_MSG_SELECT);
     if fts_phrase.is_some() {
         rq.sql(" INNER JOIN \"channel_message_fts\" ON \"channel_message_fts\".\"rowid\" = \"channel_message\".\"rowid\"");
     }
@@ -568,52 +552,19 @@ async fn notification_receipt_impl(db: &Database, id: &str, viewer: &str) -> DbR
     Ok(Some((updated_at, superseded != 0)))
 }
 
-async fn user_read_reports_impl(db: &Database, viewer: &str) -> DbResult<Vec<(String, i64, i64)>> {
-    let mut q = RawQuery::new(db.backend());
-    q.sql(
-        "SELECT \
-            \"channel_message\".\"sender_id\" AS \"sender_id\", \
-            \"channel_message\".\"created_at\" AS \"created_at\", \
-            COALESCE(\"channel_participant\".\"read_at\", 0) AS \"updated_at\" \
-         FROM \"channel_message\" \
-         INNER JOIN \"channel_participant\" \
-             ON \"channel_participant\".\"channel_id\" = \"channel_message\".\"channel_id\" \
-            AND \"channel_participant\".\"participant_id\" = ",
-    )
-    .bind(SqlVal::Text(viewer.to_owned()))
-    .sql(
-        " AND \"channel_participant\".\"read_number\" >= \"channel_message\".\"number\" \
-         WHERE \"channel_message\".\"kind\" = 'report' \
-           AND \"channel_message\".\"deleted_at\" IS NULL \
-           AND NOT EXISTS ( \
-               SELECT 1 FROM \"channel_message\" n \
-               WHERE n.\"channel_id\" = \"channel_message\".\"channel_id\" \
-                 AND n.\"sender_id\" = \"channel_message\".\"sender_id\" \
-                 AND n.\"kind\" = 'report' \
-                 AND n.\"number\" > \"channel_message\".\"number\" \
-           )",
-    );
-
-    let rows = q.query_all(db.read_pool()).await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        out.push((row.get("sender_id")?, row.get("created_at")?, row.get("updated_at")?));
-    }
-    Ok(out)
-}
-
 pub(super) async fn insert_delivery_impl(tx: &Tx, d: &NewDelivery<'_>) -> DbResult<i64> {
+    let (rk, rid) = DbDeliveryRecipientKind::split(d.recipient);
     let mut guard = tx.lock().await;
     let saved = table(channel_delivery::TABLE)
         .insert(|s| {
             s.set(deliv_cols::message_id, d.message_id)
                 .set(deliv_cols::channel_id, d.channel_id)
-                .set(deliv_cols::recipient_kind, d.recipient_kind)
-                .set(deliv_cols::recipient_id, d.recipient_id)
+                .set(deliv_cols::recipient_kind, rk)
+                .set(deliv_cols::recipient_id, rid)
                 .set(deliv_cols::reason, d.reason)
                 .set(deliv_cols::wakes, d.wakes)
                 .set(deliv_cols::held_by, d.held_by)
-                .set(deliv_cols::status, "pending")
+                .set(deliv_cols::status, DbDeliveryStatus::Pending)
                 .set(deliv_cols::created_at, d.at)
                 .set(deliv_cols::settled_at, Option::<i64>::None)
         })
@@ -624,7 +575,7 @@ pub(super) async fn insert_delivery_impl(tx: &Tx, d: &NewDelivery<'_>) -> DbResu
 
 async fn pending_deliveries_all_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<DeliveryRow>> {
     Ok(table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::status, "pending")
+        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
         .order_asc(deliv_cols::id)
         .get(db)
         .await?
@@ -633,11 +584,12 @@ async fn pending_deliveries_all_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<
         .collect())
 }
 
-async fn pending_deliveries_for_recipient_impl<'a>(db: impl IntoExec<'a>, recipient_kind: &str, recipient_id: &str, max_id: i64) -> DbResult<Vec<DeliveryRow>> {
+async fn pending_deliveries_for_recipient_impl<'a>(db: impl IntoExec<'a>, recipient: &ParticipantId, max_id: i64) -> DbResult<Vec<DeliveryRow>> {
+    let (rk, rid) = DbDeliveryRecipientKind::split(recipient);
     Ok(table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::recipient_kind, recipient_kind)
-        .where_eq(deliv_cols::recipient_id, recipient_id)
-        .where_eq(deliv_cols::status, "pending")
+        .where_eq(deliv_cols::recipient_kind, rk)
+        .where_eq(deliv_cols::recipient_id, rid)
+        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
         .where_lte(deliv_cols::id, max_id)
         .order_asc(deliv_cols::id)
         .get(db)
@@ -650,78 +602,81 @@ async fn pending_deliveries_for_recipient_impl<'a>(db: impl IntoExec<'a>, recipi
 async fn delivery_is_pending_impl<'a>(db: impl IntoExec<'a>, id: i64) -> DbResult<bool> {
     Ok(table(channel_delivery::TABLE)
         .where_eq(deliv_cols::id, id)
-        .where_eq(deliv_cols::status, "pending")
+        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
         .exists(db)
         .await?)
 }
 
-async fn settle_delivery_impl(db: &Database, id: i64, status: &str, at: i64) -> DbResult<()> {
-    super::super::with_write_tx(db, async |tx| {
-        let mut guard = tx.lock().await;
-        let Some(delivery) = table(channel_delivery::TABLE).where_eq(deliv_cols::id, id).first(&mut *guard).await? else {
-            return Ok(());
-        };
-        let affected = table(channel_delivery::TABLE)
-            .where_eq(deliv_cols::id, id)
-            .where_eq(deliv_cols::status, "pending")
-            .update(|s| s.set(deliv_cols::status, status).set(deliv_cols::settled_at, Some(at)))
-            .exec(&mut *guard)
-            .await?;
-        // Advance monotonic `read_number` atomically for non-human deliveries only
-        // (skipping synthetic pre-hire `session:issue:<id>` pool slots).
-        if affected > 0
-            && status == "delivered"
-            && delivery.recipient_kind != "user"
-            && !(delivery.recipient_kind == "session" && delivery.recipient_id.starts_with("issue:"))
-            && let Some(msg_number) = table(channel_message::TABLE)
-                .where_eq(msg_cols::id, delivery.message_id.as_str())
-                .value(msg_cols::number, &mut *guard)
-                .await?
-        {
-            let target_participant = if delivery.recipient_kind == "session" {
-                delivery.recipient_id.clone()
-            } else {
-                let agent_prefixed = format!("agent:{}", delivery.recipient_id);
-                let found = table(channel_participant::TABLE)
-                    .where_any(|sub| {
-                        sub.where_eq(part_cols::channel_id, delivery.channel_id.as_str())
-                            .where_eq(part_cols::channel_id, "")
-                    })
-                    .where_any(|sub| {
-                        sub.where_eq(part_cols::participant_id, delivery.recipient_id.as_str())
-                            .where_eq(part_cols::participant_id, agent_prefixed.as_str())
-                            .where_eq(part_cols::agent_id, Some(delivery.recipient_id.as_str()))
-                    })
-                    .order_desc(part_cols::channel_id)
-                    .value(part_cols::participant_id, &mut *guard)
-                    .await?;
-                found.unwrap_or(agent_prefixed)
+async fn settle_delivery_impl(db: &Database, id: i64, status: DeliveryStatus, at: i64) -> DbResult<()> {
+    let db_status = DbDeliveryStatus::from(status);
+    v_db::tx(db)
+        .once(|tx| async move {
+            let mut guard = tx.conn().lock().await;
+            let Some(delivery) = table(channel_delivery::TABLE).where_eq(deliv_cols::id, id).first(&mut *guard).await? else {
+                return Ok(());
             };
-            super::participant::set_read_cursor_on(&mut *guard, &target_participant, &delivery.channel_id, msg_number, at).await?;
-        }
-        Ok(())
-    })
-    .await
+            let affected = table(channel_delivery::TABLE)
+                .where_eq(deliv_cols::id, id)
+                .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
+                .update(|s| s.set(deliv_cols::status, db_status).set(deliv_cols::settled_at, Some(at)))
+                .exec(&mut *guard)
+                .await?;
+            // Advance monotonic `read_number` atomically for non-human deliveries only
+            // (skipping synthetic pre-hire `session:issue:<id>` pool slots).
+            if affected > 0
+                && status == DeliveryStatus::Delivered
+                && delivery.recipient_kind != DbDeliveryRecipientKind::User
+                && !(delivery.recipient_kind == DbDeliveryRecipientKind::Session && delivery.recipient_id.starts_with("issue:"))
+                && let Some(msg_number) = table(channel_message::TABLE)
+                    .where_eq(msg_cols::id, delivery.message_id.as_str())
+                    .value(msg_cols::number, &mut *guard)
+                    .await?
+            {
+                let target_participant = if delivery.recipient_kind == DbDeliveryRecipientKind::Session {
+                    delivery.recipient_id.clone()
+                } else {
+                    let agent_prefixed = format!("agent:{}", delivery.recipient_id);
+                    let found = table(channel_participant::TABLE)
+                        .where_any(|sub| {
+                            sub.where_eq(part_cols::channel_id, delivery.channel_id.as_str())
+                                .where_eq(part_cols::channel_id, "")
+                        })
+                        .where_any(|sub| {
+                            sub.where_eq(part_cols::participant_id, delivery.recipient_id.as_str())
+                                .where_eq(part_cols::participant_id, agent_prefixed.as_str())
+                                .where_eq(part_cols::agent_id, Some(delivery.recipient_id.as_str()))
+                        })
+                        .order_desc(part_cols::channel_id)
+                        .value(part_cols::participant_id, &mut *guard)
+                        .await?;
+                    found.unwrap_or(agent_prefixed)
+                };
+                super::participant::set_read_cursor_on(&mut *guard, &target_participant, &delivery.channel_id, msg_number, at).await?;
+            }
+            Ok(())
+        })
+        .await
 }
 
 pub(super) async fn withdraw_deliveries_for_message_impl(tx: &Tx, message_id: &str, at: i64) -> DbResult<()> {
     let mut guard = tx.lock().await;
     table(channel_delivery::TABLE)
         .where_eq(deliv_cols::message_id, message_id)
-        .where_eq(deliv_cols::status, "pending")
-        .update(|s| s.set(deliv_cols::status, "withdrawn").set(deliv_cols::settled_at, Some(at)))
+        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
+        .update(|s| s.set(deliv_cols::status, DbDeliveryStatus::Withdrawn).set(deliv_cols::settled_at, Some(at)))
         .exec(&mut *guard)
         .await?;
     Ok(())
 }
 
-pub(super) async fn withdraw_deliveries_for_recipient_impl(tx: &Tx, recipient_kind: &str, recipient_id: &str, at: i64) -> DbResult<()> {
+pub(super) async fn withdraw_deliveries_for_recipient_impl(tx: &Tx, recipient: &ParticipantId, at: i64) -> DbResult<()> {
+    let (rk, rid) = DbDeliveryRecipientKind::split(recipient);
     let mut guard = tx.lock().await;
     table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::recipient_kind, recipient_kind)
-        .where_eq(deliv_cols::recipient_id, recipient_id)
-        .where_eq(deliv_cols::status, "pending")
-        .update(|s| s.set(deliv_cols::status, "withdrawn").set(deliv_cols::settled_at, Some(at)))
+        .where_eq(deliv_cols::recipient_kind, rk)
+        .where_eq(deliv_cols::recipient_id, rid)
+        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
+        .update(|s| s.set(deliv_cols::status, DbDeliveryStatus::Withdrawn).set(deliv_cols::settled_at, Some(at)))
         .exec(&mut *guard)
         .await?;
     Ok(())
@@ -755,6 +710,30 @@ impl ChannelService {
         insert_message_impl(tx, msg).await
     }
 
+    pub async fn message_by_send_key_in_tx(&self, tx: &Tx, sender: &str, key: &str) -> DbResult<Option<MsgRow>> {
+        message_by_send_key_impl(tx, sender, key).await
+    }
+
+    pub async fn edit_message_in_tx(&self, tx: &Tx, id: &str, body: &str, at: i64, revision: i64) -> DbResult<()> {
+        edit_message_impl(tx, id, body, at, revision).await
+    }
+
+    pub async fn delete_message_in_tx(&self, tx: &Tx, id: &str, at: i64, revision: i64) -> DbResult<()> {
+        delete_message_impl(tx, id, at, revision).await
+    }
+
+    pub async fn set_reactions_in_tx(&self, tx: &Tx, id: &str, reactions: Option<&str>, revision: i64) -> DbResult<()> {
+        set_reactions_impl(tx, id, reactions, revision).await
+    }
+
+    pub async fn set_pinned_in_tx(&self, tx: &Tx, id: &str, at: Option<i64>, revision: i64) -> DbResult<()> {
+        set_pinned_impl(tx, id, at, revision).await
+    }
+
+    pub async fn set_meta_in_tx(&self, tx: &Tx, id: &str, meta: Option<&str>, revision: i64) -> DbResult<()> {
+        set_meta_impl(tx, id, meta, revision).await
+    }
+
     pub async fn message_by_id(&self, id: &str) -> DbResult<Option<MsgRow>> {
         Ok(table(channel_message::TABLE)
             .where_eq(msg_cols::id, id)
@@ -786,7 +765,7 @@ impl ChannelService {
 
     pub async fn recent_reports(&self, n: i64) -> DbResult<Vec<MsgRow>> {
         Ok(table(channel_message::TABLE)
-            .where_eq(msg_cols::kind, "report")
+            .where_eq(msg_cols::kind, DbMessageKind::Report)
             .order_desc(msg_cols::id)
             .limit(limit_usize(n))
             .get(self.db.read_pool())
@@ -798,7 +777,7 @@ impl ChannelService {
 
     pub async fn reports_after(&self, after: &str, n: i64) -> DbResult<Vec<MsgRow>> {
         Ok(table(channel_message::TABLE)
-            .where_eq(msg_cols::kind, "report")
+            .where_eq(msg_cols::kind, DbMessageKind::Report)
             .where_gt(msg_cols::id, after)
             .order_asc(msg_cols::id)
             .limit(limit_usize(n))
@@ -811,14 +790,6 @@ impl ChannelService {
 
     pub async fn recent_duplicate(&self, sender: &str, channel_id: &str, body: &str, since: i64) -> DbResult<Option<String>> {
         recent_duplicate_impl(self.db.read_pool(), sender, channel_id, body, since).await
-    }
-
-    pub async fn dispatches_in(&self, channel_id: &str) -> DbResult<i64> {
-        Ok(table(channel_message::TABLE)
-            .where_eq(msg_cols::channel_id, channel_id)
-            .where_eq(msg_cols::kind, "dispatch")
-            .count(self.db.read_pool())
-            .await?)
     }
 
     pub async fn user_unread(&self, channel_id: &str, viewer: &str, read: i64) -> DbResult<i64> {
@@ -835,10 +806,6 @@ impl ChannelService {
 
     pub async fn messages_by_channel_numbers(&self, pairs: &[(&str, i64)]) -> DbResult<HashMap<String, MsgRow>> {
         messages_by_channel_numbers_impl(&self.db, pairs).await
-    }
-
-    pub async fn latest_number(&self, channel_id: &str) -> DbResult<i64> {
-        latest_number_impl(self.db.read_pool(), channel_id).await
     }
 
     pub async fn callers_of(&self, speaker: &str, channel_id: &str, before: &str, n: i64) -> DbResult<Vec<String>> {
@@ -884,13 +851,9 @@ impl ChannelService {
         notification_receipt_impl(&self.db, id, viewer).await
     }
 
-    pub async fn user_read_reports(&self, viewer: &str) -> DbResult<Vec<(String, i64, i64)>> {
-        user_read_reports_impl(&self.db, viewer).await
-    }
-
     crate::service::db_delegate! {
         pub read fn pending_deliveries_all() -> DbResult<Vec<DeliveryRow>> => pending_deliveries_all_impl;
-        pub read fn pending_deliveries_for_recipient(recipient_kind: &str, recipient_id: &str, max_id: i64) -> DbResult<Vec<DeliveryRow>> => pending_deliveries_for_recipient_impl;
+        pub read fn pending_deliveries_for_recipient(recipient: &ParticipantId, max_id: i64) -> DbResult<Vec<DeliveryRow>> => pending_deliveries_for_recipient_impl;
         pub read fn delivery_is_pending(id: i64) -> DbResult<bool> => delivery_is_pending_impl;
     }
 
@@ -898,15 +861,23 @@ impl ChannelService {
         insert_delivery_impl(tx, delivery).await
     }
 
+    pub async fn withdraw_deliveries_for_message_in_tx(&self, tx: &Tx, message_id: &str, at: i64) -> DbResult<()> {
+        withdraw_deliveries_for_message_impl(tx, message_id, at).await
+    }
+
+    pub async fn withdraw_deliveries_for_recipient_in_tx(&self, tx: &Tx, recipient: &ParticipantId, at: i64) -> DbResult<()> {
+        withdraw_deliveries_for_recipient_impl(tx, recipient, at).await
+    }
+
     pub async fn pending_deliveries_for_message(&self, message_id: &str) -> DbResult<i64> {
         Ok(table(channel_delivery::TABLE)
             .where_eq(deliv_cols::message_id, message_id)
-            .where_eq(deliv_cols::status, "pending")
+            .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
             .count(self.db.read_pool())
             .await?)
     }
 
-    pub async fn settle_delivery(&self, id: i64, status: &str, at: i64) -> DbResult<()> {
+    pub async fn settle_delivery(&self, id: i64, status: DeliveryStatus, at: i64) -> DbResult<()> {
         settle_delivery_impl(&self.db, id, status, at).await
     }
 
@@ -917,137 +888,9 @@ impl ChannelService {
     /// Deletes up to `limit` settled (`status != 'pending'`) delivery rows with `settled_at < before_ms`.
     pub async fn prune_settled_deliveries_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
         super::super::prune_by_cutoff_batch(&self.db, channel_delivery::TABLE, deliv_cols::id, limit, |q| {
-            q.where_ne(deliv_cols::status, "pending")
+            q.where_ne(deliv_cols::status, DbDeliveryStatus::Pending)
                 .where_not_null(deliv_cols::settled_at)
                 .where_lt(deliv_cols::settled_at, Some(before_ms))
-        })
-        .await
-    }
-
-    /// Reads unread pre-hire user/chat messages in an issue's primary thread (if any).
-    pub async fn pre_hire_thread_words(&self, issue_id: &str) -> DbResult<Option<(String, i64, Vec<String>)>> {
-        let found = table(entity_link::TABLE)
-            .where_eq(link_cols::source_kind, DbEntityKind::Issue)
-            .where_eq(link_cols::source_id, issue_id)
-            .where_eq(link_cols::target_kind, DbEntityKind::Channel)
-            .where_eq(link_cols::kind, DbRelationKind::PrimaryThread)
-            .value(link_cols::target_id, self.db.read_pool())
-            .await?;
-        let Some(thread_id) = found else {
-            return Ok(None);
-        };
-        let latest = latest_number_impl(self.db.read_pool(), &thread_id).await?;
-        let bodies = table(channel_message::TABLE)
-            .where_eq(msg_cols::channel_id, thread_id.as_str())
-            .where_eq(msg_cols::kind, "chat")
-            .where_null(msg_cols::deleted_at)
-            .order_asc(msg_cols::number)
-            .pluck(msg_cols::body, self.db.read_pool())
-            .await?;
-        Ok(Some((thread_id, latest, bodies)))
-    }
-
-    /// Standalone fallback for recording pre-hire words in an issue's primary thread when `Chat` is absent.
-    pub async fn append_standalone_issue_thread_word(&self, issue_id: &str, issue_title: &str, body: &str, send_key: Option<&str>, at: i64) -> DbResult<()> {
-        let trimmed = body.trim();
-        if trimmed.is_empty() {
-            return Ok(());
-        }
-        let issue_id = issue_id.to_owned();
-        let issue_title = issue_title.to_owned();
-        let trimmed = trimmed.to_owned();
-        let send_key = send_key.filter(|k| !k.is_empty()).map(str::to_owned);
-        super::super::with_write_tx(&self.db, async |tx| {
-            if let Some(key) = send_key.as_deref()
-                && message_by_send_key_impl(tx, "user:self", key).await?.is_some()
-            {
-                return Ok(());
-            }
-            let existing_thread = {
-                let mut guard = tx.lock().await;
-                table(entity_link::TABLE)
-                    .where_eq(link_cols::source_kind, DbEntityKind::Issue)
-                    .where_eq(link_cols::source_id, issue_id.as_str())
-                    .where_eq(link_cols::target_kind, DbEntityKind::Channel)
-                    .where_eq(link_cols::kind, DbRelationKind::PrimaryThread)
-                    .value(link_cols::target_id, &mut *guard)
-                    .await?
-            };
-            let thread_id = match existing_thread {
-                Some(tid) => tid,
-                None => {
-                    let default_ch = match super::room::default_id_impl(tx).await? {
-                        Some(id) => id,
-                        None => {
-                            let id = "c1".to_owned();
-                            super::room::create_channel_impl(tx, &id, true, "general", None, None, at).await?;
-                            id
-                        }
-                    };
-                    let root_id = format!("m-root-{issue_id}");
-                    let root_rev = super::room::bump_revision_impl(tx, &default_ch).await?;
-                    let root_num = insert_message_impl(
-                        tx,
-                        &NewMessage {
-                            id: &root_id,
-                            channel_id: &default_ch,
-                            sender: "system",
-                            sender_kind: "system",
-                            sender_name: "System",
-                            sender_agent: None,
-                            kind: "notice",
-                            body: &issue_title,
-                            meta: None,
-                            system_code: None,
-                            send_key: None,
-                            at,
-                            revision: root_rev,
-                            reply_number: None,
-                        },
-                    )
-                    .await?;
-                    super::room::touch_channel_impl(tx, &default_ch, root_num).await?;
-                    let tid = format!("t-issue-{issue_id}");
-                    super::room::create_thread_impl(
-                        tx,
-                        &super::NewThread {
-                            id: &tid,
-                            root_id: &root_id,
-                            root_number: root_num,
-                            parent_id: &default_ch,
-                            at,
-                        },
-                    )
-                    .await?;
-                    super::super::link::set_primary_thread(tx, &issue_id, &tid, at).await?;
-                    tid
-                }
-            };
-            let seq = self.db.next_seq_in_tx(tx, "standalone_msg", 0).await?;
-            let msg_id = format!("m-{seq}");
-            let revision = super::room::bump_revision_impl(tx, &thread_id).await?;
-            let number = insert_message_impl(
-                tx,
-                &NewMessage {
-                    id: &msg_id,
-                    channel_id: &thread_id,
-                    sender: "user:self",
-                    sender_kind: "user",
-                    sender_name: "用户",
-                    sender_agent: None,
-                    kind: "chat",
-                    body: &trimmed,
-                    meta: None,
-                    system_code: None,
-                    send_key: send_key.as_deref(),
-                    at,
-                    revision,
-                    reply_number: None,
-                },
-            )
-            .await?;
-            super::room::touch_channel_impl(tx, &thread_id, number).await?;
-            Ok(())
         })
         .await
     }

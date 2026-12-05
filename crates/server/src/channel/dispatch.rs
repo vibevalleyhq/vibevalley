@@ -2,10 +2,10 @@
 //! `cooldown`) unified on typed [`ParticipantId`]. Inspects only channel tables
 //! and types, with zero imports of `issue`, `runtime`, or `agent`.
 
-use vibevalley_protocol::{Actor, ChannelType, EVERYONE, MessageKind, Outcome, ParticipantId, SubjectKind};
+use vibevalley_protocol::{Actor, ActorKind, ChannelType, EVERYONE, MessageKind, Outcome, ParticipantId, SubjectKind};
 
 use super::model::ChatModel;
-use super::types::{Committed, HeldBy, Reach, Reason, actor_of, agent_seat_id, channel_type, message_kind, meta_of};
+use super::types::{Committed, HeldBy, Reach, Reason, actor_of, agent_seat_id, meta_of};
 use vibevalley_store_sql::store_types::ParticipantRow;
 
 /// How many times Agent -> Agent words may wake another agent in one place
@@ -308,22 +308,6 @@ pub fn brakes(deliveries: Vec<Recipient>, input: &BrakeInput) -> Vec<Recipient> 
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ParticipantKind {
-    Agent,
-    User,
-}
-
-impl ParticipantKind {
-    fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "agent" => Some(Self::Agent),
-            "user" => Some(Self::User),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveParticipantRole {
     Orchestrator,
     Human,
@@ -334,13 +318,14 @@ fn active_participant_role(p: &ParticipantRow) -> Option<ActiveParticipantRole> 
     if p.left_at.is_some() {
         return None;
     }
-    match ParticipantKind::parse(&p.kind)? {
-        ParticipantKind::User => Some(ActiveParticipantRole::Human),
-        ParticipantKind::Agent => match p.agent_id.as_deref() {
+    match p.kind {
+        ActorKind::User => Some(ActiveParticipantRole::Human),
+        ActorKind::Agent => match p.agent_id.as_deref() {
             None => Some(ActiveParticipantRole::Orchestrator),
             Some(agent_id) if p.id != agent_seat_id(agent_id) => Some(ActiveParticipantRole::Session),
             Some(_) => None,
         },
+        ActorKind::System => None,
     }
 }
 
@@ -348,7 +333,7 @@ fn channel_of_participant(model: &ChatModel, p: &ParticipantRow) -> String {
     let Some(home) = model.home_of(&p.id).and_then(|h| model.channel(&h)) else {
         return model.default_id();
     };
-    match channel_type(&home.r#type) {
+    match home.r#type {
         ChannelType::Thread => home.parent_id.clone().unwrap_or_else(|| model.default_id()),
         ChannelType::Channel | ChannelType::Direct => home.id.clone(),
     }
@@ -373,12 +358,12 @@ fn thread_owner_of(model: &ChatModel, c: &Committed, active_sessions: &[&Partici
 /// Agent -> Agent `hopLimit` & `cooldown` brakes, updates `reach`, and returns
 /// typed [`PlannedDelivery`] rows keyed by [`ParticipantId`].
 pub fn plan_deliveries(model: &ChatModel, reach: &mut Reach, c: &Committed, at: i64) -> DispatchPlan {
-    let kind = message_kind(&c.row.kind);
+    let kind = c.row.kind;
     if matches!(kind, MessageKind::Notice | MessageKind::Dispatch) {
         return DispatchPlan::default();
     }
     let meta = meta_of(c.row.meta.as_deref());
-    let actor = actor_of(&c.row.sender_kind, c.row.sender_agent.as_deref(), &c.row.sender_id, Some(&c.row.sender_name));
+    let actor = actor_of(c.row.sender_kind, c.row.sender_agent.as_deref(), &c.row.sender_id, Some(&c.row.sender_name));
     let mut orchestrators = Vec::new();
     let mut humans = Vec::new();
     let mut active_sessions = Vec::new();
@@ -719,24 +704,24 @@ mod tests {
         let general = ChannelRow {
             is_default: true,
             name: Some("general".into()),
-            ..ChannelRow::empty("c-gen", "channel", 1)
+            ..ChannelRow::empty("c-gen", ChannelType::Channel, 1)
         };
         let thread = ChannelRow {
             parent_id: Some("c-gen".into()),
-            ..ChannelRow::empty("t-1", "thread", 2)
+            ..ChannelRow::empty("t-1", ChannelType::Thread, 2)
         };
-        let direct = ChannelRow::empty("d-1", "direct", 3);
+        let direct = ChannelRow::empty("d-1", ChannelType::Direct, 3);
         model.load(
             vec![general, thread, direct],
             vec![
-                ParticipantRow::directory(local.to_string(), "user", "User", None, 1),
-                ParticipantRow::directory("orchestrator", "agent", "Assistant", None, 1),
-                ParticipantRow::directory(agent_seat_id("reviewer"), "agent", "Reviewer", Some("reviewer".into()), 2),
-                ParticipantRow::directory("w1", "agent", "Reviewer #1", Some("reviewer".into()), 3),
+                ParticipantRow::directory(local.to_string(), ActorKind::User, "User", None, 1),
+                ParticipantRow::directory("orchestrator", ActorKind::Agent, "Assistant", None, 1),
+                ParticipantRow::directory(agent_seat_id("reviewer"), ActorKind::Agent, "Reviewer", Some("reviewer".into()), 2),
+                ParticipantRow::directory("w1", ActorKind::Agent, "Reviewer #1", Some("reviewer".into()), 3),
                 ParticipantRow {
                     channel_id: "c-gen".into(),
                     id: "orchestrator".into(),
-                    kind: "agent".into(),
+                    kind: ActorKind::Agent,
                     name: "Assistant".into(),
                     agent_id: None,
                     is_home: false,
@@ -749,7 +734,7 @@ mod tests {
                 ParticipantRow {
                     channel_id: "t-1".into(),
                     id: "w1".into(),
-                    kind: "agent".into(),
+                    kind: ActorKind::Agent,
                     name: "Reviewer #1".into(),
                     agent_id: Some("reviewer".into()),
                     is_home: true,
@@ -762,7 +747,7 @@ mod tests {
                 ParticipantRow {
                     channel_id: "d-1".into(),
                     id: local.to_string(),
-                    kind: "user".into(),
+                    kind: ActorKind::User,
                     name: "User".into(),
                     agent_id: None,
                     is_home: false,
@@ -775,7 +760,7 @@ mod tests {
                 ParticipantRow {
                     channel_id: "d-1".into(),
                     id: agent_seat_id("reviewer"),
-                    kind: "agent".into(),
+                    kind: ActorKind::Agent,
                     name: "Reviewer".into(),
                     agent_id: Some("reviewer".into()),
                     is_home: false,
@@ -796,7 +781,7 @@ mod tests {
                 channel_id: "t-1".into(),
                 number: 1,
                 sender_id: local.to_string(),
-                kind: "chat".into(),
+                kind: MessageKind::Chat,
                 body: "please re-check".into(),
                 meta: None,
                 send_key: None,
@@ -808,7 +793,7 @@ mod tests {
                 pinned_at: None,
                 reactions: None,
                 sender_name: "User".into(),
-                sender_kind: "user".into(),
+                sender_kind: ActorKind::User,
                 sender_agent: None,
             },
             place: Place {

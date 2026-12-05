@@ -183,28 +183,24 @@ impl Board {
             by_name,
             created_at: at,
         };
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let nid = note_id.to_owned();
+        let svc = &self.ctx.service;
         if let Err(err) = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.add_in_tx(tx, new_note).await?;
-                    svc_tx.note.add_version_in_tx(tx, new_ver).await?;
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid, &snapshot, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &nid, 1, at).await?;
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(tx, &nid, 1, "user", Some(&frontiers_b64), &paths, &[], at)
+            .tx()
+            .once(|tx| async move {
+                let tx = tx.conn();
+                svc.note.add_in_tx(tx, new_note).await?;
+                svc.note.add_version_in_tx(tx, new_ver).await?;
+                svc.note.upsert_collab_snapshot_in_tx(tx, note_id, &snapshot, at).await?;
+                svc.note.set_seq_in_tx(tx, note_id, 1, at).await?;
+                svc.note
+                    .add_file_change_in_tx(tx, note_id, 1, "user", Some(&frontiers_b64), &paths, &[], at)
+                    .await?;
+                if let Some(links) = links {
+                    svc.link
+                        .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: note_id.to_owned() }, &links, "user:self", at)
                         .await?;
-                    if let Some(links) = links {
-                        svc_tx
-                            .link
-                            .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: nid }, &links, "user:self", at)
-                            .await?;
-                    }
-                    Ok(())
-                })
+                }
+                Ok::<_, DbError>(())
             })
             .await
         {
@@ -313,21 +309,18 @@ impl Board {
             vec!["structure/doc.json".to_owned()]
         };
 
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let nid_tx = note_id.to_owned();
-        let preview_tx = built.preview.clone();
+        let svc = &self.ctx.service;
         let update_title = (!row.in_tree && row.title != title).then(|| title.to_owned());
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid_tx, &snapshot, at).await?;
+        svc.tx()
+            .once(|tx| async move {
+                let tx = tx.conn();
+                svc.note.upsert_collab_snapshot_in_tx(tx, note_id, &snapshot, at).await?;
                 if let Some((storage_id, size, by_name)) = seed_version {
-                    svc_tx
-                        .note
+                    svc.note
                         .add_version_in_tx(
                             tx,
                             NewVersion {
-                                note_id: nid_tx.clone(),
+                                note_id: note_id.to_owned(),
                                 version: 1,
                                 storage_id,
                                 size,
@@ -338,34 +331,28 @@ impl Board {
                             },
                         )
                         .await?;
-                    svc_tx.note.set_version_in_tx(tx, &nid_tx, 1, at).await?;
+                    svc.note.set_version_in_tx(tx, note_id, 1, at).await?;
                 }
                 if let Some(new_title) = update_title {
-                    svc_tx.note.rename_in_tx(tx, &nid_tx, &new_title, at).await?;
+                    svc.note.rename_in_tx(tx, note_id, &new_title, at).await?;
                 }
-                svc_tx.note.set_preview_in_tx(tx, &nid_tx, Some(&preview_tx), at).await?;
-                svc_tx.note.set_seq_in_tx(tx, &nid_tx, new_seq, at).await?;
-                svc_tx.note.clear_legacy_markdown_seed_in_tx(tx, &nid_tx).await?;
-                let links_tx = built.links;
-                let nid_link_tx = nid_tx.clone();
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(tx, &nid_tx, new_seq, "user", Some(&frontiers_b64), &init_paths, &[], at)
+                svc.note.set_preview_in_tx(tx, note_id, Some(&built.preview), at).await?;
+                svc.note.set_seq_in_tx(tx, note_id, new_seq, at).await?;
+                svc.note.clear_legacy_markdown_seed_in_tx(tx, note_id).await?;
+                svc.note
+                    .add_file_change_in_tx(tx, note_id, new_seq, "user", Some(&frontiers_b64), &init_paths, &[], at)
                     .await?;
-                svc_tx
-                    .link
-                    .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: nid_link_tx.clone() }, &links_tx, "user:self", at)
+                svc.link
+                    .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: note_id.to_owned() }, &built.links, "user:self", at)
                     .await?;
-                if let Some(issue) = svc_tx.issue.find_by_body_note_id_in_tx(tx, &nid_link_tx).await? {
-                    svc_tx
-                        .link
-                        .replace_parsed_links_in_tx(tx, &EntityRef::Issue { id: issue.id }, &links_tx, "user:self", at)
+                if let Some(issue) = svc.issue.find_by_body_note_id_in_tx(tx, note_id).await? {
+                    svc.link
+                        .replace_parsed_links_in_tx(tx, &EntityRef::Issue { id: issue.id }, &built.links, "user:self", at)
                         .await?;
                 }
-                Ok(())
+                Ok::<_, DbError>(())
             })
-        })
-        .await?;
+            .await?;
 
         self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB | SliceMask::INBOX);
         Ok(built.summary)

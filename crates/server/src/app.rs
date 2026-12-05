@@ -174,7 +174,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
 
     let Foundation { setting, provider, storage } = open_foundation(&ctx, &config, &storage_config).await?;
 
-    let durable_store = ctx.service.durable().await.map_err(|e| failed("durable execution")(&e))?;
+    let durable_store = ctx.service.durable().clone();
     let pending_execution = PendingExecution::prepare(durable_store, config.tool_permissions.clone());
     let shared_execution = pending_execution.shared();
     let registry = overrides

@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use v_db::qb::{exec_raw_sql, query_all};
 use vibevalley_protocol::{
-    ActorKind, AgentRole, EntityKind, EntityLinkListRequest, EntityRef, ExecutionPolicy, Issue, LibraryListRequest, LibraryOrigin, MemoryKind, NoteLinkRef,
-    Phase, PhaseResting, RelationKind, Session, SessionController, SessionEvent, SessionEventType,
+    ActorKind, AgentRole, EntityKind, EntityLinkListRequest, EntityRef, ExecutionPolicy, Issue, LibraryListRequest, LibraryOrigin, MemoryKind, MessageKind,
+    NoteLinkRef, Phase, PhaseResting, RelationKind, Session, SessionController, SessionEvent, SessionEventType,
 };
 
 use super::Service;
-use super::channel::{ChannelWriteTx as _, NewMessage, ParticipantRow, SearchParams, SqlChannelWriteTx};
+use super::channel::{NewMessage, ParticipantRow, SearchParams};
 use super::memory::NewMemory;
 
 async fn sqlite_explain_lines(svc: &Service, sql: &str) -> Vec<String> {
@@ -77,7 +77,7 @@ fn make_session(id: &str, hired_at: i64) -> Session {
     }
 }
 
-fn make_participant(id: &str, kind: &str, name: &str, agent_id: Option<&str>) -> ParticipantRow {
+fn make_participant(id: &str, kind: ActorKind, name: &str, agent_id: Option<&str>) -> ParticipantRow {
     ParticipantRow::directory(id, kind, name, agent_id.map(str::to_owned), 1_000)
 }
 
@@ -89,9 +89,12 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     let svc = Service::open(dir.path()).await.unwrap();
 
     // Seed enough representative rows so SQLite's planner uses indexes cleanly after ANALYZE.
-    svc.channel.upsert_participant(&make_participant("user", "user", "User", None)).await.unwrap();
     svc.channel
-        .upsert_participant(&make_participant("bot", "agent", "Bot", Some("coder")))
+        .upsert_participant(&make_participant("user", ActorKind::User, "User", None))
+        .await
+        .unwrap();
+    svc.channel
+        .upsert_participant(&make_participant("bot", ActorKind::Agent, "Bot", Some("coder")))
         .await
         .unwrap();
     svc.channel.create_channel("c1", true, "general", None, None, 1_000).await.unwrap();
@@ -115,10 +118,10 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
             id: &id,
             channel_id: "c1",
             sender: if is_bot { "bot" } else { "user" },
-            sender_kind: if is_bot { "agent" } else { "user" },
+            sender_kind: if is_bot { ActorKind::Agent } else { ActorKind::User },
             sender_name: if is_bot { "Bot" } else { "User" },
             sender_agent: is_bot.then_some("coder"),
-            kind: if i % 20 == 0 { "report" } else { "chat" },
+            kind: if i % 20 == 0 { MessageKind::Report } else { MessageKind::Chat },
             body: &body,
             meta,
             system_code: None,
@@ -359,9 +362,12 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
 
     // 3. Channel messages: verify explicit has_file / has_image / has_link columns + FTS5/pg_trgm ASCII & CJK search
     //    plus edit_message & delete_message keeping flags and FTS index synchronized.
-    svc.channel.upsert_participant(&make_participant("user", "user", "User", None)).await.unwrap();
     svc.channel
-        .upsert_participant(&make_participant("bot", "agent", "Bot", Some("coder")))
+        .upsert_participant(&make_participant("user", ActorKind::User, "User", None))
+        .await
+        .unwrap();
+    svc.channel
+        .upsert_participant(&make_participant("bot", ActorKind::Agent, "Bot", Some("coder")))
         .await
         .unwrap();
     svc.channel.create_channel("c-perf", true, "perf", None, None, 1_000).await.unwrap();
@@ -387,10 +393,10 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
                     id: &id,
                     channel_id: "c-perf",
                     sender: "bot",
-                    sender_kind: "agent",
+                    sender_kind: ActorKind::Agent,
                     sender_name: "Bot",
                     sender_agent: Some("coder"),
-                    kind: "chat",
+                    kind: MessageKind::Chat,
                     body: &body,
                     meta,
                     system_code: None,
@@ -438,12 +444,11 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
 
     // Edit m-0030 to add a link and searchable text, verifying triggers + has_link stay in sync.
     let tx = svc.begin_tx().await.unwrap();
-    let mut write_tx = Box::new(SqlChannelWriteTx::new(std::sync::Arc::new(svc.clone()), tx));
-    write_tx
-        .edit_message("m-0030", "Updated with https://docs.vibevalley.dev edited-marker", 60_000, 999)
+    svc.channel
+        .edit_message_in_tx(&tx, "m-0030", "Updated with https://docs.vibevalley.dev edited-marker", 60_000, 999)
         .await
         .unwrap();
-    write_tx.commit().await.unwrap();
+    svc.commit_tx(tx).await.unwrap();
 
     assert_eq!(
         svc.channel
@@ -487,7 +492,7 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
         let id = format!("att-lib-{i:03}");
         let name = if i == 12 { "architecture-blueprint-v2.png" } else { "asset.png" };
         svc.storage.insert_attachment(&id, name, "image/png", 1024, 80_000 + i).await.unwrap();
-        svc.note
+        svc.media
             .keep_library_item(
                 &id,
                 &LibraryOrigin::Uploaded {
@@ -500,7 +505,7 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
             .unwrap();
     }
     let lib_hits = svc
-        .note
+        .media
         .list_library_items(
             &LibraryListRequest {
                 origin: None,

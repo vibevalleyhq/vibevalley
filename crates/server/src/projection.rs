@@ -77,10 +77,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         match sources.board.projection_snapshot().await {
             Ok((raw_sessions, mut raw_issues)) => {
                 let issue_ids: Vec<String> = raw_issues.iter().map(|i| i.id.clone()).collect();
-                let (crons_res, pulls_res) = tokio::join!(
-                    sources.ctx.service.cron.cron_by_issue_map(),
-                    sources.ctx.service.issue.pulls_by_issue_map(&issue_ids),
-                );
+                let (crons_res, pulls_res) = tokio::join!(sources.ctx.service.cron.cron_by_issue_map(), sources.ctx.service.pull.by_issue_map(&issue_ids),);
                 let crons_by_issue = crons_res.unwrap_or_default();
                 let pulls_by_issue = pulls_res.unwrap_or_default();
                 for issue in &mut raw_issues {

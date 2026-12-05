@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use futures_util::FutureExt as _;
 use serde_json::Value;
-use tokio::sync::{Mutex as AsyncMutex, MutexGuard, mpsc};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 use v_core::sync::Mutex;
 use v_db::engine::{DbBackendKind, PostgresPoolConfig, SqlPool, SqlitePoolConfig, connect_sqlite_pool, connect_sqlite_url};
-use v_db::qb::SqlTx;
+use v_db::qb::{SharedTx, SqlTx};
 
 use super::live::LiveHub;
 use super::ops;
@@ -19,28 +19,7 @@ use crate::durable::{
 };
 
 /// Active SQL transaction exposed via `Tx::db_tx()` / `Tx::sql_tx()` for same-transaction domain writes.
-pub struct DbTx<'a> {
-    tx: &'a AsyncMutex<SqlTx>,
-    backend: DbBackendKind,
-}
-
-impl<'a> DbTx<'a> {
-    pub fn new(tx: &'a AsyncMutex<SqlTx>, backend: DbBackendKind) -> Self {
-        Self { tx, backend }
-    }
-
-    pub fn backend(&self) -> DbBackendKind {
-        self.backend
-    }
-
-    /// Acquires mutable access to the active [`SqlTx`].
-    ///
-    /// Drop the returned guard before calling durable `Tx` methods on the same transaction
-    /// to avoid re-locking.
-    pub async fn lock(&self) -> MutexGuard<'a, SqlTx> {
-        self.tx.lock().await
-    }
-}
+pub type DbTx = SharedTx;
 
 struct SqlInner {
     write_pool: Mutex<Option<SqlPool>>,
@@ -225,12 +204,12 @@ impl StorageBackend for SqlStorage {
     fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let pool = self.clone_read_pool()?;
-            let txn = AsyncMutex::new(SqlTx::begin_read(&pool).await?);
+            let txn = SharedTx::begin_read(&pool).await?;
             let outcome = {
                 let reader = SqlTxView(&txn);
                 std::panic::AssertUnwindSafe(op.call(&reader)).catch_unwind().await
             };
-            let txn = txn.into_inner();
+            let txn = txn.into_sql_tx();
             match outcome {
                 Ok(Ok(())) => {
                     txn.commit().await?;
@@ -257,14 +236,13 @@ impl StorageBackend for SqlStorage {
             let pool = self.clone_write_pool()?;
             self.0.hub.record_request();
 
-            let txn = AsyncMutex::new(SqlTx::begin_write(&pool).await?);
+            let txn = SharedTx::from_sql_tx(SqlTx::begin_write(&pool).await?);
             let now = self.now_ms();
             let outcome = {
                 let view = SqlTxView(&txn);
-                let db_tx = DbTx::new(&txn, self.0.backend);
-                std::panic::AssertUnwindSafe(op.call(&view, &view, Some(&db_tx), now)).catch_unwind().await
+                std::panic::AssertUnwindSafe(op.call(&view, &view, Some(&txn), now)).catch_unwind().await
             };
-            let txn = txn.into_inner();
+            let txn = txn.into_sql_tx();
 
             match outcome {
                 Ok(Ok(write_outcome)) => {
@@ -340,7 +318,7 @@ impl StorageBackend for SqlStorage {
     }
 }
 
-struct SqlTxView<'a>(&'a AsyncMutex<SqlTx>);
+struct SqlTxView<'a>(&'a SharedTx);
 
 impl SqlTxView<'_> {
     /// Wraps each write operation in a savepoint on PostgreSQL so a caught SQL
