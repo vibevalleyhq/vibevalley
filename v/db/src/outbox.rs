@@ -182,6 +182,31 @@ impl SqlOutbox {
         Ok(())
     }
 
+    /// Single-roundtrip parameterized SQL enqueue inside an open dual-backend [`crate::qb::SqlTx`].
+    pub async fn enqueue_in_tx(
+        &self,
+        tx: &mut crate::qb::SqlTx,
+        topic: &str,
+        payload_json: &str,
+        created_at: i64,
+        available_at: i64,
+    ) -> Result<i64, OutboxError> {
+        let sql = enqueue_outbox_sql(tx.backend(), &self.table)?;
+        crate::qb::query_scalar_params(
+            tx,
+            &sql,
+            &[
+                crate::qb::SqlVal::Text(topic.to_owned()),
+                crate::qb::SqlVal::Text(payload_json.to_owned()),
+                crate::qb::SqlVal::Int(available_at),
+                crate::qb::SqlVal::Int(created_at),
+            ],
+        )
+        .await
+        .map_err(|e| OutboxError::Store(e.to_string()))?
+        .ok_or_else(|| OutboxError::Store("outbox_item insert returned no row".into()))
+    }
+
     /// Single-roundtrip enqueue inside an open `sqlx` SQLite transaction.
     pub async fn enqueue_in_sqlite_tx(
         &self,

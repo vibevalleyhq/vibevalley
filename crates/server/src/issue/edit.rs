@@ -186,16 +186,21 @@ impl Board {
                 self.ctx.service.link.replace_issue_relations(&updated_id, &relations, "user:self", at).await?;
             }
             if update_repo {
-                let link_svc = self.ctx.service.link.clone();
+                let link_svc = &self.ctx.service.link;
                 let iid = updated_id.clone();
                 self.ctx
                     .service
-                    .transaction::<_, crate::service::DbError>(move |tx| {
-                        Box::pin(async move {
-                            link_svc
-                                .sync_primary_project_in_tx(tx, &vibevalley_protocol::EntityRef::Issue { id: iid }, next_repo.as_deref(), "user:self", at)
-                                .await
-                        })
+                    .tx()
+                    .once(|tx| async move {
+                        link_svc
+                            .sync_primary_project_in_tx(
+                                tx.conn(),
+                                &vibevalley_protocol::EntityRef::Issue { id: iid },
+                                next_repo.as_deref(),
+                                "user:self",
+                                at,
+                            )
+                            .await
                     })
                     .await?;
             }

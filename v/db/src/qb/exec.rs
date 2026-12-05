@@ -29,11 +29,31 @@ pub enum QbError {
     RevisionConflict { table: &'static str, expected: i64, actual: Option<i64> },
 }
 
+impl QbError {
+    /// Returns `true` when the underlying database rejected a write due to a `UNIQUE` / primary-key constraint.
+    pub fn is_unique_violation(&self) -> bool {
+        let Self::Sqlx(sqlx::Error::Database(db_err)) = self else {
+            return false;
+        };
+        db_err.is_unique_violation() || db_err.code().is_some_and(|c| matches!(c.as_ref(), "1555" | "2067" | "23505"))
+    }
+
+    /// Returns `true` when the underlying database rejected a write due to a `FOREIGN KEY` constraint.
+    pub fn is_foreign_key_violation(&self) -> bool {
+        let Self::Sqlx(sqlx::Error::Database(db_err)) = self else {
+            return false;
+        };
+        db_err.is_foreign_key_violation() || db_err.code().is_some_and(|c| matches!(c.as_ref(), "787" | "23503"))
+    }
+}
+
 impl Reportable for QbError {
     fn error_class(&self) -> ErrorClass {
         match self {
             Self::RowNotFound => ErrorClass::NotFound,
             Self::RevisionConflict { .. } => ErrorClass::Conflict,
+            Self::Sqlx(_) if self.is_unique_violation() => ErrorClass::Conflict,
+            Self::Sqlx(_) if self.is_foreign_key_violation() => ErrorClass::InvalidInput,
             Self::Build(_) | Self::Codec(_) => ErrorClass::InvalidInput,
             Self::Sqlx(_) => ErrorClass::Internal,
         }
@@ -142,6 +162,51 @@ impl SqlTx {
             SqlTxInner::Postgres(tx) => tx.rollback().await?,
         }
         Ok(())
+    }
+}
+
+/// Interior-mutable transaction handle wrapping [`SqlTx`] behind a `tokio::sync::Mutex` so shared
+/// `&SharedTx` references compose across domain services and `v-agent` durable storage.
+pub struct SharedTx {
+    inner: tokio::sync::Mutex<SqlTx>,
+    backend: DbBackendKind,
+}
+
+impl SharedTx {
+    pub fn from_sql_tx(tx: SqlTx) -> Self {
+        let backend = tx.backend();
+        Self {
+            inner: tokio::sync::Mutex::new(tx),
+            backend,
+        }
+    }
+
+    pub async fn begin_write(pool: &SqlPool) -> Result<Self, QbError> {
+        SqlTx::begin_write(pool).await.map(Self::from_sql_tx)
+    }
+
+    pub async fn begin_read(pool: &SqlPool) -> Result<Self, QbError> {
+        SqlTx::begin_read(pool).await.map(Self::from_sql_tx)
+    }
+
+    pub async fn lock(&self) -> tokio::sync::MutexGuard<'_, SqlTx> {
+        self.inner.lock().await
+    }
+
+    pub fn backend(&self) -> DbBackendKind {
+        self.backend
+    }
+
+    pub fn into_sql_tx(self) -> SqlTx {
+        self.inner.into_inner()
+    }
+
+    pub async fn commit(self) -> Result<(), QbError> {
+        self.inner.into_inner().commit().await
+    }
+
+    pub async fn rollback(self) -> Result<(), QbError> {
+        self.inner.into_inner().rollback().await
     }
 }
 

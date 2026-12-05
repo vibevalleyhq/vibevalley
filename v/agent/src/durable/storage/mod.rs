@@ -116,7 +116,7 @@ pub trait WriteAsyncOp<'env>: Send {
         &'tx mut self,
         ops: &'tx dyn StorageRead,
         write: &'tx dyn StorageWrite,
-        db_tx: Option<&'tx DbTx<'tx>>,
+        db_tx: Option<&'tx DbTx>,
         now_ms: i64,
     ) -> BoxFuture<'tx, Result<WriteOutcome>>
     where

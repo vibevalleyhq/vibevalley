@@ -5,10 +5,10 @@ use std::sync::Arc;
 use v_db::{IntoExec, RowSetter, table};
 use vibevalley_protocol::{Memory, MemoryKind};
 
-pub use vibevalley_agent::store_types::NewMemory;
+pub use vibevalley_core::store_types::NewMemory;
 
+use super::MAX_SQL_BIND_PARAMS;
 use super::sql::ReborrowExec;
-use super::{MAX_SQL_BIND_PARAMS, with_write_tx};
 use crate::db::entity::memory;
 use crate::db::enums::{DbActorKind, DbMemoryKind};
 use crate::db::{Database, DbResult, Tx};
@@ -228,28 +228,30 @@ impl MemoryService {
     /// Atomically inserts `entry` and marks any overlapping active memory in the same scope
     /// with `replaced_by = Some(entry.id)` inside a single write transaction.
     pub async fn insert_superseding(&self, entry: &NewMemory, overlaps: impl Fn(&Memory) -> bool + Send) -> DbResult<Vec<String>> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            let candidates = list_active_scope_impl(&mut *guard, &entry.agent, entry.kind, &entry.scope, entry.repo.as_deref()).await?;
-            let superseded_ids: Vec<String> = candidates.iter().filter(|m| overlaps(m)).map(|m| m.id.clone()).collect();
-            insert_impl(&mut *guard, entry).await?;
-            if !superseded_ids.is_empty() {
-                mark_replaced_by_impl(&mut *guard, &superseded_ids, &entry.id, entry.created_at).await?;
-            }
-            Ok(superseded_ids)
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let candidates = list_active_scope_impl(&mut *guard, &entry.agent, entry.kind, &entry.scope, entry.repo.as_deref()).await?;
+                let superseded_ids: Vec<String> = candidates.iter().filter(|m| overlaps(m)).map(|m| m.id.clone()).collect();
+                insert_impl(&mut *guard, entry).await?;
+                if !superseded_ids.is_empty() {
+                    mark_replaced_by_impl(&mut *guard, &superseded_ids, &entry.id, entry.created_at).await?;
+                }
+                Ok(superseded_ids)
+            })
+            .await
     }
 
     /// Atomically replaces all non-user notes for `agent` with `notes`.
     pub async fn rewrite_agent_notes(&self, agent: &str, notes: &[NewMemory]) -> DbResult<usize> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            delete_agent_notes_impl(&mut *guard, agent).await?;
-            insert_many_impl(&mut *guard, notes).await?;
-            Ok(notes.len())
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                delete_agent_notes_impl(&mut *guard, agent).await?;
+                insert_many_impl(&mut *guard, notes).await?;
+                Ok(notes.len())
+            })
+            .await
     }
 
     pub async fn record_recalled(&self, ids: &[String], at: i64) -> DbResult<u64> {

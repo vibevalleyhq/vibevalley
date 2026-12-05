@@ -171,54 +171,25 @@ impl QueryValue {
     }
 }
 
-impl From<&str> for QueryValue {
-    fn from(value: &str) -> Self {
-        Self::Text(value.to_owned())
-    }
+macro_rules! impl_query_from {
+    ($($src:ty => |$v:ident| $expr:expr),+ $(,)?) => {
+        $(impl From<$src> for QueryValue { fn from($v: $src) -> Self { $expr } })+
+    };
 }
 
-impl From<String> for QueryValue {
-    fn from(value: String) -> Self {
-        Self::Text(value)
-    }
-}
-
-impl From<i64> for QueryValue {
-    fn from(value: i64) -> Self {
-        Self::Int(value)
-    }
-}
-
-impl From<i32> for QueryValue {
-    fn from(value: i32) -> Self {
-        Self::Int(i64::from(value))
-    }
-}
-
-impl From<bool> for QueryValue {
-    fn from(value: bool) -> Self {
-        Self::Bool(value)
-    }
-}
-
-impl From<Vec<String>> for QueryValue {
-    fn from(value: Vec<String>) -> Self {
-        Self::TextList(value)
-    }
-}
-
-impl From<Vec<i64>> for QueryValue {
-    fn from(value: Vec<i64>) -> Self {
-        Self::IntList(value)
-    }
-}
+impl_query_from!(
+    &str => |v| Self::Text(v.to_owned()),
+    String => |v| Self::Text(v),
+    i64 => |v| Self::Int(v),
+    i32 => |v| Self::Int(i64::from(v)),
+    bool => |v| Self::Bool(v),
+    Vec<String> => |v| Self::TextList(v),
+    Vec<i64> => |v| Self::IntList(v),
+);
 
 impl<T: Into<Self>> From<Option<T>> for QueryValue {
     fn from(value: Option<T>) -> Self {
-        match value {
-            Some(v) => v.into(),
-            None => Self::Null,
-        }
+        value.map_or(Self::Null, Into::into)
     }
 }
 
@@ -227,59 +198,23 @@ pub trait ColValue<T> {
     fn into_query_value(self) -> QueryValue;
 }
 
-impl ColValue<&'static str> for &str {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Text(self.to_owned())
-    }
+macro_rules! impl_col_value {
+    ($(($col:ty, $src:ty) => |$v:ident| $expr:expr),+ $(,)?) => {
+        $(impl ColValue<$col> for $src { fn into_query_value(self) -> QueryValue { let $v = self; $expr } })+
+    };
 }
 
-impl ColValue<&'static str> for String {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Text(self)
-    }
-}
-
-impl ColValue<&'static str> for &String {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Text(self.clone())
-    }
-}
-
-impl ColValue<String> for &str {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Text(self.to_owned())
-    }
-}
-
-impl ColValue<String> for String {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Text(self)
-    }
-}
-
-impl ColValue<String> for &String {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Text(self.clone())
-    }
-}
-
-impl ColValue<i64> for i64 {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Int(self)
-    }
-}
-
-impl ColValue<i64> for i32 {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Int(i64::from(self))
-    }
-}
-
-impl ColValue<bool> for bool {
-    fn into_query_value(self) -> QueryValue {
-        QueryValue::Bool(self)
-    }
-}
+impl_col_value!(
+    (&'static str, &str) => |v| QueryValue::Text(v.to_owned()),
+    (&'static str, String) => |v| QueryValue::Text(v),
+    (&'static str, &String) => |v| QueryValue::Text(v.clone()),
+    (String, &str) => |v| QueryValue::Text(v.to_owned()),
+    (String, String) => |v| QueryValue::Text(v),
+    (String, &String) => |v| QueryValue::Text(v.clone()),
+    (i64, i64) => |v| QueryValue::Int(v),
+    (i64, i32) => |v| QueryValue::Int(i64::from(v)),
+    (bool, bool) => |v| QueryValue::Bool(v),
+);
 
 /// Associates a typed [`Col`] marker `T` with accepted `IN (...)` list values.
 pub trait ColListValue<T> {
@@ -649,6 +584,38 @@ pub struct QuerySpec {
     pub cursor: Option<String>,
 }
 
+macro_rules! impl_where_ops {
+    ($push:ident) => {
+        pub fn where_eq(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::eq(col, val)))
+        }
+        pub fn where_ne(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::ne(col, val)))
+        }
+        pub fn where_gt(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::gt(col, val)))
+        }
+        pub fn where_gte(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::gte(col, val)))
+        }
+        pub fn where_lt(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::lt(col, val)))
+        }
+        pub fn where_lte(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::lte(col, val)))
+        }
+        pub fn where_starts_with(self, col: &'static str, prefix: impl Into<String>) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::starts_with(col, prefix)))
+        }
+        pub fn where_is_null(self, col: &'static str) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::is_null(col)))
+        }
+        pub fn where_is_not_null(self, col: &'static str) -> Self {
+            self.$push(Predicate::Leaf(FilterExpr::is_not_null(col)))
+        }
+    };
+}
+
 impl QuerySpec {
     pub fn new() -> Self {
         Self::default()
@@ -664,44 +631,10 @@ impl QuerySpec {
         self
     }
 
-    pub fn where_eq(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.filter(FilterExpr::eq(col, val))
-    }
-
-    pub fn where_ne(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.filter(FilterExpr::ne(col, val))
-    }
-
-    pub fn where_gt(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.filter(FilterExpr::gt(col, val))
-    }
-
-    pub fn where_gte(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.filter(FilterExpr::gte(col, val))
-    }
-
-    pub fn where_lt(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.filter(FilterExpr::lt(col, val))
-    }
-
-    pub fn where_lte(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.filter(FilterExpr::lte(col, val))
-    }
+    impl_where_ops!(where_pred);
 
     pub fn where_in(self, col: &'static str, vals: impl Into<QueryValue>) -> Self {
         self.filter(FilterExpr::is_in(col, vals))
-    }
-
-    pub fn where_starts_with(self, col: &'static str, prefix: impl Into<String>) -> Self {
-        self.filter(FilterExpr::starts_with(col, prefix))
-    }
-
-    pub fn where_is_null(self, col: &'static str) -> Self {
-        self.filter(FilterExpr::is_null(col))
-    }
-
-    pub fn where_is_not_null(self, col: &'static str) -> Self {
-        self.filter(FilterExpr::is_not_null(col))
     }
 
     /// Conditionally transforms this specification when `condition` is `true`.
@@ -926,41 +859,7 @@ impl SqlQueryBuilder {
         self
     }
 
-    pub fn where_eq(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::eq(col, val)))
-    }
-
-    pub fn where_ne(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::ne(col, val)))
-    }
-
-    pub fn where_gt(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::gt(col, val)))
-    }
-
-    pub fn where_gte(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::gte(col, val)))
-    }
-
-    pub fn where_lt(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::lt(col, val)))
-    }
-
-    pub fn where_lte(self, col: &'static str, val: impl Into<QueryValue>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::lte(col, val)))
-    }
-
-    pub fn where_starts_with(self, col: &'static str, prefix: impl Into<String>) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::starts_with(col, prefix)))
-    }
-
-    pub fn where_is_null(self, col: &'static str) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::is_null(col)))
-    }
-
-    pub fn where_is_not_null(self, col: &'static str) -> Self {
-        self.where_pred(Predicate::Leaf(FilterExpr::is_not_null(col)))
-    }
+    impl_where_ops!(where_pred);
 
     /// Adds a `col IN (...)` predicate.
     ///

@@ -162,7 +162,7 @@ impl Orchestrator {
             return Ok(true);
         }
         let settle_id = mail_entry.as_ref().map(|e| e.id);
-        let actor = actor_of(&c.row.sender_kind, c.row.sender_agent.as_deref(), &c.row.sender_id, Some(&c.row.sender_name));
+        let actor = actor_of(c.row.sender_kind, c.row.sender_agent.as_deref(), &c.row.sender_id, Some(&c.row.sender_name));
         let meta = meta_of(c.row.meta.as_deref());
         let from_user = matches!(actor, Actor::User { .. });
         let mut picked_note = String::new();

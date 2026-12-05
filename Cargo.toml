@@ -74,6 +74,8 @@ semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 sha2 = "0.11.2"
+# SQLite is the mandatory local baseline everywhere (CLI/machine node, shell, single-user server);
+# `postgres` is strictly optional and enabled ONLY by `vibevalley-server/postgres` for enterprise deployments.
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "derive", "runtime-tokio"] }
 subtle = "2.6.1"
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }

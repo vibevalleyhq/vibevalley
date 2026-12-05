@@ -75,12 +75,11 @@ impl MemoryHost for ServerMemoryHost {
         let service = self.0.service.clone();
         Box::pin(async move {
             service
-                .transaction(|tx| {
-                    let service = service.clone();
-                    let agent = agent.clone();
-                    let entry = entry.clone();
-                    let next_forgotten = next_forgotten.clone();
-                    Box::pin(async move {
+                .tx()
+                .once(|tx| {
+                    let service = &service;
+                    async move {
+                        let tx = tx.conn();
                         if let Some(entry) = &entry {
                             service.memory.upsert_issue_memory_in_tx(tx, entry).await?;
                         }
@@ -90,7 +89,7 @@ impl MemoryHost for ServerMemoryHost {
                             service.memory.delete_many_in_tx(tx, &agent, &to_forget).await?;
                         }
                         Ok::<_, crate::service::DbError>(())
-                    })
+                    }
                 })
                 .await
                 .map_err(|e| e.to_string())

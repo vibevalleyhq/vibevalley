@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::db::column::DbJson;
 use crate::db::enums::{DbPublishPlatform, DbPullRequestState};
+use v_db::Json;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,7 +26,7 @@ v_db::sql_table! {
         pub issue_id: Option<String>,
         pub check_fingerprint: String,
         pub check_revision: i64,
-        pub known_events: DbJson<Vec<KnownPullEvent>>,
+        pub known_events: Json<Vec<KnownPullEvent>>,
         pub created_at: i64,
         pub updated_at: i64,
     }

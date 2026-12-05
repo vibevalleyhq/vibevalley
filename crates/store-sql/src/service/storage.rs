@@ -4,12 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use v_db::{IntoExec, RawQuery, SqlVal, query_all, query_optional, table};
+use v_db::{IntoExec, Json, RawQuery, SqlVal, query_all, query_optional, table};
 use vibevalley_protocol::{Attachment, MediaInput, MediaInputPhase, MediaInputRequest};
 
 use super::sql::ReborrowExec;
-use super::with_write_tx;
-use crate::db::column::DbJson;
 use crate::db::entity::{attachment, media_input, media_input_pin, media_library_item};
 use crate::db::enums::DbMediaInputPhase;
 use crate::db::{Database, DbError, DbResult, Tx};
@@ -98,7 +96,7 @@ async fn create_media_input_impl(mut db: impl ReborrowExec, id: &str, req: &Medi
     table(media_input::TABLE)
         .insert(|s| {
             s.set(media_input::cols::id, id)
-                .set(media_input::cols::metadata, DbJson(req.clone()))
+                .set(media_input::cols::metadata, Json(req.clone()))
                 .set(media_input::cols::size, req.size)
                 .set(media_input::cols::phase, DbMediaInputPhase::Reserved)
                 .set(media_input::cols::hash, Option::<String>::None)
@@ -205,16 +203,17 @@ impl StorageService {
         max_entries: i64,
         max_bytes: i64,
     ) -> DbResult<Option<MediaInput>> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            let quota = media_input_quota_impl(&mut *guard).await?;
-            if quota.entries >= max_entries || quota.bytes + req.size > max_bytes {
-                return Ok(None);
-            }
-            let created = create_media_input_impl(&mut *guard, id, req, created_at, expires_at).await?;
-            Ok(Some(created))
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let quota = media_input_quota_impl(&mut *guard).await?;
+                if quota.entries >= max_entries || quota.bytes + req.size > max_bytes {
+                    return Ok(None);
+                }
+                let created = create_media_input_impl(&mut *guard, id, req, created_at, expires_at).await?;
+                Ok(Some(created))
+            })
+            .await
     }
 
     pub async fn set_media_input_phase(&self, id: &str, phase: MediaInputPhase) -> DbResult<()> {
@@ -402,10 +401,11 @@ impl StorageService {
         if ids.is_empty() {
             return Ok(0);
         }
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            super::delete_by_ids_chunked(&mut *guard, attachment::TABLE, attachment::cols::id, ids).await
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                super::delete_by_ids_chunked(&mut *guard, attachment::TABLE, attachment::cols::id, ids).await
+            })
+            .await
     }
 }

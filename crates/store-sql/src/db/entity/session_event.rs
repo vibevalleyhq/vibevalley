@@ -1,6 +1,6 @@
 use vibevalley_protocol::SessionEvent;
 
-use crate::db::column::DbJson;
+use v_db::Json;
 
 v_db::sql_table! {
     pub cols ("session_event") -> Row {
@@ -8,7 +8,7 @@ v_db::sql_table! {
         pub seq: i64,
         pub run_id: Option<String>,
         pub event_type: Option<String>,
-        pub payload: DbJson<SessionEvent>,
+        pub payload: Json<SessionEvent>,
     }
 }
 

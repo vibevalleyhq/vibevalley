@@ -12,7 +12,7 @@ use super::snapshot::{self, GitHubCheck, actions_job_of, checks_fingerprint, che
 use crate::context::Context;
 use crate::issue::types::best_pull_for_issue;
 use crate::issue::{Board, BoardConfig, NewIssue};
-use crate::service::issue::{PullRecord, UpsertPullInput};
+use crate::service::pull::{PullRecord, UpsertPullInput};
 
 async fn test_context(dir: &Path) -> Arc<Context> {
     Context::test_in(dir).await

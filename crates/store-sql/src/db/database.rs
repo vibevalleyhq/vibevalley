@@ -1,6 +1,4 @@
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,49 +10,13 @@ pub use v_db::engine::{
 use v_db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool, redact_db_url};
 use v_db::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
 use v_db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
-use v_db::{SqlTx, SqlVal, exec_raw_sql, query_all, query_optional, query_scalar, query_scalar_params};
-use vibevalley_core::SliceMask;
+use v_db::{SharedTx, SqlVal, exec_raw_sql, query_all, query_optional, query_scalar, query_scalar_params};
 
 use super::migration::{BASELINE_MIGRATION_VERSION, SERVER_MIGRATIONS_TABLE};
 use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
 
-/// Active database transaction passed to `*_in_tx` methods on `crate::service::Service` sub-services.
-///
-/// Wraps [`SqlTx`] behind a `tokio::sync::Mutex` so shared `&Tx` references can execute sequential
-/// queries across service boundaries without changing public `*_in_tx(&self, tx: &Tx, ...)` signatures.
-pub struct Tx {
-    inner: tokio::sync::Mutex<SqlTx>,
-    backend: DbBackend,
-}
-
-impl Tx {
-    pub(crate) fn new(tx: SqlTx) -> Self {
-        let backend = tx.backend();
-        Self {
-            inner: tokio::sync::Mutex::new(tx),
-            backend,
-        }
-    }
-
-    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, SqlTx> {
-        self.inner.lock().await
-    }
-
-    pub(crate) fn backend(&self) -> DbBackend {
-        self.backend
-    }
-
-    pub async fn commit(self) -> DbResult<()> {
-        self.inner.into_inner().commit().await.map_err(DbError::from)
-    }
-
-    pub async fn rollback(self) -> DbResult<()> {
-        self.inner.into_inner().rollback().await.map_err(DbError::from)
-    }
-}
-
-/// Boxed `Send` future used by transaction callbacks.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+/// Shared dual-backend transaction handle (`v_db::SharedTx`) passed to `*_in_tx` methods across domain services.
+pub type Tx = SharedTx;
 
 const READ_POOL_MAX_CONNECTIONS: u32 = 6;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
@@ -169,8 +131,8 @@ enum DbBackendState {
 /// - On SQLite: split WAL-mode pools built by `v_db::engine` (`write_pool` max=1,
 ///   `read_pool` max=6 read-only).
 /// - On PostgreSQL: shared pooled `SqlPool` built by `v_db::engine`.
-/// - Mechanism tables (`seq_counter`, `outbox_item`) run directly on `kit::db::seq::SeqAllocator`
-///   and `kit::queue::outbox::SqlOutbox`.
+/// - Mechanism tables (`seq_counter`, `outbox_item`) run directly on `v_db::SeqAllocator`
+///   and `v_db::SqlOutbox`.
 pub struct Database {
     config: DatabaseConfig,
     backend_state: DbBackendState,
@@ -178,7 +140,7 @@ pub struct Database {
     write_pool: SqlPool,
     seq: SeqAllocator,
     sql_outbox: SqlOutbox,
-    durable: Mutex<Option<v_agent::durable::Store>>,
+    durable: v_agent::durable::Store,
     metrics: Arc<QueryMetrics>,
     optimize_cancel: CancellationToken,
     optimize_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -284,6 +246,10 @@ impl Database {
 
         let seq = SeqAllocator::new(write_pool.clone());
         let sql_outbox = SqlOutbox::with_options(write_pool.clone(), read_pool.clone(), DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::LockedUntilColumn)?;
+        let durable_read = matches!(backend_state, DbBackendState::Sqlite { .. }).then(|| read_pool.clone());
+        let durable = v_agent::durable::Store::from_sql_pools(write_pool.clone(), durable_read, v_agent::durable::now_ms)
+            .await
+            .map_err(|e| DbError::custom(e.to_string()))?;
 
         let optimize_cancel = CancellationToken::new();
         let optimize_task = if matches!(backend_state, DbBackendState::Sqlite { .. }) {
@@ -313,7 +279,7 @@ impl Database {
             write_pool,
             seq,
             sql_outbox,
-            durable: Mutex::new(None),
+            durable,
             metrics: Arc::new(QueryMetrics::default()),
             optimize_cancel,
             optimize_task: Mutex::new(optimize_task),
@@ -364,24 +330,9 @@ impl Database {
         }
     }
 
-    /// Returns the process-wide `durable::Store` handle backed by this [`Database`].
-    pub async fn durable(&self) -> v_agent::durable::Result<v_agent::durable::Store> {
-        if let Some(store) = self.durable.lock().clone() {
-            return Ok(store);
-        }
-        let store = match &self.backend_state {
-            DbBackendState::Sqlite { .. } => {
-                v_agent::durable::Store::from_sql_pools(self.write_pool.clone(), Some(self.read_pool.clone()), v_agent::durable::now_ms).await?
-            }
-            #[cfg(feature = "postgres")]
-            DbBackendState::Postgres => v_agent::durable::Store::from_sql_pools(self.write_pool.clone(), None, v_agent::durable::now_ms).await?,
-        };
-        let mut slot = self.durable.lock();
-        if let Some(existing) = slot.as_ref() {
-            return Ok(existing.clone());
-        }
-        *slot = Some(store.clone());
-        Ok(store)
+    /// Returns the lock-free `durable::Store` handle backed by this [`Database`].
+    pub fn durable(&self) -> &v_agent::durable::Store {
+        &self.durable
     }
 
     /// Coordinated async database shutdown: closes the durable store handle, then closes
@@ -392,10 +343,7 @@ impl Database {
         if let Some(handle) = handle {
             let _ = handle.await;
         }
-        let store = self.durable.lock().take();
-        if let Some(store) = store {
-            let _ = store.close().await;
-        }
+        let _ = self.durable.close().await;
         match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
                 self.read_pool.close().await;
@@ -412,53 +360,6 @@ impl Database {
     /// Opens an explicit write transaction (`BEGIN IMMEDIATE` on SQLite).
     pub async fn begin_tx(&self) -> DbResult<Tx> {
         begin_write_tx(&self.write_pool).await
-    }
-
-    /// Runs an async write transaction, committing on `Ok` and rolling back on `Err`.
-    pub async fn transaction<T, E>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<T, E>> + Send) -> Result<T, E>
-    where
-        E: From<DbError>,
-    {
-        self.transaction_with(E::from, f).await
-    }
-
-    /// Runs an async write transaction like [`Self::transaction`] with an explicit [`DbError`] mapper.
-    pub async fn transaction_with<T, E>(
-        &self,
-        mut map_err: impl FnMut(DbError) -> E,
-        f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<T, E>> + Send,
-    ) -> Result<T, E> {
-        let tx = begin_write_tx(&self.write_pool).await.map_err(&mut map_err)?;
-        match f(&tx).await {
-            Ok(val) => {
-                commit_tx(tx).await.map_err(map_err)?;
-                Ok(val)
-            }
-            Err(err) => {
-                let _ = rollback_tx(tx).await;
-                Err(err)
-            }
-        }
-    }
-
-    /// Runs an async write transaction whose closure returns `(T, SliceMask)`.
-    /// Commits only on `Ok` and rolls back on `Err`, guaranteeing dirty slice masks are
-    /// never surfaced from a failed or rolled-back transaction.
-    pub async fn write_dirty<T, E>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send) -> Result<(T, SliceMask), E>
-    where
-        E: From<DbError>,
-    {
-        let tx = begin_write_tx(&self.write_pool).await.map_err(E::from)?;
-        match f(&tx).await {
-            Ok((val, dirty)) => {
-                commit_tx(tx).await.map_err(E::from)?;
-                Ok((val, dirty))
-            }
-            Err(err) => {
-                let _ = rollback_tx(tx).await;
-                Err(err)
-            }
-        }
     }
 
     /// Atomically allocates the next monotonic counter value strictly above `at_least`
@@ -502,23 +403,23 @@ impl v_db::TxBackend for Database {
 
 /// Commits an explicit [`Tx`] opened via [`Database::begin_tx`].
 pub async fn commit_tx(tx: Tx) -> DbResult<()> {
-    tx.commit().await
+    tx.commit().await.map_err(DbError::from)
 }
 
 /// Rolls back an explicit [`Tx`] opened via [`Database::begin_tx`].
 pub async fn rollback_tx(tx: Tx) -> DbResult<()> {
-    tx.rollback().await
+    tx.rollback().await.map_err(DbError::from)
 }
 
 /// Opens a read transaction pinning a single consistent snapshot across multiple queries
 /// (`BEGIN` deferred on SQLite WAL, `BEGIN TRANSACTION READ ONLY` on PostgreSQL).
 pub(crate) async fn begin_read_tx(pool: &SqlPool) -> DbResult<Tx> {
-    SqlTx::begin_read(pool).await.map(Tx::new).map_err(DbError::from)
+    SharedTx::begin_read(pool).await.map_err(DbError::from)
 }
 
 /// Opens a write transaction, using `BEGIN IMMEDIATE` on SQLite so writers serialize at begin.
 pub(crate) async fn begin_write_tx(pool: &SqlPool) -> DbResult<Tx> {
-    SqlTx::begin_write(pool).await.map(Tx::new).map_err(DbError::from)
+    SharedTx::begin_write(pool).await.map_err(DbError::from)
 }
 
 #[cfg(feature = "postgres")]
@@ -552,8 +453,6 @@ pub mod test_pg {
             let temp_dir = std::env::temp_dir().join(format!("vv-pg-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&temp_dir).ok()?;
             let data_dir = temp_dir.join("pgdata");
-            let sock_dir = temp_dir.join("sock");
-            std::fs::create_dir_all(&sock_dir).ok()?;
 
             let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
             let port = listener.local_addr().ok()?.port();
@@ -568,8 +467,7 @@ pub mod test_pg {
             assert!(init.status.success(), "initdb failed: {}", String::from_utf8_lossy(&init.stderr));
 
             let conf = format!(
-                "\nlisten_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = '{}'\nfsync = off\nsynchronous_commit = off\nfull_page_writes = off\n",
-                sock_dir.display()
+                "\nlisten_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = '/tmp'\nfsync = off\nsynchronous_commit = off\nfull_page_writes = off\n"
             );
             std::fs::OpenOptions::new()
                 .append(true)
@@ -646,18 +544,19 @@ mod tests {
 
     use super::*;
     use crate::db::entity::channel::{self, cols as ch};
+    use crate::db::enums::{DbChannelNotify, DbChannelType};
 
     async fn insert_channel<'a>(db: impl IntoExec<'a>, id: &str, name: &str, default: bool, created_at: i64) -> DbResult<()> {
         table(channel::TABLE)
             .insert(|s| {
                 s.set(ch::id, id)
-                    .set(ch::channel_type, "channel")
+                    .set(ch::channel_type, DbChannelType::Channel)
                     .set(ch::is_default, default)
                     .set(ch::reply_count, 0_i64)
                     .set(ch::created_at, created_at)
                     .set(ch::name, Some(name))
                     .set(ch::revision, 1_i64)
-                    .set(ch::notify, "all")
+                    .set(ch::notify, DbChannelNotify::All)
             })
             .exec(db)
             .await?;

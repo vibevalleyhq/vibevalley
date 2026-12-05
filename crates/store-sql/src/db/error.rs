@@ -28,27 +28,6 @@ pub enum DbError {
 /// Result alias returned by [`crate::db::Database`] and `crate::service::*` methods.
 pub type DbResult<T> = Result<T, DbError>;
 
-pub(crate) fn is_unique_violation_err(err: &QbError) -> bool {
-    let QbError::Sqlx(sqlx_err) = err else {
-        return false;
-    };
-    let dbg = format!("{sqlx_err:?}");
-    dbg.contains("code: \"1555\"")
-        || dbg.contains("code: \"2067\"")
-        || dbg.contains("code: \"23505\"")
-        || dbg.contains("code: 1555")
-        || dbg.contains("code: 2067")
-        || dbg.contains("UNIQUE constraint failed")
-}
-
-pub(crate) fn is_fk_violation_err(err: &QbError) -> bool {
-    let QbError::Sqlx(sqlx_err) = err else {
-        return false;
-    };
-    let dbg = format!("{sqlx_err:?}");
-    dbg.contains("code: \"787\"") || dbg.contains("code: \"23503\"") || dbg.contains("code: 787") || dbg.contains("FOREIGN KEY constraint failed")
-}
-
 impl DbError {
     pub fn custom(message: impl Into<String>) -> Self {
         Self::Custom(message.into())
@@ -78,11 +57,11 @@ impl DbError {
     }
 
     pub fn is_unique_violation(&self) -> bool {
-        matches!(self, Self::Qb(err) if is_unique_violation_err(err))
+        matches!(self, Self::Qb(err) if err.is_unique_violation())
     }
 
     pub fn is_fk_violation(&self) -> bool {
-        matches!(self, Self::Qb(err) if is_fk_violation_err(err))
+        matches!(self, Self::Qb(err) if err.is_foreign_key_violation())
     }
 
     pub fn is_not_found(&self) -> bool {
@@ -117,11 +96,10 @@ impl From<DbError> for ApiError {
 impl Reportable for DbError {
     fn error_class(&self) -> ErrorClass {
         match self {
-            Self::RevisionConflict { .. } | Self::Qb(QbError::RevisionConflict { .. }) => ErrorClass::Conflict,
-            Self::Qb(err) if is_unique_violation_err(err) => ErrorClass::Conflict,
-            Self::Qb(err) if is_fk_violation_err(err) => ErrorClass::InvalidInput,
-            Self::NotFound(_) | Self::Qb(QbError::RowNotFound) => ErrorClass::NotFound,
-            Self::Qb(_) | Self::Custom(_) | Self::SchemaMismatch(_) => ErrorClass::Internal,
+            Self::RevisionConflict { .. } => ErrorClass::Conflict,
+            Self::Qb(err) => err.error_class(),
+            Self::NotFound(_) => ErrorClass::NotFound,
+            Self::Custom(_) | Self::SchemaMismatch(_) => ErrorClass::Internal,
         }
     }
 }
@@ -141,6 +119,12 @@ impl From<v_db::SeqError> for DbError {
 impl From<v_core::queue::OutboxError> for DbError {
     fn from(err: v_core::queue::OutboxError) -> Self {
         DbError::custom(err.to_string())
+    }
+}
+
+impl From<v_db::CodecError> for DbError {
+    fn from(err: v_db::CodecError) -> Self {
+        DbError::custom(err.0)
     }
 }
 

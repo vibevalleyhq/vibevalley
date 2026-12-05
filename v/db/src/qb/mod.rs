@@ -9,8 +9,8 @@ mod value;
 mod write;
 
 pub use exec::{
-    ExecRef, IntoExec, QbError, RawQuery, SqlTx, exec_raw_sql, exec_sql, fetch_all_sql, fetch_built_sql, fetch_optional_sql, query_all, query_optional,
-    query_scalar, query_scalar_params,
+    ExecRef, IntoExec, QbError, RawQuery, SharedTx, SqlTx, exec_raw_sql, exec_sql, fetch_all_sql, fetch_built_sql, fetch_optional_sql, query_all,
+    query_optional, query_scalar, query_scalar_params,
 };
 pub use row::{FromSqlCell, FromSqlRow, FromSqlValue, SqlRow, TableDef};
 pub use select::{TableQuery, table};

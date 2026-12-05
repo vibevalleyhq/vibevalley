@@ -314,7 +314,9 @@ mod journal_tests {
     #[test]
     fn localize_oar_error_maps_missing_api_key_with_typed_fix() {
         let (text, fix) = localize_oar_error("no API key is set for the model", Some(v_oar::ErrorCode::MissingApiKey));
-        assert_eq!(text, vibevalley_core::i18n::t("server.runtime.missingApiKey", &[]));
+        let zh = vibevalley_core::i18n::t_in("zh", "server.runtime.missingApiKey", &[]);
+        let en = vibevalley_core::i18n::t_in("en", "server.runtime.missingApiKey", &[]);
+        assert!(text == zh || text == en, "unexpected localized text: {text}");
         assert_eq!(fix, Some(vibevalley_protocol::Missing::DeepseekKey));
 
         let (plain_text, plain_fix) = localize_oar_error("exit status 1", None);

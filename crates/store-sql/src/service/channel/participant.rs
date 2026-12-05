@@ -2,18 +2,20 @@
 //! mentions, and read watermarks (`channel_participant`, `channel_mention`).
 
 use v_db::{IntoExec, table};
+use vibevalley_protocol::ActorKind;
 
 use super::super::sql::ReborrowExec;
 use super::{ChannelService, ParticipantRow};
 use crate::db::entity::channel_mention::{self, cols as mention_cols};
 use crate::db::entity::channel_participant::{self, cols};
+use crate::db::enums::DbActorKind;
 use crate::db::{DbResult, Tx};
 
 fn participant_row_from_model(r: channel_participant::Row) -> ParticipantRow {
     ParticipantRow {
         channel_id: r.channel_id,
         id: r.participant_id,
-        kind: r.kind,
+        kind: r.kind.into(),
         name: r.name,
         agent_id: r.agent_id,
         is_home: r.is_home,
@@ -25,20 +27,20 @@ fn participant_row_from_model(r: channel_participant::Row) -> ParticipantRow {
     }
 }
 
-fn infer_identity(participant_id: &str, dir: Option<ParticipantRow>, at: i64) -> (String, String, Option<String>, i64) {
+fn infer_identity(participant_id: &str, dir: Option<ParticipantRow>, at: i64) -> (ActorKind, String, Option<String>, i64) {
     if let Some(p) = dir {
         return (p.kind, p.name, p.agent_id, std::cmp::Ord::max(p.joined_at, at));
     }
     if participant_id == "user:self" || participant_id == "user" {
-        return ("user".into(), "用户".into(), None, at);
+        return (ActorKind::User, "用户".into(), None, at);
     }
     if let Some(agent) = participant_id.strip_prefix("agent:") {
-        return ("agent".into(), agent.to_owned(), Some(agent.to_owned()), at);
+        return (ActorKind::Agent, agent.to_owned(), Some(agent.to_owned()), at);
     }
     if participant_id == "system" {
-        return ("system".into(), "System".into(), None, at);
+        return (ActorKind::System, "System".into(), None, at);
     }
-    ("agent".into(), participant_id.to_owned(), None, at)
+    (ActorKind::Agent, participant_id.to_owned(), None, at)
 }
 
 async fn directory_row<'a>(db: impl IntoExec<'a>, participant_id: &str) -> DbResult<Option<ParticipantRow>> {
@@ -51,6 +53,7 @@ async fn directory_row<'a>(db: impl IntoExec<'a>, participant_id: &str) -> DbRes
 }
 
 async fn upsert_directory_and_optional_room_on(mut db: impl ReborrowExec, p: &ParticipantRow) -> DbResult<()> {
+    let kind = DbActorKind::from(p.kind);
     // 1. Always keep global directory row `(channel_id = "", participant_id)` fresh.
     table(channel_participant::TABLE)
         .upsert(
@@ -58,7 +61,7 @@ async fn upsert_directory_and_optional_room_on(mut db: impl ReborrowExec, p: &Pa
             |s| {
                 s.set(cols::channel_id, "")
                     .set(cols::participant_id, p.id.as_str())
-                    .set(cols::kind, p.kind.as_str())
+                    .set(cols::kind, kind)
                     .set(cols::name, p.name.as_str())
                     .set(cols::agent_id, p.agent_id.as_deref())
                     .set(cols::is_home, false)
@@ -84,7 +87,7 @@ async fn upsert_directory_and_optional_room_on(mut db: impl ReborrowExec, p: &Pa
                 |s| {
                     s.set(cols::channel_id, p.channel_id.as_str())
                         .set(cols::participant_id, p.id.as_str())
-                        .set(cols::kind, p.kind.as_str())
+                        .set(cols::kind, kind)
                         .set(cols::name, p.name.as_str())
                         .set(cols::agent_id, p.agent_id.as_deref())
                         .set(cols::is_home, p.is_home)
@@ -123,14 +126,14 @@ pub(super) async fn upsert_directory_and_optional_room_impl(tx: &Tx, p: &Partici
     upsert_directory_and_optional_room_on(&mut *guard, p).await
 }
 
-async fn add_participant_impl<'a>(db: impl IntoExec<'a>, id: &str, kind: &str, name: &str, at: i64) -> DbResult<()> {
+async fn add_participant_impl<'a>(db: impl IntoExec<'a>, id: &str, kind: ActorKind, name: &str, at: i64) -> DbResult<()> {
     table(channel_participant::TABLE)
         .upsert(
             &[cols::channel_id.name(), cols::participant_id.name()],
             |s| {
                 s.set(cols::channel_id, "")
                     .set(cols::participant_id, id)
-                    .set(cols::kind, kind)
+                    .set(cols::kind, DbActorKind::from(kind))
                     .set(cols::name, name)
                     .set(cols::agent_id, Option::<String>::None)
                     .set(cols::is_home, false)
@@ -190,7 +193,7 @@ async fn upsert_room_participant_on(
             |s| {
                 s.set(cols::channel_id, channel_id)
                     .set(cols::participant_id, participant)
-                    .set(cols::kind, kind.as_str())
+                    .set(cols::kind, DbActorKind::from(kind))
                     .set(cols::name, name.as_str())
                     .set(cols::agent_id, agent_id.as_deref())
                     .set(cols::is_home, is_home)
@@ -292,7 +295,7 @@ pub(super) async fn mark_unread_impl(tx: &Tx, participant: &str, channel_id: &st
 impl ChannelService {
     crate::service::db_delegate! {
         pub write fn upsert_participant(p: &ParticipantRow) -> DbResult<()> => upsert_directory_and_optional_room_on;
-        pub write fn add_participant(id: &str, kind: &str, name: &str, at: i64) -> DbResult<()> => add_participant_impl;
+        pub write fn add_participant(id: &str, kind: ActorKind, name: &str, at: i64) -> DbResult<()> => add_participant_impl;
         pub read fn participants() -> DbResult<Vec<ParticipantRow>> => participants_impl;
         pub write fn set_read_cursor(participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> => set_read_cursor_on;
         pub read fn read_cursor(participant: &str, channel_id: &str) -> DbResult<Option<i64>> => read_cursor_impl;
@@ -300,5 +303,41 @@ impl ChannelService {
 
     pub async fn add_member(&self, channel_id: &str, participant: &str, from: i64) -> DbResult<()> {
         add_member_on(self.db.write_pool(), channel_id, participant, from, false).await
+    }
+
+    pub async fn upsert_participant_in_tx(&self, tx: &Tx, p: &ParticipantRow) -> DbResult<()> {
+        upsert_directory_and_optional_room_impl(tx, p).await
+    }
+
+    pub async fn participant_left_in_tx(&self, tx: &Tx, id: &str, at: i64) -> DbResult<()> {
+        participant_left_impl(tx, id, at).await
+    }
+
+    pub async fn add_member_in_tx(&self, tx: &Tx, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
+        add_member_impl(tx, channel_id, participant, from, is_home).await
+    }
+
+    pub async fn remove_member_in_tx(&self, tx: &Tx, channel_id: &str, participant: &str, at: i64) -> DbResult<()> {
+        mark_member_left_impl(tx, Some(channel_id), participant, at).await
+    }
+
+    pub async fn remove_from_all_in_tx(&self, tx: &Tx, participant: &str, at: i64) -> DbResult<()> {
+        mark_member_left_impl(tx, None, participant, at).await
+    }
+
+    pub async fn insert_mention_in_tx(&self, tx: &Tx, message: &str, target: &str) -> DbResult<()> {
+        insert_mention_impl(tx, message, target).await
+    }
+
+    pub async fn delete_mentions_for_message_in_tx(&self, tx: &Tx, message: &str) -> DbResult<()> {
+        delete_mentions_for_message_impl(tx, message).await
+    }
+
+    pub async fn set_read_cursor_in_tx(&self, tx: &Tx, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
+        set_read_cursor_impl(tx, participant, channel_id, upto, at).await
+    }
+
+    pub async fn mark_unread_in_tx(&self, tx: &Tx, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
+        mark_unread_impl(tx, participant, channel_id, upto, at).await
     }
 }

@@ -43,8 +43,6 @@ impl EphemeralPostgres {
 
         let temp = tempfile::tempdir().ok()?;
         let data_dir = temp.path().join("pgdata");
-        let sock_dir = temp.path().join("sock");
-        std::fs::create_dir_all(&sock_dir).ok()?;
 
         let port = v_core::rt::block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.ok()?;
@@ -60,8 +58,7 @@ impl EphemeralPostgres {
         assert!(init.status.success(), "initdb failed: {}", String::from_utf8_lossy(&init.stderr));
 
         let conf = format!(
-            "\nlisten_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = '{}'\nfsync = off\nsynchronous_commit = off\nfull_page_writes = off\n",
-            sock_dir.display()
+            "\nlisten_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = '/tmp'\nfsync = off\nsynchronous_commit = off\nfull_page_writes = off\n"
         );
         std::fs::OpenOptions::new()
             .append(true)
@@ -475,7 +472,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     assert_eq!(whoami["data"]["device"]["id"], device_id);
 
     // 13. durable store sharing the same Database backend
-    let durable = v_core::rt::block_on(started.test_internals().service.durable()).unwrap();
+    let durable = started.test_internals().service.durable().clone();
     v_core::rt::block_on(durable.write(|tx| {
         Box::pin(async move {
             tx.create_conversation("dual-conv", "deepseek-flash").await?;
@@ -510,6 +507,11 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         json!({ "id": pre_id, "text": "pre-hire dual-db note", "sendKey": "dual-pre-1" }),
     );
     ok(&started, "issue.status.update", json!({ "id": pre_id, "status": "todo" }));
+    ok(
+        &started,
+        "issue.comment.create",
+        json!({ "id": pre_id, "text": format!("@{} start dual-db work", reviewer.id), "sendKey": "dual-pre-dispatch-1" }),
+    );
     v_core::rt::block_on(async {
         let pre_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
@@ -708,7 +710,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         "canonical single-row related must hydrate both peers: {reopened_peer}"
     );
 
-    let durable2 = v_core::rt::block_on(reopened.test_internals().service.durable()).unwrap();
+    let durable2 = reopened.test_internals().service.durable().clone();
     let doc = v_core::rt::block_on(durable2.read(|rd| Box::pin(rd.document("dual", "e2e", "state"))))
         .unwrap()
         .unwrap();

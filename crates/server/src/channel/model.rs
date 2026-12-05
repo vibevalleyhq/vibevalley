@@ -8,12 +8,14 @@ use v_core::sync::Snapshot;
 use vibevalley_core::error::{LookIn, internal, missing};
 use vibevalley_core::i18n::{list, t};
 use vibevalley_core::rules::compare_text;
-use vibevalley_protocol::{ApiError, Channel, ChannelLast, ChannelUnread, DEFAULT_ORCHESTRATOR, EVERYONE, ParticipantId, UserMention};
+use vibevalley_protocol::{
+    ActorKind, ApiError, Channel, ChannelLast, ChannelType, ChannelUnread, DEFAULT_ORCHESTRATOR, EVERYONE, MessageKind, Notify, ParticipantId, UserMention,
+};
 
 use super::host::{ChannelHost, ChannelWriteTx, PostCommitHooks};
 use super::types::{
-    AddressedMessage, CALLERS_MAX, Committed, FileAt, LAST_MAX, NoteRef, Place, Reach, Seat, THREAD_TITLE_MAX, ThreadSubject, actor_of, channel_type, line_of,
-    local_user_id, meta_of, new_id, notify_of, subject_kind, to_message,
+    AddressedMessage, CALLERS_MAX, Committed, FileAt, LAST_MAX, NoteRef, Place, Reach, Seat, THREAD_TITLE_MAX, ThreadSubject, actor_of, line_of, local_user_id,
+    meta_of, new_id, subject_kind, to_message,
 };
 use super::words::{self, Nameable};
 use vibevalley_store_sql::store_types::{ChannelRow, MsgRow, NewThread, ParticipantRow, PlacedRow};
@@ -106,16 +108,16 @@ impl Inner {
 /// the new `ChatModel` is published atomically to lock-free readers via `snapshot`.
 pub(super) struct WriteTx<'a> {
     inner: &'a mut Inner,
-    host: &'a dyn ChannelHost,
+    host: &'a ChannelHost,
     pub(super) model: ChatModel,
     pub(super) reach: Reach,
-    pub(super) tx: Box<dyn ChannelWriteTx>,
+    pub(super) tx: ChannelWriteTx,
     pub(super) hooks: PostCommitHooks,
 }
 
 impl<'a> WriteTx<'a> {
-    pub(super) async fn begin(inner: &'a mut Inner, host: &'a dyn ChannelHost) -> Result<Self, ApiError> {
-        let tx = host.begin_write_async().await?;
+    pub(super) async fn begin(inner: &'a mut Inner, host: &'a ChannelHost) -> Result<Self, ApiError> {
+        let tx = host.begin_write().await?;
         Ok(Self {
             model: inner.model.clone(),
             reach: inner.reach.clone(),
@@ -137,7 +139,7 @@ impl<'a> WriteTx<'a> {
 
     pub(super) async fn ensure_human(&mut self, participant: &ParticipantId, name: Option<&str>) -> Result<(), ApiError> {
         let id = participant.to_string();
-        if self.model.participant(&id).is_some_and(|p| p.kind == "user" && p.left_at.is_none()) {
+        if self.model.participant(&id).is_some_and(|p| p.kind == ActorKind::User && p.left_at.is_none()) {
             return Ok(());
         }
         let display = name.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| {
@@ -148,7 +150,7 @@ impl<'a> WriteTx<'a> {
             }
         });
         let at = self.host.now();
-        self.upsert_participant(ParticipantRow::directory(id, "user", display, None, at)).await
+        self.upsert_participant(ParticipantRow::directory(id, ActorKind::User, display, None, at)).await
     }
 
     pub(super) async fn add_member(&mut self, channel: &str, participant: &str, _reason: &str, from: i64) -> Result<(), ApiError> {
@@ -169,7 +171,7 @@ impl<'a> WriteTx<'a> {
             return Ok(());
         }
         let at = self.host.now();
-        let row = ParticipantRow::directory(&p.id, "agent", &p.name, p.agent.clone(), at);
+        let row = ParticipantRow::directory(&p.id, ActorKind::Agent, &p.name, p.agent.clone(), at);
         self.upsert_participant(row).await?;
         if let Some(home) = &p.home {
             self.tx.add_member(home, &p.id, 0, true).await?;
@@ -211,7 +213,7 @@ impl<'a> WriteTx<'a> {
             root_id: Some(root_id.into()),
             root_number: Some(root_number),
             parent_id: Some(channel.into()),
-            ..ChannelRow::empty(&id, "thread", at)
+            ..ChannelRow::empty(&id, ChannelType::Thread, at)
         });
         if subject.kind == vibevalley_protocol::SubjectKind::Issue && !subject.id.is_empty() {
             self.tx.set_primary_thread(&subject.id, &id, at).await?;
@@ -223,9 +225,9 @@ impl<'a> WriteTx<'a> {
         Ok(id)
     }
 
-    pub(super) fn prepare_mentions(&self, channel_id: &str, kind: &str, body: &str) -> (Vec<String>, Vec<(String, &'static str)>) {
+    pub(super) fn prepare_mentions(&self, channel_id: &str, kind: MessageKind, body: &str) -> (Vec<String>, Vec<(String, &'static str)>) {
         let ch = self.model.channel(channel_id);
-        if ch.is_some_and(|c| c.r#type == "direct") {
+        if ch.is_some_and(|c| c.r#type == ChannelType::Direct) {
             return (vec![], vec![]);
         }
         let orchestrators = self.model.orchestrator_seats();
@@ -239,16 +241,16 @@ impl<'a> WriteTx<'a> {
                 humans: &humans,
             },
         );
-        if mentions.is_empty() || kind == "notice" {
+        if mentions.is_empty() || kind == MessageKind::Notice {
             return (mentions, vec![]);
         }
-        let helper = |p: &ParticipantRow| p.kind == "agent" && p.agent_id.is_some() && p.left_at.is_none();
+        let helper = |p: &ParticipantRow| p.kind == ActorKind::Agent && p.agent_id.is_some() && p.left_at.is_none();
         let present: Vec<String> = self.model.participants().iter().filter(|p| helper(p)).map(|p| p.id.clone()).collect();
         let active_humans: Vec<String> = self
             .model
             .participants()
             .iter()
-            .filter(|p| p.kind == "user" && p.left_at.is_none())
+            .filter(|p| p.kind == ActorKind::User && p.left_at.is_none())
             .map(|p| p.id.clone())
             .collect();
         let named = mentions
@@ -275,14 +277,14 @@ impl<'a> WriteTx<'a> {
             .cloned()
             .ok_or_else(|| internal(format!("no channel {}", row.channel_id)))?;
         let orchestrators = self.model.orchestrator_seats();
-        let helper = |p: &ParticipantRow| p.kind == "agent" && p.agent_id.is_some() && p.left_at.is_none();
+        let helper = |p: &ParticipantRow| p.kind == ActorKind::Agent && p.agent_id.is_some() && p.left_at.is_none();
         let present: Vec<String> = self.model.participants().iter().filter(|p| helper(p)).map(|p| p.id.clone()).collect();
         for (m, _) in named {
             self.tx.insert_mention(&row.id, m).await?;
         }
-        if ch.r#type == "thread" {
+        if ch.r#type == ChannelType::Thread {
             // A dispatch handing the issue on makes no one a member: the orchestrator would be woken by every word in it.
-            if row.sender_id != "system" && row.kind != "dispatch" {
+            if row.sender_id != "system" && row.kind != MessageKind::Dispatch {
                 self.add_member(&ch.id, &row.sender_id, "replied", row.number).await?;
             }
             for (m, how) in named {
@@ -300,8 +302,8 @@ impl<'a> WriteTx<'a> {
     }
 }
 
-pub(super) async fn message_of(host: &dyn ChannelHost, id: &str) -> Result<MsgRow, ApiError> {
-    host.message_by_id_async(id)
+pub(super) async fn message_of(host: &ChannelHost, id: &str) -> Result<MsgRow, ApiError> {
+    host.message_by_id(id)
         .await?
         .ok_or_else(|| missing(t("server.channel.noMessageId", &[("id", id.into())]), LookIn::Channel))
 }
@@ -374,18 +376,20 @@ impl ChatModel {
     pub fn top_channel(&self, id: &str) -> Option<&ChannelRow> {
         match self.by_id.get(id) {
             None => self.default_channel(),
-            Some(row) if row.r#type == "direct" => self.default_channel(),
-            Some(row) if row.r#type == "thread" => row.parent_id.as_deref().and_then(|p| self.by_id.get(p)).or_else(|| self.default_channel()),
+            Some(row) if row.r#type == ChannelType::Direct => self.default_channel(),
+            Some(row) if row.r#type == ChannelType::Thread => row.parent_id.as_deref().and_then(|p| self.by_id.get(p)).or_else(|| self.default_channel()),
             Some(row) => Some(row),
         }
     }
 
     pub fn channel_by_name(&self, name: &str) -> Option<&ChannelRow> {
-        self.by_id.values().find(|c| c.name.as_deref() == Some(name) && c.r#type == "channel")
+        self.by_id
+            .values()
+            .find(|c| c.name.as_deref() == Some(name) && c.r#type == ChannelType::Channel)
     }
 
     /// The default first, then by place, then oldest.
-    pub fn channels(&self, kind: &str) -> Vec<ChannelRow> {
+    pub fn channels(&self, kind: ChannelType) -> Vec<ChannelRow> {
         let mut all: Vec<ChannelRow> = self.by_id.values().filter(|c| c.r#type == kind).cloned().collect();
         let place = |c: &ChannelRow| c.position.unwrap_or(i64::MAX);
         all.sort_by(|a, b| {
@@ -452,7 +456,7 @@ impl ChatModel {
     pub fn touched(&mut self, id: &str, number: i64) {
         self.patch(id, |c| {
             c.last_number = Some(c.last_number.unwrap_or(0).max(number));
-            if c.r#type == "thread" {
+            if c.r#type == ChannelType::Thread {
                 c.reply_count += 1;
             }
         });
@@ -521,14 +525,14 @@ impl ChatModel {
     pub(super) fn human_names(&self) -> Vec<(String, String)> {
         self.participants()
             .iter()
-            .filter(|p| p.kind == "user" && p.left_at.is_none())
+            .filter(|p| p.kind == ActorKind::User && p.left_at.is_none())
             .map(|p| (p.id.clone(), p.name.clone()))
             .collect()
     }
 
     pub(super) fn seat_matches(&self, p: &Seat) -> bool {
         self.participant(&p.id).is_some_and(|held| {
-            held.kind == "agent"
+            held.kind == ActorKind::Agent
                 && held.name == p.name
                 && held.agent_id == p.agent
                 && held.left_at.is_none()
@@ -538,7 +542,7 @@ impl ChatModel {
 
     pub(super) fn is_orchestrator_seat(&self, id: &str) -> bool {
         self.participant(id)
-            .is_some_and(|p| p.kind == "agent" && p.agent_id.is_none() && p.left_at.is_none())
+            .is_some_and(|p| p.kind == ActorKind::Agent && p.agent_id.is_none() && p.left_at.is_none())
     }
 
     pub(super) fn orchestrator_seats(&self) -> Vec<String> {
@@ -551,14 +555,14 @@ impl ChatModel {
 
     pub(super) fn top_of_row<'a>(&'a self, row: Option<&'a ChannelRow>) -> Option<&'a ChannelRow> {
         match row {
-            Some(r) if r.r#type == "thread" => self.top_of_row(r.parent_id.as_deref().and_then(|p| self.channel(p))),
+            Some(r) if r.r#type == ChannelType::Thread => self.top_of_row(r.parent_id.as_deref().and_then(|p| self.channel(p))),
             other => other,
         }
     }
 
     pub(super) fn members_of_row(&self, row: Option<&ChannelRow>) -> Vec<String> {
         match self.top_of_row(row) {
-            Some(top) if top.r#type != "direct" => self.members_of(&top.id),
+            Some(top) if top.r#type != ChannelType::Direct => self.members_of(&top.id),
             _ => vec![],
         }
     }
@@ -566,7 +570,7 @@ impl ChatModel {
     /// The orchestrator a place's unaddressed words go to.
     pub(super) fn orchestrator_in_row(&self, row: Option<&ChannelRow>) -> String {
         if let Some(top) = self.top_of_row(row)
-            && top.r#type == "direct"
+            && top.r#type == ChannelType::Direct
         {
             return self
                 .direct_peer_of(&top.id)
@@ -588,12 +592,12 @@ impl ChatModel {
     }
 
     fn channel_name(&self, id: &str) -> Option<String> {
-        self.channel(id).filter(|c| c.r#type != "thread").and_then(|c| c.name.clone())
+        self.channel(id).filter(|c| c.r#type != ChannelType::Thread).and_then(|c| c.name.clone())
     }
 
     pub(super) fn channel_tags(&self) -> String {
         let mut named: Vec<&ChannelRow> = vec![];
-        let all = self.channels("channel");
+        let all = self.channels(ChannelType::Channel);
         for c in &all {
             if c.name.is_some() {
                 named.push(c);
@@ -604,7 +608,7 @@ impl ChatModel {
     }
 
     pub(super) fn direct_with(&self, who: &str, other: &str) -> Option<ChannelRow> {
-        self.channels("direct").into_iter().find(|c| {
+        self.channels(ChannelType::Direct).into_iter().find(|c| {
             let ms = self.members_of(&c.id);
             ms.iter().any(|m| m == who) && ms.iter().any(|m| m == other)
         })
@@ -612,7 +616,7 @@ impl ChatModel {
 
     pub(super) fn target_of_row(
         &self,
-        kind: &str,
+        kind: ChannelType,
         root_number: Option<i64>,
         name: Option<&str>,
         channel_id: Option<&str>,
@@ -627,7 +631,7 @@ impl ChatModel {
     }
 
     pub(super) fn target_of_channel(&self, row: &ChannelRow) -> String {
-        self.target_of_row(&row.r#type, row.root_number, row.name.as_deref(), row.parent_id.as_deref(), None)
+        self.target_of_row(row.r#type, row.root_number, row.name.as_deref(), row.parent_id.as_deref(), None)
     }
 
     pub(super) fn thread_topic(&self, thread_id: &str) -> Option<(vibevalley_protocol::SubjectKind, String)> {
@@ -636,20 +640,20 @@ impl ChatModel {
     }
 
     pub(super) fn to_channel(&self, row: &ChannelRow, unread: i64, title: String, last: Option<&MsgRow>) -> Channel {
-        let peer = (row.r#type == "direct").then(|| self.direct_peer_of(&row.id)).flatten();
+        let peer = (row.r#type == ChannelType::Direct).then(|| self.direct_peer_of(&row.id)).flatten();
         let topic = self.thread_topic(&row.id);
         Channel {
             id: row.id.clone(),
-            r#type: channel_type(&row.r#type),
+            r#type: row.r#type,
             default: row.is_default,
             peer,
             orchestrator: Some(self.orchestrator_in_row(Some(row))),
-            members: (row.r#type != "direct").then(|| self.members_of(&row.id)),
+            members: (row.r#type != ChannelType::Direct).then(|| self.members_of(&row.id)),
             parent: row.parent_id.clone(),
             category: row.category.clone().unwrap_or_default(),
             position: row.position,
             archived: row.archived_at,
-            notify: notify_of(&row.notify),
+            notify: row.notify,
             root: row.root_id.clone(),
             root_number: row.root_number,
             name: row.name.clone(),
@@ -674,13 +678,13 @@ impl ChatModel {
 
     fn base_title(&self, row: &ChannelRow) -> String {
         let topic = self.subject_by_thread.get(&row.id);
-        if row.r#type == "thread" && row.name.as_deref().is_some_and(|n| !n.is_empty()) {
+        if row.r#type == ChannelType::Thread && row.name.as_deref().is_some_and(|n| !n.is_empty()) {
             row.name.clone().unwrap_or_default()
-        } else if row.r#type == "direct"
+        } else if row.r#type == ChannelType::Direct
             && let Some(peer) = self.direct_peer_of(&row.id)
         {
             self.participant(&peer).map(|p| p.name.clone()).unwrap_or_default()
-        } else if row.r#type == "thread"
+        } else if row.r#type == ChannelType::Thread
             && let Some((sk, s)) = topic
             && sk == "talk"
         {
@@ -692,36 +696,36 @@ impl ChatModel {
 
     /// Converts raw `user_mentions` rows into protocol [`UserMention`] items, filtering quiet channels.
     pub(super) fn user_mentions_from_rows(&self, rows: Vec<PlacedRow>) -> Vec<UserMention> {
-        let quiet = |id: &str| self.channel(id).is_some_and(|c| c.notify == "none");
+        let quiet = |id: &str| self.channel(id).is_some_and(|c| c.notify == Notify::None);
         rows.into_iter()
             .filter(|r| !quiet(&r.row.channel_id) && !quiet(&r.top_id))
             .map(|r| UserMention {
                 message: to_message(&r.row),
                 channel: r.top_id.clone(),
-                address: self.target_of_row(&r.channel_type, r.root_number, None, Some(&r.top_id), Some(&r.channel_name)),
+                address: self.target_of_row(r.channel_type, r.root_number, None, Some(&r.top_id), Some(&r.channel_name)),
             })
             .collect()
     }
 
     /// `counted`: a channel as a page lists it, with the user's unread and
     /// a title.
-    pub(super) async fn counted(&self, host: &dyn ChannelHost, row: &ChannelRow) -> Result<Channel, ApiError> {
+    pub(super) async fn counted(&self, host: &ChannelHost, row: &ChannelRow) -> Result<Channel, ApiError> {
         let viewer = local_user_id();
-        let n = match row.notify.as_str() {
-            "none" => 0,
-            "mentions" => host.user_mentions_async(&viewer).await?.iter().filter(|m| m.row.channel_id == row.id).count() as i64,
-            _ => host.user_unread_async(&row.id, &viewer, self.read_in(&viewer, &row.id).unwrap_or(0)).await?,
+        let n = match row.notify {
+            Notify::None => 0,
+            Notify::Mentions => host.user_mentions(&viewer).await?.iter().filter(|m| m.row.channel_id == row.id).count() as i64,
+            Notify::All => host.user_unread(&row.id, &viewer, self.read_in(&viewer, &row.id).unwrap_or(0)).await?,
         };
         let mut title = self.base_title(row);
         if title.is_empty()
-            && row.r#type == "thread"
+            && row.r#type == ChannelType::Thread
             && let Some(root) = &row.root_id
         {
-            let body = host.message_by_id_async(root).await?.map(|m| m.body).unwrap_or_default();
+            let body = host.message_by_id(root).await?.map(|m| m.body).unwrap_or_default();
             title = line_of(&body, THREAD_TITLE_MAX);
         }
         let last = match row.last_number {
-            Some(n) if n != 0 => host.message_by_number_async(&row.id, n).await?,
+            Some(n) if n != 0 => host.message_by_number(&row.id, n).await?,
             _ => None,
         };
         Ok(self.to_channel(row, n, title, last.as_ref()))
@@ -731,7 +735,7 @@ impl ChatModel {
     /// and last messages in constant O(1) SQL queries instead of 3N sequential queries.
     pub(super) async fn counted_batch(
         &self,
-        host: &dyn ChannelHost,
+        host: &ChannelHost,
         rows: &[ChannelRow],
         prefetched_mentions: Option<&[PlacedRow]>,
     ) -> Result<Vec<Channel>, ApiError> {
@@ -739,9 +743,9 @@ impl ChatModel {
             return Ok(Vec::new());
         }
         let viewer = local_user_id();
-        let needs_mentions = rows.iter().any(|r| r.notify == "mentions");
+        let needs_mentions = rows.iter().any(|r| r.notify == Notify::Mentions);
         let owned_mentions = if needs_mentions && prefetched_mentions.is_none() {
-            Some(host.user_mentions_async(&viewer).await?)
+            Some(host.user_mentions(&viewer).await?)
         } else {
             None
         };
@@ -759,12 +763,12 @@ impl ChatModel {
         let mut last_pairs: Vec<(&str, i64)> = Vec::new();
 
         for row in rows {
-            if row.notify != "none" && row.notify != "mentions" {
+            if row.notify == Notify::All {
                 unread_ids.push(row.id.clone());
             }
             let title = self.base_title(row);
             if title.is_empty()
-                && row.r#type == "thread"
+                && row.r#type == ChannelType::Thread
                 && let Some(root) = &row.root_id
                 && root_id_set.insert(root.as_str())
             {
@@ -779,20 +783,20 @@ impl ChatModel {
         }
 
         let (unread_counts, root_bodies, last_msgs) = tokio::try_join!(
-            host.user_unread_batch_async(&unread_ids, &viewer),
-            host.message_bodies_by_ids_async(&root_ids),
-            host.messages_by_channel_numbers_async(&last_pairs),
+            host.user_unread_batch(&unread_ids, &viewer),
+            host.message_bodies_by_ids(&root_ids),
+            host.messages_by_channel_numbers(&last_pairs),
         )?;
 
         let mut out = Vec::with_capacity(rows.len());
         for (row, mut title) in rows.iter().zip(base_titles) {
-            let unread = match row.notify.as_str() {
-                "none" => 0,
-                "mentions" => mention_counts.get(row.id.as_str()).copied().unwrap_or(0),
-                _ => unread_counts.get(&row.id).copied().unwrap_or(0),
+            let unread = match row.notify {
+                Notify::None => 0,
+                Notify::Mentions => mention_counts.get(row.id.as_str()).copied().unwrap_or(0),
+                Notify::All => unread_counts.get(&row.id).copied().unwrap_or(0),
             };
             if title.is_empty()
-                && row.r#type == "thread"
+                && row.r#type == ChannelType::Thread
                 && let Some(root) = &row.root_id
             {
                 let body = root_bodies.get(root).map(String::as_str).unwrap_or("");
@@ -809,10 +813,10 @@ impl ChatModel {
     }
 
     pub(super) fn place_of(&self, row: &ChannelRow) -> Place {
-        let peer = (row.r#type == "direct").then(|| self.direct_peer_of(&row.id)).flatten();
+        let peer = (row.r#type == ChannelType::Direct).then(|| self.direct_peer_of(&row.id)).flatten();
         Place {
             id: row.id.clone(),
-            r#type: channel_type(&row.r#type),
+            r#type: row.r#type,
             peer,
             parent: row.parent_id.clone(),
             name: row.name.clone(),
@@ -822,7 +826,7 @@ impl ChatModel {
         }
     }
 
-    pub(super) fn addressed_of(&self, row: &MsgRow, host: &dyn ChannelHost) -> AddressedMessage {
+    pub(super) fn addressed_of(&self, row: &MsgRow, host: &ChannelHost) -> AddressedMessage {
         let meta = meta_of(row.meta.as_deref());
         let gone = row.deleted_at.is_some_and(|d| d != 0);
         let attached = meta.attachments.unwrap_or_default();
@@ -831,7 +835,7 @@ impl ChatModel {
             number: row.number,
             target: self.channel(&row.channel_id).map(|p| self.target_of_channel(p)).unwrap_or_default(),
             from: row.sender_id.clone(),
-            actor: actor_of(&row.sender_kind, row.sender_agent.as_deref(), &row.sender_id, Some(&row.sender_name)),
+            actor: actor_of(row.sender_kind, row.sender_agent.as_deref(), &row.sender_id, Some(&row.sender_name)),
             name: row.sender_name.clone(),
             text: row.body.clone(),
             reply_to: row.reply_number,
@@ -860,17 +864,17 @@ impl ChatModel {
 
     /// A participant's unread: the channel given, or the one its home is
     /// in (else the default), and the threads it follows.
-    pub(super) async fn unread_of(&self, host: &dyn ChannelHost, who: &str, in_channel: Option<&str>) -> Result<Vec<ChannelUnread>, ApiError> {
+    pub(super) async fn unread_of(&self, host: &ChannelHost, who: &str, in_channel: Option<&str>) -> Result<Vec<ChannelUnread>, ApiError> {
         let channel = in_channel
             .map(str::to_string)
             .or_else(|| self.home_of(who).and_then(|h| self.top_of_row(self.channel(&h)).map(|t| t.id.clone())))
             .unwrap_or_else(|| self.default_id());
         Ok(host
-            .unread_of_async(who, &channel)
+            .unread_of(who, &channel)
             .await?
             .into_iter()
             .map(|r| ChannelUnread {
-                channel: words::target_of(&r.r#type, r.root_number, None, &r.channel_name),
+                channel: words::target_of(r.r#type, r.root_number, None, &r.channel_name),
                 unread: r.unread,
                 mentions_you: r.mentions_you,
                 latest: r.latest_sender_name.filter(|n| !n.is_empty()),
@@ -880,8 +884,8 @@ impl ChatModel {
 
     pub(super) fn committed_from(&self, row: &MsgRow) -> Option<Committed> {
         let ch = self.channel(&row.channel_id)?;
-        let topic = (ch.r#type != "channel").then(|| self.thread_topic(&ch.id)).flatten();
-        let peer = (ch.r#type == "direct").then(|| self.direct_peer_of(&ch.id)).flatten();
+        let topic = (ch.r#type != ChannelType::Channel).then(|| self.thread_topic(&ch.id)).flatten();
+        let peer = (ch.r#type == ChannelType::Direct).then(|| self.direct_peer_of(&ch.id)).flatten();
         Some(Committed {
             row: row.clone(),
             place: self.place_of(ch),
@@ -893,11 +897,11 @@ impl ChatModel {
                 .or_else(|| ch.name.clone())
                 .unwrap_or_default(),
             mentions: meta_of(row.meta.as_deref()).mentions.unwrap_or_default(),
-            channel_type: channel_type(&ch.r#type),
+            channel_type: ch.r#type,
             peer,
             orchestrator: self.orchestrator_in_row(Some(ch)),
             channel_members: self.members_of_row(Some(ch)),
-            members: if ch.r#type == "thread" || ch.r#type == "direct" {
+            members: if ch.r#type == ChannelType::Thread || ch.r#type == ChannelType::Direct {
                 self.members_of(&ch.id)
             } else {
                 vec![]
@@ -908,14 +912,14 @@ impl ChatModel {
 
     /// `answersOf`: a helper's words answer the session that last named it
     /// there since it last spoke.
-    pub(super) async fn answers_of(&self, host: &dyn ChannelHost, row: &MsgRow) -> Result<Option<String>, ApiError> {
-        if row.kind != "chat" || row.sender_kind != "agent" || self.is_orchestrator_seat(&row.sender_id) {
+    pub(super) async fn answers_of(&self, host: &ChannelHost, row: &MsgRow) -> Result<Option<String>, ApiError> {
+        if row.kind != MessageKind::Chat || row.sender_kind != ActorKind::Agent || self.is_orchestrator_seat(&row.sender_id) {
             return Ok(None);
         }
-        let callers = host.callers_of_async(&row.sender_id, &row.channel_id, &row.id, CALLERS_MAX).await?;
+        let callers = host.callers_of(&row.sender_id, &row.channel_id, &row.id, CALLERS_MAX).await?;
         Ok(callers
             .into_iter()
-            .find(|c| self.participant(c).is_some_and(|p| p.kind == "agent" && p.agent_id.is_some())))
+            .find(|c| self.participant(c).is_some_and(|p| p.kind == ActorKind::Agent && p.agent_id.is_some())))
     }
 }
 

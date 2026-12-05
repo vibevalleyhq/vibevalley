@@ -94,10 +94,13 @@ impl SchemaMismatchReport {
         lines.push(String::new());
         match self.backend {
             DbBackendKind::Sqlite => {
-                lines.push("Recovery: back up or move server.db (and any -wal/-shm files), then restart VibeValley to recreate a clean schema.".to_string());
+                lines.push(
+                    "Recovery: back up or move the SQLite database file (and any -wal/-shm files), then restart the application to recreate a clean schema."
+                        .to_string(),
+                );
             }
             DbBackendKind::Postgres => {
-                lines.push("Recovery: run or reset the PostgreSQL database schema to match the current release before restarting VibeValley.".to_string());
+                lines.push("Recovery: run or reset the PostgreSQL database schema to match the current release before restarting the application.".to_string());
             }
         }
         lines.join("\n")

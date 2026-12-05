@@ -67,7 +67,7 @@ impl IssueWorkflow {
 
     pub async fn enrich_issues(&self, mut issues: Vec<Issue>) -> Vec<Issue> {
         let issue_ids: Vec<String> = issues.iter().map(|i| i.id.clone()).collect();
-        let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.issue.pulls_by_issue_map(&issue_ids),);
+        let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.pull.by_issue_map(&issue_ids),);
         let crons = crons_res.unwrap_or_default();
         let pulls = pulls_res.unwrap_or_default();
         for issue in &mut issues {
@@ -96,7 +96,7 @@ impl IssueWorkflow {
         let channels = self.channel.projection_chat_bundle(true, false).await?.channels.unwrap_or_default();
         let mut history = self.board.issue_history(&channels, clock).await?;
         let issue_ids: Vec<String> = history.iter().map(|e| e.issue.id.clone()).collect();
-        let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.issue.pulls_by_issue_map(&issue_ids),);
+        let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.pull.by_issue_map(&issue_ids),);
         let crons = crons_res.unwrap_or_default();
         let pulls = pulls_res.unwrap_or_default();
         for entry in &mut history {

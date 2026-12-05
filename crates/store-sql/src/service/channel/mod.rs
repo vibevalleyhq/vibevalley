@@ -5,16 +5,17 @@ use std::sync::Arc;
 
 use crate::db::Database;
 
-mod host;
 mod message;
 mod participant;
 mod room;
 
-pub use crate::store_types::{ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow};
-pub use host::{
-    ChannelBoxFuture, ChannelEnv, ChannelHost, ChannelWriteTx, MessageLocation, MessageReceipt, PrimaryThreadLink, ReadReport, SqlChannelHost,
-    SqlChannelWriteTx,
+pub use crate::store_types::{
+    ChannelRow, DeliveryRow, DeliveryStatus, MsgRow, NewChannel, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow,
 };
+
+pub type PrimaryThreadLink = (String, String, String);
+pub type MessageReceipt = Option<(Option<i64>, bool)>;
+pub type MessageLocation = (String, i64);
 
 #[derive(Clone)]
 pub struct ChannelService {

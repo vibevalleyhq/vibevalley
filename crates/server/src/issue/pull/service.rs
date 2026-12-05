@@ -15,7 +15,7 @@ use super::snapshot::{self, GitHubPullSnapshot};
 use crate::context::Context;
 use crate::context::error::refused as refuse;
 use crate::repo::Repo;
-use crate::service::issue::{KnownPullEvent, PullRecord, UpsertPullInput};
+use crate::service::pull::{KnownPullEvent, PullRecord, UpsertPullInput};
 
 pub(super) const DEFAULT_POLL_SECONDS: u64 = 180;
 const CARD_CAPACITY: usize = 256;
@@ -39,7 +39,7 @@ pub struct Pull {
 }
 
 impl Pull {
-    /// Constructs a pull request tracking service backed by `ctx.service.issue`.
+    /// Constructs a pull request tracking service backed by `ctx.service.pull`.
     pub async fn open(
         ctx: Arc<Context>,
         publisher: Arc<Publisher>,
@@ -73,39 +73,39 @@ impl Pull {
     }
 
     pub async fn of_issue(&self, issue_id: &str) -> Result<Option<PullRequest>, ApiError> {
-        Ok(self.ctx.service.issue.pull_of_issue(issue_id).await?)
+        Ok(self.ctx.service.pull.for_issue(issue_id).await?)
     }
 
     pub async fn find(&self, repo: &str, number: i64) -> Option<PullRecord> {
-        self.ctx.service.issue.find_pull(repo, number).await.ok().flatten()
+        self.ctx.service.pull.find(repo, number).await.ok().flatten()
     }
 
     pub async fn list(&self) -> Result<Vec<PullRecord>, ApiError> {
-        Ok(self.ctx.service.issue.list_pulls().await?)
+        Ok(self.ctx.service.pull.list().await?)
     }
 
     pub async fn open_pulls(&self) -> Vec<PullRecord> {
-        self.ctx.service.issue.open_pulls().await.unwrap_or_default()
+        self.ctx.service.pull.open().await.unwrap_or_default()
     }
 
     pub async fn upsert(&self, input: UpsertPullInput) -> Result<PullRecord, ApiError> {
-        Ok(self.ctx.service.issue.upsert_pull(input).await?)
+        Ok(self.ctx.service.pull.upsert(input).await?)
     }
 
     pub async fn set_state(&self, id: &str, state: PullRequestState, at: i64) -> Result<PullRecord, ApiError> {
-        Ok(self.ctx.service.issue.set_pull_state(id, state, at).await?)
+        Ok(self.ctx.service.pull.set_state(id, state, at).await?)
     }
 
     pub async fn observe_checks(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
-        Ok(self.ctx.service.issue.observe_pull_checks(id, fingerprint, revision, at).await?)
+        Ok(self.ctx.service.pull.observe_checks(id, fingerprint, revision, at).await?)
     }
 
     pub async fn known_events(&self, pull_id: &str) -> Result<Vec<KnownPullEvent>, ApiError> {
-        Ok(self.ctx.service.issue.known_pull_events(pull_id).await?)
+        Ok(self.ctx.service.pull.known_events(pull_id).await?)
     }
 
     pub async fn keep_event(&self, pull_id: &str, key: &str, bot_round_key: Option<&str>, bot_round: Option<i64>) -> Result<(), ApiError> {
-        Ok(self.ctx.service.issue.keep_pull_event(pull_id, key, bot_round_key, bot_round).await?)
+        Ok(self.ctx.service.pull.keep_event(pull_id, key, bot_round_key, bot_round).await?)
     }
 
     async fn infer_farm_repo(&self, cwd: &str) -> Option<String> {

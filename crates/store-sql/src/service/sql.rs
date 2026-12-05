@@ -6,7 +6,7 @@ pub(super) use v_db::query::escape_like;
 pub(super) use v_db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
 use v_db::{Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, RowSetter, SqlPool, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, table};
 
-use crate::db::{Database, DbError, DbResult, Tx, begin_write_tx, commit_tx, rollback_tx};
+use crate::db::{Database, DbError, DbResult, Tx, commit_tx, rollback_tx};
 
 pub(super) const DEFAULT_CAS_ATTEMPTS: usize = 5;
 
@@ -120,24 +120,6 @@ impl v_db::TxBackend for super::Service {
     }
 }
 
-/// Runs a write transaction, committing on `Ok` and rolling back on `Err`.
-pub(super) async fn with_write_tx<T, E>(db: &Database, f: impl AsyncFnOnce(&Tx) -> Result<T, E>) -> Result<T, E>
-where
-    E: From<DbError>,
-{
-    let tx = begin_write_tx(db.write_pool()).await.map_err(E::from)?;
-    match f(&tx).await {
-        Ok(val) => {
-            commit_tx(tx).await.map_err(E::from)?;
-            Ok(val)
-        }
-        Err(err) => {
-            let _ = rollback_tx(tx).await;
-            Err(err)
-        }
-    }
-}
-
 /// Runs an async chunked query over `items` split into chunks of `chunk_size` (at least 1),
 /// concatenating all returned rows.
 pub(super) async fn query_chunked_with<T, R, F, Fut>(items: &[T], chunk_size: usize, mut fetch: F) -> DbResult<Vec<R>>
@@ -221,12 +203,13 @@ where
         return Ok(0);
     }
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    with_write_tx(db, async |tx| {
-        let mut guard = tx.lock().await;
-        let ids: Vec<i64> = filter(table(def)).order_asc(id_col).limit(limit).pluck(id_col, &mut *guard).await?;
-        delete_by_ids_chunked(&mut *guard, def, id_col, &ids).await
-    })
-    .await
+    v_db::tx(db)
+        .once(|tx| async move {
+            let mut guard = tx.conn().lock().await;
+            let ids: Vec<i64> = filter(table(def)).order_asc(id_col).limit(limit).pluck(id_col, &mut *guard).await?;
+            delete_by_ids_chunked(&mut *guard, def, id_col, &ids).await
+        })
+        .await
 }
 
 /// Deletes up to `limit` oldest rows exceeding `keep_per_parent` per distinct `parent_col`,
@@ -246,100 +229,40 @@ where
         return Ok((0, Vec::new()));
     }
     let keep_offset = usize::try_from(keep_per_parent).unwrap_or(usize::MAX);
-    with_write_tx(db, async |tx| {
-        let mut guard = tx.lock().await;
-        let parent_ids: Vec<String> = table(def).distinct().pluck(parent_col, &mut *guard).await?;
-        if parent_ids.is_empty() {
-            return Ok((0, Vec::new()));
-        }
-        let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
-        let mut deleted = 0u64;
-        let mut pruned_parents = Vec::new();
-        for parent_id in parent_ids {
-            if remaining == 0 {
-                break;
+    v_db::tx(db)
+        .once(|tx| async move {
+            let mut guard = tx.conn().lock().await;
+            let parent_ids: Vec<String> = table(def).distinct().pluck(parent_col, &mut *guard).await?;
+            if parent_ids.is_empty() {
+                return Ok((0, Vec::new()));
             }
-            let excess_seqs: Vec<i64> = table(def)
-                .where_eq(parent_col, &parent_id)
-                .order_desc(seq_col)
-                .offset(keep_offset)
-                .limit(remaining)
-                .pluck(seq_col, &mut *guard)
-                .await?;
-            if excess_seqs.is_empty() {
-                continue;
+            let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
+            let mut deleted = 0u64;
+            let mut pruned_parents = Vec::new();
+            for parent_id in parent_ids {
+                if remaining == 0 {
+                    break;
+                }
+                let excess_seqs: Vec<i64> = table(def)
+                    .where_eq(parent_col, &parent_id)
+                    .order_desc(seq_col)
+                    .offset(keep_offset)
+                    .limit(remaining)
+                    .pluck(seq_col, &mut *guard)
+                    .await?;
+                if excess_seqs.is_empty() {
+                    continue;
+                }
+                remaining = remaining.saturating_sub(excess_seqs.len());
+                let parent_deleted = delete_by_parent_and_ids_chunked(&mut *guard, def, parent_col, parent_id.as_str(), seq_col, &excess_seqs).await?;
+                if parent_deleted > 0 {
+                    deleted += parent_deleted;
+                    pruned_parents.push(parent_id);
+                }
             }
-            remaining = remaining.saturating_sub(excess_seqs.len());
-            let parent_deleted = delete_by_parent_and_ids_chunked(&mut *guard, def, parent_col, parent_id.as_str(), seq_col, &excess_seqs).await?;
-            if parent_deleted > 0 {
-                deleted += parent_deleted;
-                pruned_parents.push(parent_id);
-            }
-        }
-        Ok((deleted, pruned_parents))
-    })
-    .await
-}
-
-/// Generates `Box::pin(async move { ... })` async port trait methods delegating to a
-/// service field or free transaction helper, eliminating per-domain `delegate_*!` macros.
-macro_rules! delegate_async_port {
-    (
-        target = $self_ident:ident . $($field:ident).+,
-        future = $fut:ident,
-        err = $err_ty:ty,
-        map_err = $map_err:expr;
-        $($body:tt)*
-    ) => {
-        crate::service::sql::delegate_async_port!(@method ($self_ident.$($field).+), $fut, $err_ty, $map_err; $($body)*);
-    };
-    (@method ($self_ident:ident.$($field:ident).+), $fut:ident, $err_ty:ty, $map_err:expr;) => {};
-    (@method ($self_ident:ident.$($field:ident).+), $fut:ident, $err_ty:ty, $map_err:expr;
-        fn $hfn:ident<$lt:lifetime>(&$slf_lt:lifetime self $(, $arg:ident : $ty:ty)*) -> $ret:ty => $sfn:ident;
-        $($rest:tt)*
-    ) => {
-        fn $hfn<$lt>(&$slf_lt $self_ident $(, $arg : $ty)*) -> $fut<$lt, Result<$ret, $err_ty>> {
-            Box::pin(async move { $self_ident.$($field).+.$sfn($($arg),*).await.map_err($map_err) })
-        }
-        crate::service::sql::delegate_async_port!(@method ($self_ident.$($field).+), $fut, $err_ty, $map_err; $($rest)*);
-    };
-    (@method ($self_ident:ident.$($field:ident).+), $fut:ident, $err_ty:ty, $map_err:expr;
-        fn $hfn:ident(&self $(, $arg:ident : $ty:ty)*) -> $ret:ty => $sfn:ident;
-        $($rest:tt)*
-    ) => {
-        fn $hfn(&$self_ident $(, $arg : $ty)*) -> $fut<'_, Result<$ret, $err_ty>> {
-            Box::pin(async move { $self_ident.$($field).+.$sfn($($arg),*).await.map_err($map_err) })
-        }
-        crate::service::sql::delegate_async_port!(@method ($self_ident.$($field).+), $fut, $err_ty, $map_err; $($rest)*);
-    };
-    (
-        tx = $tx_method:ident,
-        future = $fut:ident,
-        err = $err_ty:ty,
-        map_err = $map_err:expr;
-        $($body:tt)*
-    ) => {
-        crate::service::sql::delegate_async_port!(@tx $tx_method, $fut, $err_ty, $map_err; $($body)*);
-    };
-    (@tx $tx_method:ident, $fut:ident, $err_ty:ty, $map_err:expr;) => {};
-    (@tx $tx_method:ident, $fut:ident, $err_ty:ty, $map_err:expr;
-        fn $hfn:ident<$lt:lifetime>(&$slf_lt:lifetime mut self $(, $arg:ident : $ty:ty)*) -> $ret:ty => $target:path;
-        $($rest:tt)*
-    ) => {
-        fn $hfn<$lt>(&$slf_lt mut self $(, $arg : $ty)*) -> $fut<$lt, Result<$ret, $err_ty>> {
-            Box::pin(async move { $target(self.$tx_method() $(, $arg)*).await.map_err($map_err) })
-        }
-        crate::service::sql::delegate_async_port!(@tx $tx_method, $fut, $err_ty, $map_err; $($rest)*);
-    };
-    (@tx $tx_method:ident, $fut:ident, $err_ty:ty, $map_err:expr;
-        fn $hfn:ident(&mut self $(, $arg:ident : $ty:ty)*) -> $ret:ty => $target:path;
-        $($rest:tt)*
-    ) => {
-        fn $hfn(&mut self $(, $arg : $ty)*) -> $fut<'_, Result<$ret, $err_ty>> {
-            Box::pin(async move { $target(self.$tx_method() $(, $arg)*).await.map_err($map_err) })
-        }
-        crate::service::sql::delegate_async_port!(@tx $tx_method, $fut, $err_ty, $map_err; $($rest)*);
-    };
+            Ok((deleted, pruned_parents))
+        })
+        .await
 }
 
 /// Runs a chunked `SELECT ... WHERE col IN (...)` query over `items`, mapping each row with `map_row`.
@@ -390,4 +313,3 @@ macro_rules! db_delegate {
 }
 
 pub(crate) use db_delegate;
-pub(crate) use delegate_async_port;

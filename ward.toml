@@ -73,13 +73,32 @@ fix = "Keep L1 domain crate `crates/agent` isolated from SQL and sibling domain 
 
 [[guard.crate_layer_bans]]
 manifest = "crates/store-sql/Cargo.toml"
-forbid = ["vibevalley-server"]
-fix = "Keep `crates/store-sql` strictly below `crates/server`."
+forbid = ["vibevalley-server", "vibevalley-agent", "vibevalley-media"]
+fix = "Keep `crates/store-sql` strictly below L3 `crates/server` and isolated from L1 `crates/{agent,media}`."
 
 [[guard.crate_layer_bans]]
 manifest = "crates/workspace/Cargo.toml"
-forbid = ["vibevalley-server"]
-fix = "Keep desktop workspace store decoupled from `vibevalley-server`."
+forbid = ["vibevalley-server", "vibevalley-store-sql", "postgres"]
+fix = "Keep desktop workspace store (`state.db`) on local `v-db` SQLite only, decoupled from `vibevalley-server`, `vibevalley-store-sql`, and PostgreSQL."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/cli/Cargo.toml"
+forbid = ["vibevalley-store-sql", "postgres"]
+fix = "Keep `crates/cli` (and remote machine node tools) on local `v-db` SQLite only; never pull in server `store-sql` or PostgreSQL."
+
+[[guard.crate_layer_bans]]
+manifest = "apps/mac/Cargo.toml"
+forbid = ["vibevalley-store-sql", "postgres"]
+fix = "Keep `apps/mac` desktop host on embedded SQLite only; PostgreSQL is strictly a standalone enterprise `vibevalley-server` feature."
+
+[[guard.rules]]
+id = "postgres-server-only"
+in = ["v/**/Cargo.toml", "crates/**/Cargo.toml", "apps/**/Cargo.toml"]
+exclude = ["v/db/Cargo.toml", "v/agent/Cargo.toml", "crates/store-sql/Cargo.toml", "crates/server/Cargo.toml"]
+surface = "raw"
+patterns = ["sqlx/postgres", "v-db/postgres", "v-agent/postgres", "vibevalley-store-sql/postgres", "vibevalley-server/postgres"]
+message = "PostgreSQL driver/feature enabled outside the server persistence stack"
+fix = "Keep SQLite (`v-db` default) as the universal local baseline for CLI, machine nodes, and desktop shell; restrict `postgres` strictly to enterprise `vibevalley-server`."
 
 [[guard.module_dags]]
 id = "server-dag"
@@ -293,6 +312,20 @@ patterns = [
 ]
 message = "desktop host imports `vibevalley_server` internal domain module"
 fix = "Import narrow ports from `vibevalley_server::gateway::api` or types from `vibevalley_protocol`."
+
+[[guard.rules]]
+id = "no-store-sql-dual-track"
+in = ["crates/**/*.rs"]
+patterns = ["DbJson", "with_write_tx(", "write_dirty(", "SessionTxHandle"]
+message = "retired `store-sql` dual-track transaction or JSON wrapper"
+fix = "Use `v_db::tx(...)` (`once` / `run` / `execute`), `v_db::SharedTx`, and `v_db::Json<T>`."
+
+[[guard.rules]]
+id = "no-store-sql-runtime-hosts"
+in = ["crates/store-sql/src/**/*.rs"]
+patterns = ["TaskGroup", "LiveSessionSnapshot", "RuntimeHost", "ChannelHost", "CronHost", "ConnectorStore"]
+message = "L2 `crates/store-sql` must remain pure persistence with zero L3 live-state, task-group, or runtime host traits"
+fix = "Keep host adapters (`ServerRuntimeHost`, `ChannelHost`, `ServerConnectorStore`, `Scheduler`) in `crates/server`."
 
 [[guard.rules]]
 id = "no-ts-debugger"
@@ -619,7 +652,22 @@ target_cut_pct = 25
 [clean]
 clone_min_lines = 22
 clone_similarity = 0.80
-relic_words = ["vibevalley-kit", "vibevalley_kit", "crates/farm", "crates/work", "AppHub", "IssueDispatch"]
+relic_words = [
+  "vibevalley-kit",
+  "vibevalley_kit",
+  "crates/farm",
+  "crates/work",
+  "AppHub",
+  "IssueDispatch",
+  "DbJson",
+  "SessionTxHandle",
+  "SqlRuntimeHost",
+  "SqlChannelHost",
+  "SqlChannelWriteTx",
+  "SqlCronHost",
+  "SqlConnectorStore",
+  "delegate_async_port",
+]
 relic_exclude = ["scripts/docs/stale-names.ts", "scripts/docs/stale-names.test.ts", "docs/**"]
 gc_paths = ["target/flow", ".ward/runs"]
 

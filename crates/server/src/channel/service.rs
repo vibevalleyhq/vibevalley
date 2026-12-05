@@ -9,7 +9,8 @@ use vibevalley_core::error::{LookIn, internal, missing};
 use vibevalley_core::i18n::t;
 use vibevalley_core::links::extract_markdown_links;
 use vibevalley_protocol::{
-    ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, EntityKind, EntityRef, NoteLinkRef, ParticipantId, RelationKind, SubjectKind, UserMention,
+    ActorKind, ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, EntityKind, EntityRef, MessageKind, NoteLinkRef, Notify, ParticipantId, RelationKind,
+    SubjectKind, UserMention,
 };
 
 use super::dispatch;
@@ -33,7 +34,7 @@ pub struct ChatProjectionBundle {
 
 /// The chat domain service.
 pub struct Chat {
-    pub(super) host: Arc<dyn ChannelHost>,
+    pub(super) host: Arc<ChannelHost>,
     /// Lock-free atomic snapshot of the committed in-memory [`ChatModel`],
     /// used by read-only queries alongside [`ChannelHost`]
     /// without contending on `inner`.
@@ -55,25 +56,25 @@ pub struct Chat {
 impl Chat {
     /// Opens the chat service on [`ChannelHost`]: ensures `user:self`, `system`,
     /// the default orchestrator, and `#general` exist, then loads [`ChatModel`].
-    pub async fn open(host: Arc<dyn ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
+    pub async fn open(host: Arc<ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
         let at = host.now();
         let local_user = local_user_id();
         for (id, kind, name) in [
-            (local_user.as_str(), "user", t("server.channel.name.user", &[])),
-            ("system", "system", "VibeValley".to_string()),
+            (local_user.as_str(), ActorKind::User, t("server.channel.name.user", &[])),
+            ("system", ActorKind::System, "VibeValley".to_string()),
         ] {
-            host.upsert_participant_async(&ParticipantRow::directory(id, kind, name, None, at)).await?;
+            host.upsert_participant(&ParticipantRow::directory(id, kind, name, None, at)).await?;
         }
-        host.add_participant_async(DEFAULT_ORCHESTRATOR, "agent", &t("server.channel.name.orchestrator", &[]), at)
+        host.add_participant(DEFAULT_ORCHESTRATOR, ActorKind::Agent, &t("server.channel.name.orchestrator", &[]), at)
             .await?;
-        if host.default_channel_id_async().await?.is_none() {
+        if host.default_channel_id().await?.is_none() {
             let id = new_id();
-            host.create_channel_async(&id, true, FIRST_CHANNEL, None, None, at).await?;
-            host.add_member_async(&id, DEFAULT_ORCHESTRATOR, 0).await?;
+            host.create_channel(&id, true, FIRST_CHANNEL, None, None, at).await?;
+            host.add_member(&id, DEFAULT_ORCHESTRATOR, 0).await?;
         }
-        let system_links = host.list_primary_thread_links_async().await?;
+        let system_links = host.list_primary_thread_links().await?;
         let mut model = ChatModel::default();
-        model.load(host.all_channels_async().await?, host.participants_async().await?, system_links);
+        model.load(host.all_channels().await?, host.participants().await?, system_links);
         let snapshot = Arc::new(Snapshot::new(model.clone()));
         Ok(Arc::new_cyclic(|me| Chat {
             host,
@@ -109,19 +110,15 @@ impl Chat {
         let viewer = local_user_id();
 
         let recent = if need_channels {
-            let mut rows = host.recent_channels_async(KEEP_CHANNELS).await?;
+            let mut rows = host.recent_channels(KEEP_CHANNELS).await?;
             rows.reverse();
             rows
         } else {
             Vec::new()
         };
 
-        let fetch_mentions = need_mentions || recent.iter().any(|c| c.notify == "mentions");
-        let raw_mentions = if fetch_mentions {
-            Some(host.user_mentions_async(&viewer).await?)
-        } else {
-            None
-        };
+        let fetch_mentions = need_mentions || recent.iter().any(|c| c.notify == Notify::Mentions);
+        let raw_mentions = if fetch_mentions { Some(host.user_mentions(&viewer).await?) } else { None };
 
         let channels = if need_channels {
             let mut list = model.counted_batch(host, &recent, raw_mentions.as_deref()).await?;
@@ -168,7 +165,7 @@ impl Chat {
     /// Projects active `@mention` inbox items for a specific human participant.
     pub async fn user_mentions_for(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
         let model = self.model();
-        let rows = self.host.user_mentions_async(&viewer.to_string()).await?;
+        let rows = self.host.user_mentions(&viewer.to_string()).await?;
         Ok(model.user_mentions_from_rows(rows))
     }
 
@@ -252,7 +249,7 @@ impl Chat {
 
     /// Reads back the committed row after a message mutation and publishes its updated channel summary.
     pub(super) async fn finish_message_change(&self, model: &ChatModel, row: &MsgRow) -> Result<ChatMessage, ApiError> {
-        let updated = self.host.message_by_id_async(&row.id).await?;
+        let updated = self.host.message_by_id(&row.id).await?;
         let message = to_message(updated.as_ref().unwrap_or(row));
         self.publish_channel(model, &row.channel_id).await?;
         Ok(message)
@@ -260,7 +257,7 @@ impl Chat {
 
     pub(super) async fn answered(&self, channel: &str, number: Option<i64>) -> Result<(), ApiError> {
         if let Some(n) = number
-            && self.host.message_by_number_async(channel, n).await?.is_none()
+            && self.host.message_by_number(channel, n).await?.is_none()
         {
             return Err(refused(t("server.channel.noMessage", &[("n", n.into())])));
         }
@@ -303,7 +300,7 @@ impl Chat {
         let Some(root) = root else { return Ok((channel, None)) };
         let row = self
             .host
-            .message_by_number_async(&channel, root)
+            .message_by_number(&channel, root)
             .await?
             .ok_or_else(|| refused(t("server.channel.noMessage", &[("n", root.into())])))?;
         let talk = ThreadSubject {
@@ -344,7 +341,7 @@ impl Chat {
                     .cloned()
                     .ok_or_else(|| internal(format!("no participant {}", w.from)))?;
                 let id = new_id();
-                let (mentions, named) = wtx.prepare_mentions(&w.channel, w.kind.as_str(), &w.text);
+                let (mentions, named) = wtx.prepare_mentions(&w.channel, w.kind, &w.text);
                 let mut msg_meta = w.meta.clone().unwrap_or_default();
                 if !mentions.is_empty() {
                     msg_meta.mentions = Some(mentions);
@@ -360,10 +357,10 @@ impl Chat {
                         id: &id,
                         channel_id: &w.channel,
                         sender: &w.from,
-                        sender_kind: &sender.kind,
+                        sender_kind: sender.kind,
                         sender_name: &sender.name,
                         sender_agent: sender.agent_id.as_deref(),
-                        kind: w.kind.as_str(),
+                        kind: w.kind,
                         body: &w.text,
                         meta: meta.as_deref(),
                         system_code: system_code.as_deref(),
@@ -393,7 +390,7 @@ impl Chat {
                     channel_id: w.channel.clone(),
                     number,
                     sender_id: w.from.clone(),
-                    kind: w.kind.as_str().into(),
+                    kind: w.kind,
                     body: w.text.clone(),
                     meta,
                     send_key,
@@ -420,7 +417,7 @@ impl Chat {
                     None => String::new(),
                 };
                 let hop_limit_hit = if !w.skip_dispatch
-                    && row.kind != "notice"
+                    && row.kind != MessageKind::Notice
                     && let Some(posted) = wtx.committed_from(&row)
                 {
                     let plan = dispatch::plan_deliveries(&wtx.model, &mut wtx.reach, &posted, at);
@@ -431,8 +428,7 @@ impl Chat {
                             .insert_delivery(&NewDelivery {
                                 message_id: &row.id,
                                 channel_id: &row.channel_id,
-                                recipient_kind: d.recipient.kind_str(),
-                                recipient_id: d.recipient.raw_id(),
+                                recipient: &d.recipient,
                                 reason: d.reason.as_str(),
                                 wakes: d.wakes,
                                 held_by: d.held_by.map(HeldBy::as_str),
@@ -483,7 +479,7 @@ impl Chat {
         self.embed_later(&written.row);
         self.publish_channel(&inner.model, &w.channel).await?;
         let meta = meta_of(written.row.meta.as_deref());
-        let human_touched = written.row.sender_kind == "user"
+        let human_touched = written.row.sender_kind == ActorKind::User
             || meta
                 .mentions
                 .is_some_and(|m| m.iter().any(|x| ParticipantId::parse(x).is_some_and(|p| p.is_human())));
@@ -515,7 +511,7 @@ impl Chat {
     /// `embedLater`: a message's link previews, read asynchronously after it
     /// is out and then put on it as a change without occupying a blocking thread.
     pub(super) fn embed_later(&self, row: &MsgRow) {
-        if !self.embeds || row.kind != "chat" || row.deleted_at.is_some() {
+        if !self.embeds || row.kind != MessageKind::Chat || row.deleted_at.is_some() {
             return;
         }
         let links = words::links_in(&row.body);
@@ -545,7 +541,7 @@ impl Chat {
             }
             let Some(chat) = me.upgrade() else { return };
             let mut inner = chat.locked().await;
-            let Ok(Some(current)) = chat.host.message_by_id_async(&row.id).await else {
+            let Ok(Some(current)) = chat.host.message_by_id(&row.id).await else {
                 return;
             };
             // Changed meanwhile: its words are not the ones read.

@@ -1,8 +1,10 @@
+use crate::db::enums::DbActorKind;
+
 v_db::sql_table! {
     pub cols ("channel_participant") -> Row {
         pub channel_id: String,
         pub participant_id: String,
-        pub kind: String,
+        pub kind: DbActorKind,
         pub name: String,
         pub agent_id: Option<String>,
         pub is_home: bool,

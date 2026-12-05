@@ -1,7 +1,7 @@
 use vibevalley_protocol::NotePreview;
 
-use crate::db::column::DbJson;
 use crate::db::enums::DbNoteType;
+use v_db::Json;
 
 v_db::sql_table! {
     pub cols ("note") -> Row {
@@ -11,12 +11,12 @@ v_db::sql_table! {
         pub parent_id: Option<String>,
         pub sort_order: i64,
         pub in_tree: bool,
-        pub preview_json: Option<DbJson<NotePreview>>,
+        pub preview_json: Option<Json<NotePreview>>,
         pub by_id: String,
         pub by_name: String,
         pub version: i64,
         pub seq: i64,
-        pub human_touched_paths: DbJson<Vec<String>>,
+        pub human_touched_paths: Json<Vec<String>>,
         pub created_at: i64,
         pub updated_at: i64,
     }

@@ -1,7 +1,9 @@
+use crate::db::enums::{DbChannelNotify, DbChannelType};
+
 v_db::sql_table! {
     pub cols ("channel") -> Row {
         pub id: String,
-        pub channel_type as "type": String,
+        pub channel_type as "type": DbChannelType,
         pub is_default: bool,
         pub root_id: Option<String>,
         pub root_number: Option<i64>,
@@ -16,7 +18,7 @@ v_db::sql_table! {
         pub category: Option<String>,
         pub position: Option<i64>,
         pub archived_at: Option<i64>,
-        pub notify: String,
+        pub notify: DbChannelNotify,
     }
 }
 

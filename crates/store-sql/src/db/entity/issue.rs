@@ -4,8 +4,8 @@ use vibevalley_protocol::{
     IssueMandate, IssueRefining, ProjectCheckReceipt, Question,
 };
 
-use crate::db::column::DbJson;
 use crate::db::enums::{DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbPriority};
+use v_db::Json;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,25 +47,25 @@ v_db::sql_table! {
         pub reviewed_at: Option<i64>,
         pub canceled: Option<DbIssueCanceled>,
         pub delivered: Option<DbLanding>,
-        pub mandate: DbJson<IssueMandate>,
-        pub constraints: Option<DbJson<IssueConstraints>>,
-        pub conflict: Option<DbJson<Conflict>>,
-        pub last_run: Option<DbJson<IssueLastRun>>,
-        pub answer: Option<DbJson<IssueAnswer>>,
-        pub delivery_evidence: Option<DbJson<StoredDeliveryEvidence>>,
-        pub blocked_by: DbJson<Vec<IssueId>>,
-        pub findings: DbJson<Vec<Finding>>,
-        pub questions: DbJson<Vec<Question>>,
-        pub assignments: DbJson<Vec<Assignment>>,
-        pub attachments: DbJson<Vec<Attachment>>,
-        pub tags_json: DbJson<Vec<String>>,
+        pub mandate: Json<IssueMandate>,
+        pub constraints: Option<Json<IssueConstraints>>,
+        pub conflict: Option<Json<Conflict>>,
+        pub last_run: Option<Json<IssueLastRun>>,
+        pub answer: Option<Json<IssueAnswer>>,
+        pub delivery_evidence: Option<Json<StoredDeliveryEvidence>>,
+        pub blocked_by: Json<Vec<IssueId>>,
+        pub findings: Json<Vec<Finding>>,
+        pub questions: Json<Vec<Question>>,
+        pub assignments: Json<Vec<Assignment>>,
+        pub attachments: Json<Vec<Attachment>>,
+        pub tags_json: Json<Vec<String>>,
         pub start_at: Option<i64>,
         pub due_at: Option<i64>,
-        pub owner: Option<DbJson<ActorRef>>,
+        pub owner: Option<Json<ActorRef>>,
         pub body_note_id: String,
-        pub auto_review: Option<DbJson<StoredAutoReview>>,
+        pub auto_review: Option<Json<StoredAutoReview>>,
         pub acceptance_note_id: Option<String>,
-        pub acceptance: Option<DbJson<AcceptanceProgress>>,
+        pub acceptance: Option<Json<AcceptanceProgress>>,
         pub revision: i64,
     }
 }

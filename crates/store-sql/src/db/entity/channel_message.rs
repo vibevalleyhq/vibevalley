@@ -1,13 +1,15 @@
+use crate::db::enums::{DbActorKind, DbMessageKind};
+
 v_db::sql_table! {
     pub cols ("channel_message") -> Row {
         pub id: String,
         pub channel_id: String,
         pub number: i64,
         pub sender_id: String,
-        pub sender_kind: String,
+        pub sender_kind: DbActorKind,
         pub sender_name: String,
         pub sender_agent: Option<String>,
-        pub kind: String,
+        pub kind: DbMessageKind,
         pub body: String,
         pub meta: Option<String>,
         pub system_code: Option<String>,

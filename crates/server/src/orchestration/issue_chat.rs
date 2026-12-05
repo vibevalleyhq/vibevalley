@@ -49,7 +49,7 @@ fn wake_input(lines: &[String]) -> String {
 
 fn line_of(channel: &Chat, c: &Committed) -> String {
     let name = &c.row.sender_name;
-    let from = if c.row.sender_kind == "agent" && c.row.sender_agent.is_some() {
+    let from = if c.row.sender_kind == vibevalley_protocol::ActorKind::Agent && c.row.sender_agent.is_some() {
         format!("{} {name}", c.row.sender_id)
     } else {
         name.clone()
@@ -448,7 +448,10 @@ impl IssueChat {
             };
             match loaded {
                 Ok(Some(ec)) => {
-                    let skip_collaborator_check = matches!(ec.row.kind.as_str(), "report" | "dispatch" | "notice");
+                    let skip_collaborator_check = matches!(
+                        ec.row.kind,
+                        vibevalley_protocol::MessageKind::Report | vibevalley_protocol::MessageKind::Dispatch | vibevalley_protocol::MessageKind::Notice
+                    );
                     if !skip_collaborator_check
                         && let Some(suppressed) = self
                             .route_comment_mentions(issue_id, &ec.row.id, &ec.row.body, primary_session.as_ref(), true)
@@ -459,7 +462,7 @@ impl IssueChat {
                         let _ = self.channel.settle_delivery(d.id, true).await;
                         continue;
                     }
-                    if ec.row.sender_kind == "user" {
+                    if ec.row.sender_kind == vibevalley_protocol::ActorKind::User {
                         from_user = true;
                     }
                     lines.push(line_of(&self.channel, &ec));

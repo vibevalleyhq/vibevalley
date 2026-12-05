@@ -1,18 +1,41 @@
 //! Typed SQL bind values and JSON column wrapper for [`crate::qb`].
 
-use serde::Serialize;
+use std::ops::{Deref, DerefMut};
+
+use serde::{Deserialize, Serialize};
 
 use crate::query::QueryValue;
 
 use super::exec::QbError;
 
 /// Typed JSON column wrapper: serializes via `serde_json` on bind and deserializes on decode.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Json<T>(pub T);
 
 impl<T> Json<T> {
     pub fn into_inner(self) -> T {
         self.0
+    }
+}
+
+impl<T> From<T> for Json<T> {
+    fn from(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T> Deref for Json<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for Json<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
     }
 }
 
@@ -32,37 +55,16 @@ pub trait SqlNullType {
     const NULL_KIND: SqlNullKind;
 }
 
-impl SqlNullType for String {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Text;
+macro_rules! impl_sql_null_type {
+    ($($ty:ty => $kind:ident),+ $(,)?) => {
+        $(impl SqlNullType for $ty { const NULL_KIND: SqlNullKind = SqlNullKind::$kind; })+
+    };
 }
 
-impl SqlNullType for &str {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Text;
-}
-
-impl SqlNullType for i32 {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Int32;
-}
-
-impl SqlNullType for i64 {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Int64;
-}
-
-impl SqlNullType for f64 {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Float;
-}
-
-impl SqlNullType for bool {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Bool;
-}
-
-impl SqlNullType for Vec<u8> {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Bytes;
-}
-
-impl SqlNullType for &[u8] {
-    const NULL_KIND: SqlNullKind = SqlNullKind::Bytes;
-}
+impl_sql_null_type!(
+    String => Text, &str => Text, i32 => Int32, i64 => Int64,
+    f64 => Float, bool => Bool, Vec<u8> => Bytes, &[u8] => Bytes,
+);
 
 impl<T> SqlNullType for Json<T> {
     const NULL_KIND: SqlNullKind = SqlNullKind::Text;
@@ -98,106 +100,44 @@ pub trait IntoSqlVal<ColType> {
     fn into_sql_val(self) -> Result<SqlVal, QbError>;
 }
 
-impl IntoSqlVal<String> for String {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Text(self))
-    }
+macro_rules! impl_into_sql_val {
+    ($(($col:ty, $src:ty) => |$v:ident| $expr:expr),+ $(,)?) => {
+        $(impl IntoSqlVal<$col> for $src {
+            fn into_sql_val(self) -> Result<SqlVal, QbError> { let $v = self; Ok($expr) }
+        })+
+    };
 }
 
-impl IntoSqlVal<String> for &str {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Text(self.to_owned()))
-    }
-}
-
-impl IntoSqlVal<String> for &String {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Text(self.clone()))
-    }
-}
-
-impl IntoSqlVal<i64> for i64 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Int(self))
-    }
-}
-
-impl IntoSqlVal<i64> for &i64 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Int(*self))
-    }
-}
-
-impl IntoSqlVal<i64> for i32 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Int(i64::from(self)))
-    }
-}
-
-impl IntoSqlVal<i32> for i32 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Int32(self))
-    }
-}
-
-impl IntoSqlVal<i32> for &i32 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Int32(*self))
-    }
-}
-
-impl IntoSqlVal<f64> for f64 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Float(self))
-    }
-}
-
-impl IntoSqlVal<f64> for &f64 {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Float(*self))
-    }
-}
-
-impl IntoSqlVal<bool> for bool {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Bool(self))
-    }
-}
-
-impl IntoSqlVal<bool> for &bool {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Bool(*self))
-    }
-}
-
-impl IntoSqlVal<Vec<u8>> for Vec<u8> {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Bytes(self))
-    }
-}
-
-impl IntoSqlVal<Vec<u8>> for &Vec<u8> {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Bytes(self.clone()))
-    }
-}
-
-impl IntoSqlVal<Vec<u8>> for &[u8] {
-    fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        Ok(SqlVal::Bytes(self.to_vec()))
-    }
-}
+impl_into_sql_val!(
+    (String, String) => |v| SqlVal::Text(v),
+    (String, &str) => |v| SqlVal::Text(v.to_owned()),
+    (String, &String) => |v| SqlVal::Text(v.clone()),
+    (i64, i64) => |v| SqlVal::Int(v),
+    (i64, &i64) => |v| SqlVal::Int(*v),
+    (i64, i32) => |v| SqlVal::Int(i64::from(v)),
+    (i32, i32) => |v| SqlVal::Int32(v),
+    (i32, &i32) => |v| SqlVal::Int32(*v),
+    (f64, f64) => |v| SqlVal::Float(v),
+    (f64, &f64) => |v| SqlVal::Float(*v),
+    (bool, bool) => |v| SqlVal::Bool(v),
+    (bool, &bool) => |v| SqlVal::Bool(*v),
+    (Vec<u8>, Vec<u8>) => |v| SqlVal::Bytes(v),
+    (Vec<u8>, &Vec<u8>) => |v| SqlVal::Bytes(v.clone()),
+    (Vec<u8>, &[u8]) => |v| SqlVal::Bytes(v.to_vec()),
+);
 
 impl<T: Serialize> IntoSqlVal<Json<T>> for Json<T> {
     fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        let encoded = serde_json::to_string(&self.0).map_err(|e| QbError::Codec(e.to_string()))?;
-        Ok(SqlVal::Text(encoded))
+        (&self).into_sql_val()
     }
 }
 
 impl<T: Serialize> IntoSqlVal<Json<T>> for &Json<T> {
     fn into_sql_val(self) -> Result<SqlVal, QbError> {
-        let encoded = serde_json::to_string(&self.0).map_err(|e| QbError::Codec(e.to_string()))?;
+        let encoded = serde_json::to_string(&self.0).map_err(|err| {
+            tracing::error!(error = %err, type_name = std::any::type_name::<T>(), "failed to serialize Json SQL column");
+            QbError::Codec(err.to_string())
+        })?;
         Ok(SqlVal::Text(encoded))
     }
 }

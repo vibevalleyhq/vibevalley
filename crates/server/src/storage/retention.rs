@@ -392,7 +392,7 @@ impl Housekeeper {
 
         let outbox_cutoff = cutoff_ms(now_ms, self.policy.outbox_done_ttl);
         let outbox_done = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx.service.outbox.prune_done_batch(outbox_cutoff, limit).await
+            self.ctx.service.outbox.prune_done_batch(outbox_cutoff, limit).await.map_internal()
         })
         .await?;
 
@@ -445,7 +445,7 @@ impl Housekeeper {
         };
 
         let durable_cutoff = cutoff_ms(now_ms, self.policy.durable_ttl);
-        let durable_store = self.ctx.service.durable().await.map_internal()?;
+        let durable_store = self.ctx.service.durable();
         let mut durable_pruned = DurablePruneReport::default();
         for _ in 0..max_batches {
             let step = durable_store.prune_expired_batch(durable_cutoff, batch).await.map_internal()?;
@@ -982,7 +982,6 @@ mod tests {
     use std::time::Duration;
 
     use v_core::core::time::ManualClock;
-    use vibevalley_core::SliceMask;
     use vibevalley_protocol::{Attachment, Issue, MediaInputKind, MediaInputRequest};
 
     use super::*;
@@ -1216,11 +1215,10 @@ mod tests {
         }];
         let ctx_issue = ctx.clone();
         ctx.service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    ctx_issue.service.issue.put_in_tx(tx, &issue).await.map_internal()?;
-                    Ok::<_, ApiError>(((), SliceMask::BOARD))
-                })
+            .tx()
+            .once(move |tx| async move {
+                ctx_issue.service.issue.put_in_tx(tx.conn(), &issue).await.map_internal()?;
+                Ok::<_, ApiError>(())
             })
             .await
             .unwrap();
@@ -1275,11 +1273,13 @@ mod tests {
 
     #[tokio::test]
     async fn housekeeper_prunes_channel_deliveries_session_mailbox_note_changes_and_departed_events() {
-        use vibevalley_protocol::{ExecutionPolicy, PublishPlatform, PullRequestState, Session, SessionController, SessionEvent};
+        use vibevalley_protocol::{
+            ActorKind, ExecutionPolicy, MessageKind, ParticipantId, PublishPlatform, PullRequestState, Session, SessionController, SessionEvent,
+        };
 
-        use crate::service::channel::{NewDelivery, NewMessage};
-        use crate::service::issue::UpsertPullInput;
+        use crate::service::channel::{DeliveryStatus, NewDelivery, NewMessage};
         use crate::service::note::NewNote;
+        use crate::service::pull::UpsertPullInput;
         use crate::service::session::MailboxSource;
 
         let dir = tempfile::tempdir().unwrap();
@@ -1310,69 +1310,68 @@ mod tests {
         .unwrap();
 
         // 1. Seed participants + channel + messages + 3 settled + 1 pending channel_delivery rows.
-        ctx.service.channel.add_participant("user", "user", "User", t0).await.unwrap();
-        ctx.service.channel.add_participant("laozhou", "agent", "Laozhou", t0).await.unwrap();
+        ctx.service.channel.add_participant("user", ActorKind::User, "User", t0).await.unwrap();
+        ctx.service.channel.add_participant("laozhou", ActorKind::Agent, "Laozhou", t0).await.unwrap();
         ctx.service.channel.create_channel("ch-1", false, "general", None, None, t0).await.unwrap();
         let ctx_c = ctx.clone();
+        let recipient = ParticipantId::agent("laozhou");
         let delivery_ids: Vec<i64> = ctx
             .service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    let mut ids = Vec::new();
-                    for i in 0..4 {
-                        let msg_id = format!("msg-{i}");
-                        ctx_c
-                            .service
-                            .channel
-                            .insert_message_in_tx(
-                                tx,
-                                &NewMessage {
-                                    id: &msg_id,
-                                    channel_id: "ch-1",
-                                    sender: "user",
-                                    sender_kind: "user",
-                                    sender_name: "User",
-                                    sender_agent: None,
-                                    kind: vibevalley_protocol::MessageKind::Chat.as_str(),
-                                    body: "hello",
-                                    meta: None,
-                                    system_code: None,
-                                    send_key: None,
-                                    at: t0,
-                                    revision: (i + 1) as i64,
-                                    reply_number: None,
-                                },
-                            )
-                            .await
-                            .map_internal()?;
-                        let id = ctx_c
-                            .service
-                            .channel
-                            .insert_delivery_in_tx(
-                                tx,
-                                &NewDelivery {
-                                    message_id: &msg_id,
-                                    channel_id: "ch-1",
-                                    recipient_kind: "agent",
-                                    recipient_id: "laozhou",
-                                    reason: "mention",
-                                    wakes: true,
-                                    held_by: None,
-                                    at: t0,
-                                },
-                            )
-                            .await
-                            .map_internal()?;
-                        ids.push(id);
-                    }
-                    Ok::<_, ApiError>((ids, SliceMask::NONE))
-                })
+            .tx()
+            .once(move |tx| async move {
+                let tx = tx.conn();
+                let mut ids = Vec::new();
+                for i in 0..4 {
+                    let msg_id = format!("msg-{i}");
+                    ctx_c
+                        .service
+                        .channel
+                        .insert_message_in_tx(
+                            tx,
+                            &NewMessage {
+                                id: &msg_id,
+                                channel_id: "ch-1",
+                                sender: "user",
+                                sender_kind: ActorKind::User,
+                                sender_name: "User",
+                                sender_agent: None,
+                                kind: MessageKind::Chat,
+                                body: "hello",
+                                meta: None,
+                                system_code: None,
+                                send_key: None,
+                                at: t0,
+                                revision: (i + 1) as i64,
+                                reply_number: None,
+                            },
+                        )
+                        .await
+                        .map_internal()?;
+                    let id = ctx_c
+                        .service
+                        .channel
+                        .insert_delivery_in_tx(
+                            tx,
+                            &NewDelivery {
+                                message_id: &msg_id,
+                                channel_id: "ch-1",
+                                recipient: &recipient,
+                                reason: "mention",
+                                wakes: true,
+                                held_by: None,
+                                at: t0,
+                            },
+                        )
+                        .await
+                        .map_internal()?;
+                    ids.push(id);
+                }
+                Ok::<_, ApiError>(ids)
             })
             .await
-            .unwrap()
-            .0;
+            .unwrap();
         for &id in &delivery_ids[0..3] {
-            ctx.service.channel.settle_delivery(id, "delivered", t0).await.unwrap();
+            ctx.service.channel.settle_delivery(id, DeliveryStatus::Delivered, t0).await.unwrap();
         }
 
         // 2. Seed 3 settled + 1 pending session_mailbox rows.
@@ -1396,39 +1395,39 @@ mod tests {
         //    with 3 events and an active session with 2 events.
         let ctx_n = ctx.clone();
         ctx.service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
+            .tx()
+            .once(move |tx| async move {
+                let tx = tx.conn();
+                ctx_n
+                    .service
+                    .note
+                    .add_in_tx(
+                        tx,
+                        NewNote {
+                            id: "note-ret".into(),
+                            title: "Ret Note".into(),
+                            note_type: vibevalley_protocol::NoteType::Doc,
+                            parent_id: None,
+                            sort_order: 0,
+                            in_tree: true,
+                            preview: None,
+                            by_id: "user".into(),
+                            by_name: "User".into(),
+                            version: 1,
+                            created_at: t0,
+                        },
+                    )
+                    .await
+                    .map_internal()?;
+                for seq in 1..=5 {
                     ctx_n
                         .service
                         .note
-                        .add_in_tx(
-                            tx,
-                            NewNote {
-                                id: "note-ret".into(),
-                                title: "Ret Note".into(),
-                                note_type: vibevalley_protocol::NoteType::Doc,
-                                parent_id: None,
-                                sort_order: 0,
-                                in_tree: true,
-                                preview: None,
-                                by_id: "user".into(),
-                                by_name: "User".into(),
-                                version: 1,
-                                created_at: t0,
-                            },
-                        )
+                        .add_file_change_in_tx(tx, "note-ret", seq, "user", None, &["structure/main.md".into()], &[], t0 + seq)
                         .await
                         .map_internal()?;
-                    for seq in 1..=5 {
-                        ctx_n
-                            .service
-                            .note
-                            .add_file_change_in_tx(tx, "note-ret", seq, "user", None, &["structure/main.md".into()], &[], t0 + seq)
-                            .await
-                            .map_internal()?;
-                    }
-                    Ok::<_, ApiError>(((), SliceMask::NONE))
-                })
+                }
+                Ok::<_, ApiError>(())
             })
             .await
             .unwrap();
@@ -1456,8 +1455,8 @@ mod tests {
         // 4. Verify known_events are automatically cleared when a pull transitions to Merged.
         let open_pull = ctx
             .service
-            .issue
-            .upsert_pull(UpsertPullInput {
+            .pull
+            .upsert(UpsertPullInput {
                 platform: PublishPlatform::Github,
                 repo: "vibevalley".into(),
                 number: 2,
@@ -1470,8 +1469,8 @@ mod tests {
             })
             .await
             .unwrap();
-        ctx.service.issue.keep_pull_event(&open_pull.id, "ev-open", None, None).await.unwrap();
-        assert_eq!(ctx.service.issue.known_pull_events(&open_pull.id).await.unwrap().len(), 1);
+        ctx.service.pull.keep_event(&open_pull.id, "ev-open", None, None).await.unwrap();
+        assert_eq!(ctx.service.pull.known_events(&open_pull.id).await.unwrap().len(), 1);
 
         // Advance ManualClock by 31 days -> expired deliveries, mailboxes, excess note_changes, and departed session events prune cleanly.
         clock.set(t0 + 31 * (DAY_SECS as i64) * 1000);
@@ -1491,8 +1490,8 @@ mod tests {
         assert!(ctx.service.session.list_events_after("sess-departed", "", 0, 10).await.unwrap().is_empty());
         assert_eq!(ctx.service.session.list_events_after("sess-active", "", 0, 10).await.unwrap().len(), 2);
 
-        ctx.service.issue.set_pull_state(&open_pull.id, PullRequestState::Merged, t0 + 1).await.unwrap();
-        assert!(ctx.service.issue.known_pull_events(&open_pull.id).await.unwrap().is_empty());
+        ctx.service.pull.set_state(&open_pull.id, PullRequestState::Merged, t0 + 1).await.unwrap();
+        assert!(ctx.service.pull.known_events(&open_pull.id).await.unwrap().is_empty());
 
         storage.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
@@ -1681,31 +1680,30 @@ mod tests {
         // 4. Live note dir (protected) + orphan note dir & snapshot dir (reclaimed after grace).
         let ctx_n = ctx.clone();
         ctx.service
-            .write_dirty(move |tx| {
-                Box::pin(async move {
-                    ctx_n
-                        .service
-                        .note
-                        .add_in_tx(
-                            tx,
-                            NewNote {
-                                id: "note-live".into(),
-                                title: "Live Note".into(),
-                                note_type: vibevalley_protocol::NoteType::Doc,
-                                parent_id: None,
-                                sort_order: 0,
-                                in_tree: true,
-                                preview: None,
-                                by_id: "user".into(),
-                                by_name: "User".into(),
-                                version: 1,
-                                created_at: t0,
-                            },
-                        )
-                        .await
-                        .map_internal()?;
-                    Ok::<_, ApiError>(((), SliceMask::NONE))
-                })
+            .tx()
+            .once(move |tx| async move {
+                ctx_n
+                    .service
+                    .note
+                    .add_in_tx(
+                        tx.conn(),
+                        NewNote {
+                            id: "note-live".into(),
+                            title: "Live Note".into(),
+                            note_type: vibevalley_protocol::NoteType::Doc,
+                            parent_id: None,
+                            sort_order: 0,
+                            in_tree: true,
+                            preview: None,
+                            by_id: "user".into(),
+                            by_name: "User".into(),
+                            version: 1,
+                            created_at: t0,
+                        },
+                    )
+                    .await
+                    .map_internal()?;
+                Ok::<_, ApiError>(())
             })
             .await
             .unwrap();
@@ -1721,7 +1719,7 @@ mod tests {
 
         // 5. Durable tables: expired terminal task, settled submission, consumed signal, stale conversation + entries,
         //    plus an active conversation with a document & pending task (must survive).
-        let durable = ctx.service.durable().await.unwrap();
+        let durable = ctx.service.durable();
         durable
             .write(move |tx| {
                 Box::pin(async move {

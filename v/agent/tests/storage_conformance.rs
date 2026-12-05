@@ -83,8 +83,6 @@ impl EphemeralPostgres {
 
         let temp = tempdir().ok()?;
         let data_dir = temp.path().join("pgdata");
-        let sock_dir = temp.path().join("sock");
-        fs::create_dir_all(&sock_dir).ok()?;
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
         let port = listener.local_addr().ok()?.port();
@@ -99,8 +97,7 @@ impl EphemeralPostgres {
         assert!(init.status.success(), "initdb failed: {}", String::from_utf8_lossy(&init.stderr));
 
         let conf = format!(
-            "\nlisten_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = '{}'\nfsync = off\nsynchronous_commit = off\nfull_page_writes = off\n",
-            sock_dir.display()
+            "\nlisten_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = '/tmp'\nfsync = off\nsynchronous_commit = off\nfull_page_writes = off\n"
         );
         OpenOptions::new()
             .append(true)

@@ -24,7 +24,6 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 v-agent = { workspace = true }
 vibevalley-core = { workspace = true }
-vibevalley-agent = { workspace = true }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }

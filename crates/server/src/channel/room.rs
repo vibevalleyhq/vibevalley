@@ -8,19 +8,18 @@ use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::i18n::{list, t};
 use vibevalley_protocol::{
-    ApiError, Channel, ChannelEvent as ProtocolChannelEvent, ChannelUnread, ChannelUpdate, ChatMessage, DEFAULT_ORCHESTRATOR, MessageKind, Notify,
-    ParticipantId, Preview, SubjectKind,
+    ActorKind, ApiError, Channel, ChannelEvent as ProtocolChannelEvent, ChannelType, ChannelUnread, ChannelUpdate, ChatMessage, DEFAULT_ORCHESTRATOR,
+    MessageKind, Notify, ParticipantId, Preview, SubjectKind,
 };
 
 use super::model::{ChatModel, WriteTx};
 use super::service::Chat;
 use super::types::{
     AddressedMessage, CATCH_UP_MAX, ChannelDispatched, ChannelEvent, Committed, FIRST_CHANNEL, HeldBy, Info, LOG_KEEP, NO_NUMBER, Place, QueuedDelivery,
-    READ_LIMIT, ReadOptions, ReadResult, Reason, Seat, THREAD_TITLE_MAX, head, info_of, local_user_id, new_id, no_channel, notify_of, optional, refused,
-    to_message,
+    READ_LIMIT, ReadOptions, ReadResult, Reason, Seat, THREAD_TITLE_MAX, head, info_of, local_user_id, new_id, no_channel, optional, refused, to_message,
 };
 use super::words;
-use vibevalley_store_sql::store_types::{ChannelRow, DeliveryRow, MsgRow, ParticipantRow};
+use vibevalley_store_sql::store_types::{ChannelRow, DeliveryRow, DeliveryStatus, MsgRow, ParticipantRow};
 
 impl Chat {
     /// `place_of`: a place's id, or an address as `from` would say it.
@@ -65,11 +64,11 @@ impl Chat {
         let before = opt.before.filter(|b| *b != 0);
         let rows = {
             let host = self.host.as_ref();
-            let cursor = host.read_cursor_async(who, &channel).await?.unwrap_or(0);
+            let cursor = host.read_cursor(who, &channel).await?.unwrap_or(0);
             if opt.unread {
-                host.messages_after_async(&channel, cursor, limit).await?
+                host.messages_after(&channel, cursor, limit).await?
             } else {
-                let mut rows = host.messages_before_async(&channel, before.unwrap_or(NO_NUMBER), limit).await?;
+                let mut rows = host.messages_before(&channel, before.unwrap_or(NO_NUMBER), limit).await?;
                 rows.reverse();
                 rows
             }
@@ -87,7 +86,7 @@ impl Chat {
         }
         inner.model.last_read.insert(who.into(), target.clone());
         let older = match rows.first() {
-            Some(oldest) => !self.host.messages_before_async(&channel, oldest.number, 1).await?.is_empty(),
+            Some(oldest) => !self.host.messages_before(&channel, oldest.number, 1).await?.is_empty(),
             None => false,
         };
         let messages = rows.iter().map(|r| inner.model.addressed_of(r, self.host.as_ref())).collect();
@@ -109,7 +108,7 @@ impl Chat {
         let model = self.snapshot.get();
         let host = self.host.as_ref();
         let mut out = vec![];
-        for row in model.channels("channel").iter().chain(model.channels("direct").iter()) {
+        for row in model.channels(ChannelType::Channel).iter().chain(model.channels(ChannelType::Direct).iter()) {
             out.push(model.counted(host, row).await?);
         }
         Ok(out)
@@ -134,7 +133,7 @@ impl Chat {
         };
         let mut rows = self
             .host
-            .messages_before_async(&at, before.unwrap_or(NO_NUMBER), limit.unwrap_or(50).clamp(1, 200))
+            .messages_before(&at, before.unwrap_or(NO_NUMBER), limit.unwrap_or(50).clamp(1, 200))
             .await?;
         rows.reverse();
         Ok(rows.iter().map(to_message).collect())
@@ -162,12 +161,12 @@ impl Chat {
 
     /// `messageLocation`: a message's place and the channel it is in.
     pub async fn message_location(&self, id: &str) -> Result<Option<(Channel, String)>, ApiError> {
-        let Some(m) = self.host.message_by_id_async(id).await? else {
+        let Some(m) = self.host.message_by_id(id).await? else {
             return Ok(None);
         };
         let model = self.model();
         let Some(row) = model.channel(&m.channel_id) else { return Ok(None) };
-        let top = if row.r#type == "thread" {
+        let top = if row.r#type == ChannelType::Thread {
             row.parent_id.clone().unwrap_or(row.id.clone())
         } else {
             row.id.clone()
@@ -177,16 +176,16 @@ impl Chat {
 
     /// Batch lookup of `(channel_id, message_number)` locations keyed by `message_id`.
     pub async fn message_locations(&self, ids: &[String]) -> HashMap<String, (String, i64)> {
-        self.host.message_locations_async(ids).await.unwrap_or_default()
+        self.host.message_locations(ids).await.unwrap_or_default()
     }
 
     /// `userReceipt`: when the user read a message, and whether a later one
     /// took its place; none once it is deleted.
     pub async fn user_receipt(&self, id: &str) -> Result<Option<(ChatMessage, Option<i64>, bool)>, ApiError> {
-        let Some(row) = self.host.message_by_id_async(id).await?.filter(|r| r.deleted_at.is_none()) else {
+        let Some(row) = self.host.message_by_id(id).await?.filter(|r| r.deleted_at.is_none()) else {
             return Ok(None);
         };
-        let Some((read_at, superseded)) = self.host.notification_receipt_async(id, &local_user_id()).await? else {
+        let Some((read_at, superseded)) = self.host.notification_receipt(id, &local_user_id()).await? else {
             return Ok(None);
         };
         Ok(Some((to_message(&row), read_at, superseded)))
@@ -198,7 +197,7 @@ impl Chat {
 
     /// A posted message as it is now, told as when it was committed.
     pub async fn committed_of(&self, message: &str) -> Result<Option<Committed>, ApiError> {
-        let row = self.host.message_by_id_async(message).await?;
+        let row = self.host.message_by_id(message).await?;
         let model = self.model();
         Ok(row.filter(|r| r.deleted_at.is_none()).and_then(|r| model.committed_from(&r)))
     }
@@ -209,36 +208,30 @@ impl Chat {
     }
 
     pub async fn pending_deliveries_all(&self) -> Result<Vec<QueuedDelivery>, ApiError> {
-        Ok(self
-            .host
-            .pending_deliveries_all_async()
-            .await?
-            .into_iter()
-            .filter_map(queued_from_row)
-            .collect())
+        Ok(self.host.pending_deliveries_all().await?.into_iter().map(queued_from_row).collect())
     }
 
     pub async fn pending_deliveries_for(&self, recipient: &ParticipantId, max_id: i64) -> Result<Vec<QueuedDelivery>, ApiError> {
         Ok(self
             .host
-            .pending_deliveries_for_recipient_async(recipient.kind_str(), recipient.raw_id(), max_id)
+            .pending_deliveries_for_recipient(recipient, max_id)
             .await?
             .into_iter()
-            .filter_map(queued_from_row)
+            .map(queued_from_row)
             .collect())
     }
 
     pub async fn delivery_is_pending(&self, id: i64) -> Result<bool, ApiError> {
-        self.host.delivery_is_pending_async(id).await
+        self.host.delivery_is_pending(id).await
     }
 
     pub async fn settle_delivery(&self, id: i64, delivered: bool) -> Result<(), ApiError> {
-        let status = if delivered { "delivered" } else { "failed" };
-        self.host.settle_delivery_async(id, status, self.host.now()).await
+        let status = if delivered { DeliveryStatus::Delivered } else { DeliveryStatus::Failed };
+        self.host.settle_delivery(id, status, self.host.now()).await
     }
 
     pub async fn withdraw_delivery(&self, id: i64) -> Result<(), ApiError> {
-        self.host.settle_delivery_async(id, "withdrawn", self.host.now()).await
+        self.host.settle_delivery(id, DeliveryStatus::Withdrawn, self.host.now()).await
     }
 
     /// Registers or updates a human participant (`user:<id>`).
@@ -286,7 +279,7 @@ impl Chat {
         wtx.tx.participant_left(participant, at).await?;
         wtx.tx.remove_from_all(participant, at).await?;
         let pid = ParticipantId::parse(participant).unwrap_or_else(|| ParticipantId::session(participant));
-        wtx.tx.withdraw_deliveries_for_recipient(pid.kind_str(), pid.raw_id(), at).await?;
+        wtx.tx.withdraw_deliveries_for_recipient(&pid, at).await?;
         wtx.model.left(participant, at);
         wtx.reach.left(&pid);
         wtx.commit().await
@@ -322,7 +315,7 @@ impl Chat {
 
     /// The newest n messages of a place, oldest first.
     pub async fn recent_rows(&self, channel: &str, n: i64) -> Result<Vec<MsgRow>, ApiError> {
-        let mut rows = self.host.messages_before_async(channel, NO_NUMBER, n).await?;
+        let mut rows = self.host.messages_before(channel, NO_NUMBER, n).await?;
         rows.reverse();
         Ok(rows)
     }
@@ -346,7 +339,7 @@ impl Chat {
     }
 
     pub fn channels(&self) -> Vec<Info> {
-        self.model().channels("channel").iter().map(info_of).collect()
+        self.model().channels(ChannelType::Channel).iter().map(info_of).collect()
     }
 
     pub fn channel_by_name(&self, name: &str) -> Option<Info> {
@@ -369,7 +362,7 @@ impl Chat {
     /// `addressOf`: (direct, target).
     pub fn address_of(&self, channel: &str) -> (bool, String) {
         let model = self.model();
-        if let Some(row) = model.channel(channel).filter(|r| r.r#type == "direct") {
+        if let Some(row) = model.channel(channel).filter(|r| r.r#type == ChannelType::Direct) {
             return (true, model.target_of_channel(row));
         }
         (
@@ -385,7 +378,7 @@ impl Chat {
         let mut inner = self.locked().await;
         let trimmed = name.trim();
         let clean = trimmed.strip_prefix('#').unwrap_or(trimmed).to_string();
-        let taken: Vec<String> = inner.model.channels("channel").into_iter().filter_map(|r| r.name).collect();
+        let taken: Vec<String> = inner.model.channels(ChannelType::Channel).into_iter().filter_map(|r| r.name).collect();
         let problem = words::channel_name_problem(&clean, &taken);
         if !problem.is_empty() {
             return Err(refused(problem));
@@ -400,7 +393,7 @@ impl Chat {
                 name: Some(clean.clone()),
                 description: desc.clone(),
                 repo: proj.clone(),
-                ..ChannelRow::empty(&id, "channel", at)
+                ..ChannelRow::empty(&id, ChannelType::Channel, at)
             });
             wtx.add_member(&id, DEFAULT_ORCHESTRATOR, "manual", 0).await?;
             if let Some(proj_id) = proj.as_deref() {
@@ -426,23 +419,23 @@ impl Chat {
         let row = inner
             .model
             .channel(id)
-            .filter(|r| r.r#type != "direct")
+            .filter(|r| r.r#type != ChannelType::Direct)
             .cloned()
             .ok_or_else(|| no_channel(id))?;
         let only_name = upd.description.is_none() && upd.repo.is_none() && upd.category.is_none() && upd.before.is_none() && upd.members.is_none();
-        if row.r#type == "thread" && !only_name {
+        if row.r#type == ChannelType::Thread && !only_name {
             return Err(refused(t("server.channel.threadOnlyTitle", &[])));
         }
         let mut name = row.name.clone();
         if let Some(n) = &upd.name {
             let trimmed = n.trim();
             let clean = trimmed.strip_prefix('#').unwrap_or(trimmed);
-            if row.r#type == "thread" {
+            if row.r#type == ChannelType::Thread {
                 name = (!clean.is_empty()).then(|| head(clean, THREAD_TITLE_MAX * 2));
             } else {
                 let taken: Vec<String> = inner
                     .model
-                    .channels("channel")
+                    .channels(ChannelType::Channel)
                     .into_iter()
                     .filter(|c| c.id != id)
                     .filter_map(|c| c.name)
@@ -485,7 +478,7 @@ impl Chat {
         let order: Option<Vec<String>> = upd.before.as_ref().map(|before| {
             let mut rest: Vec<String> = inner
                 .model
-                .channels("channel")
+                .channels(ChannelType::Channel)
                 .into_iter()
                 .filter(|c| !c.is_default && c.id != id)
                 .map(|c| c.id)
@@ -497,7 +490,7 @@ impl Chat {
         {
             let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
             let now_ms = self.host.now();
-            if row.r#type == "channel" {
+            if row.r#type == ChannelType::Channel {
                 wtx.tx.update_channel(id, desc.as_deref(), proj.as_deref()).await?;
                 if upd.repo.is_some() {
                     wtx.tx
@@ -527,9 +520,9 @@ impl Chat {
             for (position, each) in order.iter().flatten().enumerate() {
                 wtx.tx.place_channel(each, position as i64).await?;
             }
-            let row_type = row.r#type.clone();
+            let row_type = row.r#type;
             wtx.model.patch(id, |c| {
-                if row_type == "channel" {
+                if row_type == ChannelType::Channel {
                     c.description = desc.clone();
                     c.repo = proj.clone();
                 }
@@ -558,7 +551,7 @@ impl Chat {
         let row = inner
             .model
             .channel(id)
-            .filter(|r| r.r#type != "direct")
+            .filter(|r| r.r#type != ChannelType::Direct)
             .cloned()
             .ok_or_else(|| no_channel(id))?;
         if row.archived_at.is_some() == on {
@@ -579,17 +572,17 @@ impl Chat {
 
     /// `removable`: a channel nothing points at; (target, threads, said).
     async fn removable_with(&self, model: &ChatModel, id: &str) -> Result<(String, usize, i64), ApiError> {
-        let row = model.channel(id).filter(|r| r.r#type == "channel").ok_or_else(|| no_channel(id))?;
+        let row = model.channel(id).filter(|r| r.r#type == ChannelType::Channel).ok_or_else(|| no_channel(id))?;
         if row.is_default {
             return Err(refused(t("server.channel.defaultStays", &[])));
         }
-        let topics = self.host.topic_threads_in_async(id).await?;
+        let topics = self.host.topic_threads_in(id).await?;
         let mut why: Vec<String> = Vec::new();
-        match self.host.connector_accounts_in_channel_async(id).await {
+        match self.host.connector_accounts_in_channel(id).await {
             Ok(0) => {}
             _ => why.push(t("server.channel.connectorsThere", &[])),
         }
-        if self.host.has_active_helpers_in_channel_async(id).await.unwrap_or(false) {
+        if self.host.has_active_helpers_in_channel(id).await.unwrap_or(false) {
             why.push(t("server.channel.helpersThere", &[]));
         }
         if topics != 0 {
@@ -656,8 +649,8 @@ impl Chat {
         }
         {
             let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-            wtx.tx.set_notify(id, notify.as_str()).await?;
-            wtx.model.patch(id, |c| c.notify = notify.as_str().into());
+            wtx.tx.set_notify(id, notify).await?;
+            wtx.model.patch(id, |c| c.notify = notify);
             wtx.commit().await?;
         }
         self.publish_channel(&inner.model, id).await?;
@@ -669,12 +662,12 @@ impl Chat {
         let model = self.model();
         let c = model.channel(id);
         let top = c.and_then(|c| c.parent_id.as_deref()).and_then(|p| model.channel(p));
-        if c.is_some_and(|c| c.notify == "none") || top.is_some_and(|t| t.notify == "none") {
+        if c.is_some_and(|c| c.notify == Notify::None) || top.is_some_and(|t| t.notify == Notify::None) {
             return Notify::None;
         }
-        match c.map(|c| c.notify.as_str()) {
-            Some(n) if n != "all" => notify_of(n),
-            _ => notify_of(top.map_or("all", |t| t.notify.as_str())),
+        match c.map(|c| c.notify) {
+            Some(n) if n != Notify::All => n,
+            _ => top.map_or(Notify::All, |t| t.notify),
         }
     }
 
@@ -683,9 +676,9 @@ impl Chat {
     pub async fn create_direct(&self, peer: &str) -> Result<String, ApiError> {
         {
             let model = self.model();
-            if model.participant(peer).is_some_and(|p| p.kind == "agent")
+            if model.participant(peer).is_some_and(|p| p.kind == ActorKind::Agent)
                 && let Some(had) = model
-                    .channels("direct")
+                    .channels(ChannelType::Direct)
                     .into_iter()
                     .find(|c| model.direct_peer_of(&c.id).as_deref() == Some(peer))
             {
@@ -693,12 +686,12 @@ impl Chat {
             }
         }
         let mut inner = self.locked().await;
-        if inner.model.participant(peer).is_none_or(|p| p.kind != "agent") {
+        if inner.model.participant(peer).is_none_or(|p| p.kind != ActorKind::Agent) {
             return Err(missing(t("server.channel.noProfileNamed", &[("key", peer.into())]), LookIn::Agent));
         }
         if let Some(had) = inner
             .model
-            .channels("direct")
+            .channels(ChannelType::Direct)
             .into_iter()
             .find(|c| inner.model.direct_peer_of(&c.id).as_deref() == Some(peer))
         {
@@ -710,7 +703,7 @@ impl Chat {
         {
             let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
             wtx.tx.create_direct(&id, at).await?;
-            wtx.model.created(ChannelRow::empty(&id, "direct", at));
+            wtx.model.created(ChannelRow::empty(&id, ChannelType::Direct, at));
             wtx.add_member(&id, &local, "manual", 0).await?;
             wtx.add_member(&id, peer, "manual", 0).await?;
             wtx.commit().await?;
@@ -744,7 +737,7 @@ impl Chat {
                 wtx.ensure_human(peer, None).await?;
             }
             wtx.tx.create_direct(&id, at).await?;
-            wtx.model.created(ChannelRow::empty(&id, "direct", at));
+            wtx.model.created(ChannelRow::empty(&id, ChannelType::Direct, at));
             wtx.add_member(&id, &from_id, "manual", 0).await?;
             wtx.add_member(&id, &peer_id, "manual", 0).await?;
             wtx.commit().await?;
@@ -776,7 +769,7 @@ impl Chat {
     pub async fn make_default(&self, id: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let row = inner.model.channel(id).cloned().ok_or_else(|| no_channel(id))?;
-        if row.r#type != "channel" {
+        if row.r#type != ChannelType::Channel {
             return Err(refused(t("server.channel.defaultIsChannel", &[])));
         }
         let was = inner.model.default_id();
@@ -806,7 +799,7 @@ impl Chat {
         let channel = channel.to_string();
         let cancel = self.host.task().child_token();
         let fut = async move {
-            let missed = match host.messages_changed_after_async(&channel, after, CATCH_UP_MAX as i64 + 1).await {
+            let missed = match host.messages_changed_after(&channel, after, CATCH_UP_MAX as i64 + 1).await {
                 Ok(rows) => rows,
                 Err(err) => {
                     tracing::error!(channel_id = %channel, after, error = %err, "channel.follow history catch-up failed; emitting reset");
@@ -839,11 +832,11 @@ impl Chat {
         let fut = async move {
             let missed = {
                 let res = match &after {
-                    None => host.recent_reports_async(LOG_KEEP).await.map(|mut rows| {
+                    None => host.recent_reports(LOG_KEEP).await.map(|mut rows| {
                         rows.reverse();
                         rows
                     }),
-                    Some(a) => host.reports_after_async(a, CATCH_UP_MAX as i64 + 1).await,
+                    Some(a) => host.reports_after(a, CATCH_UP_MAX as i64 + 1).await,
                 };
                 match res {
                     Ok(rows) => rows,
@@ -871,17 +864,16 @@ impl Chat {
     }
 }
 
-fn queued_from_row(r: DeliveryRow) -> Option<QueuedDelivery> {
-    let recipient = ParticipantId::from_parts(&r.recipient_kind, &r.recipient_id)?;
-    Some(QueuedDelivery {
+fn queued_from_row(r: DeliveryRow) -> QueuedDelivery {
+    QueuedDelivery {
         id: r.id,
         message_id: r.message_id,
         channel_id: r.channel_id,
-        recipient,
+        recipient: r.recipient,
         reason: Reason::from_db(&r.reason),
         wakes: r.wakes,
         held_by: r.held_by.as_deref().and_then(HeldBy::from_db),
-    })
+    }
 }
 
 fn message_of(event: ChannelEvent) -> Option<ChatMessage> {

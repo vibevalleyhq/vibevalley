@@ -1,7 +1,7 @@
 use vibevalley_protocol::SuggestionChange;
 
-use crate::db::column::DbJson;
 use crate::db::enums::DbSuggestionStatus;
+use v_db::Json;
 
 v_db::sql_table! {
     pub cols ("note_suggestion") -> Row {
@@ -12,7 +12,7 @@ v_db::sql_table! {
         pub origin: Option<String>,
         pub at_rev: i64,
         pub base_hash: Option<String>,
-        pub change: DbJson<SuggestionChange>,
+        pub change: Json<SuggestionChange>,
         pub cursor_start: Option<String>,
         pub cursor_end: Option<String>,
         pub start_offset: Option<i64>,

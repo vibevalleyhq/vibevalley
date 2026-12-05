@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
-    Actor, AgentRole, ApiError, Attachment, BizCode, ChannelCommand, ChannelType, ChatMessage, Embed, MessageKind, NoteCard, NoteViewContext, Notify, Outcome,
-    ParticipantId, Reaction, Spent, SubjectKind,
+    Actor, ActorKind, AgentRole, ApiError, Attachment, BizCode, ChannelCommand, ChannelType, ChatMessage, Embed, MessageKind, NoteCard, NoteViewContext,
+    Outcome, ParticipantId, Reaction, Spent, SubjectKind,
 };
 
 use vibevalley_core::error::{LookIn, missing, refused as refuse};
@@ -333,36 +333,24 @@ pub(super) fn reactions_text(r: &[(String, Vec<String>)]) -> Option<String> {
     (!kept.is_empty()).then(|| format!("{{{}}}", kept.join(",")))
 }
 
-pub(super) fn message_kind(kind: &str) -> MessageKind {
-    MessageKind::ALL.into_iter().find(|v| v.as_str() == kind).unwrap_or(MessageKind::Chat)
-}
-
-pub(super) fn channel_type(kind: &str) -> ChannelType {
-    ChannelType::ALL.into_iter().find(|v| v.as_str() == kind).unwrap_or(ChannelType::Channel)
-}
-
 pub(super) fn subject_kind(kind: Option<&str>) -> Option<SubjectKind> {
     let kind = kind?;
     SubjectKind::ALL.into_iter().find(|v| v.as_str() == kind)
 }
 
-pub(super) fn notify_of(n: &str) -> Notify {
-    Notify::ALL.into_iter().find(|v| v.as_str() == n).unwrap_or(Notify::All)
-}
-
 /// `actorOf`: an agent's seat that speaks for a profile is a helper's, one
 /// that does not is an orchestrator's.
-pub fn actor_of(kind: &str, agent: Option<&str>, id: &str, name: Option<&str>) -> Actor {
+pub fn actor_of(kind: ActorKind, agent: Option<&str>, id: &str, name: Option<&str>) -> Actor {
     let (id, name) = (id.to_string(), name.map(str::to_string));
     match kind {
-        "agent" => Actor::Agent {
+        ActorKind::Agent => Actor::Agent {
             id,
             role: if agent.is_some() { AgentRole::Worker } else { AgentRole::Orchestrator },
             name,
             for_user: None,
         },
-        "user" => Actor::User { id, name },
-        _ => Actor::System { id, name },
+        ActorKind::User => Actor::User { id, name },
+        ActorKind::System => Actor::System { id, name },
     }
 }
 
@@ -375,10 +363,10 @@ pub fn to_message(row: &MsgRow) -> ChatMessage {
         number: row.number,
         channel: row.channel_id.clone(),
         from: row.sender_id.clone(),
-        actor: actor_of(&row.sender_kind, row.sender_agent.as_deref(), &row.sender_id, Some(&row.sender_name)),
+        actor: actor_of(row.sender_kind, row.sender_agent.as_deref(), &row.sender_id, Some(&row.sender_name)),
         name: row.sender_name.clone(),
         agent: row.sender_agent.clone().filter(|a| !a.is_empty()),
-        kind: message_kind(&row.kind),
+        kind: row.kind,
         text: row.body.clone(),
         mentions: meta.mentions.unwrap_or_default(),
         session: meta.session.filter(|s| !s.is_empty()),
@@ -386,7 +374,7 @@ pub fn to_message(row: &MsgRow) -> ChatMessage {
         outcome: meta.outcome,
         spent: meta.spent,
         spoken: meta.spoken.unwrap_or(false),
-        send_key: row.send_key.clone().filter(|k| !k.is_empty() && row.sender_kind == "user"),
+        send_key: row.send_key.clone().filter(|k| !k.is_empty() && row.sender_kind == ActorKind::User),
         at: row.created_at,
         revision: row.revision,
         reply_to: row.reply_number,
@@ -739,27 +727,12 @@ mod tests {
     }
 
     #[test]
-    fn typed_wire_enum_parsers_match_all_variants_and_fallbacks() {
-        for k in MessageKind::ALL {
-            assert_eq!(message_kind(k.as_str()), k);
-        }
-        assert_eq!(message_kind("unknown"), MessageKind::Chat);
-
-        for t in ChannelType::ALL {
-            assert_eq!(channel_type(t.as_str()), t);
-        }
-        assert_eq!(channel_type("unknown"), ChannelType::Channel);
-
+    fn subject_kind_parser_matches_all_variants() {
         for s in SubjectKind::ALL {
             assert_eq!(subject_kind(Some(s.as_str())), Some(s));
         }
         assert_eq!(subject_kind(Some("unknown")), None);
         assert_eq!(subject_kind(None), None);
-
-        for n in Notify::ALL {
-            assert_eq!(notify_of(n.as_str()), n);
-        }
-        assert_eq!(notify_of("unknown"), Notify::All);
     }
 
     #[test]

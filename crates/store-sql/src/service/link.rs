@@ -15,9 +15,9 @@ use vibevalley_protocol::{
 };
 
 use super::sql::ReborrowExec;
-use super::{MAX_SQL_BIND_PARAMS, query_chunked_with, with_write_tx};
+use super::{MAX_SQL_BIND_PARAMS, query_chunked_with};
 use crate::db::entity::{channel_message, entity_link};
-use crate::db::enums::{DbEntityKind, DbLinkOrigin, DbNoteType, DbRelationKind};
+use crate::db::enums::{DbChannelType, DbEntityKind, DbLinkOrigin, DbNoteType, DbRelationKind};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 const ENTITY_LINK_PK: [&str; 5] = [
@@ -340,11 +340,12 @@ impl EntityLinkService {
     }
 
     pub async fn upsert(&self, link: &CanonicalLink) -> DbResult<EntityLink> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            upsert_link_exec(&mut *guard, link).await
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                upsert_link_exec(&mut *guard, link).await
+            })
+            .await
     }
 
     pub async fn delete(&self, source: &EntityRef, kind: RelationKind, target: &EntityRef) -> DbResult<()> {
@@ -355,15 +356,23 @@ impl EntityLinkService {
         delete_for_entity_exec(self.db.write_pool(), kind, id).await
     }
 
+    pub async fn delete_for_entity_in_tx(&self, tx: &Tx, kind: EntityKind, id: &str) -> DbResult<()> {
+        delete_for_entity_conn(tx, kind, id).await
+    }
+
+    pub async fn set_primary_thread_in_tx(&self, tx: &Tx, issue_id: &str, channel_id: &str, at: i64) -> DbResult<()> {
+        set_primary_thread(tx, issue_id, channel_id, at).await
+    }
+
+    pub async fn set_helper_session_in_tx(&self, tx: &Tx, issue_id: &str, session_id: &str, at: i64) -> DbResult<()> {
+        set_helper_session(tx, issue_id, session_id, at).await
+    }
+
     /// Atomically replaces all `origin = 'parsed'` outgoing links for `source`, preserving all `explicit` and `agent` edges.
     pub async fn replace_parsed_links(&self, source: &EntityRef, links: &[NoteLinkRef], created_by: &str, created_at: i64) -> DbResult<()> {
-        let source = source.clone();
-        let links = links.to_vec();
-        let created_by = created_by.to_owned();
-        with_write_tx(&self.db, async |tx| {
-            replace_parsed_links_conn(tx, &source, &links, &created_by, created_at).await
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move { replace_parsed_links_conn(tx.conn(), source, links, created_by, created_at).await })
+            .await
     }
 
     pub async fn replace_parsed_links_in_tx(&self, tx: &Tx, source: &EntityRef, links: &[NoteLinkRef], created_by: &str, created_at: i64) -> DbResult<()> {
@@ -416,13 +425,9 @@ impl EntityLinkService {
     }
 
     pub async fn replace_issue_relations(&self, issue_id: &str, relations: &[IssueRelation], created_by: &str, at: i64) -> DbResult<()> {
-        let issue_id = issue_id.to_owned();
-        let relations = relations.to_vec();
-        let created_by = created_by.to_owned();
-        with_write_tx(&self.db, async |tx| {
-            replace_issue_relations_conn(tx, &issue_id, &relations, &created_by, at).await
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move { replace_issue_relations_conn(tx.conn(), issue_id, relations, created_by, at).await })
+            .await
     }
 
     pub async fn linked_channel_ids_for_note(&self, note_id: &str) -> DbResult<Vec<String>> {
@@ -572,7 +577,7 @@ impl EntityLinkService {
         }
 
         let channel_ids: Vec<String> = needed_channels.into_iter().collect();
-        let channel_rows: Vec<(String, Option<String>, String)> = super::query_chunked_in(
+        let channel_rows: Vec<(String, Option<String>, DbChannelType)> = super::query_chunked_in(
             pool,
             "SELECT \"id\", \"name\", \"type\" FROM \"channel\" WHERE \"id\" IN (",
             &channel_ids,
@@ -584,7 +589,7 @@ impl EntityLinkService {
         for (id, name, ty) in channel_rows {
             let display = match name.filter(|n| !n.trim().is_empty()) {
                 Some(n) => format!("#{n}"),
-                None if ty == "thread" => format!("Thread {id}"),
+                None if ty == DbChannelType::Thread => format!("Thread {id}"),
                 None => id.clone(),
             };
             resolved_channels.insert(id, display);

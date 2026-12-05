@@ -1,28 +1,22 @@
 //! Dual-backend persistence for notes (`note`, `note_version`, `note_change`,
-//! `note_suggestion`, `note_collab`), media library items
-//! (`media_library_item`), and media jobs (`media_job`).
+//! `note_suggestion`, `note_collab`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use v_db::{Col, IntoExec, IntoSqlVal, RawQuery, SqlRow, SqlVal, table};
-use vibevalley_protocol::{
-    Attachment, LibraryFileKind, LibraryItem, LibraryListRequest, LibraryOrigin, LibraryOriginKind, LibrarySort, NotePreview, NoteType, Suggestion,
-    SuggestionStatus,
-};
+use v_db::{Col, IntoExec, IntoSqlVal, Json, RawQuery, SqlVal, decode_json, encode_json, table};
+use vibevalley_protocol::{NotePreview, NoteType, Suggestion, SuggestionStatus};
 
+use super::MAX_SQL_BIND_PARAMS;
 use super::sql::ReborrowExec;
-use super::{MAX_SQL_BIND_PARAMS, with_write_tx};
-use crate::db::column::{DbJson, db_json, read_db_json};
-use crate::db::entity::{entity_link, media_job, media_library_item, note, note_change, note_collab, note_suggestion, note_version};
-use crate::db::enums::{DbEntityKind, DbLibraryOriginKind, DbNoteChangeKind, DbNoteType, DbSuggestionStatus};
-use crate::db::{Database, DbBackend, DbError, DbResult, Tx};
+use crate::db::entity::{entity_link, note, note_change, note_collab, note_suggestion, note_version};
+use crate::db::enums::{DbEntityKind, DbNoteChangeKind, DbNoteType, DbSuggestionStatus};
+use crate::db::{Database, DbError, DbResult, Tx};
 
 pub use vibevalley_note::store_types::{
     CollabSnapshotRow, FileChangeRow, NewNote, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion,
     VersionRow,
 };
-pub use vibevalley_protocol::MediaJobRow;
 
 fn note_row_from_model(r: note::Row) -> NoteRow {
     NoteRow {
@@ -32,7 +26,7 @@ fn note_row_from_model(r: note::Row) -> NoteRow {
         parent_id: r.parent_id,
         sort_order: r.sort_order,
         in_tree: r.in_tree,
-        preview: r.preview_json.map(DbJson::into_inner),
+        preview: r.preview_json.map(Json::into_inner),
         by_id: r.by_id,
         by_name: r.by_name,
         version: r.version,
@@ -53,62 +47,6 @@ fn version_row_from_model(r: note_version::Row) -> VersionRow {
         by_name: r.by_name,
         created_at: r.created_at,
     }
-}
-
-fn media_job_row(r: media_job::Row) -> MediaJobRow {
-    MediaJobRow {
-        id: r.id,
-        kind: r.kind,
-        phase: r.phase,
-        data: r.data,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }
-}
-
-fn origin_kind(o: &LibraryOrigin) -> LibraryOriginKind {
-    match o {
-        LibraryOrigin::Generated { .. } => LibraryOriginKind::Generated,
-        LibraryOrigin::Uploaded { .. } => LibraryOriginKind::Uploaded,
-        LibraryOrigin::Fetched { .. } => LibraryOriginKind::Fetched,
-    }
-}
-
-fn library_item_from_sql_row(row: &SqlRow) -> DbResult<LibraryItem> {
-    let attachment_id: String = row.get_index(0)?;
-    let origin: DbJson<LibraryOrigin> = row.get_index(1)?;
-    let added_at: i64 = row.get_index(2)?;
-    let last_at: i64 = row.get_index(3)?;
-    let name: String = row.get_index(4)?;
-    let content_type: String = row.get_index(5)?;
-    let size: i64 = row.get_index(6)?;
-    Ok(LibraryItem {
-        attachment: Attachment {
-            id: attachment_id,
-            name,
-            r#type: content_type,
-            size,
-            width: None,
-            height: None,
-        },
-        origin: origin.into_inner(),
-        added_at,
-        last_at,
-    })
-}
-
-const LIBRARY_ITEM_SELECT_FROM: &str = "SELECT \"media_library_item\".\"attachment_id\", \"media_library_item\".\"origin\", \
-     \"media_library_item\".\"added_at\", \"media_library_item\".\"last_at\", \
-     \"attachment\".\"name\", \"attachment\".\"type\", \"attachment\".\"size\" \
-     FROM \"media_library_item\" \
-     INNER JOIN \"attachment\" ON \"attachment\".\"id\" = \"media_library_item\".\"attachment_id\"";
-
-fn push_media_type_condition(q: &mut RawQuery, media_type: &str) {
-    q.sql("(LOWER(\"attachment\".\"type\") = ")
-        .bind(SqlVal::Text(media_type.to_owned()))
-        .sql(" OR LOWER(\"attachment\".\"type\") LIKE ")
-        .bind(SqlVal::Text(format!("{media_type}/%")))
-        .sql(")");
 }
 
 fn decode_stored_suggestion(row: note_suggestion::Row) -> StoredSuggestion {
@@ -204,12 +142,12 @@ async fn add_impl<'a>(db: impl IntoExec<'a>, params: NewNote) -> DbResult<()> {
                 .set(c::parent_id, params.parent_id)
                 .set(c::sort_order, params.sort_order)
                 .set(c::in_tree, params.in_tree)
-                .set(c::preview_json, params.preview.map(DbJson))
+                .set(c::preview_json, params.preview.map(Json))
                 .set(c::by_id, params.by_id)
                 .set(c::by_name, params.by_name)
                 .set(c::version, params.version)
                 .set(c::seq, 0i64)
-                .set(c::human_touched_paths, DbJson(Vec::<String>::new()))
+                .set(c::human_touched_paths, Json(Vec::<String>::new()))
                 .set(c::created_at, params.created_at)
                 .set(c::updated_at, params.created_at)
         })
@@ -263,7 +201,7 @@ async fn add_suggestion_impl<'a>(db: impl IntoExec<'a>, sug: &StoredSuggestion) 
                 .set(c::origin, sug.origin.as_deref())
                 .set(c::at_rev, sug.wire.base_rev)
                 .set(c::base_hash, sug.wire.base_hash.as_deref())
-                .set(c::change, DbJson(sug.wire.change.clone()))
+                .set(c::change, Json(sug.wire.change.clone()))
                 .set(c::cursor_start, sug.wire.cursor_start.as_deref())
                 .set(c::cursor_end, sug.wire.cursor_end.as_deref())
                 .set(c::start_offset, sug.wire.start_offset.map(i64::from))
@@ -362,7 +300,7 @@ async fn add_file_change_impl<'a>(
     created_at: i64,
 ) -> DbResult<()> {
     use note_change::cols as c;
-    let payload = db_json(&deleted)?;
+    let payload = encode_json(&deleted)?;
     table(note_change::TABLE)
         .insert(|s| {
             s.set(c::note_id, note_id)
@@ -370,7 +308,7 @@ async fn add_file_change_impl<'a>(
                 .set(c::kind, DbNoteChangeKind::Files)
                 .set(c::batch_id, frontiers)
                 .set(c::actor, actor)
-                .set(c::targets, DbJson(paths.to_vec()))
+                .set(c::targets, Json(paths.to_vec()))
                 .set(c::payload, payload)
                 .set(c::created_at, created_at)
         })
@@ -396,45 +334,10 @@ async fn file_changes_after_impl<'a>(db: impl IntoExec<'a>, note_id: &str, seq: 
                 frontiers: r.batch_id,
                 actor: r.actor,
                 paths: r.targets.into_inner(),
-                deleted: read_db_json(r.payload)?,
+                deleted: decode_json(&r.payload)?,
             })
         })
         .collect()
-}
-
-async fn find_media_job_impl<'a>(db: impl IntoExec<'a>, id: &str) -> DbResult<Option<MediaJobRow>> {
-    Ok(table(media_job::TABLE).where_eq(media_job::cols::id, id).first(db).await?.map(media_job_row))
-}
-
-async fn count_media_jobs_in_phases_impl<'a>(db: impl IntoExec<'a>, phases: &[&str]) -> DbResult<u64> {
-    if phases.is_empty() {
-        return Ok(0);
-    }
-    let count = table(media_job::TABLE)
-        .where_in(media_job::cols::phase, phases.iter().copied())
-        .count(db)
-        .await?;
-    Ok(u64::try_from(count).unwrap_or(0))
-}
-
-async fn save_media_job_impl<'a>(db: impl IntoExec<'a>, row: &MediaJobRow) -> DbResult<()> {
-    use media_job::cols as c;
-    table(media_job::TABLE)
-        .upsert(
-            &[c::id.name()],
-            |s| {
-                s.set(c::id, row.id.as_str())
-                    .set(c::kind, row.kind.as_str())
-                    .set(c::phase, row.phase.as_str())
-                    .set(c::data, row.data.as_str())
-                    .set(c::created_at, row.created_at)
-                    .set(c::updated_at, row.updated_at)
-            },
-            |u| u.update_cols(&[c::phase.name(), c::data.name(), c::updated_at.name()]),
-        )
-        .exec(db)
-        .await?;
-    Ok(())
 }
 
 #[derive(Clone)]
@@ -467,9 +370,6 @@ impl NoteService {
         pub tx fn upsert_collab_snapshot_in_tx(note_id: &str, snapshot: &[u8], updated_at: i64) -> DbResult<()> => upsert_collab_snapshot_impl;
         pub tx fn add_file_change_in_tx(note_id: &str, seq: i64, actor: &str, frontiers: Option<&str>, paths: &[String], deleted: &[String], created_at: i64) -> DbResult<()> => add_file_change_impl;
         pub read fn file_changes_after(note_id: &str, seq: i64, limit: i64) -> DbResult<Vec<FileChangeRow>> => file_changes_after_impl;
-        pub read fn find_media_job(id: &str) -> DbResult<Option<MediaJobRow>> => find_media_job_impl;
-        pub tx fn find_media_job_in_tx(id: &str) -> DbResult<Option<MediaJobRow>> => find_media_job_impl;
-        pub tx fn count_media_jobs_in_phases_in_tx(phases: &[&str]) -> DbResult<u64> => count_media_jobs_in_phases_impl;
     }
 
     pub async fn list_in_channel(&self, channel_id: &str, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
@@ -533,31 +433,32 @@ impl NoteService {
 
     pub async fn set_preview_in_tx(&self, tx: &Tx, id: &str, preview: Option<&NotePreview>, at: i64) -> DbResult<()> {
         let mut guard = tx.lock().await;
-        update_note_field_impl(&mut *guard, id, note::cols::preview_json, preview.cloned().map(DbJson), at).await
+        update_note_field_impl(&mut *guard, id, note::cols::preview_json, preview.cloned().map(Json), at).await
     }
 
     pub async fn delete(&self, id: &str) -> DbResult<()> {
-        with_write_tx(&self.db, async |tx| {
-            use entity_link::cols as lc;
-            use note::cols as nc;
-            let mut guard = tx.lock().await;
-            // Re-parent direct children to root before deleting so the hierarchy never leaves dangling parents.
-            table(note::TABLE)
-                .where_eq(nc::parent_id, Some(id))
-                .update(|s| s.set(nc::parent_id, None::<String>))
-                .exec(&mut *guard)
-                .await?;
-            table(entity_link::TABLE)
-                .where_any(|q| {
-                    q.where_all(|q| q.where_eq(lc::source_kind, DbEntityKind::Note).where_eq(lc::source_id, id))
-                        .where_all(|q| q.where_eq(lc::target_kind, DbEntityKind::Note).where_eq(lc::target_id, id))
-                })
-                .delete(&mut *guard)
-                .await?;
-            super::delete_by_id(&mut *guard, note::TABLE, nc::id, id).await?;
-            Ok(())
-        })
-        .await
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                use entity_link::cols as lc;
+                use note::cols as nc;
+                let mut guard = tx.conn().lock().await;
+                // Re-parent direct children to root before deleting so the hierarchy never leaves dangling parents.
+                table(note::TABLE)
+                    .where_eq(nc::parent_id, Some(id))
+                    .update(|s| s.set(nc::parent_id, None::<String>))
+                    .exec(&mut *guard)
+                    .await?;
+                table(entity_link::TABLE)
+                    .where_any(|q| {
+                        q.where_all(|q| q.where_eq(lc::source_kind, DbEntityKind::Note).where_eq(lc::source_id, id))
+                            .where_all(|q| q.where_eq(lc::target_kind, DbEntityKind::Note).where_eq(lc::target_id, id))
+                    })
+                    .delete(&mut *guard)
+                    .await?;
+                super::delete_by_id(&mut *guard, note::TABLE, nc::id, id).await?;
+                Ok(())
+            })
+            .await
     }
 
     pub async fn pending_legacy_markdown_seeds(&self) -> DbResult<Vec<(String, String)>> {
@@ -606,199 +507,6 @@ impl NoteService {
         )
         .await?;
         Ok(deleted)
-    }
-
-    // --- Media library ---
-
-    pub async fn find_library_item(&self, attachment_id: &str) -> DbResult<Option<LibraryItem>> {
-        let pool = self.db.read_pool();
-        let mut q = RawQuery::new(pool.backend());
-        q.sql(LIBRARY_ITEM_SELECT_FROM)
-            .sql(" WHERE \"media_library_item\".\"removed_at\" IS NULL AND \"media_library_item\".\"attachment_id\" = ")
-            .bind(SqlVal::Text(attachment_id.to_owned()))
-            .sql(" LIMIT 1");
-        q.query_optional(pool).await?.as_ref().map(library_item_from_sql_row).transpose()
-    }
-
-    /// Inserts or updates a library item; a later arrival on an active item only advances `last_at`.
-    pub async fn keep_library_item(&self, attachment_id: &str, origin: &LibraryOrigin, at: i64) -> DbResult<()> {
-        use media_library_item::cols as c;
-        table(media_library_item::TABLE)
-            .upsert(
-                &[c::attachment_id.name()],
-                |s| {
-                    s.set(c::attachment_id, attachment_id)
-                        .set(c::kind, DbLibraryOriginKind::from(origin_kind(origin)))
-                        .set(c::origin, DbJson(origin.clone()))
-                        .set(c::added_at, at)
-                        .set(c::last_at, at)
-                        .set(c::source_job_id, None::<String>)
-                        .set(c::removed_at, None::<i64>)
-                },
-                |u| {
-                    u.set_raw(
-                        c::kind,
-                        "CASE WHEN \"media_library_item\".\"removed_at\" IS NOT NULL THEN EXCLUDED.\"kind\" ELSE \"media_library_item\".\"kind\" END",
-                    )
-                    .set_raw(
-                        c::origin,
-                        "CASE WHEN \"media_library_item\".\"removed_at\" IS NOT NULL THEN EXCLUDED.\"origin\" ELSE \"media_library_item\".\"origin\" END",
-                    )
-                    .set_raw(
-                        c::last_at,
-                        "CASE WHEN \"media_library_item\".\"last_at\" >= EXCLUDED.\"last_at\" THEN \"media_library_item\".\"last_at\" ELSE EXCLUDED.\"last_at\" END",
-                    )
-                    .set_val(c::removed_at, None::<i64>)
-                },
-            )
-            .exec(self.db.write_pool())
-            .await?;
-        Ok(())
-    }
-
-    /// Records a media job's output attachment once per `(attachment_id, source_job_id)`.
-    pub async fn record_generated_library_item(&self, attachment_id: &str, source_job_id: &str, origin: &LibraryOrigin, at: i64) -> DbResult<()> {
-        use media_library_item::cols as c;
-        table(media_library_item::TABLE)
-            .upsert(
-                &[],
-                |s| {
-                    s.set(c::attachment_id, attachment_id)
-                        .set(c::kind, DbLibraryOriginKind::from(origin_kind(origin)))
-                        .set(c::origin, DbJson(origin.clone()))
-                        .set(c::added_at, at)
-                        .set(c::last_at, at)
-                        .set(c::source_job_id, Some(source_job_id))
-                        .set(c::removed_at, None::<i64>)
-                },
-                |u| u,
-            )
-            .exec(self.db.write_pool())
-            .await?;
-        Ok(())
-    }
-
-    pub async fn list_library_items(&self, req: &LibraryListRequest, limit: u64) -> DbResult<Vec<LibraryItem>> {
-        let pool = self.db.read_pool();
-        let backend = pool.backend();
-        let text = req.text.as_deref().unwrap_or("").trim().to_lowercase();
-        let fts_phrase = if !text.is_empty() && backend == DbBackend::Sqlite {
-            super::fts5_trigram_phrase(&text)
-        } else {
-            None
-        };
-
-        let mut q = RawQuery::new(backend);
-        q.sql(LIBRARY_ITEM_SELECT_FROM);
-        if fts_phrase.is_some() {
-            q.sql(" INNER JOIN \"attachment_fts\" ON \"attachment_fts\".\"rowid\" = \"attachment\".\"rowid\"");
-        }
-        q.sql(" WHERE \"media_library_item\".\"removed_at\" IS NULL");
-
-        if let Some(kind) = req.origin {
-            q.sql(" AND \"media_library_item\".\"kind\" = ")
-                .bind(SqlVal::Text(DbLibraryOriginKind::from(kind).as_str().to_owned()));
-        }
-        if let Some(media_type) = req.r#type {
-            match media_type {
-                LibraryFileKind::Other => {
-                    q.sql(" AND NOT (");
-                    push_media_type_condition(&mut q, "image");
-                    q.sql(" OR ");
-                    push_media_type_condition(&mut q, "audio");
-                    q.sql(" OR ");
-                    push_media_type_condition(&mut q, "video");
-                    q.sql(")");
-                }
-                LibraryFileKind::Image | LibraryFileKind::Audio | LibraryFileKind::Video => {
-                    q.sql(" AND ");
-                    push_media_type_condition(&mut q, media_type.as_str());
-                }
-            }
-        }
-        if let Some(phrase) = fts_phrase {
-            q.sql(" AND attachment_fts MATCH ").bind(SqlVal::Text(phrase));
-        } else if !text.is_empty() {
-            let pattern = format!("%{}%", super::escape_like(&text));
-            q.sql(" AND LOWER(\"attachment\".\"name\") LIKE ")
-                .bind(SqlVal::Text(pattern))
-                .sql(" ESCAPE '\\'");
-        }
-
-        q.sql(" ORDER BY ");
-        match req.sort.unwrap_or(LibrarySort::Recent) {
-            LibrarySort::Name => q.sql("LOWER(\"attachment\".\"name\") ASC, "),
-            LibrarySort::Size => q.sql("\"attachment\".\"size\" DESC, "),
-            LibrarySort::Recent => &mut q,
-        };
-        q.sql(&format!(
-            "\"media_library_item\".\"last_at\" DESC, \"media_library_item\".\"attachment_id\" ASC LIMIT {limit}"
-        ));
-
-        let rows = self
-            .db
-            .query_metrics()
-            .observe("note.list_library_items", "SELECT media_library_item JOIN attachment", q.query_all(pool))
-            .await?;
-        rows.iter().map(library_item_from_sql_row).collect()
-    }
-
-    /// Soft-removes generated items (`source_job_id IS NOT NULL`) so they are not re-recorded,
-    /// and hard-deletes uploaded/fetched items.
-    pub async fn remove_library_item(&self, attachment_id: &str, at: i64) -> DbResult<()> {
-        with_write_tx(&self.db, async |tx| {
-            use media_library_item::cols as c;
-            let mut guard = tx.lock().await;
-            table(media_library_item::TABLE)
-                .where_eq(c::attachment_id, attachment_id)
-                .where_not_null(c::source_job_id)
-                .update(|s| s.set(c::removed_at, Some(at)))
-                .exec(&mut *guard)
-                .await?;
-            table(media_library_item::TABLE)
-                .where_eq(c::attachment_id, attachment_id)
-                .where_null(c::source_job_id)
-                .delete(&mut *guard)
-                .await?;
-            Ok(())
-        })
-        .await
-    }
-
-    // --- Media jobs ---
-
-    pub async fn list_recent_media_jobs(&self, limit: u64) -> DbResult<Vec<MediaJobRow>> {
-        use media_job::cols as c;
-        let rows = table(media_job::TABLE)
-            .order_desc(c::created_at)
-            .order_asc(c::id)
-            .limit(usize::try_from(limit).unwrap_or(usize::MAX))
-            .get(self.db.read_pool())
-            .await?;
-        Ok(rows.into_iter().map(media_job_row).collect())
-    }
-
-    pub async fn list_media_jobs_by_phases(&self, phases: &[&str], ascending: bool) -> DbResult<Vec<MediaJobRow>> {
-        use media_job::cols as c;
-        if phases.is_empty() {
-            return Ok(Vec::new());
-        }
-        let rows = table(media_job::TABLE)
-            .where_in(c::phase, phases.iter().copied())
-            .when(ascending, |q| q.order_asc(c::created_at).order_asc(c::id))
-            .get(self.db.read_pool())
-            .await?;
-        Ok(rows.into_iter().map(media_job_row).collect())
-    }
-
-    #[cfg(test)]
-    pub async fn save_media_job(&self, row: &MediaJobRow) -> DbResult<()> {
-        save_media_job_impl(self.db.write_pool(), row).await
-    }
-
-    pub async fn save_media_job_in_tx(&self, tx: &Tx, row: &MediaJobRow) -> DbResult<()> {
-        let mut guard = tx.lock().await;
-        save_media_job_impl(&mut *guard, row).await
     }
 }
 
@@ -857,7 +565,7 @@ async fn record_human_touched_paths_conn(mut db: impl ReborrowExec, note_id: &st
     }
     if set.len() != before {
         let updated: Vec<String> = set.into_iter().collect();
-        super::update_col_by_id(db.as_exec(), note::TABLE, c::id, note_id, c::human_touched_paths, DbJson(updated)).await?;
+        super::update_col_by_id(db.as_exec(), note::TABLE, c::id, note_id, c::human_touched_paths, Json(updated)).await?;
     }
     Ok(())
 }
@@ -897,118 +605,123 @@ impl super::Service {
     }
 
     pub async fn create_note_commit(&self, commit: NoteCreateCommit) -> DbResult<()> {
-        with_write_tx(&self.database, async |tx| {
-            let note_id = commit.note.id.clone();
-            let ty = commit.note.note_type;
-            {
-                let mut guard = tx.lock().await;
-                add_impl(&mut *guard, commit.note).await?;
-                add_version_impl(&mut *guard, commit.version).await?;
-                upsert_collab_snapshot_impl(&mut *guard, &note_id, &commit.doc_snapshot, commit.at).await?;
-                update_note_field_impl(&mut *guard, &note_id, note::cols::seq, 1i64, commit.at).await?;
-            }
-            if let Some(iss) = commit.issue_id {
-                super::link::set_explicit_note_issue(tx, &note_id, Some(&iss), &commit.actor, commit.at).await?;
-            }
-            if let Some(ch) = commit.channel_id {
-                super::link::set_explicit_note_channel(tx, &note_id, &ch, &commit.actor, commit.at).await?;
-            }
-            {
-                let mut guard = tx.lock().await;
-                add_file_change_impl(
-                    &mut *guard,
-                    &note_id,
-                    1,
-                    &commit.actor,
-                    commit.frontiers.as_deref(),
-                    &commit.paths,
-                    &[],
-                    commit.at,
+        v_db::tx(self)
+            .once(|tx| async move {
+                let tx = tx.conn();
+                let note_id = commit.note.id.clone();
+                let ty = commit.note.note_type;
+                {
+                    let mut guard = tx.lock().await;
+                    add_impl(&mut *guard, commit.note).await?;
+                    add_version_impl(&mut *guard, commit.version).await?;
+                    upsert_collab_snapshot_impl(&mut *guard, &note_id, &commit.doc_snapshot, commit.at).await?;
+                    update_note_field_impl(&mut *guard, &note_id, note::cols::seq, 1i64, commit.at).await?;
+                }
+                if let Some(iss) = commit.issue_id {
+                    super::link::set_explicit_note_issue(tx, &note_id, Some(&iss), &commit.actor, commit.at).await?;
+                }
+                if let Some(ch) = commit.channel_id {
+                    super::link::set_explicit_note_channel(tx, &note_id, &ch, &commit.actor, commit.at).await?;
+                }
+                {
+                    let mut guard = tx.lock().await;
+                    add_file_change_impl(
+                        &mut *guard,
+                        &note_id,
+                        1,
+                        &commit.actor,
+                        commit.frontiers.as_deref(),
+                        &commit.paths,
+                        &[],
+                        commit.at,
+                    )
+                    .await?;
+                }
+                self.sync_note_links_in_tx(
+                    tx,
+                    SyncNoteLinks {
+                        note_id: &note_id,
+                        ty,
+                        links: &commit.parsed_links,
+                        preview: commit.sync_preview.as_ref(),
+                        acceptance: None,
+                        actor: &commit.actor,
+                        at: commit.at,
+                    },
                 )
                 .await?;
-            }
-            self.sync_note_links_in_tx(
-                tx,
-                SyncNoteLinks {
-                    note_id: &note_id,
-                    ty,
-                    links: &commit.parsed_links,
-                    preview: commit.sync_preview.as_ref(),
-                    acceptance: None,
-                    actor: &commit.actor,
-                    at: commit.at,
-                },
-            )
-            .await?;
-            Ok(())
-        })
-        .await
+                Ok(())
+            })
+            .await
     }
 
     pub async fn commit_note_edit(&self, commit: NoteCommitInput) -> DbResult<bool> {
-        with_write_tx(&self.database, async |tx| {
-            {
-                let mut guard = tx.lock().await;
-                upsert_collab_snapshot_impl(&mut *guard, &commit.note_id, &commit.doc_snapshot, commit.at).await?;
-                if let Some(ref new_title) = commit.new_title {
-                    update_note_field_impl(&mut *guard, &commit.note_id, note::cols::title, new_title.as_str(), commit.at).await?;
-                }
-                update_note_field_impl(&mut *guard, &commit.note_id, note::cols::seq, commit.new_seq, commit.at).await?;
-                if commit.record_human_touched {
-                    record_human_touched_paths_conn(&mut *guard, &commit.note_id, &commit.written_paths).await?;
-                }
-                add_file_change_impl(
-                    &mut *guard,
-                    &commit.note_id,
-                    commit.new_seq,
-                    &commit.actor,
-                    commit.frontiers.as_deref(),
-                    &commit.written_paths,
-                    &commit.deleted_paths,
-                    commit.at,
-                )
-                .await?;
-                if let Some((ref sug_id, ref resolver)) = commit.accepted_suggestion {
-                    resolve_suggestion_impl(&mut *guard, sug_id, SuggestionStatus::Accepted, commit.at, resolver).await?;
-                }
-            }
-            match commit.parsed_links {
-                Some(ref links) => {
-                    self.sync_note_links_in_tx(
-                        tx,
-                        SyncNoteLinks {
-                            note_id: &commit.note_id,
-                            ty: commit.note_type,
-                            links,
-                            preview: commit.preview.as_ref(),
-                            acceptance: commit.acceptance.as_ref(),
-                            actor: &commit.actor,
-                            at: commit.at,
-                        },
-                    )
-                    .await
-                }
-                None => {
-                    if let Some(ref preview) = commit.preview {
-                        self.note.set_preview_in_tx(tx, &commit.note_id, Some(preview), commit.at).await?;
+        v_db::tx(self)
+            .once(|tx| async move {
+                let tx = tx.conn();
+                {
+                    let mut guard = tx.lock().await;
+                    upsert_collab_snapshot_impl(&mut *guard, &commit.note_id, &commit.doc_snapshot, commit.at).await?;
+                    if let Some(ref new_title) = commit.new_title {
+                        update_note_field_impl(&mut *guard, &commit.note_id, note::cols::title, new_title.as_str(), commit.at).await?;
                     }
-                    Ok(false)
+                    update_note_field_impl(&mut *guard, &commit.note_id, note::cols::seq, commit.new_seq, commit.at).await?;
+                    if commit.record_human_touched {
+                        record_human_touched_paths_conn(&mut *guard, &commit.note_id, &commit.written_paths).await?;
+                    }
+                    add_file_change_impl(
+                        &mut *guard,
+                        &commit.note_id,
+                        commit.new_seq,
+                        &commit.actor,
+                        commit.frontiers.as_deref(),
+                        &commit.written_paths,
+                        &commit.deleted_paths,
+                        commit.at,
+                    )
+                    .await?;
+                    if let Some((ref sug_id, ref resolver)) = commit.accepted_suggestion {
+                        resolve_suggestion_impl(&mut *guard, sug_id, SuggestionStatus::Accepted, commit.at, resolver).await?;
+                    }
                 }
-            }
-        })
-        .await
+                match commit.parsed_links {
+                    Some(ref links) => {
+                        self.sync_note_links_in_tx(
+                            tx,
+                            SyncNoteLinks {
+                                note_id: &commit.note_id,
+                                ty: commit.note_type,
+                                links,
+                                preview: commit.preview.as_ref(),
+                                acceptance: commit.acceptance.as_ref(),
+                                actor: &commit.actor,
+                                at: commit.at,
+                            },
+                        )
+                        .await
+                    }
+                    None => {
+                        if let Some(ref preview) = commit.preview {
+                            self.note.set_preview_in_tx(tx, &commit.note_id, Some(preview), commit.at).await?;
+                        }
+                        Ok(false)
+                    }
+                }
+            })
+            .await
     }
 
     pub async fn add_note_version(&self, ver: NewVersion) -> DbResult<()> {
-        with_write_tx(&self.database, async |tx| {
-            let note_id = ver.note_id.clone();
-            let next_ver = ver.version;
-            let at = ver.created_at;
-            let mut guard = tx.lock().await;
-            add_version_impl(&mut *guard, ver).await?;
-            update_note_field_impl(&mut *guard, &note_id, note::cols::version, next_ver, at).await
-        })
-        .await
+        v_db::tx(self)
+            .once(|tx| async move {
+                let note_id = ver.note_id.clone();
+                let next_ver = ver.version;
+                let at = ver.created_at;
+                let mut guard = tx.conn().lock().await;
+                add_version_impl(&mut *guard, ver).await?;
+                update_note_field_impl(&mut *guard, &note_id, note::cols::version, next_ver, at).await
+            })
+            .await
     }
 
     pub async fn update_note_meta(&self, update: NoteMetaUpdate) -> Result<(), vibevalley_protocol::ApiError> {

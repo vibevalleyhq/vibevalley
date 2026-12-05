@@ -5,7 +5,6 @@ use std::sync::Arc;
 use v_db::table;
 use vibevalley_protocol::{Millis, RemoteDeviceSummary};
 
-use super::with_write_tx;
 use crate::db::entity::remote_device::{self, cols};
 use crate::db::enums::DbRemotePlatform;
 use crate::db::{Database, DbResult};
@@ -83,46 +82,48 @@ impl RemoteService {
     }
 
     pub async fn rotate_device_token(&self, id: &str, new_token_hash: &str, new_expires_at: Millis, at: Millis) -> DbResult<Option<RemoteDeviceSummary>> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            let Some(device) = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
-                return Ok(None);
-            };
-            if device.revoked_at.is_some() {
-                return Ok(None);
-            }
-            table(remote_device::TABLE)
-                .where_eq(cols::id, id)
-                .where_null(cols::revoked_at)
-                .update(|s| {
-                    s.set(cols::token_hash, new_token_hash)
-                        .set(cols::expires_at, Some(new_expires_at))
-                        .set(cols::last_seen_at, Some(at))
-                })
-                .exec(&mut *guard)
-                .await?;
-            let updated = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await?;
-            Ok(updated.map(summary_from_model))
-        })
-        .await
-    }
-
-    pub async fn revoke_device(&self, id: &str, at: Millis) -> DbResult<bool> {
-        with_write_tx(&self.db, async |tx| {
-            let mut guard = tx.lock().await;
-            let Some(device) = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
-                return Ok(false);
-            };
-            if device.revoked_at.is_none() {
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let Some(device) = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
+                    return Ok(None);
+                };
+                if device.revoked_at.is_some() {
+                    return Ok(None);
+                }
                 table(remote_device::TABLE)
                     .where_eq(cols::id, id)
                     .where_null(cols::revoked_at)
-                    .update(|s| s.set(cols::revoked_at, Some(at)))
+                    .update(|s| {
+                        s.set(cols::token_hash, new_token_hash)
+                            .set(cols::expires_at, Some(new_expires_at))
+                            .set(cols::last_seen_at, Some(at))
+                    })
                     .exec(&mut *guard)
                     .await?;
-            }
-            Ok(true)
-        })
-        .await
+                let updated = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await?;
+                Ok(updated.map(summary_from_model))
+            })
+            .await
+    }
+
+    pub async fn revoke_device(&self, id: &str, at: Millis) -> DbResult<bool> {
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let Some(device) = table(remote_device::TABLE).where_eq(cols::id, id).first(&mut *guard).await? else {
+                    return Ok(false);
+                };
+                if device.revoked_at.is_none() {
+                    table(remote_device::TABLE)
+                        .where_eq(cols::id, id)
+                        .where_null(cols::revoked_at)
+                        .update(|s| s.set(cols::revoked_at, Some(at)))
+                        .exec(&mut *guard)
+                        .await?;
+                }
+                Ok(true)
+            })
+            .await
     }
 }

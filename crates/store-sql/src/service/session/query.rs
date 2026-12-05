@@ -2,14 +2,13 @@
 
 use std::collections::HashMap;
 
-use v_db::{IntoExec, RawQuery, SqlVal, query_all, table};
+use v_db::{IntoExec, Json, RawQuery, SqlVal, query_all, table};
 use vibevalley_protocol::{Run, Session, SessionSubagents};
 
 use super::super::MAX_SQL_BIND_PARAMS;
 use super::super::sql::ReborrowExec;
 use super::{SessionConfig, SessionExtra, SessionService};
 use crate::db::DbResult;
-use crate::db::column::DbJson;
 use crate::db::entity::{session, session_run};
 use crate::db::enums::{DbAgentRole, DbMissing, DbOutcome, DbSessionController, DbSessionPermissionMode};
 
@@ -27,10 +26,10 @@ fn read_session(r: session::Row, subagents: Option<SessionSubagents>) -> Session
         bindings: r.bindings.into_inner(),
         hired_at: r.hired_at,
         runs: r.runs,
-        last_run: r.last_run.map(DbJson::into_inner),
-        spent: r.spent.map(DbJson::into_inner),
+        last_run: r.last_run.map(Json::into_inner),
+        spent: r.spent.map(Json::into_inner),
         subagents,
-        tool_connections: r.tool_connections.map(DbJson::into_inner),
+        tool_connections: r.tool_connections.map(Json::into_inner),
         telemetry: None,
         machine: r.machine,
         phase: r.phase.into_inner(),
@@ -47,8 +46,8 @@ fn read_run(r: session_run::Row) -> Run {
         triggered_by: r.triggered_by.into_inner(),
         heard: r.heard.into_inner(),
         outcome: r.outcome.map(Into::into),
-        spent: r.spent.map(DbJson::into_inner),
-        subagents: r.subagent_summary.map(DbJson::into_inner),
+        spent: r.spent.map(Json::into_inner),
+        subagents: r.subagent_summary.map(Json::into_inner),
         needs_reconciliation: r.needs_reconciliation,
         fix: r.fix.map(Into::into),
     }
@@ -66,7 +65,7 @@ async fn latest_subagents_for_sessions_impl(mut db: impl ReborrowExec, ids: &[St
             .sql(" ORDER BY \"started_at\" DESC, LENGTH(\"id\") DESC, \"id\" DESC LIMIT 1");
         let mut out = HashMap::new();
         if let Some(row) = q.query_optional(exec).await?
-            && let Some(summary) = row.get_index::<Option<DbJson<SessionSubagents>>>(0)?
+            && let Some(summary) = row.get_index::<Option<Json<SessionSubagents>>>(0)?
         {
             out.insert(ids[0].clone(), summary.into_inner());
         }
@@ -85,7 +84,7 @@ async fn latest_subagents_for_sessions_impl(mut db: impl ReborrowExec, ids: &[St
         .sql(")) AS ranked WHERE ranked.rn = 1 AND ranked.\"subagent_summary\" IS NOT NULL");
         for row in q.query_all(exec).await? {
             let session_id: String = row.get_index(0)?;
-            let summary: DbJson<SessionSubagents> = row.get_index(1)?;
+            let summary: Json<SessionSubagents> = row.get_index(1)?;
             out.insert(session_id, summary.into_inner());
         }
     }
@@ -138,15 +137,15 @@ pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: b
                     .set(session::cols::runtime, s.runtime.as_str())
                     .set(session::cols::brief, s.brief.as_str())
                     .set(session::cols::cwd, s.cwd.as_deref())
-                    .set(session::cols::policy, DbJson(s.policy.clone()))
-                    .set(session::cols::bindings, DbJson(s.bindings.clone()))
+                    .set(session::cols::policy, Json(s.policy.clone()))
+                    .set(session::cols::bindings, Json(s.bindings.clone()))
                     .set(session::cols::hired_at, s.hired_at)
                     .set(session::cols::runs, s.runs)
-                    .set(session::cols::last_run, s.last_run.clone().map(DbJson))
-                    .set(session::cols::spent, s.spent.clone().map(DbJson))
-                    .set(session::cols::tool_connections, s.tool_connections.clone().map(DbJson))
+                    .set(session::cols::last_run, s.last_run.clone().map(Json))
+                    .set(session::cols::spent, s.spent.clone().map(Json))
+                    .set(session::cols::tool_connections, s.tool_connections.clone().map(Json))
                     .set(session::cols::machine, s.machine.as_deref())
-                    .set(session::cols::phase, DbJson(s.phase.clone()))
+                    .set(session::cols::phase, Json(s.phase.clone()))
                     .set(session::cols::departed, departed)
             },
             |spec| {
@@ -179,7 +178,7 @@ pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: b
 pub(super) async fn put_subagents_impl<'a>(db: impl IntoExec<'a>, summary: &SessionSubagents) -> DbResult<()> {
     table(session_run::TABLE)
         .where_eq(session_run::cols::id, summary.run.as_str())
-        .update(|s| s.set(session_run::cols::subagent_summary, Some(DbJson(summary.clone()))))
+        .update(|s| s.set(session_run::cols::subagent_summary, Some(Json(summary.clone()))))
         .exec(db)
         .await?;
     Ok(())
@@ -336,13 +335,13 @@ pub(super) async fn put_run_impl<'a>(db: impl IntoExec<'a>, r: &Run) -> DbResult
             |s| {
                 s.set(session_run::cols::id, r.id.as_str())
                     .set(session_run::cols::session, r.session.as_str())
-                    .set(session_run::cols::triggered_by, DbJson(r.triggered_by.clone()))
-                    .set(session_run::cols::heard, DbJson(r.heard.clone()))
+                    .set(session_run::cols::triggered_by, Json(r.triggered_by.clone()))
+                    .set(session_run::cols::heard, Json(r.heard.clone()))
                     .set(session_run::cols::started_at, r.started_at)
                     .set(session_run::cols::ended_at, r.ended_at)
                     .set(session_run::cols::outcome, r.outcome.map(DbOutcome::from))
                     .set(session_run::cols::summary, r.summary.as_str())
-                    .set(session_run::cols::spent, r.spent.clone().map(DbJson))
+                    .set(session_run::cols::spent, r.spent.clone().map(Json))
                     .set(session_run::cols::needs_reconciliation, r.needs_reconciliation)
                     .set(session_run::cols::fix, r.fix.map(DbMissing::from))
             },
@@ -379,18 +378,33 @@ impl SessionService {
     crate::service::db_delegate! {
         pub read fn all() -> DbResult<Vec<Session>> => all_impl;
         pub(in crate::service) tx fn all_in_tx() -> DbResult<Vec<Session>> => all_impl;
+        pub tx fn put_in_tx(session: &Session, departed: bool) -> DbResult<()> => put_impl;
+        pub tx fn put_subagents_in_tx(summary: &SessionSubagents) -> DbResult<()> => put_subagents_impl;
         pub read fn config(id: &str) -> DbResult<Option<SessionConfig>> => config_impl;
         pub read fn configs() -> DbResult<HashMap<String, SessionConfig>> => configs_impl;
         pub write fn put_config(id: &str, cfg: &SessionConfig) -> DbResult<()> => put_config_impl;
         pub read fn extras() -> DbResult<HashMap<String, SessionExtra>> => extras_impl;
+        pub tx fn extras_in_tx() -> DbResult<HashMap<String, SessionExtra>> => extras_impl;
         pub write fn put_extra(session_id: &str, extra: &SessionExtra) -> DbResult<()> => put_extra_impl;
+        pub tx fn put_extra_in_tx(session_id: &str, extra: &SessionExtra) -> DbResult<()> => put_extra_impl;
         pub write fn remove_extra(session_id: &str) -> DbResult<()> => remove_extra_impl;
+        pub tx fn remove_extra_in_tx(session_id: &str) -> DbResult<()> => remove_extra_impl;
+        pub tx fn put_helper_mode_in_tx(session_id: &str, mode: Option<&str>) -> DbResult<()> => put_helper_mode_impl;
+        pub tx fn clear_run_in_tx(session_id: &str, run_id: &str) -> DbResult<()> => clear_run_impl;
+        pub tx fn active_run_in_tx(session_id: &str, run_id: &str, root: &str) -> DbResult<bool> => active_run_impl;
         pub read fn run(id: &str) -> DbResult<Option<Run>> => run_impl;
+        pub tx fn run_in_tx(id: &str) -> DbResult<Option<Run>> => run_impl;
+        pub tx fn put_run_in_tx(r: &Run) -> DbResult<()> => put_run_impl;
         pub read fn runs_for_sessions(session_ids: &[String]) -> DbResult<Vec<Run>> => runs_for_sessions_impl;
     }
 
     pub async fn get(&self, id: &str) -> DbResult<Option<Session>> {
         find_by_departed_impl(self.db.read_pool(), id, false).await
+    }
+
+    pub async fn get_in_tx(&self, tx: &crate::db::Tx, id: &str) -> DbResult<Option<Session>> {
+        let mut guard = tx.lock().await;
+        find_by_departed_impl(&mut *guard, id, false).await
     }
 
     pub async fn past(&self, id: &str) -> DbResult<Option<Session>> {

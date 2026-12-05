@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use vibevalley_core::i18n::{maybe, t};
-use vibevalley_protocol::{DEFAULT_ORCHESTRATOR, EVERYONE, Embed};
+use vibevalley_protocol::{ChannelType, DEFAULT_ORCHESTRATOR, EVERYONE, Embed};
 
 use vibevalley_protocol::LOCAL_USER_PARTICIPANT as LOCAL_USER_WIRE;
 
@@ -228,10 +228,10 @@ pub fn parse_chat_target(target: &str) -> Option<ChatTarget> {
 }
 
 /// `targetOf`: a place's address as an agent writes it.
-pub fn target_of(kind: &str, root_number: Option<i64>, name: Option<&str>, channel_name: &str) -> String {
+pub fn target_of(kind: ChannelType, root_number: Option<i64>, name: Option<&str>, channel_name: &str) -> String {
     match (kind, root_number) {
-        ("direct", _) => format!("@{}", name.filter(|n| !n.is_empty()).unwrap_or(LOCAL_USER_WIRE)),
-        ("thread", Some(n)) => format!("#{channel_name}:{n}"),
+        (ChannelType::Direct, _) => format!("@{}", name.filter(|n| !n.is_empty()).unwrap_or(LOCAL_USER_WIRE)),
+        (ChannelType::Thread, Some(n)) => format!("#{channel_name}:{n}"),
         _ => format!("#{}", name.unwrap_or(channel_name)),
     }
 }

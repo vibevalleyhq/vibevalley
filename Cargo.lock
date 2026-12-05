@@ -12272,7 +12272,6 @@ dependencies = [
  "v-agent",
  "v-core",
  "v-db",
- "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-note",

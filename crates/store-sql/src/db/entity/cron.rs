@@ -1,7 +1,7 @@
 use vibevalley_protocol::CronWhen;
 
-use crate::db::column::DbJson;
 use crate::db::enums::DbActorKind;
+use v_db::Json;
 
 v_db::sql_table! {
     pub cols ("cron") -> Row {
@@ -12,7 +12,7 @@ v_db::sql_table! {
         pub agent: Option<String>,
         pub repo: Option<String>,
         pub issue_id: Option<String>,
-        pub spec: DbJson<CronWhen>,
+        pub spec: Json<CronWhen>,
         pub tz: String,
         pub enabled: bool,
         pub created_at: i64,
