@@ -2,8 +2,8 @@
 //! dividers, and per group a tab bar over the active tab's pane.
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, relative,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, anchored, canvas, deferred, div, px, relative,
 };
 use vibevalley_workspace::{Axis, Group, GroupId, Layout, Node, PaneKind, ProjectId, Tab, TabId};
 
@@ -226,6 +226,11 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
     }
 
     let content = render_group_content(shell, g, pid);
+    let tab_ctx_menu = shell
+        .workspace
+        .tab_context_menu
+        .filter(|(gid, _, _)| *gid == group_id)
+        .and_then(|(_, tid, pos)| render_tab_context_menu(g, tid, pos, &colors, cx));
 
     div()
         .id(("group", group_id as usize))
@@ -236,6 +241,9 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
         .capture_any_mouse_down(cx.listener(move |shell, _, _, cx| {
             let mut changed = shell.workspace.chat_menu_group.take().is_some();
             if shell.workspace.tab_list_menu_group.take().is_some() {
+                changed = true;
+            }
+            if shell.workspace.tab_context_menu.take().is_some() {
                 changed = true;
             }
             if shell.workspace.terminal_hooks_menu_group.take().is_some() {
@@ -253,6 +261,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
         }))
         .child(bar)
         .child(div().flex_1().min_h_0().child(content))
+        .children(tab_ctx_menu)
         .into_any_element()
 }
 
@@ -446,6 +455,17 @@ fn render_tabs_row(
                 }))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |shell, event: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        shell.workspace.chat_menu_group = None;
+                        shell.workspace.tab_list_menu_group = None;
+                        shell.workspace.terminal_hooks_menu_group = None;
+                        shell.workspace.tab_context_menu = Some((group_id, tab_id, event.position));
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener(move |shell, event: &gpui::MouseDownEvent, window, cx| {
                         cx.stop_propagation();
@@ -506,6 +526,107 @@ fn render_tabs_row(
             })),
     );
     tabs_row
+}
+
+fn render_tab_context_menu(g: &Group, tab_id: TabId, pos: gpui::Point<gpui::Pixels>, colors: &Palette, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let idx = g.tabs.iter().position(|t| t.id == tab_id)?;
+    let tab = &g.tabs[idx];
+    let other_ids: Vec<TabId> = g.tabs.iter().filter(|t| t.id != tab_id).map(|t| t.id).collect();
+    let right_ids: Vec<TabId> = g.tabs.iter().skip(idx + 1).map(|t| t.id).collect();
+    let file_path = match &tab.kind {
+        PaneKind::File { path, .. } => Some(path.clone()),
+        _ => None,
+    };
+
+    let mut items = div()
+        .id(("tab-context-menu", tab_id as usize))
+        .w(px(196.0))
+        .p(px(4.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.elevated)
+        .shadow_lg()
+        .flex()
+        .flex_col()
+        .gap(px(1.0))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+    items = items.child(
+        menu_row(("tab-ctx-close", tab_id as usize), colors)
+            .gap(px(8.0))
+            .child(gpui_icon("close", 12.0, colors.muted))
+            .child("Close tab")
+            .on_click(cx.listener(move |shell, _, window, cx| {
+                shell.workspace.tab_context_menu = None;
+                shell.close_tab_with_force(tab_id, false, window, cx);
+            })),
+    );
+
+    if !other_ids.is_empty() {
+        items = items.child(
+            menu_row(("tab-ctx-close-others", tab_id as usize), colors)
+                .gap(px(8.0))
+                .child(gpui_icon("close", 12.0, colors.muted))
+                .child("Close other tabs")
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.workspace.tab_context_menu = None;
+                    for id in &other_ids {
+                        shell.close_tab_with_force(*id, false, window, cx);
+                    }
+                })),
+        );
+    }
+
+    if !right_ids.is_empty() {
+        items = items.child(
+            menu_row(("tab-ctx-close-right", tab_id as usize), colors)
+                .gap(px(8.0))
+                .child(gpui_icon("next", 12.0, colors.muted))
+                .child("Close tabs to the right")
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.workspace.tab_context_menu = None;
+                    for id in &right_ids {
+                        shell.close_tab_with_force(*id, false, window, cx);
+                    }
+                })),
+        );
+    }
+
+    if let Some(path) = file_path {
+        let copy_path = path.to_string_lossy().into_owned();
+        let reveal_path = path;
+        items = items
+            .child(div().my(px(2.0)).h(px(1.0)).w_full().bg(colors.border))
+            .child(
+                menu_row(("tab-ctx-copy-path", tab_id as usize), colors)
+                    .gap(px(8.0))
+                    .child(gpui_icon("copy", 12.0, colors.muted))
+                    .child("Copy path")
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.workspace.tab_context_menu = None;
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                        cx.notify();
+                    })),
+            )
+            .child(
+                menu_row(("tab-ctx-reveal", tab_id as usize), colors)
+                    .gap(px(8.0))
+                    .child(gpui_icon("folder", 12.0, colors.muted))
+                    .child("Reveal in Finder")
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.workspace.tab_context_menu = None;
+                        let _ = crate::host::reveal(&reveal_path);
+                        cx.notify();
+                    })),
+            );
+    }
+
+    Some(
+        deferred(anchored().position(pos).snap_to_window_with_margin(px(8.0)).child(items))
+            .with_priority(3)
+            .into_any_element(),
+    )
 }
 
 fn render_tab_list_slot(

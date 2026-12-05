@@ -152,6 +152,7 @@ impl Shell {
                 chat_watches: HashMap::new(),
                 chat_menu_group: None,
                 tab_list_menu_group: None,
+                tab_context_menu: None,
                 tab_bar_scrolls: HashMap::new(),
                 terminal_hooks: Default::default(),
                 terminal_hooks_menu_group: None,
