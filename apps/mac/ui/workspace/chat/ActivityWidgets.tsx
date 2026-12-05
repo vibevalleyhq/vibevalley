@@ -1292,16 +1292,3 @@ export function PermissionCard(props: {
     </View>
   );
 }
-
-export function ContextBar(props: { cached: number; uncached: number; class: string }) {
-  return (
-    <View class={props.class}>
-      <If when={props.cached > 0}>
-        <View class="h-full bg-leaf" style={{ width: `${props.cached}%` }} />
-      </If>
-      <If when={props.uncached > 0}>
-        <View class="h-full bg-water" style={{ width: `${props.uncached}%` }} />
-      </If>
-    </View>
-  );
-}
