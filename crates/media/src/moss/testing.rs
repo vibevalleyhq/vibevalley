@@ -13,8 +13,8 @@ use v_core::sync::{CancellationToken, Mutex};
 use v_core::task::{spawn, timeout as with_timeout};
 
 use super::bridge::{BoxFuture, ResultSummarizer, RunContext, RunLimits, TaskRunner};
+use super::delegation_protocol::{MAX_CONTENT_CHARS, Task};
 use super::progress::{MAX_PROGRESS_BYTES, ProgressOptions, ProgressSink, normalize_progress_text};
-use super::protocol::{MAX_CONTENT_CHARS, Task};
 
 const DEFAULT_CONTRACT_TIMEOUT: Duration = Duration::from_secs(10);
 

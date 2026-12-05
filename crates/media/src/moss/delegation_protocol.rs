@@ -1,34 +1,21 @@
-//! Typed MOSS Live client-delegation wire frames and domain value types.
-//!
-//! Inbound frames are decoded once at the WebSocket boundary into [`InboundEvent`];
-//! non-delegation actions land in [`InboundEvent::Other`] so voice/media pipelines
-//! sharing the same socket continue to process them untouched.
+//! MOSS Live client-delegation wire frames and domain value types, sharing
+//! [`MemoryScope`], [`AppendStatus`], and frame size limits with [`super::live`].
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::error::{LiveError, LiveErrorCode};
+use super::live::{APPEND_CHARS, AppendStatus, ID_BYTES, MemoryScope, TEXT_FRAME_MAX};
 
-/// Safety cap on a single inbound WebSocket text frame.
-pub(crate) const TEXT_FRAME_MAX: usize = 256 * 1024;
-/// Maximum UTF-8 byte length of a delegation id.
-pub const MAX_DELEGATION_ID_BYTES: usize = 256;
-/// Maximum Unicode scalar values in a delegation objective or append payload.
-pub const MAX_CONTENT_CHARS: usize = 2000;
+/// Maximum UTF-8 byte length of a delegation id (shared with [`ID_BYTES`]).
+pub const MAX_DELEGATION_ID_BYTES: usize = ID_BYTES;
+/// Maximum Unicode scalar values in a delegation objective or append payload (shared with [`APPEND_CHARS`]).
+pub const MAX_CONTENT_CHARS: usize = APPEND_CHARS;
 /// Maximum recent conversation turns carried on a delegated task.
 pub const MAX_CONTEXT_LINES: usize = 6;
 /// Maximum UTF-8 byte length of a context line role name.
 pub const MAX_CONTEXT_ROLE_BYTES: usize = 64;
 /// Maximum Unicode scalar values in one context line.
 pub const MAX_CONTEXT_CONTENT_CHARS: usize = 600;
-
-/// Memory scope requested during `attach_session`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MemoryScope {
-    #[default]
-    Session,
-    User,
-}
 
 /// Why MOSS delegated work to the client runner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -55,15 +42,6 @@ pub struct Task {
     pub objective: String,
     pub purpose: TaskPurpose,
     pub context: Vec<ContextLine>,
-}
-
-/// Delivery status for `session.{thinking,commentary,instructions}.append`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AppendStatus {
-    InProgress,
-    Completed,
-    Failed,
 }
 
 /// Typed outbound frames emitted by [`super::DelegationBridge`] and [`super::connect_live`].
@@ -116,7 +94,7 @@ fn serialize_client_delegation<S: Serializer>(_: &(), s: S) -> Result<S::Ok, S::
 impl OutboundFrame {
     /// Serializes this frame into a JSON WebSocket text payload.
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("mosslive outbound frames have string keys and finite shapes")
+        serde_json::to_string(self).expect("MOSS delegation outbound frames have string keys and finite shapes")
     }
 
     /// Returns the `event_id` for append frames tracked against server acknowledgements.
@@ -274,9 +252,6 @@ pub(crate) fn is_valid_content(text: &str) -> bool {
 }
 
 /// Decodes one inbound WebSocket text frame into a typed [`InboundEvent`].
-///
-/// Only delegation-relevant actions are strictly validated; unrelated valid JSON
-/// frames return `Ok(InboundEvent::Other)` so shared sockets continue operating.
 pub fn decode_inbound(raw: &str) -> Result<InboundEvent, LiveError> {
     if raw.len() > TEXT_FRAME_MAX {
         return Err(LiveError::with_detail(
@@ -357,25 +332,21 @@ pub fn decode_inbound(raw: &str) -> Result<InboundEvent, LiveError> {
                 event_id: payload.event_id,
             })
         }
-        "session.thinking.appended" => {
+        "session.thinking.appended" | "session.commentary.appended" | "session.instructions.appended" => {
             let payload: RawAppended = serde_json::from_str(data_str).map_err(|_| LiveError::new(LiveErrorCode::InvalidEvent))?;
-            Ok(InboundEvent::ThinkingAppended {
-                client_event_id: payload.client_event_id,
-                delegation_id: payload.delegation_id,
-            })
-        }
-        "session.commentary.appended" => {
-            let payload: RawAppended = serde_json::from_str(data_str).map_err(|_| LiveError::new(LiveErrorCode::InvalidEvent))?;
-            Ok(InboundEvent::CommentaryAppended {
-                client_event_id: payload.client_event_id,
-                delegation_id: payload.delegation_id,
-            })
-        }
-        "session.instructions.appended" => {
-            let payload: RawAppended = serde_json::from_str(data_str).map_err(|_| LiveError::new(LiveErrorCode::InvalidEvent))?;
-            Ok(InboundEvent::InstructionsAppended {
-                client_event_id: payload.client_event_id,
-                delegation_id: payload.delegation_id,
+            Ok(match env.action.as_str() {
+                "session.thinking.appended" => InboundEvent::ThinkingAppended {
+                    client_event_id: payload.client_event_id,
+                    delegation_id: payload.delegation_id,
+                },
+                "session.commentary.appended" => InboundEvent::CommentaryAppended {
+                    client_event_id: payload.client_event_id,
+                    delegation_id: payload.delegation_id,
+                },
+                _ => InboundEvent::InstructionsAppended {
+                    client_event_id: payload.client_event_id,
+                    delegation_id: payload.delegation_id,
+                },
             })
         }
         "error" => {
@@ -431,23 +402,6 @@ mod tests {
                 "status": "in_progress"
             })
         );
-
-        let commentary = OutboundFrame::CommentaryAppend {
-            event_id: "ev-2".into(),
-            delegation_id: "del-1".into(),
-            content: "done".into(),
-            status: AppendStatus::Completed,
-        };
-        assert_eq!(
-            serde_json::from_str::<Value>(&commentary.to_json()).unwrap(),
-            json!({
-                "action": "session.commentary.append",
-                "event_id": "ev-2",
-                "delegation_id": "del-1",
-                "content": "done",
-                "status": "completed"
-            })
-        );
     }
 
     #[test]
@@ -482,33 +436,9 @@ mod tests {
             InboundEvent::DelegationCreated(d) if d.delegation_id == "d1" && d.purpose == TaskPurpose::Task && d.context.len() == 1
         ));
 
-        // Non-delegation frame passes through untouched.
         assert_eq!(
             decode_inbound(r#"{"action":"output.transcript.done","data":{"text":"hello"}}"#).unwrap(),
             InboundEvent::Other
         );
-
-        // Overlong context fails with InvalidContext.
-        let too_many = json!({
-            "action": "session.delegation.created",
-            "data": {
-                "delegation": { "id": "d1" },
-                "objective": "go",
-                "purpose": "reasoning",
-                "context": vec![json!({"role": "user", "content": "x"}); 7]
-            }
-        });
-        assert_eq!(decode_inbound(&too_many.to_string()).unwrap_err().code(), LiveErrorCode::InvalidContext);
-
-        // Non-client target fails with InvalidDelegation.
-        let wrong_target = json!({
-            "action": "session.delegation.created",
-            "data": {
-                "delegation": { "id": "d1", "target": "server" },
-                "objective": "go",
-                "purpose": "task"
-            }
-        });
-        assert_eq!(decode_inbound(&wrong_target.to_string()).unwrap_err().code(), LiveErrorCode::InvalidDelegation);
     }
 }

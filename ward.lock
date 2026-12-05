@@ -12,7 +12,7 @@ redundant_async_suffix = 1
 third_party_crates_mac = 707
 
 [battlefields]
-domain_crates = { prod_loc = 96535, prod_tokens = 802870 }
+domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
 server_store = { prod_loc = 85802, prod_tokens = 725601 }
 ui_ts = { prod_loc = 131702, prod_tokens = 1138994 }
@@ -37,7 +37,7 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "crates/agent/src/runtime/session/engine.rs" = 1777
 "crates/agent/src/runtime/session/workspace.rs" = 1125
 "crates/core/src/scenario.rs" = 1670
-"crates/core/src/trajectory.rs" = 1145
+"crates/core/src/trajectory.rs" = 1142
 "crates/media/src/job.rs" = 1210
 "crates/media/src/vendor.rs" = 1382
 "crates/note/src/base.rs" = 1709
@@ -60,7 +60,7 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "v/gfx/src/motion/dolly.rs" = 1655
 "v/oar/src/acp/antigravity.rs" = 1087
 "v/oar/src/acp/session.rs" = 1134
-"v/oar/src/claude.rs" = 1829
+"v/oar/src/claude.rs" = 1813
 "v/oar/src/codex.rs" = 1275
 "v/oar/src/core.rs" = 1322
 "v/oar/src/mcp_install.rs" = 1114

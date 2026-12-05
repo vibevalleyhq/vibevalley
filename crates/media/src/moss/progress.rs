@@ -11,8 +11,8 @@ use serde::Deserialize;
 use v_core::core::Secret;
 use v_core::sync::Mutex;
 
+use super::delegation_protocol::MAX_CONTENT_CHARS;
 use super::error::{LiveError, LiveErrorCode};
-use super::protocol::MAX_CONTENT_CHARS;
 
 /// Default maximum UTF-8 byte length for one public progress update.
 pub const MAX_PROGRESS_BYTES: usize = 600;
