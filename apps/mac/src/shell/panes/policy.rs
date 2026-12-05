@@ -7,7 +7,7 @@ use super::super::ChatTabStatus;
 
 pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>) -> Result<(PathBuf, PathBuf), String> {
     let Some(directory) = cwd.canonicalize().ok().filter(|p| p.is_dir()) else {
-        return Err(format!("{} {}", vibevalley_i18n::t("desktop.terminal.missingFolder", &[]), cwd.display()));
+        return Err(format!("{} {}", vibevalley_core::i18n::t("desktop.terminal.missingFolder", &[]), cwd.display()));
     };
     let repo = Repo::discover_blocking(&directory).ok().flatten();
     let root = repo.as_ref().map(|r| r.root()).unwrap_or(&directory);
@@ -111,7 +111,7 @@ pub(super) fn classify_terminal_file_action(path: PathBuf, line: Option<u32>, pr
             }
         }
         FilePreviewKind::Text => {
-            if in_project || line.is_some() || vibevalley_files::Language::from_path(&path).is_some() || is_plain_text_name(&path) {
+            if in_project || line.is_some() || v_vfs::Language::from_path(&path).is_some() || is_plain_text_name(&path) {
                 TerminalFileAction::Viewer { path, line }
             } else {
                 TerminalFileAction::SystemOpen(path)
@@ -156,11 +156,11 @@ pub(crate) fn non_terminal_tab_busy_label(kind: &PaneKind, chat_status: Option<&
 pub(super) fn terminal_history_dir() -> PathBuf {
     let db = crate::host::Storage::configured().database;
     let data_dir = db.parent().unwrap_or_else(|| Path::new("."));
-    vibevalley_terminal::history::history_dir_for(data_dir)
+    v_term::history::history_dir_for(data_dir)
 }
 
 pub(super) fn terminal_history_path_in(history_dir: &Path, id: &str) -> PathBuf {
-    vibevalley_terminal::history::history_file_for(history_dir, id)
+    v_term::history::history_file_for(history_dir, id)
 }
 
 pub(crate) fn terminal_history_path(id: &str) -> PathBuf {

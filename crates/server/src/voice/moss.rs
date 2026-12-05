@@ -1,15 +1,15 @@
-//! MOSS Live setup builders and tool-call decoding backed by [`vibevalley_realtime::moss`],
+//! MOSS Live setup builders and tool-call decoding backed by [`vibevalley_media::moss`],
 //! plus key verification and batch WAV transcription backed by [`vibevalley_media::vendor::Moss`].
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_agent::voice::{VoiceToolSpec, VoiceToolTier};
+use v_agent::voice::{VoiceToolSpec, VoiceToolTier};
 use vibevalley_media::Stop;
+pub use vibevalley_media::moss::pcm16_to_wav;
+use vibevalley_media::moss::{LiveModel, Setup, ToolCall, split_instruction_chunks};
 use vibevalley_media::vendor::{Moss, Reason};
 use vibevalley_protocol::TRANSCRIPTION_MODELS;
-pub use vibevalley_realtime::moss::pcm16_to_wav;
-use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall, split_instruction_chunks};
 
 use super::prompt;
 use crate::context::http::Fetch;
@@ -134,7 +134,7 @@ impl Transcriber for HttpTranscriber {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use vibevalley_realtime::moss::{Effect, Session};
+    use vibevalley_media::moss::{Effect, Session};
 
     use super::*;
     use crate::context::http::{FetchError, Request, Response};

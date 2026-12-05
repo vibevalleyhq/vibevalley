@@ -99,7 +99,7 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
 mod tests {
     use std::time::Duration;
 
-    use vibevalley_oar::Registry;
+    use v_oar::Registry;
     use vibevalley_protocol::{Assignment, Execution, ExecutionPolicy, Issue, Session, SessionClose, SessionController, SessionPermissionMode};
 
     use super::*;

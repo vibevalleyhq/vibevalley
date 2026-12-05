@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     Agent, AgentRole, BoardSlice, HostIslandAgentPolicy, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, Issue, IssueStageKind,
     LiveEvent, OpsSlice, OrchestratorLook, PhaseView, SessionAction, SessionView, SessionsSlice, Species, StuckReason, ToolAction,
@@ -157,7 +157,7 @@ impl IslandState {
     }
 
     pub fn build_glance(&mut self, settings: &IslandSettings) -> Glance {
-        let is_en = vibevalley_i18n::locale() == "en";
+        let is_en = vibevalley_core::i18n::locale() == "en";
         let Self {
             board,
             sessions,
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn regression_an_empty_glance_carries_the_idle_line_the_island_opens_to() {
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let empty = glance(&BoardSlice::default());
         assert!(empty.rows.is_empty());
         assert!(
@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn live_activity_redaction_and_avatar_resolution() {
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let mut issue = Issue::new("i-1", 41, "Fix Island", 1000);
         issue.stage.state = IssueStageKind::Working;
         issue.assignments.push(Assignment {

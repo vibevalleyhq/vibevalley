@@ -189,10 +189,10 @@ impl DioramaView {
     pub fn set_clock(&mut self, tod: Option<f32>) {
         if let (SceneState::Ready(d), Some(t)) = (&mut self.scene, tod) {
             let choice = match t.rem_euclid(1.0) {
-                x if x < 0.28 => vibevalley_diorama::TimeOfDay::Dawn,
-                x if x < 0.62 => vibevalley_diorama::TimeOfDay::Noon,
-                x if x < 0.82 => vibevalley_diorama::TimeOfDay::Dusk,
-                _ => vibevalley_diorama::TimeOfDay::Night,
+                x if x < 0.28 => v_diorama::TimeOfDay::Dawn,
+                x if x < 0.62 => v_diorama::TimeOfDay::Noon,
+                x if x < 0.82 => v_diorama::TimeOfDay::Dusk,
+                _ => v_diorama::TimeOfDay::Night,
             };
             d.set_time_of_day(choice, true);
         }
@@ -327,10 +327,10 @@ impl Render for DioramaView {
                             d.phone.open = true;
                         }
                     }
-                    "1" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Dawn, false),
-                    "2" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Noon, false),
-                    "3" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Dusk, false),
-                    "4" => d.set_time_of_day(vibevalley_diorama::TimeOfDay::Night, false),
+                    "1" => d.set_time_of_day(v_diorama::TimeOfDay::Dawn, false),
+                    "2" => d.set_time_of_day(v_diorama::TimeOfDay::Noon, false),
+                    "3" => d.set_time_of_day(v_diorama::TimeOfDay::Dusk, false),
+                    "4" => d.set_time_of_day(v_diorama::TimeOfDay::Night, false),
                     _ => return,
                 }
                 cx.stop_propagation();

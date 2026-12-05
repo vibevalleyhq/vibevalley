@@ -7,9 +7,9 @@ use tokio::sync::broadcast;
 use v_core::sync::Mutex;
 use v_db::outbox::{DEFAULT_OUTBOX_TABLE, enqueue_outbox_sql};
 use v_db::{SqlTx, SqlVal, query_scalar_params};
+use vibevalley_agent::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionTx, SessionsSliceSubscription};
 use vibevalley_core::events::OutboxEvent;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
-use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionTx, SessionsSliceSubscription};
 
 type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
 use v_core::task::TaskGroup;
@@ -22,7 +22,7 @@ use super::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra, query};
 
 enum SessionTxHandle<'a, 'b> {
     Store(&'a Tx),
-    Durable(&'a vibevalley_agent::durable::DbTx<'b>),
+    Durable(&'a v_agent::durable::DbTx<'b>),
 }
 
 struct SqlSessionTx<'a, 'b> {
@@ -96,7 +96,7 @@ async fn interrupt_on_reopen(
     drafting: bool,
     at: Millis,
     summary: &str,
-) -> vibevalley_agent::durable::Result<Option<(String, bool)>> {
+) -> v_agent::durable::Result<Option<(String, bool)>> {
     let Some(mut extra) = extra.cloned() else { return Ok(None) };
     let Some(id) = extra.run.take() else { return Ok(None) };
     let mut needs_reconciliation = false;
@@ -105,7 +105,7 @@ async fn interrupt_on_reopen(
             run.ended_at = Some(at);
             run.outcome = Some(Outcome::Interrupted);
             run.summary = summary.into();
-            if !drafting && session.controller == SessionController::IssueBoard && session.runtime != vibevalley_agent::runtime::ID {
+            if !drafting && session.controller == SessionController::IssueBoard && session.runtime != v_agent::runtime::ID {
                 run.needs_reconciliation = true;
             }
             query::put_run_impl(&mut *sql_tx, &run).await.map_err(DbError::into_durable_error)?;
@@ -193,7 +193,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         fn session_issue_bootstrap<'a>(&'a self) -> SessionIssueBootstrap => session_issue_bootstrap;
     }
 
-    fn durable_store<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<Arc<vibevalley_agent::durable::Store>, String>> {
+    fn durable_store<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<Arc<v_agent::durable::Store>, String>> {
         Box::pin(async move { self.service.durable().await.map(Arc::new).map_err(|e| e.to_string()) })
     }
 
@@ -277,7 +277,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
 
     fn reopen_interrupt_session<'a>(
         &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
+        durable: &'a v_agent::durable::Store,
         mut session: Session,
         drafting: bool,
         at: Millis,
@@ -447,7 +447,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
 
     fn tx_observe_subagents<'a>(
         &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
+        durable: &'a v_agent::durable::Store,
         session_id: String,
         run: String,
         root: String,
@@ -476,11 +476,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         })
     }
 
-    fn tx_reconcile_subagents<'a>(
-        &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
-        summary: SessionSubagents,
-    ) -> RuntimeBoxFuture<'a, Result<(), String>> {
+    fn tx_reconcile_subagents<'a>(&'a self, durable: &'a v_agent::durable::Store, summary: SessionSubagents) -> RuntimeBoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             durable
                 .write_with(summary, |tx, summary| {
@@ -497,7 +493,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
 
     fn tx_append_run_heard<'a>(
         &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
+        durable: &'a v_agent::durable::Store,
         run_id: String,
         message_ids: Vec<String>,
     ) -> RuntimeBoxFuture<'a, Result<(), String>> {
@@ -530,7 +526,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
 
     fn tx_begin_run<'a>(
         &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
+        durable: &'a v_agent::durable::Store,
         session_id: String,
         run: Run,
         extra: SessionExtra,
@@ -558,7 +554,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     #[allow(clippy::too_many_arguments)]
     fn tx_end_run<'a>(
         &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
+        durable: &'a v_agent::durable::Store,
         session_id: String,
         run_id: String,
         at: Millis,
@@ -596,11 +592,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         })
     }
 
-    fn tx_finish_turn<'a>(
-        &'a self,
-        durable: &'a vibevalley_agent::durable::Store,
-        commit: FinishTurnCommit,
-    ) -> RuntimeBoxFuture<'a, Result<Option<Session>, String>> {
+    fn tx_finish_turn<'a>(&'a self, durable: &'a v_agent::durable::Store, commit: FinishTurnCommit) -> RuntimeBoxFuture<'a, Result<Option<Session>, String>> {
         let service = self.service.clone();
         let now_ms = self.env.now();
         Box::pin(async move {
@@ -643,7 +635,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                         Box::pin(async move {
                             let db_tx = tx
                                 .db_tx()
-                                .ok_or_else(|| vibevalley_agent::durable::Error::Invalid("tx_finish_turn requires SQL durable store".into()))?;
+                                .ok_or_else(|| v_agent::durable::Error::Invalid("tx_finish_turn requires SQL durable store".into()))?;
                             if let Some(id) = run_id.as_deref() {
                                 let mut sql_tx = db_tx.lock().await;
                                 if let Some(mut r) = query::run_impl(&mut *sql_tx, id).await.map_err(DbError::into_durable_error)? {
@@ -663,7 +655,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                                     service: &service,
                                     tx: SessionTxHandle::Durable(db_tx),
                                 };
-                                let _ = hook.apply(&session_tx, at).await.map_err(vibevalley_agent::durable::Error::Invalid)?;
+                                let _ = hook.apply(&session_tx, at).await.map_err(v_agent::durable::Error::Invalid)?;
                             }
                             let mut sql_tx = db_tx.lock().await;
                             let Some(mut stored) = query::find_by_departed_impl(&mut *sql_tx, &session_id, false)
@@ -680,11 +672,9 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                             }
                             query::put_impl(&mut *sql_tx, &stored, false).await.map_err(DbError::into_durable_error)?;
                             let event = OutboxEvent::SessionReported(outbox_payload);
-                            let payload_json = event
-                                .serialize_payload_json()
-                                .map_err(|e| vibevalley_agent::durable::Error::Invalid(e.message))?;
-                            let outbox_sql = enqueue_outbox_sql(sql_tx.backend(), DEFAULT_OUTBOX_TABLE)
-                                .map_err(|e| vibevalley_agent::durable::Error::Invalid(e.to_string()))?;
+                            let payload_json = event.serialize_payload_json().map_err(|e| v_agent::durable::Error::Invalid(e.message))?;
+                            let outbox_sql =
+                                enqueue_outbox_sql(sql_tx.backend(), DEFAULT_OUTBOX_TABLE).map_err(|e| v_agent::durable::Error::Invalid(e.to_string()))?;
                             let _outbox_id: i64 = query_scalar_params(
                                 &mut *sql_tx,
                                 &outbox_sql,
@@ -698,7 +688,7 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                             .await
                             .map_err(DbError::from)
                             .map_err(DbError::into_durable_error)?
-                            .ok_or_else(|| vibevalley_agent::durable::Error::Invalid("outbox_item insert returned no row".into()))?;
+                            .ok_or_else(|| v_agent::durable::Error::Invalid("outbox_item insert returned no row".into()))?;
                             Ok((Some(stored), true))
                         })
                     },

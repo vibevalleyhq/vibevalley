@@ -118,8 +118,8 @@ fn png() -> Vec<u8> {
 }
 
 fn start(dir: &std::path::Path, backend: Arc<Backend>) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let vendor: Arc<dyn Fetch> = Arc::new(VendorFetch(backend.clone()));
     let download: Arc<dyn Fetch> = Arc::new(DownloadFetch(backend));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(

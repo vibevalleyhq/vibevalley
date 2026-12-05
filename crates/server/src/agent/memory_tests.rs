@@ -18,7 +18,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
     let home = tempfile::tempdir().unwrap();
     let service = Service::open(home.path()).await.unwrap();
     let ctx = test_context(service.clone());
-    let registry = Arc::new(vibevalley_oar::Registry::new());
+    let registry = Arc::new(v_oar::Registry::new());
     let profile = crate::agent::profile::open_profile(ctx.clone(), home.path(), &[], registry, false)
         .await
         .unwrap();
@@ -101,7 +101,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
 async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, expected_backend: DbBackend) {
     assert_eq!(service.backend(), expected_backend);
     let ctx = test_context(service);
-    let registry = Arc::new(vibevalley_oar::Registry::new());
+    let registry = Arc::new(v_oar::Registry::new());
     let profile = crate::agent::profile::open_profile(ctx.clone(), home, &[], registry, false).await.unwrap();
     let memories = super::open_memory(ctx.clone(), profile);
 
@@ -319,7 +319,7 @@ async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, ex
 
 #[tokio::test]
 async fn dual_db_memory_persistence_works_on_sqlite_and_postgres() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
 
     let sqlite_home = tempfile::tempdir().unwrap();
     let sqlite_url = format!("sqlite://{}", sqlite_home.path().join("memory.db").display());

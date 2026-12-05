@@ -1,0 +1,20 @@
+[package]
+name = "v-term"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "v framework terminal engine: PTY process management, VT grid state machine, shell hooks, and link detection"
+
+[dependencies]
+alacritty_terminal = { workspace = true }
+libc = { workspace = true }
+percent-encoding = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }

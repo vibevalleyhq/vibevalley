@@ -13,8 +13,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 use v_net::ws::{WsError, WsFrame, WsStream};
-use vibevalley_machine::RuntimeRef as RtRuntimeRef;
-use vibevalley_oar::{ContentBlock, Event, EventKind, SessionOptions, StopReason, Usage};
+use v_oar::{ContentBlock, Event, EventKind, SessionOptions, StopReason, Usage};
+use vibevalley_agent::machine::RuntimeRef as RtRuntimeRef;
 use vibevalley_protocol::{
     BizCode, Caller, LOCAL_MACHINE_ID, MachineAttachmentFetch, MachineHello, MachineInputKind, MachineInventory, MachineMcpRequest, MachinePlatform,
     MachineRuntimeSummary, MachineSessionAck, MachineSessionEvent, MachineSessionOpened, MachineStatus, MachineWireFrame, SCOPE_REMOTE_CLIENT,
@@ -23,8 +23,8 @@ use vibevalley_protocol::{
 use vibevalley_server::gateway::http::serve;
 
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "3.0.0-machine-test".into(),

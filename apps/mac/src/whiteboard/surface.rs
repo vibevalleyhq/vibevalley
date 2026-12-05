@@ -9,8 +9,8 @@ use gpui::{
     Bounds, ContentMask, DecorationRun, DevicePixels, Font, FontStyle, FontWeight, Hsla, Pixels, TextAlign, TextRun as GpuiTextRun, Window, point, px, size,
 };
 use nsh_core::canvas::Drawing;
-use vibevalley_raster::metal::MetalRasterizer;
-use vibevalley_raster::strip_scene::StripScene;
+use v_gfx::raster::metal::MetalRasterizer;
+use v_gfx::raster::strip_scene::StripScene;
 use vibevalley_whiteboard::engine::{DrawingReplayBuffers, ScreenRect, TextRun, TextRunMetrics, TextSplit, replay_drawing_into_scene, visible_pieces};
 
 /// Reusable Metal rasterizer + GPUI `DynamicTexture` backing one whiteboard canvas or minimap.

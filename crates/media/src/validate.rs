@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use v_core::task::try_blocking;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, MediaInputKind, MediaInputRequest};
 
 fn refused(key: &str) -> ApiError {

@@ -63,7 +63,7 @@ vp run build:alpha|beta|release -- --bump    # bump 并产出 .app、.dmg、.zip
 | `mac` / `mobile` | nsh 类型检查、打包（`mac-build-app`/`shell`）、虚拟时钟测试（[scenarios](apps/mac/ui/app/scenarios.test.tsx)、[interactions](apps/mac/ui/app/interactions.test.tsx)、[theme](apps/mac/ui/app/theme.test.tsx)、[workspace](apps/mac/ui/workspace/workspace.test.tsx)）、令牌与 lint；`vp run ui:gallery` 跑隔离截图画廊 |
 | `ts` / `docs` / `site` | `vp check --deny-warnings`、包声明与测试、`scripts-test`、`verify-server-test`；`docs-skills`/`links`/`stale-names`/`glossary`；`just site-check`/`site-build`（不进 `check`/`pr`） |
 
-- **离线测试与 CI**：测试不连真实模型（服务端用替身模型与 [fake/runtime.rs](crates/server/src/fake/runtime.rs) scripted 环境，页面用 `nsh/test` 假 `Transport`，纸雕测于 `apps/mac/src/diorama/` 与 `apps/mac/crates/diorama/`）。工单交付前服务端跑 [仓库检查](.vibevalley/check)（清环境、锁依赖、以分叉点为基线跑 `just check`），新 worktree 跑 `.vibevalley/setup`。Linux CI（[ci.yml](.github/workflows/ci.yml)）不编 Rust 与原生页面，合并前应在本机跑 `just pr`。
+- **离线测试与 CI**：测试不连真实模型（服务端用替身模型与 [fake/runtime.rs](crates/server/src/fake/runtime.rs) scripted 环境，页面用 `nsh/test` 假 `Transport`，纸雕测于 `apps/mac/src/diorama/` 与 `v/diorama/`）。工单交付前服务端跑 [仓库检查](.vibevalley/check)（清环境、锁依赖、以分叉点为基线跑 `just check`），新 worktree 跑 `.vibevalley/setup`。Linux CI（[ci.yml](.github/workflows/ci.yml)）不编 Rust 与原生页面，合并前应在本机跑 `just pr`。
 
 ## 分支、提交和 PR
 
@@ -77,7 +77,7 @@ vp run build:alpha|beta|release -- --bump    # bump 并产出 .app、.dmg、.zip
 
 - **形状**：改 `crates/protocol/src/contract/<概念>.rs`（端点改 `endpoints/`），跑 `just gen-protocol`；改接口后跑 `just gen-capabilities`。
 - **规则**：纯函数放 `crates/core` 或所属模块，在旁边单测覆盖新行为。
-- **表与旧名**：服务端双后端表与迁移在 `crates/store-sql/src/db/{entity,migration}/`（表名 `<模块>_<概念>`）；宿主 `state.db` 在 [store/mod.rs](apps/mac/crates/workspace/src/store/mod.rs) 与 [schema.rs](apps/mac/crates/workspace/src/store/schema.rs)（`cargo test -p vibevalley-workspace`）。重命名后将旧名记入 `scripts/docs/stale-names.ts` 并跑 `just docs-stale-names`。
+- **表与旧名**：服务端双后端表与迁移在 `crates/store-sql/src/db/{entity,migration}/`（表名 `<模块>_<概念>`）；宿主 `state.db` 在 [store/mod.rs](crates/workspace/src/store/mod.rs) 与 [schema.rs](crates/workspace/src/store/schema.rs)（`cargo test -p vibevalley-workspace`）。重命名后将旧名记入 `scripts/docs/stale-names.ts` 并跑 `just docs-stale-names`。
 
 ## 只用命令行派一个活
 

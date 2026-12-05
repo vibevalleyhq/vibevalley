@@ -9,7 +9,7 @@ use tokio::sync::broadcast;
 use v_core::broadcast::{Broadcaster, RecvOutcome};
 use v_core::core::time::Clock;
 use v_core::sync::CancellationToken;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BacklogTriageConfirmInput, Caller, HumanPauseSource, Issue, IssueCommentCreateInput, IssueFilter, IssueHistory, IssueRefineInput,
     IssueRequest, IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueWatch, LiveEvent, Session, SessionId, SliceKind, Subscription,

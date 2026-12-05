@@ -14,7 +14,7 @@ use v_core::task::{TaskGroup, Ticker};
 use v_core::time::DurationExt;
 use v_net::ws::WsFrame;
 use vibevalley_core::SliceMask;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};

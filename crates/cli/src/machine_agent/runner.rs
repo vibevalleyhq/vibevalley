@@ -7,7 +7,7 @@ use v_core::core::OptionStrExt;
 use v_core::sync::{CancellationToken, Mutex};
 use v_core::time::DurationExt;
 use v_net::ws::{WsError, WsFrame, WsStream};
-use vibevalley_oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
+use v_oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
 use vibevalley_protocol::{
     MachineHello, MachineHelloAck, MachineInventory, MachinePong, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionInput,
     MachineSessionOpen, MachineSessionOpened, MachineSessionRespond, MachineWireError, MachineWireFrame,

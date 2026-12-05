@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use v_core::sync::Mutex;
-use vibevalley_oar::{self as oar, ContentBlock, EventKind, InteractionDecision, InteractionOption, PermissionDecision};
+use v_oar::{self as oar, ContentBlock, EventKind, InteractionDecision, InteractionOption, PermissionDecision};
 use vibevalley_protocol::{MachineInputKind, MachineSessionAck, MachineSessionEvent, MachineSessionInput, MachineSessionRespond, MachineWireFrame};
 
 use super::mcp_proxy::LocalMcpProxy;

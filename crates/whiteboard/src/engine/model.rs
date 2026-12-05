@@ -36,7 +36,7 @@ impl From<String> for ElementId {
     }
 }
 
-pub use vibevalley_motion::marks::{Point2, Rect2, Vec2};
+pub use v_gfx::motion::marks::{Point2, Rect2, Vec2};
 
 /// Preserves unrecognized wire fields across codec round-trips without exposing JSON inside the engine.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

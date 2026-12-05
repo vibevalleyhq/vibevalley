@@ -161,7 +161,7 @@ pub(super) fn mcp_json_response(status: StatusCode, protocol_version: impl Into<
             status,
             [
                 ("content-type", "application/json".to_string()),
-                (vibevalley_mcp::HEADER_PROTOCOL_VERSION, protocol_version),
+                (v_oar::mcp::HEADER_PROTOCOL_VERSION, protocol_version),
                 ("cache-control", cache_control),
             ],
             json,
@@ -169,14 +169,14 @@ pub(super) fn mcp_json_response(status: StatusCode, protocol_version: impl Into<
             .into_response(),
         None => (
             status,
-            [(vibevalley_mcp::HEADER_PROTOCOL_VERSION, protocol_version), ("cache-control", cache_control)],
+            [(v_oar::mcp::HEADER_PROTOCOL_VERSION, protocol_version), ("cache-control", cache_control)],
         )
             .into_response(),
     }
 }
 
 pub(super) fn mcp_parse_error_response(protocol_version: impl Into<String>) -> Response {
-    let error = vibevalley_mcp::RpcResponse::err(vibevalley_mcp::RpcId::Null, vibevalley_mcp::RpcError::parse_error("parse error"));
+    let error = v_oar::mcp::RpcResponse::err(v_oar::mcp::RpcId::Null, v_oar::mcp::RpcError::parse_error("parse error"));
     let body = serde_json::to_string(&error).unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"#.into());
     mcp_json_response(StatusCode::BAD_REQUEST, protocol_version, "no-store", Some(body))
 }

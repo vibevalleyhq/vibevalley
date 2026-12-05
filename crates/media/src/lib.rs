@@ -11,6 +11,8 @@ mod audio;
 mod codec;
 pub mod job;
 pub mod library;
+pub mod moss;
+pub mod mosslive;
 pub mod png;
 mod remote;
 mod state;

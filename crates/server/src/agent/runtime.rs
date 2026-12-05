@@ -1,4 +1,4 @@
-//! Thin server adapter for [`vibevalley_execution::runtime`], bridging [`Runtime`]
+//! Thin server adapter for [`vibevalley_agent::runtime`], bridging [`Runtime`]
 //! to `Context`, `Storage`, and [`SqlRuntimeHost`].
 
 use std::collections::{BTreeMap, HashSet};
@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use v_core::task::TaskGroup;
+pub use vibevalley_agent::runtime::*;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
-pub use vibevalley_execution::runtime::*;
 use vibevalley_protocol::{ApiError, LiveEvent, Millis, Phase, SessionEvent, SliceKind};
 
 use crate::context::{Context, SliceSubscription};

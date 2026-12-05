@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vibevalley_agent::durable::BoxFuture;
+use v_agent::durable::BoxFuture;
 use vibevalley_note::acceptance::AcceptanceRow;
 use vibevalley_protocol::{Issue, RunTriggerKind, Session, SessionClose};
 

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing, refused};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Cron, CronRequest, Millis, NoticeLevel, Preview};
 
 pub const DEFAULT_CHANNEL: &str = "general";

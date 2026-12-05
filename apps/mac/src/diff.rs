@@ -12,7 +12,7 @@ use gpui::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, uniform_list,
 };
 use v_core::git::{Change, DiffTarget, FileDiff, LineKind, Repo};
-use vibevalley_files::{HighlightKind, Language};
+use v_vfs::{HighlightKind, Language};
 use vibevalley_workspace::DiffSpec;
 
 use crate::icon::{CompactIconTone, compact_icon_button, gpui_icon, icon_button};

@@ -77,8 +77,8 @@ impl Network {
     }
 }
 fn start(dir: &std::path::Path, network: &Network) -> App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new()
@@ -166,10 +166,7 @@ fn transcription(id: &str, revision: i64, input: &str, streaming: bool) -> Value
 fn understanding(id: &str, revision: i64, input: &str, prompt: &str) -> Value {
     json!({"id":id,"connection":"moss","revision":revision,"inputs":[input],"prompt":prompt,"allowUpload":true,"maxOutputTokens":512})
 }
-type Tools = (
-    Vec<Box<dyn vibevalley_agent::Tool>>,
-    Arc<v_core::sync::Snapshot<vibevalley_server::agent::tool::Route>>,
-);
+type Tools = (Vec<Box<dyn v_agent::Tool>>, Arc<v_core::sync::Snapshot<vibevalley_server::agent::tool::Route>>);
 fn tools(s: &App, channel: &str) -> Tools {
     use vibevalley_server::agent::tool::{Route, held};
     let route = Arc::new(v_core::sync::Snapshot::new(Route {

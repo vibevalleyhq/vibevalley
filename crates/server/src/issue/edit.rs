@@ -3,7 +3,7 @@
 //! (`issue.review`).
 
 use vibevalley_core::brief::{failed_text, issue_words};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{Assignment, Finding, Issue, IssueStatus, IssueUpdate, ReviewRevision};
 
 use super::board::Board;
@@ -12,7 +12,7 @@ use super::store::{BoardError, IssueChange, Result};
 const RANK_STEP: i64 = 1024;
 const RANK_BOUND: i64 = 2_000_000_000;
 
-fn refused(key: &str, params: vibevalley_i18n::Params) -> BoardError {
+fn refused(key: &str, params: vibevalley_core::i18n::Params) -> BoardError {
     BoardError::Other(t(key, params))
 }
 

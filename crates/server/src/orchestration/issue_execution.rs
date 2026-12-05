@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_agent::durable::BoxFuture;
+use v_agent::durable::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, Phase, RunTriggerKind};
 
 use crate::agent::runtime::{Hire, RunMode, Runtime, trigger_of};
@@ -212,7 +212,7 @@ pub(crate) async fn dispatch_collaborator(
     if fresh.status.is_closed() {
         return Err(BoardError::Api(ApiError::new(
             BizCode::IssueRefused,
-            vibevalley_i18n::t("server.issue.closed", &[]),
+            vibevalley_core::i18n::t("server.issue.closed", &[]),
         )));
     }
     let drive = runtime.driver().drive(Some(agent_id), &fresh).await?;

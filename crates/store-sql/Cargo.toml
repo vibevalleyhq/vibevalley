@@ -10,7 +10,7 @@ default = []
 fake = []
 postgres = [
   "v-db/postgres",
-  "vibevalley-agent/postgres",
+  "v-agent/postgres",
 ]
 
 [dependencies]
@@ -22,9 +22,9 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
-vibevalley-agent = { workspace = true }
+v-agent = { workspace = true }
 vibevalley-core = { workspace = true }
-vibevalley-execution = { workspace = true }
+vibevalley-agent = { workspace = true }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }

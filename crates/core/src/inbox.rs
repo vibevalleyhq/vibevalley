@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vibevalley_i18n::t;
+use crate::i18n::t;
 use vibevalley_protocol::*;
 
 use crate::rules::{Need, actor_role_of, clip, cut, need_of};

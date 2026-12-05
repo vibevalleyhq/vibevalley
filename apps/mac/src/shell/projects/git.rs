@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Window};
 use v_core::git::{Branch, Commit, LineChanges, Repo, Status, Worktree};
-use vibevalley_files::{FsChange, Watcher};
+use v_vfs::{FsChange, Watcher};
 use vibevalley_workspace::ProjectId;
 
 use crate::hosted::frames;

@@ -21,7 +21,7 @@ use std::time::Duration;
 use v_core::broadcast::Broadcaster;
 use v_core::sync::Mutex;
 use vibevalley_core::error::{LookIn, missing};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, NoteEvent, NotePresenceEvent, NoteType, SuggestionEvent};
 
 pub use acceptance_ops::EvidenceSource;

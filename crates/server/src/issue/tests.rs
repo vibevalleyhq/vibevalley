@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use v_core::core::time::ManualClock;
-use vibevalley_oar::Registry;
+use v_oar::Registry;
 use vibevalley_protocol::{BizCode, IssueFilter, IssueLastRun, IssueRequest, IssueUpdateInput, Landing, Outcome};
 
 use super::*;
@@ -780,7 +780,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
     let mut reg = Registry::new();
-    reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    reg.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
         .await
         .unwrap();

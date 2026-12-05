@@ -4,7 +4,7 @@
 
 ## 状态和用语
 
-界面词以 `crates/i18n/locales/zh/shared.json` 为准（[话放在哪](docs/subsystems/foundation.md#话放在哪)），固定术语见 [用语表](docs/README.md#用语)。写库 `status` 仅接受 `backlog`/`todo`/`done`/`canceled`，`in_progress` 与 `in_review` 由在场会话或 `lastRun` 实时派生；展示阶段 `stage` 与可执行动作 `stage.acts` 由 `crates/core` 纯函数 `issueStageOf` 计算。
+界面词以 `crates/core/locales/zh/shared.json` 为准（[话放在哪](docs/subsystems/foundation.md#话放在哪)），固定术语见 [用语表](docs/README.md#用语)。写库 `status` 仅接受 `backlog`/`todo`/`done`/`canceled`，`in_progress` 与 `in_review` 由在场会话或 `lastRun` 实时派生；展示阶段 `stage` 与可执行动作 `stage.acts` 由 `crates/core` 纯函数 `issueStageOf` 计算。
 
 ## 管什么，不管什么
 

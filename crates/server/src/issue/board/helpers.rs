@@ -152,7 +152,7 @@ pub(in crate::issue) fn brief(issue: &Issue, acceptance: &[AcceptanceRow], words
         .collect::<Vec<_>>()
         .join("\n\n");
     match words.map(str::trim).filter(|w| !w.is_empty()) {
-        Some(words) => format!("{words}{}", vibevalley_i18n::t("server.issue.brief.original", &[("brief", brief.into())])),
+        Some(words) => format!("{words}{}", vibevalley_core::i18n::t("server.issue.brief.original", &[("brief", brief.into())])),
         None => brief,
     }
 }

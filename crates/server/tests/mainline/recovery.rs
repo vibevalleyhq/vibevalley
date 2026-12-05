@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::support::{execute_sql, inspect_db};
 use serde_json::json;
-use vibevalley_oar::Registry;
-use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
+use v_oar::Registry;
+use v_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_protocol::Outcome;
 use vibevalley_server::agent::runtime::MailboxStatus;
 use vibevalley_server::{App, Config, create_app};
@@ -57,9 +57,9 @@ fn launch(home: &Path, window: &str) -> (App, vibevalley_server::gateway::http::
             }
             Ok(vec![
                 Step::text(summary),
-                Step::Emit(vibevalley_oar::EventKind::TurnFinished {
-                    reason: vibevalley_oar::StopReason::Completed,
-                    usage: vibevalley_oar::Usage {
+                Step::Emit(v_oar::EventKind::TurnFinished {
+                    reason: v_oar::StopReason::Completed,
+                    usage: v_oar::Usage {
                         input_tokens: Some(12),
                         output_tokens: Some(4),
                         cost_usd: None,

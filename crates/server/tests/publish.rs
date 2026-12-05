@@ -140,7 +140,7 @@ fn hosted_origins_are_read_strictly() {
 
 #[test]
 fn a_branch_is_previewed_pushed_and_opened() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let f = farm();
     let preview = v_core::rt::block_on(f.publisher.submit(&SubmitBranch {
         dry_run: Some(true),
@@ -170,7 +170,7 @@ fn a_branch_is_previewed_pushed_and_opened() {
 
 #[test]
 fn refusals_say_what_is_wrong() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let f = farm();
     let bad = v_core::rt::block_on(f.publisher.submit(&SubmitBranch {
         sha: "nope".into(),
@@ -215,7 +215,7 @@ fn refusals_say_what_is_wrong() {
 
 #[test]
 fn the_repos_check_runs_before_the_push() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let f = farm();
     std::fs::create_dir_all(f.work.join(".vibevalley")).unwrap();
     let check = f.work.join(".vibevalley/check");
@@ -253,12 +253,12 @@ fn only_the_user_publishes() {
 #[test]
 fn pull_request_issue_mandates_records_and_completes_cleanly() {
     use std::time::Duration;
-    use vibevalley_oar::{Registry, scripted::ScriptedRuntime};
+    use v_oar::{Registry, scripted::ScriptedRuntime};
     use vibevalley_protocol::{Landing, PullRequest, PullRequestState};
     use vibevalley_server::Config;
     use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let bare = root.join("remote.git");
@@ -444,7 +444,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
         merged: Arc<AtomicBool>,
     }
 
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let state = MockPrState::default();
     let router = v_net::web::Router::new()
         .route(

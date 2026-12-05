@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use v_core::sync::{CancellationToken, Mutex};
 use v_core::task::{TaskGroup, Ticker};
-use vibevalley_realtime::moss::{Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect};
+use vibevalley_media::moss::{Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect};
 use vibevalley_server::gateway::api::LiveVoiceOutbound;
 
 /// Two-stage cancellation hierarchy for audio sessions:

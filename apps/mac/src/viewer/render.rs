@@ -425,7 +425,7 @@ impl Render for FileViewer {
                                     color: Some(ui.colors.syntax(kind)),
                                     ..Default::default()
                                 };
-                                if kind == vibevalley_files::HighlightKind::Heading {
+                                if kind == v_vfs::HighlightKind::Heading {
                                     style.font_weight = Some(FontWeight::BOLD);
                                 }
                                 (r, style)

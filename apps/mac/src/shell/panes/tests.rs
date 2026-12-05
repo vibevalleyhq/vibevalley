@@ -188,7 +188,7 @@ fn non_terminal_tab_busy_label_guards_working_chats_and_never_flags_viewers() {
 #[test]
 fn terminal_history_path_in_uses_per_tab_file_and_cleanup_removes_only_target_tab() {
     let dir = tempfile::tempdir().unwrap();
-    let hist_dir = vibevalley_terminal::history::history_dir_for(dir.path());
+    let hist_dir = v_term::history::history_dir_for(dir.path());
     std::fs::create_dir_all(&hist_dir).unwrap();
 
     let tab_a = terminal_history_path_in(&hist_dir, "tab-a");
@@ -196,7 +196,7 @@ fn terminal_history_path_in_uses_per_tab_file_and_cleanup_removes_only_target_ta
     std::fs::write(&tab_a, ": 1:0;ls\n").unwrap();
     std::fs::write(&tab_b, ": 2:0;pwd\n").unwrap();
 
-    vibevalley_terminal::history::remove_history_file(&tab_a);
+    v_term::history::remove_history_file(&tab_a);
     assert!(!tab_a.exists());
     assert!(tab_b.exists());
 }
@@ -207,17 +207,17 @@ fn terminal_hooks_resolution_stays_empty_by_default_and_respects_workspace_and_t
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
 
-    let mut cfg = vibevalley_terminal::TerminalHooksConfig::default();
+    let mut cfg = v_term::TerminalHooksConfig::default();
     let default_resolved = cfg.resolve_for_tab(Some(&repo), &Default::default());
     assert!(default_resolved.is_empty());
 
-    let mut tab_overrides = vibevalley_terminal::TabHookOverrides::default();
+    let mut tab_overrides = v_term::TabHookOverrides::default();
     tab_overrides.set_enabled("idegraph", false, true);
     let tab_enabled = cfg.resolve_for_tab(Some(&repo), &tab_overrides);
     assert_eq!(tab_enabled.active_ids(), vec!["idegraph"]);
 
     cfg.set_workspace_hook_enabled(&repo, "idegraph", true);
-    let mut tab_disabled = vibevalley_terminal::TabHookOverrides::default();
+    let mut tab_disabled = v_term::TabHookOverrides::default();
     tab_disabled.set_enabled("idegraph", true, false);
     assert!(cfg.resolve_for_tab(Some(&repo), &tab_disabled).is_empty());
     assert_eq!(cfg.resolve_for_tab(Some(&repo), &Default::default()).active_ids(), vec!["idegraph"]);

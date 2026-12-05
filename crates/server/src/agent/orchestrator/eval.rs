@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use vibevalley_agent::Message;
-use vibevalley_i18n::t;
+use v_agent::Message;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, SessionEval, SessionEventType};
 
 use super::execution;
@@ -25,7 +25,7 @@ struct EvalCase {
     expect: Vec<String>,
 }
 
-use vibevalley_agent::orchestrator::{message_of_turn, told_before};
+use v_agent::orchestrator::{message_of_turn, told_before};
 
 impl Orchestrator {
     /// Keeps the turn that answered step `on` of its log as a case to replay: what it had been told before, what it was

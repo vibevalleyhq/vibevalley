@@ -6,8 +6,8 @@ use v_core::core::OptionStrExt;
 use v_core::core::time::Clock;
 use vibevalley_core::Move;
 use vibevalley_core::brief::{findings_of, milestones_of, resume_words};
+use vibevalley_core::i18n::t;
 use vibevalley_core::rules::short_title;
-use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ActWords, ActorKind, ApiError, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BacklogTriageSuggestInput, BacklogTriageSuggestion,
     BizCode, Caller, Changes, Channel, DeliveryReceipt, Issue, IssueAction, IssueDigestGetInput, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,

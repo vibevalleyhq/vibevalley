@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     AcceptancePreset, BaseCellValue, BaseColumn, BaseColumnConstraints, BaseColumnKind, BaseDecoration, BaseGalleryAspectRatio, BaseGalleryCardSize,
     BaseGalleryConfig, BaseGalleryFit, BaseRow, BaseSelectOption, BaseSheet, BaseTemplateKind, BaseViewConfig, BaseViewKind, BlockKind, DocBlock, JsNumber,

@@ -27,7 +27,7 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 
 /// Shrink-only ceiling for non-test lines containing CJK string literals across
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
-/// user-facing copy belongs in `crates/i18n/locales`).
+/// user-facing copy belongs in `crates/core/locales`).
 pub const CJK_LITERAL_CEILING: usize = 32;
 pub const MIRROR_ENUM_BRANCH_CEILING: usize = 1;
 pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 0;
@@ -284,11 +284,9 @@ fn is_thread_sleep_zeroed_zone(path: &str) -> bool {
         || path.starts_with("crates/media/")
         || path.starts_with("crates/store-sql/")
         || path.starts_with("crates/protocol/")
-        || path.starts_with("crates/i18n/")
+        || path.starts_with("crates/core/")
         || path.starts_with("crates/rich/")
-        || path.starts_with("crates/engines/")
-        || path.starts_with("apps/mac/crates/diorama/")
-        || path.starts_with("apps/mac/crates/workspace/")
+        || path.starts_with("crates/workspace/")
         || path.starts_with("apps/mac/crates/terminal/src/"))
         && path.ends_with(".rs")
 }
@@ -862,9 +860,9 @@ fn check_singular_server_store_names(file: &SourceFile, non_test_code: &str) -> 
 
 fn is_bespoke_key_lock_crate_src(path: &str) -> bool {
     (path.starts_with("crates/server/src/")
-        || path.starts_with("crates/agent/oar/src/")
-        || path.starts_with("crates/agent/brain/src/")
-        || path.starts_with("crates/agent/machine/src/"))
+        || path.starts_with("v/oar/src/")
+        || path.starts_with("v/agent/src/")
+        || path.starts_with("crates/agent/src/machine/"))
         && path.ends_with(".rs")
 }
 
@@ -965,7 +963,7 @@ fn is_domain_or_server_src_rs(path: &str) -> bool {
             "crates/media/src/",
             "crates/farm/src/",
             "crates/work/src/",
-            "crates/agent/runtime/src/",
+            "crates/agent/src/",
         ]
         .iter()
         .any(|prefix| path.starts_with(prefix))
@@ -1116,7 +1114,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
                 "`crates/{{server,core,agent}}/src/` has {} non-test line(s) with CJK string literals, exceeding shrink-only ceiling {CJK_LITERAL_CEILING}",
                 cjk_sites.len()
             ),
-            fix: "Move user-facing text into `crates/i18n/locales/` and model prompts into `crates/server/assets/`.".to_owned(),
+            fix: "Move user-facing text into `crates/core/locales/` and model prompts into `crates/server/assets/`.".to_owned(),
             see: "AGENTS.md",
             details: cjk_sites.iter().take(15).map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet)).collect(),
         });
@@ -1330,7 +1328,7 @@ fn is_cjk_literal_audited_path(rel_path: &str) -> bool {
     if !rel_path.ends_with(".rs") || is_test_path(rel_path) {
         return false;
     }
-    const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "crates/agent/brain/src/"];
+    const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "v/agent/src/"];
     PREFIXES.iter().any(|p| rel_path.starts_with(p))
 }
 
@@ -1369,9 +1367,9 @@ fn is_secret_field_audited_path(rel_path: &str) -> bool {
     }
     const PREFIXES: &[&str] = &[
         "crates/server/src/",
-        "crates/agent/runtime/src/",
-        "crates/agent/oar/src/",
-        "crates/agent/machine/src/",
+        "crates/agent/src/",
+        "v/oar/src/",
+        "crates/agent/src/machine/",
         "crates/store-sql/src/",
         "apps/mac/src/",
     ];
@@ -1574,7 +1572,7 @@ fn is_test_only_env_file(path: &str) -> bool {
 fn is_allowed_raw_env_file(path: &str) -> bool {
     matches!(
         path,
-        "crates/env/src/env.rs" | "v/core/src/rt/runtime.rs" | "crates/agent/oar/src/process.rs" | "apps/mac/build.rs"
+        "crates/env/src/env.rs" | "v/core/src/rt/runtime.rs" | "v/oar/src/process.rs" | "apps/mac/build.rs"
     )
 }
 
@@ -1638,7 +1636,7 @@ fn check_no_unbounded_command_output(file: &SourceFile, code: &str) -> Vec<Ratch
                 file: file.path.clone(),
                 line: line_no,
                 message: format!("unbounded subprocess `.output()` without a timeout ({})", index.snippet_at(line_no)),
-                fix: "Run subprocesses through `vibevalley_oar::run_output_with_timeout` or `vibevalley_git` with an explicit timeout.".to_owned(),
+                fix: "Run subprocesses through `v_oar::run_output_with_timeout` or `v_core::git` with an explicit timeout.".to_owned(),
                 see: CONCURRENCY_DOC,
                 details: Vec::new(),
             });
@@ -2038,18 +2036,12 @@ mod tests {
                 "crates/server/src/issue/board.rs",
                 "struct Board { issue_locks: Mutex<HashMap<String, Weak<AsyncMutex<()>>>> }\n",
             ),
+            sf("v/oar/src/session.rs", "struct Pool { gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }\n"),
             sf(
-                "crates/agent/oar/src/session.rs",
-                "struct Pool { gates: Mutex<HashMap<String, Arc<Mutex<()>>>> }\n",
-            ),
-            sf(
-                "crates/agent/machine/src/local.rs",
+                "crates/agent/src/machine/local.rs",
                 "struct Local { locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>> }\n",
             ),
-            sf(
-                "crates/agent/brain/src/runner.rs",
-                "struct Runner { locks: Mutex<HashMap<String, Weak<Mutex<()>>>> }\n",
-            ),
+            sf("v/agent/src/runner.rs", "struct Runner { locks: Mutex<HashMap<String, Weak<Mutex<()>>>> }\n"),
             sf(
                 "crates/note/src/storage.rs",
                 "struct Storage { preview_cache: RwLock<HashMap<String, usize>> }\n",
@@ -2064,10 +2056,10 @@ mod tests {
         assert_eq!(
             tags,
             vec![
-                "no-bespoke-key-lock@crates/agent/brain/src/runner.rs:1",
-                "no-bespoke-key-lock@crates/agent/machine/src/local.rs:1",
-                "no-bespoke-key-lock@crates/agent/oar/src/session.rs:1",
+                "no-bespoke-key-lock@crates/agent/src/machine/local.rs:1",
                 "no-bespoke-key-lock@crates/server/src/issue/board.rs:1",
+                "no-bespoke-key-lock@v/agent/src/runner.rs:1",
+                "no-bespoke-key-lock@v/oar/src/session.rs:1",
                 "no-unbounded-resident-cache@crates/note/src/storage.rs:1",
             ]
         );

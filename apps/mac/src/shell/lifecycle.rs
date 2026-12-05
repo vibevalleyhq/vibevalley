@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, FocusHandle, Focusable, Window};
 use serde_json::json;
-use vibevalley_files::FsChange;
+use v_vfs::FsChange;
 use vibevalley_workspace::{PaneKind, ProjectId, Store, Workspace, load_all, load_project, prune_missing_projects};
 
 use crate::host_types::SplitBounds;

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use vibevalley_i18n::t;
+use crate::i18n::t;
 use vibevalley_protocol::*;
 
 /// What a move does; the contract's [`IssueMove`], so the UI reads the server's answer instead of guessing.

@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use vibevalley_agent::durable::{Store, Task, TaskStatus};
-use vibevalley_agent::eval::{EvalProfile, ReplaySpec};
-use vibevalley_oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Reader as VoyageReader, Record as VoyageRecord};
-use vibevalley_oar::{EventKind as OarEventKind, StopReason};
+use v_agent::durable::{Store, Task, TaskStatus};
+use v_agent::eval::{EvalProfile, ReplaySpec};
+use v_oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Reader as VoyageReader, Record as VoyageRecord};
+use v_oar::{EventKind as OarEventKind, StopReason};
 use vibevalley_protocol::{
     ApiError, BizCode, DebugTrajectoryDetail, DebugTrajectoryExportRequest, DebugTrajectoryExportResult, DebugTrajectoryGetRequest, DebugTrajectoryKind,
     DebugTrajectoryRawEntry, DebugTrajectorySubagentNode, DebugTrajectorySummary, DebugTrajectoryTurn, EventTokens, Issue, ORCHESTRATOR_RUNTIME, Phase,
@@ -845,15 +845,15 @@ fn subagent_status_str(status: SubagentStatus) -> &'static str {
     }
 }
 
-fn oar_subagent_status_str(status: &vibevalley_oar::SubagentStatus) -> &'static str {
+fn oar_subagent_status_str(status: &v_oar::SubagentStatus) -> &'static str {
     match status {
-        vibevalley_oar::SubagentStatus::PendingInit => "pending_init",
-        vibevalley_oar::SubagentStatus::Running => "running",
-        vibevalley_oar::SubagentStatus::Interrupted => "interrupted",
-        vibevalley_oar::SubagentStatus::Completed => "completed",
-        vibevalley_oar::SubagentStatus::Errored => "errored",
-        vibevalley_oar::SubagentStatus::Shutdown => "shutdown",
-        vibevalley_oar::SubagentStatus::NotFound => "not_found",
+        v_oar::SubagentStatus::PendingInit => "pending_init",
+        v_oar::SubagentStatus::Running => "running",
+        v_oar::SubagentStatus::Interrupted => "interrupted",
+        v_oar::SubagentStatus::Completed => "completed",
+        v_oar::SubagentStatus::Errored => "errored",
+        v_oar::SubagentStatus::Shutdown => "shutdown",
+        v_oar::SubagentStatus::NotFound => "not_found",
     }
 }
 

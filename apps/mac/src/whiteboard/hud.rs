@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     Styled as _, canvas, div, px, rgb,
 };
-use vibevalley_i18n::t_in;
+use vibevalley_core::i18n::t_in;
 use vibevalley_whiteboard::engine::{
     AlignOp, ArrowCurve, BoardAction, DistributeAxis, ElementKind, GridStyle, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, ShapeKind, StrokeStyle, Tool,
     WbFill, paint_minimap_painter,
@@ -18,7 +18,7 @@ use crate::theme::Palette;
 
 impl WhiteboardView {
     pub(super) fn render_top_right_hud(&self, colors: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let locale = vibevalley_i18n::locale();
+        let locale = vibevalley_core::i18n::locale();
         let is_en = locale.starts_with("en");
         let count = self.controller.doc.elements.len();
         let count_txt = t_in(locale.as_str(), "web.note.whiteboard.elements", &[("n", count.into())]);
@@ -155,7 +155,7 @@ impl WhiteboardView {
         if self.controller.selection.is_empty() || self.read_only {
             return None;
         }
-        let locale = vibevalley_i18n::locale();
+        let locale = vibevalley_core::i18n::locale();
         let is_en = locale.starts_with("en");
         let first_el = self.controller.selection.first().and_then(|id| self.controller.doc.element(id));
         let active_fill = first_el.and_then(|el| match &el.kind {
@@ -346,7 +346,7 @@ impl WhiteboardView {
     }
 
     pub(super) fn render_bottom_dock(&self, colors: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let locale = vibevalley_i18n::locale();
+        let locale = vibevalley_core::i18n::locale();
         let active_tool = self.controller.tool.clone();
         let ro = self.read_only;
 

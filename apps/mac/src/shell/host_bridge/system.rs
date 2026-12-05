@@ -95,7 +95,7 @@ impl Shell {
 
     pub(super) fn host_locale(&mut self, locale: Locale, cx: &mut Context<Self>) -> Envelope {
         let loc = locale.as_str();
-        vibevalley_i18n::set_locale(loc);
+        vibevalley_core::i18n::set_locale(loc);
         update_menus(cx);
         crate::tray::refresh();
         self.notify_locale(locale, cx);

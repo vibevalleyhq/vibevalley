@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use serde_json::json;
-use vibevalley_agent::{OpenAiDialect, Price, ProviderEndpoint, SearchProviderKind, model_price};
+use v_agent::{OpenAiDialect, Price, ProviderEndpoint, SearchProviderKind, model_price};
 use vibevalley_protocol::{BizCode, ProviderConnectionAdapter, ProviderScene, ProviderUpdate, ProviderVerifyRequest, WebSearchEngine};
 use vibevalley_server::context::http::{Fetch, FetchError, Request, Response};
 use vibevalley_server::provider::{Provider, connections_over};

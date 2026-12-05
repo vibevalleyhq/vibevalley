@@ -416,7 +416,7 @@ impl Render for Shell {
                                     cx.notify();
                                 }),
                             )
-                            .child(vibevalley_i18n::t("desktop.terminal.dismiss", &[])),
+                            .child(vibevalley_core::i18n::t("desktop.terminal.dismiss", &[])),
                     )
             }))
             .children(inspector_overlay)

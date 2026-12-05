@@ -2,7 +2,6 @@
 //! per-domain slice projections (`board_slice`, `sessions_slice`, `collab_slice`,
 //! `inbox_slice`, `ops_slice`, `farm_frame`), and schedules (`cron`).
 
-pub mod audio;
 pub mod brief;
 pub mod channel;
 pub mod chat_blocks;
@@ -16,6 +15,7 @@ pub mod events;
 pub mod game;
 pub mod github;
 pub mod health;
+pub mod i18n;
 mod inbox;
 pub mod links;
 pub mod moves;

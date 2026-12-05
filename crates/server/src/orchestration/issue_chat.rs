@@ -525,7 +525,7 @@ mod tests {
         ));
         let storage = Storage::open(dir, ctx.clone()).await.unwrap();
         let channel = crate::channel::open_chat(ctx.clone(), storage, false).await.unwrap();
-        let board = Board::open_standalone(ctx.clone(), Arc::new(vibevalley_oar::Registry::new()), BoardConfig::under(dir))
+        let board = Board::open_standalone(ctx.clone(), Arc::new(v_oar::Registry::new()), BoardConfig::under(dir))
             .await
             .unwrap();
         let cancel = ctx.task.child_token();

@@ -1,6 +1,6 @@
 //! Directory-level note file operations: list, get, batched/atomic write, and delete.
 
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, NoteFileContent, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest,
     NoteFileListResult, NoteFileWriteRequest, NoteFileWriteResult, Suggestion, SuggestionChange,

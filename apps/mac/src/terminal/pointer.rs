@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui::{
     AppContext as _, Context, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent, Window, point, px,
 };
-use vibevalley_terminal::{
+use v_term::{
     LinkMatch, LinkResolveContext, LinkSpan, LinkTarget, Mods, MouseButton as TermButton, MouseInput, MouseKind, SelectionMode, Snapshot, link_at_with,
 };
 
@@ -36,11 +36,11 @@ impl TerminalView {
         LinkResolveContext::new(Some(self.directory()), self.spec.project_root.clone())
     }
 
-    fn match_link_in(&self, snapshot: &Snapshot, at: vibevalley_terminal::Point) -> Option<LinkMatch> {
+    fn match_link_in(&self, snapshot: &Snapshot, at: v_term::Point) -> Option<LinkMatch> {
         link_at_with(snapshot, at, || self.link_resolve_context())
     }
 
-    fn resolve_link_at(&self, at: vibevalley_terminal::Point) -> Option<LinkMatch> {
+    fn resolve_link_at(&self, at: v_term::Point) -> Option<LinkMatch> {
         let snapshot = self.snapshot()?;
         if let Some(hovered) = &self.hovered_link
             && hovered.snapshot_seq == snapshot.seq
@@ -140,7 +140,7 @@ impl TerminalView {
         }
     }
 
-    fn update_hover(&mut self, cell: Option<vibevalley_terminal::Point>, cmd_held: bool, cx: &mut Context<Self>) {
+    fn update_hover(&mut self, cell: Option<v_term::Point>, cmd_held: bool, cx: &mut Context<Self>) {
         self.hovered_cell = cell;
         self.cmd_held = cmd_held;
         if self.context_menu.is_some() || self.dragging {
@@ -391,13 +391,9 @@ impl TerminalView {
                 mods: mods(event.modifiers),
             });
         } else if snapshot.alternate_scroll {
-            let key = if lines > 0 {
-                vibevalley_terminal::Key::Up
-            } else {
-                vibevalley_terminal::Key::Down
-            };
+            let key = if lines > 0 { v_term::Key::Up } else { v_term::Key::Down };
             for _ in 0..lines.unsigned_abs().min(50) {
-                session.send_key(vibevalley_terminal::KeyInput {
+                session.send_key(v_term::KeyInput {
                     key: key.clone(),
                     mods: Mods::default(),
                     text: None,

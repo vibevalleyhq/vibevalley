@@ -2,7 +2,7 @@
 //! `assets/note/types/`.
 
 use include_dir::{Dir, include_dir};
-use vibevalley_i18n::{list, t};
+use vibevalley_core::i18n::{list, t};
 use vibevalley_note::type_spec;
 use vibevalley_protocol::{ApiError, NoteType, NoteTypeGuide, NoteTypeInfo, NoteTypeReadRequest};
 
@@ -91,7 +91,7 @@ impl Manager {
             let path = format!("{}/references/{wanted}.md", ty.as_str());
             (Some(wanted.to_string()), read_asset(&path)?)
         } else {
-            let preferred = if vibevalley_i18n::locale() == "en" {
+            let preferred = if vibevalley_core::i18n::locale() == "en" {
                 format!("{}/SKILL.en.md", ty.as_str())
             } else {
                 format!("{}/SKILL.md", ty.as_str())
@@ -108,4 +108,22 @@ impl Manager {
             references,
         })
     }
+}
+
+pub fn builtin_note_skills() -> v_oar::mcp::SkillCatalog {
+    fn collect<'a>(root: &'a Dir<'a>, dir: &'a Dir<'a>, out: &mut Vec<(&'a str, &'a str)>) {
+        for f in dir.files() {
+            if let (Some(rel), Some(body)) = (f.path().to_str(), f.contents_utf8()) {
+                let _ = root;
+                out.push((rel, body));
+            }
+        }
+        for sub in dir.dirs() {
+            collect(root, sub, out);
+        }
+    }
+    let mut entries = Vec::new();
+    collect(&TYPES_DIR, &TYPES_DIR, &mut entries);
+    entries.sort_unstable();
+    v_oar::mcp::SkillCatalog::from_embedded_entries("note", &entries)
 }

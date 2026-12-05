@@ -11709,6 +11709,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-agent"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "globset",
+ "ignore",
+ "jiff 1.1.0",
+ "nix",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_parser",
+ "oxc_span",
+ "percent-encoding",
+ "proptest",
+ "quick-xml 0.42.0",
+ "quickjs-jit",
+ "regex",
+ "rmcp",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+ "v-core",
+ "v-db",
+ "v-net",
+ "v-oar",
+]
+
+[[package]]
 name = "v-core"
 version = "0.1.0"
 dependencies = [
@@ -11754,6 +11790,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-diorama"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image",
+ "serde",
+ "serde_json",
+ "v-core",
+ "wgpu 29.0.4",
+]
+
+[[package]]
+name = "v-gfx"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "v-core",
+]
+
+[[package]]
 name = "v-net"
 version = "0.1.0"
 dependencies = [
@@ -11782,6 +11843,84 @@ dependencies = [
  "url",
  "uuid",
  "v-core",
+]
+
+[[package]]
+name = "v-oar"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "base64 0.23.1",
+ "futures-util",
+ "jiff 1.1.0",
+ "loom",
+ "nix",
+ "proptest",
+ "regex",
+ "semver",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "tracing",
+ "uuid",
+ "v-core",
+ "which",
+]
+
+[[package]]
+name = "v-pele"
+version = "0.1.0"
+dependencies = [
+ "indexmap 2.14.2",
+ "regex",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "usvg 0.48.1",
+]
+
+[[package]]
+name = "v-shiki"
+version = "0.1.0"
+dependencies = [
+ "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "v-term"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "libc",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "v-vfs"
+version = "0.1.0"
+dependencies = [
+ "grep-matcher",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "notify",
+ "nucleo-matcher",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -11835,37 +11974,26 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vibevalley-agent"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "flate2",
  "futures-util",
- "globset",
- "ignore",
+ "include_dir",
  "jiff 1.1.0",
- "nix",
- "oxc_allocator",
- "oxc_ast",
- "oxc_ast_visit",
- "oxc_parser",
- "oxc_span",
- "percent-encoding",
- "proptest",
- "quick-xml 0.42.0",
- "quickjs-jit",
+ "loom",
  "regex",
- "rmcp",
- "schemars 1.2.3",
  "serde",
  "serde_json",
- "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "url",
  "uuid",
+ "v-agent",
  "v-core",
- "v-db",
  "v-net",
+ "v-oar",
+ "vibevalley-core",
  "vibevalley-env",
- "vibevalley-oar",
  "vibevalley-protocol",
 ]
 
@@ -11882,13 +12010,13 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "v-agent",
  "v-core",
  "v-net",
- "vibevalley-agent",
+ "v-oar",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-note",
- "vibevalley-oar",
  "vibevalley-protocol",
  "vibevalley-server",
  "which",
@@ -11903,20 +12031,7 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
- "vibevalley-i18n",
  "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-diorama"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "image",
- "serde",
- "serde_json",
- "vibevalley-core",
- "wgpu 29.0.4",
 ]
 
 [[package]]
@@ -11930,53 +12045,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vibevalley-execution"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "flate2",
- "futures-util",
- "include_dir",
- "jiff 1.1.0",
- "loom",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
- "v-core",
- "v-net",
- "vibevalley-agent",
- "vibevalley-core",
- "vibevalley-env",
- "vibevalley-i18n",
- "vibevalley-machine",
- "vibevalley-mcp",
- "vibevalley-oar",
- "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-export"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "ratex-font",
- "ratex-layout",
- "ratex-parser",
- "ratex-types",
- "tempfile",
- "ttf-parser",
- "vibevalley-motion",
- "vibevalley-pele",
- "vibevalley-protocol",
- "vibevalley-shiki",
-]
-
-[[package]]
 name = "vibevalley-farm"
 version = "0.1.0"
 dependencies = [
@@ -11985,29 +12053,7 @@ dependencies = [
  "tokio",
  "v-core",
  "vibevalley-core",
- "vibevalley-i18n",
  "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-files"
-version = "0.1.0"
-dependencies = [
- "grep-matcher",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "notify",
- "nucleo-matcher",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "vibevalley-i18n"
-version = "0.1.0"
-dependencies = [
- "serde_json",
 ]
 
 [[package]]
@@ -12048,47 +12094,20 @@ dependencies = [
  "url",
  "uuid",
  "v-core",
+ "v-diorama",
+ "v-gfx",
  "v-net",
+ "v-term",
+ "v-vfs",
  "vibevalley-core",
- "vibevalley-diorama",
  "vibevalley-env",
- "vibevalley-files",
- "vibevalley-i18n",
+ "vibevalley-media",
  "vibevalley-protocol",
- "vibevalley-raster",
- "vibevalley-realtime",
  "vibevalley-rich",
  "vibevalley-server",
- "vibevalley-terminal",
  "vibevalley-whiteboard",
  "vibevalley-workspace",
  "zip",
-]
-
-[[package]]
-name = "vibevalley-machine"
-version = "0.1.0"
-dependencies = [
- "loom",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
- "v-core",
- "vibevalley-oar",
- "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-mcp"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "v-core",
 ]
 
 [[package]]
@@ -12103,6 +12122,7 @@ dependencies = [
  "serde_json",
  "symphonia",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "url",
@@ -12110,18 +12130,6 @@ dependencies = [
  "v-core",
  "v-net",
  "vibevalley-core",
- "vibevalley-i18n",
- "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-motion"
-version = "0.1.0"
-dependencies = [
- "roxmltree 0.21.2",
- "serde",
- "serde_json",
- "v-core",
  "vibevalley-protocol",
 ]
 
@@ -12145,51 +12153,7 @@ dependencies = [
  "v-net",
  "vibevalley-core",
  "vibevalley-env",
- "vibevalley-i18n",
  "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-oar"
-version = "0.1.0"
-dependencies = [
- "agent-client-protocol",
- "base64 0.23.1",
- "futures-util",
- "jiff 1.1.0",
- "loom",
- "nix",
- "proptest",
- "regex",
- "semver",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml_edit 0.25.21+spec-1.1.0",
- "tracing",
- "uuid",
- "v-core",
- "vibevalley-mcp",
- "which",
-]
-
-[[package]]
-name = "vibevalley-onig"
-version = "0.1.0"
-
-[[package]]
-name = "vibevalley-pele"
-version = "0.1.0"
-dependencies = [
- "indexmap 2.14.2",
- "regex",
- "roxmltree 0.21.2",
- "serde",
- "serde_json",
- "usvg 0.48.1",
 ]
 
 [[package]]
@@ -12204,29 +12168,6 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "uuid",
-]
-
-[[package]]
-name = "vibevalley-raster"
-version = "0.1.0"
-dependencies = [
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
-]
-
-[[package]]
-name = "vibevalley-realtime"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
- "v-core",
- "v-net",
 ]
 
 [[package]]
@@ -12254,12 +12195,11 @@ dependencies = [
  "ttf-parser",
  "usvg 0.48.1",
  "v-core",
+ "v-pele",
+ "v-shiki",
  "vibevalley-core",
- "vibevalley-i18n",
  "vibevalley-note",
- "vibevalley-pele",
  "vibevalley-protocol",
- "vibevalley-shiki",
  "zstd",
 ]
 
@@ -12277,6 +12217,10 @@ dependencies = [
  "loom",
  "mimalloc",
  "percent-encoding",
+ "ratex-font",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-types",
  "regex",
  "roxmltree 0.21.2",
  "schemars 1.2.3",
@@ -12289,40 +12233,28 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "ttf-parser",
  "url",
  "uuid",
+ "v-agent",
  "v-core",
  "v-db",
+ "v-gfx",
  "v-net",
+ "v-oar",
+ "v-pele",
+ "v-shiki",
  "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-env",
- "vibevalley-execution",
- "vibevalley-export",
  "vibevalley-farm",
- "vibevalley-i18n",
- "vibevalley-machine",
- "vibevalley-mcp",
  "vibevalley-media",
  "vibevalley-note",
- "vibevalley-oar",
  "vibevalley-protocol",
- "vibevalley-realtime",
  "vibevalley-server",
  "vibevalley-store-sql",
  "vibevalley-work",
  "zip",
-]
-
-[[package]]
-name = "vibevalley-shiki"
-version = "0.1.0"
-dependencies = [
- "rustc-hash 2.1.3",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "vibevalley-onig",
 ]
 
 [[package]]
@@ -12337,30 +12269,15 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "v-agent",
  "v-core",
  "v-db",
  "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-env",
- "vibevalley-execution",
  "vibevalley-note",
  "vibevalley-protocol",
  "vibevalley-work",
-]
-
-[[package]]
-name = "vibevalley-terminal"
-version = "0.1.0"
-dependencies = [
- "alacritty_terminal",
- "libc",
- "percent-encoding",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "unicode-segmentation",
- "unicode-width",
 ]
 
 [[package]]
@@ -12378,11 +12295,10 @@ dependencies = [
  "tokio",
  "usvg 0.48.1",
  "v-core",
- "vibevalley-i18n",
- "vibevalley-motion",
+ "v-gfx",
+ "vibevalley-core",
  "vibevalley-note",
  "vibevalley-protocol",
- "vibevalley-raster",
  "vibevalley-rich",
 ]
 
@@ -12402,9 +12318,8 @@ dependencies = [
  "uuid",
  "v-core",
  "v-net",
+ "v-vfs",
  "vibevalley-core",
- "vibevalley-files",
- "vibevalley-i18n",
  "vibevalley-protocol",
 ]
 
@@ -12419,7 +12334,7 @@ dependencies = [
  "tokio",
  "v-core",
  "v-db",
- "vibevalley-terminal",
+ "v-term",
 ]
 
 [[package]]

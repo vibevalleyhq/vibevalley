@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::Instant;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, MediaAudioJob, MediaAudioResult, MediaAudioSegment, MediaAudioUsage, MediaCloneRequest, MediaInputKind, MediaInputPhase, MediaInputReference,
     MediaSource, MediaSpeakersRequest, MediaTranscriptionRequest, MediaVoiceDesignRequest, Preview,

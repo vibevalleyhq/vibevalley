@@ -4,24 +4,23 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
+vibevalley-media = { workspace = true }
 v-core = { workspace = true }
+v-gfx = { workspace = true }
+v-term = { workspace = true }
+v-vfs = { workspace = true }
 v-net = { workspace = true }
 percent-encoding = { workspace = true }
 raw-window-handle = "0.6.2"
 base64 = { workspace = true }
 block2 = "0.6.2"
 vibevalley-core = { workspace = true }
-vibevalley-files = { workspace = true }
-vibevalley-i18n = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
-vibevalley-raster = { workspace = true }
-vibevalley-realtime = { workspace = true }
 vibevalley-rich = { workspace = true }
 vibevalley-whiteboard = { workspace = true }
 vibevalley-server = { workspace = true }
-vibevalley-diorama = { workspace = true }
-vibevalley-terminal = { workspace = true }
+v-diorama = { workspace = true }
 vibevalley-workspace = { workspace = true }
 gpui = { package = "gpui-fast", version = "0.1.20", default-features = false, features = ["font-kit"] }
 gpui-platform = { package = "gpui-fast-platform", version = "0.1.20", default-features = false, features = ["font-kit"] }

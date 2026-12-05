@@ -18,8 +18,7 @@ tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-core = { workspace = true }
-vibevalley-files = { workspace = true }
-vibevalley-i18n = { workspace = true }
+v-vfs = { workspace = true }
 vibevalley-protocol = { workspace = true }
 
 [dev-dependencies]

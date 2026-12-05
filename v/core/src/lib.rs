@@ -18,6 +18,7 @@
 //! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup`, and tracing.
 
 pub mod app;
+pub mod audio;
 pub mod auth;
 pub mod broadcast;
 pub mod cache;

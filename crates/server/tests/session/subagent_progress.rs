@@ -2,7 +2,7 @@ use super::until;
 use crate::support::RouterTestExt as _;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
-use vibevalley_oar::{
+use v_oar::{
     EventKind, Registry, SubagentPlanStatus, SubagentPlanStep, SubagentStatus,
     scripted::{Script, ScriptedRuntime, Step},
 };

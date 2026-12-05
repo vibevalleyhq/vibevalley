@@ -13,7 +13,7 @@ use std::sync::Arc;
 use base64::Engine;
 use v_core::core::secret::sha256_hex;
 use v_core::storage::{StageError, StageLimits, StagingArea, is_sha256_hex};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImportPathInput, AttachmentUpload, BizCode};
 
 use super::backend::{LocalFsBackend, StorageBackend, StorageKind};

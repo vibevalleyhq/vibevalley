@@ -9,7 +9,7 @@ use v_core::core::{OptionStrExt, constant_time_eq};
 use v_core::crypt::{Sha256, hex_encode};
 use v_core::sync::Mutex;
 use v_net::net::gateway::remote::{PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, Millis, RemoteDeviceRevokeRequest, RemoteDeviceRotateResult, RemoteDeviceSummary, RemoteEnableRequest, RemoteMediaSignRequest,
     RemoteMediaSignResult, RemotePairCode, RemotePairExchangeRequest, RemotePairExchangeResult, RemoteStatus, RemoteWhoami,

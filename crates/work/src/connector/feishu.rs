@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use v_net::ws::WsFrame;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin, ConnectorState};
 
 use super::adapter::{Adapter, AppFailed, ConnectorHttp, Inbound, Linked, LoginIo, Progress, Receiving, TokenCache, WsStep, timed, ws_heartbeat_loop};
@@ -660,7 +660,7 @@ mod tests {
 
     #[test]
     fn only_the_users_direct_words_are_taken() {
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let event = |chat: &str, sender: &str, kind: &str| {
             json!({
                 "schema": "2.0",

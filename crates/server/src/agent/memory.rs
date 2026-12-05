@@ -1,10 +1,10 @@
-//! Thin server adapter for [`vibevalley_execution::memory`].
+//! Thin server adapter for [`vibevalley_agent::memory`].
 
 use std::sync::Arc;
 
 use vibevalley_protocol::{ActorKind, Memory as MemoryItem};
 
-pub use vibevalley_execution::memory::*;
+pub use vibevalley_agent::memory::*;
 
 use crate::context::{Context, OutboxEvent};
 use crate::service::memory::NewMemory;

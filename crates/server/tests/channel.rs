@@ -11,8 +11,8 @@ use vibevalley_server::channel::Posting;
 use vibevalley_server::{App, Config, Server};
 
 fn start(dir: &std::path::Path) -> App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
@@ -37,7 +37,7 @@ fn ok(e: Envelope) -> Value {
 
 #[test]
 fn the_chat_through_its_endpoints() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
     let router = app.router();
@@ -332,7 +332,7 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
 
 #[test]
 fn regression_deleted_unread_user_mention_clears_inbox_slice() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let app = start(dir.path());
     let gid = app.test_internals().channel.default_channel();

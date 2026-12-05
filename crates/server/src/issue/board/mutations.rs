@@ -219,7 +219,7 @@ impl Board {
         if let Some(seen) = seen
             && (to != IssueStatus::Done || issue.delivery_evidence.as_ref().and_then(|e| e.reviews.last()).map(|r| &r.revision) != Some(seen))
         {
-            return Err(BoardError::Other(vibevalley_i18n::t("server.issue.reviewChanged", &[])));
+            return Err(BoardError::Other(vibevalley_core::i18n::t("server.issue.reviewChanged", &[])));
         }
         Ok(())
     }
@@ -438,7 +438,7 @@ impl Board {
             }
             let has_pr_receipt = matches!(receipt, Some(DeliveryReceipt::PullRequest { .. }));
             if issue.was_sent() && issue.deliver == Deliverable::PullRequest && issue.pull_request.is_none() && !has_pr_receipt {
-                return Err(BoardError::Other(vibevalley_i18n::t("server.issue.deliveryNeedsPr", &[])));
+                return Err(BoardError::Other(vibevalley_core::i18n::t("server.issue.deliveryNeedsPr", &[])));
             }
             let pr_merged = issue.pull_request.as_ref().is_some_and(|pr| pr.state == PullRequestState::Merged);
             let landing = match receipt.as_ref() {
@@ -476,7 +476,7 @@ impl Board {
         Ok(())
     }
 
-    fn close_issue_for_locked_parent_async<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> vibevalley_agent::durable::BoxFuture<'a, Result<()>> {
+    fn close_issue_for_locked_parent_async<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> v_agent::durable::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let children: Vec<Issue> = self
                 .issues()

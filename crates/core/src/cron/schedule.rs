@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::OnceLock;
 
+use crate::i18n::{Value, t};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
-use vibevalley_i18n::{Value, t};
 
 const MIN_EVERY_MINUTES: f64 = 1.0;
 const DAY_MS: i64 = 86_400_000;
@@ -361,7 +361,7 @@ fn weekday(d: i64) -> String {
 }
 
 fn list(items: Vec<String>) -> String {
-    vibevalley_i18n::list(&items)
+    crate::i18n::list(&items)
 }
 
 /// `M/D HH:MM` in the cron's zone (UTC when the zone is none).

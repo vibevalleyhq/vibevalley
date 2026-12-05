@@ -1,6 +1,8 @@
 //! Thin L3 server adapter wiring [`vibevalley_note::service::NoteManager`],
-//! [`vibevalley_media`], HTML export (`vibevalley_export`), and progressive-disclosure
+//! [`vibevalley_media`], HTML export (`export_html`), and progressive-disclosure
 //! note skill guides (`assets/note/types/`).
+
+mod export_html;
 
 mod caller;
 pub mod export;

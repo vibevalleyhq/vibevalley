@@ -187,8 +187,8 @@ export function missingNames(glossary: Glossary, hasName: (identifier: string) =
   return problems;
 }
 
-/** Where the code names live: the shapes, the Rust crates and native app, and the page. */
-const codeDirs = ["packages/protocol/src", "crates", "apps/mac/src", "apps/mac/ui"];
+/** Where the code names live: the shapes, the v/ framework and Rust crates, the native app, and the page. */
+const codeDirs = ["packages/protocol/src", "v", "crates", "apps/mac/src", "apps/mac/ui"];
 
 if (import.meta.main) {
   const root = resolve(import.meta.dirname, "../..");

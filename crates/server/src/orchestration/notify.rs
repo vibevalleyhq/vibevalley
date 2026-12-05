@@ -418,7 +418,7 @@ mod tests {
         use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
         use crate::service::Service;
 
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).await.unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));

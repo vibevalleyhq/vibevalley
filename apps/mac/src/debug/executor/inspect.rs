@@ -13,7 +13,7 @@ use crate::theme::Ui;
 use super::GpuiExecResult;
 
 /// Converts a terminal grid snapshot into trimmed plain-text rows.
-pub fn grid_text(snapshot: &vibevalley_terminal::Snapshot) -> Vec<String> {
+pub fn grid_text(snapshot: &v_term::Snapshot) -> Vec<String> {
     snapshot
         .rows
         .iter()

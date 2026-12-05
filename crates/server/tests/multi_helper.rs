@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vibevalley_oar::scripted::Script;
-use vibevalley_oar::{Capabilities, ContentBlock, Installation, McpServer, ModelInfo, PermissionMode, Registry, Runtime, Session, SessionOptions};
+use v_oar::scripted::Script;
+use v_oar::{Capabilities, ContentBlock, Installation, McpServer, ModelInfo, PermissionMode, Registry, Runtime, Session, SessionOptions};
 use vibevalley_protocol::{
     Agent, AgentRole, Build, Caller, ExecutionPolicy, Head, IssueMandate, IssueStageKind as StageKind, IssueStatus, Look, PersonaMode, SessionPermissionMode,
     Toolset,
@@ -125,9 +125,9 @@ impl Runtime for InteractiveRuntime {
         "InteractiveTest"
     }
     fn capabilities(&self) -> Capabilities {
-        vibevalley_oar::scripted::ScriptedRuntime::new(&self.id, Script::new()).capabilities()
+        v_oar::scripted::ScriptedRuntime::new(&self.id, Script::new()).capabilities()
     }
-    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
+    fn installation(&self) -> v_oar::BoxFuture<'_, Installation> {
         Box::pin(async {
             Installation::Available {
                 version: None,
@@ -135,10 +135,10 @@ impl Runtime for InteractiveRuntime {
             }
         })
     }
-    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> v_oar::BoxFuture<'_, v_oar::Result<Vec<ModelInfo>>> {
         Box::pin(async { Ok(vec![]) })
     }
-    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> v_oar::BoxFuture<'_, v_oar::Result<Arc<dyn Session>>> {
         let opens = self.opens.clone();
         let turns = self.turns.clone();
         let action = self.action.clone();
@@ -157,7 +157,7 @@ impl Runtime for InteractiveRuntime {
                 .join("issues")
                 .join("reports")
                 .join(record.with_extension("json").file_name().unwrap());
-            let inner = vibevalley_oar::scripted::ScriptedRuntime::new(&id, quick()).open(opts.clone()).await?;
+            let inner = v_oar::scripted::ScriptedRuntime::new(&id, quick()).open(opts.clone()).await?;
             Ok(Arc::new(InteractiveSession {
                 inner,
                 opts,
@@ -178,29 +178,29 @@ struct InteractiveSession {
 }
 
 impl Session for InteractiveSession {
-    fn records(&self) -> Vec<vibevalley_oar::voyage::Record> {
+    fn records(&self) -> Vec<v_oar::voyage::Record> {
         self.inner.records()
     }
-    fn subscribe_records(&self, after: Option<u64>) -> tokio::sync::mpsc::Receiver<vibevalley_oar::voyage::Record> {
+    fn subscribe_records(&self, after: Option<u64>) -> tokio::sync::mpsc::Receiver<v_oar::voyage::Record> {
         self.inner.subscribe_records(after)
     }
     fn control<'a>(
         &'a self,
-        action: vibevalley_oar::ControlAction,
+        action: v_oar::ControlAction,
         arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<vibevalley_oar::ControlOutcome>> {
+    ) -> v_oar::BoxFuture<'a, v_oar::Result<v_oar::ControlOutcome>> {
         self.inner.control(action, arg, input_id, span_id)
     }
     fn control_with<'a>(
         &'a self,
-        action: vibevalley_oar::ControlAction,
+        action: v_oar::ControlAction,
         arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-        opts: vibevalley_oar::TurnOptions,
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<vibevalley_oar::ControlOutcome>> {
+        opts: v_oar::TurnOptions,
+    ) -> v_oar::BoxFuture<'a, v_oar::Result<v_oar::ControlOutcome>> {
         self.inner.control_with(action, arg, input_id, span_id, opts)
     }
     fn id(&self) -> String {
@@ -209,16 +209,16 @@ impl Session for InteractiveSession {
     fn runtime_id(&self) -> &str {
         self.inner.runtime_id()
     }
-    fn status(&self) -> vibevalley_oar::SessionStatus {
+    fn status(&self) -> v_oar::SessionStatus {
         self.inner.status()
     }
-    fn events(&self) -> tokio::sync::mpsc::Receiver<vibevalley_oar::Event> {
+    fn events(&self) -> tokio::sync::mpsc::Receiver<v_oar::Event> {
         self.inner.events()
     }
-    fn prompt(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
-        self.prompt_with(content, vibevalley_oar::TurnOptions::default())
+    fn prompt(&self, content: Vec<ContentBlock>) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
+        self.prompt_with(content, v_oar::TurnOptions::default())
     }
-    fn prompt_with(&self, content: Vec<ContentBlock>, turn_opts: vibevalley_oar::TurnOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn prompt_with(&self, content: Vec<ContentBlock>, turn_opts: v_oar::TurnOptions) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
         let prompt = content
             .iter()
             .filter_map(|b| match b {
@@ -238,29 +238,25 @@ impl Session for InteractiveSession {
             inner.prompt_with(content, turn_opts).await
         })
     }
-    fn steer(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn steer(&self, content: Vec<ContentBlock>) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
         self.inner.steer(content)
     }
-    fn queue(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn queue(&self, content: Vec<ContentBlock>) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
         self.inner.queue(content)
     }
-    fn queue_with(&self, content: Vec<ContentBlock>, opts: vibevalley_oar::TurnOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn queue_with(&self, content: Vec<ContentBlock>, opts: v_oar::TurnOptions) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
         self.inner.queue_with(content, opts)
     }
-    fn respond_permission<'a>(
-        &'a self,
-        request_id: &'a str,
-        decision: vibevalley_oar::PermissionDecision,
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<()>> {
+    fn respond_permission<'a>(&'a self, request_id: &'a str, decision: v_oar::PermissionDecision) -> v_oar::BoxFuture<'a, v_oar::Result<()>> {
         self.inner.respond_permission(request_id, decision)
     }
-    fn abort(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn abort(&self) -> v_oar::BoxFuture<'_, v_oar::Result<()>> {
         self.inner.abort()
     }
     fn resume_id(&self) -> Option<String> {
         self.inner.resume_id()
     }
-    fn dispose(&self) -> vibevalley_oar::BoxFuture<'_, ()> {
+    fn dispose(&self) -> v_oar::BoxFuture<'_, ()> {
         self.inner.dispose()
     }
     fn signal_dispose(&self) {
@@ -270,7 +266,7 @@ impl Session for InteractiveSession {
 
 #[test]
 fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_rounds() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
 
     let coder_rt = HookRuntime::new("coder-rt", quick(), |turn| {
@@ -427,7 +423,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
 
 #[test]
 fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
 
     let coder_seq = Arc::new(AtomicUsize::new(0));
@@ -527,7 +523,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
 
 #[test]
 fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_primary_worker() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
 
     let coder_rt = HookRuntime::new("coder-rt", quick(), |turn| {

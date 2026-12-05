@@ -1,4 +1,4 @@
-//! Paints an `vibevalley_terminal::Snapshot` as a grid.
+//! Paints an `v_term::Snapshot` as a grid.
 //!
 //! Column alignment: every run starts at `start_col * cell_width`. Narrow
 //! graphemes are shaped in batches with a forced per-glyph advance of one
@@ -15,7 +15,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
-use vibevalley_terminal::{CursorShape, LinkSpan, Row, Snapshot, TermSize};
+use v_term::{CursorShape, LinkSpan, Row, Snapshot, TermSize};
 
 use super::TerminalView;
 use crate::theme::{Palette, Ui, hsla};
@@ -32,17 +32,17 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    pub fn cell_at(&self, position: Point<Pixels>) -> vibevalley_terminal::Point {
+    pub fn cell_at(&self, position: Point<Pixels>) -> v_term::Point {
         let col = ((position.x - self.origin.x) / self.cell_width).floor();
         let row = ((position.y - self.origin.y) / self.line_height).floor();
-        vibevalley_terminal::Point {
+        v_term::Point {
             row: (row.max(0.0) as u16).min(self.size.rows.saturating_sub(1)),
             col: (col.max(0.0) as u16).min(self.size.cols.saturating_sub(1)),
         }
     }
 
     /// Returns the grid cell strictly containing `position`, or `None` outside the grid.
-    pub fn cell_at_exact(&self, position: Point<Pixels>) -> Option<vibevalley_terminal::Point> {
+    pub fn cell_at_exact(&self, position: Point<Pixels>) -> Option<v_term::Point> {
         let col = ((position.x - self.origin.x) / self.cell_width).floor();
         let row = ((position.y - self.origin.y) / self.line_height).floor();
         if col < 0.0 || row < 0.0 {
@@ -53,7 +53,7 @@ impl Geometry {
         if col >= u32::from(self.size.cols) || row >= u32::from(self.size.rows) {
             return None;
         }
-        Some(vibevalley_terminal::Point {
+        Some(v_term::Point {
             row: row as u16,
             col: col as u16,
         })

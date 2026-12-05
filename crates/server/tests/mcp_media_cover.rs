@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use vibevalley_oar::SessionOptions;
-use vibevalley_oar::scripted::ScriptedRuntime;
+use v_oar::SessionOptions;
+use v_oar::scripted::ScriptedRuntime;
 use vibevalley_protocol::{Caller, Toolset};
 
 use crate::support::{RecordingRuntime as Recording, RouterTestExt as _, mcp_rpc as rpc, mcp_token_from};
@@ -81,7 +81,7 @@ fn setup_offline_image_provider(app: &vibevalley_server::App) {
 #[test]
 fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -282,7 +282,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
 fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),

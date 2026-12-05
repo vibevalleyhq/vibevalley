@@ -126,7 +126,7 @@ pub use trajectory::{
     vv_trajectory,
 };
 pub use v_core::cache::CacheStats;
-pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
+pub use v_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use widget::{
     VvWidget, VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo,
     WidgetFault, WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,

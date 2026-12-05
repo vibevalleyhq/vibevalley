@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use sqlx::Row;
 use v_core::core::time::{Clock, ManualClock};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{BizCode, Caller};
 use vibevalley_server::gateway::http::{is_allowed_remote_ip, serve, serve_remote};
 use vibevalley_server::gateway::remote::{default_remote_port, tailscale};
@@ -17,8 +17,8 @@ use vibevalley_server::gateway::remote::{default_remote_port, tailscale};
 use crate::support::inspect_db;
 
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "2.3.4-remote-test".into(),
@@ -92,7 +92,7 @@ fn first_sse_event(url: &str, token: &str, last_event_id: Option<&str>) -> (Opti
 
 #[test]
 fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path());
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
@@ -271,7 +271,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
 
 #[test]
 fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path());
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
@@ -383,7 +383,7 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
 
 #[test]
 fn remote_manual_clock_drives_pair_expiry_rate_limit_and_last_seen_over_http() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(

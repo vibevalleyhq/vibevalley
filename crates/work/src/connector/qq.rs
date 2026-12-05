@@ -9,7 +9,7 @@ use serde_json::json;
 use v_core::cache::Cache;
 use v_core::time::DurationExt;
 use v_net::ws::WsFrame;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin};
 
 use super::adapter::{Adapter, AppFailed, ConnectorHttp, FailedKind, Inbound, Linked, LoginIo, Receiving, TokenCache, WsStep, timed, ws_heartbeat_loop};
@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn a_gateway_event_is_decoded_and_wrong_field_types_are_refused() {
-        vibevalley_i18n::set_locale("zh");
+        vibevalley_core::i18n::set_locale("zh");
         let dispatch = r#"{"op":0,"s":7,"t":"C2C_MESSAGE_CREATE","d":{"id":"m1","content":" 你好 ","author":{"user_openid":"u1"},"attachments":[{}]}}"#;
         assert_eq!(
             decode(dispatch),

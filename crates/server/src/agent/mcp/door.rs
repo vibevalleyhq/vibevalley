@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
-use vibevalley_mcp::{
+use v_oar::mcp::{
     McpHandler, RequestContext, ResourceContent, ResourceDef, ResourceTemplateDef, RpcError, ServerCapabilities, ServerInfo, SkillCatalog, ToolCallResult,
     ToolDef, dispatch_json, error_code, scrub_resource_content, scrub_tool_result,
 };
@@ -61,11 +61,11 @@ impl McpHandler for Mcp {
         Some(&skills::NOTE_SKILLS)
     }
 
-    fn resolve_skills_async<'a>(&'a self, _ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Option<Cow<'a, SkillCatalog>>> {
+    fn resolve_skills_async<'a>(&'a self, _ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Option<Cow<'a, SkillCatalog>>> {
         Box::pin(async move { Some(skills::catalog_for_home(self.home.as_deref()).await) })
     }
 
-    fn authorize_read<'a>(&'a self, ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Result<(), RpcError>> {
+    fn authorize_read<'a>(&'a self, ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             if !token.is_empty() && self.dispatch.session_for_token(token).await.is_none() {
@@ -75,7 +75,7 @@ impl McpHandler for Mcp {
         })
     }
 
-    fn list_tools<'a>(&'a self, ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
+    fn list_tools<'a>(&'a self, ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
         Box::pin(async move {
             mode::tools_for_token(self.dispatch.as_ref(), &self.tools, ctx.bearer_token.as_deref())
                 .await
@@ -83,7 +83,7 @@ impl McpHandler for Mcp {
         })
     }
 
-    fn call_tool<'a>(&'a self, ctx: &'a RequestContext, name: &'a str, arguments: Value) -> vibevalley_mcp::BoxFuture<'a, Result<ToolCallResult, RpcError>> {
+    fn call_tool<'a>(&'a self, ctx: &'a RequestContext, name: &'a str, arguments: Value) -> v_oar::mcp::BoxFuture<'a, Result<ToolCallResult, RpcError>> {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
@@ -107,7 +107,7 @@ impl McpHandler for Mcp {
         })
     }
 
-    fn list_resources<'a>(&'a self, ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Result<Vec<ResourceDef>, RpcError>> {
+    fn list_resources<'a>(&'a self, ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<Vec<ResourceDef>, RpcError>> {
         Box::pin(async move {
             self.authorize_read(ctx).await?;
             let resources = self
@@ -126,7 +126,7 @@ impl McpHandler for Mcp {
         })
     }
 
-    fn list_resource_templates<'a>(&'a self, ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Result<Vec<ResourceTemplateDef>, RpcError>> {
+    fn list_resource_templates<'a>(&'a self, ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<Vec<ResourceTemplateDef>, RpcError>> {
         Box::pin(async move {
             self.authorize_read(ctx).await?;
             let templates = self
@@ -144,7 +144,7 @@ impl McpHandler for Mcp {
         })
     }
 
-    fn read_resource<'a>(&'a self, ctx: &'a RequestContext, uri: &'a str) -> vibevalley_mcp::BoxFuture<'a, Result<ResourceContent, RpcError>> {
+    fn read_resource<'a>(&'a self, ctx: &'a RequestContext, uri: &'a str) -> v_oar::mcp::BoxFuture<'a, Result<ResourceContent, RpcError>> {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             let session = if token.is_empty() {
@@ -167,9 +167,9 @@ impl McpHandler for Mcp {
 
 impl McpGateway for Mcp {
     fn message_json(&self, _token: &str, message_json: &str) -> Option<String> {
-        let req: vibevalley_mcp::RpcRequest = serde_json::from_str(message_json).ok()?;
+        let req: v_oar::mcp::RpcRequest = serde_json::from_str(message_json).ok()?;
         let id = req.id.filter(|id| !id.is_null())?;
-        let resp = vibevalley_mcp::RpcResponse::err(
+        let resp = v_oar::mcp::RpcResponse::err(
             id,
             RpcError::new(error_code::INTERNAL_ERROR, "sync Mcp::message_json is unsupported; use Mcp::message_json_async"),
         );
@@ -193,7 +193,7 @@ impl McpGateway for Mcp {
 mod tests {
     use super::*;
     use crate::agent::mcp::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ToolSpecWire};
-    use vibevalley_mcp::{EXT_SKILLS, HttpHeaders, PROTOCOL_STATELESS, dispatch_http, error_code};
+    use v_oar::mcp::{EXT_SKILLS, HttpHeaders, PROTOCOL_STATELESS, dispatch_http, error_code};
     use vibevalley_protocol::Session;
 
     struct StubDispatch;

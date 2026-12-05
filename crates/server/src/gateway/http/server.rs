@@ -254,15 +254,18 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
     let token = if matches_local_token(&state, raw_token) {
         String::new()
     } else if raw_token.starts_with(LOCAL_TOKEN_PREFIX) {
-        return Err(HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+        return Err(HttpError::new(
+            BizCode::Unauthorized,
+            vibevalley_core::i18n::t("server.remote.unauthorized", &[]),
+        ));
     } else {
         raw_token.to_string()
     };
     let door = state.ports().mcp.ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "no MCP here"))?;
-    let mcp_headers = vibevalley_mcp::HttpHeaders::from_pairs(headers.iter().filter_map(|(name, value)| value.to_str().ok().map(|val| (name.as_str(), val))));
+    let mcp_headers = v_oar::mcp::HttpHeaders::from_pairs(headers.iter().filter_map(|(name, value)| value.to_str().ok().map(|val| (name.as_str(), val))));
     let Ok(message_json) = std::str::from_utf8(&body) else {
         return Ok(mcp_parse_error_response(
-            mcp_headers.protocol_version.as_deref().unwrap_or(vibevalley_mcp::PROTOCOL_STATELESS),
+            mcp_headers.protocol_version.as_deref().unwrap_or(v_oar::mcp::PROTOCOL_STATELESS),
         ));
     };
     let validated = match mcp_headers.validate_raw_json(message_json) {
@@ -281,11 +284,11 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
     };
     Ok(match crate::gateway::api::dispatch_mcp_message(door, token, message_json.to_string()).await {
         Ok(Some(answer_json)) => {
-            let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
+            let resp_headers = v_oar::mcp::build_response_headers(&validated, Some(&answer_json));
             mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
         }
         Ok(None) => {
-            let resp_headers = vibevalley_mcp::build_response_headers(&validated, None);
+            let resp_headers = v_oar::mcp::build_response_headers(&validated, None);
             mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
         }
         Err(_) => mcp_parse_error_response(validated.negotiated_protocol),

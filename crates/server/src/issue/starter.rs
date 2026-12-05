@@ -90,7 +90,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use vibevalley_oar::Registry;
+    use v_oar::Registry;
     use vibevalley_protocol::{IssueStatus, Locale};
 
     use crate::context::Context;

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use v_core::broadcast::subscribe;
+use vibevalley_core::i18n::t;
 use vibevalley_core::{CanonicalLink, SliceMask};
-use vibevalley_i18n::t;
 use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BizCode, Caller, EntityKind, EntityLink, EntityLinkDeleteRequest,

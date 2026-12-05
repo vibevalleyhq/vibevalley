@@ -14,7 +14,7 @@ use v_core::sync::Snapshot;
 use v_core::task::map_bounded;
 use v_core::time::DurationExt;
 use v_net::http::{HttpError, Method, client as http_client};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{GitHubAuthMode, GitHubStatus, PullRequestCapability, Secret};
 
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";

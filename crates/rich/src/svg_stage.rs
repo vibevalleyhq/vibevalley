@@ -8,7 +8,7 @@ use std::sync::Arc;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use serde_json::Value;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 
 use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};

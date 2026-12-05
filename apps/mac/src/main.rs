@@ -138,7 +138,7 @@ fn main() {
     debug::configure_from_env_and_args();
     host::disable_default_font_smoothing();
     update::enter_bundle();
-    vibevalley_i18n::set_locale(vibevalley_server::home::saved_locale(&env::server_home()));
+    vibevalley_core::i18n::set_locale(vibevalley_server::home::saved_locale(&env::server_home()));
     let background = has_background_flag();
     let app = gpui_platform::application();
     app.on_reopen(|cx| {

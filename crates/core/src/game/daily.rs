@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use vibevalley_i18n::t;
+use crate::i18n::t;
 use vibevalley_protocol::{DailyTask, DailyTaskBoard, DailyTaskKind};
 
 #[derive(Debug, Clone, Copy)]

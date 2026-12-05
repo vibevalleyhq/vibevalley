@@ -12,7 +12,7 @@ use v_core::core::time::SharedClock;
 use v_core::sync::CancellationToken;
 use v_core::sync::RwLock;
 use v_net::net::outbound::{Fetch, Request, is_forbidden_ip, read_max};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta};
 
 const CACHE_CAPACITY: usize = 256;
@@ -469,7 +469,7 @@ fn strip_html_tags(raw: &str) -> String {
 }
 
 /// A provider's counter as a dictionary value.
-fn count(n: u64) -> vibevalley_i18n::Value {
+fn count(n: u64) -> vibevalley_core::i18n::Value {
     i64::try_from(n).unwrap_or(i64::MAX).into()
 }
 

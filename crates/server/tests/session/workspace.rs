@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{Value, json};
-use vibevalley_oar::{
+use v_oar::{
     BoxFuture, Capabilities, ChildToolCall, ChildTranscriptStep, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation,
     InteractionDecision, InteractionOption, ModelInfo, PermissionDecision, PermissionMode, Registry, Runtime, Session, SessionOptions, SessionStatus,
     StopReason, SwarmMember, SwarmMemberState, SwarmMessage, SwarmPlan, SwarmPlanThread, SwarmSnapshot, Usage, voyage,
@@ -67,7 +67,7 @@ struct MockLog {
 
 struct MockRuntime {
     id: String,
-    commands: Vec<vibevalley_oar::SlashCommand>,
+    commands: Vec<v_oar::SlashCommand>,
     config_reply: Arc<Mutex<ConfigReply>>,
     turns: Arc<Mutex<VecDeque<MockTurn>>>,
     log: Arc<Mutex<MockLog>>,
@@ -81,7 +81,7 @@ impl MockRuntime {
         Self::with_commands(id, turns, vec![])
     }
 
-    fn with_commands(id: &str, turns: Vec<MockTurn>, commands: Vec<vibevalley_oar::SlashCommand>) -> (Arc<Self>, Arc<Mutex<MockLog>>) {
+    fn with_commands(id: &str, turns: Vec<MockTurn>, commands: Vec<v_oar::SlashCommand>) -> (Arc<Self>, Arc<Mutex<MockLog>>) {
         let log = Arc::new(Mutex::new(MockLog::default()));
         let rt = Arc::new(Self {
             id: id.into(),
@@ -128,7 +128,7 @@ impl Runtime for MockRuntime {
         })
     }
 
-    fn list_models(&self) -> BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> BoxFuture<'_, v_oar::Result<Vec<ModelInfo>>> {
         Box::pin(async {
             Ok(vec![
                 ModelInfo {
@@ -149,7 +149,7 @@ impl Runtime for MockRuntime {
         })
     }
 
-    fn open(&self, opts: SessionOptions) -> BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> BoxFuture<'_, v_oar::Result<Arc<dyn Session>>> {
         Box::pin(async move {
             self.log.lock().unwrap().opened.push(opts.clone());
             let vendor_id = opts.resume.clone().unwrap_or_else(|| "agy-vendor-1".into());
@@ -235,13 +235,7 @@ impl Session for MockSession {
         steps[start..].to_vec()
     }
 
-    fn control<'a>(
-        &'a self,
-        action: ControlAction,
-        _arg: &'a str,
-        input_id: &'a str,
-        span_id: &'a str,
-    ) -> BoxFuture<'a, vibevalley_oar::Result<ControlOutcome>> {
+    fn control<'a>(&'a self, action: ControlAction, _arg: &'a str, input_id: &'a str, span_id: &'a str) -> BoxFuture<'a, v_oar::Result<ControlOutcome>> {
         Box::pin(async move {
             Ok(ControlOutcome {
                 action,
@@ -291,7 +285,7 @@ impl Session for MockSession {
         rx
     }
 
-    fn prompt(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn prompt(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, v_oar::Result<()>> {
         Box::pin(async move {
             let text = content
                 .iter()
@@ -535,7 +529,7 @@ impl Session for MockSession {
                     });
                     self.emit(EventKind::ToolImages {
                         id: "read-1".into(),
-                        images: vec![vibevalley_oar::ImageData {
+                        images: vec![v_oar::ImageData {
                             media_type: "image/png".into(),
                             data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4o6GBFTEMLQkAe3tLAfuiUfAAAAAASUVORK5CYII=".into(),
                         }],
@@ -581,18 +575,18 @@ impl Session for MockSession {
         })
     }
 
-    fn steer(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn steer(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, v_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().steers.push(content);
             Ok(())
         })
     }
 
-    fn queue(&self, _content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn queue(&self, _content: Vec<ContentBlock>) -> BoxFuture<'_, v_oar::Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
-    fn abort(&self) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
+    fn abort(&self) -> BoxFuture<'_, v_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().aborts += 1;
             if let Some(tx) = self.abort_waiter.lock().unwrap().take() {
@@ -602,7 +596,7 @@ impl Session for MockSession {
         })
     }
 
-    fn respond_permission<'a>(&'a self, request_id: &'a str, decision: PermissionDecision) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
+    fn respond_permission<'a>(&'a self, request_id: &'a str, decision: PermissionDecision) -> BoxFuture<'a, v_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().permissions.push((request_id.into(), decision.clone()));
             if let Some((expected, tx)) = self.perm_waiter.lock().unwrap().take()
@@ -614,7 +608,7 @@ impl Session for MockSession {
         })
     }
 
-    fn respond_interaction<'a>(&'a self, request_id: &'a str, decision: InteractionDecision) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
+    fn respond_interaction<'a>(&'a self, request_id: &'a str, decision: InteractionDecision) -> BoxFuture<'a, v_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().interactions.push((request_id.into(), decision.clone()));
             if let Some((expected, tx)) = self.inter_waiter.lock().unwrap().take()
@@ -626,12 +620,7 @@ impl Session for MockSession {
         })
     }
 
-    fn set_config<'a>(
-        &'a self,
-        model: Option<&'a str>,
-        effort: Option<&'a str>,
-        permission_mode: Option<PermissionMode>,
-    ) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
+    fn set_config<'a>(&'a self, model: Option<&'a str>, effort: Option<&'a str>, permission_mode: Option<PermissionMode>) -> BoxFuture<'a, v_oar::Result<()>> {
         Box::pin(async move {
             self.log
                 .lock()
@@ -640,11 +629,11 @@ impl Session for MockSession {
                 .push((model.map(String::from), effort.map(String::from), permission_mode));
             match self.config_reply.lock().unwrap().clone() {
                 ConfigReply::Applied => Ok(()),
-                ConfigReply::Unsupported => Err(vibevalley_oar::AgentError::Unsupported {
+                ConfigReply::Unsupported => Err(v_oar::AgentError::Unsupported {
                     option: "set_config".into(),
                     reason: "takes it at launch".into(),
                 }),
-                ConfigReply::Refused(why) => Err(vibevalley_oar::AgentError::Rejected(format!("set_model_failed: {why}"))),
+                ConfigReply::Refused(why) => Err(v_oar::AgentError::Rejected(format!("set_model_failed: {why}"))),
             }
         })
     }
@@ -692,7 +681,7 @@ fn recv_until(rx: &mut tokio::sync::mpsc::Receiver<Value>, what: &str, mut pred:
 
 #[test]
 fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_and_resume() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("my-repo");
     std::fs::create_dir_all(&repo_dir).unwrap();
@@ -953,7 +942,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
 
 #[test]
 fn workspace_plan_mode_multi_select_questions_commands_compaction_and_config_errors_reach_the_chat() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("repo");
     std::fs::create_dir_all(&repo_dir).unwrap();
@@ -965,7 +954,7 @@ fn workspace_plan_mode_multi_select_questions_commands_compaction_and_config_err
             MockTurn::ProposePlan { request_id: "plan-2".into() },
             MockTurn::AskToppings { request_id: "ask-1#0".into() },
         ],
-        vec![vibevalley_oar::SlashCommand {
+        vec![v_oar::SlashCommand {
             name: "deploy-check".into(),
             description: "Run the deploy checklist".into(),
             argument_hint: "<env>".into(),
@@ -1092,7 +1081,7 @@ fn workspace_plan_mode_multi_select_questions_commands_compaction_and_config_err
 
 #[test]
 fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_chat() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("repo");
     std::fs::create_dir_all(&repo_dir).unwrap();
@@ -1139,7 +1128,7 @@ fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_ch
 
 #[test]
 fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("demo");
     std::fs::create_dir_all(&repo_dir).unwrap();
@@ -1161,7 +1150,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     );
     let mut registry = Registry::new();
     registry.register(rt);
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let server = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(home.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
@@ -1272,7 +1261,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
 
 #[test]
 fn workspace_session_swarm_watch_deltas_dedup_and_child_transcript() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("swarm-repo");
     std::fs::create_dir_all(&repo_dir).unwrap();
@@ -1488,7 +1477,7 @@ fn workspace_session_swarm_watch_deltas_dedup_and_child_transcript() {
 
 #[test]
 fn workspace_session_title_updates_dedup_and_persists_across_restart() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("title-repo");
     std::fs::create_dir_all(&repo_dir).unwrap();
@@ -1542,7 +1531,7 @@ fn workspace_session_title_updates_dedup_and_persists_across_restart() {
 
 #[test]
 fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on_model_switch() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let repo_dir = home.path().join("effort-repo");
     std::fs::create_dir_all(&repo_dir).unwrap();

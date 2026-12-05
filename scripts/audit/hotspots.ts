@@ -433,6 +433,10 @@ function subsystemOf(rel: string): string {
     const seg = rel.slice("crates/server/src/".length).split("/")[0] ?? "root";
     return `server/${seg.replace(/\.rs$/u, "")}`;
   }
+  if (rel.startsWith("v/")) {
+    const seg = rel.slice("v/".length).split("/")[0] ?? "v";
+    return `v/${seg}`;
+  }
   if (rel.startsWith("crates/")) {
     const seg = rel.slice("crates/".length).split("/")[0] ?? "crate";
     return `crate/${seg}`;

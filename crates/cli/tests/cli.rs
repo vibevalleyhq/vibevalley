@@ -25,7 +25,7 @@ impl Drop for TestServer {
 
 fn spawn_server() -> TestServer {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(vibevalley_server::fake::runtime::helper());
     let starters = [
         "fullstack",

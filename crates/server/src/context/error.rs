@@ -8,7 +8,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use v_core::core::fault::Reportable;
 use v_core::time::{Clock, SharedClock, system_clock};
 pub use vibevalley_core::error::{ApiResultExt, LookIn, internal, internal_ctx, missing, refused, refused_t};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode};
 
 /// Maps a [`Reportable`] error into an [`ApiError`], emitting a `tracing::warn!`

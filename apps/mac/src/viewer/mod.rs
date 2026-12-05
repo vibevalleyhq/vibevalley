@@ -13,7 +13,7 @@ mod view;
 use std::path::Path;
 use std::sync::Arc;
 
-use vibevalley_files::Language;
+use v_vfs::Language;
 
 pub use highlight::Line;
 pub(crate) use toolbar::{EditorToolbarState, is_html_path, split_display_path};

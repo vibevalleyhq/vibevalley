@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vibevalley_terminal::{ActiveHookInfo, HookSource, LinkMatch, LinkTarget, ResolvedTerminalHooks, Row, TermEvent, TermSession};
+use v_term::{ActiveHookInfo, HookSource, LinkMatch, LinkTarget, ResolvedTerminalHooks, Row, TermEvent, TermSession};
 
 #[derive(Debug, Clone)]
 pub struct SpawnSpec {
@@ -52,7 +52,7 @@ pub enum TerminalEvent {
 }
 
 pub(super) enum Input {
-    Key(vibevalley_terminal::KeyInput),
+    Key(v_term::KeyInput),
     Text(String),
     Paste(String),
 }
@@ -60,7 +60,7 @@ pub(super) enum Input {
 impl Input {
     pub(super) fn is_submit(&self) -> bool {
         match self {
-            Input::Key(key) => matches!(key.key, vibevalley_terminal::Key::Enter) && !key.mods.shift && !key.mods.alt,
+            Input::Key(key) => matches!(key.key, v_term::Key::Enter) && !key.mods.shift && !key.mods.alt,
             Input::Text(text) | Input::Paste(text) => text.contains('\n') || text.contains('\r'),
         }
     }
@@ -189,17 +189,17 @@ pub fn hook_names_csv(items: &[HookBadgeItem]) -> String {
 pub fn hook_badge_tooltip(status: &TerminalHookStatus) -> String {
     if status.pending_restart {
         let names = if status.desired_hooks.is_empty() {
-            vibevalley_i18n::t("desktop.terminal.hooks.sourceOff", &[])
+            vibevalley_core::i18n::t("desktop.terminal.hooks.sourceOff", &[])
         } else {
             hook_names_csv(&status.desired_hooks)
         };
-        return vibevalley_i18n::t("desktop.terminal.hooks.tooltipPending", &[("hooks", names.into())]);
+        return vibevalley_core::i18n::t("desktop.terminal.hooks.tooltipPending", &[("hooks", names.into())]);
     }
     if status.active_hooks.is_empty() {
-        vibevalley_i18n::t("desktop.terminal.hooks.tooltipOff", &[])
+        vibevalley_core::i18n::t("desktop.terminal.hooks.tooltipOff", &[])
     } else {
         let names = hook_names_csv(&status.active_hooks);
-        vibevalley_i18n::t("desktop.terminal.hooks.tooltipActive", &[("hooks", names.into())])
+        vibevalley_core::i18n::t("desktop.terminal.hooks.tooltipActive", &[("hooks", names.into())])
     }
 }
 

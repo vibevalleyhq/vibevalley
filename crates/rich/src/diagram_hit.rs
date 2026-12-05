@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use nsh_core::prelude::*;
-use vibevalley_pele::{DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
+use v_pele::{DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, UiPalette};
 

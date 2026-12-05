@@ -4,21 +4,21 @@ use std::sync::{Arc, OnceLock, Weak};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
+use v_agent::core::engine::{BrainProvider, Request};
+use v_agent::core::pipeline::Transcript;
+use v_agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
+use v_agent::extensions::budget::BudgetExtension;
+use v_agent::extensions::codemode::CodeModeExtension;
+use v_agent::extensions::governance::{self, GovernanceExtension, Permissions};
+use v_agent::extensions::grader::{GraderExtension, OutcomeReview, ReviewProvider, ReviewRequest, Rubric};
+use v_agent::extensions::subagent::SubagentExtension;
+use v_agent::extensions::todo::TodoExtension;
+use v_agent::harness::{Harness, SharedExecution, generation_kind};
+use v_agent::{AgentEvent, Brain, BrainError, TurnOutcome};
 use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
 use v_core::sync::Snapshot;
-use vibevalley_agent::core::engine::{BrainProvider, Request};
-use vibevalley_agent::core::pipeline::Transcript;
-use vibevalley_agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
-use vibevalley_agent::extensions::budget::BudgetExtension;
-use vibevalley_agent::extensions::codemode::CodeModeExtension;
-use vibevalley_agent::extensions::governance::{self, GovernanceExtension, Permissions};
-use vibevalley_agent::extensions::grader::{GraderExtension, OutcomeReview, ReviewProvider, ReviewRequest, Rubric};
-use vibevalley_agent::extensions::subagent::SubagentExtension;
-use vibevalley_agent::extensions::todo::TodoExtension;
-use vibevalley_agent::harness::{Harness, SharedExecution, generation_kind};
-use vibevalley_agent::{AgentEvent, Brain, BrainError, TurnOutcome};
-use vibevalley_oar::BoxFuture;
+use v_oar::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, SessionApproval, SessionApprovalResolveInput};
 
 use super::state::Orchestrator;
@@ -39,7 +39,7 @@ pub(super) trait RunSink: Send + Sync {
     fn on<'a>(&'a mut self, e: AgentEvent) -> BoxFuture<'a, ()>;
 }
 
-pub(super) use vibevalley_agent::orchestrator::EvalEntry;
+pub(super) use v_agent::orchestrator::EvalEntry;
 
 struct Bound {
     orchestrator: OnceLock<Weak<Orchestrator>>,
@@ -429,7 +429,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn run(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_agent::Result<TurnOutcome> {
+    pub(super) async fn run(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> v_agent::Result<TurnOutcome> {
         let id = run.me_id().to_owned();
         let (send, mut events) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
         self.bound.listeners.lock().insert(id.clone(), send);
@@ -640,7 +640,7 @@ fn build_outcome_review_task_prompt(title: &str, body_markdown: &str, legacy_des
 
 fn approval_error(error: Error) -> ApiError {
     if matches!(error, Error::MissingApiKey) {
-        return ApiError::new(BizCode::OrchestratorRefused, vibevalley_i18n::t("server.runtime.missingApiKey", &[]))
+        return ApiError::new(BizCode::OrchestratorRefused, vibevalley_core::i18n::t("server.runtime.missingApiKey", &[]))
             .with_fix(vibevalley_protocol::Missing::DeepseekKey);
     }
     let code = match error {

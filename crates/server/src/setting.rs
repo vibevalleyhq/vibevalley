@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use v_agent::{OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price};
 use v_core::sync::Mutex;
-use vibevalley_agent::{OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, Feature, KeySource, KeyStatus, LitFalse, LitTrue, Locale, MemorySource, MemorySourceKind, Missing, ModelCapability, ProviderBinding,
     ProviderConnection, ProviderConnectionAdapter, ProviderModel, ProviderScene, ProviderScenePolicy, ProviderStatus, ProviderVerification, Readiness,
@@ -433,7 +433,7 @@ static VOICE_PROMPT_DEFAULTS: std::sync::LazyLock<VoicePromptDefaults> =
     std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../assets/voice/prompt.json")).expect("valid voice/prompt.json"));
 
 fn users_language() -> &'static str {
-    if vibevalley_i18n::locale() == "en" {
+    if vibevalley_core::i18n::locale() == "en" {
         &VOICE_PROMPT_DEFAULTS.lang_en
     } else {
         &VOICE_PROMPT_DEFAULTS.lang_zh
@@ -598,7 +598,7 @@ impl Setting {
             }
         };
         register_cached_prices(stored.providers.as_ref());
-        vibevalley_i18n::set_locale(stored.locale.unwrap_or(Locale::Zh).as_str());
+        vibevalley_core::i18n::set_locale(stored.locale.unwrap_or(Locale::Zh).as_str());
         let setting = Arc::new(Setting {
             config,
             file,
@@ -1067,7 +1067,7 @@ impl Setting {
             next
         };
         self.persist(&next).await?;
-        vibevalley_i18n::set_locale(next.locale.unwrap_or(Locale::Zh).as_str());
+        vibevalley_core::i18n::set_locale(next.locale.unwrap_or(Locale::Zh).as_str());
         *self.stored.lock() = next;
         v_core::core::secret::set_global_secrets(self.live_secrets());
         Ok(self.status())
@@ -1123,7 +1123,7 @@ impl crate::context::api::RemoteConfigStore for Setting {
 mod tests {
     use std::path::Path;
 
-    use vibevalley_realtime::moss::LiveModel;
+    use vibevalley_media::moss::LiveModel;
 
     use super::*;
 
@@ -1141,7 +1141,7 @@ mod tests {
             for &variant in E::ALL_SLICE {
                 let key = variant.i18n_key_opt().expect("enum should declare i18n_prefix");
                 for locale in ["zh", "en"] {
-                    let translated = vibevalley_i18n::t_in(locale, key, &[]);
+                    let translated = vibevalley_core::i18n::t_in(locale, key, &[]);
                     assert_ne!(translated, key, "missing i18n key {key:?} in locale {locale:?}");
                     assert!(!translated.trim().is_empty(), "empty i18n key {key:?} in locale {locale:?}");
                 }
@@ -1152,7 +1152,7 @@ mod tests {
         assert_all_keys::<ToolAction>();
         assert_all_keys::<ProviderScene>();
 
-        let locales_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n/locales");
+        let locales_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/locales");
         for locale in ["zh", "en"] {
             let raw = std::fs::read_to_string(locales_dir.join(locale).join("web.session.json")).expect("read web.session.json");
             let json: serde_json::Value = serde_json::from_str(&raw).expect("parse web.session.json");

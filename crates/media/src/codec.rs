@@ -2,7 +2,7 @@
 //! and media announcement payload builders.
 
 use serde_json::{Value, json};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, MediaJobRow, MediaSource, SceneAccount};
 
 use super::MediaAnnouncement;

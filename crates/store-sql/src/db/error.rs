@@ -100,10 +100,10 @@ impl DbError {
         }
     }
 
-    pub fn into_durable_error(self) -> vibevalley_agent::durable::Error {
+    pub fn into_durable_error(self) -> v_agent::durable::Error {
         match self {
-            Self::Qb(QbError::Sqlx(err)) => vibevalley_agent::durable::Error::Sql(err),
-            other => vibevalley_agent::durable::Error::Invalid(other.to_string()),
+            Self::Qb(QbError::Sqlx(err)) => v_agent::durable::Error::Sql(err),
+            other => v_agent::durable::Error::Invalid(other.to_string()),
         }
     }
 }

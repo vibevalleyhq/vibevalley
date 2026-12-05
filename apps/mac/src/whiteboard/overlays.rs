@@ -2,7 +2,7 @@
 //! and collapsible right-side Inspector drawer for [`super::WhiteboardView`].
 
 use gpui::{AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Styled as _, div, px};
-use vibevalley_i18n::t_in;
+use vibevalley_core::i18n::t_in;
 use vibevalley_whiteboard::engine::{BoardAction, ElementKind, ExportFormat, TemplateKind, WbFill, ZOrderDir};
 
 use super::WhiteboardView;
@@ -14,7 +14,7 @@ impl WhiteboardView {
         if !self.template_picker_open || self.read_only {
             return None;
         }
-        let locale = vibevalley_i18n::locale();
+        let locale = vibevalley_core::i18n::locale();
         let is_en = locale.starts_with("en");
         let items = [
             (
@@ -66,7 +66,7 @@ impl WhiteboardView {
         if !self.export_menu_open {
             return None;
         }
-        let is_en = vibevalley_i18n::locale().starts_with("en");
+        let is_en = vibevalley_core::i18n::locale().starts_with("en");
         let panel = floating_card(colors)
             .w(px(176.0))
             .p(px(5.0))
@@ -108,7 +108,7 @@ impl WhiteboardView {
 
     pub(super) fn render_context_menu(&self, colors: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let cm = self.context_menu?;
-        let is_en = vibevalley_i18n::locale().starts_with("en");
+        let is_en = vibevalley_core::i18n::locale().starts_with("en");
         let mut menu = floating_card(colors).w(px(190.0)).p(px(5.0)).flex().flex_col().gap(px(2.0));
         if cm.has_selection && !self.read_only {
             menu = menu
@@ -206,7 +206,7 @@ impl WhiteboardView {
 
     pub(super) fn render_inline_editor(&self, colors: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edit = self.inline_edit.as_ref()?;
-        let is_en = vibevalley_i18n::locale().starts_with("en");
+        let is_en = vibevalley_core::i18n::locale().starts_with("en");
         let el = self.controller.doc.element(&edit.id)?;
         let world_r = el.bbox(&self.controller.lookup);
         let tl = self
@@ -339,7 +339,7 @@ impl WhiteboardView {
         if !self.inspector_open {
             return None;
         }
-        let is_en = vibevalley_i18n::locale().starts_with("en");
+        let is_en = vibevalley_core::i18n::locale().starts_with("en");
         let selected_el = self.controller.selection.first().and_then(|id| self.controller.doc.element(id));
 
         let mut body = div().flex().flex_col().gap(px(10.0)).p(px(12.0));

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use vibevalley_i18n::t;
+use crate::i18n::t;
 use vibevalley_protocol::*;
 
 use crate::channel::{sort_channels_for_sidebar, with_channel, with_message, with_user_mentions};

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use nsh_base::editor::{EditorHighlighter, EditorText, EditorTextEdit, EditorToken, EditorTokens, register_highlighter, register_language};
 
 use crate::engine::byte_cache::{digest_hash, digest_key};
-use vibevalley_shiki::{
+use v_shiki::{
     FontStyle, Grammar, Highlighter, OnigEngine, RawGrammar, RawTheme, Rgba, ShikiError, StateStack, StyledSpan, Theme, is_plain_lang, parse_grammar_json,
     parse_theme_json, split_lines,
 };

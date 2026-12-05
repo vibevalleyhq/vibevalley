@@ -3,8 +3,8 @@
 
 use gpui::{App, Global, Hsla, Rgba, SharedString};
 use serde::{Deserialize, Serialize};
-use vibevalley_files::HighlightKind;
-use vibevalley_terminal::Rgb;
+use v_term::Rgb;
+use v_vfs::HighlightKind;
 
 include!("theme_tokens.rs");
 
@@ -137,12 +137,12 @@ pub struct Palette {
     pub removed_emphasis: Hsla,
     pub match_bg: Hsla,
     syntax: [Hsla; 16],
-    pub term: vibevalley_terminal::Theme,
+    pub term: v_term::Theme,
 }
 
 impl Palette {
     pub fn dark() -> Self {
-        let term = vibevalley_terminal::Theme {
+        let term = v_term::Theme {
             foreground: hex(TERM_DARK_FOREGROUND),
             background: hex(TERM_DARK_BACKGROUND),
             cursor: hex(TERM_DARK_CURSOR),
@@ -177,7 +177,7 @@ impl Palette {
     }
 
     pub fn light() -> Self {
-        let term = vibevalley_terminal::Theme {
+        let term = v_term::Theme {
             foreground: hex(TERM_LIGHT_FOREGROUND),
             background: hex(TERM_LIGHT_BACKGROUND),
             cursor: hex(TERM_LIGHT_CURSOR),

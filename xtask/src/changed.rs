@@ -103,7 +103,7 @@ pub fn parse_changed_packages(metadata: &CargoMetadata, changed_files: &[String]
         }
     }
 
-    // Sort longest relative directory first so nested crates (e.g. `apps/mac/crates/diorama`)
+    // Sort longest relative directory first so nested crates (e.g. `crates/diorama`)
     // win over enclosing crates (e.g. `apps/mac`).
     let mut dirs: Vec<(&str, String)> = members
         .iter()
@@ -348,7 +348,7 @@ mod tests {
                 pkg("vibevalley-core", "crates/core", &["vibevalley-protocol"]),
                 pkg("vibevalley-server", "crates/server", &["vibevalley-core", "vibevalley-protocol"]),
                 pkg("vibevalley-cli", "crates/cli", &["vibevalley-protocol"]),
-                pkg("vibevalley-diorama", "apps/mac/crates/diorama", &[]),
+                pkg("vibevalley-diorama", "crates/diorama", &[]),
                 pkg("vibevalley-terminal", "apps/mac/crates/terminal", &[]),
                 pkg(
                     "vibevalley-mac",
@@ -435,7 +435,7 @@ mod tests {
     fn matches_nested_crate_dirs_first_and_includes_non_rs_assets() {
         let meta = sample_metadata();
         assert_eq!(
-            parse_changed_packages(&meta, &s(&["apps/mac/crates/diorama/src/lib.rs"]), ROOT),
+            parse_changed_packages(&meta, &s(&["crates/diorama/src/lib.rs"]), ROOT),
             ChangedPackagesResult {
                 all: false,
                 packages: s(&["vibevalley-diorama", "vibevalley-mac"]),

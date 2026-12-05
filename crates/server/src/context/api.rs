@@ -307,14 +307,14 @@ pub enum LiveVoiceOutbound {
 
 /// Live MOSS realtime line handle consumed by the desktop host audio pipeline.
 pub trait LiveVoiceLine: Send + Sync {
-    fn setup(&self) -> vibevalley_realtime::moss::Setup;
+    fn setup(&self) -> vibevalley_media::moss::Setup;
     fn bearer_token(&self) -> &str;
     fn take_outgoing(&self) -> Option<tokio::sync::mpsc::Receiver<LiveVoiceOutbound>>;
     fn on_ready(&self);
-    fn on_tool_call(&self, call: vibevalley_realtime::moss::ToolCall);
+    fn on_tool_call(&self, call: vibevalley_media::moss::ToolCall);
 }
 
-pub use vibevalley_agent::voice::VoiceViewportContext;
+pub use v_agent::voice::VoiceViewportContext;
 
 /// Real-time visual-guidance command emitted by voice tools to drive the active native whiteboard.
 #[derive(Debug, Clone)]

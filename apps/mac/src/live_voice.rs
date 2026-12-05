@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use v_core::sync::CancellationToken;
 use vibevalley_core::trajectory::project_trajectory;
+use vibevalley_media::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
+#[cfg(test)]
+use vibevalley_media::moss::{Incoming, connect};
 pub use vibevalley_protocol::HostLiveVoiceState as State;
 use vibevalley_protocol::{HostLiveVoicePhase as Phase, SessionEvent, SessionEventKind, SessionTrajectoryProjection};
-use vibevalley_realtime::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
-#[cfg(test)]
-use vibevalley_realtime::moss::{Incoming, connect};
 use vibevalley_server::gateway::api::{LiveVoiceOutbound, SharedLiveVoice};
 
 use crate::audio_session::{LiveSink, LiveSource, MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
@@ -768,7 +768,7 @@ mod tests {
 
     use serde_json::json;
     use v_net::ws::WsFrame;
-    use vibevalley_realtime::moss::LiveModel;
+    use vibevalley_media::moss::LiveModel;
 
     use super::*;
 

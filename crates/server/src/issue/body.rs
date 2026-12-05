@@ -159,7 +159,7 @@ impl Board {
         links: Option<Vec<NoteLinkRef>>,
         at: i64,
     ) -> Result<()> {
-        let by_name = vibevalley_i18n::t("server.channel.name.user", &[]);
+        let by_name = vibevalley_core::i18n::t("server.channel.name.user", &[]);
         let new_note = NewNote {
             id: note_id.to_owned(),
             title,
@@ -252,7 +252,7 @@ impl Board {
                     .await
                     .map_err(BoardError::Api)?;
                 let (sid, total_size) = storage.note.snapshot_version(note_id).await.map_err(BoardError::Api)?;
-                (row.version == 0).then(|| (sid, total_size, vibevalley_i18n::t("server.channel.name.user", &[])))
+                (row.version == 0).then(|| (sid, total_size, vibevalley_core::i18n::t("server.channel.name.user", &[])))
             } else {
                 storage
                     .note
@@ -277,7 +277,7 @@ impl Board {
             }
         } else if is_uninitialized && row.version == 0 {
             let total_size = (built.manifest_json.len() + built.doc_json.len()) as i64;
-            Some(("v1".to_owned(), total_size, vibevalley_i18n::t("server.channel.name.user", &[])))
+            Some(("v1".to_owned(), total_size, vibevalley_core::i18n::t("server.channel.name.user", &[])))
         } else {
             None
         };

@@ -13,8 +13,8 @@ use vibevalley_protocol::{BizCode, Caller, EmbedKind, Envelope};
 use crate::support::RouterTestExt as _;
 
 fn start_with_fetch(dir: &std::path::Path, fetch: Arc<MemoryFetch>, clock: Arc<ManualClock>) -> vibevalley_server::App {
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let http: Arc<dyn v_net::net::outbound::Fetch> = Arc::new(MemoryFetch::new());
     let download: Arc<dyn v_net::net::outbound::Fetch> = fetch;
     v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(

@@ -8,8 +8,8 @@ use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
 use v_core::task::{TaskGroup, map_bounded};
 use vibevalley_core::error::{LookIn, missing, refused as core_refused};
+use vibevalley_core::i18n::t;
 use vibevalley_core::repo::github_repository;
-use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, GitHubAuthMode, GitHubStatus, MAX_RUNNING, MountRepo, NewRepo, PullRequestCapability, RepoSummary, Validation};
 
 use super::github::{
@@ -1161,7 +1161,7 @@ mod tests {
         use vibevalley_protocol::Secret;
 
         let _locale = crate::LOCALE_TEST_LOCK.lock().await;
-        vibevalley_i18n::set_locale("en");
+        vibevalley_core::i18n::set_locale("en");
         let missing_gh = GhProbe::Custom(Arc::new(|_| Run {
             ok: false,
             out: String::new(),

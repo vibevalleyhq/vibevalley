@@ -1,10 +1,10 @@
 //! Whiteboard rough-arrow builder and `nsh_core::Painter` tracing adapters.
 //!
-//! Pure-Rust hand-drawn geometry primitives live in [`vibevalley_motion::marks`] and are
+//! Pure-Rust hand-drawn geometry primitives live in [`v_gfx::motion::marks`] and are
 //! re-exported here so callers share a single stroke engine across Whiteboard and Motion.
 
 use nsh_core::prelude::{Painter, point, px};
-pub use vibevalley_motion::marks::{
+pub use v_gfx::motion::marks::{
     RoughOptions, RoughRng, double_line, ellipse_polygon, perturb_cubic, rough_cubics, rough_diamond, rough_ellipse, rough_hachure_fill, rough_polygon,
     rough_polyline, rough_rect, rough_rounded_rect, rough_single_line, rough_triangle, rounded_rect_polygon, seed_from_id, trim_cubic_chain,
 };

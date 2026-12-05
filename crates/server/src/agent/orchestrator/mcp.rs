@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::OnceCell;
+use v_agent::Tool;
+use v_agent::resources::mcp::{McpConfig, McpHub, McpServerConfig};
 use v_core::sync::Mutex;
-use vibevalley_agent::Tool;
-use vibevalley_agent::resources::mcp::{McpConfig, McpHub, McpServerConfig};
 use vibevalley_protocol::{Agent, MCPServer};
 
 #[derive(Default)]

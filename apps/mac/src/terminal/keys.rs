@@ -1,11 +1,11 @@
-//! GPUI keystroke -> `vibevalley_terminal::KeyInput`.
+//! GPUI keystroke -> `v_term::KeyInput`.
 //!
 //! Printable keys without Ctrl/Cmd (and without Option-as-meta) are *not*
 //! mapped: they are left to the platform text system so an input method can
 //! compose them, and arrive as committed text instead.
 
 use gpui::Keystroke;
-use vibevalley_terminal::{Key, KeyInput, Mods};
+use v_term::{Key, KeyInput, Mods};
 
 fn named(key: &str) -> Option<Key> {
     Some(match key {

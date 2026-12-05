@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
+use v_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
+use vibevalley_media::moss::{Effect, Session, ToolCall};
 use vibevalley_protocol::{BizCode, Caller, Envelope, VoiceFix};
-use vibevalley_realtime::moss::{Effect, Session, ToolCall};
 use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 use vibevalley_server::gateway::bridge::{LiveVoiceLine as _, LiveVoiceOutbound};
 use vibevalley_server::setting::Secret;
@@ -22,11 +22,7 @@ struct Scripted {
 }
 
 impl ModelClient for Scripted {
-    fn complete<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
         self.seen.lock().unwrap().push(request.clone());
         let text = self.answers.lock().unwrap().pop_front().unwrap_or("好的。");
         on(Delta::Text(text.into()));
@@ -128,14 +124,14 @@ impl Drop for Farm {
 }
 
 fn farm(answers: &[&'static str]) -> Farm {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let model = Arc::new(Scripted {
         answers: Mutex::new(answers.iter().copied().collect()),
         seen: Mutex::new(vec![]),
     });
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let live = Arc::new(Live(Mutex::new(Verdict::Ok)));
     let app = v_core::rt::block_on(create_app_with_overrides(
         Config {

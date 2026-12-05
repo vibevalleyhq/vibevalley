@@ -1,4 +1,4 @@
-//! Replays a recorded `nsh_core::canvas::Drawing` into a `vibevalley_raster::strip_scene::StripScene`
+//! Replays a recorded `nsh_core::canvas::Drawing` into a `v_gfx::raster::strip_scene::StripScene`
 //! for synchronous GPU tile rasterization via `Raster.metal`.
 
 use std::f64::consts::FRAC_PI_2;
@@ -6,12 +6,12 @@ use std::f64::consts::FRAC_PI_2;
 use nsh_core::Color;
 use nsh_core::canvas::{CanvasGradient, CanvasOp, Composite, Drawing, FillRule, GradientShape, LineCap, LineJoin, Num, Paint, PathOp, arc_sweep, fit_radii};
 use nsh_core::geometry::{Corners, px, radians, size};
-use vibevalley_raster::binner::Binner;
-use vibevalley_raster::encode::{record_gradient, record_solid};
-use vibevalley_raster::flatten::{FlatPath, flatten};
-use vibevalley_raster::strip_scene::StripScene;
-use vibevalley_raster::stroker::Stroker;
-use vibevalley_raster::{
+use v_gfx::raster::binner::Binner;
+use v_gfx::raster::encode::{record_gradient, record_solid};
+use v_gfx::raster::flatten::{FlatPath, flatten};
+use v_gfx::raster::strip_scene::StripScene;
+use v_gfx::raster::stroker::Stroker;
+use v_gfx::raster::{
     GRADIENT_KIND_BOX_SHADOW, LINE_CAP_BUTT, LINE_CAP_ROUND, LINE_CAP_SQUARE, LINE_JOIN_BEVEL, LINE_JOIN_MITER, LINE_JOIN_ROUND, PATH_VERB_CLOSE,
     PATH_VERB_CUBIC, PATH_VERB_LINE, PATH_VERB_MOVE, PATH_VERB_QUAD, Seg4,
 };

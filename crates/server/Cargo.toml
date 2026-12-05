@@ -34,13 +34,14 @@ fake = ["vibevalley-store-sql/fake"]
 postgres = [
   "vibevalley-store-sql/postgres",
   "v-db/postgres",
-  "vibevalley-agent/postgres",
+  "v-agent/postgres",
 ]
 # Test-only model checking (`cargo xtask loom`); never enable in release binaries.
 loom = ["dep:loom", "v-core/loom"]
 
 [dependencies]
 v-core = { workspace = true }
+v-gfx = { workspace = true }
 v-db = { workspace = true }
 v-net = { workspace = true }
 base64 = { workspace = true }
@@ -65,20 +66,22 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vibevalley-agent = { workspace = true }
+v-agent = { workspace = true }
 vibevalley-core = { workspace = true }
-vibevalley-execution = { workspace = true }
+vibevalley-agent = { workspace = true }
 vibevalley-farm = { workspace = true }
-vibevalley-i18n = { workspace = true }
-vibevalley-machine = { workspace = true }
-vibevalley-mcp = { workspace = true }
 vibevalley-media = { workspace = true }
 vibevalley-note = { workspace = true, features = ["manager"] }
-vibevalley-oar = { workspace = true }
-vibevalley-export = { workspace = true }
+v-oar = { workspace = true }
+ratex-font = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-parser = "0.1.16"
+ratex-types = "0.1.16"
+ttf-parser = { workspace = true }
+v-pele = { workspace = true }
+v-shiki = { workspace = true }
 vibevalley-protocol = { workspace = true, features = ["schema"] }
 vibevalley-env = { workspace = true }
-vibevalley-realtime = { workspace = true }
 vibevalley-store-sql = { workspace = true }
 vibevalley-work = { workspace = true }
 zip = { workspace = true }

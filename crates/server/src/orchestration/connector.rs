@@ -11,7 +11,7 @@ use v_core::broadcast::subscribe;
 use v_core::schedule::ScheduledHandle;
 use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::channel::for_user;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, Session, SessionPermissionDecision,
     SessionRespondPermissionInput, SliceKind, StuckReason, ops,

@@ -2,7 +2,7 @@
 //! validation helpers, and protocol view projections.
 
 use serde::{Deserialize, Serialize};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ApiError, Attachment, BizCode, MediaAudioFormat, MediaAudioMetadata, MediaAudioResult, MediaAudioUsage, MediaCleanup, MediaCloneRequest, MediaImageJob,
     MediaImageJobKind, MediaImageRequest, MediaImageUsage, MediaInputReference, MediaJob, MediaPhase, MediaSource, MediaSpeakersRequest, MediaSpeechJob,

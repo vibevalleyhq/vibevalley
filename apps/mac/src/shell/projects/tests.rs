@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use vibevalley_files::{FsChange, FsChangeKind};
+use v_vfs::{FsChange, FsChangeKind};
 
 use super::git::coalesce_fs_batches;
 

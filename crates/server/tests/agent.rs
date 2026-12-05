@@ -25,7 +25,7 @@ fn starters() -> Vec<String> {
 }
 
 fn open(home: &Path) -> Arc<ProfileStore> {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     v_core::rt::block_on(ProfileStore::open(home, &starters())).unwrap()
 }
 
@@ -427,10 +427,10 @@ fn built_in_skills_are_read_only_and_listed_first() {
 
 #[test]
 fn runtimes_over_the_hub() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             starters: starters(),
@@ -518,37 +518,37 @@ fn runtimes_over_the_hub() {
 
 /// The scripted runtime with an account whose usage the test sets.
 struct Metered {
-    inner: vibevalley_oar::scripted::ScriptedRuntime,
+    inner: v_oar::scripted::ScriptedRuntime,
     used: std::sync::Mutex<f64>,
 }
 
-impl vibevalley_oar::Runtime for Metered {
+impl v_oar::Runtime for Metered {
     fn id(&self) -> &str {
         self.inner.id()
     }
     fn display_name(&self) -> &str {
         self.inner.display_name()
     }
-    fn capabilities(&self) -> vibevalley_oar::Capabilities {
+    fn capabilities(&self) -> v_oar::Capabilities {
         self.inner.capabilities()
     }
-    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Installation> {
+    fn installation(&self) -> v_oar::BoxFuture<'_, v_oar::Installation> {
         self.inner.installation()
     }
-    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<vibevalley_oar::ModelInfo>>> {
+    fn list_models(&self) -> v_oar::BoxFuture<'_, v_oar::Result<Vec<v_oar::ModelInfo>>> {
         self.inner.list_models()
     }
-    fn open(&self, opts: vibevalley_oar::SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn vibevalley_oar::Session>>> {
+    fn open(&self, opts: v_oar::SessionOptions) -> v_oar::BoxFuture<'_, v_oar::Result<Arc<dyn v_oar::Session>>> {
         self.inner.open(opts)
     }
-    fn account_usage(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<vibevalley_oar::AccountUsage>> {
+    fn account_usage(&self) -> v_oar::BoxFuture<'_, v_oar::Result<v_oar::AccountUsage>> {
         let used = *self.used.lock().unwrap();
         Box::pin(async move {
-            Ok(vibevalley_oar::AccountUsage::Available {
+            Ok(v_oar::AccountUsage::Available {
                 plan: Some("max".into()),
                 email: None,
                 rate_limited: false,
-                windows: vec![vibevalley_oar::UsageWindow {
+                windows: vec![v_oar::UsageWindow {
                     label: "5h".into(),
                     used_ratio: used,
                     resets_at: None,
@@ -564,10 +564,10 @@ impl vibevalley_oar::Runtime for Metered {
 fn usage_is_read_again_and_told() {
     let home = tempfile::tempdir().unwrap();
     let metered = Arc::new(Metered {
-        inner: vibevalley_oar::scripted::ScriptedRuntime::demo(),
+        inner: v_oar::scripted::ScriptedRuntime::demo(),
         used: 0.25.into(),
     });
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(metered.clone());
     v_core::rt::block_on(async {
         let service = Service::open(home.path()).await.unwrap();

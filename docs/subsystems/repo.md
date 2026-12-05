@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`crates/work/src/repo/`（`repo.*`/`github.*` 与 `Publisher`）、`crates/files/src/loc.rs`（语言与行数统计）、`v/core/src/git/`（纯 Rust 只读 + 系统 `git` 异步命令封装）。接口见 [capabilities.md](docs/reference/capabilities.md)。
+`crates/work/src/repo/`（`repo.*`/`github.*` 与 `Publisher`）、`v/vfs/src/loc.rs`（语言与行数统计）、`v/core/src/git/`（纯 Rust 只读 + 系统 `git` 异步命令封装）。接口见 [capabilities.md](docs/reference/capabilities.md)。
 
 ## 模型和不变量
 

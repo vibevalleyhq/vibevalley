@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures_util::FutureExt as _;
 use gpui::{AppContext as _, Context, PathPromptOptions, Window};
 use serde_json::json;
-use vibevalley_files::{FileIndex, Watcher};
+use v_vfs::{FileIndex, Watcher};
 use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::{ProjectId, load_project};
 
@@ -74,7 +74,11 @@ impl Shell {
             let loaded = v_core::rt::current_or_global_handle()
                 .spawn(async move {
                     if !tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_dir()) {
-                        return Err(format!("{}: {}", vibevalley_i18n::t("desktop.terminal.missingFolder", &[]), path.display()));
+                        return Err(format!(
+                            "{}: {}",
+                            vibevalley_core::i18n::t("desktop.terminal.missingFolder", &[]),
+                            path.display()
+                        ));
                     }
                     let loaded = match store {
                         Some(db) => load_project(&*db, &path)
@@ -294,7 +298,7 @@ impl Shell {
                 wanted
                     .into_iter()
                     .map(|dir| {
-                        let listed = vibevalley_files::list_dir(&root, &dir, false);
+                        let listed = v_vfs::list_dir(&root, &dir, false);
                         (dir, listed)
                     })
                     .collect::<Vec<_>>()
@@ -395,7 +399,7 @@ impl Shell {
             return then(self, Ok(id), window, cx);
         }
         if !self.workspace.loaded {
-            return then(self, Err(vibevalley_i18n::t("desktop.terminal.noProject", &[])), window, cx);
+            return then(self, Err(vibevalley_core::i18n::t("desktop.terminal.noProject", &[])), window, cx);
         }
         let root = crate::serving::work_root();
         let window_handle = window.window_handle();
@@ -409,7 +413,7 @@ impl Shell {
                         return then(s, Ok(id), window, cx);
                     }
                     let Some(dir) = dir else {
-                        return then(s, Err(vibevalley_i18n::t("desktop.terminal.noProject", &[])), window, cx);
+                        return then(s, Err(vibevalley_core::i18n::t("desktop.terminal.noProject", &[])), window, cx);
                     };
                     s.with_project_at(dir, window, cx, move |s, id, w, cx| {
                         if let Ok(id) = id {

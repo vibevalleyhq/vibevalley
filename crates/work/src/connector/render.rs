@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use vibevalley_i18n::{locale as current_locale, t_in};
+use vibevalley_core::i18n::{locale as current_locale, t_in};
 use vibevalley_protocol::ConnectorID;
 
 use v_core::core::text::within;

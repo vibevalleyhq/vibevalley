@@ -1,13 +1,13 @@
-//! Thin server adapter for [`vibevalley_execution::profile`].
+//! Thin server adapter for [`vibevalley_agent::profile`].
 
 use std::path::Path;
 use std::sync::Arc;
 
 use v_core::task::TaskGroup;
-use vibevalley_oar::Registry;
+use v_oar::Registry;
 use vibevalley_protocol::NoticeLevel;
 
-pub use vibevalley_execution::profile::*;
+pub use vibevalley_agent::profile::*;
 
 use crate::context::Context;
 
@@ -112,7 +112,7 @@ pub async fn open_profile_with_machines(
     home: &Path,
     starters: &[String],
     registry: Arc<Registry>,
-    machines: Arc<vibevalley_machine::MachineRegistry>,
+    machines: Arc<vibevalley_agent::machine::MachineRegistry>,
     probe: bool,
 ) -> std::io::Result<Arc<Profile>> {
     Profile::open_with_machines(profile_host(ctx), home, starters, registry, machines, probe).await

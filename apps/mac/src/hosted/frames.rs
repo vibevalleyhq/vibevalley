@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use v_core::git::{Branch, Change, Commit, LineChanges, Status, Worktree};
-use vibevalley_files::{Entry, EntryKind, FuzzyMatch, SearchHit};
+use v_vfs::{Entry, EntryKind, FuzzyMatch, SearchHit};
 pub use vibevalley_protocol::HostPaletteMode as PaletteMode;
 use vibevalley_protocol::{
     HostFileTreeFrame, HostGitBranch, HostGitCommit, HostGitFileRow, HostGitPanelFrame, HostGitWorktree, HostPaletteCommand, HostPaletteFileMatch,

@@ -6,19 +6,17 @@ note: "See docs/subsystems/kit.md for `kit::sync::{Mutex, RwLock}`."
 files:
   - "crates/server/src/**/*.rs"
   - "crates/work/src/**/*.rs"
-  - "crates/agent/runtime/src/**/*.rs"
+  - "crates/agent/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/media/src/**/*.rs"
   - "crates/farm/src/**/*.rs"
-  - "crates/agent/brain/src/**/*.rs"
+  - "v/agent/src/**/*.rs"
   - "crates/cli/src/**/*.rs"
-  - "crates/agent/machine/src/**/*.rs"
-  - "crates/agent/oar/src/**/*.rs"
-  - "crates/realtime/src/**/*.rs"
+  - "v/oar/src/**/*.rs"
   - "crates/store-sql/src/**/*.rs"
   - "apps/mac/src/**/*.rs"
 ignores:
-  - "crates/agent/oar/src/bin/vv_test_fixture.rs"
+  - "v/oar/src/bin/vv_test_fixture.rs"
 rule:
   any:
     - pattern: "use std::sync::Mutex;"

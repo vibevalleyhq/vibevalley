@@ -11,10 +11,10 @@ use vibevalley_protocol::{BizCode, Caller};
 
 #[test]
 fn notes_are_kept_searched_recalled_and_forgotten() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
@@ -124,18 +124,14 @@ fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
 fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() {
     use std::collections::VecDeque;
     use std::sync::Mutex;
-    use vibevalley_agent::{BrainError, ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
+    use v_agent::{BrainError, ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 
     struct CompactionModel {
         responses: Mutex<VecDeque<Result<Completion, BrainError>>>,
     }
 
     impl ModelClient for CompactionModel {
-        fn complete<'a>(
-            &'a self,
-            _request: &'a ChatRequest,
-            on: &'a mut (dyn FnMut(Delta) + Send),
-        ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+        fn complete<'a>(&'a self, _request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> v_oar::BoxFuture<'a, v_agent::Result<Completion>> {
             let next = self.responses.lock().unwrap().pop_front().unwrap_or_else(|| {
                 Ok(Completion {
                     message: Message {
@@ -158,10 +154,10 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         }
     }
 
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
-    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = v_oar::Registry::new();
+    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
     let model = Arc::new(CompactionModel {
         responses: Mutex::new(VecDeque::from([
             // First orchestrator generation hits overflow, triggers compaction + summary, then replies.

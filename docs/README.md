@@ -76,7 +76,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 
 ## 用语
 
-叫法分两张表。下面这张是活本身的叫法：工作台、命令行、主助手、工具和提醒都用它，中文界面用左边一列，英文界面用 English 一列。「不用」一列只管对用户说的话：中文界面不用其中的词，英文界面不用其中的英文词，English 一列里有的照用；代码和讲服务端的文档照「代码里」一列和实际的概念来（[concepts.md](docs/concepts.md)），代码里碰到「不用」里的词，只有指的是这一行的东西才算错。带括号说明的词只在那个意思上不用，「（中文界面）」的只在中文界面不用。界面上的字写在词典里（`crates/i18n/locales`），中英各一份（[话放在哪](docs/subsystems/foundation.md#话放在哪)）；任务的状态和动作只有一套词，在 `crates/i18n/locales/*/shared.json`（[状态和用语](docs/subsystems/issue.md#状态和用语)）。农场把这些画成种地，种地的词在[第二张表](#农场的皮)，只在农场的画面和游戏里用。`vpx scripts/gen/i18n.ts check` 照「不用」一列和种地的词查皮（农场和游戏）以外的词典，`scripts/docs/glossary.ts` 查「代码里」一列的名字都还在代码里。
+叫法分两张表。下面这张是活本身的叫法：工作台、命令行、主助手、工具和提醒都用它，中文界面用左边一列，英文界面用 English 一列。「不用」一列只管对用户说的话：中文界面不用其中的词，英文界面不用其中的英文词，English 一列里有的照用；代码和讲服务端的文档照「代码里」一列和实际的概念来（[concepts.md](docs/concepts.md)），代码里碰到「不用」里的词，只有指的是这一行的东西才算错。带括号说明的词只在那个意思上不用，「（中文界面）」的只在中文界面不用。界面上的字写在词典里（`crates/core/locales`），中英各一份（[话放在哪](docs/subsystems/foundation.md#话放在哪)）；任务的状态和动作只有一套词，在 `crates/core/locales/*/shared.json`（[状态和用语](docs/subsystems/issue.md#状态和用语)）。农场把这些画成种地，种地的词在[第二张表](#农场的皮)，只在农场的画面和游戏里用。`vpx scripts/gen/i18n.ts check` 照「不用」一列和种地的词查皮（农场和游戏）以外的词典，`scripts/docs/glossary.ts` 查「代码里」一列的名字都还在代码里。
 
 | 叫法 | English | 代码里 | 不用 |
 |---|---|---|---|

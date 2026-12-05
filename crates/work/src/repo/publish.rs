@@ -17,7 +17,7 @@ use v_core::sync::KeyLock;
 use v_core::task::{blocking, try_blocking};
 use v_core::time::DurationExt;
 use vibevalley_core::error::refused as refuse;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, BranchCheck, BranchPublication, BranchPublicationState, PublishPlatform, PullRequestState, Secret, SubmitBranch};
 
 use crate::repo::{GitHubApiError, GitHubRest, TokenSource};

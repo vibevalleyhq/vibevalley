@@ -152,7 +152,7 @@ impl DebugKit {
 
     fn ensure_enabled(&self) -> Result<(), ApiError> {
         if !self.debug_enabled {
-            return Err(ApiError::new(BizCode::Refused, vibevalley_i18n::t("server.debug.disabled", &[])));
+            return Err(ApiError::new(BizCode::Refused, vibevalley_core::i18n::t("server.debug.disabled", &[])));
         }
         Ok(())
     }
@@ -422,7 +422,7 @@ impl DebugKit {
         .await;
 
         let ser = |val_res: Result<String, serde_json::Error>| crate::context::ApiResultExt::map_internal(val_res);
-        let oar_wire = vibevalley_oar::recent_wire_traces();
+        let oar_wire = v_oar::recent_wire_traces();
         let runtime_metrics = v_core::trace::global_metrics().snapshot();
         let settings_status = serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use vibevalley_agent::extensions::governance::Permissions;
+use v_agent::extensions::governance::Permissions;
 use vibevalley_protocol::Secret;
 
 use crate::context::api::SharedHostDebug;

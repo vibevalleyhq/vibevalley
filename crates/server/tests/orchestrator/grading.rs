@@ -37,7 +37,7 @@ fn graded_issue(
     config
         .tool_permissions
         .overrides
-        .insert("vibevalley__issue_report".into(), vibevalley_agent::extensions::governance::Policy::AlwaysAllow);
+        .insert("vibevalley__issue_report".into(), v_agent::extensions::governance::Policy::AlwaysAllow);
     let server = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         config,
         vibevalley_server::app::TestOverrides::new().with_model_client(model.clone()),

@@ -145,7 +145,7 @@ impl Service {
         self.database.query_metrics()
     }
 
-    pub async fn durable(&self) -> vibevalley_agent::durable::Result<vibevalley_agent::durable::Store> {
+    pub async fn durable(&self) -> v_agent::durable::Result<v_agent::durable::Store> {
         self.database.durable().await
     }
 

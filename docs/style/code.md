@@ -11,7 +11,7 @@
 ## 叫法
 
 - 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](docs/concepts.md)），不用旧名 ticket 或网页时代命名。
-- 用户文案放 `crates/i18n/locales`（中英各一，代码写 `t("key")`）；模型提示放 `crates/server/assets`（中文，[话放在哪](docs/subsystems/foundation.md#话放在哪)）；用语照 [用语表](docs/README.md#用语)；注释用英文。
+- 用户文案放 `crates/core/locales`（中英各一，代码写 `t("key")`）；模型提示放 `crates/server/assets`（中文，[话放在哪](docs/subsystems/foundation.md#话放在哪)）；用语照 [用语表](docs/README.md#用语)；注释用英文。
 
 ## 没有值
 

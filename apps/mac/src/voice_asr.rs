@@ -6,11 +6,11 @@ use v_core::core::{RetryPolicy, sleep_cancelable};
 use v_core::sync::CancellationToken;
 use v_core::task::Ticker;
 use v_core::time::DurationExt;
+#[cfg(test)]
+use vibevalley_media::moss::connect;
+use vibevalley_media::moss::{Effect, LiveReader, LiveWriter, Session, Setup, pcm16_to_wav};
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
-#[cfg(test)]
-use vibevalley_realtime::moss::connect;
-use vibevalley_realtime::moss::{Effect, LiveReader, LiveWriter, Session, Setup, pcm16_to_wav};
 use vibevalley_server::gateway::api::{BoxFuture, LiveVoiceLine, LiveVoicePort, SharedLiveVoice};
 
 use crate::audio_session::{MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
@@ -810,7 +810,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use v_core::sync::Mutex;
-    use vibevalley_realtime::moss::LiveModel;
+    use vibevalley_media::moss::LiveModel;
 
     use super::*;
 
@@ -835,7 +835,7 @@ mod tests {
             None
         }
         fn on_ready(&self) {}
-        fn on_tool_call(&self, _call: vibevalley_realtime::moss::ToolCall) {}
+        fn on_tool_call(&self, _call: vibevalley_media::moss::ToolCall) {}
     }
 
     struct StubVoicePort {

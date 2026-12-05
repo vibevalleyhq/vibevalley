@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use v_core::sync::CancellationToken;
 use v_net::net::outbound::{PublicBytes, PublicDownload, PublicDownloadError};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ATTACHMENT_MAX, Actor, ApiError, BizCode, ChatMessage, JobKind, LibraryAddRequest, LibraryItem, LibraryListRequest, LibraryOrigin,
     LibraryOriginFetchedFrom, MediaAudioJob, MediaJob, MediaPhase, MessageKind, Preview,

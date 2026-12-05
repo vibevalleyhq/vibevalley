@@ -143,7 +143,7 @@ function isTestPath(rel: string): boolean {
 }
 
 function isEmbeddedEngine(rel: string): boolean {
-  return rel.startsWith("crates/engines/");
+  return rel.startsWith("v/pele/") || rel.startsWith("v/shiki/");
 }
 
 function classifyBattlefield(rel: string): BattlefieldId {
@@ -158,17 +158,18 @@ function classifyBattlefield(rel: string): BattlefieldId {
   }
   if (
     rel.startsWith("apps/mac/") ||
+    rel.startsWith("v/gfx/") ||
+    rel.startsWith("v/diorama/") ||
     rel.startsWith("crates/rich/") ||
     rel.startsWith("crates/whiteboard/") ||
-    rel.startsWith("crates/raster/") ||
-    rel.startsWith("crates/motion/")
+    rel.startsWith("crates/workspace/")
   ) {
     return "native_visual";
   }
   if (rel.startsWith("crates/server/") || rel.startsWith("crates/store-sql/") || rel.startsWith("crates/protocol/") || rel.startsWith("crates/cli/")) {
     return "server_contract";
   }
-  if (rel.startsWith("crates/agent/") || rel.startsWith("crates/realtime/")) {
+  if (rel.startsWith("v/agent/") || rel.startsWith("v/oar/") || rel.startsWith("crates/agent/") || rel.startsWith("crates/media/")) {
     return "agent_realtime";
   }
   return "foundation_domain";

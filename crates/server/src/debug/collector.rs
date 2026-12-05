@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
 use v_core::sync::{Mutex, RwLock};
+use v_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver};
 use vibevalley_core::{SliceMask, Transition};
-use vibevalley_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver};
 use vibevalley_protocol::{DebugCacheStat, DebugOverrideConfig, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTimelineQuery, Fact};
 
 use super::redact::{Redactor, contains_ascii_ci};

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Entity, Subscription};
 use v_core::git::{Branch, Commit, LineChanges, Status, Worktree};
-use vibevalley_files::{FileIndex, Watcher};
+use v_vfs::{FileIndex, Watcher};
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::HostedView;

@@ -6,8 +6,8 @@ use v_core::sync::RwLock;
 use v_core::sync::{Snapshot, SnapshotGuard};
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, internal, missing};
+use vibevalley_core::i18n::t;
 use vibevalley_core::links::extract_markdown_links;
-use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, EntityKind, EntityRef, NoteLinkRef, ParticipantId, RelationKind, SubjectKind, UserMention,
 };

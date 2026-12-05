@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use v_core::crypt::{Digest, Sha256};
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode};
 
 use super::publish::{HostRunner, missing_credentials};

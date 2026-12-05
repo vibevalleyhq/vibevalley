@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use vibevalley_agent::voice::{VoiceBackgroundEvent, VoiceToolHost as _, VoiceToolInvocation, VoiceToolTier, VoiceViewportContext};
-use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall as AgentToolCall, Usage};
-use vibevalley_oar::BoxFuture;
+use v_agent::voice::{VoiceBackgroundEvent, VoiceToolHost as _, VoiceToolInvocation, VoiceToolTier, VoiceViewportContext};
+use v_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall as AgentToolCall, Usage};
+use v_oar::BoxFuture;
 use vibevalley_protocol::{Caller, Envelope, NoteType};
 use vibevalley_server::Config;
 use vibevalley_server::agent::orchestrator::voice_host::{TOOL_WHITEBOARD_ADD_STICKY, TOOL_WHITEBOARD_DISPATCH_AGENT, TOOL_WHITEBOARD_SNAPSHOT};
@@ -40,7 +40,7 @@ fn extract_backtick_field(text: &str, marker: &str) -> Option<String> {
 }
 
 impl ModelClient for WhiteboardFlowchartModel {
-    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFuture<'a, vibevalley_agent::Result<Completion>> {
+    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFuture<'a, v_agent::Result<Completion>> {
         let has_tool_result = request.messages.iter().any(|m| m.role == Role::Tool);
         if has_tool_result {
             let reply = "Drew the 2-node architecture flowchart inside the allocated frame.";
@@ -109,8 +109,8 @@ impl ModelClient for WhiteboardFlowchartModel {
 fn whiteboard_meeting_full_e2e_voice_host_tools_and_wrap_up() {
     v_core::rt::block_on(async {
         let dir = tempfile::tempdir().unwrap();
-        let mut registry = vibevalley_oar::Registry::new();
-        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
         let app = create_app_with_overrides(
             Config {
                 orchestrator_listens: true,

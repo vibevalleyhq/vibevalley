@@ -12,7 +12,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `apps/mac/crates/diorama/`、`apps/mac/src/diorama/` | `wgpu` 纸雕世界、五路切片合并、`DioramaScene` 节流渲染与 `OpeningView` / 农场手机 |
+| `v/diorama/`、`apps/mac/src/diorama/` | `wgpu` 纸雕世界、五路切片合并、`DioramaScene` 节流渲染与 `OpeningView` / 农场手机 |
 | `apps/mac/src/audio/`、`design/{sync-assets.sh,diorama.sh}` | 32 kHz 实时程序化 WAV 音效合成器；从 `vibevalley-assets` 同步运行包至 `assets/diorama/` |
 
 ## 渲染与交互主线

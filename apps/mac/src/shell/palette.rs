@@ -3,7 +3,7 @@ use vibevalley_protocol::host_frames;
 
 use gpui::{App, AppContext as _, Context, Focusable, Window};
 use serde_json::Map;
-use vibevalley_files::SearchOptions;
+use v_vfs::SearchOptions;
 use vibevalley_protocol::{BoardSlice, Issue, IssueStageKind, IssueStatus};
 use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::Axis;
@@ -136,7 +136,7 @@ impl Shell {
                     max_results: 500,
                 };
                 let mut hits = Vec::new();
-                let result = vibevalley_files::search(&root, &query, &opts, &mut |hit| {
+                let result = v_vfs::search(&root, &query, &opts, &mut |hit| {
                     hits.push(hit);
                     hits.len() < 500
                 });

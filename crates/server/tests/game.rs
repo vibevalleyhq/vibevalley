@@ -23,7 +23,7 @@ fn a_harvest_pays_by_its_commits_and_the_streak() {
 
 #[test]
 fn the_ledger_folds_back_through_a_restart_and_skips_what_it_cannot_read() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let before = {
         let app = v_core::rt::block_on(create_app(Config::for_test(home.path()))).unwrap();
@@ -119,7 +119,7 @@ fn the_users_commits_are_counted_once_per_repository() {
 
 #[test]
 fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let app = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let router = app.router().clone();
@@ -233,7 +233,7 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
 
 #[test]
 fn daily_tasks_track_quality_metrics_dedup_churn_and_auto_settle_into_ledger() {
-    vibevalley_i18n::set_locale("en");
+    vibevalley_core::i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let app = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let router = app.router().clone();

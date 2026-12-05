@@ -2,10 +2,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use v_agent::extensions::memory::{MemoryPort, Remember, RewriteMemory};
+use v_agent::resources::skills::{LoadSkill, SkillInfo, scan_skills, skill_index};
+use v_agent::{Brain, Tool, TypedToolAdapter};
 use v_core::sync::Snapshot;
-use vibevalley_agent::extensions::memory::{MemoryPort, Remember, RewriteMemory};
-use vibevalley_agent::resources::skills::{LoadSkill, SkillInfo, scan_skills, skill_index};
-use vibevalley_agent::{Brain, Tool, TypedToolAdapter};
 
 use super::state::Orchestrator;
 use super::types::{Input, Instance};
@@ -83,7 +83,7 @@ impl Orchestrator {
         tools.push(Box::new(TypedToolAdapter(Remember(memory.clone()))));
         tools.push(Box::new(TypedToolAdapter(RewriteMemory(memory))));
         let setting = self.setting.clone();
-        tools.extend(vibevalley_agent::tools::web_tools(Arc::new(move || setting.search_settings())));
+        tools.extend(v_agent::tools::web_tools(Arc::new(move || setting.search_settings())));
         tools
     }
 
@@ -200,6 +200,6 @@ impl Orchestrator {
             .to_zoned_datetime(jiff::tz::TimeZone::system());
         let time = at.strftime("%Y/%-m/%-d %H:%M").to_string();
         let asked: Vec<String> = batch.iter().map(|i| format!("{}{}", words::source_head(i.source), i.line)).collect();
-        vibevalley_agent::orchestrator::compose_turn_input(&words::now_line(&time), &shown, &news, &asked)
+        v_agent::orchestrator::compose_turn_input(&words::now_line(&time), &shown, &news, &asked)
     }
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use nsh_core::prelude::*;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 
 use crate::engine::chart::{ChartHitMap, ChartHoverTarget, ChartKind, ChartSeriesMeta, ChartSpec, ThemePalette as ChartThemePalette};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, UiPalette};

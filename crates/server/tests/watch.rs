@@ -10,15 +10,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vibevalley_oar::scripted::{Script, ScriptedRuntime};
-use vibevalley_oar::{Capabilities, Installation, ModelInfo, Runtime, Session, SessionOptions};
+use v_oar::scripted::{Script, ScriptedRuntime};
+use v_oar::{Capabilities, Installation, ModelInfo, Runtime, Session, SessionOptions};
 use vibevalley_protocol::{Caller, DEFAULT_ORCHESTRATOR, ParticipantId};
 
 #[test]
 fn the_watch_routes_the_chat_to_a_session() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
@@ -135,7 +135,7 @@ impl Runtime for BlockingRuntime {
         ScriptedRuntime::new(&self.id, Script::new()).capabilities()
     }
 
-    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
+    fn installation(&self) -> v_oar::BoxFuture<'_, Installation> {
         Box::pin(async {
             Installation::Available {
                 version: None,
@@ -144,11 +144,11 @@ impl Runtime for BlockingRuntime {
         })
     }
 
-    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> v_oar::BoxFuture<'_, v_oar::Result<Vec<ModelInfo>>> {
         Box::pin(async { Ok(vec![]) })
     }
 
-    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> v_oar::BoxFuture<'_, v_oar::Result<Arc<dyn Session>>> {
         Box::pin(async move {
             let _ = self.entered.send(()).await;
             let mut rx = self.release.lock().await;
@@ -161,11 +161,11 @@ impl Runtime for BlockingRuntime {
 
 #[test]
 fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (entered_tx, mut entered_rx) = tokio::sync::mpsc::channel::<()>(4);
     let (release_tx, release_rx) = tokio::sync::mpsc::channel::<()>(4);
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(BlockingRuntime {
         id: "blocking".into(),
         entered: entered_tx,
@@ -268,15 +268,15 @@ impl Runtime for ResumableTalkRuntime {
         }
     }
 
-    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
+    fn installation(&self) -> v_oar::BoxFuture<'_, Installation> {
         self.inner.installation()
     }
 
-    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> v_oar::BoxFuture<'_, v_oar::Result<Vec<ModelInfo>>> {
         self.inner.list_models()
     }
 
-    fn open(&self, mut opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
+    fn open(&self, mut opts: SessionOptions) -> v_oar::BoxFuture<'_, v_oar::Result<Arc<dyn Session>>> {
         self.resumes.lock().unwrap().push(opts.resume.clone());
         opts.resume = None;
         self.inner.open(opts)
@@ -285,14 +285,14 @@ impl Runtime for ResumableTalkRuntime {
 
 #[test]
 fn pr2_direct_talk_reopen_passes_resume() {
-    use vibevalley_oar::scripted::Step as ScriptStep;
+    use v_oar::scripted::Step as ScriptStep;
 
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let resumes = Arc::new(std::sync::Mutex::new(Vec::new()));
 
     let open_server = |resumes: Arc<std::sync::Mutex<Vec<Option<String>>>>, reply: &str| {
-        let mut registry = vibevalley_oar::Registry::new();
+        let mut registry = v_oar::Registry::new();
         registry.register(Arc::new(ResumableTalkRuntime {
             id: "resumable".into(),
             inner: ScriptedRuntime::new("resumable", Script::new().turn(vec![ScriptStep::text(reply)])),
@@ -354,11 +354,11 @@ fn pr2_direct_talk_reopen_passes_resume() {
 fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
     use vibevalley_server::agent::runtime::MailboxStatus;
 
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (entered_tx, mut entered_rx) = tokio::sync::mpsc::channel::<()>(4);
     let (release_tx, release_rx) = tokio::sync::mpsc::channel::<()>(4);
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(BlockingRuntime {
         id: "blocking".into(),
         entered: entered_tx,
@@ -434,9 +434,9 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
 fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_direct_issue_and_orchestrator() {
     use vibevalley_server::agent::runtime::{MailboxSource, MailboxStatus};
 
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
@@ -505,15 +505,15 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
 
 #[test]
 fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
-    use vibevalley_oar::scripted::Step as ScriptStep;
+    use v_oar::scripted::Step as ScriptStep;
     use vibevalley_protocol::{BoardSlice, InboxKind, InboxSlice, IssueStageKind, IssueStatus, SliceKind};
 
-    vibevalley_i18n::set_locale("zh");
+    vibevalley_core::i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let script = Script::new()
         .turn(vec![ScriptStep::text("Ask the user: Which port? (options: 8797 | 8080)\n")])
         .turn(vec![ScriptStep::Sleep(Duration::from_millis(80)), ScriptStep::text("Configured port 8797.")]);
-    let mut registry = vibevalley_oar::Registry::new();
+    let mut registry = v_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
     let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),

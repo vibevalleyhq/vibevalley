@@ -18,7 +18,7 @@ use v_core::task::Ticker;
 use v_core::task::try_blocking;
 use v_net::net::outbound::{Fetch, Request, public_https};
 use vibevalley_core::SliceMask;
-use vibevalley_i18n::t;
+use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ATTACHMENT_MAX, ApiError, Attachment, BizCode, Caller, IMAGE_MODELS, JsNumber, MediaAudioFormat, MediaAudioJob, MediaAudioMetadata,
     MediaAudioMetadataSource, MediaAudioResult, MediaCleanup, MediaImageJob, MediaImageRequest, MediaInputKind, MediaInputReference, MediaInputRequest,
@@ -998,7 +998,7 @@ impl Media {
         if length == 0 {
             return Err("nothing came".into());
         }
-        let mut wav = vibevalley_core::audio::wav_with_header_pcm16(rate as u32, channels as u16, length as u32);
+        let mut wav = v_core::audio::wav_with_header_pcm16(rate as u32, channels as u16, length as u32);
         wav.extend_from_slice(&pcm[..length]);
         let name = format!("moss-{id}{}.wav", if complete { "" } else { "-partial" });
         let (attachment, input) = self.keep_bytes(id, wav, &name, "audio/wav").await?;

@@ -6,7 +6,7 @@ use v_core::queue::Sink;
 use v_core::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing};
-use vibevalley_i18n::{list, t};
+use vibevalley_core::i18n::{list, t};
 use vibevalley_protocol::{
     ApiError, Channel, ChannelEvent as ProtocolChannelEvent, ChannelUnread, ChannelUpdate, ChatMessage, DEFAULT_ORCHESTRATOR, MessageKind, Notify,
     ParticipantId, Preview, SubjectKind,

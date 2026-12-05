@@ -9,7 +9,7 @@
 
 ## 4.2 Rust 3D 纸雕管线与光影开场
 
-- **编译产物与离屏渲染（`apps/mac/crates/diorama/`、`apps/mac/src/diorama/scene.rs`、`apps/mac/src/diorama/view/`）**：`vibevalley-assets` 经 `design/diorama.sh` 编译并同步 `manifest.json`、`meshes.bin`（VVM2 网格）、`lights.json`、`foley.json` 与 `print/`、`stock/` 贴图至 `assets/diorama/`。`DioramaScene` 在 `spawn_blocking` 后台线程执行 `wgpu` + WGSL 阴影、主体着色与移轴景深，输出 BGRA 像素并经 `FrameSurface::paint_bgra_frame` 按帧号去重上传；镜头运动上限 `1280 × 832 px`，停稳 `300 ms` 后按窗口密度重绘（上限 `2048 × 1312 px`）；节流分交互 `16ms`、空闲 `66ms`、失活 `0 FPS`；关闭动效时镜头、合页与光照直达目标态。
+- **编译产物与离屏渲染（`v/diorama/`、`apps/mac/src/diorama/scene.rs`、`apps/mac/src/diorama/view/`）**：`vibevalley-assets` 经 `design/diorama.sh` 编译并同步 `manifest.json`、`meshes.bin`（VVM2 网格）、`lights.json`、`foley.json` 与 `print/`、`stock/` 贴图至 `assets/diorama/`。`DioramaScene` 在 `spawn_blocking` 后台线程执行 `wgpu` + WGSL 阴影、主体着色与移轴景深，输出 BGRA 像素并经 `FrameSurface::paint_bgra_frame` 按帧号去重上传；镜头运动上限 `1280 × 832 px`，停稳 `300 ms` 后按窗口密度重绘（上限 `2048 × 1312 px`）；节流分交互 `16ms`、空闲 `66ms`、失活 `0 FPS`；关闭动效时镜头、合页与光照直达目标态。
 - **昼夜时光与掀顶（`assets/diorama/lights.json`）**：`TimeOfDay` 四档（`Dawn`/`Noon`/`Dusk`/`Night`）默认取 `wall_clock_time_of_day()`，支持快捷键 `1..4` 或 `diorama_clock` 切换；点建筑或按 `Space` 平滑掀顶聚焦，`Esc` 退出。
 - **开场欢迎画（`apps/mac/src/diorama/opening.rs`）**：`OpeningView` 按本机小时加载 `assets/brand/opening-{morning,day,night}.webp`（`05..09` 清晨、`10..17` 白日、其余夜晚），经 GPUI `img(Arc<RenderImage>).object_fit(ObjectFit::Cover)` 全幅绘制，弱引用缓存在退出后立即回收显存，底部叠放暖纸进度条与阶段文案。
 

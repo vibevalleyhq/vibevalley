@@ -372,8 +372,8 @@ mod tests {
     use crate::gateway::api::{CallerContext, Server};
 
     async fn test_router(dir: &std::path::Path) -> crate::app::App {
-        let mut registry = vibevalley_oar::Registry::new();
-        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
         let cfg = Config::for_test(dir);
         create_app_with_overrides(cfg, TestOverrides::new().with_registry(Arc::new(registry)))
             .await
