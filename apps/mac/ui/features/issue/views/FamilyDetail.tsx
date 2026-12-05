@@ -2,7 +2,7 @@ import { computed, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus, ISSUE_STATUS_ORDER, type Attachment, type Issue, type IssueStatus } from "@vibevalley/protocol";
+import { isClosedIssueStatus, ISSUE_STATUS_ORDER, type Issue, type IssueStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Diagram } from "../../../design/code/Diagram";
@@ -16,24 +16,19 @@ import { createAct } from "../../../infra/act";
 import { newSendKey, reasonOf } from "../../../infra/api";
 import { dateClockText } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
-import { mutateEndpoint, ready, useQueryClient } from "../../../infra/query";
-import { createMemo } from "../../../infra/solid";
-import { useIntents } from "../../../infra/state/intent";
+import { mutateEndpoint, useQueryClient } from "../../../infra/query";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { IssueBodyEditor, useNotes } from "../../note";
+import { IssueBodyEditor } from "../../note";
 import { createIssueActs } from "../model/acts";
-import { useIssues } from "../model/history";
-import { blockerIssuesOf, childIssuesOf, relationIssuesOf } from "../model/meta";
-import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
+import { blockerIssuesOf, childIssuesOf } from "../model/meta";
 import { acceptanceHost } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
-import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
-import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, TagPills, useOwnerLabel } from "./IssueMetaControls";
+import { IssueDetailHeading, LiveIssueMetaProperties, useLiveIssueState } from "./IssueDetailParts";
+import { BlockedByChips, OwnerMark, TagPills } from "./IssueMetaControls";
 import { StatusMark } from "./Marks";
-import { IssueChromeContext, IssueSheet, IssueTrail, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
-import { IssueRelationProperties, TodoTitle } from "./TodoSections";
+import { IssueChromeContext, IssueSheet, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
 
 type FamilyGroupMode = "status" | "owner" | "blocker";
 
@@ -113,40 +108,20 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
   useVdpNode({ testId: "family-detail", role: "region" });
   const queries = useQueryClient();
   const chrome = IssueChromeContext();
-  const allIssues = useIssues();
-  const notesQuery = useNotes(() => ({}));
-  const allNotes = computed(() => ready(notesQuery, []));
-  const sets = useIntents(issueSet);
-  const labeled = createMemo(() => labeledIssue(allIssues().find((item) => item.id === props.issue.id) ?? props.issue, sets.list()));
-  const live = () => labeled().issue;
+  const { allIssues, allNotes, labeled, live, setLabel, ownerLabel, parent, blockers, relations, attachAct, addAttachment, removeAttachment } =
+    useLiveIssueState(() => props.issue);
   const open = computed(() => !isClosedIssueStatus(live().status));
-  const setLabel = (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void sendLabel(sets, { id: props.issue.id, ...label });
-  const ownerLabel = useOwnerLabel();
-  const parent = createMemo(() => (live().parent ? allIssues().find((item) => item.id === live().parent) : undefined));
-  const blockers = createMemo(() => blockerIssuesOf(live(), allIssues()));
-  const relations = createMemo(() => relationIssuesOf(live(), allIssues()));
   const acts = createIssueActs(() => props.issue, {
     act: createAct(),
     complete: () => props.onClose(true),
     close: () => props.onClose(false),
     told: (title, description) => toast(t("shared.join.labeled", { label: title, text: description })),
   });
-  const attachAct = createAct();
   const quickAddAct = createAct();
   const quickAddTitle = signal("");
   const statusFilter = signal<"all" | IssueStatus>("all");
   const groupMode = signal<FamilyGroupMode>("status");
   const dagPreview = signal<RichPreviewPayload | undefined>(undefined);
-
-  const addAttachment = (file: Attachment) => {
-    const current = (live().attachments ?? []).map((a) => a.id);
-    if (current.includes(file.id)) return;
-    return attachAct.run(() => updateIssueAttachments(props.issue.id, [...current, file.id]));
-  };
-  const removeAttachment = (id: string) => {
-    const next = (live().attachments ?? []).filter((a) => a.id !== id).map((a) => a.id);
-    return attachAct.run(() => updateIssueAttachments(props.issue.id, next));
-  };
   const mergedIssues = computed(() => (allIssues().length > 0 ? allIssues() : [live(), ...props.children]));
   const children = computed(() => {
     const direct = childIssuesOf(live().id, mergedIssues());
@@ -227,17 +202,17 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     Boolean(acts.box()) || props.issue.stage.acts.some((action) => action.act === "reopen" && action.does === "move" && action.words === "required");
 
   const heading = (
-    <View class="min-w-0">
-      <IssueTrail parentId={live().parent} parent={parent()} onOpenParent={props.onOpen} />
-      <TodoTitle value={live().title} editable={open()} onCommit={(title) => setLabel({ title })} />
-      {/* The stage lives in the panel's status row; under the title only what that row does not say. */}
-      <If when={blockers().length > 0 || relations().length > 0}>
-        <View class="mt-2.5 flex-row flex-wrap items-center gap-2">
-          <BlockedByChips blockers={blockers()} max={6} onOpen={props.onOpen} testid="detail-blocked-by" />
-          <RelationChips relations={relations()} max={6} onOpen={props.onOpen} testid="detail-relations" />
-        </View>
-      </If>
-    </View>
+    <IssueDetailHeading
+      class="min-w-0"
+      parentId={live().parent}
+      parent={parent()}
+      onOpenParent={props.onOpen}
+      title={live().title}
+      editable={open()}
+      onCommitTitle={(title) => setLabel({ title })}
+      blockers={blockers()}
+      relations={relations()}
+    />
   );
 
   const hasAboveChildren = computed(() => Boolean(live().description) || Boolean(live().bodyNoteId) || open() || (live().attachments?.length ?? 0) > 0);
@@ -448,38 +423,15 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
       <Property label={t("web.issue.family.children")} icon={<Icon name="issues" size={13} tone="muted" />}>
         <Text class="text-sm text-muted tabular-nums">{String(children().length)}</Text>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
-        <OwnerPicker
-          owner={live().owner}
-          allIssues={allIssues()}
-          disabled={!open()}
-          state={labeled().state("owner")}
-          testid="issue-owner"
-          onChange={(owner) => {
-            const before = live().owner ?? { kind: "user", id: "" };
-            setLabel({ owner: owner ?? { kind: "user", id: "" } });
-            changedToast(t("web.issue.owner.label"), ownerLabel()(owner), () => setLabel({ owner: before }));
-          }}
-        />
-      </Property>
-      <IssueRelationProperties
+      <LiveIssueMetaProperties
         issueId={live().id}
-        parentId={live().parent ?? ""}
-        blockedBy={live().blockedBy}
-        relations={live().relations ?? []}
-        tags={live().tags ?? []}
-        startAt={live().startAt}
-        dueAt={live().dueAt}
+        live={live()}
         allIssues={allIssues()}
         disabled={!open()}
+        ownerLabel={ownerLabel}
         fieldState={(f) => labeled().state(f)}
+        setLabel={setLabel}
         onOpen={props.onOpen}
-        onParent={(parent) => setLabel({ parent })}
-        onBlockedBy={(blockedBy) => setLabel({ blockedBy })}
-        onRelations={(relations) => setLabel({ relations })}
-        onTags={(tags) => setLabel({ tags })}
-        onStartAt={(startAt) => setLabel({ startAt })}
-        onDueAt={(dueAt) => setLabel({ dueAt })}
       />
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
         <Text class="text-sm text-muted tabular-nums">{dateClockText(props.issue.createdAt)}</Text>
