@@ -84,7 +84,9 @@ export function DictateButton(props: { dictate: Dictation; testid: string; disab
           accessibilityLabel={t("web.voice.voice.dictate.start")}
           tooltip={<Bubble text={t("web.voice.voice.dictate.start")} />}
           disabled={props.disabled}
-          onPress={() => void props.dictate.toggle()}
+          onPress={() => {
+            if (props.disabled !== true) void props.dictate.toggle();
+          }}
           class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus ${
             props.disabled === true ? "opacity-50" : "active:translate-y-px"
           } ${props.class ?? ""}`}
