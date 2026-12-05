@@ -1116,9 +1116,10 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   expect(app.count("id:chat-tool-3")).toBe(1);
   await app.press("id:chat-tool-toggle-3");
   await host.pump(app);
+  expect(app.texts()).toContain(t("web.shell.chat.toolVerbEdit"));
   expect(app.texts()).toContain("path:");
   expect(app.texts()).toContain("crates/runtime/src/oar/acp/mod.rs");
-  expect(app.texts()).toContain(t("web.shell.chat.toolOutput"));
+  expect(app.texts()).toContain("updated 42 lines");
 
   // Failed tool calls auto-expand their input/output details immediately.
   const ws1Step6 = {
@@ -2261,7 +2262,6 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
   await app.press("id:chat-activity-toggle-g:2");
   await app.press("id:chat-tool-toggle-3");
   await host.pump(app);
-  expect(app.texts()).not.toContain(t("web.shell.chat.toolInput"));
   expect(app.texts()).toContain("Simplify Content Hub");
 });
 

@@ -663,7 +663,7 @@ pub fn tool_action(name: &str, input: &serde_json::Value) -> ToolAction {
         match kind {
             "execute" => return ToolAction::RunCommand,
             "read" => return ToolAction::ReadFile,
-            "edit" | "delete" | "move" => return ToolAction::EditFile,
+            "edit" | "write" | "append" | "delete" | "move" => return ToolAction::EditFile,
             "search" => return ToolAction::Search,
             "fetch" => return ToolAction::Web,
             _ => {}
@@ -680,6 +680,10 @@ pub fn tool_action(name: &str, input: &serde_json::Value) -> ToolAction {
         | "apply_patch"
         | "fileChange"
         | "edit"
+        | "edit_file"
+        | "write"
+        | "write_file"
+        | "create_file"
         | "delete"
         | "move"
         | "write_to_file"

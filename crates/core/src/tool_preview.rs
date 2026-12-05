@@ -42,18 +42,24 @@ fn non_empty(s: Option<String>) -> Option<String> {
 pub fn tool_preview(tool: Option<&str>, input: Option<&str>, output: Option<&str>, ok: Option<bool>) -> Option<ToolPreview> {
     let obj = input_object(input)?;
     let tool = tool.unwrap_or("");
+    let kind = obj.get("kind").and_then(Value::as_str);
     match tool {
-        "Edit" | "str_replace_based_edit_tool" => edit_preview(&obj),
-        "MultiEdit" => multi_edit_preview(&obj),
-        "Write" => write_preview(&obj),
+        "Edit" | "edit_file" | "edit" | "str_replace_based_edit_tool" | "replace_file_content" => multi_edit_preview(&obj).or_else(|| edit_preview(&obj)),
+        "MultiEdit" | "multi_replace_file_content" => multi_edit_preview(&obj).or_else(|| edit_preview(&obj)),
+        "Write" | "write_file" | "write" | "write_to_file" | "create_file" => write_preview(&obj),
         "NotebookEdit" => notebook_preview(&obj),
-        "Bash" | "shell" | "exec_command" | "run_terminal_cmd" => command_preview(&obj, output, ok),
+        "Bash" | "bash" | "shell" | "exec_command" | "run_terminal_cmd" | "run_command" | "RunCommand" | "execute" => command_preview(&obj, output, ok),
         "BashOutput" | "KillShell" | "KillBash" => shell_preview(&obj, output, ok),
         "Task" | "Agent" => subagent_preview(&obj),
         "ExitPlanMode" => plan_preview(&obj, output, ok),
         "WebFetch" | "web_fetch" | "fetch" | "read_url_content" => web_preview(&obj, output, ok, false),
         "WebSearch" | "web_search" | "webSearch" | "search_web" => web_preview(&obj, output, ok, true),
-        name => mcp_preview(name, &obj),
+        name => match kind {
+            Some("edit") => multi_edit_preview(&obj).or_else(|| edit_preview(&obj)),
+            Some("write" | "append") => write_preview(&obj),
+            Some("execute") => command_preview(&obj, output, ok),
+            _ => mcp_preview(name, &obj),
+        },
     }
 }
 
@@ -65,10 +71,13 @@ pub fn permission_preview(tool: &str, input: Option<&str>) -> Option<ToolPreview
         return Some(preview);
     }
     let obj = input_object(input)?;
-    if matches!(tool, "Read" | "NotebookRead" | "LS" | "Glob")
-        && let Some(path) = text_field(&obj, &["file_path", "notebook_path", "path"])
+    let kind_is_read = obj.get("kind").and_then(Value::as_str) == Some("read");
+    if (kind_is_read || matches!(tool, "Read" | "read_file" | "read" | "view_file" | "NotebookRead" | "LS" | "Glob"))
+        && let Some(path) = edit_path(&obj)
     {
-        let line = obj.get("offset").and_then(Value::as_i64).filter(|n| *n > 0);
+        let line = ["StartLine", "start_line", "startLine", "line", "offset"]
+            .iter()
+            .find_map(|k| obj.get(*k).and_then(Value::as_i64).filter(|n| *n > 0));
         return Some(ToolPreview::Read { path, line });
     }
     let fields = input_fields(&obj);
@@ -353,13 +362,26 @@ fn edit_preview_of(path: String, pairs: &[(String, String)]) -> Option<ToolPrevi
 }
 
 fn edit_pair(obj: &Map<String, Value>) -> Option<(String, String)> {
-    let old = text_field(obj, &["old_string", "old_str"])?;
-    let new = text_field(obj, &["new_string", "new_str"]).unwrap_or_default();
+    let old = text_field(obj, &["old_string", "old_str", "Target", "TargetContent", "old_text", "oldText"])?;
+    let new = text_field(obj, &["new_string", "new_str", "Replacement", "ReplacementContent", "new_text", "newText"]).unwrap_or_default();
     Some((old, new))
 }
 
 fn edit_path(obj: &Map<String, Value>) -> Option<String> {
-    non_empty(text_field(obj, &["file_path", "path", "notebook_path"]))
+    non_empty(text_field(
+        obj,
+        &[
+            "file_path",
+            "path",
+            "Path",
+            "filePath",
+            "TargetFile",
+            "targetFile",
+            "AbsolutePath",
+            "absolutePath",
+            "notebook_path",
+        ],
+    ))
 }
 
 fn edit_preview(obj: &Map<String, Value>) -> Option<ToolPreview> {
@@ -372,6 +394,8 @@ fn multi_edit_preview(obj: &Map<String, Value>) -> Option<ToolPreview> {
     let path = edit_path(obj)?;
     let pairs: Vec<(String, String)> = obj
         .get("edits")
+        .or_else(|| obj.get("Edits"))
+        .or_else(|| obj.get("ReplacementChunks"))
         .and_then(Value::as_array)?
         .iter()
         .filter_map(|e| e.as_object().and_then(edit_pair))
@@ -401,8 +425,26 @@ fn added_file_preview(path: String, content: &str) -> ToolPreview {
 
 fn write_preview(obj: &Map<String, Value>) -> Option<ToolPreview> {
     let path = edit_path(obj)?;
-    let content = text_field(obj, &["content"]).unwrap_or_default();
-    Some(added_file_preview(path, &content))
+    let content = text_field(obj, &["content", "Content", "CodeContent"]).unwrap_or_default();
+    let append = obj.get("Append").and_then(Value::as_bool) == Some(true) || obj.get("kind").and_then(Value::as_str) == Some("append");
+    match added_file_preview(path, &content) {
+        ToolPreview::Edit {
+            path,
+            patch,
+            added,
+            removed,
+            rows,
+            ..
+        } => Some(ToolPreview::Edit {
+            path,
+            patch,
+            added,
+            removed,
+            rows,
+            created: !append,
+        }),
+        other => Some(other),
+    }
 }
 
 fn notebook_preview(obj: &Map<String, Value>) -> Option<ToolPreview> {
@@ -454,7 +496,7 @@ fn split_exit_code(output: &str) -> (Option<i64>, String) {
 }
 
 fn command_preview(obj: &Map<String, Value>, output: Option<&str>, ok: Option<bool>) -> Option<ToolPreview> {
-    let command = match obj.get("command").or_else(|| obj.get("cmd")) {
+    let command = match obj.get("command").or_else(|| obj.get("CommandLine")).or_else(|| obj.get("cmd")) {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(parts)) => parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
         _ => return None,
@@ -468,8 +510,8 @@ fn command_preview(obj: &Map<String, Value>, output: Option<&str>, ok: Option<bo
     };
     Some(finish_command(
         command,
-        non_empty(text_field(obj, &["cwd", "workdir", "Cwd"])),
-        non_empty(text_field(obj, &["description"])),
+        non_empty(text_field(obj, &["cwd", "workdir", "Cwd", "WorkDir"])),
+        non_empty(text_field(obj, &["description", "toolSummary"])),
         background,
         shell,
         raw,
@@ -1067,5 +1109,41 @@ mod tests {
         let json_out = prepare_tool_output_code(r#"{"ok": true}"#, "Run check", None).expect("json");
         assert_eq!(json_out.language.as_deref(), Some("json"));
         assert_eq!(prepare_tool_output_code("plain text output", "Run check", None), None);
+    }
+
+    #[test]
+    fn file_edit_write_and_run_command_schemas_project_patches_and_terminal_blocks() {
+        let edit_input = r#"{"Path":"src/a.rs","Target":"let x = 1;","Replacement":"let x = 2;","kind":"edit"}"#;
+        assert!(matches!(
+            tool_preview(Some("File"), Some(edit_input), None, Some(true)),
+            Some(ToolPreview::Edit { ref path, added: 1, removed: 1, created: false, .. }) if path == "src/a.rs"
+        ));
+
+        let multi_edit_input = r#"{"Path":"src/b.rs","Edits":[{"Target":"a","Replacement":"b"},{"Target":"c","Replacement":"d"}]}"#;
+        assert!(matches!(
+            tool_preview(Some("edit_file"), Some(multi_edit_input), None, Some(true)),
+            Some(ToolPreview::Edit { ref path, added: 2, removed: 2, created: false, .. }) if path == "src/b.rs"
+        ));
+
+        let write_input = r#"{"Path":"src/new.rs","Content":"fn a() {}\nfn b() {}\n","kind":"write"}"#;
+        assert!(matches!(
+            tool_preview(Some("File"), Some(write_input), None, Some(true)),
+            Some(ToolPreview::Edit { ref path, added: 2, removed: 0, created: true, .. }) if path == "src/new.rs"
+        ));
+
+        let cmd_input = r#"{"CommandLine":"cargo test -p vibevalley-core","WorkDir":"/repo"}"#;
+        assert!(matches!(
+            tool_preview(Some("run_command"), Some(cmd_input), Some("ok\n"), Some(true)),
+            Some(ToolPreview::Command { ref command, exit_code: Some(0), .. }) if command == "cargo test -p vibevalley-core"
+        ));
+
+        let read_input = r#"{"Path":"/Users/me/work/repo/scripts/release/regression.ts","StartLine":1,"EndLine":120,"kind":"read"}"#;
+        assert_eq!(
+            permission_preview("File", Some(read_input)),
+            Some(ToolPreview::Read {
+                path: "/Users/me/work/repo/scripts/release/regression.ts".into(),
+                line: Some(1),
+            })
+        );
     }
 }

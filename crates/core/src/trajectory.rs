@@ -20,8 +20,42 @@ const WATERFALL_RATIO_THRESHOLD: f64 = 8.0;
 const WATERFALL_MIN_RUN_SHARE: f64 = 0.08;
 /// A model turn that starts longer than this after it was asked was queued or paused; the wait is not model time.
 const MODEL_WAIT_LIMIT_MS: i64 = 30 * 60_000;
-const TOOL_INPUT_PATH_KEYS: [&str; 6] = ["path", "file_path", "filePath", "TargetFile", "AbsolutePath", "file"];
-const TOOL_INPUT_LINE_KEYS: [&str; 5] = ["line", "start_line", "StartLine", "lineNumber", "offset"];
+const TOOL_INPUT_PATH_KEYS: [&str; 10] = [
+    "path",
+    "Path",
+    "file_path",
+    "filePath",
+    "TargetFile",
+    "targetFile",
+    "AbsolutePath",
+    "absolutePath",
+    "notebook_path",
+    "file",
+];
+const TOOL_INPUT_LINE_KEYS: [&str; 6] = ["line", "start_line", "StartLine", "startLine", "lineNumber", "offset"];
+const READ_SCHEMA_REDUNDANT_KEYS: [&str; 21] = [
+    "path",
+    "Path",
+    "file_path",
+    "filePath",
+    "TargetFile",
+    "targetFile",
+    "AbsolutePath",
+    "absolutePath",
+    "notebook_path",
+    "file",
+    "StartLine",
+    "EndLine",
+    "start_line",
+    "end_line",
+    "startLine",
+    "endLine",
+    "line",
+    "lineNumber",
+    "offset",
+    "limit",
+    "kind",
+];
 
 #[derive(Deserialize)]
 struct ScaffoldAsset {
@@ -653,12 +687,14 @@ fn first_positive_int(obj: &serde_json::Map<String, serde_json::Value>, keys: &[
 pub fn extract_tool_target(action: Option<ToolAction>, tool: Option<&str>, input: Option<&str>, text: &str) -> Option<ToolTarget> {
     let mut found_path: Option<String> = None;
     let mut found_line: Option<i64> = None;
+    let mut input_kind: Option<String> = None;
 
     if let Some(raw) = input
         && let Ok(obj) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw)
     {
         found_path = first_string_field(&obj, &TOOL_INPUT_PATH_KEYS);
         found_line = first_positive_int(&obj, &TOOL_INPUT_LINE_KEYS);
+        input_kind = first_string_field(&obj, &["kind"]).map(|k| k.to_ascii_lowercase());
     }
 
     if found_path.is_none()
@@ -681,7 +717,9 @@ pub fn extract_tool_target(action: Option<ToolAction>, tool: Option<&str>, input
 
     let path = found_path?;
     let tool_lower = tool.unwrap_or("").to_lowercase();
+    let kind_is_edit = matches!(input_kind.as_deref(), Some("edit" | "write" | "append" | "delete" | "move"));
     let can_diff = action == Some(ToolAction::EditFile)
+        || kind_is_edit
         || tool_lower.contains("edit")
         || tool_lower.contains("write")
         || tool_lower.contains("replace")
@@ -1025,6 +1063,19 @@ fn subagent_item(steps: &[SessionEvent], roots: &[Option<usize>], at: usize) -> 
     }
 }
 
+/// Compacts deep absolute filesystem paths (e.g. `/Users/me/work/repo/scripts/release/regression.ts`)
+/// to their trailing 3 segments for compact tool headlines while leaving relative paths untouched.
+fn display_tool_path(path: &str) -> String {
+    if !path.starts_with('/') {
+        return path.to_string();
+    }
+    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() <= 4 {
+        return path.to_string();
+    }
+    parts[parts.len() - 3..].join("/")
+}
+
 /// Extracts scannable headline, formatted input, and output line count for a tool step.
 pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
     let raw = step.input().map_or("", str::trim);
@@ -1085,15 +1136,35 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
     } else if matches!(step.action(), Some(ToolAction::ReadFile | ToolAction::EditFile))
         && let Some(t) = &target
     {
-        let start_line = t
-            .line
-            .or_else(|| obj.as_ref().and_then(|m| first_positive_int(m, &["StartLine", "start_line", "line"])));
-        let end_line = obj.as_ref().and_then(|m| first_positive_int(m, &["EndLine", "end_line"]));
+        let start_line = t.line.or_else(|| obj.as_ref().and_then(|m| first_positive_int(m, &TOOL_INPUT_LINE_KEYS)));
+        let end_line = obj.as_ref().and_then(|m| {
+            first_positive_int(m, &["EndLine", "end_line", "endLine"]).or_else(|| {
+                let limit = first_positive_int(m, &["limit"])?;
+                let start = start_line.unwrap_or(1);
+                Some(start.saturating_add(limit.saturating_sub(1)))
+            })
+        });
+        let shown = display_tool_path(&t.path);
         headline = match (start_line, end_line) {
-            (Some(s), Some(e)) if e > s => format!("{}:{s}-{e}", t.path),
-            (Some(s), _) => format!("{}:{s}", t.path),
-            _ => t.path.clone(),
+            (Some(s), Some(e)) if e > s => format!("{shown}:{s}-{e}"),
+            (Some(s), _) => format!("{shown}:{s}"),
+            (None, Some(e)) => format!("{shown}:1-{e}"),
+            _ => shown,
         };
+        if step.action() == Some(ToolAction::ReadFile)
+            && let Some(m) = &obj
+        {
+            let extra: serde_json::Map<String, serde_json::Value> = m
+                .iter()
+                .filter(|(k, _)| !READ_SCHEMA_REDUNDANT_KEYS.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            formatted_input = if extra.is_empty() {
+                String::new()
+            } else {
+                serde_json::to_string_pretty(&extra).unwrap_or_default()
+            };
+        }
     } else if step.action() == Some(ToolAction::Web)
         && let Some(m) = &obj
         && let Some(web_target) = first_string_field(m, &["url", "Url", "query", "Query"])
@@ -1874,5 +1945,28 @@ mod tests {
             panic!("an Edit projects a patch");
         };
         assert_eq!((added, removed), (1, 1));
+    }
+
+    #[test]
+    fn regression_pascal_case_file_read_formats_compact_path_and_line_range_without_redundant_json() {
+        let ev = tool_call_step(
+            9,
+            Some(ToolAction::ReadFile),
+            Some("read_file"),
+            Some(r#"{"EndLine":120,"Path":"/Users/lucasay/orca/projects/vibevalley/scripts/release/regression.ts","StartLine":1,"kind":"read"}"#),
+            Some(true),
+            None,
+        );
+        let entry = chat_tool_entry(&ev);
+        assert_eq!(
+            entry.target,
+            Some(ToolTarget {
+                path: "/Users/lucasay/orca/projects/vibevalley/scripts/release/regression.ts".into(),
+                line: Some(1),
+                can_diff: false,
+            })
+        );
+        assert_eq!(entry.details.headline, "scripts/release/regression.ts:1-120");
+        assert!(entry.details.formatted_input.is_empty());
     }
 }

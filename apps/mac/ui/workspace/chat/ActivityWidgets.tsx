@@ -32,6 +32,45 @@ function compactInputFields(raw: string): readonly { readonly key: string; reado
   return coreBridge()?.parseCompactInputFields?.(raw) ?? undefined;
 }
 
+/** Short localized verb for file/search/web tool rows (`读`, `改`, `写`, `搜`…). */
+function toolOperationVerb(
+  step: Extract<SessionEvent, { type: "tool/call" }>,
+  editPreview: Extract<ToolPreview, { kind: "edit" }> | undefined,
+): string | undefined {
+  const toolLower = (step.tool ?? "").toLowerCase();
+  const rawInput = step.input?.trim();
+  let kind: string | undefined;
+  if (rawInput && rawInput.startsWith("{")) {
+    const m = /"kind"\s*:\s*"([a-zA-Z_-]+)"/u.exec(rawInput);
+    if (m) kind = m[1].toLowerCase();
+  }
+  switch (step.action) {
+    case "read_file":
+      return t("web.shell.chat.toolVerbRead");
+    case "edit_file":
+      if (kind === "delete" || toolLower === "delete") return t("web.shell.chat.toolVerbDelete");
+      if (kind === "move" || toolLower === "move") return t("web.shell.chat.toolVerbMove");
+      if (kind === "append") return t("web.shell.chat.toolVerbAppend");
+      if (
+        editPreview?.created === true ||
+        kind === "write" ||
+        toolLower === "write" ||
+        toolLower === "write_file" ||
+        toolLower === "write_to_file" ||
+        toolLower === "create_file"
+      ) {
+        return t("web.shell.chat.toolVerbWrite");
+      }
+      return t("web.shell.chat.toolVerbEdit");
+    case "search":
+      return t("web.shell.chat.toolVerbSearch");
+    case "web":
+      return t("web.shell.chat.toolVerbWeb");
+    default:
+      return undefined;
+  }
+}
+
 function actionIconFor(action: ToolAction | undefined): IconName {
   if (action !== undefined && action in actionIcon) return actionIcon[action];
   return "bolt";
@@ -179,7 +218,8 @@ export function ToolCallCard(props: {
     const p = preview();
     return p?.kind === "mcp" ? p : undefined;
   });
-  /** What the row is called: a plan by what became of it, an MCP call by its server and tool, else the action. */
+  /** What the row is called: a plan by what became of it, an MCP call by its server and tool, else a concise verb or tool name. */
+  const verb = computed(() => toolOperationVerb(props.step, edit()));
   const label = () => {
     const p = plan();
     if (p !== undefined) {
@@ -194,10 +234,11 @@ export function ToolCallCard(props: {
     }
     const m = mcp();
     if (m !== undefined) return `${m.server} · ${m.tool}`;
-    return todo() !== undefined ? t("web.shell.chat.todoToolLabel") : (props.step.actionText ?? props.step.tool ?? "");
+    if (todo() !== undefined) return t("web.shell.chat.todoToolLabel");
+    return verb() ?? props.step.actionText ?? props.step.tool ?? "";
   };
-  // A plain action with something to show says what it is by its icon; plans, MCP calls and checklists keep their names.
-  const iconSays = () => plan() === undefined && mcp() === undefined && todo() === undefined && details().headline !== "";
+  // Shell commands already carry a `$` prompt in their headline; file/search/web rows show their concise verb (`读`/`改`/`写`/`搜`).
+  const iconSays = () => plan() === undefined && mcp() === undefined && todo() === undefined && verb() === undefined && details().headline !== "";
   const embedded = () => props.embedded === true;
   const running = () => props.step.ok === undefined;
   const denied = () => props.denied === true;
@@ -339,16 +380,13 @@ export function ToolCallCard(props: {
                                           <If
                                             when={compactFields()}
                                             else={
-                                              <View class="gap-0.5">
-                                                <View class="flex-row items-center justify-between gap-2">
-                                                  <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
-                                                  <CopyTextButton text={details().formattedInput} />
-                                                </View>
-                                                <Scroll class={inputBoxClass()}>
+                                              <View class="flex-row items-start gap-1.5 rounded-md bg-side/60 px-2 py-1.5">
+                                                <Scroll class={`min-w-0 flex-1 ${inputBoxClass()}`}>
                                                   <Text class={`font-mono text-xs leading-4 select-text ${embedded() ? "text-muted" : "text-code-ink"}`}>
                                                     {details().formattedInput.trim()}
                                                   </Text>
                                                 </Scroll>
+                                                <CopyTextButton text={details().formattedInput} />
                                               </View>
                                             }
                                           >
@@ -385,32 +423,36 @@ export function ToolCallCard(props: {
                                         );
                                         return (
                                           <View class="gap-1">
-                                            <View class="flex-row items-center justify-between gap-2">
-                                              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                                                <Text class={`shrink-0 text-2xs font-semibold ${failed() ? "text-berry" : "text-muted"}`}>
-                                                  {t("web.shell.chat.toolOutput")}
-                                                </Text>
-                                                <If when={details().outputLines > 0}>
-                                                  <Text class="shrink-0 text-2xs text-faint tabular-nums">
-                                                    {t("web.shell.chat.toolLines", { n: details().outputLines })}
-                                                  </Text>
-                                                </If>
-                                                <If when={highlighted()?.meta}>
-                                                  {(m) => <Text class="min-w-0 truncate text-2xs text-faint tabular-nums">{m()}</Text>}
+                                            <If when={highlighted()?.meta !== undefined || details().outputLines > 1}>
+                                              <View class="flex-row items-center justify-between gap-2">
+                                                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                                                  <If when={highlighted()?.meta}>
+                                                    {(m) => <Text class="min-w-0 truncate text-2xs text-faint tabular-nums">{m()}</Text>}
+                                                  </If>
+                                                  <If when={highlighted()?.meta === undefined && details().outputLines > 1}>
+                                                    <Text class="shrink-0 text-2xs text-faint tabular-nums">
+                                                      {t("web.shell.chat.toolLines", { n: details().outputLines })}
+                                                    </Text>
+                                                  </If>
+                                                </View>
+                                                <If when={highlighted() === undefined}>
+                                                  <CopyTextButton text={out()} />
                                                 </If>
                                               </View>
-                                              <If when={highlighted() === undefined}>
-                                                <CopyTextButton text={out()} />
-                                              </If>
-                                            </View>
+                                            </If>
                                             <If
                                               when={highlighted()}
                                               else={
-                                                <Scroll class={outputBoxClass()}>
-                                                  <Text class={`font-mono text-xs leading-4 select-text ${failed() ? "text-berry" : "text-ink"}`}>
-                                                    {out().trimEnd()}
-                                                  </Text>
-                                                </Scroll>
+                                                <View class={`flex-row items-start gap-1.5 ${outputBoxClass()}`}>
+                                                  <Scroll class="min-w-0 flex-1">
+                                                    <Text class={`font-mono text-xs leading-4 select-text ${failed() ? "text-berry" : "text-ink"}`}>
+                                                      {out().trimEnd()}
+                                                    </Text>
+                                                  </Scroll>
+                                                  <If when={details().outputLines <= 1}>
+                                                    <CopyTextButton text={out()} />
+                                                  </If>
+                                                </View>
                                               }
                                             >
                                               {(hi) => (
@@ -528,16 +570,18 @@ export function ActivityGroup(props: {
         class="min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
         <DisclosureChevron open={open()} />
-        <If
-          when={running()}
-          else={
-            <If when={failed()} else={<Icon name="check" size={12} tone="ok-ink" />}>
-              <Icon name="cross" size={12} tone="berry" />
-            </If>
-          }
-        >
-          <WorkingSpinner size={12} />
-        </If>
+        <View class="size-3.5 shrink-0 items-center justify-center">
+          <If
+            when={running()}
+            else={
+              <If when={failed()} else={<Icon name="check" size={12} tone="ok-ink" />}>
+                <Icon name="cross" size={12} tone="berry" />
+              </If>
+            }
+          >
+            <WorkingSpinner size={12} />
+          </If>
+        </View>
         <ShimmerText
           text={label()}
           active={running()}
@@ -560,12 +604,18 @@ export function ActivityGroup(props: {
       </View>
 
       <If when={!open() && props.item.summary.latestCommand !== undefined}>
-        <View testID={`chat-activity-latest-cmd-${props.item.key}`} class="ml-2.5 flex-row items-center gap-1.5 border-l border-line py-0.5 pr-2 pl-2.5">
-          <Icon
-            name="terminal"
-            size={11}
-            tone={props.item.summary.latestCommand?.failed === true ? "berry" : props.item.summary.latestCommand?.running === true ? "water" : "muted"}
-          />
+        <View
+          testID={`chat-activity-latest-cmd-${props.item.key}`}
+          class="ml-3 flex-row items-center gap-1.5 border-l border-line py-0.5 pr-2"
+          style={{ paddingLeft: 11 }}
+        >
+          <View class="size-3.5 shrink-0 items-center justify-center">
+            <Icon
+              name="terminal"
+              size={12}
+              tone={props.item.summary.latestCommand?.failed === true ? "berry" : props.item.summary.latestCommand?.running === true ? "water" : "muted"}
+            />
+          </View>
           <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${props.item.summary.latestCommand?.failed === true ? "text-berry" : "text-muted"}`}>
             {`$ ${props.item.summary.latestCommand?.command ?? ""}`}
           </Text>
@@ -585,7 +635,7 @@ export function ActivityGroup(props: {
       </If>
 
       <If when={!open() && props.item.summary.editedFiles.length > 0}>
-        <View class="ml-2.5 border-l border-line py-0.5 pr-2 pl-2.5">
+        <View class="ml-3 border-l border-line py-0.5 pr-2" style={{ paddingLeft: 7 }}>
           <Each of={props.item.summary.editedFiles} key={(f) => f.path}>
             {(hit) => {
               const dirOf = (p: string) => {
@@ -594,7 +644,9 @@ export function ActivityGroup(props: {
               };
               const row = (
                 <View class="min-h-7 flex-row items-center gap-1.5 rounded-sm px-1 hover:bg-hover">
-                  <Icon name="edit" size={12} tone="muted" />
+                  <View class="size-3.5 shrink-0 items-center justify-center">
+                    <Icon name="edit" size={12} tone="muted" />
+                  </View>
                   <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{hit().path}</Text>
                   <View class="shrink-0 flex-row items-center gap-0.5">
                     <ShellIconButton
@@ -653,7 +705,7 @@ export function ActivityGroup(props: {
       </If>
 
       <If when={open()}>
-        <View testID={`chat-activity-steps-${props.item.key}`} class="ml-2.5 border-l border-line py-0.5 pl-1">
+        <View testID={`chat-activity-steps-${props.item.key}`} class="ml-3 border-l border-line py-0.5" style={{ paddingLeft: 3 }}>
           <Each of={props.item.steps} key={(entry) => entry.step.seq}>
             {(entry, index) => (
               <View testID={`chat-step-${entry().step.seq}`}>
