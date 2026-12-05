@@ -6,12 +6,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use url::Url;
-use vibevalley_kit::stream::{self, StreamExt as _};
+use v_net::stream::{self, StreamExt as _};
 
 use super::fetch::{FetchedDocument, WebFetchTool};
 use super::search::{SearchResultItem, WebSearchTool};
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
-use vibevalley_kit::task::QuotaPool;
+use v_core::task::QuotaPool;
 use vibevalley_oar::BoxFuture;
 
 const MAX_CONCURRENT_REQUESTS: usize = 4;

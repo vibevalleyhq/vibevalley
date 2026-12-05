@@ -1,7 +1,7 @@
 use std::ops::{Deref, DerefMut};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use vibevalley_kit::db::{FromSqlValue, IntoSqlVal, QbError, SqlNullKind, SqlNullType, SqlRow, SqlVal};
+use v_db::{FromSqlValue, IntoSqlVal, QbError, SqlNullKind, SqlNullType, SqlRow, SqlVal};
 
 use crate::db::error::{DbError, DbResult};
 
@@ -98,11 +98,11 @@ impl<T: DeserializeOwned> FromSqlValue for DbJson<T> {
 }
 
 pub(crate) fn db_json<T: Serialize>(value: &T) -> DbResult<String> {
-    vibevalley_kit::db::schema::encode_json(value).map_err(|e| DbError::custom(e.0))
+    v_db::schema::encode_json(value).map_err(|e| DbError::custom(e.0))
 }
 
 pub(crate) fn read_db_json<T: DeserializeOwned>(s: String) -> DbResult<T> {
-    vibevalley_kit::db::schema::decode_json(&s).map_err(|err| {
+    v_db::schema::decode_json(&s).map_err(|err| {
         tracing::error!(type_name = std::any::type_name::<T>(), error = %err, "failed to decode JSON database column");
         DbError::custom(err.0)
     })

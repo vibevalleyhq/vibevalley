@@ -104,7 +104,7 @@ impl ModelClient for MockModel {
                     if let Some(tx) = &self.entered {
                         let _ = tx.send(());
                     }
-                    let _ = vibevalley_kit::task::timeout(WAIT, cancel.cancelled()).await;
+                    let _ = v_core::task::timeout(WAIT, cancel.cancelled()).await;
                     Err(BrainError::Cancelled)
                 }
             }
@@ -183,7 +183,7 @@ impl Tool for BlockingCounterTool {
                 if let Some(tx) = &self.entered {
                     let _ = tx.send(());
                 }
-                let _ = vibevalley_kit::task::timeout(WAIT, ctx.cancel.cancelled()).await;
+                let _ = v_core::task::timeout(WAIT, ctx.cancel.cancelled()).await;
                 return ToolOutput::error("cancelled");
             }
             ToolOutput::ok(self.output.clone())
@@ -224,7 +224,7 @@ async fn row1_generate_crash_before_commit_retries_and_crash_after_next_phase_sk
             .await
             .unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv, "deepseek-flash", "req-1", "hi", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -331,7 +331,7 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
         }));
         harness.attach_worker(&conv_a, Arc::new(b), Arc::new(|_| {})).await.unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv_a, "deepseek-flash", "req-a", "run safe", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -380,7 +380,7 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
         }));
         harness.attach_worker(&conv_b, Arc::new(b), Arc::new(|_| {})).await.unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv_b, "deepseek-flash", "req-b", "loop crash", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, enter_b_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, enter_b_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -399,7 +399,7 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
             output: String::new(),
         }));
         harness.attach_worker(&conv_b, Arc::new(b), Arc::new(|_| {})).await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, enter_b_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, enter_b_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -564,7 +564,7 @@ async fn row3_unsafe_tool_crash_blocks_replay_and_reports_git_status() {
         }));
         harness.attach_worker(&conv, Arc::new(b), Arc::new(|_| {})).await.unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv, "deepseek-flash", "req-3", "write file", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -656,7 +656,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
         }));
         harness.attach_worker(&conv_a, Arc::new(b), Arc::new(|_| {})).await.unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv_a, "deepseek-flash", "req-s", "run two", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
         let conv_a_s = conv_a.clone();
         store
             .write(move |tx| Box::pin(async move { inbox::submit_steer(tx, &conv_a_s, "steer-1", "pivot immediately").await }))
@@ -727,7 +727,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
             Box::pin(async move {
                 let _ = self.0.send(());
                 let mut rx = self.1.lock().await;
-                let _ = vibevalley_kit::task::timeout(WAIT, rx.recv()).await;
+                let _ = v_core::task::timeout(WAIT, rx.recv()).await;
                 ToolOutput::ok("released")
             })
         }
@@ -740,7 +740,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
     b.tools.push(Box::new(GateTool(in_tx, tokio::sync::Mutex::new(gate_rx))));
     harness_b.attach_worker(&conv_b, Arc::new(b), Arc::new(|_| {})).await.unwrap();
     let (primary_sub, task_b, _) = submit_prompt(&harness_b, &conv_b, "deepseek-flash", "req-fu", "first", "sys").await.unwrap();
-    vibevalley_kit::task::timeout(WAIT, in_rx.recv()).await.unwrap().unwrap();
+    v_core::task::timeout(WAIT, in_rx.recv()).await.unwrap().unwrap();
     let conv_b_fu = conv_b.clone();
     let (fu_sub, _) = store_b
         .write(move |tx| Box::pin(async move { inbox::submit_follow_up(tx, &conv_b_fu, "fu-1", "second", None).await }))
@@ -793,7 +793,7 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
         }));
         harness.attach_worker(&conv, Arc::new(b), Arc::new(|_| {})).await.unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv, "deepseek-flash", "req-5", "delegate", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, entered_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -879,7 +879,7 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
     let (_, task_abort, _) = submit_prompt(&harness_abort, &conv_abort, "deepseek-flash", "req-ab", "abort me", "sys")
         .await
         .unwrap();
-    vibevalley_kit::task::timeout(WAIT, enter_ab_rx.recv()).await.unwrap().unwrap();
+    v_core::task::timeout(WAIT, enter_ab_rx.recv()).await.unwrap().unwrap();
     harness_abort.abort_conversation(&conv_abort).await.unwrap();
     let done_abort = harness_abort.scheduler().wait(&task_abort.id, WAIT).await.unwrap();
     assert_eq!(done_abort.terminal_reason, "aborted");
@@ -1078,7 +1078,7 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
             .await
             .unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv_b, "deepseek-flash", "req-6b", "delegate", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, enter_b_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, enter_b_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();
@@ -1160,7 +1160,7 @@ async fn row7_codemode_crash_after_call1_replays_without_reexecuting_call1() {
         }));
         harness.attach_worker(&conv, Arc::new(b), Arc::new(|_| {})).await.unwrap();
         let (_, task, _) = submit_prompt(&harness, &conv, "deepseek-flash", "req-7", "run js", "sys").await.unwrap();
-        vibevalley_kit::task::timeout(WAIT, enter_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(WAIT, enter_rx.recv()).await.unwrap().unwrap();
         harness.close().await;
         drop(harness);
         store.close().await.unwrap();

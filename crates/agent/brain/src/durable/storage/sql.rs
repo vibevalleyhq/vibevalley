@@ -1,4 +1,4 @@
-//! Dual-backend SQL `StorageBackend` supporting SQLite and PostgreSQL via `vibevalley_kit::db`.
+//! Dual-backend SQL `StorageBackend` supporting SQLite and PostgreSQL via `v_core::db`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -6,9 +6,9 @@ use std::sync::Arc;
 use futures_util::FutureExt as _;
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard, mpsc};
-use vibevalley_kit::db::engine::{DbBackendKind, PostgresPoolConfig, SqlPool, SqlitePoolConfig, connect_sqlite_pool, connect_sqlite_url};
-use vibevalley_kit::db::qb::SqlTx;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
+use v_db::engine::{DbBackendKind, PostgresPoolConfig, SqlPool, SqlitePoolConfig, connect_sqlite_pool, connect_sqlite_url};
+use v_db::qb::SqlTx;
 
 use super::live::LiveHub;
 use super::ops;
@@ -55,7 +55,7 @@ struct SqlInner {
 impl Drop for SqlInner {
     fn drop(&mut self) {
         self.hub.mark_closed();
-        let _guard = vibevalley_kit::rt::handle().enter();
+        let _guard = v_core::rt::handle().enter();
         self.read_pool.get_mut().take();
         self.write_pool.get_mut().take();
     }
@@ -87,7 +87,7 @@ impl SqlStorage {
         #[cfg(feature = "postgres")]
         {
             let pg_cfg = durable_postgres_pool_config(url)?;
-            let pool = SqlPool::Postgres(vibevalley_kit::db::engine::connect_postgres_pool(&pg_cfg).await?);
+            let pool = SqlPool::Postgres(v_db::engine::connect_postgres_pool(&pg_cfg).await?);
             Self::init(pool, None, true, false, clock).await
         }
         #[cfg(not(feature = "postgres"))]
@@ -588,7 +588,7 @@ impl StorageWrite for SqlTxView<'_> {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_kit::db::engine::{
+    use v_db::engine::{
         DEFAULT_POSTGRES_ACQUIRE_TIMEOUT, DEFAULT_POSTGRES_IDLE_TIMEOUT, DEFAULT_POSTGRES_MAX_CONNECTIONS, DEFAULT_POSTGRES_MAX_LIFETIME,
         DEFAULT_POSTGRES_MIN_CONNECTIONS,
     };

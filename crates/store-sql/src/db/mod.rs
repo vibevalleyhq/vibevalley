@@ -25,6 +25,6 @@ pub use database::{
 pub(crate) use database::{begin_read_tx, begin_write_tx};
 pub use error::{DbError, DbResult, internal_db};
 pub use metrics::{DEFAULT_SLOW_QUERY_THRESHOLD, QueryMetrics, QueryStatsSnapshot, redact_sql_literals};
+pub use v_db::DbBackendKind as DbBackend;
+pub use v_db::tx::{EventTxBuilder, PostCommitHooks, TxBuilder, TxContext};
 pub use verify::{SchemaMismatchReport, TableDrift};
-pub use vibevalley_kit::db::DbBackendKind as DbBackend;
-pub use vibevalley_kit::db::tx::{EventTxBuilder, PostCommitHooks, TxBuilder, TxContext};

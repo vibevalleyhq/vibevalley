@@ -44,7 +44,7 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -54,10 +54,10 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
     app.set_mcp_url(door.clone());
     let call = |op: &str, p: Value| serde_json::to_value(app.router().call_as_sync(Caller::User, op, p)).unwrap();
     assert_eq!(call("repo.create", json!({ "name": "farm" }))["bizCode"], 0);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     // Created with the issue, embedded in its body, one pending row per standard.
     let made = call(
@@ -203,5 +203,5 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
     let on_board = crate::support::board_issue(board, &id).expect("on the board");
     assert_eq!(on_board.acceptance.map(|p| (p.passed, p.failed, p.total)), Some((1, 1, 3)));
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

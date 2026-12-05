@@ -1,6 +1,6 @@
 use serde_json::json;
-use vibevalley_kit::db::engine::{SqlitePoolConfig, connect_sqlite_pool};
-use vibevalley_kit::db::{SqlPool, exec_raw_sql, query_scalar, table};
+use v_db::engine::{SqlitePoolConfig, connect_sqlite_pool};
+use v_db::{SqlPool, exec_raw_sql, query_scalar, table};
 
 use super::*;
 

@@ -7,14 +7,14 @@ use std::time::Duration;
 use crate::now_ms as now;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use v_core::cache::LruCache;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
+use v_core::sync::Snapshot;
+use v_core::task::map_bounded;
+use v_core::time::DurationExt;
+use v_net::http::{HttpError, Method, client as http_client};
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::http::{HttpError, Method, client as http_client};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::Snapshot;
-use vibevalley_kit::task::map_bounded;
-use vibevalley_kit::time::DurationExt;
 use vibevalley_protocol::{GitHubAuthMode, GitHubStatus, PullRequestCapability, Secret};
 
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
@@ -47,7 +47,7 @@ pub(super) struct Run {
 const GH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 async fn run(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
-    let mut cmd = vibevalley_kit::process::command(program)
+    let mut cmd = v_core::process::command(program)
         .args(args)
         .envs(env.iter().copied())
         .timeout(GH_COMMAND_TIMEOUT);
@@ -135,9 +135,9 @@ impl std::fmt::Display for GitHubApiError {
 
 impl std::error::Error for GitHubApiError {}
 
-impl vibevalley_kit::core::fault::Reportable for GitHubApiError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        use vibevalley_kit::core::fault::ErrorClass;
+impl v_core::core::fault::Reportable for GitHubApiError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        use v_core::core::fault::ErrorClass;
         match self {
             Self::MissingToken | Self::Unauthorized => ErrorClass::Unauthorized,
             Self::Forbidden => ErrorClass::from_http_status(403),
@@ -151,7 +151,7 @@ impl vibevalley_kit::core::fault::Reportable for GitHubApiError {
 
 impl From<GitHubApiError> for vibevalley_protocol::ApiError {
     fn from(err: GitHubApiError) -> Self {
-        use vibevalley_kit::core::fault::Reportable as _;
+        use v_core::core::fault::Reportable as _;
         use vibevalley_protocol::BizCode;
         let code = match err {
             GitHubApiError::Network(_) => BizCode::BadGateway,
@@ -189,7 +189,7 @@ fn map_github_http_error(err: HttpError) -> GitHubApiError {
     }
 }
 
-/// Direct GitHub REST API client backed by [`vibevalley_kit::http::client`].
+/// Direct GitHub REST API client backed by [`v_net::http::client`].
 #[derive(Clone)]
 pub struct GitHubRest {
     api_base: String,
@@ -314,7 +314,7 @@ impl GhProbe {
             Self::Custom(f) => {
                 let f = f.clone();
                 let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-                vibevalley_kit::task::blocking(move || {
+                v_core::task::blocking(move || {
                     let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
                     f(&refs)
                 })
@@ -548,7 +548,7 @@ pub(super) async fn probe_single_capability(
     }
 
     let origin = if git {
-        vibevalley_git::read::remote_url(path, "origin")
+        v_core::git::read::remote_url(path, "origin")
             .ok()
             .flatten()
             .map(|u| github_origin(&u))

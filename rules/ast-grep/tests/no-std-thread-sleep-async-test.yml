@@ -1,7 +1,7 @@
 id: no-std-thread-sleep-async
 valid:
   - |
-    async fn wait() { vibevalley_kit::task::sleep(std::time::Duration::from_millis(5)).await; }
+    async fn wait() { v_core::task::sleep(std::time::Duration::from_millis(5)).await; }
   - |
     #[cfg(test)]
     mod tests {

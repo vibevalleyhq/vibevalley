@@ -1,5 +1,5 @@
-use vibevalley_kit::core::fault::{ErrorClass, Reportable};
-use vibevalley_kit::db::QbError;
+use v_core::core::fault::{ErrorClass, Reportable};
+use v_db::QbError;
 use vibevalley_protocol::{ApiError, BizCode};
 
 use crate::db::verify::SchemaMismatchReport;
@@ -126,20 +126,20 @@ impl Reportable for DbError {
     }
 }
 
-impl From<vibevalley_kit::db::DbEngineError> for DbError {
-    fn from(err: vibevalley_kit::db::DbEngineError) -> Self {
+impl From<v_db::DbEngineError> for DbError {
+    fn from(err: v_db::DbEngineError) -> Self {
         DbError::custom(err.to_string())
     }
 }
 
-impl From<vibevalley_kit::db::SeqError> for DbError {
-    fn from(err: vibevalley_kit::db::SeqError) -> Self {
+impl From<v_db::SeqError> for DbError {
+    fn from(err: v_db::SeqError) -> Self {
         DbError::custom(err.to_string())
     }
 }
 
-impl From<vibevalley_kit::queue::OutboxError> for DbError {
-    fn from(err: vibevalley_kit::queue::OutboxError) -> Self {
+impl From<v_core::queue::OutboxError> for DbError {
+    fn from(err: v_core::queue::OutboxError) -> Self {
         DbError::custom(err.to_string())
     }
 }

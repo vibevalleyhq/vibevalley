@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
+use v_core::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_protocol::Phase;
 
 use crate::agent::runtime::{Runtime, SessionLifecycleEvent};
@@ -126,7 +126,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
+            v_core::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
@@ -180,7 +180,7 @@ mod tests {
 
         runtime.session_engine().dismiss_with_close("w1", Some(SessionClose::Completed)).await.unwrap();
 
-        let left = vibevalley_kit::task::timeout(Duration::from_secs(2), events.recv())
+        let left = v_core::task::timeout(Duration::from_secs(2), events.recv())
             .await
             .expect("timed out waiting for SessionLifecycleEvent::Left")
             .unwrap();
@@ -198,7 +198,7 @@ mod tests {
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         while game.plays_snapshot().contains_key("w1") && tokio::time::Instant::now() < deadline {
-            vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
+            v_core::task::sleep(Duration::from_millis(10)).await;
         }
         assert!(!game.plays_snapshot().contains_key("w1"));
 

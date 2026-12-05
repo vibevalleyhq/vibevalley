@@ -1,13 +1,14 @@
 id: no-mutex-kit-cache
 language: Rust
 severity: error
-message: "Wrapping `LruCache` or `TtlCache` in a manual `Mutex`/`RwLock` is forbidden outside `crates/kit`; use `vibevalley_kit::cache::Cache` instead."
-note: "`vibevalley_kit::cache::Cache` encapsulates internal locking and provides `get_or_insert`, `remember`, `upsert_with`, and optional TTL without manual lock boilerplate."
+message: "Wrapping `LruCache` or `TtlCache` in a manual `Mutex`/`RwLock` is forbidden outside `v/`; use `v_core::cache::Cache` instead."
+note: "`v_core::cache::Cache` encapsulates internal locking and provides `get_or_insert`, `remember`, `upsert_with`, and optional TTL without manual lock boilerplate."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
   - "crates/rich/**"
   - "**/tests/**"
 rule:
@@ -25,10 +26,10 @@ rule:
         context: "type _T = RwLock<TtlCache<$$$>>;"
         selector: generic_type
     - pattern:
-        context: "type _T = vibevalley_kit::sync::Mutex<LruCache<$$$>>;"
+        context: "type _T = v_core::sync::Mutex<LruCache<$$$>>;"
         selector: generic_type
     - pattern:
-        context: "type _T = vibevalley_kit::sync::Mutex<TtlCache<$$$>>;"
+        context: "type _T = v_core::sync::Mutex<TtlCache<$$$>>;"
         selector: generic_type
     - pattern: "Mutex::new(LruCache::new($$$))"
     - pattern: "Mutex::new(TtlCache::new($$$))"

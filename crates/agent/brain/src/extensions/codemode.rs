@@ -184,7 +184,7 @@ mod tests {
     use std::collections::{BTreeMap, VecDeque};
     use std::sync::Arc;
     use std::time::Duration;
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
 
     use serde_json::{Value, json};
 

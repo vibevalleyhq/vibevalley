@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use vibevalley_kit::sync::Snapshot;
+use v_core::sync::Snapshot;
 use vibevalley_protocol::MemorySearch;
 
 use super::rules as m;

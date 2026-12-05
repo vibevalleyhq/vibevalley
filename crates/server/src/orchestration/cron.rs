@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use v_core::app::service;
+use v_core::sync::CancellationToken;
 use vibevalley_i18n::t;
-use vibevalley_kit::app::service;
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Caller, Cron, CronRequest, CronWhen, IssueMandate, IssueStatus, Millis, NoticeLevel};
 
 use super::connector::ConnectorWorkflow;
@@ -199,7 +199,7 @@ impl CronWorkflow {
                     biased;
                     () = cancel.cancelled() => break,
                     () = stop.cancelled() => break,
-                    () = vibevalley_kit::task::sleep(TICK) => {}
+                    () = v_core::task::sleep(TICK) => {}
                 }
             }
         }));
@@ -326,9 +326,9 @@ impl CronWorkflow {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
 
-    use vibevalley_kit::core::time::{Clock, ManualClock};
+    use v_core::core::time::{Clock, ManualClock};
     use vibevalley_oar::Registry;
     use vibevalley_protocol::{ConnectorID, CronWhenEvery, CronWhenOnce};
 
@@ -443,7 +443,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).await.unwrap();
         let clock = Arc::new(ManualClock::new(
-            vibevalley_kit::core::time::Clock::now_ms(&vibevalley_kit::core::time::SystemClock) - 15 * 60 * 1000,
+            v_core::core::time::Clock::now_ms(&v_core::core::time::SystemClock) - 15 * 60 * 1000,
         ));
         let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
         let ctx = Arc::new(Context::new(

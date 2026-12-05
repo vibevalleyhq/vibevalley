@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Entity, Subscription};
+use v_core::git::{Branch, Commit, LineChanges, Status, Worktree};
 use vibevalley_files::{FileIndex, Watcher};
-use vibevalley_git::{Branch, Commit, LineChanges, Status, Worktree};
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::HostedView;
@@ -264,7 +264,7 @@ impl Shell {
         F: std::future::Future<Output = R> + Send + 'static,
         T: FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     {
-        let task = vibevalley_kit::rt::current_or_global_handle().spawn(fut);
+        let task = v_core::rt::current_or_global_handle().spawn(fut);
         cx.spawn(async move |this, cx| {
             if let Ok(result) = task.await {
                 let _ = this.update(cx, |shell, cx| then(shell, result, cx));

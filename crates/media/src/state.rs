@@ -89,7 +89,7 @@ impl Phase {
     }
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn phase_to_media_phase(Phase) -> MediaPhase {
         Queued, Generating, Downloading, Ready, Failed, Unknown, Canceled, DownloadFailed
     }
@@ -100,7 +100,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn phase_to_understanding_phase(Phase) -> MediaUnderstandingPhase {
         Authorized, Queued, Uploading, Generating, Ready, Incomplete, Failed, Unknown, Canceled
     }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use vibevalley_kit::db::table;
+use v_db::table;
 use vibevalley_protocol::{Millis, RemoteDeviceSummary};
 
 use super::with_write_tx;

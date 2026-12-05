@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("note_version") -> Row {
         pub note_id: String,
         pub version: i64,

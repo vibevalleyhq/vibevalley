@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::{Value, json};
 use vibevalley_diorama::pick::pick;
@@ -142,7 +142,7 @@ impl RenderWorker {
         let expected_bytes = self.expected_bytes.clone();
         let busy = self.busy.clone();
         let alive = self.alive.clone();
-        vibevalley_kit::rt::current_or_global_handle().spawn_blocking(move || {
+        v_core::rt::current_or_global_handle().spawn_blocking(move || {
             struct BusyReset(Arc<AtomicBool>);
             impl Drop for BusyReset {
                 fn drop(&mut self) {
@@ -1495,7 +1495,7 @@ mod tests {
     #[test]
     fn gpu_renderer_skips_duplicate_frames_and_hibernates_and_resumes_cleanly() {
         let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
-        let Ok(mut scene) = vibevalley_kit::rt::block_on(DioramaScene::load(dist)) else {
+        let Ok(mut scene) = v_core::rt::block_on(DioramaScene::load(dist)) else {
             return;
         };
         scene.world.settle_all();

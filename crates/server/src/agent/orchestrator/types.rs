@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use tokio::sync::Notify;
-use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::Snapshot;
+use v_core::cache::LruCache;
+use v_core::sync::Mutex;
+use v_core::sync::Snapshot;
 
 use super::words::Source;
 use crate::agent::tool::Route;

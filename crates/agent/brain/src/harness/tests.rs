@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use std::time::Duration;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::{Value, json};
 
@@ -192,7 +192,7 @@ async fn harness_abort_cancels_active_generation_and_settles_unanswered() -> cra
             Box::pin(async move {
                 let _ = self.0.send(());
                 let mut rx = self.1.lock().await;
-                let _ = vibevalley_kit::task::timeout(Duration::from_secs(5), rx.recv()).await;
+                let _ = v_core::task::timeout(Duration::from_secs(5), rx.recv()).await;
                 Ok(Completion {
                     message: Message::assistant("never"),
                     finish: FinishReason::Stop,
@@ -212,7 +212,7 @@ async fn harness_abort_cancels_active_generation_and_settles_unanswered() -> cra
                 let mut rx = self.1.lock().await;
                 tokio::select! {
                     _ = cancel.cancelled() => {}
-                    _ = vibevalley_kit::task::timeout(Duration::from_secs(5), rx.recv()) => {}
+                    _ = v_core::task::timeout(Duration::from_secs(5), rx.recv()) => {}
                 }
                 if cancel.is_cancelled() {
                     return Err(crate::BrainError::Cancelled);
@@ -252,7 +252,7 @@ async fn harness_abort_cancels_active_generation_and_settles_unanswered() -> cra
             ..Default::default()
         })
         .await?;
-    vibevalley_kit::task::timeout(Duration::from_secs(2), started_rx.recv())
+    v_core::task::timeout(Duration::from_secs(2), started_rx.recv())
         .await
         .expect("model started")
         .expect("sender alive");

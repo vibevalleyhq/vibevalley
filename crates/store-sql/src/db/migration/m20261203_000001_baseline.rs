@@ -7,7 +7,7 @@
 //! All DDL statements use `IF NOT EXISTS` so running against an already up-to-date
 //! local dev/alpha database is idempotent.
 
-use vibevalley_kit::db::SqlMigration;
+use v_db::SqlMigration;
 
 pub const VERSION: &str = "m20261203_000001_baseline";
 

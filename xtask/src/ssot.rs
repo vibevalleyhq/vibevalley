@@ -1109,7 +1109,7 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
 
     let mut diagnostics = Vec::new();
 
-    let rust_files = collect_non_test_rust_files(root, &["crates", "apps"])?;
+    let rust_files = collect_non_test_rust_files(root, &["v", "crates", "apps"])?;
     for (file, stripped) in &rust_files {
         if is_excluded_env_rust_path(&file.path) {
             continue;

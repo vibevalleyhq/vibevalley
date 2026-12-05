@@ -13,7 +13,7 @@ pub struct KnownPullEvent {
     pub bot_round: Option<i64>,
 }
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("pull") -> Row {
         pub id: String,
         pub platform: DbPublishPlatform,

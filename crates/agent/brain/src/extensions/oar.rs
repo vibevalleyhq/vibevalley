@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -69,7 +69,7 @@ struct OarInner {
     registry: Arc<Registry>,
     policy: OarPolicy,
     active: Arc<Mutex<HashMap<String, ActiveRecord>>>,
-    tasks: vibevalley_kit::task::TaskGroup,
+    tasks: v_core::task::TaskGroup,
 }
 
 impl OarInner {
@@ -120,7 +120,7 @@ impl OarExtension {
                 registry,
                 policy,
                 active: Arc::new(Mutex::new(HashMap::new())),
-                tasks: vibevalley_kit::task::TaskGroup::new(),
+                tasks: v_core::task::TaskGroup::new(),
             }),
         }
     }
@@ -1516,7 +1516,7 @@ mod tests {
                 ..Default::default()
             })
             .await?;
-        vibevalley_kit::task::timeout(Duration::from_secs(3), entered_rx.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(Duration::from_secs(3), entered_rx.recv()).await.unwrap().unwrap();
 
         // Turn 2 on SAME cwd with mutating mode (`bypass`) is rejected cleanly via tool error!
         let c2 = Arc::new(QueueClient::new(vec![

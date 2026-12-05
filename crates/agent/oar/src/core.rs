@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
-use vibevalley_kit::broadcast::ReplayHub;
-use vibevalley_kit::sync::{Mutex, MutexGuard};
-use vibevalley_kit::trace::ObserverSlot;
+use v_core::broadcast::ReplayHub;
+use v_core::sync::{Mutex, MutexGuard};
+use v_core::trace::ObserverSlot;
 
 use crate::BoxFuture;
 use crate::record::Recorder;
@@ -357,7 +357,7 @@ pub struct SessionCore {
     session_id: Mutex<String>,
     state: Mutex<CoreState>,
     after_turn: Mutex<Option<TurnHook>>,
-    tasks: vibevalley_kit::task::TaskGroup,
+    tasks: v_core::task::TaskGroup,
 }
 
 pub(crate) struct FrameGuard<'a> {
@@ -388,11 +388,11 @@ impl SessionCore {
                 trace: TraceContext::default(),
             }),
             after_turn: Mutex::new(None),
-            tasks: vibevalley_kit::task::TaskGroup::new(),
+            tasks: v_core::task::TaskGroup::new(),
         })
     }
 
-    pub fn tasks(&self) -> &vibevalley_kit::task::TaskGroup {
+    pub fn tasks(&self) -> &v_core::task::TaskGroup {
         &self.tasks
     }
 

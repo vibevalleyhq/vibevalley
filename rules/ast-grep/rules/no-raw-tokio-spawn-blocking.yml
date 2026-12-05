@@ -1,13 +1,14 @@
 id: no-raw-tokio-spawn-blocking
 language: Rust
 severity: error
-message: "Direct `tokio::task::spawn_blocking` is forbidden outside `crates/kit`; use `vibevalley_kit::task::spawn_blocking` instead."
+message: "Direct `tokio::task::spawn_blocking` is forbidden outside `v/`; use `v_core::task::spawn_blocking` instead."
 note: "`kit::task::spawn_blocking` propagates the active `tracing::Span` and subscriber on the ambient or shared `vibevalley-io` runtime."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
 rule:
   any:
     - pattern: "tokio::task::spawn_blocking($$$)"

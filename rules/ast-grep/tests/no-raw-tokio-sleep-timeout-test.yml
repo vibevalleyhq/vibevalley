@@ -1,7 +1,7 @@
 id: no-raw-tokio-sleep-timeout
 valid:
   - |
-    use vibevalley_kit::task::{sleep, timeout};
+    use v_core::task::{sleep, timeout};
     async fn wait() { sleep(std::time::Duration::from_millis(1)).await; }
 invalid:
   - |

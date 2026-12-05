@@ -1,11 +1,11 @@
-//! Desktop tracing initialization (via unified `vibevalley_kit::trace::init_with_layer`),
+//! Desktop tracing initialization (via unified `v_core::trace::init_with_layer`),
 //! VDP log forwarding layer, and redacted diagnostic report formatting.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use vibevalley_kit::core::secret::{REDACTED, global_redactor, is_sensitive_key};
-use vibevalley_kit::trace::{LogProfile, init_with_layer};
+use v_core::core::secret::{REDACTED, global_redactor, is_sensitive_key};
+use v_core::trace::{LogProfile, init_with_layer};
 
 use crate::env::StartupFailure;
 
@@ -14,11 +14,11 @@ pub fn profile() -> LogProfile {
 }
 
 pub fn log_file_path() -> PathBuf {
-    vibevalley_kit::trace::log_file_path().unwrap_or_else(|| profile().log_path())
+    v_core::trace::log_file_path().unwrap_or_else(|| profile().log_path())
 }
 
 pub fn recent_lines() -> Vec<String> {
-    vibevalley_kit::trace::recent_lines()
+    v_core::trace::recent_lines()
 }
 
 struct VdpLineVisitor {
@@ -168,8 +168,8 @@ mod tests {
     use std::sync::Arc;
 
     use tracing_subscriber::layer::SubscriberExt as _;
-    use vibevalley_kit::sync::Mutex;
-    use vibevalley_kit::trace::{DEFAULT_LOG_FILTER, LogTarget, RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
+    use v_core::sync::Mutex;
+    use v_core::trace::{DEFAULT_LOG_FILTER, LogTarget, RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
 
     use super::*;
     use crate::env::StartupFailureKind;

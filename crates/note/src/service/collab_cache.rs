@@ -222,12 +222,12 @@ mod tests {
     use std::time::Duration;
 
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+    use v_core::core::Clock as _;
+    use v_core::core::time::{ManualClock, SharedClock};
+    use v_core::sync::{CancellationToken, Mutex};
+    use v_core::task::TaskGroup;
+    use v_net::net::outbound::{Fetch, FetchError, Request, Response};
     use vibevalley_core::SliceMask;
-    use vibevalley_kit::core::Clock as _;
-    use vibevalley_kit::core::time::{ManualClock, SharedClock};
-    use vibevalley_kit::net::outbound::{Fetch, FetchError, Request, Response};
-    use vibevalley_kit::sync::{CancellationToken, Mutex};
-    use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{
         ApiError, BizCode, MediaJob, NoteCollabExportRequest, NoteCollabImportRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,
         NoteHistoryListRequest, NoteHistoryRestoreRequest, NoteRequest, NoteType, SuggestionStatus,

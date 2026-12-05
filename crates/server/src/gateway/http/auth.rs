@@ -4,11 +4,11 @@
 //! missing authentication or loopback checks fail to compile rather than slipping
 //! through at runtime.
 
-use vibevalley_kit::core::constant_time_eq;
-use vibevalley_kit::net::gateway::remote as kit_remote;
-use vibevalley_kit::web::extract::{FromRequestParts, Query};
-use vibevalley_kit::web::http::request::Parts;
-use vibevalley_kit::web::http::{HeaderMap, Uri};
+use v_core::core::constant_time_eq;
+use v_net::net::gateway::remote as kit_remote;
+use v_net::web::extract::{FromRequestParts, Query};
+use v_net::web::http::request::Parts;
+use v_net::web::http::{HeaderMap, Uri};
 use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope};
 
 use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, GatewayAction, RemoteDeviceIdentity, authorize_api, principal_context};

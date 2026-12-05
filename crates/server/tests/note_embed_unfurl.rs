@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vibevalley_kit::core::time::ManualClock;
-use vibevalley_kit::net::outbound::{FetchError, MemoryFetch, MemoryResponse};
+use v_core::core::time::ManualClock;
+use v_net::net::outbound::{FetchError, MemoryFetch, MemoryResponse};
 use vibevalley_note::unfurl::Unfurler;
 use vibevalley_protocol::{BizCode, Caller, EmbedKind, Envelope};
 
@@ -15,9 +15,9 @@ use crate::support::RouterTestExt as _;
 fn start_with_fetch(dir: &std::path::Path, fetch: Arc<MemoryFetch>, clock: Arc<ManualClock>) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let http: Arc<dyn vibevalley_kit::net::outbound::Fetch> = Arc::new(MemoryFetch::new());
-    let download: Arc<dyn vibevalley_kit::net::outbound::Fetch> = fetch;
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let http: Arc<dyn v_net::net::outbound::Fetch> = Arc::new(MemoryFetch::new());
+    let download: Arc<dyn v_net::net::outbound::Fetch> = fetch;
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new()
             .with_registry(Arc::new(registry))
@@ -174,7 +174,7 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
 async fn offline_and_transient_network_errors_fall_back_to_canonical_meta() {
     let fetch = Arc::new(MemoryFetch::new());
     fetch.enqueue(Err(FetchError::Timeout));
-    let clock: vibevalley_kit::core::time::SharedClock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let clock: v_core::core::time::SharedClock = Arc::new(ManualClock::new(1_700_000_000_000));
     let unfurler = Unfurler::new(clock, fetch, true);
 
     let yt = unfurler

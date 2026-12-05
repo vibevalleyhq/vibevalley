@@ -2,7 +2,7 @@
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use vibevalley_kit::sync::CancellationToken;
+use v_core::sync::CancellationToken;
 
 /// Latency & execution tier for a tool exposed to the live voice model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

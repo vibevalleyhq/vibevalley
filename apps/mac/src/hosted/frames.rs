@@ -5,8 +5,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use v_core::git::{Branch, Change, Commit, LineChanges, Status, Worktree};
 use vibevalley_files::{Entry, EntryKind, FuzzyMatch, SearchHit};
-use vibevalley_git::{Branch, Change, Commit, LineChanges, Status, Worktree};
 pub use vibevalley_protocol::HostPaletteMode as PaletteMode;
 use vibevalley_protocol::{
     HostFileTreeFrame, HostGitBranch, HostGitCommit, HostGitFileRow, HostGitPanelFrame, HostGitWorktree, HostPaletteCommand, HostPaletteFileMatch,
@@ -431,7 +431,7 @@ pub fn search_hits(root: &Path, hits: &[SearchHit]) -> Vec<HostPaletteItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vibevalley_git::StatusEntry;
+    use v_core::git::StatusEntry;
     use vibevalley_protocol::HostRailRunningState;
 
     /// A frame as it goes on the wire.

@@ -4,12 +4,12 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
-use vibevalley_kit::sync::RwLock;
+use v_core::sync::RwLock;
 
 use serde_json::{Value, json};
 use tokio::sync::{MutexGuard, mpsc};
-use vibevalley_kit::db::engine::SqlPool;
-use vibevalley_kit::db::qb::SqlTx;
+use v_db::engine::SqlPool;
+use v_db::qb::SqlTx;
 
 use super::storage::{
     BoxFuture, CursorPage, DbTx, JsonlOptions, JsonlStorage, MemoryStorage, PruneReport, QuerySpec, ReadAsyncOp, SqlStorage, StorageBackend, StorageRead,

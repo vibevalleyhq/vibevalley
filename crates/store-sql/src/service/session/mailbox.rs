@@ -1,6 +1,6 @@
 //! Durable delivery mailbox persistence (`session_mailbox`).
 
-use vibevalley_kit::db::{IntoExec, RawQuery, SqlPool, SqlVal, TableQuery, table};
+use v_db::{IntoExec, RawQuery, SqlPool, SqlVal, TableQuery, table};
 
 use super::super::MAX_SQL_BIND_PARAMS;
 use super::{MailboxEntry, MailboxSource, SessionService};
@@ -187,7 +187,7 @@ async fn drain_passive_context_impl<'a>(db: impl IntoExec<'a>, session_id: &str,
     Ok(rows.into_iter().map(read_mailbox_row).collect())
 }
 
-fn reset_to_pending(s: vibevalley_kit::db::RowSetter, at: i64) -> vibevalley_kit::db::RowSetter {
+fn reset_to_pending(s: v_db::RowSetter, at: i64) -> v_db::RowSetter {
     s.set(session_mailbox::cols::status, DbMailboxStatus::Pending)
         .set(session_mailbox::cols::updated_at, at)
         .set(session_mailbox::cols::locked_until, Option::<i64>::None)

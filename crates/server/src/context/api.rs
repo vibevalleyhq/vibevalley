@@ -180,7 +180,7 @@ pub trait Mcp: Send + Sync + 'static {
     fn message_json(&self, token: &str, message_json: &str) -> Option<String>;
 
     fn message_json_async(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
-        Box::pin(async move { vibevalley_kit::task::blocking(move || self.message_json(&token, &message_json)).await })
+        Box::pin(async move { v_core::task::blocking(move || self.message_json(&token, &message_json)).await })
     }
 }
 
@@ -364,7 +364,7 @@ pub struct GatewayPorts {
     pub media_input: Option<media::SharedMediaInputs>,
     pub voice: Option<SharedLiveVoice>,
     pub speech: Option<media::SharedSpeechStreams>,
-    pub clock: Option<vibevalley_kit::time::SharedClock>,
+    pub clock: Option<v_core::time::SharedClock>,
 }
 
 /// An envelope refusing with `code`.

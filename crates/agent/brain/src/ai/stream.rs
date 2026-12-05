@@ -1,9 +1,9 @@
 use std::io::BufRead;
 
 use serde_json::Value;
-use vibevalley_kit::http::{SseDecoder, SseEvent};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
+use v_net::http::{SseDecoder, SseEvent};
 
 use crate::ai::types::{Completion, Delta, FinishReason, Message, Role, ToolCall, Usage};
 use crate::{BrainError, Result};

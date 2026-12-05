@@ -467,7 +467,7 @@ async fn provider_get(
                 body: None,
                 timeout,
             },
-            vibevalley_kit::sync::CancellationToken::new(),
+            v_core::sync::CancellationToken::new(),
         )
         .await
         .map_err(|e| match e {
@@ -490,7 +490,7 @@ async fn provider_get(
         }
     }
     let mut body = response.body;
-    let bytes = vibevalley_kit::task::blocking(move || read_max(&mut body, 1 << 20))
+    let bytes = v_core::task::blocking(move || read_max(&mut body, 1 << 20))
         .await
         .map_err(|_| provider_refuse("server.provider.tooLarge", adapter))?;
     serde_json::from_slice(&bytes).map_err(|_| provider_refuse("server.provider.invalidResponse", adapter))
@@ -604,11 +604,11 @@ pub struct Provider {
     setting: Arc<Setting>,
     /// How provider APIs are reached (offline in unit tests).
     fetch: Arc<dyn Fetch>,
-    clock: vibevalley_kit::time::SharedClock,
+    clock: v_core::time::SharedClock,
 }
 
 impl Provider {
-    pub fn new(setting: Arc<Setting>, fetch: Arc<dyn Fetch>, clock: vibevalley_kit::time::SharedClock) -> Provider {
+    pub fn new(setting: Arc<Setting>, fetch: Arc<dyn Fetch>, clock: v_core::time::SharedClock) -> Provider {
         Provider { setting, fetch, clock }
     }
 

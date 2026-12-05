@@ -1,13 +1,14 @@
 id: no-direct-rustls
 language: Rust
 severity: error
-message: "Direct `rustls` usage is forbidden outside `crates/kit`; use `vibevalley_kit::net::install_default_tls()` instead."
-note: "See docs/subsystems/kit.md for TLS initialization owned by `crates/kit`."
+message: "Direct `rustls` usage is forbidden outside `v/`; use `v_net::net::install_default_tls()` instead."
+note: "See docs/subsystems/kit.md for TLS initialization owned by `v/`."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
 rule:
   any:
     - pattern: "use rustls::$$$;"

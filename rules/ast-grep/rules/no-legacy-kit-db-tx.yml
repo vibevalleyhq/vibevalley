@@ -1,9 +1,10 @@
 id: no-legacy-kit-db-tx
 language: Rust
 severity: error
-message: "Legacy `vibevalley_kit::db` transaction helpers (`run_cas_with_hooks`, `run_with_hooks`, `retry_cas_locked`, `run_boxed`, `execute_boxed`) are forbidden; use the `kit::db::tx(...)` builder with owned `TxContext`."
+message: "Legacy `v_db` transaction helpers (`run_cas_with_hooks`, `run_with_hooks`, `retry_cas_locked`, `run_boxed`, `execute_boxed`) are forbidden; use the `kit::db::tx(...)` builder with owned `TxContext`."
 note: "Owned `TxContext<B::Tx>` makes `.run()` and `.execute()` natively `Send` without `Box::pin` or separate CAS/hook wrappers."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 rule:

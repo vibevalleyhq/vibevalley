@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use tokio::sync::mpsc;
 

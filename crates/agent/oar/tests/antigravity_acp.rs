@@ -25,7 +25,7 @@ fn write_executable(dir: &Path, name: &str, body: &str) -> PathBuf {
 async fn recv_until(rx: &mut tokio::sync::mpsc::Receiver<Event>, stop: impl Fn(&EventKind) -> bool) -> Vec<Event> {
     let mut out = Vec::new();
     loop {
-        let ev = vibevalley_kit::task::timeout(WAIT, rx.recv())
+        let ev = v_core::task::timeout(WAIT, rx.recv())
             .await
             .expect("expected event before timeout")
             .expect("channel open before stop event");
@@ -1071,7 +1071,7 @@ async fn live_antigravity_local_smoke() {
     session.prompt(vec![ContentBlock::Text("Reply with the single word ok.".into())]).await.unwrap();
     let mut reply = String::new();
     let fresh_usage = loop {
-        let ev = vibevalley_kit::task::timeout(Duration::from_secs(120), rx.recv())
+        let ev = v_core::task::timeout(Duration::from_secs(120), rx.recv())
             .await
             .expect("event within 120s")
             .expect("channel open");
@@ -1121,7 +1121,7 @@ async fn live_antigravity_local_smoke() {
         .unwrap();
     let mut reply2 = String::new();
     let resumed_usage = loop {
-        let ev = vibevalley_kit::task::timeout(Duration::from_secs(120), rx2.recv())
+        let ev = v_core::task::timeout(Duration::from_secs(120), rx2.recv())
             .await
             .expect("resumed event within 120s")
             .expect("channel open");
@@ -1152,7 +1152,7 @@ async fn live_antigravity_local_smoke() {
         .await
         .unwrap();
     loop {
-        let ev = vibevalley_kit::task::timeout(Duration::from_secs(120), rx2.recv())
+        let ev = v_core::task::timeout(Duration::from_secs(120), rx2.recv())
             .await
             .expect("stream start")
             .expect("channel open");
@@ -1167,7 +1167,7 @@ async fn live_antigravity_local_smoke() {
         let _ = resumed.steer(vec![ContentBlock::Text("Stop counting and wait.".into())]).await;
         let _ = resumed.abort().await;
         loop {
-            let ev = vibevalley_kit::task::timeout(Duration::from_secs(60), rx2.recv())
+            let ev = v_core::task::timeout(Duration::from_secs(60), rx2.recv())
                 .await
                 .expect("turn end after abort")
                 .expect("channel open");

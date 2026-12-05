@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{Value, json};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 
 use crate::BoxFuture;
 use crate::context::http::{Fetch, FetchError, Request, Response};
@@ -85,7 +85,7 @@ async fn never(timeout: Duration, cancel: CancellationToken) -> Result<Response,
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(FetchError::Network("cancelled".into())),
-        _ = vibevalley_kit::task::sleep(timeout) => Err(FetchError::Timeout),
+        _ = v_core::task::sleep(timeout) => Err(FetchError::Timeout),
     }
 }
 

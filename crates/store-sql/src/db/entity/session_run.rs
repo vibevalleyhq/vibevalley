@@ -3,7 +3,7 @@ use vibevalley_protocol::{RunTrigger, SessionSubagents, Spent};
 use crate::db::column::DbJson;
 use crate::db::enums::{DbMissing, DbOutcome};
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("session_run") -> Row {
         pub id: String,
         pub session: String,

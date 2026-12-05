@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use support::cli;
 use tokio::net::TcpListener;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::body::Bytes;
-use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
-use vibevalley_kit::web::response::sse::{Event, Sse};
-use vibevalley_kit::web::response::{IntoResponse, Response};
+use v_core::sync::{CancellationToken, DropGuard};
+use v_net::web::Router;
+use v_net::web::body::Bytes;
+use v_net::web::http::{HeaderMap, Method, StatusCode, Uri, header};
+use v_net::web::response::sse::{Event, Sse};
+use v_net::web::response::{IntoResponse, Response};
 
 #[derive(Debug, Clone)]
 struct RecordedRequest {
@@ -54,7 +54,7 @@ impl MockResponse {
     }
 
     fn sse_event(data: Value) -> Self {
-        let stream = vibevalley_kit::stream::once(async move { Ok::<_, Infallible>(Event::default().data(data.to_string())) });
+        let stream = v_net::stream::once(async move { Ok::<_, Infallible>(Event::default().data(data.to_string())) });
         Self(Sse::new(stream).into_response())
     }
 
@@ -95,13 +95,13 @@ impl MockServer {
             }
         });
 
-        let (url, _guard) = vibevalley_kit::rt::block_on(async move {
+        let (url, _guard) = v_core::rt::block_on(async move {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let cancel = CancellationToken::new();
             let guard = cancel.clone().drop_guard();
-            vibevalley_kit::task::spawn(async move {
-                let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            v_core::task::spawn(async move {
+                let _ = v_net::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
             });
             (format!("http://{addr}"), guard)
         });

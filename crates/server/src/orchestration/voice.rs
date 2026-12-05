@@ -7,8 +7,8 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
+use v_core::sync::CancellationToken;
 use vibevalley_agent::voice::{VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolTier, VoiceViewportContext};
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ApiError, DEFAULT_ORCHESTRATOR, VoiceCall, VoiceGrant};
 
 use crate::agent::Orchestrator;

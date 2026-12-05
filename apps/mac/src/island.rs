@@ -5,7 +5,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
-use vibevalley_kit::sync::CancellationToken;
+use v_core::sync::CancellationToken;
 
 #[path = "island_glance.rs"]
 mod island_glance;
@@ -68,7 +68,7 @@ impl Island {
         let Some(binary) = candidates.into_iter().flatten().find(|p| p.is_file()) else {
             return Ok(None);
         };
-        let handle = vibevalley_kit::rt::current_or_global_handle();
+        let handle = v_core::rt::current_or_global_handle();
         let mut child = {
             let _guard = handle.enter();
             Command::new(binary)
@@ -130,7 +130,7 @@ impl Drop for Island {
         self.cancel.cancel();
         if let Some(mut child) = self.child.take() {
             let _ = child.start_kill();
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            v_core::rt::current_or_global_handle().spawn(async move {
                 let _ = child.wait().await;
             });
         }
@@ -162,11 +162,11 @@ mod tests {
 
     #[test]
     fn async_pipes_write_latest_frame_and_read_clicks() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let (stdin_tx, mut stdin_rx) = tokio::io::duplex(256);
             let (frames_tx, frames_rx) = watch::channel(None::<String>);
             let cancel = CancellationToken::new();
-            let writer = vibevalley_kit::task::spawn(write_frames(stdin_tx, frames_rx, cancel.clone()));
+            let writer = v_core::task::spawn(write_frames(stdin_tx, frames_rx, cancel.clone()));
             let _ = frames_tx.send(Some("first".into()));
             let _ = frames_tx.send(Some("final".into()));
             let mut line = String::new();
@@ -179,7 +179,7 @@ mod tests {
             let (mut stdout_tx, stdout_rx) = tokio::io::duplex(256);
             let (clicks_tx, mut clicks_rx) = tokio::sync::mpsc::channel(8);
             let cancel = CancellationToken::new();
-            let reader_task = vibevalley_kit::task::spawn(read_clicks(stdout_rx, clicks_tx, cancel.clone()));
+            let reader_task = v_core::task::spawn(read_clicks(stdout_rx, clicks_tx, cancel.clone()));
             stdout_tx.write_all(b"{\"open\":\"issue-42\"}\n").await.unwrap();
             stdout_tx.flush().await.unwrap();
             assert_eq!(clicks_rx.recv().await.unwrap(), "issue-42");

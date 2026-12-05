@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use std::time::Duration;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -125,7 +125,7 @@ impl Tool for UnsafeCounterTool {
             }
             if let Some(rx) = &self.release_rx {
                 let mut rx = rx.lock().await;
-                let _ = vibevalley_kit::task::timeout(Duration::from_secs(2), rx.recv()).await;
+                let _ = v_core::task::timeout(Duration::from_secs(2), rx.recv()).await;
             }
             ToolOutput::ok("executed")
         })
@@ -558,7 +558,7 @@ async fn engine_tool_join_steering_skips_remaining_calls_and_pairs_ids() -> crat
         })
         .await?;
 
-    vibevalley_kit::task::timeout(Duration::from_secs(2), started_rx.recv())
+    v_core::task::timeout(Duration::from_secs(2), started_rx.recv())
         .await
         .expect("c1 started")
         .expect("sender open");

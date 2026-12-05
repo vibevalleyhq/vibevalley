@@ -157,7 +157,7 @@ pub trait Runtime: Send + Sync {
             let Some(host) = host else {
                 return Ok(None);
             };
-            vibevalley_kit::task::try_blocking(
+            v_core::task::try_blocking(
                 move || {
                     super::mcp_install::list_host_mcp_servers(host)
                         .map(Some)

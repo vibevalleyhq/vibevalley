@@ -3,8 +3,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::crypt::{Digest as _, Sha512, hex_encode};
+use v_core::cache::Cache;
+use v_core::crypt::{Digest as _, Sha512, hex_encode};
 
 use super::releases::{self, Build};
 
@@ -123,7 +123,7 @@ enum DownloadOutcome {
 }
 
 fn is_loopback_http(url: &str) -> bool {
-    url.starts_with("http://") && vibevalley_kit::net::is_loopback_url(url)
+    url.starts_with("http://") && v_net::net::is_loopback_url(url)
 }
 
 fn local_file_path(url: &str) -> Result<PathBuf, UpdateError> {
@@ -171,8 +171,8 @@ fn validate_url(url: &str) -> Result<FetchTarget, UpdateError> {
     Err(UpdateError::network("only https URLs, loopback http feeds, or local file URLs are allowed"))
 }
 
-fn build_client(local_http: bool, total_timeout: Duration) -> Result<vibevalley_kit::http::Client, UpdateError> {
-    vibevalley_kit::http::Client::builder()
+fn build_client(local_http: bool, total_timeout: Duration) -> Result<v_net::http::Client, UpdateError> {
+    v_net::http::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(total_timeout)
         .redirect_custom_local_disabled(local_http, MAX_HTTPS_REDIRECTS)
@@ -185,7 +185,7 @@ fn is_retryable_status(status: u16) -> bool {
     matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
 }
 
-fn is_retryable_http(error: &vibevalley_kit::http::HttpError) -> bool {
+fn is_retryable_http(error: &v_net::http::HttpError) -> bool {
     error.is_retryable()
 }
 
@@ -222,7 +222,7 @@ fn compute_speed_bps(session_bytes: u64, elapsed: Duration) -> Option<u64> {
     Some((session_bytes as f64 / secs).round() as u64)
 }
 
-async fn text_once(client: &vibevalley_kit::http::Client, url: &str, cache: Option<&EtagCache>) -> Result<TextResponse, (UpdateError, bool)> {
+async fn text_once(client: &v_net::http::Client, url: &str, cache: Option<&EtagCache>) -> Result<TextResponse, (UpdateError, bool)> {
     let cached = cache.and_then(|c| c.get(url));
     let mut req = client.get(url).header("accept", "application/json, application/vnd.github+json");
     if let Some(entry) = &cached {
@@ -277,7 +277,7 @@ pub(super) async fn text_cached(url: &str, cache: Option<&EtagCache>) -> Result<
     text_with_backoff(
         url,
         cache,
-        vibevalley_kit::core::RetryPolicy::new(2, Duration::from_millis(250), Duration::from_secs(2)).backoff(),
+        v_core::core::RetryPolicy::new(2, Duration::from_millis(250), Duration::from_secs(2)).backoff(),
     )
     .await
 }
@@ -388,14 +388,14 @@ async fn text_with_backoff(url: &str, cache: Option<&EtagCache>, mut backoff: im
                 if is_retryable_status(resp.status)
                     && let Some(delay) = backoff.next()
                 {
-                    vibevalley_kit::task::sleep(delay).await;
+                    v_core::task::sleep(delay).await;
                     continue;
                 }
                 return Ok(resp);
             }
             Err((err, true)) => {
                 if let Some(delay) = backoff.next() {
-                    vibevalley_kit::task::sleep(delay).await;
+                    v_core::task::sleep(delay).await;
                     continue;
                 }
                 return Err(err);
@@ -406,7 +406,7 @@ async fn text_with_backoff(url: &str, cache: Option<&EtagCache>, mut backoff: im
 }
 
 async fn download_http_attempt(
-    client: &vibevalley_kit::http::Client,
+    client: &v_net::http::Client,
     url: &str,
     part: &Path,
     to: &Path,
@@ -605,7 +605,7 @@ async fn download_with_backoff(
             }
             DownloadOutcome::Retry(err) => {
                 if let Some(delay) = backoff.next() {
-                    vibevalley_kit::task::sleep(delay).await;
+                    v_core::task::sleep(delay).await;
                     continue;
                 }
                 return Err(err);
@@ -619,7 +619,7 @@ async fn download(url: &str, to: &Path, size: u64, on_progress: impl FnMut(Downl
         url,
         to,
         size,
-        vibevalley_kit::core::RetryPolicy::new(3, Duration::from_millis(400), Duration::from_secs(4)).backoff(),
+        v_core::core::RetryPolicy::new(3, Duration::from_millis(400), Duration::from_secs(4)).backoff(),
         on_progress,
     )
     .await
@@ -664,13 +664,13 @@ fn inspect_archive(zip_path: &Path) -> Result<(), UpdateError> {
 }
 
 async fn signature(app: &Path) -> Result<String, UpdateError> {
-    vibevalley_kit::process::command("/usr/bin/codesign")
+    v_core::process::command("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
         .arg(app)
         .run()
         .await
         .map_err(|e| UpdateError::signature(e.to_string()))?;
-    let said = vibevalley_kit::process::command("/usr/bin/codesign")
+    let said = v_core::process::command("/usr/bin/codesign")
         .args(["-dv", "--verbose=2"])
         .arg(app)
         .output()
@@ -750,7 +750,7 @@ pub(super) async fn staged_app(
             let expected_size = build.size;
             let expected_sha512 = build.sha512.clone();
             let file_name = build.file.clone();
-            let valid = vibevalley_kit::task::blocking(move || verify_downloaded_archive(&zip_check, expected_size, &expected_sha512, &file_name))
+            let valid = v_core::task::blocking(move || verify_downloaded_archive(&zip_check, expected_size, &expected_sha512, &file_name))
                 .await
                 .is_ok();
             if !valid {
@@ -775,7 +775,7 @@ pub(super) async fn staged_app(
     let expected_size = build.size;
     let expected_sha512 = build.sha512.clone();
     let file_name = build.file.clone();
-    let verified = vibevalley_kit::task::try_blocking(
+    let verified = v_core::task::try_blocking(
         move || verify_downloaded_archive(&zip_for_verify, expected_size, &expected_sha512, &file_name),
         || UpdateError::integrity("verify archive task cancelled"),
     )
@@ -789,7 +789,7 @@ pub(super) async fn staged_app(
     clear_unpacked_apps(folder).await;
 
     // ditto keeps what a .app holds that unzip would lose (symlinks, extended attributes).
-    vibevalley_kit::process::command("/usr/bin/ditto")
+    v_core::process::command("/usr/bin/ditto")
         .args(["-x", "-k"])
         .arg(&zip)
         .arg(folder)
@@ -821,12 +821,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use tokio::net::TcpListener;
-    use vibevalley_kit::sync::{CancellationToken, DropGuard, Mutex};
-    use vibevalley_kit::web::Router;
-    use vibevalley_kit::web::body::Body;
-    use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
-    use vibevalley_kit::web::response::Response;
-    use vibevalley_kit::web::routing::get;
+    use v_core::sync::{CancellationToken, DropGuard, Mutex};
+    use v_net::web::Router;
+    use v_net::web::body::Body;
+    use v_net::web::http::{HeaderMap, StatusCode, header};
+    use v_net::web::response::Response;
+    use v_net::web::routing::get;
 
     use super::*;
 
@@ -835,16 +835,14 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, router)
-                .with_graceful_shutdown(cancel.cancelled_owned())
-                .await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (addr, guard)
     }
 
     fn fast_backoff(max_times: usize) -> impl Iterator<Item = Duration> {
-        vibevalley_kit::core::RetryPolicy::new(max_times, Duration::from_millis(1), Duration::from_millis(5)).backoff()
+        v_core::core::RetryPolicy::new(max_times, Duration::from_millis(1), Duration::from_millis(5)).backoff()
     }
 
     #[tokio::test]
@@ -1003,11 +1001,11 @@ mod tests {
                     if attempt == 0 {
                         // Send the first prefix, pause briefly so TCP flushes it to the client, then reset mid-stream.
                         let chunk = data[..cut_at].to_vec();
-                        let stream = vibevalley_kit::stream::unfold(Some(chunk), |state| async move {
+                        let stream = v_net::stream::unfold(Some(chunk), |state| async move {
                             match state {
                                 Some(bytes) if !bytes.is_empty() => Some((Ok::<Vec<u8>, std::io::Error>(bytes), Some(Vec::new()))),
                                 Some(_) => {
-                                    vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
+                                    v_core::task::sleep(Duration::from_millis(20)).await;
                                     Some((Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset")), None))
                                 }
                                 None => None,

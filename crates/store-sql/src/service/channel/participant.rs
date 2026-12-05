@@ -1,7 +1,7 @@
 //! Dual-backend persistence for unified room-scoped channel participants,
 //! mentions, and read watermarks (`channel_participant`, `channel_mention`).
 
-use vibevalley_kit::db::{IntoExec, table};
+use v_db::{IntoExec, table};
 
 use super::super::sql::ReborrowExec;
 use super::{ChannelService, ParticipantRow};
@@ -180,7 +180,7 @@ async fn upsert_room_participant_on(
     from_number: Option<i64>,
     read_number: i64,
     read_at: Option<i64>,
-    on_conflict: impl FnOnce(vibevalley_kit::db::UpsertSpec) -> vibevalley_kit::db::UpsertSpec,
+    on_conflict: impl FnOnce(v_db::UpsertSpec) -> v_db::UpsertSpec,
 ) -> DbResult<()> {
     let dir = directory_row(db.as_exec(), participant).await?;
     let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, default_joined_at);

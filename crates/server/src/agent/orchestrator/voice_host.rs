@@ -7,8 +7,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
+use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_agent::voice::{DispatchedJob, VoiceBackgroundEvent, VoiceToolHost, VoiceToolInvocation, VoiceToolResult, VoiceToolSpec, VoiceViewportContext};
-use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_note::canvas::format_canvas_snapshot_for_voice;
 use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{

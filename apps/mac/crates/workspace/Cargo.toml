@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-vibevalley-git = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["db-sql"] }
+v-core = { workspace = true }
+v-db = { workspace = true }
 vibevalley-terminal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

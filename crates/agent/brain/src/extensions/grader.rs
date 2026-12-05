@@ -352,7 +352,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
 
     use super::*;
     use crate::ai::types::{Completion, Delta, FinishReason, Usage};

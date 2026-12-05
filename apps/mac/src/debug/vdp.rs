@@ -12,17 +12,17 @@ use gpui::{App, AppContext as _, Entity, WindowHandle};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
+use v_core::broadcast::{Broadcaster, RecvOutcome};
+use v_core::sync::{CancellationToken, DropGuard, Mutex, RwLock};
+use v_net::web::extract::ws::{WebSocket, WebSocketUpgrade};
+use v_net::web::extract::{FromRequestParts, Query, State};
+use v_net::web::http::request::Parts;
+use v_net::web::http::{HeaderMap, StatusCode, header};
+use v_net::web::response::{IntoResponse, Response};
+use v_net::web::routing::get;
+use v_net::web::ws::{ServerWs, WsFrame};
+use v_net::web::{Json, Router};
 use vibevalley_env::home::{DebugEndpointGuard, write_debug_endpoint};
-use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
-use vibevalley_kit::sync::{CancellationToken, DropGuard, Mutex, RwLock};
-use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
-use vibevalley_kit::web::extract::{FromRequestParts, Query, State};
-use vibevalley_kit::web::http::request::Parts;
-use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
-use vibevalley_kit::web::response::{IntoResponse, Response};
-use vibevalley_kit::web::routing::get;
-use vibevalley_kit::web::ws::{ServerWs, WsFrame};
-use vibevalley_kit::web::{Json, Router};
 use vibevalley_protocol::{
     SliceKind, VDP_PROTOCOL_VERSION, VdpAckResult, VdpBufferedEvent, VdpCommand, VdpEndpointInfo, VdpError, VdpEvent, VdpLayoutNode, VdpLogEntriesResult,
     VdpNotification, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetAttachResult, VdpTargetListResult, VdpUiBounds, VdpUiCall,
@@ -98,7 +98,7 @@ impl GpuiVdpDispatcher {
     async fn request_gpui<T>(&self, build: impl FnOnce(oneshot::Sender<T>) -> GpuiCommand, ctx: &str) -> Result<T, VdpError> {
         let (tx, rx) = oneshot::channel();
         self.sender().send(build(tx)).map_err(|_| VdpError::unavailable("main window is closed"))?;
-        match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
+        match v_core::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(_)) => Err(VdpError::unavailable(format!("main window closed {ctx}"))),
             Err(_) => Err(VdpError::timeout(format!("timed out {ctx}"))),
@@ -119,7 +119,7 @@ impl GpuiVdpDispatcher {
         )
         .await??;
 
-        match vibevalley_kit::task::timeout(timeout, resp_rx).await {
+        match v_core::task::timeout(timeout, resp_rx).await {
             Ok(Ok(result)) => {
                 guard.disarm();
                 result
@@ -169,7 +169,7 @@ impl GpuiVdpDispatcher {
                 }),
                 reply: htx,
             });
-            let _ = vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, hrx).await;
+            let _ = v_core::task::timeout(GPUI_DISPATCH_TIMEOUT, hrx).await;
         }
         serde_json::to_value(best).map_err(|e| VdpError::internal(e.to_string()))
     }
@@ -294,7 +294,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                         .await?;
                     match outcome {
                         GpuiExecResult::Ready(res) => res,
-                        GpuiExecResult::PendingWebviewCapture(cap_rx) => match vibevalley_kit::task::timeout(Duration::from_secs(8), cap_rx).await {
+                        GpuiExecResult::PendingWebviewCapture(cap_rx) => match v_core::task::timeout(Duration::from_secs(8), cap_rx).await {
                             Ok(Ok(Ok(cover))) => serde_json::to_value(VdpScreenshotResult {
                                 mime: cover.mime,
                                 data: cover.data,
@@ -308,7 +308,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                         },
                         #[cfg(feature = "shot")]
                         GpuiExecResult::PendingShellPng { image, width, height } => {
-                            let shot = vibevalley_kit::task::try_blocking(
+                            let shot = v_core::task::try_blocking(
                                 move || executor::encode_shell_png(image, width, height),
                                 || VdpError::internal("screenshot encode task cancelled"),
                             )
@@ -630,7 +630,7 @@ struct TokenQuery {
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    vibevalley_kit::crypt::constant_time_eq(a, b)
+    v_core::crypt::constant_time_eq(a, b)
 }
 
 fn bearer_from_headers(headers: &HeaderMap) -> Option<&str> {
@@ -690,10 +690,10 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WsFrame>();
     let mut events_rx = hub.events.subscribe();
     let owned_sessions = Arc::new(Mutex::new(Vec::<String>::new()));
-    let rpc_tasks = vibevalley_kit::task::TaskGroup::new();
+    let rpc_tasks = v_core::task::TaskGroup::new();
 
     let writer_shutdown = shutdown.clone();
-    let writer = vibevalley_kit::task::spawn(async move {
+    let writer = v_core::task::spawn(async move {
         loop {
             tokio::select! {
                 biased;
@@ -842,13 +842,11 @@ impl VdpServer {
                 shutdown: cancel.clone(),
             });
 
-        let handle = vibevalley_kit::rt::current_or_global_handle();
+        let handle = v_core::rt::current_or_global_handle();
         let _entered = handle.enter();
         let listener = tokio::net::TcpListener::from_std(std_listener).map_err(|e| format!("failed to adopt tokio TcpListener: {e}"))?;
         handle.spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, router)
-                .with_graceful_shutdown(loop_cancel.cancelled_owned())
-                .await;
+            let _ = v_net::web::serve(listener, router).with_graceful_shutdown(loop_cancel.cancelled_owned()).await;
         });
 
         Ok(Self {

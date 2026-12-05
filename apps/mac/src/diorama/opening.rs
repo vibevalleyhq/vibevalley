@@ -11,7 +11,7 @@ use gpui::{
     Window, div, img, px, relative,
 };
 use smallvec::SmallVec;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 /// Boot phases displayed while the embedded server and workbench initialize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

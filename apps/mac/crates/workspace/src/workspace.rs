@@ -274,7 +274,7 @@ impl<T: TerminalHandle> SaveJob<T> {
         let live = self.live;
         let mut saved = self.dormant;
         if !live.is_empty() {
-            let captured = vibevalley_kit::task::blocking(move || {
+            let captured = v_core::task::blocking(move || {
                 live.into_iter()
                     .map(|(id, title, initial_cwd, handle)| SavedTerminal {
                         id,

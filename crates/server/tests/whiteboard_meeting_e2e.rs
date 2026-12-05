@@ -107,7 +107,7 @@ impl ModelClient for WhiteboardFlowchartModel {
 
 #[test]
 fn whiteboard_meeting_full_e2e_voice_host_tools_and_wrap_up() {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let dir = tempfile::tempdir().unwrap();
         let mut registry = vibevalley_oar::Registry::new();
         registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
@@ -233,7 +233,7 @@ fn whiteboard_meeting_full_e2e_voice_host_tools_and_wrap_up() {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         while completed_output.is_none() {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            let ev = vibevalley_kit::task::timeout(remaining, bg_rx.recv())
+            let ev = v_core::task::timeout(remaining, bg_rx.recv())
                 .await
                 .expect("timed out waiting for WorkerCompleted")
                 .expect("background event channel closed before WorkerCompleted");

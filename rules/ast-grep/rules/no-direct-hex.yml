@@ -1,13 +1,14 @@
 id: no-direct-hex
 language: Rust
 severity: error
-message: "Direct `hex` usage is forbidden outside `crates/kit`; use `vibevalley_kit::crypt::{hex_encode, hex_decode}` instead."
+message: "Direct `hex` usage is forbidden outside `v/`; use `v_core::crypt::{hex_encode, hex_decode}` instead."
 note: "See docs/subsystems/kit.md for `kit::crypt`."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
 rule:
   any:
     - pattern: "use hex::$$$;"

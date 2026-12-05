@@ -12,7 +12,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
-use vibevalley_kit::app::ShutdownPhase;
+use v_core::app::ShutdownPhase;
 use vibevalley_note::host::NoteHost;
 pub use vibevalley_note::service::{
     CollabCacheConfig, CollabCacheStats, EvidenceSource, ExecutedAgentCellOutcome, FlushMode, Maker, NOTE_USER_ORIGIN, NoteManager, PreparedAgentCellTask,

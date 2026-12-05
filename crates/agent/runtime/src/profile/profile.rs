@@ -9,9 +9,9 @@ use std::sync::Arc;
 use include_dir::{Dir, include_dir};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use v_core::core::OptionStrExt as _;
+use v_core::sync::Snapshot;
 use vibevalley_i18n::{list, t};
-use vibevalley_kit::core::OptionStrExt as _;
-use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{
     Agent, AgentExecutionMode, AgentFrom, AgentRegisterInput, AgentRole, AgentTemplate, AgentTemplateSource, ApiError, BizCode, Build, DEFAULT_ORCHESTRATOR,
     Head, Look, ORCHESTRATOR_RUNTIME, OrchestratorLook, Outfit, PersonaMode, Preview, RuntimeSettings, Skill, Species, TemplateCategory, Toolset,
@@ -358,7 +358,7 @@ async fn read_user_skills(home: &Path) -> Vec<Skill> {
 
 async fn write_user_skill(home: &Path, skill: &Skill) -> std::io::Result<()> {
     let path = skills_dir(home).join(&skill.id).join("SKILL.md");
-    vibevalley_kit::fs::write(&path, format_skill_markdown(skill).as_bytes()).await
+    v_core::fs::write(&path, format_skill_markdown(skill).as_bytes()).await
 }
 
 #[derive(Deserialize, Default)]
@@ -812,7 +812,7 @@ impl ProfileStore {
     }
 
     async fn write(&self, s: &Stored) -> std::io::Result<()> {
-        vibevalley_kit::fs::write_json(&self.file, s).await.map_err(std::io::Error::other)
+        v_core::fs::write_json(&self.file, s).await.map_err(std::io::Error::other)
     }
 
     /// A change is kept only once it is on disk.

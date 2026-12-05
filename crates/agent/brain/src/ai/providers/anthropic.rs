@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use vibevalley_kit::http::{Client, SseEvent};
+use v_net::http::{Client, SseEvent};
 
 use crate::ai::providers::{ProviderBase, drive_sse_events, impl_model_client};
 use crate::ai::retry::RetryPolicy;

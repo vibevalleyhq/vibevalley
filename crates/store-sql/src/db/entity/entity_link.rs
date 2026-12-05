@@ -1,6 +1,6 @@
 use crate::db::enums::{DbEntityKind, DbLinkOrigin, DbRelationKind};
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("entity_link") -> Row {
         pub source_kind: DbEntityKind,
         pub source_id: String,

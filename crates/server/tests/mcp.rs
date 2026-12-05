@@ -45,7 +45,7 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -57,10 +57,10 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
 
     let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let att_bytes = b"design spec notes for coding agent";
     let att_id = upload_text_attachment(&app, "spec.txt", att_bytes);
     let expected_cas_path = dir.path().join("attachments").join(&att_id);
@@ -314,7 +314,7 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
     let appendix_file: Value = serde_json::from_str(&text_of(&appendix_res)).unwrap();
     assert_eq!(appendix_file["content"], "Brand new section");
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -412,7 +412,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     // Remote WS MCP tunnel never allows empty/blank session tokens (401).
     let mcp_port = Some(app.test_internals().agent.mcp.clone() as vibevalley_server::context::SharedMcp);
     for blank_token in ["", "   "] {
-        let resp = vibevalley_kit::rt::block_on(vibevalley_server::context::dispatch_mcp_tunnel(
+        let resp = v_core::rt::block_on(vibevalley_server::context::dispatch_mcp_tunnel(
             mcp_port.clone(),
             MachineMcpRequest {
                 request_id: "tunnel-empty".into(),
@@ -427,7 +427,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     }
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -438,7 +438,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -499,13 +499,13 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     assert_eq!(issues[0]["attachments"][0]["path"], expected_path.to_string_lossy().as_ref());
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 
     // Reopen server and reconnect the persisted workspace session (triggers `launch_workspace_agent_async`).
     let (reopened_tx, reopened_rx) = std::sync::mpsc::channel();
     let mut registry2 = vibevalley_oar::Registry::new();
     registry2.register(Arc::new(Recording::new(ScriptedRuntime::demo(), reopened_tx)));
-    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app2 = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry2)),
     ))
@@ -533,7 +533,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     assert!(text_of(&list_res2).contains("workspace issue reading"));
 
     drop(listener2);
-    vibevalley_kit::rt::block_on(app2.close());
+    v_core::rt::block_on(app2.close());
 }
 
 #[test]
@@ -543,7 +543,7 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -561,11 +561,11 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
     assert_eq!(created_skill.biz_code, 0, "{}", created_skill.message);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "窄权限帮工".into();
     helper.toolsets = vec![vibevalley_protocol::Toolset::Issue];
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     let made = call("issue.create", json!({ "title": "narrow check", "repo": "farm", "agent": "窄权限帮工" }));
     let id = made.data.unwrap()["id"].as_str().unwrap().to_string();
@@ -619,7 +619,7 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -627,7 +627,7 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -918,5 +918,5 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     );
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

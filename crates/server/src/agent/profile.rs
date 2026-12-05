@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use vibevalley_kit::task::TaskGroup;
+use v_core::task::TaskGroup;
 use vibevalley_oar::Registry;
 use vibevalley_protocol::NoticeLevel;
 

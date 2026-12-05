@@ -4,13 +4,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::body::Bytes;
-use vibevalley_kit::web::http::{HeaderMap, StatusCode, Uri, header};
-use vibevalley_kit::web::routing::{get, post};
+use v_core::sync::Mutex;
+use v_core::sync::{CancellationToken, DropGuard};
+use v_net::web::Router;
+use v_net::web::body::Bytes;
+use v_net::web::http::{HeaderMap, StatusCode, Uri, header};
+use v_net::web::routing::{get, post};
 
+use v_net::http::Client;
 use vibevalley_agent::ai::models::model_price;
 use vibevalley_agent::ai::retry::RetryPolicy;
 use vibevalley_agent::tools::{DeepSearchArgs, DeepSearchTool, WebFetchTool, WebSearchArgs, WebSearchTool, extract_readable_markdown};
@@ -19,17 +20,14 @@ use vibevalley_agent::{
     ResolvedTarget, Role, RoutedModelClient, RoutedPlan, SearchProviderKind, SearchSettings, ToolCall, ToolContext, ToolSpec, TypedTool, Usage,
     sync_openrouter_pricing,
 };
-use vibevalley_kit::http::Client;
 
 async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
-    vibevalley_kit::task::spawn(async move {
-        let _ = vibevalley_kit::web::serve(listener, router)
-            .with_graceful_shutdown(cancel.cancelled_owned())
-            .await;
+    v_core::task::spawn(async move {
+        let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
     });
     (addr, guard)
 }

@@ -1,12 +1,12 @@
 //! Shared SQL query-builder operations for `StorageRead` and `StorageWrite`.
 //!
-//! Written once against `vibevalley_kit::db::qb` (`SqlTx` + `table` + `RawQuery`) for `SqlStorage` (SQLite + PostgreSQL).
+//! Written once against `v_db::qb` (`SqlTx` + `table` + `RawQuery`) for `SqlStorage` (SQLite + PostgreSQL).
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
-use vibevalley_kit::db::qb::{FromSqlRow, RawQuery, SqlTx, SqlVal, fetch_built_sql, table};
-use vibevalley_kit::db::query::{CursorPage, QuerySpec, QueryValue};
+use v_db::qb::{FromSqlRow, RawQuery, SqlTx, SqlVal, fetch_built_sql, table};
+use v_db::query::{CursorPage, QuerySpec, QueryValue};
 
 use super::PruneReport;
 use super::query::{

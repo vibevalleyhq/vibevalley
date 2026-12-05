@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use vibevalley_kit::db::qb::{exec_raw_sql, query_all};
+use v_db::qb::{exec_raw_sql, query_all};
 use vibevalley_protocol::{
     ActorKind, AgentRole, EntityKind, EntityLinkListRequest, EntityRef, ExecutionPolicy, Issue, LibraryListRequest, LibraryOrigin, MemoryKind, NoteLinkRef,
     Phase, PhaseResting, RelationKind, Session, SessionController, SessionEvent, SessionEventType,

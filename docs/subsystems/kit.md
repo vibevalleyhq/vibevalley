@@ -1,6 +1,6 @@
-# 基础组件包（`vibevalley-kit`）
+# 通用应用框架（`v`）
 
-`vibevalley-kit` 是 Ring 0 全栈基础原语包，对照 Laravel 分层收拢生命周期、事件总线、广播、队列与 Outbox、调度、双后端 DB 事务/CAS、缓存、存储、网络与确定性测试工具。
+`v`（`v-core`、`v-net`、`v-db`）是 Ring 0 零业务依赖应用框架层，对照 Laravel 分层收拢生命周期、事件总线、广播、队列与 Outbox、调度、双后端 DB 事务/CAS、缓存、存储、Git、网络与确定性测试工具。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-入口 `crates/kit/src/lib.rs` 与 `crates/kit/src/prelude.rs`，模块按原语分层（`app`/`events`/`broadcast`/`queue`/`schedule`/`db`/`cache`/`fs`/`process`/`storage`/`http`/`ws`/`web`/`sync`/`time`/`testing`）。
+入口 `v/core/src/lib.rs`、`v/core/src/prelude.rs`、`v/net/src/lib.rs` 与 `v/db/src/lib.rs`，按重依赖物理隔离为核心内核（`v-core`）、网络网关（`v-net`）与数据库引擎（`v-db`）。
 
 ## 分层与停机顺序
 
@@ -25,9 +25,9 @@ flowchart LR
 
 ## 模型和不变量
 
-- **Ring 0 零业务依赖与按需特性**：`default = []`，禁止依赖业务 crate 或业务表实体（`xtask/src/boundaries.rs` 强拦）；按需开启 `db-sql`/`postgres`/`storage-*`/`net-*`。
-- **提交钩子与同键 CAS 重试**：`run_with_hooks`/`run_cas_with_hooks` 仅在事务提交成功后按 FIFO 执行 `PostCommitHooks` 并返回合并 `DirtyMask`；`retry_cas_locked` 持 `KeyLock<K>` 串行同键写者重折版本冲突。
-- **全仓原语收口**：`crates/kit` 外禁止直调裸 `reqwest`/`axum`/`parking_lot`/`arc-swap`/`tokio::spawn`/`std::sync::Mutex` 等底层原语（由 `boundaries.rs`、`sgconfig.yml` 与 `clippy.toml` 守卫）。
+- **Ring 0 零业务依赖与编译隔离**：禁止依赖任何 `vibevalley-*` 业务包或 ORM 实体（`xtask/src/boundaries.rs` 强拦）；拆为 `v-core`/`v-net`/`v-db` 消除 Cargo feature 穿透重编。
+- **提交钩子与同键 CAS 重试**：`v_db::tx` 仅在事务提交成功后按 FIFO 执行 `PostCommitHooks` 并返回合并 `DirtyMask`；`KeyLock<K>` 串行同键写者重折版本冲突。
+- **全仓原语收口**：`v/` 外禁止直调裸 `reqwest`/`axum`/`parking_lot`/`arc-swap`/`tokio::spawn`/`std::sync::Mutex` 等底层原语（由 `boundaries.rs`、`sgconfig.yml` 与 `clippy.toml` 守卫）。
 
 ## 为什么这样
 
@@ -39,4 +39,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-kit`、`just rust-loom vibevalley-kit`、`just check --only audit`。
+- `cargo test -p v-core -p v-net -p v-db`、`just rust-loom v-core`、`just check --only audit`。

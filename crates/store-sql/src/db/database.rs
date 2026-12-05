@@ -4,16 +4,16 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_core::SliceMask;
-pub use vibevalley_kit::db::engine::{
+use v_core::sync::{CancellationToken, Mutex};
+pub use v_db::engine::{
     DEFAULT_POSTGRES_ACQUIRE_TIMEOUT, DEFAULT_POSTGRES_IDLE_TIMEOUT, DEFAULT_POSTGRES_MAX_CONNECTIONS, DEFAULT_POSTGRES_MAX_LIFETIME,
     DEFAULT_POSTGRES_MIN_CONNECTIONS, DatabaseConfig,
 };
-use vibevalley_kit::db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool, redact_db_url};
-use vibevalley_kit::db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
-use vibevalley_kit::db::{SqlTx, SqlVal, exec_raw_sql, query_all, query_optional, query_scalar, query_scalar_params};
-use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
-use vibevalley_kit::sync::{CancellationToken, Mutex};
+use v_db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool, redact_db_url};
+use v_db::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
+use v_db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
+use v_db::{SqlTx, SqlVal, exec_raw_sql, query_all, query_optional, query_scalar, query_scalar_params};
+use vibevalley_core::SliceMask;
 
 use super::migration::{BASELINE_MIGRATION_VERSION, SERVER_MIGRATIONS_TABLE};
 use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
@@ -146,7 +146,7 @@ async fn backup_sqlite_before_migration(pool: &SqlPool, db_path: &Path, force_ba
         .await
         .map_err(|e| DbError::custom(format!("create backup dir {}: {e}", backup_dir.display())))?;
 
-    let ts_ms = u128::try_from(vibevalley_kit::time::now_ms()).unwrap_or(0);
+    let ts_ms = u128::try_from(v_core::time::now_ms()).unwrap_or(0);
     let backup_path = next_migration_backup_path(&backup_dir, ts_ms);
     let escaped = backup_path.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}';");
@@ -166,9 +166,9 @@ enum DbBackendState {
 }
 
 /// Single shared dual-backend database handle:
-/// - On SQLite: split WAL-mode pools built by `vibevalley_kit::db::engine` (`write_pool` max=1,
+/// - On SQLite: split WAL-mode pools built by `v_db::engine` (`write_pool` max=1,
 ///   `read_pool` max=6 read-only).
-/// - On PostgreSQL: shared pooled `SqlPool` built by `vibevalley_kit::db::engine`.
+/// - On PostgreSQL: shared pooled `SqlPool` built by `v_db::engine`.
 /// - Mechanism tables (`seq_counter`, `outbox_item`) run directly on `kit::db::seq::SeqAllocator`
 ///   and `kit::queue::outbox::SqlOutbox`.
 pub struct Database {
@@ -257,8 +257,8 @@ impl Database {
             } => {
                 #[cfg(feature = "postgres")]
                 {
-                    use vibevalley_kit::db::engine::{PostgresPoolConfig, connect_postgres_pool};
-                    use vibevalley_kit::db::telemetry::DEFAULT_SLOW_QUERY_THRESHOLD;
+                    use v_db::engine::{PostgresPoolConfig, connect_postgres_pool};
+                    use v_db::telemetry::DEFAULT_SLOW_QUERY_THRESHOLD;
 
                     let pg_cfg = PostgresPoolConfig {
                         url: url.clone(),
@@ -291,8 +291,8 @@ impl Database {
         let optimize_task = if matches!(backend_state, DbBackendState::Sqlite { .. }) {
             let pool = write_pool.clone();
             let cancel = optimize_cancel.clone();
-            Some(vibevalley_kit::task::spawn(async move {
-                let mut ticker = vibevalley_kit::task::Ticker::periodic_delayed(SQLITE_OPTIMIZE_INTERVAL).with_delay_behavior();
+            Some(v_core::task::spawn(async move {
+                let mut ticker = v_core::task::Ticker::periodic_delayed(SQLITE_OPTIMIZE_INTERVAL).with_delay_behavior();
                 loop {
                     tokio::select! {
                         () = cancel.cancelled() => break,
@@ -467,7 +467,7 @@ impl Database {
     }
 
     /// Atomically allocates the next monotonic counter value strictly above `at_least`
-    /// via `vibevalley_kit::db::seq::SeqAllocator`.
+    /// via `v_db::seq::SeqAllocator`.
     pub async fn next_seq(&self, name: &str, at_least: i64) -> DbResult<i64> {
         Ok(self.seq.next_seq(name, at_least).await?)
     }
@@ -484,7 +484,7 @@ impl Database {
     }
 }
 
-impl vibevalley_kit::db::TxBackend for Database {
+impl v_db::TxBackend for Database {
     type Tx = Tx;
     type Error = DbError;
 
@@ -533,8 +533,8 @@ pub mod test_pg {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
-    use vibevalley_kit::db::exec_raw_sql;
+    use v_db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
+    use v_db::exec_raw_sql;
 
     pub struct EphemeralPostgres {
         data_dir: PathBuf,
@@ -647,7 +647,7 @@ pub mod test_pg {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use vibevalley_kit::db::{IntoExec, table};
+    use v_db::{IntoExec, table};
 
     use super::*;
     use crate::db::entity::channel::{self, cols as ch};
@@ -686,9 +686,7 @@ mod tests {
         let mut tasks = Vec::new();
         for _ in 0..6 {
             let db = db.clone();
-            tasks.push(vibevalley_kit::task::spawn(async move {
-                table(channel::TABLE).count(db.read_pool()).await.unwrap()
-            }));
+            tasks.push(v_core::task::spawn(async move { table(channel::TABLE).count(db.read_pool()).await.unwrap() }));
         }
         let mut counts = Vec::new();
         for task in tasks {

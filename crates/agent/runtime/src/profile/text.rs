@@ -11,7 +11,7 @@ use vibevalley_protocol::{
     Changes, Cron, CronWhen, Issue, IssueStatus, IssueTimeline, Priority, RuntimeCapability, RuntimePreset, RuntimeSettings, Session, SessionOption, Spent,
 };
 
-use vibevalley_kit::core::text::head;
+use v_core::core::text::head;
 
 /// Prompt clause prepended to read-only answer issues.
 pub const ANSWER_ONLY: &str = "这项任务只要结论，不改代码：只读调研（读代码、跑只读命令），严禁修改或提交文件；任何改动交回来都会被丢弃。";

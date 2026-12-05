@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_machine::{MachineRegistry, MachineStatus as RtMachineStatus};
 use vibevalley_oar::mcp_install::HostMcpTransport;
 use vibevalley_oar::{HostMcpServer, Registry, Runtime};
@@ -28,8 +28,8 @@ use super::preset::{
     support_of,
 };
 use super::profile::ProfileStore;
+use v_core::task::TaskGroup;
 use vibevalley_core::error::refused as core_refused;
-use vibevalley_kit::task::TaskGroup;
 
 /// Narrow host port decoupling [`RuntimeFleet`] from `Context` and `LiveState`.
 pub trait ProfileHost: Send + Sync + 'static {
@@ -152,7 +152,7 @@ fn is_restricted_quota_country(code: &str) -> bool {
 }
 
 struct FleetState {
-    held: vibevalley_kit::cache::LruCache<String, Observation>,
+    held: v_core::cache::LruCache<String, Observation>,
     spend: DailySpend,
     probing: HashSet<String>,
     egress_country: Option<(std::time::Instant, Option<String>)>,
@@ -178,7 +178,7 @@ async fn probe_with_timeout<T>(cancel: &CancellationToken, fut: impl std::future
     tokio::select! {
         biased;
         _ = cancel.cancelled() => None,
-        res = vibevalley_kit::task::timeout(PROBE_TIMEOUT, fut) => res.ok(),
+        res = v_core::task::timeout(PROBE_TIMEOUT, fut) => res.ok(),
     }
 }
 
@@ -267,7 +267,7 @@ impl RuntimeFleet {
             host,
             background,
             state: Mutex::new(FleetState {
-                held: vibevalley_kit::cache::LruCache::new(HELD_OBSERVATION_CACHE_CAPACITY),
+                held: v_core::cache::LruCache::new(HELD_OBSERVATION_CACHE_CAPACITY),
                 spend: DailySpend::new(),
                 probing: HashSet::new(),
                 egress_country: None,
@@ -285,7 +285,7 @@ impl RuntimeFleet {
             let f = Arc::downgrade(&fleet);
             let cancel = fleet.cancel.clone();
             fleet.host.task().spawn_named("agent.fleet.usage_poll", async move {
-                let mut tick = vibevalley_kit::task::Ticker::periodic_delayed(USAGE_EVERY).with_delay_behavior();
+                let mut tick = v_core::task::Ticker::periodic_delayed(USAGE_EVERY).with_delay_behavior();
                 loop {
                     tokio::select! {
                         biased;
@@ -324,7 +324,7 @@ impl RuntimeFleet {
             return;
         }
         let fleet = self.clone();
-        vibevalley_kit::task::map_bounded(PROBE_CONCURRENCY, targets, move |id| {
+        v_core::task::map_bounded(PROBE_CONCURRENCY, targets, move |id| {
             let fleet = fleet.clone();
             async move {
                 if !fleet.cancel.is_cancelled() {
@@ -365,7 +365,7 @@ impl RuntimeFleet {
         let cancel = self.cancel.clone();
         let id = id.to_string();
         self.host.task().spawn_named("agent.fleet.usage_soon", async move {
-            let completed = vibevalley_kit::core::sleep_cancelable(USAGE_AFTER_RUN, &cancel).await;
+            let completed = v_core::core::sleep_cancelable(USAGE_AFTER_RUN, &cancel).await;
             let Some(fleet) = fleet.upgrade() else { return };
             fleet.state.lock().probing.remove(&key);
             if completed {
@@ -391,7 +391,7 @@ impl RuntimeFleet {
                 return None;
             }
             let fut = async {
-                let client = vibevalley_kit::net::outbound::client::pooled_client().ok()?;
+                let client = v_net::net::outbound::client::pooled_client().ok()?;
                 let resp = client.get(EGRESS_TRACE_URL).timeout(EGRESS_PROBE_TIMEOUT).send().await.ok()?;
                 if !resp.status().is_success() {
                     return None;
@@ -402,7 +402,7 @@ impl RuntimeFleet {
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return None,
-                res = vibevalley_kit::task::timeout(EGRESS_PROBE_TIMEOUT, fut) => res.ok().flatten(),
+                res = v_core::task::timeout(EGRESS_PROBE_TIMEOUT, fut) => res.ok().flatten(),
             }
         };
         self.state.lock().egress_country = Some((std::time::Instant::now(), detected.clone()));
@@ -463,7 +463,7 @@ impl RuntimeFleet {
             return;
         }
         let fleet = self.clone();
-        vibevalley_kit::task::map_bounded(PROBE_CONCURRENCY, targets, move |id| {
+        v_core::task::map_bounded(PROBE_CONCURRENCY, targets, move |id| {
             let fleet = fleet.clone();
             async move {
                 if !fleet.cancel.is_cancelled() {
@@ -1161,8 +1161,8 @@ impl RuntimeFleet {
 #[cfg(test)]
 mod usage_tests {
     use super::*;
-    use vibevalley_kit::core::Clock as _;
-    use vibevalley_kit::core::time::SystemClock;
+    use v_core::core::Clock as _;
+    use v_core::core::time::SystemClock;
 
     struct FakeProfileHost {
         task: TaskGroup,

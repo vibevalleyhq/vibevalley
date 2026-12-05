@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("connector_account") -> Row {
         pub connector: String,
         pub secrets: String,

@@ -115,7 +115,7 @@ async fn path1_human_to_oar_drives_scripted_and_vibevalley_symmetrically() {
     s_sess.prompt(vec![ContentBlock::Text("write note".into())]).await.unwrap();
     let mut saw_perm = false;
     let mut finished = None;
-    while let Ok(Some(ev)) = vibevalley_kit::task::timeout(WAIT, rx.recv()).await {
+    while let Ok(Some(ev)) = v_core::task::timeout(WAIT, rx.recv()).await {
         match ev.kind {
             EventKind::PermissionRequested { request_id, .. } => {
                 saw_perm = true;
@@ -154,7 +154,7 @@ async fn path1_human_to_oar_drives_scripted_and_vibevalley_symmetrically() {
     sess.prompt(vec![ContentBlock::Text("work".into())]).await.unwrap();
     let mut saw_subagent = false;
     let mut done = false;
-    while let Ok(Some(ev)) = vibevalley_kit::task::timeout(WAIT, evs.recv()).await {
+    while let Ok(Some(ev)) = v_core::task::timeout(WAIT, evs.recv()).await {
         match ev.kind {
             EventKind::PermissionRequested { request_id, .. } => {
                 sess.respond_permission(&request_id, PermissionDecision::AllowOnce).await.unwrap();
@@ -334,7 +334,7 @@ async fn path2_builtin_agent_to_oar_enforces_limits_records_cost_and_cascades_ab
     let (_, t_slow, _) = submit_prompt(&harness, &conv_slow, "deepseek-flash", "r-slow", "run slow", "sys")
         .await
         .unwrap();
-    vibevalley_kit::task::timeout(WAIT, block_enter_rx.recv()).await.unwrap().unwrap();
+    v_core::task::timeout(WAIT, block_enter_rx.recv()).await.unwrap().unwrap();
 
     // Concurrent second OAR request fails cleanly with max_concurrent (1) on different workdir dir_b.
     let c_conc = QueueClient::new(vec![
@@ -362,7 +362,7 @@ async fn path2_builtin_agent_to_oar_enforces_limits_records_cost_and_cascades_ab
     let _ = block_rel_tx.send(());
     let d_slow = harness.scheduler().wait(&t_slow.id, WAIT).await.unwrap();
     assert_eq!(d_slow.terminal_reason, "aborted");
-    vibevalley_kit::task::timeout(WAIT, aborted_rx.recv())
+    v_core::task::timeout(WAIT, aborted_rx.recv())
         .await
         .expect("oar SubagentStatusChanged aborted")
         .expect("sender open");
@@ -422,7 +422,7 @@ async fn path2_builtin_agent_to_oar_enforces_limits_records_cost_and_cascades_ab
     .await
     .unwrap();
     let (_, t_hold, _) = submit_prompt(&h_d, &conv_hold, "deepseek-flash", "rh", "hold", "sys").await.unwrap();
-    vibevalley_kit::task::timeout(WAIT, cw_enter_rx.recv()).await.unwrap().unwrap();
+    v_core::task::timeout(WAIT, cw_enter_rx.recv()).await.unwrap().unwrap();
 
     // Parallel Plan on SAME dir_a and parallel Bypass on DIFFERENT dir_b succeed; concurrent Bypass on SAME dir_a is rejected.
     let conv_probe = worker_conversation("p2-probe");

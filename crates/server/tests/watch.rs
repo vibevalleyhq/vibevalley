@@ -20,7 +20,7 @@ fn the_watch_routes_the_chat_to_a_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
             ..vibevalley_server::Config::for_test(dir.path())
@@ -35,15 +35,15 @@ fn the_watch_routes_the_chat_to_a_session() {
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
-    let mut helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" }));
     let issue = call("issue.create", json!({ "title": "say hello", "repo": "farm", "agent": helper.id }));
     let id = issue["id"].as_str().unwrap().to_string();
     call("issue.status.update", json!({ "id": id, "status": "todo" }));
     let session = crate::support::wait_until_transition(started.ctx(), Duration::from_secs(30), "the session", || {
-        let issues = vibevalley_kit::rt::block_on(started.test_internals().board.issues()).unwrap_or_default();
+        let issues = v_core::rt::block_on(started.test_internals().board.issues()).unwrap_or_default();
         crate::support::board_sessions(started.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))
@@ -113,7 +113,7 @@ fn the_watch_routes_the_chat_to_a_session() {
         let preview = call("channel.message.previewDelete", json!({ "id": around_id }));
         (preview["does"].as_array()?.len() == 1).then_some(())
     });
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 struct BlockingRuntime {
@@ -152,7 +152,7 @@ impl Runtime for BlockingRuntime {
         Box::pin(async move {
             let _ = self.entered.send(()).await;
             let mut rx = self.release.lock().await;
-            let _ = vibevalley_kit::task::timeout(Duration::from_secs(15), rx.recv()).await;
+            let _ = v_core::task::timeout(Duration::from_secs(15), rx.recv()).await;
             drop(rx);
             ScriptedRuntime::demo().open(opts).await
         })
@@ -171,7 +171,7 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
         entered: entered_tx,
         release: Arc::new(tokio::sync::Mutex::new(release_rx)),
     }));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -183,10 +183,10 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
         e.data.unwrap_or(Value::Null)
     };
 
-    let mut helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "blocking".into();
     helper.name = "慢速帮手".into();
-    vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
+    v_core::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
     let direct = call("channel.direct.create", json!({ "agent": "慢速帮手" })).as_str().unwrap().to_string();
     let other = call("channel.create", json!({ "name": "other" })).as_str().unwrap().to_string();
 
@@ -198,7 +198,7 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
         "Chat::say blocked on slow direct wakeup: {:?}",
         started_at.elapsed()
     );
-    vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), entered_rx.recv()).await })
+    v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), entered_rx.recv()).await })
         .ok()
         .flatten()
         .expect("direct talk lane entered BlockingRuntime::open");
@@ -218,14 +218,14 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
     // Deleting a message withdraws its pending deliveries immediately.
     let orch_pid = ParticipantId::agent(DEFAULT_ORCHESTRATOR);
     assert!(
-        vibevalley_kit::rt::block_on(started.test_internals().channel.pending_deliveries_all())
+        v_core::rt::block_on(started.test_internals().channel.pending_deliveries_all())
             .unwrap()
             .iter()
             .any(|d| d.recipient == orch_pid && d.message_id == fast_id)
     );
     call("channel.message.delete", json!({ "id": fast_id }));
     assert!(
-        !vibevalley_kit::rt::block_on(started.test_internals().channel.pending_deliveries_all())
+        !v_core::rt::block_on(started.test_internals().channel.pending_deliveries_all())
             .unwrap()
             .iter()
             .any(|d| d.recipient == orch_pid && d.message_id == fast_id)
@@ -237,13 +237,13 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
     crate::support::wait_until_settled(None, Duration::from_secs(30), "direct talk report landed and its delivery settled", || {
         let rows = call("channel.message.list", json!({ "id": direct }));
         let reported = rows.as_array()?.iter().any(|m| m["kind"] == "report");
-        let settled = vibevalley_kit::rt::block_on(started.test_internals().channel.pending_deliveries_all())
+        let settled = v_core::rt::block_on(started.test_internals().channel.pending_deliveries_all())
             .ok()?
             .iter()
             .all(|d| d.channel_id != direct);
         (reported && settled).then_some(())
     });
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 struct ResumableTalkRuntime {
@@ -298,7 +298,7 @@ fn pr2_direct_talk_reopen_passes_resume() {
             inner: ScriptedRuntime::new("resumable", Script::new().turn(vec![ScriptStep::text(reply)])),
             resumes,
         }));
-        vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
             vibevalley_server::Config::for_test(dir.path()),
             vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
         ))
@@ -306,10 +306,10 @@ fn pr2_direct_talk_reopen_passes_resume() {
     };
 
     let s1 = open_server(resumes.clone(), "round-1");
-    let mut helper = vibevalley_kit::rt::block_on(s1.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(s1.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "resumable".into();
     helper.name = "接续帮手".into();
-    let helper = vibevalley_kit::rt::block_on(s1.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(s1.test_internals().agent.profile.store.save(helper)).unwrap();
     let direct = s1
         .router()
         .call_as_sync(Caller::User, "channel.direct.create", json!({ "agent": "接续帮手" }))
@@ -325,9 +325,9 @@ fn pr2_direct_talk_reopen_passes_resume() {
         let rows = s1.router().call_as_sync(Caller::User, "channel.message.list", json!({ "id": direct })).data?;
         rows.as_array()?.iter().any(|m| m["kind"] == "report" && m["text"] == "round-1").then_some(())
     });
-    let session = vibevalley_kit::rt::block_on(s1.test_internals().runtime.session_engine().talker(&helper.id, &direct)).expect("talker session");
+    let session = v_core::rt::block_on(s1.test_internals().runtime.session_engine().talker(&helper.id, &direct)).expect("talker session");
     assert_eq!(resumes.lock().unwrap().as_slice(), &[None]);
-    vibevalley_kit::rt::block_on(s1.close());
+    v_core::rt::block_on(s1.close());
     drop(s1);
 
     // Reopen server so live process map is empty and `talk` must call `open_talk` with `resume`.
@@ -347,7 +347,7 @@ fn pr2_direct_talk_reopen_passes_resume() {
         session.id,
         *recorded
     );
-    vibevalley_kit::rt::block_on(s2.close());
+    v_core::rt::block_on(s2.close());
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         entered: entered_tx,
         release: Arc::new(tokio::sync::Mutex::new(release_rx)),
     }));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -375,15 +375,15 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         e.data.unwrap_or(Value::Null)
     };
 
-    let mut helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "blocking".into();
     helper.name = "信箱帮手".into();
-    let helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
     let direct = call("channel.direct.create", json!({ "agent": "信箱帮手" })).as_str().unwrap().to_string();
 
     // First message enters BlockingRuntime::open so the lane thread is busy before second is claimed.
     call("channel.message.send", json!({ "id": direct, "text": "第一条", "sendKey": "mb-1" }));
-    vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), entered_rx.recv()).await })
+    v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), entered_rx.recv()).await })
         .ok()
         .flatten()
         .unwrap();
@@ -396,7 +396,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         .to_string();
     let owner = format!("agent:{}", helper.id);
     crate::support::wait_until_settled(Some(started.ctx()), Duration::from_secs(30), "second message queued in mailbox", || {
-        let entries = vibevalley_kit::rt::block_on(started.test_internals().runtime.mailbox_entries(&owner)).ok()?;
+        let entries = v_core::rt::block_on(started.test_internals().runtime.mailbox_entries(&owner)).ok()?;
         entries.into_iter().find(|e| e.payload == "撤回这条" && e.status == MailboxStatus::Pending)
     });
 
@@ -406,7 +406,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         Duration::from_secs(30),
         "deleted channel message withdraws pending mailbox entry",
         || {
-            let entries = vibevalley_kit::rt::block_on(started.test_internals().runtime.mailbox_entries(&owner)).ok()?;
+            let entries = v_core::rt::block_on(started.test_internals().runtime.mailbox_entries(&owner)).ok()?;
             entries.into_iter().find(|e| e.payload == "撤回这条" && e.status == MailboxStatus::Withdrawn)
         },
     );
@@ -421,13 +421,13 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         || {
             let rows = call("channel.message.list", json!({ "id": direct }));
             let reports = rows.as_array()?.iter().filter(|m| m["kind"] == "report").count();
-            let pending = vibevalley_kit::rt::block_on(started.test_internals().channel.pending_deliveries_all()).ok()?;
+            let pending = v_core::rt::block_on(started.test_internals().channel.pending_deliveries_all()).ok()?;
             (reports == 1 && pending.iter().all(|d| d.channel_id != direct)).then_some(())
         },
     );
-    let entries = vibevalley_kit::rt::block_on(started.test_internals().runtime.mailbox_entries(&owner)).unwrap();
+    let entries = v_core::rt::block_on(started.test_internals().runtime.mailbox_entries(&owner)).unwrap();
     assert_eq!(entries.iter().find(|e| e.payload == "撤回这条").unwrap().status, MailboxStatus::Withdrawn);
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -438,7 +438,7 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -461,7 +461,7 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
         .to_string();
 
     let runtime = started.test_internals().runtime;
-    vibevalley_kit::rt::block_on(runtime.enqueue_mailbox(
+    v_core::rt::block_on(runtime.enqueue_mailbox(
         "agent:direct-1",
         "direct:direct-1:msg",
         MailboxSource::ChannelDirect,
@@ -469,8 +469,8 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
         "待撤回消息",
     ))
     .unwrap();
-    vibevalley_kit::rt::block_on(runtime.enqueue_mailbox("issue:42", "issue:42:msg", MailboxSource::IssueComment, Some(&msg_id), "待撤回消息")).unwrap();
-    vibevalley_kit::rt::block_on(runtime.enqueue_mailbox(
+    v_core::rt::block_on(runtime.enqueue_mailbox("issue:42", "issue:42:msg", MailboxSource::IssueComment, Some(&msg_id), "待撤回消息")).unwrap();
+    v_core::rt::block_on(runtime.enqueue_mailbox(
         "orchestrator",
         "orchestrator:orchestrator:msg",
         MailboxSource::ChannelOrchestrator,
@@ -485,22 +485,22 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
         Duration::from_secs(30),
         "all three pending mailbox rows withdrawn by source_message_id",
         || {
-            let direct_w = vibevalley_kit::rt::block_on(runtime.mailbox_entries("agent:direct-1"))
+            let direct_w = v_core::rt::block_on(runtime.mailbox_entries("agent:direct-1"))
                 .ok()?
                 .iter()
                 .any(|e| e.status == MailboxStatus::Withdrawn);
-            let issue_w = vibevalley_kit::rt::block_on(runtime.mailbox_entries("issue:42"))
+            let issue_w = v_core::rt::block_on(runtime.mailbox_entries("issue:42"))
                 .ok()?
                 .iter()
                 .any(|e| e.status == MailboxStatus::Withdrawn);
-            let orch_w = vibevalley_kit::rt::block_on(runtime.mailbox_entries("orchestrator"))
+            let orch_w = v_core::rt::block_on(runtime.mailbox_entries("orchestrator"))
                 .ok()?
                 .iter()
                 .any(|e| e.status == MailboxStatus::Withdrawn);
             (direct_w && issue_w && orch_w).then_some(())
         },
     );
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -515,7 +515,7 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
         .turn(vec![ScriptStep::Sleep(Duration::from_millis(80)), ScriptStep::text("Configured port 8797.")]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -527,17 +527,17 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
         e.data.unwrap_or(Value::Null)
     };
     let board_slice = || -> BoardSlice {
-        vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+        v_core::rt::block_on(started.ctx().feed.flush());
         serde_json::from_str(&started.ctx().feed.snapshot_json(SliceKind::Board)).unwrap()
     };
     let inbox_slice = || -> InboxSlice {
-        vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+        v_core::rt::block_on(started.ctx().feed.flush());
         serde_json::from_str(&started.ctx().feed.snapshot_json(SliceKind::Inbox)).unwrap()
     };
 
-    let mut helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(started.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "clock" }));
     let issue = call("issue.create", json!({ "title": "Pick port", "repo": "clock", "agent": helper.id }));
     let id = issue["id"].as_str().unwrap().to_string();
@@ -601,5 +601,5 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
         "expected first transition after comment to be (InProgress, Working), saw: {:?}",
         *seen
     );
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }

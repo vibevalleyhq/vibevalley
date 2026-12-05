@@ -36,9 +36,9 @@ impl From<loro::LoroEncodeError> for CollabError {
     }
 }
 
-impl vibevalley_kit::core::fault::Reportable for CollabError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        use vibevalley_kit::core::fault::ErrorClass;
+impl v_core::core::fault::Reportable for CollabError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        use v_core::core::fault::ErrorClass;
         match self {
             Self::NotFound(_) => ErrorClass::NotFound,
             Self::Encoding(_) | Self::Json(_) | Self::Cursor(_) => ErrorClass::InvalidInput,

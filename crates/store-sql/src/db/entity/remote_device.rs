@@ -1,6 +1,6 @@
 use crate::db::enums::DbRemotePlatform;
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("remote_device") -> Row {
         pub id: String,
         pub name: String,

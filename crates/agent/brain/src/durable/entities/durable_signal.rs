@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("durable_signal") -> Row {
         pub id: String,
         pub insert_seq: i64,

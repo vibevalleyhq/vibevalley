@@ -66,7 +66,7 @@ fn open(home: &Path) -> App {
         "scripted",
         Script::new().turn(steps).turn(vec![Step::text("next")]),
     )));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             orchestrator_listens: true,
             ..Config::for_test(home)
@@ -85,16 +85,16 @@ fn call(server: &App, op: &str, body: Value) -> Value {
 fn regression_child_progress_outlives_log_retention_and_reopen() {
     let home = tempfile::tempdir().unwrap();
     let server = open(home.path());
-    let mut worker = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut worker = v_core::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     worker.runtime = "scripted".into();
-    let worker = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save(worker)).unwrap();
+    let worker = v_core::rt::block_on(server.test_internals().agent.profile.store.save(worker)).unwrap();
     call(&server, "repo.create", json!({"name":"progress"}));
     let issue = call(&server, "issue.create", json!({"repo":"progress","agent":worker.id,"title":"Run checks"}));
     let id = issue["id"].as_str().unwrap();
     call(&server, "issue.status.update", json!({"id":id,"status":"todo"}));
 
     let session = until("completed business round", || {
-        let issues = vibevalley_kit::rt::block_on(server.test_internals().board.issues()).unwrap_or_default();
+        let issues = v_core::rt::block_on(server.test_internals().board.issues()).unwrap_or_default();
         crate::support::board_sessions(server.test_internals().board)
             .into_iter()
             .find(|s| vibevalley_protocol::session_issue_id(&issues, &s.id) == Some(id) && s.last_run.is_some())
@@ -128,7 +128,7 @@ fn regression_child_progress_outlives_log_retention_and_reopen() {
         log.len(),
         "cursor pagination must reconstruct full SQLite log without gaps"
     );
-    vibevalley_kit::rt::block_on(server.close());
+    v_core::rt::block_on(server.close());
     drop(server);
     let reopened = open(home.path());
     assert_eq!(call(&reopened, "session.get", json!({"id":session_id}))["subagents"], summary);
@@ -136,5 +136,5 @@ fn regression_child_progress_outlives_log_retention_and_reopen() {
     assert_eq!(reopened_page["events"].as_array().unwrap().len(), log.len());
     let runs = call(&reopened, "issue.run.list", json!({"id":id}));
     assert_eq!(runs[0]["subagents"], summary);
-    vibevalley_kit::rt::block_on(reopened.close());
+    v_core::rt::block_on(reopened.close());
 }

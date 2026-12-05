@@ -9,7 +9,7 @@ use vibevalley_protocol::{BizCode, Caller, Envelope};
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -23,8 +23,8 @@ fn ok(e: Envelope) -> Value {
 
 fn rpc_no_auth(url: &str, id: i64, method: &str, params: Value) -> Value {
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    vibevalley_kit::rt::block_on(async {
-        vibevalley_kit::http::loopback_client()
+    v_core::rt::block_on(async {
+        v_net::http::loopback_client()
             .post(url)
             .json(&body)
             .send()
@@ -383,5 +383,5 @@ fn external_mcp_base_tools_create_schema_view_and_row_end_to_end() {
     assert!(fetched_json["rows"].as_array().unwrap().iter().any(|r| r["id"] == "game-hades"));
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

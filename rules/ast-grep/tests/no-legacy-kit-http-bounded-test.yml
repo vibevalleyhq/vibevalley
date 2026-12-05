@@ -5,7 +5,7 @@ valid:
   - |
     async fn fetch(resp: Response) { let _ = resp.max_body(1024).json::<Data>().await; }
   - |
-    async fn fan_out() { let _ = vibevalley_kit::task::map_bounded(4, items, f).await; }
+    async fn fan_out() { let _ = v_core::task::map_bounded(4, items, f).await; }
 invalid:
   - |
     async fn fetch(resp: Response) { let _ = resp.bytes_bounded(1024).await; }

@@ -14,8 +14,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use v_core::core::time::{Clock, ManualClock};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
-use vibevalley_kit::core::time::{Clock, ManualClock};
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_oar::{EventKind, McpServer, PermissionMode, Registry, Runtime, StopReason};
 use vibevalley_protocol::{Caller, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, StuckReason};
@@ -164,7 +164,7 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let mut reg = Registry::new();
     reg.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
             ..vibevalley_server::Config::for_test(dir.path())
@@ -239,7 +239,7 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     assert_eq!(updated_seed.priority, vibevalley_protocol::Priority::High);
     assert_eq!(updated_seed.status, IssueStatus::Backlog);
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
         caps,
     )));
 
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg)),
     ))
@@ -433,7 +433,7 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
     assert_eq!(exec_names.len(), expected_exec_len, "{exec_names:?}");
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -448,7 +448,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
         turn.done("resumed and finished");
     }));
 
-    let app1 = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app1 = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg1)),
     ))
@@ -477,7 +477,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     assert_eq!(pause.source, vibevalley_protocol::HumanPauseSource::UserStop);
     assert_eq!(pause.clear_condition, vibevalley_protocol::ResumeCondition::ExplicitUserResume);
 
-    vibevalley_kit::rt::block_on(app1.close());
+    v_core::rt::block_on(app1.close());
 
     // Reopen server on the same DB -> pause MUST still be persisted and block non-user wakeup.
     let mut reg2 = Registry::new();
@@ -485,7 +485,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
         turn.commit("resumed.txt", "after pause\n");
         turn.done("resumed and completed");
     }));
-    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app2 = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg2)),
     ))
@@ -509,7 +509,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     let reviewing = wait_stage(app2.test_internals().board, &issue_id, StageKind::Reviewing);
     assert!(reviewing.mandate.pause.is_none());
 
-    vibevalley_kit::rt::block_on(app2.close());
+    v_core::rt::block_on(app2.close());
 }
 
 #[test]
@@ -546,7 +546,7 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
         ])
     }));
     reg.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg)),
     ))
@@ -576,5 +576,5 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
     assert!(last_run.summary.contains("peer reset connection"), "{}", last_run.summary);
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

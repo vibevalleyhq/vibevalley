@@ -2,8 +2,8 @@
 
 pub mod m20261124_000001_create_durable_tables;
 
-use vibevalley_kit::db::engine::SqlPool;
-use vibevalley_kit::db::migrate::{self, SqlMigration};
+use v_db::engine::SqlPool;
+use v_db::migrate::{self, SqlMigration};
 
 use crate::durable::Result;
 
@@ -25,8 +25,8 @@ pub async fn has_pending_migrations(pool: &SqlPool) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_kit::db::engine::{SqlitePoolConfig, connect_sqlite_pool};
-    use vibevalley_kit::db::qb::{exec_raw_sql, query_scalar};
+    use v_db::engine::{SqlitePoolConfig, connect_sqlite_pool};
+    use v_db::qb::{exec_raw_sql, query_scalar};
 
     use super::*;
 

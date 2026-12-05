@@ -32,7 +32,7 @@ async fn reply_ok(runtime: &str, model: Option<&str>) {
     session.prompt(vec![ContentBlock::Text("Reply with the single word ok".into())]).await.unwrap();
     let mut text = String::new();
     loop {
-        let event = vibevalley_kit::task::timeout(Duration::from_secs(180), events.recv())
+        let event = v_core::task::timeout(Duration::from_secs(180), events.recv())
             .await
             .expect("an event within 3 minutes")
             .expect("channel open");
@@ -73,7 +73,7 @@ async fn abort_a_turn(runtime: &str, model: Option<&str>) {
         .unwrap();
     // Abort once the model has started answering.
     loop {
-        let event = vibevalley_kit::task::timeout(Duration::from_secs(180), events.recv())
+        let event = v_core::task::timeout(Duration::from_secs(180), events.recv())
             .await
             .expect("output")
             .expect("channel open");
@@ -83,7 +83,7 @@ async fn abort_a_turn(runtime: &str, model: Option<&str>) {
     }
     session.abort().await.unwrap();
     loop {
-        let event = vibevalley_kit::task::timeout(Duration::from_secs(60), events.recv())
+        let event = v_core::task::timeout(Duration::from_secs(60), events.recv())
             .await
             .expect("the turn ends after abort")
             .expect("channel open");

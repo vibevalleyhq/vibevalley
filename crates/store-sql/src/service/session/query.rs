@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, query_all, table};
+use v_db::{IntoExec, RawQuery, SqlVal, query_all, table};
 use vibevalley_protocol::{Run, Session, SessionSubagents};
 
 use super::super::MAX_SQL_BIND_PARAMS;

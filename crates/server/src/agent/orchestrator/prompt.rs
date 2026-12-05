@@ -2,10 +2,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use v_core::sync::Snapshot;
 use vibevalley_agent::extensions::memory::{MemoryPort, Remember, RewriteMemory};
 use vibevalley_agent::resources::skills::{LoadSkill, SkillInfo, scan_skills, skill_index};
 use vibevalley_agent::{Brain, Tool, TypedToolAdapter};
-use vibevalley_kit::sync::Snapshot;
 
 use super::state::Orchestrator;
 use super::types::{Input, Instance};

@@ -3,7 +3,7 @@ use vibevalley_protocol::MediaInputRequest;
 use crate::db::column::DbJson;
 use crate::db::enums::DbMediaInputPhase;
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("media_input") -> Row {
         pub id: String,
         pub metadata: DbJson<MediaInputRequest>,

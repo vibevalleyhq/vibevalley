@@ -1138,7 +1138,7 @@ pub(crate) fn usage_of(raw: &str) -> Result<AccountUsage> {
 /// Runs `agy usage --json` in a clean temp directory with
 /// auto-update disabled and a bounded async timeout + process-group reaper.
 pub(crate) async fn read_account_usage(binary: &Path) -> Result<AccountUsage> {
-    let output = vibevalley_kit::process::command(binary)
+    let output = v_core::process::command(binary)
         .args(["usage", "--json"])
         .cwd(std::env::temp_dir())
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
@@ -1148,8 +1148,8 @@ pub(crate) async fn read_account_usage(binary: &Path) -> Result<AccountUsage> {
         .output()
         .await
         .map_err(|e| match e {
-            vibevalley_kit::process::ProcessError::Timeout { .. } => AgentError::Io("antigravity did not answer the usage query in time".into()),
-            vibevalley_kit::process::ProcessError::Spawn { source, .. }
+            v_core::process::ProcessError::Timeout { .. } => AgentError::Io("antigravity did not answer the usage query in time".into()),
+            v_core::process::ProcessError::Spawn { source, .. }
                 if matches!(source.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied) =>
             {
                 AgentError::NotAvailable(format!("cannot start {}: {source}", binary.display()))

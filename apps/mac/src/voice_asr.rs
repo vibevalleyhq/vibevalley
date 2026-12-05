@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use vibevalley_kit::core::{RetryPolicy, sleep_cancelable};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::task::Ticker;
-use vibevalley_kit::time::DurationExt;
+use v_core::core::{RetryPolicy, sleep_cancelable};
+use v_core::sync::CancellationToken;
+use v_core::task::Ticker;
+use v_core::time::DurationExt;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
 #[cfg(test)]
@@ -85,7 +85,7 @@ pub async fn preempt_for_call() {
         return;
     }
     let _ = stop(None);
-    let deadline = vibevalley_kit::task::sleep(Duration::from_secs(1));
+    let deadline = v_core::task::sleep(Duration::from_secs(1));
     tokio::pin!(deadline);
     loop {
         if dictation().is_idle(|s| s.phase == Phase::Idle) && !crate::audio::capture_reserved() {
@@ -358,7 +358,7 @@ async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: Can
         Chunked(crate::audio::CaptureAudio),
         Stream(crate::audio::CaptureAudio, Box<dyn LiveVoiceLine>),
     }
-    let setup = vibevalley_kit::task::try_blocking(
+    let setup = v_core::task::try_blocking(
         move || -> Result<Setup, String> {
             if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
                 return Ok(Setup::Cancelled);
@@ -809,7 +809,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
     use vibevalley_realtime::moss::LiveModel;
 
     use super::*;
@@ -1124,7 +1124,7 @@ mod tests {
         let release_task = {
             let polish_started = polish_started.clone();
             let polish_release = polish_release.clone();
-            vibevalley_kit::task::spawn(async move {
+            v_core::task::spawn(async move {
                 polish_started.notified().await;
                 polish_release.notify_one();
             })
@@ -1175,7 +1175,7 @@ mod tests {
             polish_release: polish_release.clone(),
         });
 
-        let release_task = vibevalley_kit::task::spawn(async move {
+        let release_task = v_core::task::spawn(async move {
             polish_started.notified().await;
             polish_release.notify_one();
         });
@@ -1254,9 +1254,9 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let started = Arc::new(AtomicBool::new(false));
         let server_started = started.clone();
-        let server = vibevalley_kit::task::spawn(async move {
+        let server = v_core::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            let mut socket = v_net::ws::accept(tcp).await.unwrap();
             let attach = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             let attach_json: serde_json::Value = serde_json::from_str(&attach).unwrap();
             assert_eq!(attach_json["action"], "attach_session");
@@ -1295,9 +1295,7 @@ mod tests {
         });
 
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect(&format!("ws://{addr}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
-            .await
-            .unwrap();
+        let (writer, reader) = connect(&format!("ws://{addr}"), &v_core::core::Secret::new("sk-test"), &cancel).await.unwrap();
         let mut updates = Vec::new();
         let mut levels = Vec::new();
         stream_session(

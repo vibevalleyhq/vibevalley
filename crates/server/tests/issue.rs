@@ -13,7 +13,7 @@ fn call(router: &Router, op: &str, payload: Value) -> Value {
 }
 
 fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_oar::Registry>) -> App {
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(registry),
     ))
@@ -112,7 +112,7 @@ fn an_issue_goes_through_the_endpoints_from_create_to_done() {
     let closed = call(router, "issue.comment.create", json!({ "id": id, "text": "more" }));
     assert_eq!(closed["bizCode"], 300002);
     assert!(app.test_internals().channel.issue_thread_id(&id).is_none());
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -137,5 +137,5 @@ fn an_unsent_issue_is_updated_and_deleted() {
     assert!(deleted["traceId"].as_str().is_some_and(|s| !s.is_empty()));
     assert!(board_issues(app.test_internals().board).is_empty());
     assert_eq!(call(router, "issue.conversation.get", json!({ "id": id }))["bizCode"], 300001);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

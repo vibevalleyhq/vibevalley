@@ -14,7 +14,7 @@ use super::rough::{
     rounded_rect_polygon, trace_rough_chains, trace_rough_segments,
 };
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn to_canvas_text_align(TextAlign) -> CanvasTextAlign {
         Left, Center, Right
     }

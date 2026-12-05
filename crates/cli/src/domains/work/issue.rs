@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use clap::{ArgGroup, Subcommand};
-use vibevalley_kit::core::{RetryPolicy, sleep_cancelable};
-use vibevalley_kit::sync::CancellationToken;
+use v_core::core::{RetryPolicy, sleep_cancelable};
+use v_core::sync::CancellationToken;
 use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
 use vibevalley_note::base::BaseDocument;
 use vibevalley_protocol::{
@@ -1059,7 +1059,7 @@ mod tests {
         let t0 = tokio::time::Instant::now();
         let cancel = CancellationToken::new();
         let child = cancel.child_token();
-        let task = vibevalley_kit::task::spawn(async move { sleep_cancelable(OBSERVE_RETRY.delay_for(3, None), &child).await });
+        let task = v_core::task::spawn(async move { sleep_cancelable(OBSERVE_RETRY.delay_for(3, None), &child).await });
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(7)).await;
         tokio::task::yield_now().await;
@@ -1070,7 +1070,7 @@ mod tests {
         assert_eq!(t0.elapsed(), Duration::from_secs(8));
 
         let c2 = cancel.child_token();
-        let task2 = vibevalley_kit::task::spawn(async move { sleep_cancelable(OBSERVE_RETRY.delay_for(2, None), &c2).await });
+        let task2 = v_core::task::spawn(async move { sleep_cancelable(OBSERVE_RETRY.delay_for(2, None), &c2).await });
         tokio::task::yield_now().await;
         cancel.cancel();
         assert!(!task2.await.unwrap());

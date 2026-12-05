@@ -1,8 +1,8 @@
 id: no-direct-tokio-stream
 valid:
   - |
-    use vibevalley_kit::web::sse::{BroadcastStream, ReceiverStream};
-    use vibevalley_kit::stream::StreamExt;
+    use v_net::web::sse::{BroadcastStream, ReceiverStream};
+    use v_net::stream::StreamExt;
 invalid:
   - |
     use tokio_stream::wrappers::BroadcastStream;

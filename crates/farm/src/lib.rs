@@ -13,15 +13,15 @@ use std::sync::Arc;
 
 use tokio::sync::Notify;
 use tokio::task::JoinHandle as TaskHandle;
+use v_core::queue::{BoundedSink, OverflowPolicy, bounded_stream};
+use v_core::sync::CancellationToken;
+use v_core::sync::{Mutex, RwLock};
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 use vibevalley_core::game::progress::{Folded, family_entry, progress_fold, progress_step};
 pub use vibevalley_core::game::*;
 use vibevalley_core::rules::farm_of;
 use vibevalley_i18n::t;
-use vibevalley_kit::queue::{BoundedSink, OverflowPolicy, bounded_stream};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::{Mutex, RwLock};
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{
     AchievementList, Actor, AgentRole, ApiError, BizCode, ChooseTitleRequest, CommitCount, Doing, FarmShopView, GameEffect, Issue, IssueStatus, IssueTemplate,
     LedgerEntry, LedgerEntryCalled, LedgerEntryCheckPassed, LedgerEntryConflicted, LedgerEntryDailySettled, LedgerEntryDelivered, LedgerEntryFailed,
@@ -741,7 +741,7 @@ fn all_passed(p: vibevalley_protocol::AcceptanceProgress) -> bool {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use vibevalley_kit::core::time::{ManualClock, SharedClock, system_clock};
+    use v_core::core::time::{ManualClock, SharedClock, system_clock};
     use vibevalley_protocol::{ExecutionPolicy, Phase, PhaseWorking, SessionAction, SessionController, SessionPermissionMode};
 
     use super::*;
@@ -937,7 +937,7 @@ mod tests {
         let runs = Arc::new(AtomicUsize::new(0));
         let wall_start = Instant::now();
 
-        let task = vibevalley_kit::task::spawn({
+        let task = v_core::task::spawn({
             let soon = soon.clone();
             let cancel = cancel.clone();
             let runs = runs.clone();

@@ -121,7 +121,7 @@ pub fn save_secret_json<T: Serialize>(home: &Path, file_name: &str, value: &T, l
     let mut body = serde_json::to_string_pretty(value).map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to encode {label}: {err}")))?;
     body.push('\n');
     let path = home.join(file_name);
-    vibevalley_kit::fs::WriteFile::new(&path)
+    v_core::fs::WriteFile::new(&path)
         .private()
         .bytes_sync(body.as_bytes())
         .map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to write {}: {err}", path.display())))?;
@@ -171,7 +171,7 @@ pub fn run_cli<C: Parser>(args: impl IntoIterator<Item = OsString>, execute: imp
 
 /// Parses `args` into `C`, prints help/version cleanly, drives `execute` on the shared Tokio runtime, and returns the process exit code.
 pub fn run_cli_async<C: Parser, Fut: std::future::Future<Output = Done>>(args: impl IntoIterator<Item = OsString>, execute: impl FnOnce(C) -> Fut) -> i32 {
-    run_cli(args, |cli| vibevalley_kit::rt::block_on(execute(cli)))
+    run_cli(args, |cli| v_core::rt::block_on(execute(cli)))
 }
 
 #[cfg(test)]

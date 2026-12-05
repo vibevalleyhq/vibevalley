@@ -13,7 +13,7 @@ use vibevalley_server::{App, Config, Server};
 fn start(dir: &std::path::Path) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -73,7 +73,7 @@ fn the_chat_through_its_endpoints() {
     assert_eq!(first["actor"], json!({ "kind": "user", "id": "user:self", "name": "用户" }));
     let first_id = first["id"].as_str().unwrap().to_string();
 
-    let event: Value = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), follow.1.recv()).await })
+    let event: Value = v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(2), follow.1.recv()).await })
         .unwrap()
         .unwrap();
     assert_eq!((event["_tag"].as_str(), event["message"]["number"].as_i64()), (Some("Message"), Some(1)));
@@ -202,7 +202,7 @@ fn the_chat_through_its_endpoints() {
 
     // Default and removal.
     assert_eq!(call("channel.delete", json!({ "id": gid })).biz_code, BizCode::ChannelRefused.code());
-    vibevalley_kit::rt::block_on(app.test_internals().channel.make_default(&dev)).unwrap();
+    v_core::rt::block_on(app.test_internals().channel.make_default(&dev)).unwrap();
     let preview = ok(call("channel.previewDelete", json!({ "id": gid })));
     assert!(preview["does"][0].as_str().unwrap().contains("#general"), "{preview}");
     ok(call("channel.delete", json!({ "id": gid })));
@@ -216,9 +216,9 @@ fn the_chat_through_its_endpoints() {
     assert!(chat.channels.iter().all(|c| c.id != gid && c.id != thread));
 
     // A direct channel with a helper profile.
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.name = "小帮手".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let direct = ok(call("channel.direct.create", json!({ "agent": "小帮手" })));
     let listed = ok(call("channel.list", json!(null)));
     let d = listed.as_array().unwrap().iter().find(|c| c["id"] == direct).unwrap();
@@ -226,17 +226,17 @@ fn the_chat_through_its_endpoints() {
         (d["peer"].as_str(), d["title"].as_str()),
         (Some(format!("agent:{}", helper.id).as_str()), Some("小帮手"))
     );
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 
     // Everything is there when the chat opens again.
     let app2 = start(dir.path());
     let chat = app2.test_internals().channel;
-    let list = vibevalley_kit::rt::block_on(chat.list()).unwrap();
+    let list = v_core::rt::block_on(chat.list()).unwrap();
     assert_eq!(list[0].id, dev);
-    let dev_history = vibevalley_kit::rt::block_on(chat.history(&dev, None, None)).unwrap();
+    let dev_history = v_core::rt::block_on(chat.history(&dev, None, None)).unwrap();
     assert_eq!(dev_history.len(), 1);
     assert_eq!(dev_history[0].attachments[0].name, "a.txt");
-    vibevalley_kit::rt::block_on(app2.close());
+    v_core::rt::block_on(app2.close());
 }
 
 #[cfg(unix)]
@@ -255,12 +255,12 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
         for text in ["one", "two", "three"] {
             call("channel.message.send", json!({"id":channel,"text":text,"sendKey":text}));
         }
-        let root = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, None, None)).unwrap()[0]
+        let root = v_core::rt::block_on(server.test_internals().channel.history(&channel, None, None)).unwrap()[0]
             .id
             .clone();
         let thread = call("channel.thread.create", json!({"id":root}));
         call("channel.message.send", json!({"id":thread,"text":"first reply","sendKey":"thread-first"}));
-        let first_id = vibevalley_kit::rt::block_on(server.test_internals().channel.history(thread.as_str().unwrap(), None, Some(10)))
+        let first_id = v_core::rt::block_on(server.test_internals().channel.history(thread.as_str().unwrap(), None, Some(10)))
             .unwrap()
             .last()
             .unwrap()
@@ -286,19 +286,19 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
     let server = start(dir.path());
     let call = |op, params| ok(server.router().call_as_sync(Caller::User, op, params));
     let channel = server.test_internals().channel.default_channel();
-    let last_two = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, None, Some(2))).unwrap();
+    let last_two = v_core::rt::block_on(server.test_internals().channel.history(&channel, None, Some(2))).unwrap();
     assert_eq!(last_two.iter().map(|m| m.number).collect::<Vec<_>>(), [2, 3]);
-    let first = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&channel, Some(2), Some(2))).unwrap();
+    let first = v_core::rt::block_on(server.test_internals().channel.history(&channel, Some(2), Some(2))).unwrap();
     assert_eq!(first.len(), 1);
     let thread = call("channel.thread.create", json!({"id":first[0].id})).as_str().unwrap().to_owned();
-    let replies = vibevalley_kit::rt::block_on(server.test_internals().channel.history(&thread, None, Some(2))).unwrap();
+    let replies = v_core::rt::block_on(server.test_internals().channel.history(&thread, None, Some(2))).unwrap();
     assert_eq!(
         replies.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
         ["first reply", "second reply @助手"]
     );
     assert_eq!(replies[0].id, first_reply_id);
     let orch_pid = ParticipantId::agent(DEFAULT_ORCHESTRATOR);
-    let pending: Vec<_> = vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all())
+    let pending: Vec<_> = v_core::rt::block_on(server.test_internals().channel.pending_deliveries_all())
         .unwrap()
         .into_iter()
         .filter(|d| d.recipient == orch_pid && d.message_id == replies[1].id)
@@ -309,25 +309,25 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
         json!({"id":thread,"text":"second reply @助手","sendKey":"thread-second"}),
     );
     assert_eq!(
-        vibevalley_kit::rt::block_on(server.test_internals().channel.history(&thread, None, Some(5)))
+        v_core::rt::block_on(server.test_internals().channel.history(&thread, None, Some(5)))
             .unwrap()
             .len(),
         2
     );
-    let pending_after_retry: Vec<_> = vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all())
+    let pending_after_retry: Vec<_> = v_core::rt::block_on(server.test_internals().channel.pending_deliveries_all())
         .unwrap()
         .into_iter()
         .filter(|d| d.recipient == orch_pid && d.message_id == replies[1].id)
         .collect();
     assert_eq!(pending_after_retry.len(), 1, "sendKey retry must not duplicate deliveries");
-    vibevalley_kit::rt::block_on(server.test_internals().channel.settle_delivery(pending[0].id, true)).unwrap();
+    v_core::rt::block_on(server.test_internals().channel.settle_delivery(pending[0].id, true)).unwrap();
     assert!(
-        vibevalley_kit::rt::block_on(server.test_internals().channel.pending_deliveries_all())
+        v_core::rt::block_on(server.test_internals().channel.pending_deliveries_all())
             .unwrap()
             .iter()
             .all(|d| d.recipient != orch_pid || d.message_id != replies[1].id)
     );
-    vibevalley_kit::rt::block_on(server.close());
+    v_core::rt::block_on(server.close());
 }
 
 #[test]
@@ -355,5 +355,5 @@ fn regression_deleted_unread_user_mention_clears_inbox_slice() {
         "deleting unread @user mention must immediately clear InboxSlice: {:?}",
         inbox_slice(&app).items
     );
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

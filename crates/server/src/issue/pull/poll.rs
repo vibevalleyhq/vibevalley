@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_kit::task::map_bounded;
+use v_core::task::map_bounded;
 use vibevalley_protocol::{PublishPlatform, PullRequestState};
 
 use super::publish::{HostRunner, HostedRepo, remote_pull_state};

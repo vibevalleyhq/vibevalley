@@ -19,7 +19,7 @@ pub(super) fn oslog_category_index(target: &str) -> usize {
         2
     } else if target_matches(target, "vibevalley_core") {
         3
-    } else if target_matches(target, "vibevalley_git") {
+    } else if target_matches(target, "v_core::git") {
         4
     } else if target_matches(target, "vibevalley_files") {
         5
@@ -80,8 +80,8 @@ impl tracing::field::Visit for OsLogVisitor {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
             }
-            if vibevalley_kit::core::secret::is_sensitive_key(field.name()) {
-                let _ = write!(self.fields, "{}={}", field.name(), vibevalley_kit::core::secret::REDACTED);
+            if v_core::core::secret::is_sensitive_key(field.name()) {
+                let _ = write!(self.fields, "{}={}", field.name(), v_core::core::secret::REDACTED);
             } else {
                 let _ = write!(self.fields, "{}={value:?}", field.name());
             }
@@ -95,8 +95,8 @@ impl tracing::field::Visit for OsLogVisitor {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
             }
-            if vibevalley_kit::core::secret::is_sensitive_key(field.name()) {
-                let _ = write!(self.fields, "{}={}", field.name(), vibevalley_kit::core::secret::REDACTED);
+            if v_core::core::secret::is_sensitive_key(field.name()) {
+                let _ = write!(self.fields, "{}={}", field.name(), v_core::core::secret::REDACTED);
             } else {
                 let _ = write!(self.fields, "{}={value}", field.name());
             }
@@ -127,7 +127,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for OsLogLayer {
         event.record(&mut visitor);
         let raw = visitor.finish(meta.target()).replace('\0', " ");
         let mut count = 0u32;
-        let formatted = vibevalley_kit::core::secret::global_redactor().redact_owned(raw, &mut count);
+        let formatted = v_core::core::secret::global_redactor().redact_owned(raw, &mut count);
         let Ok(c_msg) = CString::new(formatted) else {
             return;
         };

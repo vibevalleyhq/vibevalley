@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use vibevalley_kit::db::{Col, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, SqlNullKind, SqlRow, SqlVal, table};
+use v_db::{Col, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, SqlNullKind, SqlRow, SqlVal, table};
 
 use super::{ChannelService, DeliveryRow, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, limit_u64, limit_usize};
 use crate::db::entity::channel_delivery::{self, cols as deliv_cols};

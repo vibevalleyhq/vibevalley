@@ -94,7 +94,7 @@ impl Realtime for HttpProbe {
             }
             let moss = Moss { fetch: self.0.clone() };
             let stop = Stop::default();
-            match vibevalley_kit::task::timeout(Duration::from_secs(8), moss.check_key(key.expose(), &stop)).await {
+            match v_core::task::timeout(Duration::from_secs(8), moss.check_key(key.expose(), &stop)).await {
                 Err(_) => {
                     stop.abort();
                     Verdict::Silent
@@ -201,7 +201,7 @@ mod tests {
     #[tokio::test]
     async fn the_key_is_asked_over_https_without_opening_a_session() {
         let probe = |answer: Result<(u16, &'static str), FetchError>| async move {
-            let answer = vibevalley_kit::sync::Mutex::new(Some(answer));
+            let answer = v_core::sync::Mutex::new(Some(answer));
             HttpProbe(Arc::new(move |r: Request| {
                 assert_eq!(r.url, "https://api.mosi.cn/v1/audio/voices?limit=1");
                 answer.lock().take().unwrap().map(|(status, body)| Response {

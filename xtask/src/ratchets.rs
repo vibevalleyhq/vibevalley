@@ -266,24 +266,23 @@ fn find_prefixed_call_matches(haystack: &str, optional_prefix: &str, core: &str,
 }
 
 fn is_crate_or_mac_cargo_toml(path: &str) -> bool {
-    (path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.ends_with("/Cargo.toml")
+    (path.starts_with("v/") || path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.ends_with("/Cargo.toml")
 }
 
 fn is_crate_or_mac_rust(path: &str) -> bool {
-    (path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.ends_with(".rs")
+    (path.starts_with("v/") || path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.ends_with(".rs")
 }
 
 fn is_thread_sleep_zeroed_zone(path: &str) -> bool {
     (path.starts_with("crates/server/tests/")
         || path.starts_with("apps/mac/src/")
-        || path.starts_with("crates/kit/")
+        || path.starts_with("v/")
         || path.starts_with("crates/cli/src/")
         || path.starts_with("crates/core/")
         || path.starts_with("crates/note/")
         || path.starts_with("crates/farm/")
         || path.starts_with("crates/media/")
         || path.starts_with("crates/store-sql/")
-        || path.starts_with("crates/git/")
         || path.starts_with("crates/protocol/")
         || path.starts_with("crates/i18n/")
         || path.starts_with("crates/rich/")
@@ -362,7 +361,8 @@ fn check_pollster(file: &SourceFile, stripped_code: &str) -> Vec<RatchetViolatio
             file: file.path.clone(),
             line,
             message: format!("`pollster` is forbidden in crates/ and apps/mac/ ({})", index.snippet_at(line)),
-            fix: "Remove `pollster` from Cargo.toml and Rust code; use `vibevalley_kit::rt::block_on` at sync boundaries or convert callers to async (`ServerDoor`).".to_owned(),
+            fix: "Remove `pollster` from Cargo.toml and Rust code; use `v_core::rt::block_on` at sync boundaries or convert callers to async (`ServerDoor`)."
+                .to_owned(),
             see: CONCURRENCY_DOC,
             details: Vec::new(),
         });
@@ -507,7 +507,7 @@ fn check_mac_gpui_task_tokio_io(file: &SourceFile, code: &str) -> Vec<RatchetVio
                     file: file.path.clone(),
                     line,
                     message: format!("`{needle}` inside a future a GPUI executor polls panics without a Tokio context ({})", index.snippet_at(line)),
-                    fix: "Wrap the Tokio-bound part in `vibevalley_kit::rt::on_runtime(..)` (or spawn it on `vibevalley_kit::rt::current_or_global_handle()` and await the JoinHandle); GPUI timers are `cx.background_executor().timer(..)`.".to_owned(),
+                    fix: "Wrap the Tokio-bound part in `v_core::rt::on_runtime(..)` (or spawn it on `v_core::rt::current_or_global_handle()` and await the JoinHandle); GPUI timers are `cx.background_executor().timer(..)`.".to_owned(),
                     see: CONCURRENCY_DOC,
                     details: Vec::new(),
                 });
@@ -894,7 +894,7 @@ fn collect_server_block_on_sites(files: &[SourceFile], excluded_targets: &BTreeS
         let index = LineIndex::new(&file.text);
         let mut seen_line = BTreeSet::new();
         let mut file_sites = Vec::new();
-        for offset in find_prefixed_call_matches(&non_test_code, "vibevalley_kit::", "rt::block_on", true) {
+        for offset in find_prefixed_call_matches(&non_test_code, "v_core::", "rt::block_on", true) {
             let line = index.line_at(offset);
             if seen_line.insert(line) {
                 file_sites.push(CodeSite {
@@ -1054,7 +1054,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
                 file: site.file.clone(),
                 line: site.line,
                 message: format!("bespoke per-key lock table is forbidden ({})", site.snippet),
-                fix: "Use vibevalley_kit::sync::KeyLock<K> for leak-free per-key synchronization.".to_owned(),
+                fix: "Use v_core::sync::KeyLock<K> for leak-free per-key synchronization.".to_owned(),
                 see: CONCURRENCY_DOC,
                 details: Vec::new(),
             });
@@ -1069,7 +1069,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
                 file: site.file.clone(),
                 line: site.line,
                 message: format!("unbounded resident HashMap cache is forbidden ({})", site.snippet),
-                fix: "Use vibevalley_kit::cache::{LruCache, TtlCache} with an explicit NonZeroUsize capacity.".to_owned(),
+                fix: "Use v_core::cache::{LruCache, TtlCache} with an explicit NonZeroUsize capacity.".to_owned(),
                 see: CONCURRENCY_DOC,
                 details: Vec::new(),
             });
@@ -1133,8 +1133,9 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
                 mirror_sites.len(),
                 MIRROR_ENUM_BRANCH_CEILING
             ),
-            fix: "Unify duplicate enums onto a shared leaf type (e.g. `vibevalley-protocol`), or generate exhaustive conversions with `vibevalley_kit::mirror_enum!`.".to_owned(),
-            see: "crates/kit/src/core/mirror.rs",
+            fix: "Unify duplicate enums onto a shared leaf type (e.g. `vibevalley-protocol`), or generate exhaustive conversions with `v_core::mirror_enum!`."
+                .to_owned(),
+            see: "v/core/src/core/mirror.rs",
             details: mirror_sites.iter().take(15).map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet)).collect(),
         });
     }
@@ -1180,8 +1181,8 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<Rat
                 raw_path_join_sites.len(),
                 RAW_PATH_JOIN_CEILING
             ),
-            fix: "Construct confined paths via `vibevalley_kit::fs::RootedPath` + `RelPath`/`NoteId`/`AttachmentId` (#311, #352).".to_owned(),
-            see: "crates/kit/src/fs/rooted.rs",
+            fix: "Construct confined paths via `v_core::fs::RootedPath` + `RelPath`/`NoteId`/`AttachmentId` (#311, #352).".to_owned(),
+            see: "v/core/src/fs/rooted.rs",
             details: raw_path_join_sites
                 .iter()
                 .take(15)
@@ -1263,7 +1264,9 @@ fn collect_raw_path_join_sites(files: &[SourceFile], excluded_tests: &BTreeSet<S
 }
 
 fn is_redundant_async_suffix_audited_path(rel_path: &str) -> bool {
-    (rel_path.starts_with("crates/") || rel_path.starts_with("apps/mac/src/")) && rel_path.ends_with(".rs") && !is_test_path(rel_path)
+    (rel_path.starts_with("v/") || rel_path.starts_with("crates/") || rel_path.starts_with("apps/mac/src/"))
+        && rel_path.ends_with(".rs")
+        && !is_test_path(rel_path)
 }
 
 fn line_has_async_fn_async_suffix(line: &str) -> bool {
@@ -1287,7 +1290,10 @@ fn collect_redundant_async_suffix_sites(files: &[SourceFile], excluded_tests: &B
 }
 
 fn is_mirror_enum_audited_path(rel_path: &str) -> bool {
-    rel_path.starts_with("crates/") && rel_path.ends_with(".rs") && !is_test_path(rel_path) && !rel_path.ends_with("crates/kit/src/core/mirror.rs")
+    (rel_path.starts_with("v/") || rel_path.starts_with("crates/"))
+        && rel_path.ends_with(".rs")
+        && !is_test_path(rel_path)
+        && !rel_path.ends_with("v/core/src/core/mirror.rs")
 }
 
 fn extract_unit_variant(segment: &str) -> Option<(&str, &str)> {
@@ -1568,7 +1574,7 @@ fn is_test_only_env_file(path: &str) -> bool {
 fn is_allowed_raw_env_file(path: &str) -> bool {
     matches!(
         path,
-        "crates/env/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/agent/oar/src/process.rs" | "apps/mac/build.rs"
+        "crates/env/src/env.rs" | "v/core/src/rt/runtime.rs" | "crates/agent/oar/src/process.rs" | "apps/mac/build.rs"
     )
 }
 
@@ -1642,7 +1648,7 @@ fn check_no_unbounded_command_output(file: &SourceFile, code: &str) -> Vec<Ratch
 }
 
 pub fn audit_workspace_ratchets(root: &Path, ceiling: Option<usize>) -> Result<AuditRatchetsResult, String> {
-    let files = walk_matching_files(root, &["crates", "apps/mac"], |rel| {
+    let files = walk_matching_files(root, &["v", "crates", "apps/mac"], |rel| {
         is_crate_or_mac_cargo_toml(rel) || is_crate_or_mac_rust(rel)
     })?;
     let ceiling = ceiling.unwrap_or(SERVER_BLOCK_ON_CEILING);
@@ -1779,11 +1785,11 @@ mod tests {
                 "fn b(cx: &mut Context<S>) {\n",
                 "    cx.spawn(async move |this, cx| {\n",
                 "        cx.background_executor().timer(D).await;\n",
-                "        vibevalley_kit::rt::on_runtime(async move { tokio::time::sleep(D).await }).await;\n",
-                "        let h = vibevalley_kit::rt::current_or_global_handle().spawn(async move { tokio::fs::read(p).await });\n",
+                "        v_core::rt::on_runtime(async move { tokio::time::sleep(D).await }).await;\n",
+                "        let h = v_core::rt::current_or_global_handle().spawn(async move { tokio::fs::read(p).await });\n",
                 "        let _ = h.await;\n",
                 "    }).detach();\n",
-                "    vibevalley_kit::rt::current_or_global_handle().spawn(async move { tokio::time::sleep(D).await });\n",
+                "    v_core::rt::current_or_global_handle().spawn(async move { tokio::time::sleep(D).await });\n",
                 "}\n",
                 "#[cfg(test)]\nmod tests { fn t(cx: &mut Context<S>) { cx.spawn(async move |cx| { tokio::time::sleep(D).await; }); } }\n",
             ),
@@ -1826,10 +1832,7 @@ mod tests {
                 "crates/cli/src/domains/work/issue.rs",
                 "fn retry() { std::thread::sleep(std::time::Duration::from_secs(1)); }\n",
             ),
-            sf(
-                "crates/kit/src/rt.rs",
-                "fn step() { std::thread::sleep(std::time::Duration::from_millis(1)); }\n",
-            ),
+            sf("v/core/src/rt.rs", "fn step() { std::thread::sleep(std::time::Duration::from_millis(1)); }\n"),
         ];
         let violations = audit_rust_ratchets(&files, None);
         let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
@@ -1838,8 +1841,8 @@ mod tests {
             vec![
                 "no-thread-sleep-in-zeroed-zones@apps/mac/src/hosted/mod.rs:2",
                 "no-thread-sleep-in-zeroed-zones@crates/cli/src/domains/work/issue.rs:1",
-                "no-thread-sleep-in-zeroed-zones@crates/kit/src/rt.rs:1",
                 "no-thread-sleep-in-zeroed-zones@crates/server/tests/issue.rs:1",
+                "no-thread-sleep-in-zeroed-zones@v/core/src/rt.rs:1",
             ]
         );
         let formatted = format_ratchet_violations(&violations);
@@ -1914,15 +1917,15 @@ mod tests {
         assert_eq!(SERVER_BLOCK_ON_CEILING, 0);
 
         let files = vec![
-            sf("crates/server/src/main.rs", "fn main() { vibevalley_kit::rt::block_on(async {}); }\n"),
+            sf("crates/server/src/main.rs", "fn main() { v_core::rt::block_on(async {}); }\n"),
             sf(
                 "crates/server/src/db/mod.rs",
-                "pub fn a() { vibevalley_kit::rt::block_on(async {}); }\npub fn b() { rt::block_on(async {}); }\n// rt::block_on(ignored_comment)\n#[cfg(test)]\nmod tests { fn c() { vibevalley_kit::rt::block_on(async {}); } }",
+                "pub fn a() { v_core::rt::block_on(async {}); }\npub fn b() { rt::block_on(async {}); }\n// rt::block_on(ignored_comment)\n#[cfg(test)]\nmod tests { fn c() { v_core::rt::block_on(async {}); } }",
             ),
             sf("crates/server/src/transport/http/mod.rs", "#[cfg(test)]\nmod tests;\n"),
             sf(
                 "crates/server/src/transport/http/tests.rs",
-                "fn test_only() { vibevalley_kit::rt::block_on(async {}); }\n",
+                "fn test_only() { v_core::rt::block_on(async {}); }\n",
             ),
         ];
 
@@ -1939,7 +1942,7 @@ mod tests {
         assert_eq!(
             violations[0].details,
             vec![
-                "crates/server/src/db/mod.rs:1: pub fn a() { vibevalley_kit::rt::block_on(async {}); }",
+                "crates/server/src/db/mod.rs:1: pub fn a() { v_core::rt::block_on(async {}); }",
                 "crates/server/src/db/mod.rs:2: pub fn b() { rt::block_on(async {}); }",
             ]
         );
@@ -1961,10 +1964,7 @@ mod tests {
         assert_eq!(clean.server_block_on_count, 0);
         assert!(clean.violations.is_empty());
 
-        dir.write(
-            "crates/server/src/issue/bad.rs",
-            "pub fn bad() { let _ = vibevalley_kit::rt::block_on(async {}); }\n",
-        );
+        dir.write("crates/server/src/issue/bad.rs", "pub fn bad() { let _ = v_core::rt::block_on(async {}); }\n");
         let dirty = audit_workspace_ratchets(&dir.0, None).unwrap();
         assert_eq!(
             dirty.violations.iter().map(|v| v.rule).collect::<Vec<_>>(),
@@ -2072,8 +2072,8 @@ mod tests {
             ]
         );
         let formatted = format_ratchet_violations(&violations);
-        assert!(formatted.contains("vibevalley_kit::sync::KeyLock<K>"));
-        assert!(formatted.contains("vibevalley_kit::cache::{LruCache, TtlCache}"));
+        assert!(formatted.contains("v_core::sync::KeyLock<K>"));
+        assert!(formatted.contains("v_core::cache::{LruCache, TtlCache}"));
     }
 
     #[test]
@@ -2141,7 +2141,7 @@ pub struct Sample {
         );
         let bad_entity = sf(
             "crates/store-sql/src/db/entity/job_queue.rs",
-            "vibevalley_kit::sql_table! { pub cols (\"job_queue\") -> Row { pub id: i64, pub state: DbJobState } }\n",
+            "v_db::sql_table! { pub cols (\"job_queue\") -> Row { pub id: i64, pub state: DbJobState } }\n",
         );
         let empty_reconcile = sf("crates/server/src/reconcile.rs", "pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[];\n");
         let violations = audit_rust_ratchets(&[enums.clone(), bad_entity, empty_reconcile], None);
@@ -2150,7 +2150,7 @@ pub struct Sample {
 
         let good_entity = sf(
             "crates/store-sql/src/db/entity/job_queue.rs",
-            "vibevalley_kit::sql_table! { pub cols (\"job_queue\") -> Row { pub id: i64, pub state: DbJobState, pub locked_until: Option<i64> } }\n",
+            "v_db::sql_table! { pub cols (\"job_queue\") -> Row { pub id: i64, pub state: DbJobState, pub locked_until: Option<i64> } }\n",
         );
         let good_reconcile = sf(
             "crates/server/src/reconcile.rs",

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex as AsyncMutex;
-use vibevalley_kit::sync::{KeyLock, Mutex, RwLock};
+use v_core::sync::{KeyLock, Mutex, RwLock};
 use vibevalley_protocol::SliceBundle;
 
 use super::super::execution_port::{IssueAfterRoundHook, IssueExecutionPort, NoopIssueExecutionPort};
@@ -68,7 +68,7 @@ impl Board {
             if Instant::now() > deadline {
                 return Err(BoardError::Busy(lock_path));
             }
-            vibevalley_kit::task::sleep(Duration::from_millis(50)).await;
+            v_core::task::sleep(Duration::from_millis(50)).await;
         }
         let triage_path = config.data_dir.join("triage.json");
         let triage_store: TriageStore = match tokio::fs::read_to_string(&triage_path).await {

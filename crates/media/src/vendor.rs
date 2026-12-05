@@ -1,5 +1,5 @@
 //! Async MOSS vendor client routed through [`Fetch`], so tests answer offline
-//! via [`crate::fake::moss::network`] while production uses no-redirect `vibevalley_kit::http`.
+//! via [`crate::fake::moss::network`] while production uses no-redirect `v_net::http`.
 
 use std::io::Read;
 use std::sync::Arc;
@@ -15,9 +15,9 @@ use vibevalley_protocol::{
 };
 
 use super::Stop;
-use vibevalley_kit::http::{SseDecoder, SseError};
-use vibevalley_kit::net::outbound::{Fetch, FetchError, ReadError, Request, Response, read_max_until};
-use vibevalley_kit::task::try_blocking;
+use v_core::task::try_blocking;
+use v_net::http::{SseDecoder, SseError};
+use v_net::net::outbound::{Fetch, FetchError, ReadError, Request, Response, read_max_until};
 use vibevalley_protocol::{IMAGE_MODELS, MOSS, SPEAKERS_MODELS, SPEECH_MODELS, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, VOICE_DESIGN_MODELS};
 
 /// What failed on a vendor call, and whether the call may have taken effect.
@@ -88,9 +88,9 @@ impl std::fmt::Display for VendorError {
 
 impl std::error::Error for VendorError {}
 
-impl vibevalley_kit::core::fault::Reportable for VendorError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        use vibevalley_kit::core::fault::ErrorClass;
+impl v_core::core::fault::Reportable for VendorError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        use v_core::core::fault::ErrorClass;
         match self.reason {
             Reason::Credentials => ErrorClass::Unauthorized,
             Reason::InvalidInput | Reason::TooLarge => ErrorClass::InvalidInput,
@@ -149,7 +149,7 @@ pub struct Account {
 }
 
 pub fn fingerprint(key: &str) -> String {
-    vibevalley_kit::crypt::sha256_hex(key.as_bytes())
+    v_core::crypt::sha256_hex(key.as_bytes())
 }
 
 /// Reads a response body up to `max` bytes, aborting if `stop` fires.
@@ -1487,9 +1487,9 @@ impl std::fmt::Display for StreamError {
 
 impl std::error::Error for StreamError {}
 
-impl vibevalley_kit::core::fault::Reportable for StreamError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        use vibevalley_kit::core::fault::ErrorClass;
+impl v_core::core::fault::Reportable for StreamError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        use v_core::core::fault::ErrorClass;
         match self {
             Self::Vendor(err) => err.error_class(),
             Self::Stopped => ErrorClass::Unavailable,

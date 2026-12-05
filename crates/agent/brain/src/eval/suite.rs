@@ -321,7 +321,7 @@ async fn provision_workspace(fixture: &WorkspaceFixture, dst: &Path) -> Result<(
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent).map_err(|e| Error::Invalid(format!("create {}: {e}", parent.display())))?;
             }
-            let cloned = vibevalley_git::clone(&repo.to_string_lossy(), dst)
+            let cloned = v_core::git::clone(&repo.to_string_lossy(), dst)
                 .await
                 .map_err(|e| Error::Invalid(format!("git clone {} failed: {e}", repo.display())))?;
             let checkout = cloned
@@ -339,7 +339,7 @@ async fn provision_workspace(fixture: &WorkspaceFixture, dst: &Path) -> Result<(
 }
 
 async fn init_git_repo(dir: &Path) -> Result<()> {
-    let repo = vibevalley_git::init(dir, None).await.map_err(|e| Error::Invalid(format!("git init: {e}")))?;
+    let repo = v_core::git::init(dir, None).await.map_err(|e| Error::Invalid(format!("git init: {e}")))?;
     run_git(&repo, &["config", "user.name", "Eval"]).await?;
     run_git(&repo, &["config", "user.email", "eval@local"]).await?;
     run_git(&repo, &["add", "-A"]).await?;
@@ -360,7 +360,7 @@ async fn init_git_repo(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn run_git(repo: &vibevalley_git::Repo, args: &[&str]) -> Result<()> {
+async fn run_git(repo: &v_core::git::Repo, args: &[&str]) -> Result<()> {
     let out = repo.run(args).await.map_err(|e| Error::Invalid(format!("git {}: {e}", args.join(" "))))?;
     if !out.ok() {
         return Err(Error::Invalid(format!("git {} failed: {}", args.join(" "), out.stderr)));

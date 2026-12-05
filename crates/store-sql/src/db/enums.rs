@@ -3,7 +3,7 @@
 //! Every enum maps 1:1 to a `TEXT` column across SQLite and PostgreSQL, failing
 //! loudly with `QbError::Codec` on unknown database values instead of falling back.
 
-use vibevalley_kit::sql_enum;
+use v_db::sql_enum;
 use vibevalley_protocol::{
     ActorKind, AgentRole, ChannelType, Deliverable, EntityKind, IssueCanceled, IssueStatus, Landing, LibraryOriginKind, LinkOrigin, MediaInputPhase,
     MemoryKind, MessageKind, Missing, NoteType, Outcome, Priority, PublishPlatform, PullRequestState, RelationKind, RemotePlatform, SessionController,

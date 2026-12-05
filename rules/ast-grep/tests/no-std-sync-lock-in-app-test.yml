@@ -1,7 +1,7 @@
 id: no-std-sync-lock-in-app
 valid:
   - |
-    use vibevalley_kit::sync::{Mutex, RwLock};
+    use v_core::sync::{Mutex, RwLock};
     fn make() { let _ = Mutex::new(1); let _ = RwLock::new(2); }
 invalid:
   - |

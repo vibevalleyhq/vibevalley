@@ -6,11 +6,11 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use v_core::sync::{KeyLock, KeyLockGuard};
 use vibevalley_core::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, LiveSnapshot, SessionInput, SliceMask, derive_issues, derive_single_issue, overlay_sessions, project_board,
     project_sessions,
 };
-use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
 use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
@@ -221,7 +221,7 @@ impl IssueState {
         let resolved_id = self.ctx.service.issue.get_by_ref(id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?.id;
 
         let id_owned = id.to_owned();
-        let (saved_issue, _) = vibevalley_kit::db::tx(self.ctx.service.as_ref())
+        let (saved_issue, _) = v_db::tx(self.ctx.service.as_ref())
             .locked(&self.issue_locks, resolved_id.clone())
             .attempts(5)
             .retry_if(|err: &BoardError| matches!(err, BoardError::Store(e) if e.is_revision_conflict()))

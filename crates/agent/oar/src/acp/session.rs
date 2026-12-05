@@ -12,7 +12,7 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{Agent, Builder, Client, ConnectionTo, Lines, Responder, UntypedMessage};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use super::antigravity;
 use super::antigravity_db;
@@ -74,7 +74,7 @@ pub(super) struct Shared {
     pub(super) runtime_id: String,
     pub(super) flavor: AcpFlavor,
     pub(super) proc: ChildProcess,
-    pub(super) tasks: vibevalley_kit::task::TaskGroup,
+    pub(super) tasks: v_core::task::TaskGroup,
     pub(super) core: OnceLock<Arc<SessionCore>>,
     pub(super) acp_session: OnceLock<String>,
     pub(super) session_title: Mutex<Option<String>>,

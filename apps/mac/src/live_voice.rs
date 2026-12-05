@@ -6,8 +6,8 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use v_core::sync::CancellationToken;
 use vibevalley_core::trajectory::project_trajectory;
-use vibevalley_kit::sync::CancellationToken;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
 use vibevalley_protocol::{HostLiveVoicePhase as Phase, SessionEvent, SessionEventKind, SessionTrajectoryProjection};
 use vibevalley_realtime::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
@@ -129,7 +129,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     }
     let setup_voice = voice.clone();
     let setup_cancel = cancel.clone();
-    let Some((audio, line, voice_call)) = vibevalley_kit::task::try_blocking(
+    let Some((audio, line, voice_call)) = v_core::task::try_blocking(
         move || -> Result<_, String> {
             if setup_cancel.is_cancelled() {
                 return Ok(None);
@@ -181,7 +181,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     }
     .await;
     let agent_id = voice_call.agent_id;
-    let _ = vibevalley_kit::task::spawn_blocking(move || voice.stop(&agent_id)).await;
+    let _ = v_core::task::spawn_blocking(move || voice.stop(&agent_id)).await;
     match result {
         Ok(()) | Err(WireError::Cancelled) => Ok(()),
         Err(WireError::Failed(error)) => {
@@ -216,7 +216,7 @@ trait CallHooks: Send {
 }
 
 fn now_epoch_ms() -> i64 {
-    vibevalley_kit::time::now_ms()
+    v_core::time::now_ms()
 }
 
 fn looks_like_tool_error(output: &str) -> bool {
@@ -767,7 +767,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     use serde_json::json;
-    use vibevalley_kit::ws::WsFrame;
+    use v_net::ws::WsFrame;
     use vibevalley_realtime::moss::LiveModel;
 
     use super::*;
@@ -834,9 +834,9 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let probe = Arc::new(Probe::default());
         let server_probe = probe.clone();
-        let server = vibevalley_kit::task::spawn(async move {
+        let server = v_core::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            let mut socket = v_net::ws::accept(tcp).await.unwrap();
             let attach = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             let attach_json: serde_json::Value = serde_json::from_str(&attach).unwrap();
             assert_eq!(attach_json["action"], "attach_session");
@@ -877,12 +877,7 @@ mod tests {
             let mut chunk = false;
             let mut completed = false;
             while !(microphone && chunk && completed) {
-                match vibevalley_kit::task::timeout(Duration::from_secs(5), socket.recv())
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .unwrap()
-                {
+                match v_core::task::timeout(Duration::from_secs(5), socket.recv()).await.unwrap().unwrap().unwrap() {
                     WsFrame::Binary(bytes) => {
                         assert_eq!(bytes.len(), 641);
                         assert_eq!(bytes[0], 0);
@@ -909,7 +904,7 @@ mod tests {
             socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{address}"), &v_core::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
@@ -940,9 +935,9 @@ mod tests {
     async fn regression_moss_rejected_setup_never_opens_the_microphone() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = vibevalley_kit::task::spawn(async move {
+        let server = v_core::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            let mut socket = v_net::ws::accept(tcp).await.unwrap();
             socket.recv().await.unwrap().unwrap();
             socket
                 .send_text(r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"user","delegation":"none"}}"#)
@@ -950,7 +945,7 @@ mod tests {
                 .unwrap();
         });
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{address}"), &v_core::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
@@ -980,9 +975,9 @@ mod tests {
     async fn regression_interrupted_moss_runs_report_played_ms_drop_late_frames_and_keep_subsequent_runs_synced() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = vibevalley_kit::task::spawn(async move {
+        let server = v_core::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            let mut socket = v_net::ws::accept(tcp).await.unwrap();
             socket.recv().await.unwrap().unwrap();
             socket
                 .send_text(r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}"#)
@@ -1035,7 +1030,7 @@ mod tests {
             let mut got_chunk2 = false;
             let mut got_done2 = false;
             while !(got_chunk2 && got_done2) {
-                let text = vibevalley_kit::task::timeout(Duration::from_secs(5), socket.recv())
+                let text = v_core::task::timeout(Duration::from_secs(5), socket.recv())
                     .await
                     .unwrap()
                     .unwrap()
@@ -1052,7 +1047,7 @@ mod tests {
             socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
         let cancel = CancellationToken::new();
-        let (writer, reader) = connect(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+        let (writer, reader) = connect(&format!("ws://{address}"), &v_core::core::Secret::new("sk-test"), &cancel)
             .await
             .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
@@ -1134,7 +1129,7 @@ mod tests {
         };
         let worker_probe = probe.clone();
         let worker_cancel = cancel.clone();
-        let worker = vibevalley_kit::task::spawn(async move {
+        let worker = v_core::task::spawn(async move {
             session_loop(
                 writer,
                 reader,
@@ -1152,10 +1147,10 @@ mod tests {
             )
             .await
         });
-        vibevalley_kit::task::timeout(Duration::from_secs(5), waiting.recv()).await.unwrap().unwrap();
+        v_core::task::timeout(Duration::from_secs(5), waiting.recv()).await.unwrap().unwrap();
         assert!(probe.started.load(Ordering::SeqCst));
         cancel.cancel();
-        let result = vibevalley_kit::task::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap();
+        let result = v_core::task::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap();
         assert!(matches!(result, Err(WireError::Cancelled)));
         assert!(!probe.started.load(Ordering::SeqCst));
     }

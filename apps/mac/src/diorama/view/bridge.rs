@@ -174,7 +174,7 @@ impl DioramaView {
 
     fn fetch_agents(&mut self, cx: &mut Context<Self>) {
         let server = cx.global::<BridgeHub>().0.server().clone();
-        let task = vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        let task = v_core::rt::current_or_global_handle().spawn(async move {
             server
                 .call_with_async(vibevalley_server::gateway::bridge::CallerContext::local(), "agent.list".into(), json!({}))
                 .await

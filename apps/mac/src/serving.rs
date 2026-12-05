@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 pub use crate::env::work_root;
 

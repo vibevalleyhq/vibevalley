@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -217,7 +217,7 @@ pub enum TodoUpdateState {
     Waiting,
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     impl From<TodoUpdateState> for TodoState {
         Done,
         Failed,

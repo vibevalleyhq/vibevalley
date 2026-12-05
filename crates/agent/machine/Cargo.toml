@@ -8,15 +8,15 @@ description = "VibeValley execution-layer Machine abstraction, lock-free Machine
 [features]
 default = []
 # Test-only model checking (cargo xtask loom); never enable in release binaries.
-loom = ["dep:loom", "vibevalley-kit/loom"]
+loom = ["dep:loom", "v-core/loom"]
 
 [dependencies]
+v-core = { workspace = true }
 loom = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
-vibevalley-kit = { workspace = true }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true }

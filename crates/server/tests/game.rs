@@ -26,7 +26,7 @@ fn the_ledger_folds_back_through_a_restart_and_skips_what_it_cannot_read() {
     vibevalley_i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let before = {
-        let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(home.path()))).unwrap();
+        let app = v_core::rt::block_on(create_app(Config::for_test(home.path()))).unwrap();
         let game = app.test_internals().game;
         game.record(LedgerEntry::Harvested(LedgerEntryHarvested {
             at: 0,
@@ -51,16 +51,16 @@ fn the_ledger_folds_back_through_a_restart_and_skips_what_it_cannot_read() {
         });
         assert!(p.counts.get("farm_level").copied().unwrap_or(0) > 1, "{:?}", p.counts);
         let saved = game.progress();
-        vibevalley_kit::rt::block_on(app.close());
+        v_core::rt::block_on(app.close());
         saved
     };
     let ledger = home.path().join("ledger.jsonl");
     let mut body = std::fs::read_to_string(&ledger).unwrap();
     body.push_str("{\"kind\":\"level\",\"at\":2,\"level\":\"high\"}\nnot json\n");
     std::fs::write(&ledger, body).unwrap();
-    let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(home.path()))).unwrap();
+    let app = v_core::rt::block_on(create_app(Config::for_test(home.path()))).unwrap();
     assert_eq!(app.test_internals().game.progress(), before);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -86,17 +86,17 @@ fn the_users_commits_are_counted_once_per_repository() {
     git(&["-c", "user.email=other@farm.test", "commit", "-q", "--allow-empty", "-m", "theirs"]);
     git(&["worktree", "add", "-q", "../farm.1", "-b", "issue-1"]);
     std::fs::create_dir_all(dir.path().join("a/node_modules/x/.git")).unwrap();
-    let counted = vibevalley_kit::rt::block_on(vibevalley_server::repo::contributions_of(dir.path().to_path_buf(), vec![]));
+    let counted = v_core::rt::block_on(vibevalley_server::repo::contributions_of(dir.path().to_path_buf(), vec![]));
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert_eq!(counted[0].commits, 2);
     assert!(counted[0].path.ends_with("farm"), "{}", counted[0].path);
-    let with_other = vibevalley_kit::rt::block_on(vibevalley_server::repo::contributions_of(
+    let with_other = v_core::rt::block_on(vibevalley_server::repo::contributions_of(
         dir.path().to_path_buf(),
         vec!["Other@farm.test".into()],
     ));
     assert_eq!(with_other[0].commits, 3);
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let service = Service::open(dir.path()).await.unwrap();
         let ctx = Arc::new(Context::new(
             service.clone(),
@@ -104,7 +104,7 @@ fn the_users_commits_are_counted_once_per_repository() {
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service.clone())),
             Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
+            v_core::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
@@ -121,7 +121,7 @@ fn the_users_commits_are_counted_once_per_repository() {
 fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
+    let app = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
@@ -216,9 +216,9 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
     );
 
     let expected_progress = game.progress();
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 
-    let restarted = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
+    let restarted = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let replayed = restarted.test_internals().game.progress();
     assert_eq!(replayed.coins, expected_progress.coins);
     assert_eq!(replayed.purchased, expected_progress.purchased);
@@ -228,14 +228,14 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
         .data
         .unwrap();
     assert!(after_templates["kinds"].as_array().unwrap().iter().any(|k| k["id"] == "purchased"));
-    vibevalley_kit::rt::block_on(restarted.close());
+    v_core::rt::block_on(restarted.close());
 }
 
 #[test]
 fn daily_tasks_track_quality_metrics_dedup_churn_and_auto_settle_into_ledger() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
+    let app = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as_sync(Caller::User, op, p);
 
@@ -279,15 +279,15 @@ fn daily_tasks_track_quality_metrics_dedup_churn_and_auto_settle_into_ledger() {
     let coins_after = game.progress().coins;
     assert_eq!(coins_after, expected_reward, "churn must not settle any task twice");
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 
     let ledger_body = std::fs::read_to_string(dir.path().join("ledger.jsonl")).unwrap();
     let settled_lines = ledger_body.lines().filter(|l| l.contains("\"dailySettled\"")).count();
     assert_eq!(settled_lines, 3, "expected exactly 3 dailySettled ledger entries: {ledger_body}");
 
     // Restart replays exact settled coins and daily board without double-settling.
-    let restarted = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
+    let restarted = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let replayed_coins = restarted.test_internals().game.progress().coins;
     assert_eq!(replayed_coins, coins_after);
-    vibevalley_kit::rt::block_on(restarted.close());
+    v_core::rt::block_on(restarted.close());
 }

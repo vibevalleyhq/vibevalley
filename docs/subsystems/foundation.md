@@ -16,14 +16,14 @@
 |---|---|
 | `Cargo.toml`、`justfile`、`xtask/` | 工作区、门禁视图与零新依赖边界/棘轮/架构审计 |
 | `pnpm-workspace.yaml`、`vite.config.ts`、`scripts/` | TS catalog、oxlint、生成器与文档/发版脚本 |
-| `crates/kit/`、`crates/protocol/`、`crates/store-sql/` | Ring 0 基础原语（[kit](docs/subsystems/kit.md)）、契约源与双后端持久化服务 |
+| `v/`、`crates/protocol/`、`crates/store-sql/` | Ring 0 通用框架（[v](docs/subsystems/kit.md)）、契约源与双后端持久化服务 |
 | `crates/server/src/{app,router}.rs`、`crates/i18n/` | 不可变组合根、薄路由与中英双语词典 |
 
 ## 分层拓扑与契约流
 
 ```mermaid
 flowchart TD
-  R0["Ring 0: kit"] --> R1["Ring 1: protocol / core / i18n"]
+  R0["Ring 0: v/{core,net,db}"] --> R1["Ring 1: protocol / core / i18n"]
   R1 --> R2["Ring 2: note / farm / media / work / execution / oar / agent / machine / mcp / rich"]
   R2 --> L2["L2 Store: store-sql (sql_table! isolated)"]
   L2 --> R3["Ring 3: server (App -> Router -> Gateway) / cli / apps/mac"]
@@ -34,7 +34,7 @@ flowchart TD
 
 - **四环与 L0–L4 无环 DAG**：服务端按基础设施 → 能力底座 → 深业务域（禁横向互赖）→ 助手装配 → `orchestration/` 组织；`gateway/` 禁导业务域；`create_app` 不可变装配，无运行时 handler `HashMap` 与晚绑定钩子（`xtask/src/boundaries.rs` 与 `arch_audit.rs` 强拦）。
 - **进门解码一次**：HTTP、`HostOp`、文件与厂商响应在入口 serde 解码，门内禁传 `serde_json::Value`；密钥包入 `Secret`；对外拒绝用带 `bizCode` 的 `ApiError`，内部用 `thiserror` enum。
-- **共享运行时与确定性并发**：全进程共用 `vibevalley_kit::rt`（禁 `pollster` 与异步内 `block_on`）；挂钟注入 `Clock`/`ManualClock`，4 个原子内核走 `just rust-loom`。
+- **共享运行时与确定性并发**：全进程共用 `v_core::rt`（禁 `pollster` 与异步内 `block_on`）；挂钟注入 `Clock`/`ManualClock`，4 个原子内核走 `just rust-loom`。
 
 ### 契约规则和数据库
 

@@ -1,13 +1,14 @@
 id: no-direct-tokio-tungstenite
 language: Rust
 severity: error
-message: "Direct `tokio_tungstenite` usage is forbidden outside `crates/kit`; use `vibevalley_kit::ws` or `vibevalley_kit::web::ws` instead."
+message: "Direct `tokio_tungstenite` usage is forbidden outside `v/`; use `v_net::ws` or `v_net::web::ws` instead."
 note: "See docs/subsystems/kit.md for `kit::ws::{connect, accept, WsStream, WsFrame}` and `kit::web::ws::ServerWs`."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
 rule:
   any:
     - pattern: "use tokio_tungstenite::$$$;"

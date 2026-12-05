@@ -1,6 +1,6 @@
 //! Single-flight dirty slice coalescing (`StateFeed`) and pre-encoded
 //! `tokio::sync::watch<Arc<str>>` slice feeds (`SliceFeed`) for `board`, `session`,
-//! `collab`, `inbox`, `ops`, and `farm`, built on [`vibevalley_kit::net::gateway::feed::FeedHub`].
+//! `collab`, `inbox`, `ops`, and `farm`, built on [`v_net::net::gateway::feed::FeedHub`].
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
@@ -9,17 +9,17 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tokio::sync::watch;
+use v_core::sync::Snapshot;
+use v_net::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedPublish, FeedSubscription};
+use v_net::stream::Stream;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedPublish, FeedSubscription};
-use vibevalley_kit::stream::Stream;
-use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{ApiError, BoardSlice, CollabSlice, FarmFrame, FarmLevel, FarmView, InboxSlice, OpsSlice, STATE_EVERY_MS, SessionsSlice, SliceKind};
 
 use super::task::TaskGroup;
 
 const SLICE_COUNT: usize = 6;
 #[cfg(all(test, feature = "loom"))]
-type SliceWakeGate = vibevalley_kit::sync::WakeGate<SLICE_COUNT>;
+type SliceWakeGate = v_core::sync::WakeGate<SLICE_COUNT>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SliceKey(SliceKind);
@@ -815,8 +815,8 @@ mod tests {
 
     use serde_json::json;
     use tokio::sync::{Notify, oneshot};
-    use vibevalley_kit::stream::StreamExt;
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
+    use v_net::stream::StreamExt;
 
     use super::*;
 
@@ -953,7 +953,7 @@ mod tests {
 
         let mut resume_stream = feed.subscribe(SliceKind::Farm).into_json_watch_stream(Some(5));
         assert!(
-            vibevalley_kit::task::timeout(Duration::from_millis(30), resume_stream.next()).await.is_err(),
+            v_core::task::timeout(Duration::from_millis(30), resume_stream.next()).await.is_err(),
             "matching Last-Event-ID must skip initial snapshot"
         );
 

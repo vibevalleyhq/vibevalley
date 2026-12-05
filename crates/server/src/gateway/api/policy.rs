@@ -2,9 +2,9 @@
 //!
 //! Unifies `CallerContext`, `CallerPrincipal`, `RemoteScope`, endpoint/subscription `can`
 //! allowlists, and remote/media actions under one [`GatewayPolicy`] implementing
-//! [`vibevalley_kit::auth::Policy`].
+//! [`v_core::auth::Policy`].
 
-use vibevalley_kit::auth::{AuthDenied, Decision, Gate, Policy};
+use v_core::auth::{AuthDenied, Decision, Gate, Policy};
 use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, RemotePlatform, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE};
 
 use crate::context::api::{CallerContext, CallerPrincipal, refusal};
@@ -207,7 +207,7 @@ pub fn principal_context(principal: &CallerPrincipal) -> CallerContext {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_kit::auth::Gate;
+    use v_core::auth::Gate;
     use vibevalley_protocol::{Caller, EndpointId, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SubscriptionId};
 
     use super::*;

@@ -178,11 +178,11 @@ impl Service {
     }
 
     pub fn tx(&self) -> TxBuilder<'_, Self> {
-        vibevalley_kit::db::tx(self)
+        v_db::tx(self)
     }
 
     pub fn tx_with_events<Ev: Send + 'static>(&self) -> EventTxBuilder<'_, Self, Ev> {
-        vibevalley_kit::db::tx(self).with_events::<Ev>()
+        v_db::tx(self).with_events::<Ev>()
     }
 }
 
@@ -372,7 +372,7 @@ mod batch_tests {
 
     #[tokio::test]
     async fn corrupt_enum_and_json_rows_return_error_not_default() {
-        use vibevalley_kit::db::exec_raw_sql;
+        use v_db::exec_raw_sql;
 
         let dir = tempfile::tempdir().unwrap();
         let svc = Service::open(dir.path()).await.unwrap();
@@ -438,7 +438,7 @@ mod batch_tests {
     #[tokio::test]
     async fn after_commit_events_discarded_on_rollback_and_cas_retry() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        use vibevalley_kit::sync::KeyLock;
+        use v_core::sync::KeyLock;
 
         #[derive(Debug, Clone, PartialEq, Eq)]
         enum TestTxEvent {
@@ -453,7 +453,7 @@ mod batch_tests {
 
         // 1. Rolled-back transaction discards staged events and does not fire on_commit hooks.
         let rollback_commits = Arc::new(AtomicUsize::new(0));
-        let rollback_err: DbResult<((), vibevalley_kit::core::DirtyMask, Vec<TestTxEvent>)> = vibevalley_kit::db::tx(svc.as_ref())
+        let rollback_err: DbResult<((), v_core::core::DirtyMask, Vec<TestTxEvent>)> = v_db::tx(svc.as_ref())
             .with_events::<TestTxEvent>()
             .run({
                 let svc = svc.clone();

@@ -9,10 +9,13 @@ description = "VibeValley built-in DeepSeek durable agent harness, typed tools, 
 default = []
 postgres = [
   "sqlx/postgres",
-  "vibevalley-kit/postgres",
+  "v-db/postgres",
 ]
 
 [dependencies]
+v-core = { workspace = true }
+v-db = { workspace = true }
+v-net = { workspace = true }
 futures-util = { workspace = true }
 globset = "0.4.22"
 ignore = { workspace = true }
@@ -38,8 +41,6 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vibevalley-git = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["db-sql", "net"] }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }

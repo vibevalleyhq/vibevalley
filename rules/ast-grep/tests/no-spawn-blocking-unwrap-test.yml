@@ -2,11 +2,11 @@ id: no-spawn-blocking-unwrap
 valid:
   - |
     async fn run() -> usize {
-        vibevalley_kit::task::blocking(|| 42).await
+        v_core::task::blocking(|| 42).await
     }
   - |
     async fn run() {
-        let _ = vibevalley_kit::task::spawn_blocking(|| 42).await;
+        let _ = v_core::task::spawn_blocking(|| 42).await;
     }
 invalid:
   - |
@@ -19,9 +19,9 @@ invalid:
     }
   - |
     async fn run() -> usize {
-        vibevalley_kit::task::spawn_blocking(|| 42).await.unwrap()
+        v_core::task::spawn_blocking(|| 42).await.unwrap()
     }
   - |
     async fn run() -> usize {
-        vibevalley_kit::task::spawn_blocking(|| 42).await.expect("panicked")
+        v_core::task::spawn_blocking(|| 42).await.expect("panicked")
     }

@@ -1,7 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/kit",
+  "v/core",
+  "v/net",
+  "v/db",
   "crates/protocol",
   "crates/env",
   "crates/mcp",
@@ -11,7 +13,6 @@ members = [
   "crates/farm",
   "crates/media",
   "crates/work",
-  "crates/git",
   "crates/files",
   "crates/agent/brain",
   "crates/agent/oar",
@@ -106,9 +107,10 @@ vibevalley-execution = { path = "crates/agent/runtime" }
 vibevalley-export = { path = "crates/engines/export" }
 vibevalley-farm = { path = "crates/farm" }
 vibevalley-files = { path = "crates/files" }
-vibevalley-git = { path = "crates/git" }
 vibevalley-i18n = { path = "crates/i18n" }
-vibevalley-kit = { path = "crates/kit" }
+v-core = { path = "v/core" }
+v-db = { path = "v/db" }
+v-net = { path = "v/net" }
 vibevalley-machine = { path = "crates/agent/machine" }
 vibevalley-mcp = { path = "crates/mcp" }
 vibevalley-media = { path = "crates/media" }

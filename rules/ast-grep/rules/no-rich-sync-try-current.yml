@@ -1,7 +1,7 @@
 id: no-rich-sync-try-current
 language: Rust
 severity: error
-message: "Direct `tokio::runtime::Handle::try_current()` is forbidden in `crates/rich`; offload async work via `vibevalley_kit::rt`."
+message: "Direct `tokio::runtime::Handle::try_current()` is forbidden in `crates/rich`; offload async work via `v_core::rt`."
 files:
   - "crates/rich/src/**/*.rs"
 ignores:

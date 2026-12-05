@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use tokio::sync::broadcast;
+use v_core::crypt::sha256_hex;
+use v_core::queue::Sink;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_i18n::t;
-use vibevalley_kit::crypt::sha256_hex;
-use vibevalley_kit::queue::Sink;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
     NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryCompactRequest, NoteHistoryEntry,
@@ -53,15 +53,15 @@ pub(super) struct PendingWriteBatch {
 type NoteFileWriteResult = vibevalley_protocol::NoteFileWriteResult;
 
 pub(super) struct OriginWriteBatcher {
-    window: vibevalley_kit::sync::Mutex<Duration>,
-    buckets: vibevalley_kit::sync::Mutex<HashMap<BatchKey, PendingWriteBatch>>,
+    window: v_core::sync::Mutex<Duration>,
+    buckets: v_core::sync::Mutex<HashMap<BatchKey, PendingWriteBatch>>,
 }
 
 impl Default for OriginWriteBatcher {
     fn default() -> Self {
         Self {
-            window: vibevalley_kit::sync::Mutex::new(DEFAULT_STREAM_BATCH_WINDOW),
-            buckets: vibevalley_kit::sync::Mutex::new(HashMap::new()),
+            window: v_core::sync::Mutex::new(DEFAULT_STREAM_BATCH_WINDOW),
+            buckets: v_core::sync::Mutex::new(HashMap::new()),
         }
     }
 }
@@ -135,7 +135,7 @@ type PresenceExtraMap = HashMap<String, (Option<String>, Option<String>)>;
 #[derive(Default)]
 pub(super) struct PresenceRoom {
     pub(super) hub: PresenceHub,
-    pub(super) meta: vibevalley_kit::sync::Mutex<PresenceExtraMap>,
+    pub(super) meta: v_core::sync::Mutex<PresenceExtraMap>,
 }
 
 pub(super) fn commit_meta_for_actor(actor: &str, summary: Option<String>, at: i64) -> CommitMeta {
@@ -169,13 +169,13 @@ fn default_color_for(id: &str) -> String {
     DEFAULT_PRESENCE_COLORS[hash % DEFAULT_PRESENCE_COLORS.len()].to_string()
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn presence_kind_to_core(NotePresenceKind) -> PresenceKind {
         Cursor, Selection, Highlight, Viewport
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn presence_kind_from_core(PresenceKind) -> NotePresenceKind {
         Cursor, Selection, Highlight, Viewport
     }
@@ -468,7 +468,7 @@ impl NoteManager {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {},
-                _ = vibevalley_kit::task::sleep(window) => {},
+                _ = v_core::task::sleep(window) => {},
             }
             this.flush_batch_bucket(&key).await;
         });
@@ -1160,7 +1160,7 @@ impl NoteManager {
 
         let note_id = row.id;
         self.host.task().spawn_named("note.follow", async move {
-            vibevalley_kit::broadcast::subscribe("note.follow", rx)
+            v_core::broadcast::subscribe("note.follow", rx)
                 .cancel(&sink.stop)
                 .on_lag_sync(|_| sink.send(&NoteEvent::Reset {}))
                 .run_sync(|(id, ev)| {
@@ -1189,7 +1189,7 @@ impl NoteManager {
         let rx = self.suggestion_events.subscribe();
         let note_id = id.to_string();
         self.host.task().spawn_named("note.suggestion.follow", async move {
-            vibevalley_kit::broadcast::subscribe("note.suggestion.follow", rx)
+            v_core::broadcast::subscribe("note.suggestion.follow", rx)
                 .cancel(&sink.stop)
                 .on_lag_sync(|_| true)
                 .run_sync(move |(id, ev)| id != note_id || sink.send(&ev))
@@ -1209,7 +1209,7 @@ impl NoteManager {
         let mut rx = self.presence_events.subscribe();
         let note_id = id.to_string();
         self.host.task().spawn_named("note.presence.follow", async move {
-            let mut ticker = vibevalley_kit::task::Ticker::periodic(PRESENCE_EVICT_INTERVAL);
+            let mut ticker = v_core::task::Ticker::periodic(PRESENCE_EVICT_INTERVAL);
             loop {
                 tokio::select! {
                     biased;

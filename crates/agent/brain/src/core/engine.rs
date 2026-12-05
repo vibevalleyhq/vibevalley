@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_kit::sync::{Mutex, RwLock};
+use v_core::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1696,7 +1696,7 @@ fn record_tool_file_op(ops: &mut FileOps, tool_name: &str, args: &Value) {
 
 pub async fn git_status_summary(cwd: Option<&Path>) -> Option<String> {
     let dir = cwd?;
-    let repo = vibevalley_git::Repo::discover(dir).await.ok().flatten()?;
+    let repo = v_core::git::Repo::discover(dir).await.ok().flatten()?;
     let output = repo.run(&["status", "--short"]).await.ok()?;
     if !output.ok() {
         return None;

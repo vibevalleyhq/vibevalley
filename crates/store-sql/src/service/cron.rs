@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
+use v_core::sync::KeyLock;
+use v_db::{IntoExec, RowSetter, query_all, table};
 use vibevalley_core::SliceMask;
 use vibevalley_core::events::{OutboxCronDue, OutboxEvent};
-use vibevalley_kit::db::{IntoExec, RowSetter, query_all, table};
-use vibevalley_kit::sync::KeyLock;
 use vibevalley_protocol::{ApiError, Cron, Millis, NoticeLevel};
 use vibevalley_work::cron::{CronBoxFuture, CronHost, DueCron};
 
@@ -188,8 +188,8 @@ impl CronService {
 
     /// Mutates a stored cron under sharded per-cron lock with automatic CAS conflict retry.
     pub async fn mutate_cas(&self, id: &str, f: impl FnMut(&mut Cron)) -> DbResult<Option<Cron>> {
-        let f = vibevalley_kit::sync::Mutex::new(f);
-        vibevalley_kit::db::tx(self.db.as_ref())
+        let f = v_core::sync::Mutex::new(f);
+        v_db::tx(self.db.as_ref())
             .locked(&self.locks, id.to_owned())
             .attempts(super::DEFAULT_CAS_ATTEMPTS)
             .retry_if(crate::db::DbError::is_revision_conflict)
@@ -299,7 +299,7 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
                     at: due.at,
                 }),
             ));
-            vibevalley_kit::db::tx(self.service.as_ref())
+            v_db::tx(self.service.as_ref())
                 .run(move |tx| {
                     let service = self.service.clone();
                     let env = self.env.clone();

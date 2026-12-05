@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use v_core::cache::Cache;
+use v_core::time::DurationExt;
+use v_net::ws::WsFrame;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::time::DurationExt;
-use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin};
 
 use super::adapter::{Adapter, AppFailed, ConnectorHttp, FailedKind, Inbound, Linked, LoginIo, Receiving, TokenCache, WsStep, timed, ws_heartbeat_loop};
@@ -303,7 +303,7 @@ impl Adapter for Qq {
             .map_err(|()| failed("no path".into()))?
             .pop_if_empty()
             .extend(["v2", "users", to, "messages"]);
-        let req = vibevalley_kit::http::client()
+        let req = v_net::http::client()
             .post(url.as_str())
             .header("Authorization", format!("QQBot {token}"))
             .header("X-Union-Appid", &keys.app_id)

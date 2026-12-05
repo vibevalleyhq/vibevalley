@@ -3,10 +3,10 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use vibevalley_kit::core::OptionStrExt;
-use vibevalley_kit::sync::{CancellationToken, Mutex};
-use vibevalley_kit::time::DurationExt;
-use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
+use v_core::core::OptionStrExt;
+use v_core::sync::{CancellationToken, Mutex};
+use v_core::time::DurationExt;
+use v_net::ws::{WsError, WsFrame, WsStream};
 use vibevalley_oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
 use vibevalley_protocol::{
     MachineHello, MachineHelloAck, MachineInventory, MachinePong, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionInput,
@@ -133,7 +133,7 @@ pub struct MachineAgent {
     transport: Arc<TransportSlot>,
     pending_mcp: Arc<PendingMcpMap>,
     cancel: CancellationToken,
-    tasks: vibevalley_kit::task::TaskGroup,
+    tasks: v_core::task::TaskGroup,
 }
 
 impl MachineAgent {
@@ -147,7 +147,7 @@ impl MachineAgent {
             transport: Arc::new(TransportSlot::new()),
             pending_mcp: Arc::new(PendingMcpMap::new()),
             cancel,
-            tasks: vibevalley_kit::task::TaskGroup::new(),
+            tasks: v_core::task::TaskGroup::new(),
         }
     }
 
@@ -171,7 +171,7 @@ impl MachineAgent {
                 break;
             }
 
-            let connect_result = vibevalley_kit::ws::connect(ws_url.as_str())
+            let connect_result = v_net::ws::connect(ws_url.as_str())
                 .bearer(self.config.token.expose())
                 .header("X-VibeValley-Client", "machine")
                 .cancel(&self.cancel)
@@ -214,7 +214,7 @@ impl MachineAgent {
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => break,
-                () = vibevalley_kit::task::sleep(delay) => {}
+                () = v_core::task::sleep(delay) => {}
             }
             delay = (delay * 2).min(max_delay);
         }
@@ -337,8 +337,7 @@ impl MachineAgent {
             let session_id_for_dir = req.session_id.clone();
             let explicit_workdir = req.workdir.clone();
 
-            let prepared =
-                vibevalley_kit::task::spawn_blocking(move || resolve_session_workdir(&workdir_root, &session_id_for_dir, explicit_workdir.as_deref())).await;
+            let prepared = v_core::task::spawn_blocking(move || resolve_session_workdir(&workdir_root, &session_id_for_dir, explicit_workdir.as_deref())).await;
 
             let (workdir, created_neutral) = match prepared {
                 Ok(Ok(pair)) => pair,

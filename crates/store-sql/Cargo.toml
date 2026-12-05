@@ -9,11 +9,13 @@ description = "VibeValley's L2 dual-backend SQL persistence adapter (SQLite + Po
 default = []
 fake = []
 postgres = [
-  "vibevalley-kit/postgres",
+  "v-db/postgres",
   "vibevalley-agent/postgres",
 ]
 
 [dependencies]
+v-core = { workspace = true }
+v-db = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -23,7 +25,6 @@ uuid = { workspace = true }
 vibevalley-agent = { workspace = true }
 vibevalley-core = { workspace = true }
 vibevalley-execution = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["db-sql"] }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }

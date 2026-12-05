@@ -12,14 +12,14 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::broadcast;
-use vibevalley_kit::http as kit_http;
+use v_core::sync::CancellationToken;
 #[cfg(test)]
-use vibevalley_kit::http::SseDecoder;
-use vibevalley_kit::sync::CancellationToken;
+use v_core::sync::DropGuard;
+use v_core::sync::Mutex;
+use v_core::task::TaskGroup;
+use v_net::http as kit_http;
 #[cfg(test)]
-use vibevalley_kit::sync::DropGuard;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::task::TaskGroup;
+use v_net::http::SseDecoder;
 use vibevalley_protocol::{BizCode, Envelope, LiveEvent, SliceKind};
 use vibevalley_server::gateway::api::{BoxFuture, CallerContext, Server, refusal};
 use vibevalley_server::{SliceFeed, SliceSubscription};
@@ -40,7 +40,7 @@ struct SseMessage {
     data: String,
 }
 
-/// Line-based Server-Sent Events accumulator delegating framing to [`vibevalley_kit::http::SseDecoder`]
+/// Line-based Server-Sent Events accumulator delegating framing to [`v_net::http::SseDecoder`]
 /// while preserving sticky W3C EventSource `last_event_id` across frames.
 #[cfg(test)]
 #[derive(Default)]
@@ -191,7 +191,7 @@ where
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return LoopExit::Cancelled,
-            _ = vibevalley_kit::task::sleep(delay) => {}
+            _ = v_core::task::sleep(delay) => {}
         }
     }
 
@@ -232,8 +232,8 @@ fn op_url(base_url: &str, op: &str) -> String {
     format!("{base_url}/api/v1/{path}")
 }
 
-fn sse_backoff() -> vibevalley_kit::core::ExponentialBackoff {
-    vibevalley_kit::core::RetryPolicy::new(0, SSE_MIN_BACKOFF, SSE_MAX_BACKOFF).unbounded_backoff()
+fn sse_backoff() -> v_core::core::ExponentialBackoff {
+    v_core::core::RetryPolicy::new(0, SSE_MIN_BACKOFF, SSE_MAX_BACKOFF).unbounded_backoff()
 }
 
 /// Ref-counted on-demand SSE pump: spawns on the first subscriber and tears down when zero
@@ -494,7 +494,7 @@ impl RemoteServer {
 // kit::http needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
 impl Server for RemoteServer {
     fn call_with_raw(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_http(&op, payload).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.call_http(&op, payload).await }))
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -502,7 +502,7 @@ impl Server for RemoteServer {
     }
 
     fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.slice_snapshot_json_http(slice).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.slice_snapshot_json_http(slice).await }))
     }
 
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
@@ -515,7 +515,7 @@ impl Server for RemoteServer {
 
     fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
         if let Some(live_rx) = self.subscribe_live() {
-            return vibevalley_kit::broadcast::bridge_to_mpsc("remote_server.live", live_rx, self.tasks.child_token(), LIVE_BROADCAST_CAP);
+            return v_core::broadcast::bridge_to_mpsc("remote_server.live", live_rx, self.tasks.child_token(), LIVE_BROADCAST_CAP);
         }
         let (_tx, rx) = tokio::sync::mpsc::channel::<LiveEvent>(1);
         rx
@@ -554,7 +554,7 @@ impl Server for RemoteServer {
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_http(&name, payload).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.subscribe_http(&name, payload).await }))
     }
 
     fn unsubscribe(&self, id: u64) {
@@ -572,18 +572,18 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use vibevalley_kit::stream::StreamExt as _;
-    use vibevalley_kit::stream::{FramedRead, LinesCodec, StreamReader};
+    use v_net::stream::StreamExt as _;
+    use v_net::stream::{FramedRead, LinesCodec, StreamReader};
     use vibevalley_server::gateway::api::ServerExt;
 
     use serde_json::json;
     use tokio::net::TcpListener;
     use tokio::sync::Notify;
-    use vibevalley_kit::sync::Mutex;
-    use vibevalley_kit::web::Router;
-    use vibevalley_kit::web::body::{Body, Bytes};
-    use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
-    use vibevalley_kit::web::routing::get;
+    use v_core::sync::Mutex;
+    use v_net::web::Router;
+    use v_net::web::body::{Body, Bytes};
+    use v_net::web::http::{HeaderMap, Method, StatusCode, Uri, header};
+    use v_net::web::routing::get;
     use vibevalley_protocol::{ApiError, BizCode, Issue, LiveEvent, NoticeLevel, RemoteDeviceSummary, RemotePlatform};
     use vibevalley_server::gateway::api::{GatewayPorts, RemoteAuth, RemoteDeviceIdentity};
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
@@ -594,15 +594,13 @@ mod tests {
     use crate::hosted::connection::{ConnectionSaveRequest, configure_remote, exchange_pair_code};
 
     fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
-        vibevalley_kit::rt::block_on(async move {
+        v_core::rt::block_on(async move {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let cancel = CancellationToken::new();
             let guard = cancel.clone().drop_guard();
-            vibevalley_kit::task::spawn(async move {
-                let _ = vibevalley_kit::web::serve(listener, router)
-                    .with_graceful_shutdown(cancel.cancelled_owned())
-                    .await;
+            v_core::task::spawn(async move {
+                let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
             });
             (addr, guard)
         })
@@ -691,12 +689,12 @@ mod tests {
 
     #[test]
     fn sse_codec_and_accumulator_handle_chunk_boundaries_crlf_comments_and_multiline_data() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let chunks = vec![
                 Ok::<_, io::Error>(b": ping\r\nid: 7\r\ndata: {\"a\":\r".to_vec()),
                 Ok(b"\ndata: 1}\r\n\r\ndata: second\n\n".to_vec()),
             ];
-            let stream = vibevalley_kit::stream::iter(chunks.into_iter().map(|r| r.map(io::Cursor::new)));
+            let stream = v_net::stream::iter(chunks.into_iter().map(|r| r.map(io::Cursor::new)));
             let mut lines = FramedRead::new(StreamReader::new(stream), LinesCodec::new());
             let mut acc = SseEventAccumulator::default();
             let mut messages = Vec::new();
@@ -737,12 +735,12 @@ mod tests {
                 let part2 = part2.clone();
                 async move {
                     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(2);
-                    vibevalley_kit::task::spawn(async move {
+                    v_core::task::spawn(async move {
                         let _ = tx.send(Ok(Bytes::from(part1))).await;
-                        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
+                        v_core::task::sleep(Duration::from_millis(20)).await;
                         let _ = tx.send(Ok(Bytes::from(part2))).await;
                     });
-                    let stream = vibevalley_kit::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
+                    let stream = v_net::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
                     (StatusCode::OK, [(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(stream))
                 }
             }),
@@ -751,7 +749,7 @@ mod tests {
 
         let remote = RemoteServer::new(format!("http://{addr}"), Secret::new("vv_dev_utf8_test"), None).unwrap();
         let mut live_rx = remote.live();
-        let received = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
+        let received = v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
             .unwrap()
             .unwrap();
         match received {
@@ -793,7 +791,7 @@ mod tests {
         assert!(!debug.contains("vv_dev_header_check_token_42"));
         assert_eq!(remote.label.as_deref(), Some("Test Remote"));
 
-        let env = vibevalley_kit::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "server.health.get".into(), Value::Null));
+        let env = v_core::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "server.health.get".into(), Value::Null));
         assert_eq!(env.biz_code, 0);
         assert_eq!(env.data.unwrap()["version"], "1.2.3");
 
@@ -834,7 +832,7 @@ mod tests {
     fn regression_remote_server_http_entries_run_when_polled_outside_tokio() {
         let app = Router::new().route(
             "/api/v1/{*rest}",
-            vibevalley_kit::web::routing::post(|| async {
+            v_net::web::routing::post(|| async {
                 (
                     [(header::CONTENT_TYPE, "application/json")],
                     r#"{"bizCode":0,"message":"ok","data":{"ok":true,"version":"1"}}"#,
@@ -885,7 +883,7 @@ mod tests {
 
         // 1. Pair code exchange and configure_remote persistence.
         let tmp = tempfile::tempdir().unwrap();
-        let (exchanged, saved) = vibevalley_kit::rt::block_on(async {
+        let (exchanged, saved) = v_core::rt::block_on(async {
             let exchanged = exchange_pair_code(&base_url, "123456", "Laptop").await.unwrap();
             let saved = configure_remote(
                 tmp.path(),
@@ -907,23 +905,23 @@ mod tests {
 
         // 2. Unauthorized token returns BizCode::Unauthorized.
         let wrong = Arc::new(RemoteServer::new(base_url.clone(), Secret::new("vv_dev_wrong_token"), None).unwrap());
-        let wrong_res = vibevalley_kit::rt::block_on(wrong.call_with_async(CallerContext::local(), "machine.list".into(), json!({})));
+        let wrong_res = v_core::rt::block_on(wrong.call_with_async(CallerContext::local(), "machine.list".into(), json!({})));
         assert_eq!(wrong_res.biz_code, BizCode::Unauthorized.code());
 
         // 3. Authorized async RPC call & slice_snapshot_json_async round-trip.
         let remote = Arc::new(RemoteServer::new(base_url, Secret::new(token), Some("Studio Mac".into())).unwrap());
-        let async_res = vibevalley_kit::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "machine.list".into(), json!({})));
+        let async_res = v_core::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "machine.list".into(), json!({})));
         assert_eq!(async_res.biz_code, 0);
         assert_eq!(async_res.data.unwrap()[0]["name"], "Studio");
 
-        let snap_raw = vibevalley_kit::rt::block_on(Arc::clone(&remote).slice_snapshot_json_async(SliceKind::Board));
+        let snap_raw = v_core::rt::block_on(Arc::clone(&remote).slice_snapshot_json_async(SliceKind::Board));
         let snap: Value = serde_json::from_str(&snap_raw).unwrap();
         assert_eq!(snap["seq"], 1);
 
         // 4. subscribe_slice SSE receives initial snapshot + live update cleanly.
         let mut sub = remote.subscribe_slice(SliceKind::Board).expect("remote slice subscription");
-        let initial = vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
+        let initial = v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let frame = sub.borrow_and_update(true);
                     if frame.seq >= 1 {
@@ -941,8 +939,8 @@ mod tests {
         next.board.issues.push(Issue::new("i-remote", 1, "Remote Issue", 2));
         fake.swap_bundle(next);
 
-        let updated = vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
+        let updated = v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let frame = sub.borrow_and_update(false);
                     if frame.seq >= 2 {
@@ -963,8 +961,8 @@ mod tests {
         let mut typed_board = remote
             .subscribe_typed::<vibevalley_protocol::BoardSlice>()
             .expect("remote typed board subscription");
-        let typed_snap = vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
+        let typed_snap = v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let current = typed_board.borrow_and_update().clone();
                     if current.seq >= 2 {
@@ -1027,14 +1025,14 @@ mod tests {
             text: "hello remote".into(),
         });
         fake.push_live(expected_notice.clone());
-        let ev = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
+        let ev = v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
             .unwrap()
             .unwrap();
         assert_eq!(ev, expected_notice);
         drop(live_rx);
 
         // 7. subscribe_with_async SSE streams events, handles refusal, and unsubscribes cleanly.
-        let (sub_id, mut sub_rx) = vibevalley_kit::rt::block_on(Arc::clone(&remote).subscribe_with_async(
+        let (sub_id, mut sub_rx) = v_core::rt::block_on(Arc::clone(&remote).subscribe_with_async(
             CallerContext::local(),
             "channel.follow".into(),
             json!({ "id": "general", "after": 0 }),
@@ -1043,14 +1041,13 @@ mod tests {
         fake.emit("channel.follow", json!({ "seq": 10, "text": "ping" }));
         // Not a `ChannelEvent`: the relay drops it, and the next real event is the first one through.
         fake.emit("channel.follow", json!({ "_tag": "Reset" }));
-        let sub_ev = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), sub_rx.recv()).await })
+        let sub_ev = v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), sub_rx.recv()).await })
             .unwrap()
             .unwrap();
         assert_eq!(sub_ev["_tag"], "Reset");
         remote.unsubscribe(sub_id);
 
-        let refused =
-            vibevalley_kit::rt::block_on(Arc::clone(&remote).subscribe_with_async(CallerContext::local(), "fake.refuse".into(), json!({}))).unwrap_err();
+        let refused = v_core::rt::block_on(Arc::clone(&remote).subscribe_with_async(CallerContext::local(), "fake.refuse".into(), json!({}))).unwrap_err();
         assert_eq!(refused.biz_code, 500001);
 
         drop(listener);

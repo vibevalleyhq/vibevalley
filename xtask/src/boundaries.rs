@@ -548,7 +548,7 @@ fn has_ident_boundaries(bytes: &[u8], start: usize, end: usize) -> bool {
 }
 
 fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations: &mut Vec<BoundaryViolation>) {
-    if !file_path.ends_with("/Cargo.toml") || file_path == "crates/kit/Cargo.toml" {
+    if !file_path.ends_with("/Cargo.toml") || file_path.starts_with("v/") {
         return;
     }
     if !(file_path.starts_with("crates/") || file_path.starts_with("apps/")) {
@@ -886,7 +886,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
     let mut mac_graph: ModuleGraph = BTreeMap::new();
 
     for file in &sorted {
-        if file.path == "crates/kit/Cargo.toml" {
+        if file.path.starts_with("v/") && file.path.ends_with("/Cargo.toml") {
             check_kit_cargo_toml(&file.path, &file.text, &mut violations);
             continue;
         }
@@ -962,7 +962,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             continue;
         };
         let index = LineIndex::new(raw);
-        if file.path.starts_with("crates/kit/src/") {
+        if file.path.starts_with("v/") && file.path.contains("/src/") {
             check_kit_source_file(&file.path, code, &index, &mut violations);
             continue;
         }
@@ -1341,7 +1341,7 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
     let files = walk_matching_files(
         root,
         &[
-            "crates/kit",
+            "v",
             "crates/note",
             "crates/farm",
             "crates/media",
@@ -1355,14 +1355,16 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
         |rel| {
             matches!(
                 rel,
-                "crates/kit/Cargo.toml"
+                "v/core/Cargo.toml"
+                    | "v/net/Cargo.toml"
+                    | "v/db/Cargo.toml"
                     | "crates/note/Cargo.toml"
                     | "crates/farm/Cargo.toml"
                     | "crates/media/Cargo.toml"
                     | "crates/work/Cargo.toml"
                     | "crates/agent/brain/Cargo.toml"
                     | "crates/store-sql/Cargo.toml"
-            ) || (rel.starts_with("crates/kit/src/") && rel.ends_with(".rs"))
+            ) || (rel.starts_with("v/") && rel.contains("/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/note/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/work/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/agent/brain/src/") && rel.ends_with(".rs"))
@@ -1744,11 +1746,11 @@ mod tests {
             sf("crates/server/src/db/mod.rs", "#[cfg(test)]\nmod tests { use crate::db::entity::channel; }\n"),
             sf(
                 "crates/server/src/db/entity/issue.rs",
-                "vibevalley_kit::sql_table! { pub cols (\"issue\") -> Row { pub id: String } }",
+                "v_db::sql_table! { pub cols (\"issue\") -> Row { pub id: String } }",
             ),
             sf(
                 "crates/server/src/db/entity/wrong_name.rs",
-                "vibevalley_kit::sql_table! { pub cols (\"other\") -> Row { pub id: String } }",
+                "v_db::sql_table! { pub cols (\"other\") -> Row { pub id: String } }",
             ),
             sf("crates/server/src/work/old.rs", "pub struct Old;\n"),
         ];
@@ -1843,18 +1845,18 @@ mod tests {
     #[test]
     fn enforces_ring0_kit_product_orm_and_global_state_boundaries() {
         let clean = vec![
-            sf("crates/kit/Cargo.toml", "[dependencies]\ntokio = { workspace = true }\n"),
-            sf("crates/kit/src/rt/runtime.rs", "static RUNTIME: OnceLock<Runtime> = OnceLock::new();\n"),
+            sf("v/core/Cargo.toml", "[dependencies]\ntokio = { workspace = true }\n"),
+            sf("v/core/src/rt/runtime.rs", "static RUNTIME: OnceLock<Runtime> = OnceLock::new();\n"),
         ];
         assert!(audit_files(&clean).is_empty());
 
         let dirty = vec![
             sf(
-                "crates/kit/Cargo.toml",
+                "v/core/Cargo.toml",
                 "[dependencies]\nvibevalley-protocol = { path = \"../protocol\" }\nsea-orm = { workspace = true }\n",
             ),
             sf(
-                "crates/kit/src/bad.rs",
+                "v/core/src/bad.rs",
                 "use vibevalley_core::Clock;\n#[derive(DeriveEntityModel)]\npub struct Model;\nstatic BAD: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();\nstatic mut MUT_GLOBAL: usize = 0;\n",
             ),
         ];
@@ -1863,12 +1865,12 @@ mod tests {
         assert_eq!(
             tags,
             vec![
-                "kit-zero-product-import@crates/kit/Cargo.toml:2",
-                "kit-zero-orm-entity@crates/kit/Cargo.toml:3",
-                "kit-zero-product-import@crates/kit/src/bad.rs:1",
-                "kit-zero-orm-entity@crates/kit/src/bad.rs:2",
-                "kit-no-global-state@crates/kit/src/bad.rs:4",
-                "kit-no-global-state@crates/kit/src/bad.rs:5",
+                "kit-zero-product-import@v/core/Cargo.toml:2",
+                "kit-zero-orm-entity@v/core/Cargo.toml:3",
+                "kit-zero-product-import@v/core/src/bad.rs:1",
+                "kit-zero-orm-entity@v/core/src/bad.rs:2",
+                "kit-no-global-state@v/core/src/bad.rs:4",
+                "kit-no-global-state@v/core/src/bad.rs:5",
             ]
         );
     }
@@ -1906,7 +1908,7 @@ mod tests {
     fn enforces_no_direct_kit_owned_third_party_deps_outside_kit() {
         let clean = vec![
             sf(
-                "crates/kit/Cargo.toml",
+                "v/core/Cargo.toml",
                 "[dependencies]\naxum = { workspace = true, optional = true }\nreqwest = { workspace = true, optional = true }\ntokio-tungstenite = { workspace = true, optional = true }\nparking_lot = { workspace = true }\narc-swap = { workspace = true }\ntokio-stream = { workspace = true, optional = true }\nrustls = { workspace = true }\n",
             ),
             sf(

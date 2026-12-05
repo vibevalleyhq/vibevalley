@@ -388,7 +388,7 @@ fn is_runtime_family_src(path: &str) -> bool {
 }
 
 fn is_raw_git_exempt_file(path: &str) -> bool {
-    path.starts_with("crates/git/src/") || path.starts_with("crates/agent/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
+    path.starts_with("v/core/src/git/") || path.starts_with("crates/agent/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
 }
 
 fn is_blocking_reqwest_exempt_file(path: &str) -> bool {
@@ -1257,7 +1257,7 @@ fn extract_cycles_from_scc(scc: &[String], graph: &ModuleGraph) -> Vec<Vec<Strin
 }
 
 fn is_audited_rust_path(path: &str) -> bool {
-    path.ends_with(".rs") && (path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.contains("/src/")
+    path.ends_with(".rs") && (path.starts_with("v/") || path.starts_with("crates/") || path.starts_with("apps/mac/")) && path.contains("/src/")
 }
 
 fn push_ratchet_ceiling_violation(out: &mut Vec<ArchViolation>, rule: ArchAuditRule, sites: &[CodeSite], ceiling: usize, zone: &str, subject: &str, fix: &str) {
@@ -1892,7 +1892,7 @@ fn collect_existing_legacy_dirs(repo_root: &Path) -> BTreeSet<String> {
 }
 
 pub fn audit_server_architecture_with_config(repo_root: &Path, config: ArchAuditConfig) -> Result<ArchAuditReport, String> {
-    let files = walk_matching_files(repo_root, &["crates", "apps/mac"], is_audited_rust_path)?;
+    let files = walk_matching_files(repo_root, &["v", "crates", "apps/mac"], is_audited_rust_path)?;
     let existing_legacy_dirs = collect_existing_legacy_dirs(repo_root);
     Ok(run_arch_audit_on_files(&files, &existing_legacy_dirs, config))
 }
@@ -2229,7 +2229,7 @@ mod tests {
         dir.write("crates/server/src/db/entity/mod.rs", "pub mod issue;\n");
         dir.write(
             "crates/server/src/db/entity/issue.rs",
-            "// vibevalley_kit::sql_table! { pub cols (\"wrong\") -> Row { pub id: String } }\nvibevalley_kit::sql_table! {\n    pub cols (\"issue\") -> Row {\n        pub id: String,\n    }\n}\n#[cfg(test)]\nmod tests {\n    vibevalley_kit::sql_table! { pub cols (\"extra_in_test\") -> Row { pub id: String } }\n}\n",
+            "// v_db::sql_table! { pub cols (\"wrong\") -> Row { pub id: String } }\nv_db::sql_table! {\n    pub cols (\"issue\") -> Row {\n        pub id: String,\n    }\n}\n#[cfg(test)]\nmod tests {\n    v_db::sql_table! { pub cols (\"extra_in_test\") -> Row { pub id: String } }\n}\n",
         );
 
         let clean = audit_server_architecture_strict(&dir.0).unwrap();
@@ -2238,11 +2238,11 @@ mod tests {
         dir.write("crates/server/src/db/entity/missing.rs", "pub struct Row { pub id: String }\n");
         dir.write(
             "crates/server/src/db/entity/wrong_name.rs",
-            "// header\nvibevalley_kit::sql_table! { pub cols (\"other_table\") -> Row { pub id: String } }\n",
+            "// header\nv_db::sql_table! { pub cols (\"other_table\") -> Row { pub id: String } }\n",
         );
         dir.write(
             "crates/server/src/db/entity/multi.rs",
-            "vibevalley_kit::sql_table! { pub cols (\"multi\") -> Row { pub id: String } }\n// gap\nvibevalley_kit::sql_table! { pub cols (\"second\") -> Row { pub id: String } }\n",
+            "v_db::sql_table! { pub cols (\"multi\") -> Row { pub id: String } }\n// gap\nv_db::sql_table! { pub cols (\"second\") -> Row { pub id: String } }\n",
         );
 
         let dirty = audit_server_architecture_strict(&dir.0).unwrap();
@@ -2530,7 +2530,7 @@ mod tests {
         dir.write("crates/agent/oar/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
         dir.write(
             "apps/mac/src/shell/mod.rs",
-            "#[cfg(test)]\nmod tests { fn t() { vibevalley_kit::rt::block_on(async {}); std::thread::Builder::new(); } }\npub fn ok() {}\n",
+            "#[cfg(test)]\nmod tests { fn t() { v_core::rt::block_on(async {}); std::thread::Builder::new(); } }\npub fn ok() {}\n",
         );
 
         let zero_cfg = ArchAuditConfig {
@@ -2553,11 +2553,11 @@ mod tests {
         );
         dir.write(
             "apps/mac/src/hosted/remote.rs",
-            "pub fn call() {\n    vibevalley_kit::rt::block_on(async {});\n    let _ = std::thread::Builder::new();\n}\n",
+            "pub fn call() {\n    v_core::rt::block_on(async {});\n    let _ = std::thread::Builder::new();\n}\n",
         );
         dir.write(
             "apps/mac/crates/workspace/src/store/sqlite.rs",
-            "pub fn bad() {\n    vibevalley_kit::rt::block_on(async {});\n    std::thread::spawn(|| {});\n}\n",
+            "pub fn bad() {\n    v_core::rt::block_on(async {});\n    std::thread::spawn(|| {});\n}\n",
         );
 
         let dirty = audit_server_architecture_with_config(&dir.0, zero_cfg).unwrap();
@@ -2599,7 +2599,7 @@ mod tests {
         let dir = TempDir::new("vv-arch-r12");
         // Allowed exemptions: crates/git/src, fake/, gateway/bridge/fake.rs, runtime/src/bin, #[cfg(test)], comments, strings, non-git commands.
         dir.write(
-            "crates/git/src/cmd.rs",
+            "v/core/src/git/cmd.rs",
             "pub fn run() { let _ = std::process::Command::new(\"git\"); let _ = tokio::process::Command::new(\"git\"); }\n",
         );
         dir.write(

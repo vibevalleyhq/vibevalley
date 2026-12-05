@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
+use v_core::sync::Mutex;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     BizCode, Caller, InboxFrom, InboxFromRuntime, InboxItem, InboxKind, InboxSlice, InboxTarget, InboxTargetRuntime, InboxWords, IssueFilter, RemotePlatform,
     SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SettingsUpdate, SliceKind, ops,
@@ -25,7 +25,7 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
 fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc<dyn InvokeObserver>>) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "2.3.4-spine-test".into(),
             debug_enabled: false,
@@ -40,12 +40,8 @@ fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc
     .unwrap()
 }
 
-fn http_client() -> vibevalley_kit::http::Client {
-    vibevalley_kit::http::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap()
+fn http_client() -> v_net::http::Client {
+    v_net::http::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
 }
 
 fn enable_and_pair(started: &vibevalley_server::App, platform: &str, name: &str, scope: Option<&str>) -> (String, String, Value) {
@@ -63,7 +59,7 @@ fn enable_and_pair(started: &vibevalley_server::App, platform: &str, name: &str,
         }
     };
 
-    let body: Value = vibevalley_kit::rt::block_on(async {
+    let body: Value = v_core::rt::block_on(async {
         let res = http_client()
             .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
             .json(&json!({ "code": code, "deviceName": name, "platform": platform }))
@@ -87,7 +83,7 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     assert!(!service.is_postgres());
 
     // Verify WAL mode on the SQLite file.
-    let journal: String = vibevalley_kit::rt::block_on(async {
+    let journal: String = v_core::rt::block_on(async {
         use sqlx::Row;
         let mut conn = crate::support::inspect_db(&dir.path().join("server.db"));
         sqlx::query("PRAGMA journal_mode").fetch_one(&mut conn).await.unwrap().get(0)
@@ -149,7 +145,7 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     // Coordinated shutdown checkpoints WAL, closes pool, and drops Router with zero Arc cycles.
     drop(service);
     let weak_router = Arc::downgrade(started.router());
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak_router.strong_count(), 0, "Router must drop cleanly after App::close");
 
@@ -165,7 +161,7 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     assert!(msgs.to_string().contains("persisted across close"));
     let notes = reopened.router().call_as_sync(Caller::User, "note.list", json!({})).data.unwrap();
     assert!(notes.as_array().unwrap().iter().any(|a| a["title"] == "Spec"));
-    vibevalley_kit::rt::block_on(reopened.close());
+    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -221,7 +217,7 @@ fn hub_invoke_enforces_rbac_and_fires_observer() {
     assert!(ends.contains(&(Caller::Remote, "issue.list".into(), 0)));
     assert!(ends.contains(&(Caller::Session, "setting.update".into(), BizCode::Forbidden.code())));
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -260,7 +256,7 @@ fn subscribe_with_enforces_subscription_rbac_and_http_subscribe_authenticates() 
     // HTTP remote listener must enforce Bearer auth on /api/v1/subscribe/* and /api/v1/issue/watch/*.
     let (remote_url, token, _) = enable_and_pair(&started, "cli", "Test CLI", None);
     let follow_query = format!("{remote_url}/api/v1/subscribe/channel.follow?payload=%7B%22id%22%3A%22{channel_id}%22%2C%22after%22%3A0%7D");
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let client = http_client();
         let unauth_sub = client.get(&follow_query).send().await.unwrap();
         assert_eq!(unauth_sub.status(), 403, "unauthenticated remote /subscribe must not fall back to LocalOwner");
@@ -291,7 +287,7 @@ fn subscribe_with_enforces_subscription_rbac_and_http_subscribe_authenticates() 
     });
 
     drop(local_listener);
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -316,7 +312,7 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     let (remote_url, token, _) = enable_and_pair(&started, "ios", "Range iPhone", None);
     let remote_att = format!("{remote_url}/api/v1/attachment/{att_id}");
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let client = http_client();
         // Remote unauthenticated and invalid tokens must be rejected (never silently drop to LocalOwner).
         assert_eq!(client.get(&remote_att).send().await.unwrap().status(), 403);
@@ -424,7 +420,7 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     });
 
     drop(local_listener);
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -432,7 +428,7 @@ fn runtime_inbox_fact_folds_into_inbox_slice_and_clears() {
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path());
     let inbox_slice = |app: &vibevalley_server::App| -> InboxSlice {
-        vibevalley_kit::rt::block_on(app.ctx().feed.flush());
+        v_core::rt::block_on(app.ctx().feed.flush());
         serde_json::from_str(&app.ctx().feed.snapshot_json(SliceKind::Inbox)).unwrap()
     };
     let before = inbox_slice(&started);
@@ -441,7 +437,7 @@ fn runtime_inbox_fact_folds_into_inbox_slice_and_clears() {
     let alert = InboxItem {
         id: "runtime:test-budget-1".into(),
         kind: InboxKind::BudgetReached,
-        at: vibevalley_kit::core::time::system_clock().now_ms(),
+        at: v_core::core::time::system_clock().now_ms(),
         from: InboxFrom::Runtime(InboxFromRuntime {}),
         who: "runtime".into(),
         text: "Paused at limit".into(),
@@ -469,7 +465,7 @@ fn runtime_inbox_fact_folds_into_inbox_slice_and_clears() {
     assert!(cleared.seq > after.seq);
     assert!(!cleared.items.iter().any(|i| i.id == "runtime:test-budget-1"));
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -487,7 +483,7 @@ fn slice_feed_caches_pre_encoded_json_arc_across_reads() {
         .call_as_sync(Caller::User, "issue.create", json!({ "title": "Cached JSON test" }));
     assert_eq!(created.biz_code, 0, "{}", created.message);
 
-    vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+    v_core::rt::block_on(started.ctx().feed.flush());
     let seq3 = started.router().slice_seqs()["board"];
     let json3 = started.ctx().feed.snapshot_json(SliceKind::Board);
     let json4 = started.ctx().feed.snapshot_json(SliceKind::Board);
@@ -496,7 +492,7 @@ fn slice_feed_caches_pre_encoded_json_arc_across_reads() {
     assert!(Arc::ptr_eq(&json3, &json4));
     assert!(json3.contains("Cached JSON test"));
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -522,7 +518,7 @@ fn remote_supports_all_six_platforms_and_persists_scopes() {
         assert_eq!(data["device"]["platform"], platform.as_str());
         assert_eq!(data["device"]["scope"], expected_scope);
 
-        let whoami: Value = vibevalley_kit::rt::block_on(async {
+        let whoami: Value = v_core::rt::block_on(async {
             client
                 .post(format!("{remote_url}/api/v1/remote/whoami"))
                 .header("authorization", format!("Bearer {token}"))
@@ -542,7 +538,7 @@ fn remote_supports_all_six_platforms_and_persists_scopes() {
     // Explicit scope override on pair code (e.g. CLI pairing with machine scope) persists cleanly.
     let (remote_url, token, data) = enable_and_pair(&started, "cli", "scoped-cli", Some(SCOPE_REMOTE_MACHINE));
     assert_eq!(data["device"]["scope"], SCOPE_REMOTE_MACHINE);
-    let whoami: Value = vibevalley_kit::rt::block_on(async {
+    let whoami: Value = v_core::rt::block_on(async {
         client
             .post(format!("{remote_url}/api/v1/remote/whoami"))
             .header("authorization", format!("Bearer {token}"))
@@ -556,7 +552,7 @@ fn remote_supports_all_six_platforms_and_persists_scopes() {
     });
     assert_eq!(whoami["data"]["device"]["scope"], SCOPE_REMOTE_MACHINE);
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -572,7 +568,7 @@ fn spine_exposes_live_voice_port_and_narrow_started_surface() {
     assert!(voice.grant().is_err(), "grant without configured MOSS provider must return ApiError");
     voice.stop("nonexistent-agent");
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -581,14 +577,14 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
     let started = start_server(dir.path());
 
     // Initial boot flushed once to settle baseline.
-    vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+    v_core::rt::block_on(started.ctx().feed.flush());
 
     // 1. With ZERO watchers on Sessions / Inbox / Farm (only Board has the connector watcher),
     //    marking Sessions | Inbox | Farm dirty must defer lazily with ZERO DB queries or projections.
     let before_lazy = started.ctx().service.query_metrics().snapshot().total_queries;
     let seq_lazy = started.ctx().mark_dirty(SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM);
-    vibevalley_kit::rt::block_on(async {
-        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
+    v_core::rt::block_on(async {
+        v_core::task::sleep(Duration::from_millis(20)).await;
     });
     assert_eq!(
         started.ctx().service.query_metrics().snapshot().total_queries,
@@ -607,16 +603,16 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
     let _w_sessions = started.ctx().feed.subscribe(SliceKind::Sessions);
     let _w_inbox = started.ctx().feed.subscribe(SliceKind::Inbox);
     let _w_farm = started.ctx().feed.subscribe(SliceKind::Farm);
-    vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+    v_core::rt::block_on(started.ctx().feed.flush());
     let seq_prime = started.ctx().mark_dirty(SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX);
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         while [SliceKind::Board, SliceKind::Sessions, SliceKind::Inbox]
             .into_iter()
             .any(|k| started.ctx().feed.feed(k).seq() < seq_prime)
         {
             assert!(tokio::time::Instant::now() < deadline, "leading prime timed out");
-            vibevalley_kit::task::sleep(Duration::from_millis(5)).await;
+            v_core::task::sleep(Duration::from_millis(5)).await;
         }
     });
 
@@ -624,7 +620,7 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
     let seq_batch = started
         .ctx()
         .mark_dirty(SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM);
-    vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+    v_core::rt::block_on(started.ctx().feed.flush());
     let delta_queries = started.ctx().service.query_metrics().snapshot().total_queries - before_batch;
     assert_eq!(
         delta_queries, 2,
@@ -634,5 +630,5 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
         assert_eq!(started.ctx().feed.feed(kind).seq(), seq_batch);
     }
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }

@@ -5,10 +5,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
-use vibevalley_kit::core::Secret;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::task::{spawn, timeout};
-use vibevalley_kit::ws::WsFrame;
+use v_core::core::Secret;
+use v_core::sync::Mutex;
+use v_core::task::{spawn, timeout};
+use v_net::ws::WsFrame;
 use vibevalley_realtime::mosslive::testing::{AdapterContractOptions, AdapterFixture, ProgressFixture, verify_adapter_contract, verify_progress_contract};
 use vibevalley_realtime::mosslive::{
     AppendStatus, BoxFuture, ConnectOptions, ContextLine, DelegationBridge, LiveErrorCode, MemoryScope, OutboundFrame, PassthroughFrame, ProgressOptions,
@@ -383,7 +383,7 @@ async fn connect_live_over_loopback_ws_runs_delegation_and_passes_media_through(
 
     let server = spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
-        let mut ws = vibevalley_kit::ws::accept_with_headers(tcp, |headers| {
+        let mut ws = v_net::ws::accept_with_headers(tcp, |headers| {
             assert!(headers.iter().any(|(k, v)| k == "authorization" && v == "Bearer sk-live-test"));
         })
         .await

@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("attachment") -> Row {
         pub id: String,
         pub name: String,

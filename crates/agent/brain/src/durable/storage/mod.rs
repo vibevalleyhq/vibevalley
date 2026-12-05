@@ -10,8 +10,8 @@ pub mod sql;
 pub use jsonl::{JsonlOptions, JsonlStorage};
 pub use memory::MemoryStorage;
 pub use sql::{DbTx, SqlStorage};
-pub use vibevalley_kit::db::query::QueryValue as FilterValue;
-pub use vibevalley_kit::db::query::{Col, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QuerySpec, QueryValue, SortDir};
+pub use v_db::query::QueryValue as FilterValue;
+pub use v_db::query::{Col, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QuerySpec, QueryValue, SortDir};
 
 use serde_json::Value;
 use tokio::sync::mpsc;

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use vibevalley_kit::http::Client;
+use v_net::http::Client;
 
 use crate::Result;
 use crate::ai::models::{Price, register_dynamic_price};

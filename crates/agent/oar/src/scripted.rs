@@ -30,8 +30,8 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
+use v_core::sync::Mutex;
+use v_core::sync::{CancellationToken, DropGuard};
 
 use crate::BoxFuture;
 
@@ -297,7 +297,7 @@ enum Flow {
     Aborted,
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn flow_stop_reason(Flow) -> Option<StopReason> {
         Aborted
     }
@@ -347,7 +347,7 @@ fn run_steps<'a>(
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => return Flow::Aborted,
-                        _ = vibevalley_kit::task::sleep(*duration) => {}
+                        _ = v_core::task::sleep(*duration) => {}
                     }
                 }
                 Step::Permission {
@@ -412,7 +412,7 @@ impl Driver for ScriptedDriver {
                             append_system_prompt: opened.1,
                             mcp_servers: opened.2,
                         };
-                        match vibevalley_kit::task::spawn_blocking(move || turn(&ask)).await {
+                        match v_core::task::spawn_blocking(move || turn(&ask)).await {
                             Ok(Ok(steps)) => steps,
                             Ok(Err(message)) => {
                                 core.emit_root(EventKind::Error { message, code: None });
@@ -631,7 +631,7 @@ mod tests {
 
         tokio::task::yield_now().await;
         session.abort().await.unwrap();
-        let finished = vibevalley_kit::task::timeout(Duration::from_millis(10), async {
+        let finished = v_core::task::timeout(Duration::from_millis(10), async {
             loop {
                 let event = events.recv().await.unwrap();
                 if let EventKind::TurnFinished { reason, .. } = event.kind {
@@ -668,7 +668,7 @@ mod tests {
         let mut events = session.events();
         session.prompt(vec![ContentBlock::Text("ask".into())]).await.unwrap();
 
-        vibevalley_kit::task::timeout(Duration::from_millis(10), async {
+        v_core::task::timeout(Duration::from_millis(10), async {
             loop {
                 let event = events.recv().await.unwrap();
                 if matches!(event.kind, EventKind::PermissionRequested { .. }) {
@@ -680,7 +680,7 @@ mod tests {
         .expect("permission request should arrive");
 
         session.abort().await.unwrap();
-        let finished = vibevalley_kit::task::timeout(Duration::from_millis(10), async {
+        let finished = v_core::task::timeout(Duration::from_millis(10), async {
             loop {
                 let event = events.recv().await.unwrap();
                 if let EventKind::TurnFinished { reason, .. } = event.kind {

@@ -6,14 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use vibevalley_kit::core::time::{Clock, ManualClock, SharedClock};
+use v_core::core::time::{Clock, ManualClock, SharedClock};
 use vibevalley_protocol::{BizCode, Caller};
 use vibevalley_server::{App, Config};
 
 fn server(dir: &std::path::Path, clock: SharedClock) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).with_clock(clock),
     ))
@@ -28,10 +28,10 @@ fn crons_are_kept_refused_and_run_when_due() {
     let app = server(dir.path(), clock.clone());
     let crons = app.test_internals().cron;
     let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "lab".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
 
     let past = call("cron.create", json!({ "name": "x", "text": "y", "when": { "kind": "once", "at": 1 } }));
@@ -64,7 +64,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     assert_eq!(nowhere.biz_code, BizCode::ChannelNotFound.code(), "{}", nowhere.message);
     let id = daily["id"].as_str().unwrap().to_string();
     call("cron.update", json!({ "id": id, "enabled": false })).data.unwrap_or_default();
-    assert!(!vibevalley_kit::rt::block_on(crons.list()).unwrap()[0].enabled);
+    assert!(!v_core::rt::block_on(crons.list()).unwrap()[0].enabled);
     let preview = call("cron.previewDelete", json!({ "id": id })).data.unwrap();
     assert!(preview["does"][0].as_str().unwrap().contains("早报"));
     assert_eq!(call("cron.delete", json!({ "id": "nope" })).biz_code, BizCode::CronNotFound.code());
@@ -76,9 +76,9 @@ fn crons_are_kept_refused_and_run_when_due() {
     );
     let once = once.data.unwrap_or_else(|| panic!("{}", once.message));
     assert_eq!(once["agent"], helper.id.as_str());
-    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick());
+    v_core::rt::block_on(app.test_internals().orchestration.cron.tick());
     assert_eq!(
-        vibevalley_kit::rt::block_on(
+        v_core::rt::block_on(
             app.test_internals()
                 .orchestration
                 .issue
@@ -90,8 +90,8 @@ fn crons_are_kept_refused_and_run_when_due() {
         0
     );
     clock.advance(Duration::from_secs(60));
-    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick());
-    let made = vibevalley_kit::rt::block_on(
+    v_core::rt::block_on(app.test_internals().orchestration.cron.tick());
+    let made = v_core::rt::block_on(
         app.test_internals()
             .orchestration
             .issue
@@ -102,7 +102,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     .unwrap();
     assert_eq!(made.title, "say hi");
     assert!(made.was_sent() || made.status == vibevalley_protocol::IssueStatus::Todo, "{:?}", made.status);
-    let after = vibevalley_kit::rt::block_on(crons.list())
+    let after = v_core::rt::block_on(crons.list())
         .unwrap()
         .into_iter()
         .find(|c| c.id == once["id"].as_str().unwrap())
@@ -110,9 +110,9 @@ fn crons_are_kept_refused_and_run_when_due() {
     assert!(!after.enabled && after.last_run == Some(at));
     // Run once: the next tick makes nothing new.
     clock.advance(Duration::from_secs(60));
-    vibevalley_kit::rt::block_on(app.test_internals().orchestration.cron.tick());
+    v_core::rt::block_on(app.test_internals().orchestration.cron.tick());
     assert_eq!(
-        vibevalley_kit::rt::block_on(
+        v_core::rt::block_on(
             app.test_internals()
                 .orchestration
                 .issue
@@ -126,7 +126,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     assert!(!dir.path().join("crons.json").exists(), "crons must live in server.db, not crons.json");
 
     // Updating the issue preserves cron.issue_id (PutIssue ON CONFLICT DO UPDATE, not INSERT OR REPLACE).
-    vibevalley_kit::rt::block_on(app.test_internals().board.edit_async(
+    v_core::rt::block_on(app.test_internals().board.edit_async(
         &made.id,
         &vibevalley_protocol::IssueUpdate {
             title: Some("say hi updated".into()),
@@ -135,20 +135,20 @@ fn crons_are_kept_refused_and_run_when_due() {
     ))
     .unwrap();
     assert_eq!(
-        vibevalley_kit::rt::block_on(crons.issue_of(once["id"].as_str().unwrap())).as_deref(),
+        v_core::rt::block_on(crons.issue_of(once["id"].as_str().unwrap())).as_deref(),
         Some(made.id.as_str())
     );
 
     call("cron.delete", json!({ "id": id })).data.unwrap_or_default();
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
     drop(app);
 
     // Kept through a restart, including Issue.cron projected from cron.issue_id.
     let again = server(dir.path(), clock);
-    let reloaded_crons = vibevalley_kit::rt::block_on(again.test_internals().cron.list()).unwrap();
+    let reloaded_crons = v_core::rt::block_on(again.test_internals().cron.list()).unwrap();
     assert_eq!(reloaded_crons.len(), 1);
     assert_eq!(reloaded_crons[0].name, "say hi");
-    let reloaded = vibevalley_kit::rt::block_on(
+    let reloaded = v_core::rt::block_on(
         again
             .test_internals()
             .orchestration
@@ -157,8 +157,8 @@ fn crons_are_kept_refused_and_run_when_due() {
     );
     assert_eq!(reloaded.cron.as_deref(), once["id"].as_str());
     // Deleting the cron clears Issue.cron on the linked issue.
-    vibevalley_kit::rt::block_on(again.test_internals().cron.remove(once["id"].as_str().unwrap())).unwrap();
-    let after_del = vibevalley_kit::rt::block_on(
+    v_core::rt::block_on(again.test_internals().cron.remove(once["id"].as_str().unwrap())).unwrap();
+    let after_del = v_core::rt::block_on(
         again
             .test_internals()
             .orchestration
@@ -166,5 +166,5 @@ fn crons_are_kept_refused_and_run_when_due() {
             .enrich_issue(crate::support::board_issue(again.test_internals().board, &made.id).unwrap()),
     );
     assert_eq!(after_del.cron, None);
-    vibevalley_kit::rt::block_on(again.close());
+    v_core::rt::block_on(again.close());
 }

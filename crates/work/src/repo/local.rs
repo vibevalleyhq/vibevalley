@@ -3,13 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use v_core::core::OptionStrExt as _;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
+use v_core::task::{TaskGroup, map_bounded};
 use vibevalley_core::error::{LookIn, missing, refused as core_refused};
 use vibevalley_core::repo::github_repository;
 use vibevalley_i18n::t;
-use vibevalley_kit::core::OptionStrExt as _;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::task::{TaskGroup, map_bounded};
 use vibevalley_protocol::{ApiError, BizCode, GitHubAuthMode, GitHubStatus, MAX_RUNNING, MountRepo, NewRepo, PullRequestCapability, RepoSummary, Validation};
 
 use super::github::{
@@ -41,11 +41,11 @@ pub fn repo_problem(req: &NewRepo) -> String {
     String::new()
 }
 
-async fn open_repo(cwd: &Path) -> Option<vibevalley_git::Repo> {
-    vibevalley_git::Repo::discover(cwd).await.ok().flatten()
+async fn open_repo(cwd: &Path) -> Option<v_core::git::Repo> {
+    v_core::git::Repo::discover(cwd).await.ok().flatten()
 }
 
-async fn git_raw(cwd: &Path, args: &[&str]) -> Result<vibevalley_git::RawOutput, ApiError> {
+async fn git_raw(cwd: &Path, args: &[&str]) -> Result<v_core::git::RawOutput, ApiError> {
     let repo = open_repo(cwd)
         .await
         .ok_or_else(|| refused(format!("{} is not a git repository", cwd.display())))?;
@@ -139,7 +139,7 @@ async fn read_mounts(file: &Path) -> Vec<MountedRepo> {
 
 async fn write_mounts(file: &Path, mounts: &[MountedRepo]) -> Result<(), ApiError> {
     let text = serde_json::to_string_pretty(mounts).unwrap_or_else(|_| "[]".to_string()) + "\n";
-    vibevalley_kit::fs::write(file, text.as_bytes()).await.map_err(|e| refused(e.to_string()))
+    v_core::fs::write(file, text.as_bytes()).await.map_err(|e| refused(e.to_string()))
 }
 
 fn sanitize_repo_name(raw: &str) -> String {
@@ -348,7 +348,7 @@ impl Repo {
     /// Discovers the git root (or main worktree root) for `dir` and returns the matching managed/mounted repo name, if any.
     pub async fn infer_name_for_dir(&self, dir: &Path) -> Option<String> {
         let dir_real = tokio::fs::canonicalize(dir).await.ok()?;
-        let git_root_real = match vibevalley_git::Repo::discover(dir).await.ok().flatten() {
+        let git_root_real = match v_core::git::Repo::discover(dir).await.ok().flatten() {
             Some(repo) => {
                 let main_root = repo
                     .worktrees()
@@ -371,29 +371,29 @@ impl Repo {
 
     /// Inspects working-tree and recent committed diffs for a local directory (used by `issue.diff.get`).
     pub async fn diff_dir(&self, repo_label: &str, dir: &Path) -> Result<vibevalley_protocol::Changes, ApiError> {
-        let Some(repo) = vibevalley_git::Repo::discover(dir).await.ok().flatten() else {
+        let Some(repo) = v_core::git::Repo::discover(dir).await.ok().flatten() else {
             return Ok(vibevalley_protocol::Changes {
                 repo: repo_label.to_string(),
                 ..Default::default()
             });
         };
         let status = repo.status().await.map_err(|e| refused(e.to_string()))?;
-        let change_code = |change: vibevalley_git::Change| -> &'static str {
+        let change_code = |change: v_core::git::Change| -> &'static str {
             match change {
-                vibevalley_git::Change::Added | vibevalley_git::Change::Untracked => "A",
-                vibevalley_git::Change::Deleted => "D",
-                vibevalley_git::Change::Renamed => "R",
-                vibevalley_git::Change::Copied => "C",
-                vibevalley_git::Change::TypeChanged => "T",
-                vibevalley_git::Change::Conflicted => "U",
-                vibevalley_git::Change::Unmodified | vibevalley_git::Change::Modified | vibevalley_git::Change::Ignored => "M",
+                v_core::git::Change::Added | v_core::git::Change::Untracked => "A",
+                v_core::git::Change::Deleted => "D",
+                v_core::git::Change::Renamed => "R",
+                v_core::git::Change::Copied => "C",
+                v_core::git::Change::TypeChanged => "T",
+                v_core::git::Change::Conflicted => "U",
+                v_core::git::Change::Unmodified | v_core::git::Change::Modified | v_core::git::Change::Ignored => "M",
             }
         };
         let uncommitted: Vec<vibevalley_protocol::UncommittedItem> = status
             .entries
             .iter()
             .map(|entry| {
-                let change = if entry.index != vibevalley_git::Change::Unmodified {
+                let change = if entry.index != v_core::git::Change::Unmodified {
                     entry.index
                 } else {
                     entry.worktree
@@ -427,7 +427,7 @@ impl Repo {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| base.to_string());
             let diffs = repo
-                .diff(&vibevalley_git::DiffTarget::Range { from, to: "HEAD".into() }, None)
+                .diff(&v_core::git::DiffTarget::Range { from, to: "HEAD".into() }, None)
                 .await
                 .unwrap_or_default();
             let commits = repo.log(Some(&format!("{base}..HEAD")), 0, 50).await.unwrap_or_default();
@@ -436,7 +436,7 @@ impl Repo {
             let has_parent = repo.commit_id("HEAD~1").await.is_ok();
             let (diffs, commits) = if has_parent {
                 (
-                    repo.diff(&vibevalley_git::DiffTarget::Commit("HEAD".into()), None).await.unwrap_or_default(),
+                    repo.diff(&v_core::git::DiffTarget::Commit("HEAD".into()), None).await.unwrap_or_default(),
                     repo.log(Some("HEAD"), 0, 1).await.unwrap_or_default(),
                 )
             } else {
@@ -446,12 +446,12 @@ impl Repo {
         };
 
         let uncommitted_diffs = if !status.entries.is_empty() {
-            repo.diff(&vibevalley_git::DiffTarget::Uncommitted, None).await.unwrap_or_default()
+            repo.diff(&v_core::git::DiffTarget::Uncommitted, None).await.unwrap_or_default()
         } else {
             Vec::new()
         };
 
-        let format_file_diff = |f: vibevalley_git::FileDiff| -> vibevalley_protocol::ChangedFile {
+        let format_file_diff = |f: v_core::git::FileDiff| -> vibevalley_protocol::ChangedFile {
             let path = f
                 .new_path
                 .as_ref()
@@ -476,22 +476,22 @@ impl Repo {
                     patch.push('\n');
                     for line in &hunk.lines {
                         match line.kind {
-                            vibevalley_git::LineKind::Context => {
+                            v_core::git::LineKind::Context => {
                                 patch.push(' ');
                                 patch.push_str(&line.text);
                                 patch.push('\n');
                             }
-                            vibevalley_git::LineKind::Added => {
+                            v_core::git::LineKind::Added => {
                                 patch.push('+');
                                 patch.push_str(&line.text);
                                 patch.push('\n');
                             }
-                            vibevalley_git::LineKind::Removed => {
+                            v_core::git::LineKind::Removed => {
                                 patch.push('-');
                                 patch.push_str(&line.text);
                                 patch.push('\n');
                             }
-                            vibevalley_git::LineKind::NoNewline => {
+                            v_core::git::LineKind::NoNewline => {
                                 patch.push_str(&line.text);
                                 patch.push('\n');
                             }
@@ -636,7 +636,7 @@ impl Repo {
                     Err(refused(t("server.repo.cloneFailedGh", &[])))
                 }
             } else {
-                vibevalley_git::clone(&url, &path)
+                v_core::git::clone(&url, &path)
                     .await
                     .map(|_| ())
                     .map_err(|_| refused(t("server.repo.cloneFailed", &[])))
@@ -853,7 +853,7 @@ impl Repo {
 
 async fn init_external_git(canon: &Path) -> Result<(), ApiError> {
     let initial_short = t("server.repo.commit.initialShort", &[]);
-    let repo = vibevalley_git::init(canon, Some("main")).await.map_err(|e| refused(reason(&e.to_string())))?;
+    let repo = v_core::git::init(canon, Some("main")).await.map_err(|e| refused(reason(&e.to_string())))?;
     if repo.head().await.ok().flatten().is_none() {
         let _ = git_raw(canon, &["add", "-A"]).await;
         commit(canon, &initial_short).await?;
@@ -923,7 +923,7 @@ async fn ensure_under(repos_root: &Path, name: &str) -> Result<PathBuf, ApiError
         return Err(refused(t("server.repo.outside", &[])));
     }
     if !tokio::fs::try_exists(path.join(".git")).await.unwrap_or(false) {
-        vibevalley_git::init(&path, Some("main")).await.map_err(|e| refused(reason(&e.to_string())))?;
+        v_core::git::init(&path, Some("main")).await.map_err(|e| refused(reason(&e.to_string())))?;
         if !tokio::fs::try_exists(path.join(".gitignore")).await.unwrap_or(false) {
             tokio::fs::write(path.join(".gitignore"), GITIGNORE).await.map_err(|e| refused(e.to_string()))?;
         }
@@ -1130,15 +1130,13 @@ mod tests {
         assert!(good_name("vibevalley") && good_name("a.b-c_d") && !good_name(".x") && !good_name("a b"));
     }
 
-    async fn spawn_github_mock(router: vibevalley_kit::web::Router) -> (String, vibevalley_kit::sync::DropGuard) {
+    async fn spawn_github_mock(router: v_net::web::Router) -> (String, v_core::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, router)
-                .with_graceful_shutdown(cancel.cancelled_owned())
-                .await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (format!("http://{addr}"), guard)
     }
@@ -1155,9 +1153,9 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn github_status_distinguishes_token_gh_and_unconfigured_modes() {
-        use vibevalley_kit::web::Json;
-        use vibevalley_kit::web::http::{HeaderMap, StatusCode};
-        use vibevalley_kit::web::routing::get;
+        use v_net::web::Json;
+        use v_net::web::http::{HeaderMap, StatusCode};
+        use v_net::web::routing::get;
 
         use super::super::github::Run;
         use vibevalley_protocol::Secret;
@@ -1187,7 +1185,7 @@ mod tests {
             },
         }));
 
-        let router = vibevalley_kit::web::Router::new()
+        let router = v_net::web::Router::new()
             .route(
                 "/user",
                 get(|headers: HeaderMap| async move {

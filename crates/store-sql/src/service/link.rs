@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use v_db::{IntoExec, RawQuery, RowSetter, SqlVal, UpsertSpec, table};
 use vibevalley_core::CanonicalLink;
-use vibevalley_kit::db::{IntoExec, RawQuery, RowSetter, SqlVal, UpsertSpec, table};
 use vibevalley_protocol::{
     EntityKind, EntityLink, EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRelation, IssueRelationKind, LinkOrigin, NoteLinkRef, NoteType,
     RelationKind,

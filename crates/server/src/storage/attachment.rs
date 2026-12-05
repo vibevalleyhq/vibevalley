@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
+use v_core::core::secret::sha256_hex;
+use v_core::storage::{StageError, StageLimits, StagingArea, is_sha256_hex};
 use vibevalley_i18n::t;
-use vibevalley_kit::core::secret::sha256_hex;
-use vibevalley_kit::storage::{StageError, StageLimits, StagingArea, is_sha256_hex};
 use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImportPathInput, AttachmentUpload, BizCode};
 
 use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
 use crate::context::{Context, internal};
-use vibevalley_kit::task::{blocking, try_blocking};
+use v_core::task::{blocking, try_blocking};
 
 /// Maximum uploaded attachment size (25 MB).
 pub use vibevalley_protocol::ATTACHMENT_MAX;
@@ -82,7 +82,7 @@ impl AttachmentStorage {
     /// Ensures attachment blob `id` is available as a regular file on the local filesystem,
     /// transparently hydrating the read-through cache on remote/memory backends.
     pub async fn materialize_local(&self, id: &str) -> Result<PathBuf, ApiError> {
-        let att_id = vibevalley_kit::fs::AttachmentId::parse(id).map_err(|_| no_attachment(id))?;
+        let att_id = v_core::fs::AttachmentId::parse(id).map_err(|_| no_attachment(id))?;
         let key = attachment_key(att_id.as_str());
         if let Some(local) = self.backend.local_path(&key) {
             if !tokio::fs::metadata(&local).await.is_ok_and(|m| m.is_file()) {
@@ -91,7 +91,7 @@ impl AttachmentStorage {
             return Ok(local);
         }
 
-        let cached = vibevalley_kit::fs::RootedPath::new(&self.cache_root)
+        let cached = v_core::fs::RootedPath::new(&self.cache_root)
             .and_then(|root| root.join(&att_id.as_rel_path()))
             .map_err(|e| refused(e.to_string()))?
             .into_path_buf();

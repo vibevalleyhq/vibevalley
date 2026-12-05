@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use vibevalley_kit::core::resilience::RetryPolicy;
-use vibevalley_kit::http::{Client, HttpError, Response, SseDriveError, SseEvent};
-use vibevalley_kit::time::DurationExt;
+use v_core::core::resilience::RetryPolicy;
+use v_core::time::DurationExt;
+use v_net::http::{Client, HttpError, Response, SseDriveError, SseEvent};
 
 use crate::ai::stream::CancelToken;
 use crate::{BrainError, Result};

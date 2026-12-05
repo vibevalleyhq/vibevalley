@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
-use vibevalley_kit::broadcast::ReplayHub;
-use vibevalley_kit::sync::{Mutex, PendingRpcTable, RpcWaitError};
+use v_core::broadcast::ReplayHub;
+use v_core::sync::{Mutex, PendingRpcTable, RpcWaitError};
 use vibevalley_protocol::{
     MachineHello, MachineInfo, MachineInputKind, MachinePlatform, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionEvent,
     MachineSessionInput, MachineSessionOpen, MachineSessionOpened, MachineSessionRecord, MachineSessionRespond, MachineStatus, MachineWireError,
@@ -281,7 +281,7 @@ impl RemoteMachineInner {
             .as_ref()
             .map(|l| l.outgoing.clone())
             .ok_or_else(|| format!("machine `{}` is offline", self.machine_id))?;
-        vibevalley_kit::task::timeout(Duration::from_secs(5), sender.send(frame))
+        v_core::task::timeout(Duration::from_secs(5), sender.send(frame))
             .await
             .map_err(|_| format!("machine `{}` link closed", self.machine_id))?
             .map_err(|_| format!("machine `{}` link closed", self.machine_id))

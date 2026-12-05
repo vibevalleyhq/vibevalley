@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use vibevalley_kit::core::Secret;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::time::DurationExt;
-use vibevalley_kit::ws::{WsError, WsFrame, WsReceiver, WsSender};
+use v_core::core::Secret;
+use v_core::sync::CancellationToken;
+use v_core::time::DurationExt;
+use v_net::ws::{WsError, WsFrame, WsReceiver, WsSender};
 
 use super::error::{ApiError, Error};
 use super::live::LiveFrame;
@@ -59,7 +59,7 @@ pub struct LiveReader(WsReceiver);
 
 /// Opens `url` with the key in the `Authorization` header; MOSS refuses keys in the query.
 pub async fn connect(url: &str, key: &Secret, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
-    let socket = vibevalley_kit::ws::connect(url)
+    let socket = v_net::ws::connect(url)
         .bearer(key)
         .timeout(CONNECT_TIMEOUT)
         .cancel(cancel)
@@ -70,7 +70,7 @@ pub async fn connect(url: &str, key: &Secret, cancel: &CancellationToken) -> Res
     Ok((LiveWriter(writer), LiveReader(reader)))
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn map_ws_error(WsError) -> Error {
         Cancelled, Timeout
     }
@@ -84,7 +84,7 @@ vibevalley_kit::mirror_enum!(
 
 impl LiveWriter {
     pub async fn send(&mut self, frame: &LiveFrame) -> Result<(), Error> {
-        match vibevalley_kit::task::timeout(SEND_TIMEOUT, self.0.send_text(frame.to_json())).await {
+        match v_core::task::timeout(SEND_TIMEOUT, self.0.send_text(frame.to_json())).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
             Ok(Ok(())) => Ok(()),
@@ -93,7 +93,7 @@ impl LiveWriter {
 
     /// One tagged uplink frame from [`super::Session::push_mic`].
     pub async fn send_binary(&mut self, frame: Vec<u8>) -> Result<(), Error> {
-        match vibevalley_kit::task::timeout(SEND_TIMEOUT, self.0.send_binary(frame)).await {
+        match v_core::task::timeout(SEND_TIMEOUT, self.0.send_binary(frame)).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
             Ok(Ok(())) => Ok(()),
@@ -101,7 +101,7 @@ impl LiveWriter {
     }
 
     pub async fn close(mut self) {
-        let _ = vibevalley_kit::task::timeout(500.millis(), self.0.close()).await;
+        let _ = v_core::task::timeout(500.millis(), self.0.close()).await;
     }
 }
 

@@ -94,7 +94,7 @@ impl Shell {
             let running = crate::serving::RunningServer::take_for_shutdown(cx);
             let store = this.workspace.store.take();
             async move {
-                let _ = vibevalley_kit::rt::current_or_global_handle()
+                let _ = v_core::rt::current_or_global_handle()
                     .spawn(async move {
                         if let Some(store) = store {
                             for job in jobs {
@@ -273,8 +273,8 @@ impl Shell {
                 let loaded = load_all(&store).await.map_err(|e| e.to_string())?;
                 let mut projects = prune_missing_projects(&store, loaded).await;
                 if projects.is_empty() {
-                    let initial = vibevalley_kit::task::blocking(move || {
-                        cwd.filter(|dir| dir != Path::new("/") && vibevalley_git::Repo::discover_blocking(dir).ok().flatten().is_some())
+                    let initial = v_core::task::blocking(move || {
+                        cwd.filter(|dir| dir != Path::new("/") && v_core::git::Repo::discover_blocking(dir).ok().flatten().is_some())
                             .or_else(|| projects::first_workspace_repo(&work_root))
                     })
                     .await;
@@ -385,7 +385,7 @@ impl Drop for Shell {
         let jobs = self.workspace.ws.save_jobs();
         let mut ws = std::mem::take(&mut self.workspace.ws);
         let store = self.workspace.store.take();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        v_core::rt::current_or_global_handle().spawn(async move {
             if let Some(store) = store {
                 for job in jobs {
                     let _ = job.run(&*store).await;

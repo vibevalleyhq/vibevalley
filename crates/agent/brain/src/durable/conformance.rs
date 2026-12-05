@@ -33,7 +33,7 @@ where
 /// Verifies unified UUID v7 ID generation and `QuerySpec` / `CursorPage` filtering,
 /// deterministic sorting, cursor pagination, and error handling on any `Store` backend.
 pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
-    let before_ms = vibevalley_kit::time::now_ms();
+    let before_ms = v_core::time::now_ms();
 
     let (conv_ids, task_ids, sub_ids, sig_ids) = store
         .write(|tx| {
@@ -107,7 +107,7 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
         })
         .await?;
 
-    let after_ms = vibevalley_kit::time::now_ms();
+    let after_ms = v_core::time::now_ms();
     for group in [&conv_ids, &task_ids, &sub_ids, &sig_ids] {
         for pair in group.windows(2) {
             assert!(pair[0] < pair[1], "expected strictly monotonic UUID v7s: {} < {}", pair[0], pair[1]);
@@ -115,7 +115,7 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
         for id in group {
             assert_eq!(id.len(), 36);
             assert_eq!(id, &id.to_ascii_lowercase());
-            let ts = vibevalley_kit::id::v7_timestamp_ms(id).expect("valid UUID v7 timestamp");
+            let ts = v_core::id::v7_timestamp_ms(id).expect("valid UUID v7 timestamp");
             assert!(ts >= before_ms && ts <= after_ms, "timestamp {ts} not in [{before_ms}, {after_ms}]");
         }
     }
@@ -738,7 +738,7 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
         sched.register("kid", "done", |_| async move { Ok(Transition::Complete(Value::Null)) });
 
         let (p, _) = sched.start(Task::new(&parent_kind, "spawn")).await?;
-        let parked_id = vibevalley_kit::task::timeout(WAIT, seen.recv())
+        let parked_id = v_core::task::timeout(WAIT, seen.recv())
             .await
             .expect("parked id timeout")
             .expect("parked id channel");
@@ -860,7 +860,7 @@ mod tests {
 
     #[test]
     fn durable_id_generation_uses_kit_uuid_v7() {
-        let before = vibevalley_kit::time::now_ms();
+        let before = v_core::time::now_ms();
         let mut prev = new_id();
         for _ in 0..64 {
             let next = new_id();
@@ -868,10 +868,10 @@ mod tests {
             prev = next;
         }
         let prefixed = new_prefixed_id("run");
-        let after = vibevalley_kit::time::now_ms();
+        let after = v_core::time::now_ms();
 
         assert!(prefixed.starts_with("run_"));
-        let ts = vibevalley_kit::id::v7_timestamp_ms(&prefixed).expect("prefixed v7 timestamp");
+        let ts = v_core::id::v7_timestamp_ms(&prefixed).expect("prefixed v7 timestamp");
         assert!(ts >= before && ts <= after);
     }
 }

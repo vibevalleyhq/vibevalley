@@ -77,9 +77,9 @@ impl std::fmt::Display for BaseValidationError {
 
 impl std::error::Error for BaseValidationError {}
 
-impl vibevalley_kit::core::fault::Reportable for BaseValidationError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        vibevalley_kit::core::fault::ErrorClass::InvalidInput
+impl v_core::core::fault::Reportable for BaseValidationError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::InvalidInput
     }
 }
 

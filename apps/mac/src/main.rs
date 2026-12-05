@@ -131,8 +131,8 @@ where
 fn main() {
     log::init();
     let home = env::server_home();
-    vibevalley_kit::trace::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
-    if let Some(crash) = vibevalley_kit::trace::latest_crash_report(&home) {
+    v_core::trace::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
+    if let Some(crash) = v_core::trace::latest_crash_report(&home) {
         tracing::warn!(path = %crash.display(), "previous crash report detected; export a diagnostic bundle to inspect");
     }
     debug::configure_from_env_and_args();
@@ -178,7 +178,7 @@ fn main() {
             async move {
                 if let Some(running) = running {
                     // Closing the server drains Tokio tasks and sqlx pools, so it must run on the shared runtime, not a GPUI executor.
-                    vibevalley_kit::rt::on_runtime(running.shutdown()).await;
+                    v_core::rt::on_runtime(running.shutdown()).await;
                 }
             }
         })

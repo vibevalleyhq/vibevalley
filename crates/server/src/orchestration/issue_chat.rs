@@ -9,9 +9,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_kit::broadcast::subscribe;
-use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::{CancellationToken, Mutex};
+use v_core::broadcast::subscribe;
+use v_core::schedule::ScheduledHandle;
+use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_protocol::{
     ActorRef, ApiError, Caller, ChannelType, IssueComment, IssueCommentCreateInput, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session,
 };
@@ -519,7 +519,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
+            v_core::core::time::system_clock(),
             http.clone(),
             http,
         ));

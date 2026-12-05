@@ -12,8 +12,8 @@ fn dispatch_single_key(key: Keystroke, window: &mut Window, cx: &mut App) -> boo
 
 /// Parses a GPUI keystroke while interning unique specs so repeated VDP calls do not leak memory.
 fn parse_keystroke(token: &str) -> Result<Keystroke, VdpError> {
-    static INTERNED: std::sync::OnceLock<vibevalley_kit::sync::Mutex<HashSet<&'static str>>> = std::sync::OnceLock::new();
-    let table = INTERNED.get_or_init(|| vibevalley_kit::sync::Mutex::new(HashSet::new()));
+    static INTERNED: std::sync::OnceLock<v_core::sync::Mutex<HashSet<&'static str>>> = std::sync::OnceLock::new();
+    let table = INTERNED.get_or_init(|| v_core::sync::Mutex::new(HashSet::new()));
     let static_str: &'static str = {
         let mut guard = table.lock();
         if let Some(&existing) = guard.get(token) {

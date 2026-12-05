@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use v_core::core::time::SharedClock;
+use v_core::task::TaskGroup;
+use v_net::net::outbound::Fetch;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::net::outbound::Fetch;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_note::host::{ImportedAttachment, IssueAcceptanceNote, NoteBoxFuture, NoteHost};
 use vibevalley_note::store_types::{
     FileChangeRow, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow,

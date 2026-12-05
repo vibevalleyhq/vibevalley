@@ -1268,7 +1268,7 @@ fn apply_json_object_patch(map: &LoroMap, patch: &Value) -> Result<(), CollabErr
     Ok(())
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn json_to_loro_value(&Value) -> LoroValue {
         Null
     }
@@ -1293,7 +1293,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn loro_to_json(&LoroValue) -> Value {
         Null
     }

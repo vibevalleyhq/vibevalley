@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("channel_delivery") -> Row {
         pub id: i64,
         pub message_id: String,

@@ -19,7 +19,7 @@ use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use vibevalley_kit::sync::{Mutex, PendingRpcGuard};
+use v_core::sync::{Mutex, PendingRpcGuard};
 
 use crate::BoxFuture;
 use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, rejected, rejection};

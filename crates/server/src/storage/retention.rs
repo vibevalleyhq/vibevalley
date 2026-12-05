@@ -11,11 +11,11 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use v_core::app::service;
+use v_core::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
+use v_core::sync::{CancellationToken, Mutex as SyncMutex};
 use vibevalley_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
 use vibevalley_env::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
-use vibevalley_kit::app::service;
-use vibevalley_kit::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
-use vibevalley_kit::sync::{CancellationToken, Mutex as SyncMutex};
 use vibevalley_protocol::ApiError;
 use vibevalley_store_sql::SchemaTable;
 
@@ -368,7 +368,7 @@ impl Housekeeper {
                     biased;
                     () = cancel.cancelled() => break,
                     () = stop.cancelled() => break,
-                    () = vibevalley_kit::task::sleep(interval) => {
+                    () = v_core::task::sleep(interval) => {
                         let Some(hk) = housekeeper.upgrade() else { break };
                         if let Err(err) = hk.run_once().await {
                             tracing::warn!(error = %err.message, "storage.retention pass failed");
@@ -981,8 +981,8 @@ async fn collect_note_attachment_refs(backend: &Arc<dyn StorageBackend>) -> Resu
 mod tests {
     use std::time::Duration;
 
+    use v_core::core::time::ManualClock;
     use vibevalley_core::SliceMask;
-    use vibevalley_kit::core::time::ManualClock;
     use vibevalley_protocol::{Attachment, Issue, MediaInputKind, MediaInputRequest};
 
     use super::*;
@@ -1115,12 +1115,12 @@ mod tests {
 
         // Advance ManualClock past 7-day outbox TTL and wait for the periodic ticker to drain all 5 done rows in batches of 2.
         clock.set(base_ms + 8 * (DAY_SECS as i64) * 1000);
-        vibevalley_kit::task::timeout(Duration::from_secs(2), async {
+        v_core::task::timeout(Duration::from_secs(2), async {
             loop {
                 if ctx.service.outbox.list().await.unwrap().len() == 2 {
                     break;
                 }
-                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
+                v_core::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await

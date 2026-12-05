@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use crate::platform::audio_ffi;
 

@@ -10,19 +10,19 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use v_core::sync::{CancellationToken, Mutex};
+use v_net::web::Router;
+use v_net::web::body::Bytes;
+use v_net::web::extract::State;
+use v_net::web::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
+use v_net::web::http::{HeaderMap, Method, StatusCode as AxumStatusCode, Uri, header};
+use v_net::web::response::{IntoResponse, Response};
+use v_net::web::routing::get;
+use v_net::ws::{WsFrame, WsStream};
 use vibevalley_cli::machine_agent::session::{EVENT_RING_CAPACITY, EventRingBuffer, InputDeduplicator, InputOutcome};
 use vibevalley_cli::machine_agent::{
     MACHINE_AUTH_FILE, MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret, load_machine_auth, machine_ws_url, save_machine_auth,
 };
-use vibevalley_kit::sync::{CancellationToken, Mutex};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::body::Bytes;
-use vibevalley_kit::web::extract::State;
-use vibevalley_kit::web::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
-use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode as AxumStatusCode, Uri, header};
-use vibevalley_kit::web::response::{IntoResponse, Response};
-use vibevalley_kit::web::routing::get;
-use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_oar::{Event, EventKind, McpServer, Registry};
 use vibevalley_protocol::{
@@ -37,7 +37,7 @@ async fn send_frame(ws: &mut WsStream, frame: &MachineWireFrame) {
 
 async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
     let timeout = Duration::from_secs(10);
-    vibevalley_kit::task::timeout(timeout, async {
+    v_core::task::timeout(timeout, async {
         loop {
             match ws.recv().await {
                 Some(Ok(WsFrame::Text(text))) => return serde_json::from_str::<MachineWireFrame>(&text).unwrap(),
@@ -51,12 +51,12 @@ async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
 }
 
 async fn accept_ws_with_auth(listener: &TcpListener, expected_bearer: &str) -> (WsStream, MachineHello) {
-    let (stream, _) = vibevalley_kit::task::timeout(Duration::from_secs(10), listener.accept())
+    let (stream, _) = v_core::task::timeout(Duration::from_secs(10), listener.accept())
         .await
         .expect("timed out waiting for WS accept")
         .unwrap();
     let expected = format!("Bearer {expected_bearer}");
-    let mut ws = vibevalley_kit::ws::accept_checked(stream, move |path, headers| {
+    let mut ws = v_net::ws::accept_checked(stream, move |path, headers| {
         let auth = headers.iter().find(|(k, _)| k == "authorization").map(|(_, v)| v.as_str()).unwrap_or("");
         assert_eq!(path, "/api/v1/machine/ws");
         if auth != expected {
@@ -190,7 +190,7 @@ fn machine_agent_ring_buffer_and_idempotency() {
 
 #[test]
 fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs() {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let workdir = tempfile::tempdir().unwrap();
@@ -219,7 +219,7 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
         let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
         let agent_task = {
             let agent = agent.clone();
-            vibevalley_kit::task::spawn(async move { agent.run().await })
+            v_core::task::spawn(async move { agent.run().await })
         };
 
         // Connection #1: handshake, ping/pong, open session, send input, then drop WS mid-turn!
@@ -286,7 +286,7 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
         drop(ws1);
 
         // Wait briefly so the OAR turn finishes while disconnected, buffering events in the ring buffer.
-        vibevalley_kit::task::sleep(Duration::from_millis(220)).await;
+        v_core::task::sleep(Duration::from_millis(220)).await;
 
         // Connection #2: agent automatically reconnects and keeps the local OAR session alive!
         let (mut ws2, hello2) = accept_ws_with_auth(&listener, token).await;
@@ -373,7 +373,7 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
 
 #[test]
 fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let workdir = tempfile::tempdir().unwrap();
@@ -392,8 +392,8 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
                 .map(|(_, v)| v.clone())
                 .ok_or_else(|| "missing authorization header on local McpServer".to_string())?;
 
-            let (status, body) = vibevalley_kit::rt::block_on(async {
-                let http = vibevalley_kit::http::loopback_client();
+            let (status, body) = v_core::rt::block_on(async {
+                let http = v_net::http::loopback_client();
                 let resp = http
                     .post(url)
                     .header("content-type", "application/json")
@@ -433,7 +433,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
         let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
         let agent_task = {
             let agent = agent.clone();
-            vibevalley_kit::task::spawn(async move { agent.run().await })
+            v_core::task::spawn(async move { agent.run().await })
         };
 
         let (mut ws, _) = accept_ws_with_auth(&listener, ws_token).await;
@@ -529,7 +529,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
 
 #[test]
 fn machine_agent_directoryless_and_explicit_workdir_session_open() {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let tmp = tempfile::tempdir().unwrap();
         let workdir = tmp.path().join("machine-work");
         let explicit_dir = tmp.path().join("project-a");
@@ -553,7 +553,7 @@ fn machine_agent_directoryless_and_explicit_workdir_session_open() {
         let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
         let agent_task = {
             let agent = agent.clone();
-            vibevalley_kit::task::spawn(async move { agent.run().await })
+            v_core::task::spawn(async move { agent.run().await })
         };
 
         let (mut ws, hello) = accept_ws_with_auth(&listener, token).await;
@@ -651,7 +651,7 @@ struct MockControlPlaneState {
 }
 
 async fn recv_axum_frame(ws: &mut WebSocket) -> Option<MachineWireFrame> {
-    vibevalley_kit::task::timeout(Duration::from_secs(10), async {
+    v_core::task::timeout(Duration::from_secs(10), async {
         loop {
             match ws.recv().await {
                 Some(Ok(AxumWsMessage::Text(text))) => return serde_json::from_str::<MachineWireFrame>(text.as_str()).ok(),
@@ -789,13 +789,13 @@ fn cli_machine_list_and_machine_up_pair_exchange_persistence_and_ephemeral() {
         .route("/api/v1/machine/ws", get(handle_mock_ws))
         .fallback(handle_mock_http)
         .with_state(cp);
-    let (server_url, _server_guard) = vibevalley_kit::rt::block_on(async move {
+    let (server_url, _server_guard) = v_core::rt::block_on(async move {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (format!("http://{addr}"), guard)
     });
@@ -965,7 +965,7 @@ fn cli_machine_list_and_machine_up_pair_exchange_persistence_and_ephemeral() {
 
 #[test]
 fn local_mcp_proxy_status_codes_limits_and_cleanup() {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         use tokio::sync::mpsc;
         use vibevalley_cli::machine_agent::TransportSlot;
         use vibevalley_cli::machine_agent::mcp_proxy::{LocalMcpProxy, PendingMcpMap, resolve_mcp_response};
@@ -978,7 +978,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
             .unwrap();
 
         let base_url = proxy.url().trim_end_matches("/mcp").to_string();
-        let client = vibevalley_kit::http::loopback_client();
+        let client = v_net::http::loopback_client();
 
         // 404 on unknown path, 405 on non-POST method, 413 on payload > 16 MiB.
         let r404 = client.post(format!("{base_url}/other")).body_text("{}").send().await.unwrap();

@@ -204,18 +204,14 @@ fn an_unconfigured_connection_is_saved_without_a_default() {
 #[test]
 fn updates_keep_the_key_and_follow_revisions() {
     let home = tempfile::tempdir().unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let setting = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
             ..Default::default()
         })
         .await;
-        let p = Provider::new(
-            setting.clone(),
-            Arc::new(vibevalley_server::context::Http),
-            vibevalley_kit::time::system_clock(),
-        );
+        let p = Provider::new(setting.clone(), Arc::new(vibevalley_server::context::Http), v_core::time::system_clock());
         let first = p
             .update(&update(|u| u["speech"] = json!({ "connection": "moss", "model": "moss-tts-1.5-flash" })))
             .await
@@ -265,7 +261,7 @@ fn updates_keep_the_key_and_follow_revisions() {
 #[test]
 fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_policies() {
     let home = tempfile::tempdir().unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let setting = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
@@ -315,7 +311,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
             Err(FetchError::Network("unexpected url".into()))
         });
 
-        let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
+        let provider = Provider::new(setting.clone(), fetch, v_core::time::system_clock());
         let saved = provider
             .update(
                 &serde_json::from_value(json!({
@@ -443,7 +439,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
 #[test]
 fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_bindings() {
     let home = tempfile::tempdir().unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let setting = Setting::open(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
@@ -472,7 +468,7 @@ fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_
             Err(FetchError::Network("unexpected url".into()))
         });
 
-        let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
+        let provider = Provider::new(setting.clone(), fetch, v_core::time::system_clock());
         let saved = provider
             .update(
                 &serde_json::from_value(json!({

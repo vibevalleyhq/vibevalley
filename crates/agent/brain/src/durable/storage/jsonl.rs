@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use futures_util::FutureExt as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use super::live::LiveHub;
 use super::memory::{JournalOp, MemoryRead, MemoryState, MemoryTx};
@@ -71,7 +71,7 @@ struct JsonlInner {
     dir: PathBuf,
     opts: JsonlOptions,
     state: AsyncMutex<JsonlState>,
-    lock_file: Mutex<Option<vibevalley_kit::task::DirLease>>,
+    lock_file: Mutex<Option<v_core::task::DirLease>>,
     hub: LiveHub,
 }
 
@@ -106,8 +106,7 @@ impl JsonlStorage {
             None
         } else {
             fs::create_dir_all(dir.join(CONVERSATIONS_DIR)).map_err(|e| Error::Invalid(format!("create jsonl dir: {e}")))?;
-            let lease =
-                vibevalley_kit::task::DirLease::acquire(&dir, LOCK_FILE).map_err(|e| Error::Invalid(format!("jsonl storage lock {}: {e}", dir.display())))?;
+            let lease = v_core::task::DirLease::acquire(&dir, LOCK_FILE).map_err(|e| Error::Invalid(format!("jsonl storage lock {}: {e}", dir.display())))?;
             Some(lease)
         };
 
@@ -228,7 +227,7 @@ fn write_atomic(path: &Path, lines: &[&str], _fsync: bool) -> Result<()> {
         buf.extend_from_slice(line.as_bytes());
         buf.push(b'\n');
     }
-    vibevalley_kit::fs::WriteFile::new(path)
+    v_core::fs::WriteFile::new(path)
         .bytes_sync(&buf)
         .map_err(|e| Error::Invalid(format!("write {}: {e}", path.display())))
 }

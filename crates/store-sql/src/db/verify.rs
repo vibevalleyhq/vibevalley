@@ -8,11 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use vibevalley_kit::db::schema::{
-    ActualColumn, ExpectedTable, collect_drifts, is_sqlite_fts_auxiliary_table, list_tables_sql, postgres_columns_sql, sqlite_table_info_sql,
-};
-pub use vibevalley_kit::db::schema::{SchemaMismatchReport, TableDrift};
-use vibevalley_kit::db::{SqlPool, query_all};
+use v_db::schema::{ActualColumn, ExpectedTable, collect_drifts, is_sqlite_fts_auxiliary_table, list_tables_sql, postgres_columns_sql, sqlite_table_info_sql};
+pub use v_db::schema::{SchemaMismatchReport, TableDrift};
+use v_db::{SqlPool, query_all};
 
 use crate::db::migration::SERVER_MIGRATIONS_TABLE;
 use crate::db::{DbBackend, DbError, DbResult};
@@ -191,7 +189,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
-    use vibevalley_kit::db::{SqlitePoolConfig, connect_sqlite_pool, exec_raw_sql, query_scalar};
+    use v_db::{SqlitePoolConfig, connect_sqlite_pool, exec_raw_sql, query_scalar};
 
     use super::*;
     use crate::db::Database;

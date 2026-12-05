@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vibevalley_kit::sync::{Mutex, PendingRpcGuard};
+use v_core::sync::{Mutex, PendingRpcGuard};
 
 use crate::BoxFuture;
 use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, rejected, rejection};

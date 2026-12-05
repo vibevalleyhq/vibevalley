@@ -9,6 +9,6 @@ pub mod profile;
 pub mod runtime;
 
 pub(crate) fn now_ms() -> i64 {
-    use vibevalley_kit::core::Clock as _;
-    vibevalley_kit::core::time::SystemClock.now_ms()
+    use v_core::core::Clock as _;
+    v_core::core::time::SystemClock.now_ms()
 }

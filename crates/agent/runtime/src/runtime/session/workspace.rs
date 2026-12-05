@@ -27,7 +27,7 @@ use super::mailbox::MailboxSource;
 use crate::runtime::{Result, RuntimeError, Step};
 use crate::store_types::SessionConfig;
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     pub(super) fn to_oar_permission(SessionPermissionMode) -> PermissionMode {
         Ask, AcceptEdits, Bypass, Plan
     }
@@ -37,13 +37,13 @@ vibevalley_kit::mirror_enum!(
 );
 
 // The mode a runtime reports it switched to; its plan mode is `Plan` (never `ReadOnly`, which only we ask for).
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     pub(super) fn from_oar_permission(PermissionMode) -> SessionPermissionMode {
         Ask, AcceptEdits, Bypass, Plan
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn allow_permission_decision(SessionPermissionDecision) -> Option<PermissionDecision> {
         AllowOnce, AllowAlways
     }
@@ -52,7 +52,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn map_swarm_member_state(SwarmMemberState) -> SessionSwarmMemberState {
         Working, Waiting, Stopped, Killed
     }
@@ -630,7 +630,7 @@ impl SessionEngine {
         } else {
             PathBuf::new()
         };
-        let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let system_prompt = match &drive.persona {
             Some(super::driver::Persona::Replace(persona)) => Some(persona.clone()),
             _ => None,
@@ -726,7 +726,7 @@ impl SessionEngine {
         } else {
             PathBuf::new()
         };
-        let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd: spawn_cwd,
             model: meta.model.clone(),

@@ -8,14 +8,14 @@ use std::time::Duration;
 
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tracing::Instrument as _;
+use v_core::core::sleep_cancelable;
+use v_core::crypt::sha256_hex;
+use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig};
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::core::sleep_cancelable;
-use vibevalley_kit::crypt::sha256_hex;
-use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
@@ -679,7 +679,7 @@ impl Bridge {
                     biased;
                     _ = cancel.cancelled() => break,
                     _ = notified => {}
-                    _ = vibevalley_kit::task::sleep(wait_for) => {
+                    _ = v_core::task::sleep(wait_for) => {
                         if held {
                             retry_attempt = retry_attempt.saturating_add(1);
                         }
@@ -810,10 +810,8 @@ impl Bridge {
         let group = TaskGroup::new();
         let (b, c) = (self.clone(), group.token());
         group.spawn(async move {
-            let (tell_tx, mut tell_rx) = vibevalley_kit::queue::bounded_stream::<()>(
-                std::num::NonZeroUsize::new(1).expect("non-zero"),
-                vibevalley_kit::queue::OverflowPolicy::DropNewest,
-            );
+            let (tell_tx, mut tell_rx) =
+                v_core::queue::bounded_stream::<()>(std::num::NonZeroUsize::new(1).expect("non-zero"), v_core::queue::OverflowPolicy::DropNewest);
             let progress = |p: Progress| {
                 {
                     let mut shown = b.shown.lock();
@@ -960,7 +958,7 @@ impl Bridge {
             let Some(left) = deadline.checked_duration_since(now_inst) else {
                 break;
             };
-            if vibevalley_kit::task::timeout(left, notified).await.is_err() {
+            if v_core::task::timeout(left, notified).await.is_err() {
                 break;
             }
         }
@@ -1032,12 +1030,12 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
+    use v_core::core::Clock as _;
+    use v_core::core::time::ManualClock;
+    use v_core::sync::CancellationToken;
+    use v_core::sync::Mutex;
+    use v_core::task::TaskGroup;
     use vibevalley_core::SliceMask;
-    use vibevalley_kit::core::Clock as _;
-    use vibevalley_kit::core::time::ManualClock;
-    use vibevalley_kit::sync::CancellationToken;
-    use vibevalley_kit::sync::Mutex;
-    use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorStatus};
 
     use super::*;
@@ -1330,7 +1328,7 @@ mod tests {
                 store: store.clone(),
                 host: Arc::new(AlwaysUnseenHost),
                 outbox: OutboxDispatcherConfig {
-                    retry_policy: vibevalley_kit::queue::outbox::OutboxRetryPolicy::new(i64::MAX, Duration::from_millis(50), Duration::from_millis(200)),
+                    retry_policy: v_core::queue::outbox::OutboxRetryPolicy::new(i64::MAX, Duration::from_millis(50), Duration::from_millis(200)),
                     poll_interval: OUTBOX_IDLE_POLL,
                     lease_ms: Some(DEFAULT_OUTBOX_LEASE_MS),
                     ..Default::default()

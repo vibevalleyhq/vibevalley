@@ -1,9 +1,9 @@
-//! Pure-Rust non-loopback LAN IPv4 detection delegated to [`vibevalley_kit::net::gateway::remote`].
+//! Pure-Rust non-loopback LAN IPv4 detection delegated to [`v_net::net::gateway::remote`].
 
 #[cfg(test)]
 use std::net::Ipv4Addr;
 
-pub use vibevalley_kit::net::gateway::remote::{detect_lan_ipv4, is_lan_ipv4, probe_lan_ipv4};
+pub use v_net::net::gateway::remote::{detect_lan_ipv4, is_lan_ipv4, probe_lan_ipv4};
 
 /// Selects the first valid private LAN IPv4 address from a list of probe candidates.
 #[cfg(test)]

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 #[cfg(feature = "loom")]
 use loom::sync::Mutex;
 #[cfg(not(feature = "loom"))]
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 struct Entry<V> {
     generation: u64,

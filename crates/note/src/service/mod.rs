@@ -18,10 +18,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use v_core::broadcast::Broadcaster;
+use v_core::sync::Mutex;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::Broadcaster;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, BizCode, NoteEvent, NotePresenceEvent, NoteType, SuggestionEvent};
 
 pub use acceptance_ops::EvidenceSource;
@@ -84,7 +84,7 @@ pub struct NoteManager {
     write_batcher: OriginWriteBatcher,
     collab_cache: CollabRoomCache,
     collab_flush_scheduled: AtomicBool,
-    doc_locks: vibevalley_kit::sync::KeyLock<String>,
+    doc_locks: v_core::sync::KeyLock<String>,
 }
 
 impl NoteManager {
@@ -106,7 +106,7 @@ impl NoteManager {
             write_batcher: OriginWriteBatcher::default(),
             collab_cache: CollabRoomCache::new(cache_config),
             collab_flush_scheduled: AtomicBool::new(false),
-            doc_locks: vibevalley_kit::sync::KeyLock::new(),
+            doc_locks: v_core::sync::KeyLock::new(),
         })
     }
 
@@ -124,7 +124,7 @@ impl NoteManager {
         }
     }
 
-    pub(super) async fn note_lock(&self, id: &str) -> vibevalley_kit::sync::KeyLockGuard<'_, String> {
+    pub(super) async fn note_lock(&self, id: &str) -> v_core::sync::KeyLockGuard<'_, String> {
         self.doc_locks.lock(id.to_string()).await
     }
 

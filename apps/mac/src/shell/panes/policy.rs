@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vibevalley_git::Repo;
+use v_core::git::Repo;
 use vibevalley_workspace::PaneKind;
 
 use super::super::ChatTabStatus;

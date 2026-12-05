@@ -9,9 +9,9 @@ use url::Url;
 
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::http::{Client, HttpError};
-use vibevalley_kit::net::outbound::{PublicDownload, is_forbidden_ip, public_https};
+use v_core::cache::Cache;
+use v_net::http::{Client, HttpError};
+use v_net::net::outbound::{PublicDownload, is_forbidden_ip, public_https};
 use vibevalley_oar::BoxFuture;
 
 const FETCH_CACHE_CAPACITY: usize = 128;

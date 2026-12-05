@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use v_core::core::time::SharedClock;
 use vibevalley_agent::ModelClient;
-use vibevalley_kit::core::time::SharedClock;
 use vibevalley_oar::Registry;
 
 use crate::config::Config;

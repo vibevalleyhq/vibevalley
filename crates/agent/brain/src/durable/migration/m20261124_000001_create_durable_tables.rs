@@ -1,4 +1,4 @@
-use vibevalley_kit::db::migrate::SqlMigration;
+use v_db::migrate::SqlMigration;
 
 pub const VERSION: &str = "m20261124_000001_create_durable_tables";
 

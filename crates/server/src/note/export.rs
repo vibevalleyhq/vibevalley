@@ -17,7 +17,7 @@ fn sanitize_export_stem(id: &str) -> String {
 }
 
 async fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
-    vibevalley_kit::fs::write(target, bytes).await.map_err(q)
+    v_core::fs::write(target, bytes).await.map_err(q)
 }
 
 pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
@@ -44,7 +44,7 @@ pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> R
     let print = req.print.unwrap_or(false);
     let title = row.title.clone();
 
-    let html = vibevalley_kit::task::blocking(move || {
+    let html = v_core::task::blocking(move || {
         render_doc_html(&DocHtmlInput {
             title: &title,
             blocks: &doc.blocks,

@@ -33,13 +33,16 @@ default = []
 fake = ["vibevalley-store-sql/fake"]
 postgres = [
   "vibevalley-store-sql/postgres",
-  "vibevalley-kit/postgres",
+  "v-db/postgres",
   "vibevalley-agent/postgres",
 ]
 # Test-only model checking (`cargo xtask loom`); never enable in release binaries.
-loom = ["dep:loom", "vibevalley-kit/loom"]
+loom = ["dep:loom", "v-core/loom"]
 
 [dependencies]
+v-core = { workspace = true }
+v-db = { workspace = true }
+v-net = { workspace = true }
 base64 = { workspace = true }
 crc32fast = "1.5.6"
 flate2 = "1.1.11"
@@ -66,10 +69,7 @@ vibevalley-agent = { workspace = true }
 vibevalley-core = { workspace = true }
 vibevalley-execution = { workspace = true }
 vibevalley-farm = { workspace = true }
-vibevalley-files = { workspace = true }
-vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["db-sql", "net"] }
 vibevalley-machine = { workspace = true }
 vibevalley-mcp = { workspace = true }
 vibevalley-media = { workspace = true }

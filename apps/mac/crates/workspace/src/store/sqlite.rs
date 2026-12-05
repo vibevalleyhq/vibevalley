@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use vibevalley_kit::db::engine::{SqlitePoolConfig, connect_sqlite_pool};
-use vibevalley_kit::db::{IntoExec, SqlPool, SqlTx, table};
+use v_db::engine::{SqlitePoolConfig, connect_sqlite_pool};
+use v_db::{IntoExec, SqlPool, SqlTx, table};
 
 use super::schema::{self, layouts, projects, settings, terminals};
 use super::types::{Project, ProjectId, Result, SavedTerminal, StoreError, project_from_row};

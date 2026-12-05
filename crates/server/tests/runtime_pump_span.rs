@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 use tracing::instrument::WithSubscriber as _;
+use v_core::sync::Mutex;
 use vibevalley_agent::durable::BoxFuture;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::{
     Capabilities, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation, ModelInfo, PermissionDecision, Registry,
     Runtime as OarRuntime, Session as OarSession, SessionOptions, SessionStatus, voyage,
@@ -180,7 +180,7 @@ async fn pump_async_quiet_timer_uses_virtual_clock_and_propagates_session_pump_s
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
+            v_core::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));

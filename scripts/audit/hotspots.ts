@@ -678,6 +678,7 @@ function main(): void {
   const opts = parseArgs(process.argv.slice(2));
 
   const rustFiles: string[] = [];
+  walkFiles(join(ROOT, "v"), new Set([".rs"]), rustFiles);
   walkFiles(join(ROOT, "crates"), new Set([".rs"]), rustFiles);
 
   const tsFiles: string[] = [];

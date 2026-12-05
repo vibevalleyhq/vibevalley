@@ -1,5 +1,5 @@
-use vibevalley_kit::db::{SqlPool, SqlTx, exec_raw_sql, query_scalar};
-use vibevalley_kit::sql_table;
+use v_db::sql_table;
+use v_db::{SqlPool, SqlTx, exec_raw_sql, query_scalar};
 
 use super::{Result, StoreError};
 

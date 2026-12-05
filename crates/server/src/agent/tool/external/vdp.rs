@@ -8,8 +8,8 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use v_net::ws::{WsError, WsFrame, WsStream};
 use vibevalley_env::home;
-use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
 use vibevalley_mcp::{ContentBlock, ToolCallResult, scrub_tool_result};
 use vibevalley_protocol::{
     AttachmentUpload, Secret, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpInputResult,
@@ -215,9 +215,9 @@ struct VdpWsClient {
 
 impl VdpWsClient {
     async fn connect(endpoint: &ResolvedVdpEndpoint) -> Result<Self, String> {
-        use vibevalley_kit::time::DurationExt as _;
+        use v_core::time::DurationExt as _;
 
-        let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
+        let ws = v_net::ws::connect(endpoint.ws_url.as_str())
             .bearer(endpoint.token.as_ref().map(|s| s.expose()))
             .header("X-VibeValley-Client", "mcp")
             .timeout(5.seconds())
@@ -241,7 +241,7 @@ impl VdpWsClient {
             .await
             .map_err(|e| format!("Disconnected: failed to send VDP request {method}: {e}"))?;
 
-        vibevalley_kit::task::timeout(timeout, async {
+        v_core::task::timeout(timeout, async {
             loop {
                 match self.ws.recv().await {
                     Some(Ok(WsFrame::Text(text))) => match serde_json::from_str::<VdpWireMessage>(&text).map_err(|e| format!("Decode: {e}"))? {

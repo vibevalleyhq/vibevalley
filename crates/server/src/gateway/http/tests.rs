@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vibevalley_kit::stream::StreamExt as _;
-use vibevalley_kit::stream::{StreamReader, SyncIoBridge};
-use vibevalley_kit::web::body::{Body, Bytes};
-use vibevalley_kit::web::http::HeaderMap;
+use v_net::stream::StreamExt as _;
+use v_net::stream::{StreamReader, SyncIoBridge};
+use v_net::web::body::{Body, Bytes};
+use v_net::web::http::HeaderMap;
 use vibevalley_protocol::{ApiError, BizCode, Envelope, Issue, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SliceKind};
 
 use crate::context::SliceSubscription;
@@ -22,12 +22,12 @@ fn start() -> (Arc<FakeServer>, Listener) {
     (fake, listener)
 }
 
-fn agent() -> vibevalley_kit::http::Client {
-    vibevalley_kit::http::loopback_client()
+fn agent() -> v_net::http::Client {
+    v_net::http::loopback_client()
 }
 
 fn post(url: &str, body: Value) -> (u16, Value) {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent().post(url).json(&body).send().await.unwrap();
         let status = res.status();
         (status, serde_json::from_str(&res.text().await.unwrap()).unwrap())
@@ -35,7 +35,7 @@ fn post(url: &str, body: Value) -> (u16, Value) {
 }
 
 fn post_with_token(url: &str, token: &str, body: Value) -> (u16, Value) {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .post(url)
             .header("authorization", format!("Bearer {token}"))
@@ -77,7 +77,7 @@ fn loopback_requires_local_token_except_anonymous_health_check() {
         assert_eq!(body["bizCode"], BizCode::Forbidden.code(), "{path}");
     }
     for path in ["/api/v1/slice/board?once=1", "/api/v1/live", "/api/v1/attachment/a1"] {
-        let res = vibevalley_kit::rt::block_on(agent().get(format!("{}{path}", l.url())).send()).unwrap();
+        let res = v_core::rt::block_on(agent().get(format!("{}{path}", l.url())).send()).unwrap();
         assert_eq!(res.status(), 403, "{path} must reject unauthenticated loopback");
     }
     assert!(fake.calls().is_empty(), "unauthenticated loopback must never reach server handlers");
@@ -97,7 +97,7 @@ fn loopback_requires_local_token_except_anonymous_health_check() {
     assert_eq!(status, 200);
     assert_eq!(body["data"]["id"], "i1");
 
-    let cross_origin = vibevalley_kit::rt::block_on(
+    let cross_origin = v_core::rt::block_on(
         agent()
             .post(format!("{}/api/v1/issue/create", l.url()))
             .header("authorization", bearer(&l))
@@ -112,7 +112,7 @@ fn loopback_requires_local_token_except_anonymous_health_check() {
 #[test]
 fn refusals_carry_their_http_status_and_bad_bodies_are_invalid_input() {
     let (_fake, l) = start();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .post(format!("{}/api/v1/issue/list", l.url()))
             .header("authorization", bearer(&l))
@@ -138,7 +138,7 @@ fn refusals_carry_their_http_status_and_bad_bodies_are_invalid_input() {
 #[test]
 fn another_sites_page_is_refused() {
     let (_fake, l) = start();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .post(format!("{}/api/v1/issue/list", l.url()))
             .header("authorization", bearer(&l))
@@ -168,7 +168,7 @@ fn another_sites_page_is_refused() {
 
 /// The first SSE event `(id, data)`.
 fn first_event_with_id(url: &str, token: &str, extra_header: Option<(&str, &str)>) -> (Option<String>, Value) {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let mut req = agent().get(url).header("authorization", format!("Bearer {token}"));
         if let Some((k, v)) = extra_header {
             req = req.header(k, v);
@@ -201,8 +201,8 @@ impl SignaledFake {
     }
 
     fn wait_slice_watcher(&self, slice: SliceKind) {
-        vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
+        v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = self.on_watch.notified();
                     tokio::pin!(notified);
@@ -219,8 +219,8 @@ impl SignaledFake {
     }
 
     fn wait_subscriber(&self) {
-        vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
+        v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = self.on_subscribe.notified();
                     tokio::pin!(notified);
@@ -282,7 +282,7 @@ fn start_signaled() -> (Arc<SignaledFake>, Listener) {
 fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
     let (fake, l) = start_signaled();
     let tok = l.local_token().unwrap().to_string();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         // 1. Unknown slice -> 404
         let res = agent()
             .get(format!("{}/api/v1/slice/unknown?once=1", l.url()))
@@ -377,7 +377,7 @@ fn issue_watch_streams_the_subscription_and_refusals_are_an_empty_404() {
         fn unsubscribe(&self, _: u64) {}
     }
     let l = serve(Arc::new(Refuses), "127.0.0.1:0".parse().unwrap()).unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .get(format!("{}/api/v1/issue/watch/nope", l.url()))
             .header("authorization", bearer(&l))
@@ -396,7 +396,7 @@ fn attachments_are_served_from_the_path_the_server_gives() {
     let file = dir.path().join("abc");
     std::fs::write(&file, b"\x89PNG fake").unwrap();
     fake.respond("attachment.file", json!({ "path": file, "type": "image/png", "name": "shot \"1\".png" }));
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .get(format!("{}/api/v1/attachment/a1", l.url()))
             .header("authorization", bearer(&l))
@@ -463,7 +463,7 @@ fn regression_native_file_operations_never_reach_the_server_over_http() {
 
 #[test]
 fn events_aliases_live_sse_stream() {
-    struct LiveOnly(vibevalley_kit::sync::Mutex<Option<tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent>>>);
+    struct LiveOnly(v_core::sync::Mutex<Option<tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent>>>);
     impl Server for LiveOnly {
         fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
@@ -485,7 +485,7 @@ fn events_aliases_live_sse_stream() {
         fn unsubscribe(&self, _: u64) {}
     }
     let (tx, rx) = tokio::sync::mpsc::channel(16);
-    let listener = serve(Arc::new(LiveOnly(vibevalley_kit::sync::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = serve(Arc::new(LiveOnly(v_core::sync::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
     tx.try_send(vibevalley_protocol::LiveEvent::Notice(vibevalley_protocol::LiveEventNotice {
         level: vibevalley_protocol::NoticeLevel::Info,
         text: "ready".into(),
@@ -638,7 +638,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     assert_eq!(st, 200);
     assert_eq!(body["data"]["paired"], true);
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .post(format!("{}/api/v1/issue/list", remote.url()))
             .header("authorization", "Bearer vv_dev_bad")
@@ -820,15 +820,15 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
 #[test]
 fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_truncation() {
     // 1. StreamReader + SyncIoBridge multi-chunk upload.
-    vibevalley_kit::rt::block_on(async {
-        let chunks = vibevalley_kit::stream::iter([
+    v_core::rt::block_on(async {
+        let chunks = v_net::stream::iter([
             Ok::<_, io::Error>(Bytes::from_static(b"hello ")),
             Ok(Bytes::from_static(b"tokio-")),
             Ok(Bytes::from_static(b"util!")),
         ]);
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(chunks), 64, Duration::from_secs(5)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let collected = vibevalley_kit::task::blocking(move || {
+        let collected = v_core::task::blocking(move || {
             let mut out = Vec::new();
             reader.read_to_end(&mut out).map(|_| out)
         })
@@ -837,10 +837,10 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         assert_eq!(collected, b"hello tokio-util!");
 
         // 2. Max-size cap returns InvalidData.
-        let oversized = vibevalley_kit::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
+        let oversized = v_net::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(oversized), 15, Duration::from_secs(5)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = vibevalley_kit::task::blocking(move || {
+        let err = v_core::task::blocking(move || {
             let mut out = Vec::new();
             reader.read_to_end(&mut out)
         })
@@ -849,10 +849,10 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 
         // 3. Stalled body stream returns TimedOut when deadline elapses.
-        let stalled = vibevalley_kit::stream::pending::<Result<Bytes, io::Error>>();
+        let stalled = v_net::stream::pending::<Result<Bytes, io::Error>>();
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(stalled), 64, Duration::from_millis(25)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = vibevalley_kit::task::blocking(move || {
+        let err = v_core::task::blocking(move || {
             let mut buf = [0u8; 16];
             reader.read(&mut buf)
         })
@@ -893,7 +893,7 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         json!({ "path": path, "type": "application/octet-stream", "name": "big.bin" }),
     );
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let full = agent()
             .get(format!("{}/api/v1/attachment/big", l.url()))
             .header("authorization", bearer(&l))
@@ -924,7 +924,7 @@ async fn listener_shutdown_ends_active_sse_stream_without_blocking() {
     let url = format!("{}/api/v1/live", listener.url());
 
     crate::context::install_tls();
-    let client = vibevalley_kit::http::loopback_client();
+    let client = v_net::http::loopback_client();
     let mut res = client.get(&url).header("authorization", bearer(&listener)).send().await.unwrap();
     assert_eq!(res.status(), 200);
 
@@ -986,7 +986,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
     );
     let l = serve(media_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         for url in [
             format!("{}/api/v1/attachment/a-nonempty", l.url()),
             format!("{}/api/v1/media/input/{media_id}/content", l.url()),
@@ -1044,7 +1044,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
     );
     let l_empty = serve(empty_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         for url in [
             format!("{}/api/v1/attachment/a-empty", l_empty.url()),
             format!("{}/api/v1/media/input/{media_id}/content", l_empty.url()),
@@ -1096,7 +1096,7 @@ fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
     }
 
     let listener = serve(Arc::new(NoSliceFeed), "127.0.0.1:0".parse().unwrap()).unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .get(format!("{}/api/v1/slice/board", listener.url()))
             .header("authorization", bearer(&listener))
@@ -1183,7 +1183,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
     let listener = serve(server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let mcp_url = format!("{}/mcp", listener.url());
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         // 1. Stateless server/discover with SEP-2640 skills extension.
         let discover = agent()
             .post(&mcp_url)
@@ -1232,7 +1232,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
 
 #[test]
 fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
-    struct LaggedLiveServer(vibevalley_kit::sync::Mutex<Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>>);
+    struct LaggedLiveServer(v_core::sync::Mutex<Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>>);
     impl Server for LaggedLiveServer {
         fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
@@ -1266,12 +1266,8 @@ fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
         }));
     }
 
-    let listener = serve(
-        Arc::new(LaggedLiveServer(vibevalley_kit::sync::Mutex::new(Some(rx)))),
-        "127.0.0.1:0".parse().unwrap(),
-    )
-    .unwrap();
-    let events = vibevalley_kit::rt::block_on(async {
+    let listener = serve(Arc::new(LaggedLiveServer(v_core::sync::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let events = v_core::rt::block_on(async {
         let res = agent()
             .get(format!("{}/api/v1/live", listener.url()))
             .header("authorization", bearer(&listener))
@@ -1352,7 +1348,7 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     );
     let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let content_path = format!("/api/v1/media/input/{media_id}/content");
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let rejected_query_tok = agent().get(format!("{}{content_path}?token=vv_dev_good", remote.url())).send().await.unwrap();
         assert_eq!(rejected_query_tok.status(), 401);
 
@@ -1393,7 +1389,7 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         },
     );
     let machine_remote = serve_remote(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let res = agent()
             .get(format!("{}{content_path}", machine_remote.url()))
             .header("authorization", "Bearer vv_dev_machine")
@@ -1445,7 +1441,7 @@ fn is_allowed_remote_ip_rejects_plaintext_lan_by_default_and_allows_when_opted_i
 
 #[test]
 fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
 
     struct RecordingServer {
         inner: Arc<FakeServer>,
@@ -1485,7 +1481,7 @@ fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
     let srv = serve(recorder.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let token = srv.local_token().expect("local token");
 
-    let (r1, r2): (Value, Value) = vibevalley_kit::rt::block_on(async {
+    let (r1, r2): (Value, Value) = v_core::rt::block_on(async {
         let r1: Value = agent()
             .post(format!("{}/api/v1/server/health/get", srv.url()))
             .header("authorization", format!("Bearer {token}"))

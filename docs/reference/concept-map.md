@@ -30,7 +30,7 @@
 | 概念 | 服务端 | 存储 | oar |
 |---|---|---|---|
 | Host、空间 | `ServerConfig`（`home`、`work_root`，`crates/server/src/app.rs` 照次序打开全部模块） | `$VIBEVALLEY_HOME`、`$VIBEVALLEY_WORK_ROOT` | — |
-| 仓库 | `Repos`（`repo.rs`），git 经 `crates/git` | Space 的 `repos/` 与工单检出 `worktrees/` | 会话的 `cwd` |
+| 仓库 | `Repos`（`repo.rs`），git 经 `v/core/src/git` | Space 的 `repos/` 与工单检出 `worktrees/` | 会话的 `cwd` |
 | 助手 | `Orchestrator`（`orchestrator/mod.rs`） | `agent/<档案 id>/conversation.jsonl` | 不经 oar：跑在 `crates/agent/brain/src` 的对话循环上（[VibeValley 自己的 agent](docs/subsystems/brain.md)） |
 | 档案、技能 | `Agents`（`crates/agent/runtime/src/profile/profile.rs`、`presets.rs`） | `config.json`、`agent-templates/` | — |
 | 农机 | `Agents` 的农机部分（`crates/agent/runtime/src/profile/runtime.rs`；接口仍是 `runtime.*`） | `config.json` 农机设置 | `Runtime`、`Registry` |

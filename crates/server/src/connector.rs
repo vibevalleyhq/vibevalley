@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, ConnectorStatus};
 pub use vibevalley_work::connector::*;
 

@@ -28,6 +28,7 @@ name = "widget_sandbox"
 path = "tests/widget_sandbox.rs"
 
 [dependencies]
+v-core = { workspace = true }
 base64 = { workspace = true }
 image = { workspace = true }
 nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
@@ -49,7 +50,6 @@ usvg = { workspace = true, features = ["default"] }
 vibevalley-core = { workspace = true }
 vibevalley-i18n = { workspace = true }
 vibevalley-note = { workspace = true }
-vibevalley-kit = { workspace = true }
 vibevalley-pele = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-shiki = { workspace = true }

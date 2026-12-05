@@ -10,14 +10,14 @@ use std::time::Duration;
 use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
 use tracing::Instrument as _;
 use tracing::instrument::WithSubscriber as _;
+use v_core::broadcast::Broadcaster;
+use v_core::core::OptionStrExt as _;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::{LiveSessionSnapshot, SliceMask, overlay_sessions};
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::Broadcaster;
-use vibevalley_kit::core::OptionStrExt as _;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::{ContentBlock, EventKind, McpServer, PermissionDecision, PermissionMode, SessionOptions, StopReason};
 use vibevalley_protocol::{
     ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseDone, PhaseFailed,
@@ -451,7 +451,7 @@ impl SessionEngine {
     /// read when the round ends.
     pub async fn report(&self, session: &str, report: &Report) -> Result<()> {
         let path = self.report_path(session);
-        vibevalley_kit::fs::write_json(&path, report)
+        v_core::fs::write_json(&path, report)
             .await
             .map_err(|e| RuntimeError::Other(format!("the report for {session}: {e}")))
     }
@@ -855,7 +855,7 @@ impl SessionEngine {
                 }
             }
         }
-        let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd,
             model: drive.model.clone(),
@@ -1268,7 +1268,7 @@ impl SessionEngine {
                 let event = tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return,
-                    res = vibevalley_kit::task::timeout(tick, events.recv()) => match res {
+                    res = v_core::task::timeout(tick, events.recv()) => match res {
                         Ok(Some(event)) => event,
                         Ok(None) => break,
                         Err(_) => {

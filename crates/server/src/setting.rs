@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use v_core::sync::Mutex;
 use vibevalley_agent::{OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price};
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, Feature, KeySource, KeyStatus, LitFalse, LitTrue, Locale, MemorySource, MemorySourceKind, Missing, ModelCapability, ProviderBinding,
     ProviderConnection, ProviderConnectionAdapter, ProviderModel, ProviderScene, ProviderScenePolicy, ProviderStatus, ProviderVerification, Readiness,
@@ -169,7 +169,7 @@ fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>)
     default_base_url(adapter).to_string()
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn openai_dialect(ProviderConnectionAdapter) -> Option<OpenAiDialect> {
         DeepSeek, MiniMax, Kimi, OpenRouter, Qwen, Zhipu, SiliconFlow, Doubao, OpenAi, Grok
     }
@@ -179,7 +179,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn to_search_provider(WebSearchEngine) -> SearchProviderKind {
         Auto, Tavily, Exa, Brave, Bocha, Searxng
     }
@@ -604,7 +604,7 @@ impl Setting {
             file,
             stored: Mutex::new(stored),
         });
-        vibevalley_kit::core::secret::set_global_secrets(setting.live_secrets());
+        v_core::core::secret::set_global_secrets(setting.live_secrets());
         setting
     }
 
@@ -1069,7 +1069,7 @@ impl Setting {
         self.persist(&next).await?;
         vibevalley_i18n::set_locale(next.locale.unwrap_or(Locale::Zh).as_str());
         *self.stored.lock() = next;
-        vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
+        v_core::core::secret::set_global_secrets(self.live_secrets());
         Ok(self.status())
     }
 
@@ -1085,12 +1085,12 @@ impl Setting {
         };
         self.persist(&next).await?;
         *self.stored.lock() = next;
-        vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
+        v_core::core::secret::set_global_secrets(self.live_secrets());
         Ok(providers)
     }
 
     async fn persist(&self, next: &Stored) -> Result<(), ApiError> {
-        vibevalley_kit::fs::WriteFile::new(&self.file).private().json(next).await.map_err(|e| {
+        v_core::fs::WriteFile::new(&self.file).private().json(next).await.map_err(|e| {
             ApiError::new(
                 BizCode::SettingRefused,
                 t(

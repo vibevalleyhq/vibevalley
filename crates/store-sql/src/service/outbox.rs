@@ -1,13 +1,14 @@
 //! Dual-backend persistence for transactional outbox rows (`outbox_item`) backed by
-//! `vibevalley_kit::queue::outbox::SqlOutbox`.
+//! `v_db::outbox::SqlOutbox`.
 
 use std::sync::Arc;
 
-use vibevalley_kit::db::{SqlVal, query_scalar_params};
-pub use vibevalley_kit::queue::outbox::OutboxItem;
-use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxStore as _, enqueue_outbox_sql};
+pub use v_core::queue::outbox::OutboxItem;
+use v_core::queue::outbox::OutboxStore as _;
 #[cfg(any(test, feature = "fake"))]
-pub use vibevalley_kit::queue::outbox::{OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING};
+pub use v_core::queue::outbox::{OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING};
+use v_db::outbox::{DEFAULT_OUTBOX_TABLE, enqueue_outbox_sql};
+use v_db::{SqlVal, query_scalar_params};
 use vibevalley_protocol::ApiError;
 
 use crate::db::{Database, DbError, Tx};

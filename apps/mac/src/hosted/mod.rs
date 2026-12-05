@@ -45,10 +45,10 @@ pub(crate) async fn next_broadcast<T: Clone + Send + 'static>(rx: &mut Option<to
     let Some(feed) = rx.as_mut() else {
         return std::future::pending().await;
     };
-    match vibevalley_kit::broadcast::Broadcaster::recv_logged(feed, channel).await {
-        vibevalley_kit::broadcast::RecvOutcome::Item(item) => Some(item),
-        vibevalley_kit::broadcast::RecvOutcome::Lagged(_) => None,
-        vibevalley_kit::broadcast::RecvOutcome::Closed => {
+    match v_core::broadcast::Broadcaster::recv_logged(feed, channel).await {
+        v_core::broadcast::RecvOutcome::Item(item) => Some(item),
+        v_core::broadcast::RecvOutcome::Lagged(_) => None,
+        v_core::broadcast::RecvOutcome::Closed => {
             *rx = None;
             None
         }

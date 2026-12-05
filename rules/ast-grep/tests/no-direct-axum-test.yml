@@ -1,7 +1,7 @@
 id: no-direct-axum
 valid:
   - |
-    use vibevalley_kit::web::Router;
+    use v_net::web::Router;
     fn routes() -> Router { Router::new() }
 invalid:
   - |

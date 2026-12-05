@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tracing::Instrument as _;
-use vibevalley_kit::web::{BoxFuture, Middleware, Next, Pipeline};
+use v_net::web::{BoxFuture, Middleware, Next, Pipeline};
 use vibevalley_protocol::{ApiError, BizCode, Endpoint, EndpointId, Envelope, NativeEndpointId, Op, native_ops};
 
 use super::dispatch::GatewayMeta;
@@ -62,12 +62,12 @@ impl Middleware<GatewayMeta, RpcCall, Envelope> for TraceAndMetrics {
             let trace_id = req.ctx.trace_id.clone();
             let op = req.op.clone();
             let started = std::time::Instant::now();
-            let envelope = vibevalley_kit::trace::with_trace_id(trace_id.clone(), next.run(state, req).instrument(crate::log::request_span(&op, &trace_id)))
+            let envelope = v_core::trace::with_trace_id(trace_id.clone(), next.run(state, req).instrument(crate::log::request_span(&op, &trace_id)))
                 .await
                 .with_trace_id(trace_id.clone());
             let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
             crate::log::record_call(&op, &trace_id, envelope.biz_code, elapsed_us);
-            vibevalley_kit::trace::global_metrics().record_rpc(elapsed_us, envelope.biz_code != 0);
+            v_core::trace::global_metrics().record_rpc(elapsed_us, envelope.biz_code != 0);
             envelope
         })
     }
@@ -106,7 +106,7 @@ impl Middleware<GatewayMeta, RpcCall, Envelope> for FaultInject {
             {
                 let delay = gate.delay_ms(&req.op);
                 if delay > 0 {
-                    vibevalley_kit::task::sleep(std::time::Duration::from_millis(delay)).await;
+                    v_core::task::sleep(std::time::Duration::from_millis(delay)).await;
                 }
             }
             next.run(state, req).await
@@ -421,7 +421,7 @@ mod tests {
         use std::io::Write;
         use tracing::instrument::WithSubscriber as _;
         use tracing_subscriber::EnvFilter;
-        use vibevalley_kit::sync::Mutex;
+        use v_core::sync::Mutex;
 
         #[derive(Clone, Default)]
         struct BufWriter(Arc<Mutex<Vec<u8>>>);
@@ -449,7 +449,7 @@ mod tests {
         let env = kernel
             .run(&gw, RpcCall::new(local_ctx(), "server.health.get", serde_json::json!({})), |req| async move {
                 assert!(matches!(req.resolved, Some(ResolvedEndpoint::Standard(EndpointId::ServerHealthGet))));
-                let active = vibevalley_kit::trace::current_trace_id();
+                let active = v_core::trace::current_trace_id();
                 assert!(active.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
                 tracing::warn!("simulated rpc warning for trace_id check");
                 finish_outcome(req.resolved.unwrap().spec(), Ok(serde_json::json!({ "ok": true, "version": "test" })))
@@ -466,7 +466,7 @@ mod tests {
 
     #[tokio::test]
     async fn pipeline_observes_non_debug_and_skips_debug_and_short_circuits_unknown_ops() {
-        use vibevalley_kit::sync::Mutex;
+        use v_core::sync::Mutex;
 
         #[derive(Default)]
         struct RecordingObserver {

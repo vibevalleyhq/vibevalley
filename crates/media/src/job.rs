@@ -10,15 +10,15 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore, broadcast};
+use v_core::broadcast::Broadcaster;
+use v_core::cache::Cache;
+use v_core::sync::CancellationToken;
+use v_core::sync::{Mutex, MutexGuard};
+use v_core::task::Ticker;
+use v_core::task::try_blocking;
+use v_net::net::outbound::{Fetch, Request, public_https};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::Broadcaster;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::net::outbound::{Fetch, Request, public_https};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::{Mutex, MutexGuard};
-use vibevalley_kit::task::Ticker;
-use vibevalley_kit::task::try_blocking;
 use vibevalley_protocol::{
     ATTACHMENT_MAX, ApiError, Attachment, BizCode, Caller, IMAGE_MODELS, JsNumber, MediaAudioFormat, MediaAudioJob, MediaAudioMetadata,
     MediaAudioMetadataSource, MediaAudioResult, MediaCleanup, MediaImageJob, MediaImageRequest, MediaInputKind, MediaInputReference, MediaInputRequest,
@@ -984,7 +984,7 @@ impl Media {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {}
-                _ = vibevalley_kit::task::sleep(Duration::from_secs(60)) => {}
+                _ = v_core::task::sleep(Duration::from_secs(60)) => {}
             }
             if let Some(me) = me.upgrade() {
                 me.streams.lock().remove(&job);
@@ -1298,7 +1298,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn regression_speech_claim_gone_does_not_block_tokio_worker_on_drop() {
         let dir = tempfile::tempdir().unwrap();
-        let host = FakeMediaHost::new(dir.path().to_path_buf(), vibevalley_kit::core::time::system_clock());
+        let host = FakeMediaHost::new(dir.path().to_path_buf(), v_core::core::time::system_clock());
         let jobs = Media::open_with_host(host.clone()).await.unwrap();
 
         let job_id = "speech-drop-1";
@@ -1338,7 +1338,7 @@ mod tests {
 
         let jobs_async = jobs.clone();
         let host_async = host.clone();
-        vibevalley_kit::task::spawn(async move {
+        v_core::task::spawn(async move {
             let held_write = host_async.write_gate.lock().await;
             (claim.gone)();
             assert!(!jobs_async.streams.lock().contains_key(job_id));
@@ -1350,7 +1350,7 @@ mod tests {
                     break;
                 }
                 assert!(tokio::time::Instant::now() < deadline, "SpeechClaim::gone must cancel the job asynchronously");
-                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
+                v_core::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await

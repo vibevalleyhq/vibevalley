@@ -7,8 +7,8 @@ use regex::Regex;
 use vibevalley_i18n::{locale as current_locale, t_in};
 use vibevalley_protocol::ConnectorID;
 
+use v_core::core::text::within;
 use vibevalley_core::text::clip_plain;
-use vibevalley_kit::core::text::within;
 
 /// More than this many waiting go out as one digest.
 pub const DIGEST_OVER: usize = 3;

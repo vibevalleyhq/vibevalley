@@ -128,8 +128,8 @@ impl Pull {
                 }
             })
             .collect();
-        use vibevalley_kit::stream::StreamExt as _;
-        let mut out: Vec<GitHubRef> = vibevalley_kit::stream::iter(filled).buffered(4).collect().await;
+        use v_net::stream::StreamExt as _;
+        let mut out: Vec<GitHubRef> = v_net::stream::iter(filled).buffered(4).collect().await;
         out.extend(cards.into_iter().skip(FILLED_CARDS));
         Ok(out)
     }

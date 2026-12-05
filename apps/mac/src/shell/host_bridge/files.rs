@@ -153,7 +153,7 @@ impl Shell {
         Self::bg(
             cx,
             move || -> Result<Vec<HostGitFileRow>, String> {
-                let Some(repo) = vibevalley_git::Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
+                let Some(repo) = v_core::git::Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
                     return Ok(Vec::new());
                 };
                 let files = repo.commit_files_blocking(&commit_id).map_err(|e| e.to_string())?;
@@ -161,12 +161,12 @@ impl Shell {
                     .into_iter()
                     .map(|f| {
                         let (code, tone) = match f.change {
-                            vibevalley_git::Change::Added => ("A", "added"),
-                            vibevalley_git::Change::Deleted => ("D", "deleted"),
-                            vibevalley_git::Change::Renamed => ("R", "renamed"),
-                            vibevalley_git::Change::Copied => ("C", "added"),
-                            vibevalley_git::Change::Conflicted => ("U", "conflicted"),
-                            vibevalley_git::Change::Untracked => ("?", "untracked"),
+                            v_core::git::Change::Added => ("A", "added"),
+                            v_core::git::Change::Deleted => ("D", "deleted"),
+                            v_core::git::Change::Renamed => ("R", "renamed"),
+                            v_core::git::Change::Copied => ("C", "added"),
+                            v_core::git::Change::Conflicted => ("U", "conflicted"),
+                            v_core::git::Change::Untracked => ("?", "untracked"),
                             _ => ("M", "modified"),
                         };
                         HostGitFileRow {

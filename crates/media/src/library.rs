@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::broadcast;
+use v_core::sync::CancellationToken;
+use v_net::net::outbound::{PublicBytes, PublicDownload, PublicDownloadError};
 use vibevalley_i18n::t;
-use vibevalley_kit::net::outbound::{PublicBytes, PublicDownload, PublicDownloadError};
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
     ATTACHMENT_MAX, Actor, ApiError, BizCode, ChatMessage, JobKind, LibraryAddRequest, LibraryItem, LibraryListRequest, LibraryOrigin,
     LibraryOriginFetchedFrom, MediaAudioJob, MediaJob, MediaPhase, MessageKind, Preview,
@@ -86,7 +86,7 @@ impl Library {
         if let Some(rx) = media_jobs {
             let weak = Arc::downgrade(&store);
             let task_cancel = cancel;
-            vibevalley_kit::broadcast::subscribe("library.media_jobs", rx)
+            v_core::broadcast::subscribe("library.media_jobs", rx)
                 .cancel(task_cancel)
                 .on_lag_sync(|_| true)
                 .spawn_on(host.task_group(), move |jobs| {
@@ -319,7 +319,7 @@ mod tests {
     #[tokio::test]
     async fn generated_item_records_idempotently_and_stays_removed_after_reopen() {
         let home = tempfile::tempdir().unwrap();
-        let host = FakeMediaHost::new(home.path().to_path_buf(), vibevalley_kit::core::time::system_clock());
+        let host = FakeMediaHost::new(home.path().to_path_buf(), v_core::core::time::system_clock());
         let attachment = host
             .keep_attachment(b"image".to_vec(), "image.png".to_string(), "image/png".to_string())
             .await

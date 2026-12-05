@@ -32,7 +32,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Qb(#[from] vibevalley_kit::db::QbError),
+    Qb(#[from] v_db::QbError),
     #[error(transparent)]
     Sql(#[from] sqlx::Error),
     #[error(transparent)]
@@ -51,27 +51,27 @@ pub enum Error {
     Timeout,
 }
 
-impl From<vibevalley_kit::db::DbEngineError> for Error {
-    fn from(err: vibevalley_kit::db::DbEngineError) -> Self {
+impl From<v_db::DbEngineError> for Error {
+    fn from(err: v_db::DbEngineError) -> Self {
         match err {
-            vibevalley_kit::db::DbEngineError::Sqlx(e) => Self::Sql(e),
+            v_db::DbEngineError::Sqlx(e) => Self::Sql(e),
             other => Self::Invalid(other.to_string()),
         }
     }
 }
 
 pub fn now_ms() -> i64 {
-    vibevalley_kit::time::now_ms()
+    v_core::time::now_ms()
 }
 
 /// Generates a monotonic, lexicographically time-ordered RFC 9562 UUID v7 identifier.
 pub fn new_id() -> String {
-    vibevalley_kit::id::new_v7()
+    v_core::id::new_v7()
 }
 
 /// Generates a prefixed monotonic UUID v7 identifier (`{prefix}_{uuid}`).
 pub fn new_prefixed_id(prefix: &str) -> String {
-    vibevalley_kit::id::new_v7_prefixed(prefix)
+    v_core::id::new_v7_prefixed(prefix)
 }
 
 fn id() -> String {

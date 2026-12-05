@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use vibevalley_kit::db::{IntoExec, RowSetter, table};
+use v_db::{IntoExec, RowSetter, table};
 use vibevalley_protocol::{Memory, MemoryKind};
 
 pub use vibevalley_execution::store_types::NewMemory;
@@ -271,7 +271,7 @@ impl MemoryService {
     /// trigram GIN (`memory_text_trgm_idx`) with exact case-insensitive substring fallback.
     #[cfg(test)]
     pub(super) async fn search(&self, agent: &str, text: &str, limit: u64) -> DbResult<Vec<Memory>> {
-        use vibevalley_kit::db::{RawQuery, SqlVal};
+        use v_db::{RawQuery, SqlVal};
 
         use super::fts5_trigram_phrase;
         use crate::db::DbBackend;

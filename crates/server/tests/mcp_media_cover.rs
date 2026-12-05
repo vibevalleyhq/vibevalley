@@ -83,7 +83,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),
     ))
@@ -116,8 +116,8 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert_eq!(manifest["meta"]["cover"]["focalY"], 0.25);
     assert!(manifest["files"].as_array().unwrap().iter().any(|v| v.as_str() == Some(preset_rel.as_str())));
 
-    let (status, content_type, body) = vibevalley_kit::rt::block_on(async {
-        let cover_http = vibevalley_kit::http::loopback_client()
+    let (status, content_type, body) = v_core::rt::block_on(async {
+        let cover_http = v_net::http::loopback_client()
             .get(format!("{base_url}/api/v1/note/{note_id}/cover"))
             .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
             .send()
@@ -256,7 +256,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
             break;
         }
         assert!(Instant::now() < deadline, "media job did not finish: {j}");
-        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(25)).await });
+        v_core::rt::block_on(async { v_core::task::sleep(Duration::from_millis(25)).await });
     }
     let imported_ai = call(
         "note.asset.import",
@@ -275,7 +275,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert_eq!(ai_data["cover"]["focalY"], 0.3);
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording::new(ScriptedRuntime::demo(), opened_tx)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),
     ))
@@ -354,7 +354,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
             break job["attachment"]["id"].as_str().unwrap().to_string();
         }
         assert!(Instant::now() < deadline, "ext-img-1 did not finish: {job}");
-        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(25)).await });
+        v_core::rt::block_on(async { v_core::task::sleep(Duration::from_millis(25)).await });
     };
 
     // vv_attachment_read returns ContentBlock::Image + Text meta (and exportToPath writes raw bytes without base64)
@@ -459,11 +459,11 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     assert_eq!(cover_json["source"], "preset");
 
     // 2. Helper session in Execution mode with Media + Note toolsets can generate images and set cover
-    let mut exec_helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut exec_helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     exec_helper.runtime = "scripted".into();
     exec_helper.name = "MediaHelper".into();
     exec_helper.toolsets = vec![Toolset::Issue, Toolset::Note, Toolset::Media];
-    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(exec_helper)).unwrap();
+    v_core::rt::block_on(app.test_internals().agent.profile.store.save(exec_helper)).unwrap();
 
     let exec_issue = call(
         "issue.create",
@@ -558,5 +558,5 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     assert_eq!(ro_blocked["result"]["isError"], true, "{ro_blocked}");
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

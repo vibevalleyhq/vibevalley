@@ -151,12 +151,12 @@ impl Shell {
                 self.overlays.island = Some(island);
                 let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
-                let routes = std::sync::Arc::new(vibevalley_kit::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
+                let routes = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
                 let routes_for_click = routes.clone();
                 let (glance_tx, mut glance_rx) = tokio::sync::mpsc::unbounded_channel::<crate::island::Glance>();
 
                 // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
-                vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                v_core::rt::current_or_global_handle().spawn(async move {
                     if let Some(ready) = server.ready_async() {
                         ready.await;
                     }
@@ -169,7 +169,7 @@ impl Shell {
                     let spawn_agent_fetch =
                         |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
                          tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
-                            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                            v_core::rt::current_or_global_handle().spawn(async move {
                                 let env = srv
                                     .call_with_async(
                                         vibevalley_server::gateway::bridge::CallerContext::local(),
@@ -202,7 +202,7 @@ impl Shell {
 
                     let emit = |state: &mut crate::island::IslandState,
                                 settings: &crate::island::IslandSettings,
-                                routes: &vibevalley_kit::sync::RwLock<std::collections::HashMap<String, String>>,
+                                routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
                                 tx: &tokio::sync::mpsc::UnboundedSender<crate::island::Glance>| {
                         let glance = state.build_glance(settings);
                         *routes.write() = state.routes.clone();
