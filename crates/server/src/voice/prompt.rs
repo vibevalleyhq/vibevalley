@@ -56,7 +56,7 @@ pub fn whiteboard_meeting_instructions(title: &str, note_id: &str) -> String {
          2. 镜头引导与高亮：当你们讨论某个具体卡片、风险或分区时，主动调用 `whiteboard_focus` 把画面平滑缩放过去，并调用 `whiteboard_highlight` 高亮对应元素（讲完或切话题时可 clear）。\n\
          3. 即时记录与标注：达成结论、识别风险或拆出待办时，直接调用 `whiteboard_add_sticky` 贴便签，或用 `whiteboard_annotate` 在目标元素旁挂轻量标注。\n\
          4. 整理与模板：需要铺设会议分区或整理画布时调用 `whiteboard_apply_template`。\n\
-         5. 后台派发：只有需要画复杂流程图、生成图片或查代码库时，才调用 `whiteboard_dispatch_agent` 或 `ask_orchestrator`。\n\
+         5. 后台委派：需要画复杂流程图、生成图片、查代码库或执行多步推理与任务时，直接通过客户端委派（delegation）交给后台处理。\n\
          【口语风格】每次回答控制在 2-4 句，先给结论再补关键点，绝不念出工具名或 JSON 字段。"
     )
 }
@@ -111,7 +111,10 @@ mod tests {
             "{ring}"
         );
         assert!(on_call_line(&["又一件".into()], Some("x")).contains("\n这期间又有：\n- 又一件\n先开口说这些：合成一段说，"));
-        assert_eq!(moss_instructions(""), "涉及农场现状、工单、帮工或派活时调用 ask_orchestrator。");
+        assert_eq!(
+            moss_instructions(""),
+            "涉及复杂推理、代码改动、工单派活或后台任务时使用客户端委派（delegation），轻量实时状态查询直接调用同步工具。"
+        );
         assert!(moss_instructions("来啦").starts_with("开场先简短问候：「来啦」。"));
     }
 }

@@ -2,7 +2,7 @@
 # Shrink-only watermarks: lowering is automatic; raising fails `ward guard` / `ward doctor --strict`.
 
 [ratchets]
-cjk_literals = 50
+cjk_literals = 49
 duplicate_crate_versions = 54
 mac_os_threads = 1
 mirror_enum_branches = 2
@@ -17,9 +17,9 @@ ts_page_zod_objects = 8
 [battlefields]
 domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
-server_store = { prod_loc = 85393, prod_tokens = 720977 }
+server_store = { prod_loc = 85346, prod_tokens = 720977 }
 ui_ts = { prod_loc = 130478, prod_tokens = 1133025 }
-v_framework = { prod_loc = 172941, prod_tokens = 1411877 }
+v_framework = { prod_loc = 172831, prod_tokens = 1411118 }
 
 [grandfather_files]
 "apps/mac/src/diff.rs" = 1361

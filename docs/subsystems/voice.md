@@ -1,38 +1,42 @@
 # 语音
 
-实时通话、听写（ASR）与主助手旁白（`Voice::speak`）由 `crates/server/src/voice/` 管理；桌面宿主经进程内窄端口 `LiveVoicePort` 驱动，音频采集、播放与 MOSS Live WebSocket 连接均在宿主侧完成。
+实时通话、听写（ASR）与主助手旁白（`Voice::speak`）由 `crates/server/src/voice/` 与 `crates/server/src/orchestration/voice.rs` 管理；桌面宿主经进程内窄端口 `LiveVoicePort` 驱动，音频采集、播放与 MOSS Live 单 WebSocket 连接均在宿主侧完成。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| `LiveVoicePort` 凭据签发、会话登记、ASR 转写、MOSS Live 客户端门面与原生音频租约 | 供应商连接管理（[AI 服务](docs/subsystems/provider.md)）、主助手编排（[助手](docs/subsystems/orchestrator.md)）、频道落库（[频道](docs/subsystems/channel.md)） |
+| `LiveVoicePort` 凭据签发、会话登记、ASR 转写、MOSS Live 单连接状态机（`Session` + `DelegationBridge` + 扩展模态）、快工具与原生音频租约 | 供应商连接管理（[AI 服务](docs/subsystems/provider.md)）、主助手编排（[助手](docs/subsystems/orchestrator.md)）、频道落库（[频道](docs/subsystems/channel.md)） |
 
 ## 在哪
 
-`crates/server/src/voice/`（服务端窄端口与 `verify_moss`）、`crates/media/src/moss/`（MOSS Live 门面，线协议私有）、`apps/mac/src/{live_voice.rs,voice_asr.rs,audio.rs}`（原生通话/ASR 与 AVAudioEngine 租约）。接口见 [capabilities.md](docs/reference/capabilities.md)（`voice.*`）。
+`crates/server/src/voice/`（服务端窄端口、`MossLine` 与 `verify_moss`）、`crates/server/src/agent/orchestrator/voice_host.rs`（7 个 `v_agent::Tool` 同步快工具与 `VoiceDelegationRunner: TaskRunner`）、`crates/media/src/moss/`（MOSS Live 协议栈：`Session`、`DelegationBridge`、视频帧 `0x05`/`0x06`、MLD1 低码率 Opus、服务端沙箱与同声传译 `/v1/realtime/interpret`）、`apps/mac/src/{live_voice.rs,voice_asr.rs,audio.rs}`（原生通话/ASR 与 AVAudioEngine 租约）。接口见 [capabilities.md](docs/reference/capabilities.md)（`voice.*`）。
 
 ## 实时通话链路
 
 ```mermaid
 flowchart LR
   Host["apps/mac (AVAudioEngine 16kHz PCM)"] -->|"grant + moss_line"| Voice["Server LiveVoicePort"]
-  Host <-->|"outbound WS (tagged-v1)"| MOSS["MOSS Live"]
-  MOSS -->|"ask_orchestrator"| Orch["Orchestrator"]
-  Orch -->|"outgoing / Voice::speak"| MOSS
+  Host <-->|"single WS: Session + DelegationBridge (tagged-v1)"| MOSS["MOSS Live"]
+  MOSS -->|"Sync ToolCall / ToolCancelled"| Tools["VoiceAgentHost (v_agent::Tool)"]
+  Tools -->|"ToolOutput { text, is_error }"| MOSS
+  MOSS -->|"session.delegation.created / cancelled"| Bridge["DelegationBridge + VoiceDelegationRunner"]
+  Bridge <-->|"brief + cancel"| Orch["Orchestrator"]
+  Bridge -->|"thinking.append / commentary.append"| MOSS
   Host -->|"heard / said"| Chan["Default Channel"]
 ```
 
 ## 模型和不变量
 
-- **握手后开设备与有界缓冲**：仅握手 `media.configured` 进入 `Live` 后打开音频设备；采集/播放缓冲各上限 5 秒，溢出即断且不自动重连付费会话。
+- **单连接双通道与原生客户端委派**：通话以 `delegation: { type: "client" }` 建连；重任务与推理经 `Effect::DelegationEvent` 路由到 `DelegationBridge`（`TaskRunner` 静默回传 `session.thinking.append`，结果超 2000 字先压缩再 `session.commentary.append`，取消即刻 drop `Reply`），轻量状态与白板操控走 `v_agent::Tool` 同步快工具（透传 `is_error`，支持按 `call_id` 取消）。
+- **握手后开设备、计费前门禁与有界缓冲**：仅握手 `media.configured` 进入 `Live` 后打开音频设备；`video.state(enabled=true)` 须先经 `media.configured` 确认 `video_stream` 方可放行；采集/播放缓冲各上限 5 秒，溢出即断且不自动重连付费会话。
 - **互斥租约与打断回执**：输出、采集与通话双租约互斥不抢占；打断按已播帧上报 `played_audio_ms` 并留 run 墓碑防迟到重播；Composer 听写优先直连 `Use::Transcription`，未绑回落 MOSS Live。
-- **密钥隔离与离线测试**：MOSS 密钥仅留服务端与宿主 Authorization 头不进页面，`VoiceGrant` 1 小时一次性有效；单测经 `Fetch`/`Realtime` trait 全离线跑。
+- **密钥隔离与离线测试**：MOSS 密钥仅留服务端与宿主 Authorization 头不进页面，`VoiceGrant` 1 小时一次性有效；单测与 `verify_adapter_contract` / `verify_progress_contract` 契约验证全离线跑。
 
 ## 还没做的
 
-- 通话中主动播报收件箱事项（`Voice::speak` 待接订阅）；Vision 相机与屏幕输入。
+- 通话中主动播报收件箱事项（`Voice::speak` 待接订阅）；宿主侧摄像头/屏幕采集推流接入 `video.state` 与 `0x05`/`0x06` 帧。
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-realtime`、`cargo test -p vibevalley-server --test voice`。
+- `cargo test -p vibevalley-media`、`cargo test -p vibevalley-server --test suite voice`、`cargo test -p vibevalley-server --test whiteboard_meeting_e2e`、`cargo test -p vibevalley-mac live_voice`。

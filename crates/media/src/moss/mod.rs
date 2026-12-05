@@ -11,6 +11,7 @@ mod delegation_protocol;
 mod error;
 mod frame;
 mod live;
+mod modalities;
 mod model;
 mod progress;
 mod session;
@@ -29,8 +30,15 @@ pub use delegation_protocol::{
     MAX_DELEGATION_ID_BYTES, OutboundFrame, Task, TaskPurpose, decode_inbound,
 };
 pub use error::{ApiError, Error, ErrorCode, Limit, LiveError, LiveErrorCode};
-pub use frame::{pcm16_duration, pcm16_frames_duration, pcm16_to_wav};
+pub use frame::{
+    CAMERA_VIDEO_TAG, SCREEN_VIDEO_TAG, VIDEO_FLAG_FRAGMENT_END, VIDEO_FLAG_FRAGMENT_START, VIDEO_FLAG_KEYFRAME, VIDEO_HEADER_BYTES, VideoFrame, VideoSource,
+    decode_mld1_packet, decode_video_frame, encode_mld1_packet, encode_video_frame, pcm16_duration, pcm16_frames_duration, pcm16_to_wav,
+};
 pub use live::{AppendStatus, LiveFrame, MemoryScope, ToolCall, split_instruction_chunks};
+pub use modalities::{
+    AudioProfile, InterpretEndpoint, InterpretEvent, SandboxFileRef, ServerDelegationSnapshot, ServerSandboxEvent, ServerSandboxFrame, VideoCodec,
+    VideoControlFrame, VideoStreamConfig, decode_interpret_event, decode_server_sandbox_event,
+};
 pub use model::{LiveModel, UnknownModel};
 pub use progress::{MAX_PROGRESS_BYTES, MarkedProgressParser, ProgressOptions, ProgressSink, normalize_progress_text};
 pub use session::{Effect, SETUP_TIMEOUT, Session, SessionError, Setup};

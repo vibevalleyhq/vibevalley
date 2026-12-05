@@ -15,7 +15,6 @@ pub(crate) mod prompts;
 pub mod resources;
 pub mod runtime;
 pub mod tools;
-pub mod voice;
 
 pub use ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, ToolSpec, Usage};
 pub use ai::{

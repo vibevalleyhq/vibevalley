@@ -79,6 +79,7 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
                 | Effect::Flush
                 | Effect::ToolCall(_)
                 | Effect::ToolCancelled { .. }
+                | Effect::DelegationEvent(_)
                 | Effect::InputTranscript { .. }
                 | Effect::OutputTranscript { .. }
                 | Effect::Warning { .. }
