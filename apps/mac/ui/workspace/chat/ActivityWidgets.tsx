@@ -674,7 +674,7 @@ export function ToolCallCard(props: {
         </If>
       </View>
       <If when={open()}>
-        <View class={embedded() ? "mr-2 mb-1 ml-5 gap-1" : "gap-1.5 border-t border-line bg-page p-2"}>
+        <View class={embedded() ? "mr-2 mb-1 ml-7 gap-1" : "gap-1.5 border-t border-line bg-page p-2"}>
           <If
             when={todo()}
             else={
