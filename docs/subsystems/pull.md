@@ -12,7 +12,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/issue/pull/`、`crates/work/src/repo/publish.rs` | `Pull` 入口、分页快照与失败日志、CI/评审去重轮询；`Publisher` 预检、`.vibevalley/check` 与按 SHA 推送 |
+| `crates/server/src/issue/pull/`、`crates/server/src/repo/publish.rs` | `Pull` 入口、分页快照与失败日志、CI/评审去重轮询；`Publisher` 预检、`.vibevalley/check` 与按 SHA 推送 |
 | `crates/store-sql/src/service/issue.rs`、`crates/server/src/agent/mcp/resource.rs` | `pull` 表持久化/主 PR 投影与 `vv://github/<repo>/pulls/<n>` 接入 |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`repo.pr.submit`）。

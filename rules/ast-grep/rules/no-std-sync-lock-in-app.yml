@@ -5,11 +5,9 @@ message: "Direct `std::sync::{Mutex, RwLock}` is forbidden in app/service crates
 note: "See docs/subsystems/kit.md for `kit::sync::{Mutex, RwLock}`."
 files:
   - "crates/server/src/**/*.rs"
-  - "crates/work/src/**/*.rs"
   - "crates/agent/src/**/*.rs"
   - "crates/note/src/**/*.rs"
   - "crates/media/src/**/*.rs"
-  - "crates/farm/src/**/*.rs"
   - "v/agent/src/**/*.rs"
   - "crates/cli/src/**/*.rs"
   - "v/oar/src/**/*.rs"

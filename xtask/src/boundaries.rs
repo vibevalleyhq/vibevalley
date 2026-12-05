@@ -27,6 +27,7 @@ pub enum BoundaryRule {
     KitZeroProductImport,
     KitZeroOrmEntity,
     KitNoGlobalState,
+    CorePurity,
     NoEntityShadowCache,
     NoDirectReqwest,
     NoDirectAxum,
@@ -57,6 +58,7 @@ impl BoundaryRule {
             Self::KitZeroProductImport => "kit-zero-product-import",
             Self::KitZeroOrmEntity => "kit-zero-orm-entity",
             Self::KitNoGlobalState => "kit-no-global-state",
+            Self::CorePurity => "core-purity",
             Self::NoEntityShadowCache => "no-entity-shadow-cache",
             Self::NoDirectReqwest => "no-direct-reqwest",
             Self::NoDirectAxum => "no-direct-axum",
@@ -351,10 +353,6 @@ const FORBIDDEN_KIT_WORKSPACE_CRATES: &[&str] = &[
     "vibevalley_note",
     "vibevalley-media",
     "vibevalley_media",
-    "vibevalley-farm",
-    "vibevalley_farm",
-    "vibevalley-work",
-    "vibevalley_work",
     "vibevalley-store-sql",
     "vibevalley_store_sql",
     "vibevalley-server",
@@ -523,6 +521,140 @@ fn check_kit_source_file(file_path: &str, code: &str, index: &LineIndex, violati
                     line,
                     message: format!("`static mut` global state is forbidden in `crates/kit` ({})", index.snippet_at(line)),
                     fix: "Pass explicit handles (Arc<Kit>, SharedClock) instead of process-global state.".to_owned(),
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+}
+
+fn is_pure_state_machine_file(file_path: &str) -> bool {
+    (file_path.starts_with("crates/core/src/") && file_path.ends_with(".rs"))
+        || (file_path.starts_with("crates/protocol/src/") && file_path.ends_with(".rs"))
+        || matches!(
+            file_path,
+            "crates/media/src/state.rs" | "crates/rich/src/engine/genui/runtime/state.rs" | "crates/server/src/channel/dispatch.rs"
+        )
+}
+
+fn check_core_purity_cargo_toml(file_path: &str, raw: &str, violations: &mut Vec<BoundaryViolation>) {
+    if !matches!(file_path, "crates/core/Cargo.toml" | "crates/protocol/Cargo.toml") {
+        return;
+    }
+    let index = LineIndex::new(raw);
+    let mut in_dev_deps = false;
+    for (idx, line) in raw.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') || trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            in_dev_deps = trimmed.starts_with("[dev-dependencies") || trimmed.starts_with("[build-dependencies");
+            continue;
+        }
+        if in_dev_deps {
+            continue;
+        }
+        let code_part = trimmed.split('#').next().unwrap_or("");
+        let dep_key = code_part.split_once('=').map(|(k, _)| k.trim());
+        for forbidden in [
+            "tokio",
+            "sqlx",
+            "sea-orm",
+            "reqwest",
+            "axum",
+            "v-core",
+            "v-net",
+            "v-db",
+            "vibevalley-store-sql",
+            "vibevalley-server",
+        ] {
+            if dep_key == Some(forbidden) {
+                violations.push(BoundaryViolation {
+                    rule: BoundaryRule::CorePurity,
+                    file: file_path.to_owned(),
+                    line: idx + 1,
+                    message: format!(
+                        "pure L0 crate `{file_path}` depends on runtime/IO crate `{forbidden}` ({})",
+                        index.snippet_at(idx + 1)
+                    ),
+                    fix: "Keep `crates/protocol` and `crates/core` 100% synchronous and deterministic with zero async/DB/network dependencies.".to_owned(),
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+}
+
+fn check_core_purity_source_file(file_path: &str, code: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {
+    if !is_pure_state_machine_file(file_path) {
+        return;
+    }
+    let bytes = code.as_bytes();
+    let mut seen_lines = BTreeSet::new();
+
+    let mut cursor = 0usize;
+    while let Some(rel) = code[cursor..].find(".await") {
+        let start = cursor + rel;
+        let end = start + ".await".len();
+        cursor = end;
+        if end < bytes.len() && is_ident_char(bytes[end]) {
+            continue;
+        }
+        let line = index.line_at(start);
+        if seen_lines.insert((line, ".await")) {
+            violations.push(BoundaryViolation {
+                rule: BoundaryRule::CorePurity,
+                file: file_path.to_owned(),
+                line,
+                message: format!(
+                    "async `.await` is forbidden in pure deterministic module `{file_path}` ({})",
+                    index.snippet_at(line)
+                ),
+                fix: "Keep L0 `crates/core`, `crates/protocol`, and pure state machines 100% synchronous (`(State, Input) -> (State, Effects)`).".to_owned(),
+                details: Vec::new(),
+            });
+        }
+    }
+
+    let allow_locale_rwlock = file_path == "crates/core/src/i18n.rs";
+    for &(needle, ident_bounded) in &[
+        ("tokio::", false),
+        ("sqlx::", false),
+        ("sea_orm::", false),
+        ("std::fs::", false),
+        ("std::net::", false),
+        ("std::process::", false),
+        ("SystemTime", true),
+        ("Instant", true),
+        ("SystemClock", true),
+        ("Mutex", true),
+        ("RwLock", true),
+    ] {
+        if allow_locale_rwlock && needle == "RwLock" {
+            continue;
+        }
+        let mut pos = 0usize;
+        while let Some(rel) = code[pos..].find(needle) {
+            let start = pos + rel;
+            let end = start + needle.len();
+            pos = end;
+            let ok = if ident_bounded {
+                has_ident_boundaries(bytes, start, end)
+            } else {
+                start == 0 || !is_ident_char(bytes[start - 1])
+            };
+            if !ok {
+                continue;
+            }
+            let line = index.line_at(start);
+            if seen_lines.insert((line, needle)) {
+                violations.push(BoundaryViolation {
+                    rule: BoundaryRule::CorePurity,
+                    file: file_path.to_owned(),
+                    line,
+                    message: format!("impure runtime/IO/lock symbol `{needle}` in `{file_path}` ({})", index.snippet_at(line)),
+                    fix: "Inject timestamps/data as plain values and keep pure domain/state modules free of IO, wall clocks, and locks.".to_owned(),
                     details: Vec::new(),
                 });
             }
@@ -895,12 +1027,11 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             check_kit_cargo_toml(&file.path, &file.text, &mut violations);
             continue;
         }
+        check_core_purity_cargo_toml(&file.path, &file.text, &mut violations);
         check_no_direct_third_party_cargo_toml(&file.path, &file.text, &mut violations);
         if let Some(self_crate) = match file.path.as_str() {
             "crates/note/Cargo.toml" => Some("vibevalley-note"),
-            "crates/farm/Cargo.toml" => Some("vibevalley-farm"),
             "crates/media/Cargo.toml" => Some("vibevalley-media"),
-            "crates/work/Cargo.toml" => Some("vibevalley-work"),
             "crates/agent/Cargo.toml" => Some("vibevalley-agent"),
             _ => None,
         } {
@@ -910,9 +1041,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
                 "vibevalley-server",
                 "vibevalley-store-sql",
                 "vibevalley-note",
-                "vibevalley-farm",
                 "vibevalley-media",
-                "vibevalley-work",
                 "vibevalley-agent",
             ] {
                 if forbidden != self_crate && file.text.contains(forbidden) {
@@ -964,6 +1093,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             continue;
         };
         let index = LineIndex::new(raw);
+        check_core_purity_source_file(&file.path, code, &index, &mut violations);
         if file.path.starts_with("v/") && file.path.contains("/src/") {
             check_kit_source_file(&file.path, code, &index, &mut violations);
             continue;
@@ -1307,11 +1437,9 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
     for file in files {
         let in_domain_crate = file.path.ends_with(".rs")
             && (file.path.starts_with("crates/server/src/")
-                || file.path.starts_with("crates/work/src/")
                 || file.path.starts_with("crates/agent/src/")
                 || file.path.starts_with("crates/note/src/")
-                || file.path.starts_with("crates/media/src/")
-                || file.path.starts_with("crates/farm/src/"));
+                || file.path.starts_with("crates/media/src/"));
         if !in_domain_crate || file.path.starts_with("crates/store-sql/src/service/") || file.path.ends_with("_tests.rs") {
             continue;
         }
@@ -1344,12 +1472,13 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
         root,
         &[
             "v",
+            "crates/protocol",
+            "crates/core",
             "crates/note",
-            "crates/farm",
             "crates/media",
-            "crates/work",
             "crates/agent",
             "crates/store-sql",
+            "crates/rich/src/engine/genui/runtime",
             "crates/server/src",
             "crates/workspace",
             "apps/mac/src",
@@ -1357,15 +1486,18 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
         |rel| {
             matches!(
                 rel,
-                "crates/note/Cargo.toml"
-                    | "crates/farm/Cargo.toml"
+                "crates/protocol/Cargo.toml"
+                    | "crates/core/Cargo.toml"
+                    | "crates/note/Cargo.toml"
                     | "crates/media/Cargo.toml"
-                    | "crates/work/Cargo.toml"
                     | "crates/agent/Cargo.toml"
                     | "crates/store-sql/Cargo.toml"
+                    | "crates/rich/src/engine/genui/runtime/state.rs"
             ) || (rel.starts_with("v/") && (rel.ends_with("/Cargo.toml") || (rel.contains("/src/") && rel.ends_with(".rs"))))
+                || (rel.starts_with("crates/protocol/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/core/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/note/src/") && rel.ends_with(".rs"))
-                || (rel.starts_with("crates/work/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/media/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/agent/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/store-sql/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/server/src/") && rel.ends_with(".rs"))
@@ -1890,16 +2022,45 @@ mod tests {
 
     #[test]
     fn enforces_no_entity_shadow_cache_outside_service() {
-        let clean = vec![sf("crates/work/src/cron/service.rs", "pub struct Scheduler { host: Arc<dyn CronHost> }\n")];
+        let clean = vec![sf("crates/server/src/cron/service.rs", "pub struct Scheduler { host: Arc<dyn CronHost> }\n")];
         assert!(audit_files(&clean).is_empty());
 
         let dirty = vec![
-            sf("crates/work/src/cron/service.rs", "pub struct Scheduler { crons: Mutex<Vec<Cron>> }\n"),
+            sf("crates/server/src/cron/service.rs", "pub struct Scheduler { crons: Mutex<Vec<Cron>> }\n"),
             sf("crates/server/src/issue/board.rs", "pub struct Board { cache: Mutex<Vec<Issue>> }\n"),
         ];
         let violations = audit_files(&dirty);
         assert_eq!(violations.len(), 2);
         assert!(violations.iter().all(|v| v.rule == BoundaryRule::NoEntityShadowCache));
+    }
+
+    #[test]
+    fn enforces_tla_grade_core_and_state_machine_purity() {
+        let clean = vec![
+            sf(
+                "crates/core/Cargo.toml",
+                "[dependencies]\nserde = { workspace = true }\n[dev-dependencies]\nproptest = { workspace = true }\n",
+            ),
+            sf("crates/core/src/rules.rs", "pub fn step(state: i64, now_ms: i64) -> i64 { state + now_ms }\n"),
+            sf(
+                "crates/core/src/i18n.rs",
+                "use std::sync::{OnceLock, RwLock};\nstatic L: OnceLock<RwLock<String>> = OnceLock::new();\n",
+            ),
+            sf("crates/media/src/state.rs", "pub fn transition(x: u8) -> u8 { x + 1 }\n"),
+        ];
+        assert!(audit_files(&clean).is_empty());
+
+        let dirty = vec![
+            sf("crates/core/Cargo.toml", "[dependencies]\ntokio = { workspace = true }\n"),
+            sf(
+                "crates/core/src/rules.rs",
+                "pub async fn bad() { let _ = std::fs::read(\"x\"); fut().await; let _ = SystemTime::now(); }\n",
+            ),
+            sf("crates/media/src/state.rs", "pub struct Impure { lock: Mutex<u8> }\n"),
+        ];
+        let violations = audit_files(&dirty);
+        assert_eq!(violations.len(), 5);
+        assert!(violations.iter().all(|v| v.rule == BoundaryRule::CorePurity));
     }
 
     #[test]
@@ -1926,7 +2087,7 @@ mod tests {
 
         let dirty = vec![
             sf(
-                "crates/work/Cargo.toml",
+                "crates/note/Cargo.toml",
                 "[features]\nservice = [\"dep:reqwest\"]\n[dependencies]\nreqwest = { workspace = true, optional = true }\narc-swap = { workspace = true }\n",
             ),
             sf(
@@ -1947,6 +2108,9 @@ mod tests {
                 "no-direct-axum@apps/mac/Cargo.toml:3",
                 "no-direct-tokio-tungstenite@apps/mac/Cargo.toml:4",
                 "no-direct-parking-lot@apps/mac/Cargo.toml:5",
+                "no-direct-reqwest@crates/note/Cargo.toml:2",
+                "no-direct-reqwest@crates/note/Cargo.toml:4",
+                "no-direct-arc-swap@crates/note/Cargo.toml:5",
                 "no-direct-axum@crates/server/Cargo.toml:2",
                 "no-direct-tokio-stream@crates/server/Cargo.toml:3",
                 "no-direct-rustls@crates/server/Cargo.toml:4",
@@ -1954,9 +2118,6 @@ mod tests {
                 "no-direct-hex@crates/server/Cargo.toml:6",
                 "no-direct-subtle@crates/server/Cargo.toml:7",
                 "no-direct-tokio-util@crates/server/Cargo.toml:8",
-                "no-direct-reqwest@crates/work/Cargo.toml:2",
-                "no-direct-reqwest@crates/work/Cargo.toml:4",
-                "no-direct-arc-swap@crates/work/Cargo.toml:5",
             ]
         );
     }

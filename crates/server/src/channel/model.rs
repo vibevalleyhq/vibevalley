@@ -16,7 +16,7 @@ use super::types::{
     local_user_id, meta_of, new_id, notify_of, subject_kind, to_message,
 };
 use super::words::{self, Nameable};
-use crate::store_types::{ChannelRow, MsgRow, NewThread, ParticipantRow, PlacedRow};
+use vibevalley_store_sql::store_types::{ChannelRow, MsgRow, NewThread, ParticipantRow, PlacedRow};
 
 fn subject_key(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")

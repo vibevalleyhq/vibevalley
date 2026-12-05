@@ -20,7 +20,7 @@ use super::types::{
     to_message,
 };
 use super::words;
-use crate::store_types::{ChannelRow, DeliveryRow, MsgRow, ParticipantRow};
+use vibevalley_store_sql::store_types::{ChannelRow, DeliveryRow, MsgRow, ParticipantRow};
 
 impl Chat {
     /// `place_of`: a place's id, or an address as `from` would say it.

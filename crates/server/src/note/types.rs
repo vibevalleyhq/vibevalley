@@ -109,21 +109,3 @@ impl Manager {
         })
     }
 }
-
-pub fn builtin_note_skills() -> v_oar::mcp::SkillCatalog {
-    fn collect<'a>(root: &'a Dir<'a>, dir: &'a Dir<'a>, out: &mut Vec<(&'a str, &'a str)>) {
-        for f in dir.files() {
-            if let (Some(rel), Some(body)) = (f.path().to_str(), f.contents_utf8()) {
-                let _ = root;
-                out.push((rel, body));
-            }
-        }
-        for sub in dir.dirs() {
-            collect(root, sub, out);
-        }
-    }
-    let mut entries = Vec::new();
-    collect(&TYPES_DIR, &TYPES_DIR, &mut entries);
-    entries.sort_unstable();
-    v_oar::mcp::SkillCatalog::from_embedded_entries("note", &entries)
-}

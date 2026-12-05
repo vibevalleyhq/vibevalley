@@ -105,8 +105,8 @@ pub const DIORAMA_FILE_NON_TEST_LINE_CEILING: usize = 800;
 const FILE_SIZE_RATCHET_EXEMPT_DATA_FILES: &[&str] = &[
     "crates/rich/src/engine/pinyin/table.rs",
     "v/shiki/src/onig/unicode/props_data.rs",
-    "crates/engines/onig/src/unicode/fold_data.rs",
-    "crates/engines/onig/src/unicode/segment_data.rs",
+    "v/shiki/src/onig/unicode/fold_data.rs",
+    "v/shiki/src/onig/unicode/segment_data.rs",
 ];
 
 const GATEWAY_ALLOWED_ROOT_FILES: &[&str] = &["router.rs", "app.rs", "main.rs", "lib.rs"];

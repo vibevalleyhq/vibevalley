@@ -1,6 +1,6 @@
 # 通用应用框架（`v`）
 
-`v`（`v-core`、`v-net`、`v-db`）是 Ring 0 零业务依赖应用框架层，对照 Laravel 分层收拢生命周期、事件总线、广播、队列与 Outbox、调度、双后端 DB 事务/CAS、缓存、存储、Git、网络与确定性测试工具。
+`v`（`v/{core,net,db,vfs,term,oar,agent,shiki,pele,gfx,diorama}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢运行时基础设施、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统与 2D/3D/排版渲染引擎。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-入口 `v/core/src/lib.rs`、`v/core/src/prelude.rs`、`v/net/src/lib.rs` 与 `v/db/src/lib.rs`，按重依赖物理隔离为核心内核（`v-core`）、网络网关（`v-net`）与数据库引擎（`v-db`）。
+入口位于顶层 `v/` 下 11 个独立包：`v-core`（内核/并发/文件/Git/音频）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（排版与图表）、`v-gfx`（2D Metal 栅格化与动画）与 `v-diorama`（3D 纸雕渲染）。
 
 ## 分层与停机顺序
 

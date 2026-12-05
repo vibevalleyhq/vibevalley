@@ -20,7 +20,7 @@ use super::types::{
     ThreadSubject, Write, Written, local_user_id, meta_of, meta_text, new_id, refused, to_message,
 };
 use super::words::{self, ChatTarget};
-use crate::store_types::{MsgRow, NewDelivery, NewMessage, ParticipantRow};
+use vibevalley_store_sql::store_types::{MsgRow, NewDelivery, NewMessage, ParticipantRow};
 
 type Seater = Arc<dyn Fn(&str) + Send + Sync>;
 

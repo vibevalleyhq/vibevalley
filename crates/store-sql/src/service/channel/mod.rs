@@ -10,9 +10,10 @@ mod message;
 mod participant;
 mod room;
 
-pub use host::{ChannelEnv, SqlChannelHost, SqlChannelWriteTx};
-pub use vibevalley_work::store_types::{
-    ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow,
+pub use crate::store_types::{ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow};
+pub use host::{
+    ChannelBoxFuture, ChannelEnv, ChannelHost, ChannelWriteTx, MessageLocation, MessageReceipt, PrimaryThreadLink, ReadReport, SqlChannelHost,
+    SqlChannelWriteTx,
 };
 
 #[derive(Clone)]

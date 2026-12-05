@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::export_html::{DocHtmlInput, render_doc_html};
+use super::export_html::{DocHtmlInput, load_note_assets, render_doc_html};
 use vibevalley_note::doc::parse_doc_document;
 use vibevalley_protocol::{ApiError, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
@@ -39,6 +39,8 @@ pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> R
     let cover_path = cover.as_ref().map(|c| PathBuf::from(&c.path)).filter(|p| p.is_file());
     let cover_focal_y = cover.as_ref().and_then(|c| c.focal_y).map(|n| n.0);
 
+    let (assets, cover_data_uri) = load_note_assets(Some(&note_dir), cover_path.as_deref()).await;
+
     let preset = req.preset.unwrap_or_default();
     let include_speaker_notes = req.include_speaker_notes.unwrap_or(false);
     let print = req.print.unwrap_or(false);
@@ -48,8 +50,8 @@ pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> R
         render_doc_html(&DocHtmlInput {
             title: &title,
             blocks: &doc.blocks,
-            note_dir: Some(&note_dir),
-            cover_path: cover_path.as_deref(),
+            assets: &assets,
+            cover_data_uri: cover_data_uri.as_deref(),
             cover_focal_y,
             preset,
             include_speaker_notes,

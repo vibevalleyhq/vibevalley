@@ -9,8 +9,8 @@ use vibevalley_protocol::{
     ParticipantId, Reaction, Spent, SubjectKind,
 };
 
-use crate::store_types::{ChannelRow, MsgRow};
 use vibevalley_core::error::{LookIn, missing, refused as refuse};
+use vibevalley_store_sql::store_types::{ChannelRow, MsgRow};
 
 pub(super) const CHANNEL_EVENT_CAPACITY: usize = 1024;
 /// The channel a new farm opens with.

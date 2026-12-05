@@ -6,4 +6,4 @@ mod highlight;
 mod html;
 mod math;
 
-pub use html::{DocHtmlInput, render_doc_html};
+pub use html::{DocHtmlInput, load_note_assets, render_doc_html};

@@ -1,6 +1,6 @@
 # 仓库
 
-仓库（`Repo`）是 `$VIBEVALLEY_WORK_ROOT/repos/` 下的 git 仓库。`crates/work/src/repo/` 管新建/克隆、目录发现、只读 diff、代码统计与 `gh` 权限检测；服务端不代管工单分支或 worktree，由 Agent 自治。
+仓库（`Repo`）是 `$VIBEVALLEY_WORK_ROOT/repos/` 下的 git 仓库。`crates/server/src/repo/` 管新建/克隆、目录发现、只读 diff、代码统计与 `gh` 权限检测；服务端不代管工单分支或 worktree，由 Agent 自治。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`crates/work/src/repo/`（`repo.*`/`github.*` 与 `Publisher`）、`v/vfs/src/loc.rs`（语言与行数统计）、`v/core/src/git/`（纯 Rust 只读 + 系统 `git` 异步命令封装）。接口见 [capabilities.md](docs/reference/capabilities.md)。
+`crates/server/src/repo/`（`repo.*`/`github.*` 与 `Publisher`）、`v/vfs/src/loc.rs`（语言与行数统计）、`v/core/src/git/`（纯 Rust 只读 + 系统 `git` 异步命令封装）。接口见 [capabilities.md](docs/reference/capabilities.md)。
 
 ## 模型和不变量
 

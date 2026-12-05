@@ -20,7 +20,7 @@
 |---|---|
 | `crates/server/src/issue/`、`crates/server/src/orchestration/` | `Board` 建单/派活/排队/收单（零 `vibevalley_git`）；`IssueChat` 与定时触发编排 |
 | `crates/core/src/`、`crates/note/src/acceptance.rs` | 状态派生、合法挪动、DAG 依赖、提示生成与验收表纯规则 |
-| `crates/work/src/cron/`、`crates/store-sql/src/service/issue.rs` | 定时任务调度与双后端持久化 |
+| `crates/server/src/cron/`、`crates/store-sql/src/service/issue.rs` | 定时任务调度与双后端持久化 |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`issue.*`、`cron.*`），CLI 为 `vibevalley issue ...`。
 

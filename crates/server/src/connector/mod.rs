@@ -1,12 +1,25 @@
-//! Server adapter for [`vibevalley_work::connector`], bridging [`Connector`] to
-//! `Context` and [`SqlConnectorStore`].
+//! External IM protocol adapters (`connector/`): WeChat, Feishu, and QQ
+//! login/pairing lifecycle, durable inbox/outbox delivery, and per-app text formatting.
+//!
+//! Zero direct dependency on `channel/`, `issue/`, or `runtime/`. Cross-domain
+//! channel forwarding, personal notification routing (`NotifyRouter`), and
+//! quote-reply action execution live in `orchestration/`.
+
+pub mod adapter;
+pub mod bridge;
+mod feishu;
+mod qq;
+pub mod render;
+mod service;
+mod weixin;
 
 use std::sync::Arc;
 
+pub use adapter::{ConnectorHost, ConnectorStore, InboundDispatch, InboundHandled};
+pub use service::{Connector, Options, Vendors, app_of};
 use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 use vibevalley_protocol::{ApiError, ConnectorStatus};
-pub use vibevalley_work::connector::*;
 
 use crate::context::Context;
 use crate::service::connector::{ConnectorEnv, SqlConnectorStore};

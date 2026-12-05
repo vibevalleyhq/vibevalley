@@ -1,11 +1,16 @@
-//! Server adapter for [`vibevalley_work::cron`], bridging [`Scheduler`] to
-//! `Context` and [`SqlCronHost`].
+//! Scheduled cron capability (`cron/`): schedule evaluation, persistence,
+//! cron-to-issue link storage, and due-job claiming (`take_due`).
+//!
+//! Zero direct dependency on `issue/`, `channel/`, `connector/`, or `agent/`.
+//! Cross-domain cron execution lives in `orchestration/`.
+
+mod service;
 
 use std::sync::Arc;
 
+pub use service::{CronBoxFuture, CronHost, DEFAULT_CHANNEL, DueCron, Scheduler};
 use vibevalley_core::SliceMask;
 use vibevalley_protocol::{ApiError, Millis, NoticeLevel};
-pub use vibevalley_work::cron::*;
 
 use crate::context::Context;
 use crate::service::cron::{CronEnv, SqlCronHost};

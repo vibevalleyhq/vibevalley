@@ -10,7 +10,7 @@ use super::types::{
     Saying, Speaking, Spoken, ThreadSubject, Write, line_of, local_user_id, meta_of, meta_text, no_channel, reactions_of, reactions_text, refused, to_message,
 };
 use super::words::{self, Has};
-use crate::store_types::{MsgRow, SearchParams};
+use vibevalley_store_sql::store_types::{MsgRow, SearchParams};
 
 impl Chat {
     async fn attachments_of(&self, ids: &[String]) -> Result<Vec<Attachment>, ApiError> {
@@ -540,7 +540,7 @@ impl Chat {
     /// `create_thread`: idempotent wrapper over [`Self::thread_under`] using
     /// the domain's internal `thread_keys` gate.
     pub async fn create_thread(&self, id: &str, request_key: Option<&str>) -> Result<String, ApiError> {
-        self.thread_keys.once(request_key, self.thread_under(id)).await
+        self.thread_keys.once(request_key, || self.host.now(), self.thread_under(id)).await
     }
 
     /// `thread_under`: the thread under a message in a channel, made if

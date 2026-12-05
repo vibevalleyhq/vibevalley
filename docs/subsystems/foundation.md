@@ -23,11 +23,11 @@
 
 ```mermaid
 flowchart TD
-  R0["Ring 0: v/{core,net,db}"] --> R1["Ring 1: protocol / core / i18n"]
-  R1 --> R2["Ring 2: note / farm / media / work / execution / oar / agent / machine / mcp / rich"]
-  R2 --> L2["L2 Store: store-sql (sql_table! isolated)"]
-  L2 --> R3["Ring 3: server (App -> Router -> Gateway) / cli / apps/mac"]
-  R1 -->|"just gen-protocol"| TS["packages/protocol (shapes / schema / endpoints / client .gen.ts)"]
+  V["v/: core · net · db · vfs · term · oar · agent · shiki · pele · gfx · diorama"] --> L0["L0 Pure Core: crates/protocol · crates/core"]
+  L0 --> L1["L1 Product Domains: note · media · agent · rich · whiteboard · workspace"]
+  L1 --> L2["L2 Store: store-sql (sql_table! isolated)"]
+  L2 --> L3["L3 Hosts: server (App -> Router -> Gateway) · cli · apps/mac"]
+  L0 -->|"just gen-protocol"| TS["packages/protocol (shapes / schema / endpoints / client .gen.ts)"]
 ```
 
 ## 模型和不变量
@@ -39,7 +39,7 @@ flowchart TD
 ### 契约规则和数据库
 
 - **Rust 生成 TS**：改 `crates/protocol/src/contract/` 后跑 `just gen-protocol`，不手改生成物；进程内桥用 `trusted(link)` 免解码，远程门用 `validated(link)` 走 Zod；共享计算留在 Rust，禁 TS 孪生实现。
-- **双后端 SQL（SQLite + PostgreSQL）**：`vibevalley_kit::db`（`SqlPool` + `qb`）共用 `Database`；SQLite 开 WAL + 读写池分离（单连接串行写），传 `VIBEVALLEY_DATABASE_URL` 切 PG；启动期 `verify_schema` 核验表结构。
+- **双后端 SQL（SQLite + PostgreSQL）**：`v_db`（`SqlPool` + `qb`）共用 `Database`；SQLite 开 WAL + 读写池分离（单连接串行写），传 `VIBEVALLEY_DATABASE_URL` 切 PG；启动期 `verify_schema` 核验表结构。
 
 ### 测试金字塔
 

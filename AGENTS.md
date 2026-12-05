@@ -6,7 +6,7 @@ VibeValley 是本机原生 AI 编码 agent 工作台（Rust 服务端与 CLI + m
 
 ```
 v/core/ · net/ · db/ · vfs/ · term/ · oar/ · agent/ · shiki/ · pele/ · gfx/ · diorama/
-crates/env/ · protocol/ · core/ · note/ · agent/ · media/ · farm/ · work/ · store-sql/ · rich/ · whiteboard/ · workspace/ · server/ · cli/
+crates/env/ · protocol/ · core/ · note/ · agent/ · media/ · store-sql/ · rich/ · whiteboard/ · workspace/ · server/ · cli/
 apps/mac/ · mobile/ · island/ · shim/ · site/
 packages/protocol/ · i18n/ · vdp/
 assets/ · design/ · docs/ · .agents/skills/ · rules/ast-grep/ · scripts/ · xtask/

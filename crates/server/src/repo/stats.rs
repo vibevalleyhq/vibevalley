@@ -13,7 +13,7 @@ use vibevalley_protocol::{
 };
 
 use super::local::{REPO_CONCURRENCY, Repo, git_quiet, is_dir_or_dir_symlink, refused, repo_ref, seconds_of};
-use crate::now_ms as now;
+use v_core::time::now_ms as now;
 use vibevalley_core::error::{LookIn, missing};
 
 const YEAR_DAYS: i64 = 53 * 7;
@@ -499,9 +499,9 @@ struct Catalog {
 
 fn catalog() -> Catalog {
     let body = if vibevalley_core::i18n::locale().starts_with("en") {
-        include_str!("../../../server/assets/agent/template_catalog.en.json")
+        include_str!("../../assets/agent/template_catalog.en.json")
     } else {
-        include_str!("../../../server/assets/agent/template_catalog.json")
+        include_str!("../../assets/agent/template_catalog.json")
     };
     serde_json::from_str(body).expect("template_catalog.json")
 }
