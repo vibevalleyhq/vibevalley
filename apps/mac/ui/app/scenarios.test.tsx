@@ -153,7 +153,9 @@ test("minimal scenario advances working duration on virtual clock across core vi
 
   await visit(app, fake, "/chat", row, () => {
     expect(app.count("id:chat-page")).toBe(1);
-    expect(app.texts()).toContain("派给老周了，在工单 #18 里。");
+    const joined = app.texts().join(" ");
+    expect(joined).toContain("派给老周了，在工单");
+    expect(joined).toContain("#18");
   });
   await visit(app, fake, "/settings/general", row, () => {
     expect(app.count("id:settings-nav")).toBe(1);

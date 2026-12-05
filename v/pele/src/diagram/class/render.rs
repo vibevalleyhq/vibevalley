@@ -10,7 +10,8 @@ use crate::layout::layered::LayeredOptions;
 use crate::measure::{TextMeasurer, TextStyle};
 use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, xy_attrs};
 use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings, struck_title, title_crossed};
-use crate::svg::edges::{EdgePath, edge_label_svg, route_path};
+use crate::svg::edges::{EdgePath, append_edge_layers, edge_label_svg, route_path};
+use crate::svg::graph_render::clamp_positive_opt;
 use crate::svg::ink::ink_fill;
 use crate::svg::shapes::end_side;
 use crate::svg::theme::{ResolvedStyle, class_names, resolve_style};
@@ -41,10 +42,7 @@ const MIN_WIDTH: f64 = 64.0;
 const FOLD: f64 = 8.0;
 
 fn number_option(section: Option<&IndexMap<String, YamlValue>>, key: &str, fallback: f64) -> f64 {
-    match section.and_then(|s| s.get(key)).and_then(YamlValue::as_f64) {
-        Some(v) if v > 0.0 => v.min(2000.0),
-        _ => fallback,
-    }
+    clamp_positive_opt(section.and_then(|s| s.get(key)).and_then(YamlValue::as_f64), fallback)
 }
 
 fn has_math_line(line: &[Span]) -> bool {
@@ -1089,15 +1087,7 @@ fn draw(db: &ClassDb, ctx: &RenderContext<'_>, turned: bool, tight: bool) -> Ren
 
     let mut body = String::new();
     push_group(&mut body, "pele-clusters", &clusters);
-    if !edges_out.is_empty() {
-        body.push_str(&format!(
-            r#"<g class="pele-edges" fill="none" stroke="{line_color}" stroke-linecap="round">{edges_out}</g>"#
-        ));
-    }
-    push_group(&mut body, "pele-cluster-titles", &struck_titles);
-    if !labels_out.is_empty() {
-        body.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small)));
-    }
+    append_edge_layers(&mut body, "", &edges_out, &struck_titles, &labels_out, Some(small), ctx.theme);
     if !cards_out.is_empty() {
         body.push_str(&format!(
             r#"<g class="pele-cardinalities" font-size="{}" fill="{}">{cards_out}</g>"#,

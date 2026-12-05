@@ -3,11 +3,7 @@ use crate::util::chars::{is_line_end, is_space, is_space_char, is_word};
 
 use super::tokens::{ReqToken, lookup_keyword};
 
-pub struct Tokens {
-    pub types: Vec<ReqToken>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type Tokens = crate::diagram::common::OwnedTokens<ReqToken>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LexState {

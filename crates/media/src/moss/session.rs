@@ -13,7 +13,7 @@ use std::time::Duration;
 use super::error::Limit;
 use super::frame;
 use super::live::{
-    Append, AppendStatus, Attach, Attached, AudioContext, BinaryProtocol, ChunkRef, ClientContext, ClientEvent, DecodeError, EndStatus, Endpoint,
+    Append, AppendStatus, Attach, Attached, AudioContext, BinaryProtocol, ChunkRef, ClientContext, ClientEvent, DecodeError, Delegation, EndStatus, Endpoint,
     ExecutionMode, ID_BYTES, INSTRUCTIONS_CHARS, InputAudio, InputFormat, ItemKind, LiveFrame, MediaConfig, MediaConfigured, MemoryScope, OutputAudio,
     OutputFormat, PERSONA_PROMPT_CHARS, Patch, Persona, PlaybackMode, ResponseCreate, ServerEvent, SessionPatch, Tool, ToolCall, ToolOutputItem, TurnRef,
     action_of, decode,
@@ -111,6 +111,26 @@ impl Setup {
             Tool::function(name, description, parameters, ExecutionMode::AsyncEffect).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;
         self.session.tools.get_or_insert_with(Vec::new).push(tool);
         Ok(self)
+    }
+
+    pub fn with_voice(mut self, voice_name: impl Into<String>) -> Self {
+        self.voice = Some(voice_name.into());
+        self
+    }
+
+    pub fn with_user(mut self, user: impl Into<String>) -> Self {
+        self.endpoint.user = Some(user.into());
+        self
+    }
+
+    pub fn with_memory_scope(mut self, scope: MemoryScope) -> Self {
+        self.attach.memory_scope = scope;
+        self
+    }
+
+    pub fn with_client_delegation(mut self) -> Self {
+        self.attach.delegation = Delegation::Client;
+        self
     }
 
     pub fn url(&self) -> String {

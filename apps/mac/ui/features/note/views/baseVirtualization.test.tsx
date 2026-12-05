@@ -10,7 +10,7 @@ import { createSelector } from "../../../infra/base/selector";
 function countMountedRows(app: Awaited<ReturnType<typeof open>>, total: number): number {
   let n = 0;
   for (let i = 0; i < total; i++) {
-    if (app.count(`id:base-table-row-r-${i}`) > 0) n++;
+    if (app.count(`id:vv-base-grid-row-r-${i}`) > 0) n++;
   }
   return n;
 }
@@ -24,24 +24,24 @@ test("BaseView virtualizes table rows and mounts deeper rows on scroll", async (
     platform: "macos",
   });
 
-  await app.waitFor("id:base-table-row-r-0");
+  await app.waitFor("id:vv-base-grid-row-r-0");
   const initialMounted = countMountedRows(app, 200);
   expect(initialMounted).toBeGreaterThan(0);
   expect(initialMounted).toBeLessThan(60);
-  expect(app.count("id:base-table-row-r-199")).toBe(0);
+  expect(app.count("id:vv-base-grid-row-r-199")).toBe(0);
 
-  // Clicking a cell focuses it in the virtualized grid.
-  await app.press("id:base-cell-r-0-c_title");
-  await app.press("id:base-cell-r-1-c_title");
-  expect(app.count("id:base-table-row-r-1")).toBe(1);
+  // Clicking a cell focuses it in the native virtualized VvBaseGrid.
+  await app.press("id:vv-base-grid-cell-r-0-c_title");
+  await app.press("id:vv-base-grid-cell-r-1-c_title");
+  expect(app.count("id:vv-base-grid-row-r-1")).toBe(1);
 
-  // Scrolling the outer table scroll view recycles top rows and mounts rows deeper in the table.
-  await app.scroll("id:base-table-view", 3600);
+  // Scrolling the native grid body recycles top rows and mounts rows deeper in the table.
+  await app.scroll("id:vv-base-grid-body", 3200);
   const afterScrollMounted = countMountedRows(app, 200);
   expect(afterScrollMounted).toBeGreaterThan(0);
   expect(afterScrollMounted).toBeLessThan(70);
-  expect(app.count("id:base-table-row-r-0")).toBe(0);
-  expect(app.count("id:base-table-row-r-100")).toBe(1);
+  expect(app.count("id:vv-base-grid-row-r-0")).toBe(0);
+  expect(app.count("id:vv-base-grid-row-r-100")).toBe(1);
 });
 
 test("createSelector isolates focusedCell and dropRowTargetId updates to 2 affected cells/rows", () => {

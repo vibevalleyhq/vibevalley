@@ -1,5 +1,5 @@
 //! Resources, notes, the library and media: direct typed calls into domain
-//! services and [`crate::agent::mcp::Resource`] (`vv://`), keeping actor-scoped
+//! services and [`super::resource::Resource`] (`vv://`), keeping actor-scoped
 //! note/media/library writes strongly typed with zero `block_on`.
 
 use std::path::{Path, PathBuf};
@@ -18,13 +18,13 @@ use vibevalley_protocol::{
 
 use super::registry::{ToolRegistry, Who};
 use super::replies::{render, replies};
+use super::resource::ResourceReadArgs as McpResourceReadArgs;
 use super::shared::{
     EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
     base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
     canvas_draw_flowchart, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, given,
     import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
 };
-use crate::agent::mcp::ResourceReadArgs as McpResourceReadArgs;
 use crate::note::AddedBy;
 
 macro_rules! json_op {
@@ -300,13 +300,7 @@ pub(super) async fn note_suggestion_create(f: &ToolRegistry, who: &Who, mut req:
     json_string(&f.note.create_suggestion(&ToolCaller::from_who(who).actor(), &req).await.tool_msg()?)
 }
 
-pub(super) async fn note_cover_set(f: &ToolRegistry, who: &Who, req: NoteCoverSetRequest) -> Result<String, String> {
-    match set_note_cover(f, &ToolCaller::from_who(who), "note_cover_set", req).await? {
-        Some(c) => json_string(&c),
-        None => Ok(json!({ "cleared": true, "cover": null }).to_string()),
-    }
-}
-
+caller_json_op!(note_cover_set(f, caller, req: NoteCoverSetRequest) => set_note_cover(f, &caller, "note_cover_set", req));
 caller_json_op!(note_asset_import(f, caller, req: NoteAssetImportRequest) => import_note_asset(f, &caller, "note_asset_import", req));
 
 async fn read_helper_file(f: &ToolRegistry, me: &Session, file: &Option<String>) -> Result<Option<String>, String> {
@@ -330,13 +324,13 @@ async fn read_helper_file(f: &ToolRegistry, me: &Session, file: &Option<String>)
 
 fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
     let c = &replies().content;
-    let root = dir.canonicalize().str_err()?;
-    let path = root
-        .join(name)
+    let root = v_core::fs::RootedPath::new(dir).str_err()?;
+    let target = root.join_str(name).map_err(|_| render(&c.outside_cwd, &[("name", name)]))?.into_path_buf();
+    let canonical = target
         .canonicalize()
         .map_err(|e| render(&c.cannot_read_file, &[("file", name), ("err", &e.to_string())]))?;
-    if path.starts_with(&root) {
-        Ok(path)
+    if canonical.starts_with(root.root()) {
+        Ok(canonical)
     } else {
         Err(render(&c.outside_cwd, &[("name", name)]))
     }

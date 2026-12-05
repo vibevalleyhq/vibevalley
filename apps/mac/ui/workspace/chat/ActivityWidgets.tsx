@@ -29,26 +29,7 @@ import {
 import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, TerminalBlock, WebBody } from "./ToolPreviews";
 
 function compactInputFields(raw: string): readonly { readonly key: string; readonly value: string }[] | undefined {
-  const native = coreBridge()?.parseCompactInputFields;
-  if (native) return native(raw) ?? undefined;
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    const entries = Object.entries(parsed);
-    if (entries.length === 0 || entries.length > 6) return undefined;
-    const fields: { key: string; value: string }[] = [];
-    for (const [key, val] of entries) {
-      if (val === null) fields.push({ key, value: "null" });
-      else if (typeof val === "string" && !val.includes("\n") && val.length <= 240) fields.push({ key, value: val });
-      else if (typeof val === "number" || typeof val === "boolean") fields.push({ key, value: String(val) });
-      else return undefined;
-    }
-    return fields;
-  } catch {
-    return undefined;
-  }
+  return coreBridge()?.parseCompactInputFields?.(raw) ?? undefined;
 }
 
 function actionIconFor(action: ToolAction | undefined): IconName {

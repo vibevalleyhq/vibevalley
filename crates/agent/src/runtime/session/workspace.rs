@@ -143,6 +143,34 @@ pub struct WorkspaceSnapshot {
     pub commands: Vec<SessionSlashCommand>,
 }
 
+impl WorkspaceSnapshot {
+    fn into_meta(self) -> WorkspaceMeta {
+        WorkspaceMeta {
+            title: self.title,
+            model: self.model,
+            effort: self.effort,
+            permission_mode: self.permission_mode,
+        }
+    }
+}
+
+impl WorkspaceMeta {
+    fn apply_config(&mut self, model: Option<&str>, effort: Option<&str>, permission_mode: Option<SessionPermissionMode>) {
+        let model_changed = model.is_some_and(|m| self.model.as_deref() != Some(m));
+        if let Some(m) = model {
+            self.model = Some(m.to_string());
+        }
+        if let Some(e) = effort {
+            self.effort = Some(e.to_string());
+        } else if model_changed {
+            self.effort = None;
+        }
+        if let Some(p) = permission_mode {
+            self.permission_mode = p;
+        }
+    }
+}
+
 fn missing_session(id: &str) -> RuntimeError {
     RuntimeError::Api(missing(t("server.helperRef", &[("id", id.into())]), LookIn::Session))
 }
@@ -151,34 +179,19 @@ fn invalid_input(message: String) -> RuntimeError {
     RuntimeError::Api(ApiError::new(BizCode::InvalidInput, message))
 }
 
-pub fn apply_workspace_input_updates(session: &mut Session, mut snap: WorkspaceSnapshot, input: &SessionOpenWorkspaceInput) -> WorkspaceMeta {
+pub fn apply_workspace_input_updates(session: &mut Session, snap: WorkspaceSnapshot, input: &SessionOpenWorkspaceInput) -> WorkspaceMeta {
+    let mut meta = snap.into_meta();
     let model_opt = input.model.as_deref().map(str::trim).filter(|m| !m.is_empty());
     let effort_opt = input.effort.as_deref().map(str::trim).filter(|e| !e.is_empty());
-    let model_changed = model_opt.is_some_and(|m| snap.model.as_deref() != Some(m));
-    if let Some(m) = model_opt {
-        snap.model = Some(m.to_string());
-    }
-    if let Some(e) = effort_opt {
-        snap.effort = Some(e.to_string());
-    } else if model_changed {
-        snap.effort = None;
-    }
-    if let Some(p) = input.permission_mode {
-        snap.permission_mode = p;
-    }
+    meta.apply_config(model_opt, effort_opt, input.permission_mode);
     if let Some(title) = input.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        snap.title = Some(title.to_string());
+        meta.title = Some(title.to_string());
         session.name = title.to_string();
         if session.brief.is_empty() {
             session.brief = title.to_string();
         }
     }
-    WorkspaceMeta {
-        title: snap.title,
-        model: snap.model,
-        effort: snap.effort,
-        permission_mode: snap.permission_mode,
-    }
+    meta
 }
 
 /// How a live agent took a config change.
@@ -619,37 +632,55 @@ impl SessionEngine {
             effort: effective_effort.clone(),
             permission_mode,
         };
+        let launched = self
+            .spawn_workspace_agent(session, &drive, meta, &cwd, repo_name.as_deref(), None, true)
+            .await?;
+        Ok(self.workspace_reply(launched).await)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn spawn_workspace_agent(
+        &self,
+        session: Session,
+        drive: &super::driver::Drive,
+        meta: WorkspaceMeta,
+        cwd: &str,
+        repo_name: Option<&str>,
+        resume: Option<String>,
+        include_persona: bool,
+    ) -> Result<Session> {
+        let id = session.id.clone();
         let mut mcp_servers: Vec<_> = self.door_for(&id).into_iter().collect();
         mcp_servers.extend(drive.mcp_servers.iter().cloned());
-        let env = drive.env.clone();
-        let remote_dispatch = self.build_workspace_dispatch_meta(&id, &drive, repo_name.as_deref()).await;
+        let remote_dispatch = self.build_workspace_dispatch_meta(&id, drive, repo_name).await;
         let spawn_cwd = if !cwd.is_empty() {
-            PathBuf::from(&cwd)
+            PathBuf::from(cwd)
         } else if drive.is_local {
             std::env::temp_dir()
         } else {
             PathBuf::new()
         };
         let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
-        let system_prompt = match &drive.persona {
-            Some(super::driver::Persona::Replace(persona)) => Some(persona.clone()),
-            _ => None,
-        };
-        let append_system_prompt = match &drive.persona {
-            Some(super::driver::Persona::System(persona)) => Some(persona.clone()),
-            _ => None,
+        let (system_prompt, append_system_prompt) = if include_persona {
+            match &drive.persona {
+                Some(super::driver::Persona::Replace(p)) => (Some(p.clone()), None),
+                Some(super::driver::Persona::System(p)) => (None, Some(p.clone())),
+                _ => (None, None),
+            }
+        } else {
+            (None, None)
         };
         let opts = SessionOptions {
             cwd: spawn_cwd,
-            model: drive.model.clone(),
-            resume: None,
-            permission_mode: to_oar_permission(permission_mode),
+            model: meta.model.clone(),
+            resume,
+            permission_mode: to_oar_permission(meta.permission_mode),
             system_prompt,
             append_system_prompt,
-            disallowed_tools: drive.disallowed_tools.clone(),
-            env,
+            disallowed_tools: if include_persona { drive.disallowed_tools.clone() } else { Vec::new() },
+            env: drive.env.clone(),
             record_to: Some(self.record_path(&id)),
-            effort: effective_effort,
+            effort: meta.effort.clone(),
             mcp_servers,
             remote_dispatch,
             trace_id,
@@ -659,7 +690,7 @@ impl SessionEngine {
         self.go_live(agent, session.clone(), None).await?;
         self.set_workspace_meta(&id, meta).await;
         self.notify_workspace(&id);
-        Ok(self.workspace_reply(self.session(&id).await.unwrap_or(session)).await)
+        Ok(self.session(&id).await.unwrap_or(session))
     }
 
     async fn build_workspace_dispatch_meta(&self, id: &str, drive: &super::driver::Drive, repo_name: Option<&str>) -> Option<v_oar::RemoteDispatchMeta> {
@@ -710,37 +741,10 @@ impl SessionEngine {
         } else {
             None
         };
-        let mut mcp_servers: Vec<_> = self.door_for(&session.id).into_iter().collect();
-        mcp_servers.extend(drive.mcp_servers.iter().cloned());
-        let env = drive.env.clone();
-        let remote_dispatch = self.build_workspace_dispatch_meta(&session.id, &drive, session.repo_name()).await;
-        let spawn_cwd = if !cwd.is_empty() {
-            PathBuf::from(&cwd)
-        } else if drive.is_local {
-            std::env::temp_dir()
-        } else {
-            PathBuf::new()
-        };
-        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
-        let opts = SessionOptions {
-            cwd: spawn_cwd,
-            model: meta.model.clone(),
-            resume,
-            permission_mode: to_oar_permission(meta.permission_mode),
-            env,
-            record_to: Some(self.record_path(&session.id)),
-            effort: meta.effort.clone(),
-            mcp_servers,
-            remote_dispatch,
-            trace_id,
-            ..Default::default()
-        };
-        let agent = self.open_runtime_for_session(drive.runtime.as_ref(), &session, opts).await?;
+        let repo_name = session.repo_name().map(str::to_string);
         session.phase = Phase::Resting(PhaseResting {});
-        self.go_live(agent, session.clone(), None).await?;
-        self.set_workspace_meta(&session.id, meta).await;
-        self.notify_workspace(&session.id);
-        Ok(self.session(&session.id).await.unwrap_or(session))
+        self.spawn_workspace_agent(session, &drive, meta, &cwd, repo_name.as_deref(), resume, false)
+            .await
     }
 
     /// Sends a user message to a user workspace session: starts a turn when idle,
@@ -936,27 +940,10 @@ impl SessionEngine {
         if session.controller != SessionController::User {
             return Err(refused_session(t("server.session.workspace.notWorkspace", &[])));
         }
-        let snap = self.workspace_snapshot(&session.id);
-        let mut next = WorkspaceMeta {
-            title: snap.title,
-            model: snap.model,
-            effort: snap.effort,
-            permission_mode: snap.permission_mode,
-        };
+        let mut next = self.workspace_snapshot(&session.id).into_meta();
         let model_opt = input.model.as_deref().map(str::trim).filter(|m| !m.is_empty());
         let effort_opt = input.effort.as_deref().map(str::trim).filter(|e| !e.is_empty());
-        let model_changed = model_opt.is_some_and(|m| next.model.as_deref() != Some(m));
-        if let Some(m) = model_opt {
-            next.model = Some(m.to_string());
-        }
-        if let Some(e) = effort_opt {
-            next.effort = Some(e.to_string());
-        } else if model_changed {
-            next.effort = None;
-        }
-        if let Some(p) = input.permission_mode {
-            next.permission_mode = p;
-        }
+        next.apply_config(model_opt, effort_opt, input.permission_mode);
         let relaunch = match self.live_agent(&session.id) {
             Some(agent) => matches!(
                 apply_live_config(agent.as_ref(), model_opt, effort_opt, input.permission_mode).await?,
@@ -996,21 +983,29 @@ impl SessionEngine {
         Ok(self.workspace_reply(relaunched).await)
     }
 
-    /// The runtime reports it switched mode (an approved plan leaves plan mode); the chat follows.
-    pub(super) async fn on_workspace_permission_mode_changed(&self, session_id: &str, mode: PermissionMode) {
-        let mode = from_oar_permission(mode);
+    async fn mutate_workspace_meta(&self, session_id: &str, f: impl FnOnce(&mut WorkspaceMeta) -> bool) {
         let updated = {
             let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
-            (ws.meta.permission_mode != mode).then(|| {
-                ws.meta.permission_mode = mode;
-                ws.meta.clone()
-            })
+            f(&mut ws.meta).then(|| ws.meta.clone())
         };
         if let Some(meta) = updated {
             self.save_workspace_meta(session_id, &meta).await;
             self.notify_workspace(session_id);
         }
+    }
+
+    /// The runtime reports it switched mode (an approved plan leaves plan mode); the chat follows.
+    pub(super) async fn on_workspace_permission_mode_changed(&self, session_id: &str, mode: PermissionMode) {
+        let mode = from_oar_permission(mode);
+        self.mutate_workspace_meta(session_id, |meta| {
+            let changed = meta.permission_mode != mode;
+            if changed {
+                meta.permission_mode = mode;
+            }
+            changed
+        })
+        .await;
     }
 
     pub(super) fn on_workspace_commands(&self, session_id: &str, commands: Vec<v_oar::SlashCommand>) {
@@ -1034,19 +1029,14 @@ impl SessionEngine {
         if !self.session(session_id).await.is_some_and(|s| s.controller == SessionController::User) {
             return;
         }
-        let mut updated = None;
-        {
-            let mut map = self.0.slots.lock();
-            let ws = self.ensure_workspace_entry(&mut map, session_id);
-            if ws.meta.model.is_none() {
-                ws.meta.model = Some(model);
-                updated = Some(ws.meta.clone());
+        self.mutate_workspace_meta(session_id, |meta| {
+            let empty = meta.model.is_none();
+            if empty {
+                meta.model = Some(model);
             }
-        }
-        if let Some(meta) = updated {
-            self.save_workspace_meta(session_id, &meta).await;
-            self.notify_workspace(session_id);
-        }
+            empty
+        })
+        .await;
     }
 
     /// Handles `EventKind::PermissionRequested` for a workspace session: auto-approves

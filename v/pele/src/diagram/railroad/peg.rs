@@ -1,14 +1,12 @@
 use crate::detect::DiagramType;
-use crate::diagram::common::{
-    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, scan_string, title_value,
-};
+use crate::diagram::common::{TokenBuilder, TokenReader, TokenStream, define_tok_enum};
 use crate::error::{PeleError, SourceMap, syntax_error};
 
 use super::common::{
-    ParsedGrammar, choice, nonterminal, optional, repetition, scan_rr_acc_descr, scan_rr_acc_title, scan_rr_hidden, scan_rr_id, scan_rr_title, sequence,
-    special, terminal, unescape, unquote_title,
+    AltFrame, GrammarToks, ParsedGrammar, RrLexState, nonterminal, optional, parse_grammar, repetition, scan_rr_id, special, terminal,
+    try_scan_rr_id_or_string, unescape,
 };
-use super::types::{RailroadNode, RailroadRule};
+use super::types::RailroadNode;
 
 define_tok_enum!(enum Tok, tok_name {
     Keyword => "railroad-peg-beta",
@@ -32,10 +30,7 @@ define_tok_enum!(enum Tok, tok_name {
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
     let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
-
-    let mut unclosed_descr = usize::MAX;
-    let mut dead_yaml = false;
-    let mut dead_dir = false;
+    let mut st = RrLexState::default();
 
     let bytes = src.as_bytes();
     let n = bytes.len();
@@ -43,13 +38,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
 
     while p < n {
         let b = bytes[p];
-        if b == b'r'
-            && let Some(kw_end) = scan_keyword(src, p, "railroad-peg-beta")
-        {
-            let id_end = scan_rr_id(src, p).unwrap_or(0);
-            let (tok, end) = if id_end > kw_end { (Tok::Id, id_end) } else { (Tok::Keyword, kw_end) };
-            tb.push(tok, p, end);
-            p = end;
+        if b == b'r' && RrLexState::try_keyword(&mut tb, src, &mut p, "railroad-peg-beta", (Tok::Keyword, Tok::Id), scan_rr_id) {
             continue;
         }
         if b == b'<' && bytes.get(p + 1) == Some(&b'-') {
@@ -75,25 +64,10 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             p += 1;
             continue;
         }
-        if b == b't' && tb.try_push(Tok::Title, scan_rr_title(src, p, true), &mut p) {
-            continue;
-        }
-        if b == b'a' {
-            if tb.try_push(Tok::AccTitle, scan_rr_acc_title(src, p), &mut p) {
-                continue;
-            }
-            if tb.try_push(Tok::AccDescr, scan_rr_acc_descr(src, p, &mut unclosed_descr), &mut p) {
-                continue;
-            }
-        }
-        if (b.is_ascii_alphabetic() || b == b'_') && tb.try_push(Tok::Id, scan_rr_id(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
-            continue;
-        }
-        if let Some(end) = scan_rr_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
-            p = end;
+        if st.try_meta(&mut tb, src, &mut p, true, (Tok::Title, Tok::AccTitle, Tok::AccDescr))
+            || try_scan_rr_id_or_string(&mut tb, src, &mut p, Tok::Id, Tok::String)
+            || st.try_hidden(src, &mut p, false)
+        {
             continue;
         }
         if b == b'#' {
@@ -118,31 +92,7 @@ fn predicate_label(node: &RailroadNode) -> String {
     }
 }
 
-struct Frame<'a> {
-    alternatives: Vec<RailroadNode>,
-    elements: Vec<RailroadNode>,
-    operator: Option<&'a str>,
-}
-
-impl<'a> Frame<'a> {
-    fn new(operator: Option<&'a str>) -> Self {
-        Self {
-            alternatives: Vec::new(),
-            elements: Vec::new(),
-            operator,
-        }
-    }
-
-    fn flush_sequence(&mut self) {
-        let seq = sequence(std::mem::take(&mut self.elements));
-        self.alternatives.push(seq);
-    }
-
-    fn finish(mut self) -> RailroadNode {
-        self.flush_sequence();
-        choice(self.alternatives)
-    }
-}
+type Frame<'a> = AltFrame<Option<&'a str>>;
 
 fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
     let mut stack: Vec<Frame<'_>> = Vec::new();
@@ -191,8 +141,8 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
 
             if r.kind() == Some(Tok::GroupEnd) && !stack.is_empty() {
                 r.i += 1;
-                operator = top.operator;
-                primary = top.finish();
+                operator = top.meta;
+                primary = top.finish_choice();
                 top = stack.pop().unwrap();
                 continue;
             }
@@ -204,7 +154,7 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
                 Some(Tok::And | Tok::Not | Tok::String | Tok::Id | Tok::Dot | Tok::Group) => {}
                 _ => {
                     if stack.is_empty() {
-                        return Ok(top.finish());
+                        return Ok(top.finish_choice());
                     }
                     return Err(r.fail("token of type ')'"));
                 }
@@ -215,28 +165,20 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
 }
 
 pub fn parse_peg(src: &str, origin: Option<&SourceMap<'_>>) -> Result<ParsedGrammar, PeleError> {
-    let tokens = tokenize(src, origin)?;
-    let mut r = TokenReader::new(tokens, DiagramType::Railroad, origin, tok_name);
-    let mut out = ParsedGrammar::default();
-
-    r.expect(Tok::Keyword)?;
-    loop {
-        match r.kind() {
-            Some(Tok::Title) => {
-                let raw = title_value(r.take());
-                out.title = Some(unquote_title(&raw, true));
-            }
-            Some(Tok::AccTitle) => out.acc_title = Some(acc_title_value(r.take())),
-            Some(Tok::AccDescr) => out.acc_descr = Some(acc_descr_value(r.take())),
-            _ => break,
-        }
-    }
-    while r.kind().is_some() {
-        let name = r.expect(Tok::Id)?.to_string();
-        r.expect(Tok::Arrow)?;
-        let def = definition(&mut r)?;
-        r.expect(Tok::Semicolon)?;
-        out.rules.push(RailroadRule { name, definition: def });
-    }
-    Ok(out)
+    parse_grammar(
+        tokenize(src, origin)?,
+        origin,
+        tok_name,
+        GrammarToks {
+            keyword: Tok::Keyword,
+            title: Tok::Title,
+            acc_title: Tok::AccTitle,
+            acc_descr: Tok::AccDescr,
+            name: Tok::Id,
+            semicolon: Tok::Semicolon,
+            unescape_title: true,
+        },
+        |r| r.expect(Tok::Arrow).map(|_| ()),
+        definition,
+    )
 }

@@ -9,17 +9,57 @@ use vibevalley_protocol::{Agent, Session};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
 use super::replies::{render, replies};
+use super::resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader};
 use super::{catalog, external, toolset};
 use crate::BoxFuture;
-use crate::agent::mcp::{
-    HelperRunMode, McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader, ToolDispatchPort, ToolSpecWire, tool_allowed_in_mode,
-};
+use crate::agent::runtime::RunMode;
 
-v_core::mirror_enum!(
-    fn to_helper_run_mode(crate::agent::runtime::RunMode) -> HelperRunMode {
-        Execution, Drafting, ReadOnlyAnswer, ReadOnlyReview, ReadOnlyCollaborator
+pub fn run_mode_label_zh(mode: RunMode) -> &'static str {
+    let p = &crate::agent::profile::prompts::runtime_prompts().mcp;
+    match mode {
+        RunMode::Execution => &p.mode_execution,
+        RunMode::Drafting => &p.mode_drafting,
+        RunMode::ReadOnlyAnswer => &p.mode_read_only_answer,
+        RunMode::ReadOnlyReview => &p.mode_read_only_review,
+        RunMode::ReadOnlyCollaborator => &p.mode_read_only_collaborator,
     }
-);
+}
+
+/// Returns whether MCP tool `name` is exposed and callable in `mode`.
+pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
+    let readonly = matches!(
+        name,
+        "resource_read"
+            | "channel_message_list"
+            | "channel_unread_list"
+            | "session_list"
+            | "memory_search"
+            | "issue_list"
+            | "issue_get"
+            | "note_list"
+            | "note_get"
+            | "note_content_get"
+            | "note_type_list"
+            | "note_type_read"
+            | "note_link_list"
+            | "entity_link_list"
+            | "note_doc_view"
+            | "note_base_view"
+            | "note_file_list"
+            | "note_file_get"
+            | "note_suggestion_list"
+            | "library_item_list"
+            | "media_job_get"
+            | "media_job_list"
+    );
+    match mode {
+        RunMode::Execution => !matches!(name, "issue_diff_get" | "issue_review"),
+        RunMode::Drafting => readonly,
+        RunMode::ReadOnlyAnswer => readonly || name == "issue_report",
+        RunMode::ReadOnlyReview => readonly || matches!(name, "issue_diff_get" | "issue_review" | "issue_report"),
+        RunMode::ReadOnlyCollaborator => readonly || matches!(name, "issue_diff_get" | "channel_message_send" | "issue_report"),
+    }
+}
 
 fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = Tool> {
     let extras = if include_review_extras {
@@ -34,42 +74,46 @@ fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = Tool> 
 }
 
 impl ToolRegistry {
-    pub fn helper_tools_wire(&self) -> Vec<ToolSpecWire> {
-        self.helper_tools_for(None)
-    }
-
-    pub fn helper_tools_for(&self, session: Option<&Session>) -> Vec<ToolSpecWire> {
-        self.collect_helper_tools(session, None)
-    }
-
-    pub fn helper_tools_for_mode(&self, session: Option<&Session>, mode: HelperRunMode) -> Vec<ToolSpecWire> {
-        self.collect_helper_tools(session, Some(mode))
-    }
-
-    fn collect_helper_tools(&self, session: Option<&Session>, mode: Option<HelperRunMode>) -> Vec<ToolSpecWire> {
+    pub fn helper_tool_defs(&self, session: Option<&Session>, mode: Option<RunMode>) -> Vec<ToolDef> {
         let profile = session.and_then(|s| s.profile.as_deref()).and_then(|id| self.profile.agent(id));
-        let include_extras = matches!(mode, Some(HelperRunMode::ReadOnlyReview | HelperRunMode::ReadOnlyCollaborator));
+        let include_extras = matches!(mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator));
         helper_candidates(include_extras)
             .filter(|t| toolset::allows(profile.as_ref(), &t.words.op, &t.words.name, toolset::Role::Helper))
             .filter(|t| mode.is_none_or(|m| tool_allowed_in_mode(&t.words.name, m)))
-            .map(|t| ToolSpecWire {
-                name: t.words.name,
-                description: t.words.description,
-                parameters_json: t.words.parameters.to_string(),
+            .map(|t| {
+                let mut schema = t.words.parameters;
+                schema["type"] = json!("object");
+                ToolDef {
+                    name: t.words.name,
+                    description: t.words.description,
+                    input_schema: schema,
+                }
             })
             .collect()
     }
 
-    pub(super) async fn session_mode(&self, session: &Session) -> HelperRunMode {
-        let item = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
-        to_helper_run_mode(self.runtime.session_engine().helper_mode(session, item.as_ref()).await)
+    pub fn external_tools(&self) -> Vec<ToolDef> {
+        external::external_tool_definitions()
     }
 
-    pub(super) async fn call_helper(&self, session: Session, name: &str, args_json: &str) -> Result<String, String> {
+    pub fn is_external_tool(&self, name: &str) -> bool {
+        external::is_external_tool(name)
+    }
+
+    pub async fn call_external(&self, server_home: Option<&Path>, name: &str, args_json: &str, caller_hint: Option<&str>) -> ToolCallResult {
+        external::call_external_tool(self, server_home, name, args_json, caller_hint).await
+    }
+
+    pub async fn session_mode(&self, session: &Session) -> RunMode {
+        let item = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
+        self.runtime.session_engine().helper_mode(session, item.as_ref()).await
+    }
+
+    pub async fn call_helper(&self, session: Session, name: &str, args_json: &str) -> Result<String, String> {
         let r = &replies().dispatch;
         let mode = self.session_mode(&session).await;
         if !tool_allowed_in_mode(name, mode) {
-            return Err(render(&r.read_only_mode, &[("mode", mode.label_zh()), ("name", name)]));
+            return Err(render(&r.read_only_mode, &[("mode", run_mode_label_zh(mode)), ("name", name)]));
         }
         match helper_candidates(true).find(|t| t.words.name == name) {
             Some(t) => t.run(self, &Who::Helper(Box::new(session)), args_json).await,
@@ -77,7 +121,7 @@ impl ToolRegistry {
         }
     }
 
-    pub(super) async fn call_readonly_issue_tool(&self, name: &str, args_json: &str) -> Result<String, String> {
+    pub async fn call_readonly_issue_tool(&self, name: &str, args_json: &str) -> Result<String, String> {
         let r = &replies().dispatch;
         if !matches!(name, "issue_list" | "issue_get") {
             return Err(r.unknown_caller.clone());
@@ -87,72 +131,22 @@ impl ToolRegistry {
             None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
-}
 
-impl ToolDispatchPort for ToolRegistry {
-    fn helper_tools(&self) -> Vec<ToolSpecWire> {
-        self.helper_tools_wire()
+    pub async fn list_mcp_resources(&self) -> Vec<McpResourceWire> {
+        self.resource.list_mcp_resources().await
     }
 
-    fn helper_tools_for(&self, session: Option<&Session>) -> Vec<ToolSpecWire> {
-        ToolRegistry::helper_tools_for(self, session)
-    }
-
-    fn helper_tools_for_mode(&self, session: Option<&Session>, mode: HelperRunMode) -> Vec<ToolSpecWire> {
-        ToolRegistry::helper_tools_for_mode(self, session, mode)
-    }
-
-    fn external_tools(&self) -> Vec<ToolDef> {
-        external::external_tool_definitions()
-    }
-
-    fn is_external_tool(&self, name: &str) -> bool {
-        external::is_external_tool(name)
-    }
-
-    fn call_external_async<'a>(
-        &'a self,
-        server_home: Option<&'a Path>,
-        name: &'a str,
-        args_json: &'a str,
-        caller_hint: Option<&'a str>,
-    ) -> BoxFuture<'a, ToolCallResult> {
-        Box::pin(external::call_external_tool(self, server_home, name, args_json, caller_hint))
-    }
-
-    fn session_for_token<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Option<Session>> {
-        Box::pin(self.session_for_token(token))
-    }
-
-    fn session_mode_async<'a>(&'a self, session: &'a Session) -> BoxFuture<'a, HelperRunMode> {
-        Box::pin(self.session_mode(session))
-    }
-
-    fn call_helper_async<'a>(&'a self, session: Session, name: &'a str, args_json: &'a str) -> BoxFuture<'a, Result<String, String>> {
-        Box::pin(self.call_helper(session, name, args_json))
-    }
-
-    fn call_readonly_issue_tool_async<'a>(&'a self, name: &'a str, args_json: &'a str) -> BoxFuture<'a, Result<String, String>> {
-        Box::pin(self.call_readonly_issue_tool(name, args_json))
-    }
-
-    fn list_resources_async<'a>(&'a self) -> BoxFuture<'a, Vec<McpResourceWire>> {
-        Box::pin(self.resource.list_mcp_resources())
-    }
-
-    fn list_resource_templates(&self) -> Vec<McpResourceTemplateWire> {
+    pub fn list_mcp_resource_templates(&self) -> Vec<McpResourceTemplateWire> {
         self.resource.list_mcp_resource_templates()
     }
 
-    fn read_resource_async<'a>(&'a self, session: Option<Session>, uri: &'a str) -> BoxFuture<'a, Result<McpResourceContentWire, String>> {
-        Box::pin(async move {
-            let reader = match session.as_ref() {
-                Some(s) if s.is_orchestrator() => ResourceReader::Orchestrator,
-                Some(s) => ResourceReader::Helper(s),
-                None => ResourceReader::LocalReadOnly,
-            };
-            self.resource.read_mcp(reader, uri, Some(&self.storage)).await
-        })
+    pub async fn read_mcp_resource(&self, session: Option<Session>, uri: &str) -> Result<McpResourceContentWire, String> {
+        let reader = match session.as_ref() {
+            Some(s) if s.is_orchestrator() => ResourceReader::Orchestrator,
+            Some(s) => ResourceReader::Helper(s),
+            None => ResourceReader::LocalReadOnly,
+        };
+        self.resource.read_mcp(reader, uri, Some(&self.storage)).await
     }
 }
 

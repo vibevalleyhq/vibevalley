@@ -110,9 +110,9 @@ test("arrangeActivity delegates milestone folding to Rust VvCore bridge and fall
     [makeComment({ id: "c1", createdAt: day2 + 60_000, body: "ship it" })],
   );
 
-  // Without VvCore (headless nsh test), entries still group by day and filter to comments.
-  const fallbackRows = arrangeActivity(items, { filter: "all", expanded: new Set() });
-  expect(fallbackRows.map((r) => r.kind)).toEqual(["day", "item", "item", "item", "item", "day", "item", "item"]);
+  // Native Rust `VvCore.foldActivity` groups by day, folds consecutive quiet milestones, and filters to comments.
+  const nativeRows = arrangeActivity(items, { filter: "all", expanded: new Set() });
+  expect(nativeRows.map((r) => r.kind)).toEqual(["day", "fold", "item", "day", "item", "item"]);
   expect(arrangeActivity(items, { filter: "comments", expanded: new Set() }).map((r) => r.kind)).toEqual(["day", "item"]);
 
   // With VvCore.foldActivity installed, arrangeActivity forwards lightweight descriptors and rebuilds ActivityRow[].

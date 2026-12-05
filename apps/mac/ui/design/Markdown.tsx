@@ -1,27 +1,13 @@
-// Declarative Markdown wrapper backed by native Rust `vibevalley/rich` (`VvMarkdown`),
-// with a stock `nsh/base` `TextView` fallback when running headless under `nsh test`.
+// Declarative Markdown wrapper backed by native Rust `vibevalley/rich` (`VvMarkdown`).
 // Issue numbers (#12), @mentions, Shiki code blocks, Mermaid diagrams,
 // JSON Canvas, SVG Charts, reactive GenUI, and LaTeX math are all handled natively in Rust.
 import { cleanup, Clipboard, computed, effect, Image, signal, Text, untracked, View } from "nsh";
-import { TextView, type TextViewImage } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import {
-  CompareAnnotationSideValues,
-  CompareAnnotationToneValues,
-  type CompareAnnotation,
-  type CompareAnnotationSide,
-  type CompareAnnotationTone,
-  type CompareImage,
-} from "@vibevalley/protocol";
 
-import { Canvas } from "./code/Canvas";
-import { Chart } from "./code/Chart";
-import { CodeBlock } from "./code/CodeBlock";
-import { Diagram } from "./code/Diagram";
-import { formatGenUiAction, GenUi } from "./code/GenUi";
+import { formatGenUiAction } from "./code/GenUi";
 import { Compare } from "./Compare";
-import { parseCompareSpec, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
+import { splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
 import { fileKind, kindIcon } from "./domain/AttachmentTile";
 import {
   fileUrl,
@@ -36,13 +22,8 @@ import {
   type DesignTaskPressEvent,
 } from "./host";
 import { Icon } from "./Icon";
-import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject } from "./json";
 import { Lightbox, type Picture } from "./Lightbox";
 import { RichPreviewModal, type RichPreviewPayload } from "./RichPreviewModal";
-
-const ATTACHMENT_PATH_RE = /^(?:https?:\/\/[^/?#]+)?\/api\/v1\/attachment\/([^/?#\s]+)(?:[?#][^\s]*)?$/iu;
-const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})/u;
-const INLINE_IMG_OR_CODE_RE = /(`+)|!\[([^[\]]*)\]\(([^)\s]+)(?:[^)]*)\)|<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/giu;
 
 interface MarkdownAttachmentImageSpec {
   readonly key: string;
@@ -56,19 +37,9 @@ type MarkdownSegment =
   | { readonly kind: "compare"; readonly raw: string; readonly spec: CompareSpec }
   | { readonly kind: "images"; readonly items: readonly MarkdownAttachmentImageSpec[] };
 
-/** Extracts a VibeValley attachment id via Rust `VvCore` (with a regex fallback for headless `nsh test`). */
+/** Extracts a VibeValley attachment id via native Rust `VvCore`. */
 function extractAttachmentId(rawUrl: string): string | undefined {
-  const native = getDesignCoreBridge()?.extractAttachmentId;
-  if (native) return native(rawUrl) ?? undefined;
-  let trimmed = rawUrl.trim();
-  if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) trimmed = trimmed.slice(1, -1).trim();
-  const rawId = ATTACHMENT_PATH_RE.exec(trimmed)?.[1];
-  if (!rawId) return undefined;
-  try {
-    return decodeURIComponent(rawId).trim() || undefined;
-  } catch {
-    return rawId;
-  }
+  return getDesignCoreBridge()?.extractAttachmentId?.(rawUrl) ?? undefined;
 }
 
 function appendMarkdownText(out: MarkdownSegment[], text: string): void {
@@ -79,89 +50,18 @@ function appendMarkdownText(out: MarkdownSegment[], text: string): void {
   else out.push({ kind: "markdown", text: normalized });
 }
 
-function pushImageSegment(out: MarkdownSegment[], spec: MarkdownAttachmentImageSpec): void {
-  const last = out.at(-1);
-  if (last?.kind === "images") out[out.length - 1] = { kind: "images", items: [...last.items, spec] };
-  else out.push({ kind: "images", items: [spec] });
-}
-
-/** Splits Markdown around inline attachment images via Rust `VvCore` (with a lightweight fallback for headless `nsh test`). */
+/** Splits Markdown around inline attachment images via native Rust `VvCore`. */
 function splitMarkdownAttachmentImages(text: string, counter: { next: number }): MarkdownSegment[] {
   if (text === "") return [];
   if (!text.includes("/api/v1/attachment/")) return [{ kind: "markdown", text }];
   const native = getDesignCoreBridge()?.splitAttachmentImages;
-  if (native) {
-    return native(text).flatMap<MarkdownSegment>((seg) => {
-      if (seg.kind === "images" && seg.items.length > 0) {
-        return [{ kind: "images", items: seg.items.map((it) => ({ key: `img:${counter.next++}`, id: it.id, alt: it.alt, rawUrl: it.rawUrl })) }];
-      }
-      return seg.text ? [{ kind: "markdown", text: seg.text }] : [];
-    });
-  }
-
-  // Headless `nsh test` fallback when native `VvCore` is unavailable.
-  const out: MarkdownSegment[] = [];
-  let mdLines: string[] = [];
-  let fenceChar: string | undefined;
-  let fenceLen = 0;
-  const flushMd = () => {
-    if (mdLines.length === 0) return;
-    appendMarkdownText(out, mdLines.join("\n"));
-    mdLines = [];
-  };
-
-  for (const line of text.split(/\r?\n/u)) {
-    if (fenceChar !== undefined) {
-      mdLines.push(line);
-      const tLine = line.trim();
-      if (tLine.length >= fenceLen && [...tLine].every((c) => c === fenceChar)) fenceChar = undefined;
-      continue;
+  if (!native) return [{ kind: "markdown", text }];
+  return native(text).flatMap<MarkdownSegment>((seg) => {
+    if (seg.kind === "images" && seg.items.length > 0) {
+      return [{ kind: "images", items: seg.items.map((it) => ({ key: `img:${counter.next++}`, id: it.id, alt: it.alt, rawUrl: it.rawUrl })) }];
     }
-    const open = FENCE_OPEN_RE.exec(line);
-    if (open?.[1]) {
-      fenceChar = open[1][0];
-      fenceLen = open[1].length;
-      mdLines.push(line);
-      continue;
-    }
-    if (!line.includes("/api/v1/attachment/")) {
-      mdLines.push(line);
-      continue;
-    }
-
-    let cursor = 0;
-    let lineBuf = "";
-    let found = false;
-    let inCodeTicks = 0;
-    INLINE_IMG_OR_CODE_RE.lastIndex = 0;
-    for (let m = INLINE_IMG_OR_CODE_RE.exec(line); m !== null; m = INLINE_IMG_OR_CODE_RE.exec(line)) {
-      const ticks = m[1];
-      if (ticks !== undefined) {
-        if (inCodeTicks === 0) inCodeTicks = ticks.length;
-        else if (ticks.length === inCodeTicks) inCodeTicks = 0;
-        continue;
-      }
-      if (inCodeTicks > 0) continue;
-      const rawUrl = m[3] ?? m[4] ?? m[5] ?? m[6];
-      const id = rawUrl ? extractAttachmentId(rawUrl) : undefined;
-      if (!rawUrl || !id) continue;
-      found = true;
-      lineBuf += line.slice(cursor, m.index);
-      if (lineBuf.trim() !== "") mdLines.push(lineBuf.trimEnd());
-      flushMd();
-      lineBuf = "";
-      pushImageSegment(out, { key: `img:${counter.next++}`, id, alt: (m[2] ?? "").trim(), rawUrl });
-      cursor = m.index + m[0].length;
-    }
-    if (!found) {
-      mdLines.push(line);
-    } else {
-      const tail = lineBuf + line.slice(cursor);
-      if (tail.trim() !== "") mdLines.push(tail.trimStart());
-    }
-  }
-  flushMd();
-  return out;
+    return seg.text ? [{ kind: "markdown", text: seg.text }] : [];
+  });
 }
 
 function splitMarkdownSegments(text: string): MarkdownSegment[] {
@@ -200,77 +100,6 @@ export function extractInlineAttachmentIds(text: string): ReadonlySet<string> {
   return ids;
 }
 
-const fallbackClasses = {
-  link: "text-link underline",
-  strong: "font-semibold text-ink",
-  blockquote: "my-1 border-l-2 border-faint py-0.5 pl-3 text-muted",
-  alert: "my-1.5 rounded-md border border-line bg-side px-3 py-1.5",
-  code: "rounded-sm border border-line bg-side px-1.5 py-px font-mono text-xs text-ink",
-  keyboard: "rounded-xs border border-line bg-side px-1 py-px font-mono text-2xs text-ink",
-  heading: "mt-1 mb-0.5 font-semibold text-ink",
-  paragraph: "my-1",
-  list: "my-0.5",
-  listItem: "items-start",
-  listMarker: "text-muted tabular-nums",
-  listItemContent: "min-w-0 flex-1 gap-0",
-  taskMarker: "mt-0.5 size-3.5 rounded-xs border border-faint bg-page",
-  taskMarkerChecked: "border-accent bg-accent text-page",
-  table: "my-2 overflow-hidden rounded-md border border-line",
-  tableHead: "bg-side",
-  tableRow: "border-b border-line",
-  tableCell: "border border-line px-2 py-1 text-ink",
-  tableHeaderCell: "bg-side font-semibold text-ink",
-  rule: "my-2 border-line",
-};
-
-const fallbackHeadings = (size: "base" | "sm" | "doc") => {
-  switch (size) {
-    case "sm":
-      return {
-        heading1: "text-lg mt-2.5 mb-1",
-        heading2: "text-base mt-2 mb-0.5",
-        heading3: "text-sm mt-1.5",
-        heading4: "text-sm",
-        heading5: "text-xs",
-        heading6: "text-xs",
-      };
-    case "doc":
-      return {
-        heading1: "text-2xl mt-1.5 mb-2",
-        heading2: "text-xl mt-5 mb-1.5",
-        heading3: "text-base mt-4 mb-1",
-        heading4: "text-sm mt-3",
-        heading5: "text-sm mt-2",
-        heading6: "text-xs mt-1.5",
-      };
-    case "base":
-      return {
-        heading1: "text-xl mt-3.5 mb-1.5",
-        heading2: "text-lg mt-3 mb-1",
-        heading3: "text-base mt-2.5 mb-0.5",
-        heading4: "text-sm mt-1.5",
-        heading5: "text-sm mt-1",
-        heading6: "text-xs mt-1",
-      };
-  }
-};
-
-function rewriteMarkdownNoteLinksForFallback(source: string): string {
-  if (!source.includes("[[note:")) return source;
-  const segs = getDesignCoreBridge()?.wikilinkSegments?.(source);
-  if (!segs) return source;
-  return segs
-    .map((seg) => {
-      if (seg.kind === "text") return seg.text;
-      if (!seg.embed && seg.link?.kind === "note") {
-        const label = seg.alias || seg.link.id;
-        return `[${label}](/notes/${encodeURIComponent(seg.link.id)})`;
-      }
-      return seg.raw;
-    })
-    .join("");
-}
-
 export interface MarkdownProps {
   text: string;
   class?: string | undefined;
@@ -303,7 +132,6 @@ interface MarkdownChunkProps {
   readonly onDiagramPress: (event: DesignDiagramPressEvent) => void;
   readonly onOpenLink: (url: string) => void;
   readonly onDefaultIssuePress: (number: number) => void;
-  readonly onOpenFallbackImage: (image: TextViewImage) => void;
 }
 
 function MarkdownAttachmentImage(props: {
@@ -381,44 +209,6 @@ function MarkdownAttachmentImage(props: {
   );
 }
 
-function parseCompareJsonForFallback(raw: string): CompareSpec | undefined {
-  const fromRust = parseCompareSpec(raw);
-  if (fromRust) return fromRust;
-  const parsed = parseDesignJsonObject(raw);
-  if (!parsed) return undefined;
-  const readImg = (v: unknown): CompareImage | undefined => {
-    const o = asDesignJsonObject(v);
-    const attachment = o ? designJsonStr(o, "attachment")?.trim() : undefined;
-    const url = o ? designJsonStr(o, "url")?.trim() : undefined;
-    if (!attachment && !url) return undefined;
-    const label = o ? designJsonStr(o, "label") : undefined;
-    return { ...(attachment ? { attachment } : {}), ...(url ? { url } : {}), ...(label !== undefined ? { label } : {}) };
-  };
-  const before = readImg(parsed.before);
-  const after = readImg(parsed.after);
-  const image = readImg(parsed.image);
-  if (!before && !after && !image) return undefined;
-  const title = designJsonStr(parsed, "title");
-  const annotations = designJsonArr(parsed, "annotations")?.flatMap<CompareAnnotation>((entry) => {
-    const o = asDesignJsonObject(entry);
-    const rect = o ? designJsonArr(o, "rect") : undefined;
-    const note = o ? designJsonStr(o, "note") : undefined;
-    if (!o || typeof o.n !== "number" || !Number.isFinite(o.n) || note === undefined || rect?.length !== 4) return [];
-    const [r0, r1, r2, r3] = rect;
-    if (typeof r0 !== "number" || typeof r1 !== "number" || typeof r2 !== "number" || typeof r3 !== "number") return [];
-    const side = CompareAnnotationSideValues.find((s): s is CompareAnnotationSide => s === designJsonStr(o, "side"));
-    const tone = CompareAnnotationToneValues.find((x): x is CompareAnnotationTone => x === designJsonStr(o, "tone"));
-    return [{ n: o.n, rect: [r0, r1, r2, r3], note, ...(side ? { side } : {}), ...(tone ? { tone } : {}) }];
-  });
-  return {
-    ...(title !== undefined ? { title } : {}),
-    ...(before ? { before } : {}),
-    ...(after ? { after } : {}),
-    ...(image ? { image } : {}),
-    ...(annotations ? { annotations } : {}),
-  };
-}
-
 // The `VvCore.setIssueDirectory` revision every native Markdown draws its `#12` chips from: the app sets it when it hands
 // the board's issues to Rust, and the chips redraw.
 const issueChipRevision = signal(0);
@@ -430,72 +220,28 @@ export function setMarkdownIssueRevision(revision: number): void {
 
 function MarkdownChunk(props: MarkdownChunkProps) {
   const native = useDesignHost().rich();
-  if (native) {
-    const VvMarkdown = native.VvMarkdown;
-    return (
-      <VvMarkdown
-        text={props.text}
-        size={props.size}
-        baseDir={props.baseDir ?? null}
-        mentions={props.mentions === true}
-        issueRevision={issueChipRevision()}
-        streaming={props.streaming === true}
-        selectable={props.selectable ?? true}
-        class={props.class}
-        onLinkPress={(e) => props.onOpenLink(e.url)}
-        onIssuePress={(e) => {
-          if (props.onIssuePress) props.onIssuePress(e);
-          else props.onDefaultIssuePress(e.number);
-        }}
-        onMentionPress={props.onMentionPress}
-        onTaskPress={props.onTaskPress}
-        onCodeCopy={props.onCodeCopy}
-        onGenUiAction={props.onGenUiAction}
-        onDiagramPress={props.onDiagramPress}
-      />
-    );
-  }
+  if (!native) return <Text class={`text-ink ${props.class ?? ""}`}>{props.text}</Text>;
+  const VvMarkdown = native.VvMarkdown;
   return (
-    <TextView
-      markdown={rewriteMarkdownNoteLinksForFallback(props.text)}
+    <VvMarkdown
+      text={props.text}
+      size={props.size}
+      baseDir={props.baseDir ?? null}
+      mentions={props.mentions === true}
+      issueRevision={issueChipRevision()}
+      streaming={props.streaming === true}
       selectable={props.selectable ?? true}
-      classes={{
-        ...fallbackClasses,
-        ...fallbackHeadings(props.size),
-        root: `min-w-0 gap-0 text-ink ${props.size === "sm" ? "text-sm" : "text-base"} ${props.class ?? ""}`,
-      }}
-      renderCodeBlock={(block) => {
-        switch (block.language) {
-          case "mermaid":
-            return <Diagram source={block.code} interactive onPress={props.onDiagramPress} />;
-          case "chart":
-            return <Chart spec={block.code} />;
-          case "canvas":
-            return <Canvas data={block.code} />;
-          case "genui":
-            return <GenUi spec={block.code} streaming={props.streaming} onAction={props.onGenUiAction} />;
-          case "compare": {
-            const spec = parseCompareJsonForFallback(block.code);
-            if (spec) return <Compare spec={spec} />;
-            return <CodeBlock code={block.code} language={block.language} onCopy={props.onCodeCopy} />;
-          }
-          default:
-            return <CodeBlock code={block.code} language={block.language} onCopy={props.onCodeCopy} />;
-        }
-      }}
-      renderImage={(img) => (
-        <View
-          role="button"
-          testID="markdown-image"
-          accessibilityLabel={img.alt || img.src}
-          onPress={() => props.onOpenFallbackImage(img)}
-          class="my-1 max-w-full self-start overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90"
-        >
-          <Image testID="markdown-image-thumb" src={img.src} accessibilityLabel={img.alt || img.src} class="h-44 w-72 max-w-full bg-side object-contain" />
-        </View>
-      )}
+      class={props.class}
       onLinkPress={(e) => props.onOpenLink(e.url)}
+      onIssuePress={(e) => {
+        if (props.onIssuePress) props.onIssuePress(e);
+        else props.onDefaultIssuePress(e.number);
+      }}
+      onMentionPress={props.onMentionPress}
       onTaskPress={props.onTaskPress}
+      onCodeCopy={props.onCodeCopy}
+      onGenUiAction={props.onGenUiAction}
+      onDiagramPress={props.onDiagramPress}
     />
   );
 }
@@ -506,7 +252,6 @@ export function Markdown(props: MarkdownProps) {
   const preview = signal<RichPreviewPayload | undefined>(undefined);
   const knownPictures = signal<ReadonlyMap<string, Picture>>(new Map());
   const lightboxAt = signal<number | undefined>(undefined);
-  const fallbackPicture = signal<Picture | undefined>(undefined);
   const size = () => props.size ?? "base";
   const openLink = (url: string) => {
     const attachmentId = extractAttachmentId(url);
@@ -572,11 +317,6 @@ export function Markdown(props: MarkdownProps) {
     });
   });
   const lightboxPictures = computed(() => lightboxEntries().map((e) => e.picture));
-  const activeLightboxPictures = computed(() => {
-    const fb = fallbackPicture();
-    return fb ? [fb] : lightboxPictures();
-  });
-  const activeLightboxAt = computed(() => (fallbackPicture() ? 0 : lightboxAt()));
 
   const setKnownPicture = (key: string, pic: Picture | undefined) => {
     const prev = untracked(knownPictures);
@@ -591,22 +331,8 @@ export function Markdown(props: MarkdownProps) {
   };
 
   const openLightboxFor = (key: string) => {
-    fallbackPicture.set(undefined);
     const idx = untracked(lightboxEntries).findIndex((e) => e.key === key);
     if (idx >= 0) lightboxAt.set(idx);
-  };
-
-  const openFallbackImage = (img: TextViewImage) => {
-    lightboxAt.set(undefined);
-    fallbackPicture.set({ src: img.src, name: img.alt || img.src });
-  };
-
-  const handleLightboxAt = (at: number | undefined) => {
-    if (untracked(fallbackPicture)) {
-      if (at === undefined) fallbackPicture.set(undefined);
-      return;
-    }
-    lightboxAt.set(at);
   };
 
   const Chunk = (p: { readonly text: string; readonly class?: string | undefined }) => (
@@ -626,7 +352,6 @@ export function Markdown(props: MarkdownProps) {
       onDiagramPress={handleDiagramPress}
       onOpenLink={openLink}
       onDefaultIssuePress={openIssue}
-      onOpenFallbackImage={openFallbackImage}
     />
   );
 
@@ -672,7 +397,7 @@ export function Markdown(props: MarkdownProps) {
           </Each>
         </View>
       </If>
-      <Lightbox pictures={activeLightboxPictures()} at={activeLightboxAt()} onAt={handleLightboxAt} />
+      <Lightbox pictures={lightboxPictures()} at={lightboxAt()} onAt={(at) => lightboxAt.set(at)} />
       <RichPreviewModal payload={preview()} onClose={() => preview.set(undefined)} />
     </>
   );

@@ -1,7 +1,7 @@
 import { Clipboard, computed, signal, Text, View } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
-import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
+import { type Issue, type IssueAct, type Session, type SessionView } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { OpenTerminal } from "../../../design/domain/OpenTerminal";
@@ -25,17 +25,15 @@ import { Link as A } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { SubagentProgress } from "../../agent";
-import { IssueBodyEditor, issueLinksQuery, useNotes } from "../../note";
+import { IssueBodyEditor, issueLinksQuery } from "../../note";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
 import { changesLine } from "../model/changes";
 import { useIssueGitHub } from "../model/github";
-import { useIssues, useIssueTimeline } from "../model/history";
+import { useIssueTimeline } from "../model/history";
 import { closedText } from "../model/issue";
-import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
 import { issueMove, movedIssue } from "../model/moves";
 import { issueState } from "../model/overview";
-import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
 import { acceptanceHost, AcceptanceProgressMark } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
@@ -43,11 +41,12 @@ import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
 import { GitHubCard } from "./GitHubCard";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
-import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, SubIssuesSection, useOwnerLabel } from "./IssueMetaControls";
+import { IssueClosedBanner, IssueDeliverProperty, IssueDetailHeading, IssueOwnerProperty, IssuePriorityProperty, useLiveIssueState } from "./IssueDetailParts";
+import { SubIssuesSection } from "./IssueMetaControls";
 import { AnswerView, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
-import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
-import { IssueRelationProperties, TodoTitle } from "./TodoSections";
+import { AgentFaceOf, StatusMark } from "./Marks";
+import { Fold, IssueChromeContext, IssueSheet, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
+import { IssueRelationProperties } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
 
@@ -70,14 +69,22 @@ export function IssueDetail(props: {
   onParent?: (() => void) | undefined;
 }) {
   const chrome = IssueChromeContext();
-  const issues = useIssues();
-  const notesQuery = useNotes(() => ({}));
-  const allNotes = computed(() => ready(notesQuery, []));
+  const {
+    allIssues: issues,
+    allNotes,
+    labeled,
+    live,
+    setLabel,
+    ownerLabel,
+    parent,
+    blockers,
+    relations,
+    attachAct,
+    addAttachment,
+    removeAttachment,
+  } = useLiveIssueState(() => props.issue);
   const now = useNow();
   const moves = useIntents(issueMove);
-  const sets = useIntents(issueSet);
-  const labeled = createMemo(() => labeledIssue(issues().find((item) => item.id === props.issue.id) ?? props.issue, sets.list()));
-  const live = () => labeled().issue;
   const s = createMemo(() => issueState(movedIssue(live(), moves.list()), props.sessions, props.session, issues()));
   const head = () => s().head;
   // The box under the block holds an answer, the findings of reject, a word to the helper, or what a reopen asks for.
@@ -88,8 +95,6 @@ export function IssueDetail(props: {
     told: (title, description) => toast(t("shared.join.labeled", { label: title, text: description })),
   });
   const { busy, text, setText, box, setBox, go } = acts;
-  const setLabel = (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void sendLabel(sets, { id: props.issue.id, ...label });
-  const ownerLabel = useOwnerLabel();
   const doAct = acts.send;
   const sayAct = acts.say;
   const agent = useAgent(() => head().profile);
@@ -146,41 +151,24 @@ export function IssueDetail(props: {
     if (props.onOpen) props.onOpen(id);
     else props.onParent?.();
   };
-  const parent = createMemo(() => (live().parent ? issues().find((item) => item.id === live().parent) : undefined));
-  const blockers = createMemo(() => blockerIssuesOf(live(), issues()));
-  const relations = createMemo(() => relationIssuesOf(live(), issues()));
   const statusParts = computed(() => s().statusParts(now(), timeline()?.spent?.cny));
   const stageMeta = computed(() => statusParts().slice(1).filter(Boolean));
   const heading = (
-    <View>
-      <IssueTrail parentId={live().parent} parent={parent()} onOpenParent={openIssue} />
-      <View class="flex-row flex-wrap items-baseline gap-x-2">
-        <TodoTitle
-          shown={s().title}
-          value={live().title}
-          editable={s().open}
-          state={labeled().state("title")}
-          showSaveStatus
-          onCommit={(title) => setLabel({ title })}
-        />
-      </View>
-      {/* The status lives in the panel's status row; the line under the title keeps only what that row does not say. */}
-      <View
-        class={`flex-row flex-wrap items-center gap-2 ${blockers().length > 0 || relations().length > 0 || stageMeta().length > 0 ? "mt-2.5" : ""}`}
-        accessibilityLabel={t("web.issue.detail.now")}
-        testID="issue-now"
-      >
-        <BlockedByChips blockers={blockers()} max={6} onOpen={openIssue} testid="detail-blocked-by" />
-        <RelationChips relations={relations()} max={6} onOpen={openIssue} testid="detail-relations" />
-        <If when={stageMeta().length > 0}>
-          <View class="min-w-0 flex-1 flex-row flex-wrap items-center">
-            <Each of={stageMeta()} key="index">
-              {(part, i) => <Text class="text-xs text-muted tabular-nums">{`${i() > 0 ? " · " : ""}${part()}`}</Text>}
-            </Each>
-          </View>
-        </If>
-      </View>
-    </View>
+    <IssueDetailHeading
+      parentId={live().parent}
+      parent={parent()}
+      onOpenParent={openIssue}
+      shownTitle={s().title}
+      title={live().title}
+      editable={s().open}
+      titleState={labeled().state("title")}
+      showSaveStatus
+      onCommitTitle={(title) => setLabel({ title })}
+      blockers={blockers()}
+      relations={relations()}
+      stageMeta={stageMeta()}
+      nowTestId="issue-now"
+    />
   );
 
   const placeholder = computed(() =>
@@ -209,17 +197,7 @@ export function IssueDetail(props: {
   const issueLinks = useQuery(() => issueLinksQuery(props.issue.id), { interval: () => 10_000 });
   const extraProjects = computed(() => (live().projects ?? []).filter((p) => p !== s().repo));
   const discussesChannels = computed(() => (ready(issueLinks, undefined)?.backlinks ?? []).filter((l) => l.kind === "discusses" && l.sourceKind === "channel"));
-  const attachAct = createAct();
   const hasAttachmentsSection = computed(() => s().open || (live().attachments?.length ?? 0) > 0);
-  const addAttachment = (file: Attachment) => {
-    const current = (live().attachments ?? []).map((a) => a.id);
-    if (current.includes(file.id)) return;
-    return attachAct.run(() => updateIssueAttachments(props.issue.id, [...current, file.id]));
-  };
-  const removeAttachment = (id: string) => {
-    const next = (live().attachments ?? []).filter((a) => a.id !== id).map((a) => a.id);
-    return attachAct.run(() => updateIssueAttachments(props.issue.id, next));
-  };
   const otherActs = createMemo(() => s().others.filter((a) => a !== "close" && a !== "stop"));
   const hasAboveProgress = computed(
     () => Boolean(s().ask) || Boolean(failedCheck()) || s().description !== "" || Boolean(live().bodyNoteId) || s().open || hasAttachmentsSection(),
@@ -529,22 +507,13 @@ export function IssueDetail(props: {
     }
     return options;
   });
-  const priorityOptions = computed(() => PriorityValues.map((v) => ({ value: v, label: t(`shared.priority.${v}`) })));
-  const deliverOptions = computed(() => DeliverableValues.map((v) => ({ value: v, label: t(`shared.deliverable.${v}`) })));
   const distinctProfile = computed(() => {
     const name = agent()?.name;
     return name && name !== head().name ? name : undefined;
   });
   const side = (
     <>
-      <If when={closedStatusOf(live().status)}>
-        {(closedStatus) => (
-          <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
-            <Icon name="lock" size={12} tone="muted" />
-            <Text class="min-w-0 flex-1 truncate text-xs text-muted">{readOnlyNote(closedStatus())}</Text>
-          </View>
-        )}
-      </If>
+      <IssueClosedBanner status={live().status} testid="issue-closed-note" />
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.detail.status")} icon={<StatusMark status={live().status} size={13} />} inset>
         <Pick<IssueAct | "now">
@@ -565,34 +534,23 @@ export function IssueDetail(props: {
           )}
         />
       </Property>
-      <Property label={t("web.issue.detail.priority")} icon={<PriorityMark priority={live().priority} size={13} />} inset>
-        <Pick
-          label={t("web.issue.detail.priority")}
-          testid="issue-priority"
-          value={live().priority}
-          state={labeled().state("priority")}
-          disabled={!s().open}
-          onChange={(priority) => {
-            const before = live().priority;
-            setLabel({ priority });
-            changedToast(t("web.issue.detail.priority"), t(`shared.priority.${priority}`), () => setLabel({ priority: before }));
-          }}
-          options={priorityOptions()}
-          optionMark={(priority) => <PriorityMark priority={priority} size={13} />}
-        />
-      </Property>
+      <IssuePriorityProperty
+        value={live().priority}
+        state={labeled().state("priority")}
+        disabled={!s().open}
+        onChange={(priority) => {
+          const before = live().priority;
+          setLabel({ priority });
+          changedToast(t("web.issue.detail.priority"), t(`shared.priority.${priority}`), () => setLabel({ priority: before }));
+        }}
+      />
       <If when={!s().inFamily}>
-        <Property label={t("web.issue.detail.deliver")} icon={<Icon name={live().deliver === "answer" ? "chat" : "diff"} size={13} tone="muted" />} inset>
-          <Pick
-            label={t("web.issue.detail.deliver")}
-            testid="issue-deliver"
-            value={live().deliver}
-            state={labeled().state("deliver")}
-            disabled={busy() || !s().open}
-            onChange={(deliver) => setLabel({ deliver })}
-            options={deliverOptions()}
-          />
-        </Property>
+        <IssueDeliverProperty
+          value={live().deliver}
+          state={labeled().state("deliver")}
+          disabled={busy() || !s().open}
+          onChange={(deliver) => setLabel({ deliver })}
+        />
       </If>
       <Property label={t("web.issue.detail.repo")} icon={<Icon name="folder" size={13} tone="muted" />}>
         <ReadOnlyValue empty={!s().repo}>{s().repo || t("web.issue.detail.noRepo")}</ReadOnlyValue>
@@ -633,20 +591,17 @@ export function IssueDetail(props: {
       >
         <ReadOnlyValue>{s().whoLine}</ReadOnlyValue>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
-        <OwnerPicker
-          owner={live().owner}
-          allIssues={issues()}
-          disabled={busy() || !s().open}
-          state={labeled().state("owner")}
-          testid="issue-owner"
-          onChange={(owner) => {
-            const before = live().owner ?? { kind: "user", id: "" };
-            setLabel({ owner: owner ?? { kind: "user", id: "" } });
-            changedToast(t("web.issue.owner.label"), ownerLabel()(owner), () => setLabel({ owner: before }));
-          }}
-        />
-      </Property>
+      <IssueOwnerProperty
+        owner={live().owner}
+        allIssues={issues()}
+        disabled={busy() || !s().open}
+        state={labeled().state("owner")}
+        onChange={(owner) => {
+          const before = live().owner ?? { kind: "user", id: "" };
+          setLabel({ owner: owner ?? { kind: "user", id: "" } });
+          changedToast(t("web.issue.owner.label"), ownerLabel()(owner), () => setLabel({ owner: before }));
+        }}
+      />
       <If when={agent()?.model}>
         {(model) => (
           <Property label={t("web.issue.detail.model")} icon={<Icon name="bolt" size={13} tone="muted" />}>

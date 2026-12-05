@@ -1,14 +1,13 @@
 import type { CommandItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus, type Issue, type Note, type NoteType, type Session, type SessionView } from "@vibevalley/protocol";
+import type { Issue, Note, NoteType, Session, SessionView } from "@vibevalley/protocol";
 
 import type { IconName } from "../design/icons";
-import { singleLine } from "../infra/base/format";
-import { matches, spelled } from "../infra/base/search";
+import { matches } from "../infra/base/search";
 import { coreBridge } from "../infra/rich";
 import { noteTypeLabel } from "../infra/state/contentNav";
-import { sessionActivityAt, sessionStatusBadge, sessionStatusLabel } from "../infra/state/sessionStatus";
+import { sessionStatusBadge, sessionStatusLabel } from "../infra/state/sessionStatus";
 
 export interface PaletteEntryInput extends CommandItem {
   readonly detail?: string | undefined;
@@ -142,8 +141,6 @@ function issueStatusLabel(status: Issue["status"]): string {
 
 const runStatusLabel = (session: Session | SessionView): string => sessionStatusLabel(sessionStatusBadge(session.phase, session.lastRun?.outcome));
 
-const runActivityAt = (session: Session | SessionView): number => sessionActivityAt(session.phase, session.lastRun?.at, session.hiredAt);
-
 function toCommandItem(item: PaletteEntryInput): CommandItem {
   const extra = extraKeywordsForCommand(item.id);
   const mergedKeywords = [...(item.keywords ?? []), ...extra, ...(item.detail ? [item.detail] : [])];
@@ -188,7 +185,6 @@ export function buildCommandsPaletteEntries(input: {
   readonly recent?: readonly RecentPaletteEntry[];
 }): BuiltPaletteEntries {
   const q = input.query.trim();
-  const qLower = q.toLowerCase();
   const metaById = new Map<string, PaletteEntryMeta>();
   const items: CommandItem[] = [];
 
@@ -234,25 +230,10 @@ export function buildCommandsPaletteEntries(input: {
     MAX_ENTITY_RESULTS,
   );
 
-  const matchedIssues: readonly Issue[] = nativeRanked
-    ? nativeRanked.issueIndices.flatMap((idx) => {
-        const it = input.issues.at(idx);
-        return it !== undefined ? [it] : [];
-      })
-    : input.issues
-        .filter((issue) =>
-          matches(q, [`#${issue.number}`, String(issue.number), issue.title, issue.id, issue.repo, issue.status, issue.stage.state, ...(issue.tags ?? [])]),
-        )
-        .toSorted((a, b) => {
-          const aExact = qLower === `#${a.number}` || qLower === String(a.number) ? 0 : 1;
-          const bExact = qLower === `#${b.number}` || qLower === String(b.number) ? 0 : 1;
-          if (aExact !== bExact) return aExact - bExact;
-          const aClosed = isClosedIssueStatus(a.status) ? 1 : 0;
-          const bClosed = isClosedIssueStatus(b.status) ? 1 : 0;
-          if (aClosed !== bClosed) return aClosed - bClosed;
-          return b.number - a.number;
-        })
-        .slice(0, MAX_ENTITY_RESULTS);
+  const matchedIssues: readonly Issue[] = (nativeRanked?.issueIndices ?? []).flatMap((idx) => {
+    const it = input.issues.at(idx);
+    return it !== undefined ? [it] : [];
+  });
 
   const issueGroup = t("web.shell.palette.groups.issues");
   for (const issue of matchedIssues) {
@@ -262,20 +243,10 @@ export function buildCommandsPaletteEntries(input: {
     metaById.set(id, { detail, icon: "issues", route: `/issues/${encodeURIComponent(issue.id)}` });
   }
 
-  const matchedNotes: readonly Note[] = nativeRanked
-    ? nativeRanked.noteIndices.flatMap((idx) => {
-        const n = input.notes.at(idx);
-        return n !== undefined ? [n] : [];
-      })
-    : input.notes
-        .filter((note) => matches(q, [note.title, note.noteType, noteTypeLabel(note.noteType), note.byName, note.id]))
-        .toSorted((a, b) => {
-          const aTitleHit = spelled(a.title, qLower) ? 0 : 1;
-          const bTitleHit = spelled(b.title, qLower) ? 0 : 1;
-          if (aTitleHit !== bTitleHit) return aTitleHit - bTitleHit;
-          return b.updated - a.updated;
-        })
-        .slice(0, MAX_ENTITY_RESULTS);
+  const matchedNotes: readonly Note[] = (nativeRanked?.noteIndices ?? []).flatMap((idx) => {
+    const n = input.notes.at(idx);
+    return n !== undefined ? [n] : [];
+  });
 
   const noteGroup = t("web.shell.palette.groups.artifacts");
   for (const note of matchedNotes) {
@@ -286,23 +257,10 @@ export function buildCommandsPaletteEntries(input: {
     metaById.set(id, { detail, icon: NOTE_TYPE_ICONS[note.noteType], route: `/notes/${encodeURIComponent(note.id)}` });
   }
 
-  const matchedRuns: readonly (Session | SessionView)[] = nativeRanked
-    ? nativeRanked.runIds.flatMap((sid) => {
-        const run = mergedSessions.get(sid);
-        return run ? [run] : [];
-      })
-    : [...mergedSessions.values()]
-        .filter((s) => {
-          const linked = issueBySession.get(s.id);
-          return matches(q, [s.id, s.name, s.profile, s.runtime, repoOf(s), singleLine(s.brief), linked ? `#${linked.number}` : undefined, linked?.title]);
-        })
-        .toSorted((a, b) => {
-          const aWorking = a.phase._tag === "working" ? 0 : 1;
-          const bWorking = b.phase._tag === "working" ? 0 : 1;
-          if (aWorking !== bWorking) return aWorking - bWorking;
-          return runActivityAt(b) - runActivityAt(a);
-        })
-        .slice(0, MAX_ENTITY_RESULTS);
+  const matchedRuns: readonly (Session | SessionView)[] = (nativeRanked?.runIds ?? []).flatMap((sid) => {
+    const run = mergedSessions.get(sid);
+    return run ? [run] : [];
+  });
 
   const runGroup = t("web.shell.palette.groups.runs");
   for (const s of matchedRuns) {

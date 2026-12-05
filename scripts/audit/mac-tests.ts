@@ -21,7 +21,8 @@ interface MacTestReport {
 
 const root = resolve(import.meta.dirname, "../..");
 const uiDir = resolve(root, "apps/mac/ui");
-const nsh = resolve(root, ".tools/bin/nsh");
+const targetDir = process.env.CARGO_TARGET_DIR ? resolve(root, process.env.CARGO_TARGET_DIR) : resolve(root, "target");
+const nsh = resolve(targetDir, "debug/vv-nsh-test");
 const defaultConcurrency = Math.min(12, Math.max(4, availableParallelism()));
 
 // Schedule the slowest suites first (LPT) so the tail is bounded by the longest suite rather than starting it last.

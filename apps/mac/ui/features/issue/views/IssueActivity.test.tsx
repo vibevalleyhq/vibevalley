@@ -9,9 +9,6 @@ import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
-import { installWikilinkBridgeStub } from "../../../fixtures/wikilinks";
-
-installWikilinkBridgeStub();
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
@@ -402,7 +399,13 @@ test("IssueActivity renders property/status system events with unified timeline 
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-activity") === 1 && app.count("id:milestone") === 5 && app.count("id:issue-comment-c-sys-1") === 1);
+  // Real Rust `VvCore.foldActivity` folds consecutive quiet property/status events until expanded.
+  await fake.pumpUntil(
+    app,
+    () => app.count("id:issue-activity") === 1 && app.count("id:issue-activity-fold") === 1 && app.count("id:issue-comment-c-sys-1") === 1,
+  );
+  await app.press("id:issue-activity-fold");
+  await fake.pumpUntil(app, () => app.count("id:milestone") === 5);
 
   // Filter counts: All = 6 (5 system/milestone + 1 comment), Comments = 1.
   const allTexts = app.texts();
@@ -418,7 +421,7 @@ test("IssueActivity renders property/status system events with unified timeline 
   await app.press("id:issue-activity-filter-comments");
   await fake.pumpUntil(app, () => app.count("id:milestone") === 0 && app.count("id:issue-comment-c-sys-1") === 1);
 
-  // Switching back to All restores all 5 milestones + 1 comment.
+  // Switching back to All restores all 5 milestones + 1 comment (fold stays expanded).
   await app.press("id:issue-activity-filter-all");
   await fake.pumpUntil(app, () => app.count("id:milestone") === 5 && app.count("id:issue-comment-c-sys-1") === 1);
 });

@@ -160,7 +160,7 @@ impl Lexer<'_> {
             return false;
         }
         if let Some(e) = match_invis_link(self.src, p0) {
-            self.emit(FlowToken::Link, p0, e);
+            self.emit(FlowToken::Link, e);
             true
         } else {
             false
@@ -172,37 +172,37 @@ impl Lexer<'_> {
         let lc = self.link_char(p0);
         if lc == b'-' {
             if let Some(e) = match_link(self.src, p0) {
-                self.emit(FlowToken::Link, p0, e);
+                self.emit(FlowToken::Link, e);
                 return true;
             }
             if let Some(e) = match_start_link(self.src, p0) {
                 self.push_state(State::EdgeText);
-                self.emit(FlowToken::StartLink, p0, e);
+                self.emit(FlowToken::StartLink, e);
                 return true;
             }
             if let Some(e) = match_dotted_link(self.src, p0) {
-                self.emit(FlowToken::Link, p0, e);
+                self.emit(FlowToken::Link, e);
                 return true;
             }
             if let Some(e) = match_dotted_start(self.src, p0) {
                 self.push_state(State::DottedEdgeText);
-                self.emit(FlowToken::StartLink, p0, e);
+                self.emit(FlowToken::StartLink, e);
                 return true;
             }
         } else if lc == b'=' {
             if let Some(e) = match_thick_link(self.src, p0) {
-                self.emit(FlowToken::Link, p0, e);
+                self.emit(FlowToken::Link, e);
                 return true;
             }
             if let Some(e) = match_thick_start(self.src, p0) {
                 self.push_state(State::ThickEdgeText);
-                self.emit(FlowToken::StartLink, p0, e);
+                self.emit(FlowToken::StartLink, e);
                 return true;
             }
         } else if lc == b'.'
             && let Some(e) = match_dotted_link(self.src, p0)
         {
-            self.emit(FlowToken::Link, p0, e);
+            self.emit(FlowToken::Link, e);
             return true;
         }
         c != b'-' && c != b'=' && c != b'.' && self.try_invis()

@@ -13,6 +13,7 @@ test("Markdown mermaid block opens RichPreviewModal, toggles Diagram/Source, zoo
   });
 
   // Compact inline preview renders "mermaid" and expandable trigger, modal starts closed.
+  await app.waitFor("id:md-default >> id:diagram-expand");
   expect(app.count("id:md-default >> id:diagram")).toBe(1);
   expect(app.count("id:md-default >> id:diagram-expand")).toBe(1);
   expect(app.count("id:md-default >> id:diagram-preview")).toBe(1);

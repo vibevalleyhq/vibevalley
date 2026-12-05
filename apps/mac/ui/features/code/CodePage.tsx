@@ -1,7 +1,7 @@
 import { cleanup, Clipboard, computed, effect, keymap, signal, Text, untracked, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { HostCodeViewportKind, HostGitCommit, HostGitFileRow, HostPaletteFileMatch } from "@vibevalley/protocol";
+import type { HostCodeViewportKind, HostGitCommit } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
@@ -9,12 +9,11 @@ import { IconButton } from "../../design/IconButton";
 import { Popover } from "../../design/Popover";
 import { usePaneWidth } from "../../design/Splitter";
 import { toast } from "../../design/toasts";
-import { api } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { act, frame } from "../../infra/bridge";
 import { useBoardSlice, useSessionsSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
-import { ready, useRepos } from "../../infra/query";
+import { defineEndpointQuery, ready, useQuery, useRepos } from "../../infra/query";
 import { useLocation } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { CodeLeftPane } from "./CodeLeftPane";
@@ -32,6 +31,8 @@ import {
 
 const TOP_BAR_HEIGHT = 48;
 const VIEWER_HEADER_HEIGHT = 40;
+const codeCommitFilesQuery = defineEndpointQuery("host.codeCommitFiles");
+const codeSearchFilesQuery = defineEndpointQuery("host.codeSearchFiles");
 
 export function CodePage(_props: { readonly rest: string }) {
   useVdpNode({ testId: "code-page", role: "region" });
@@ -56,10 +57,16 @@ export function CodePage(_props: { readonly rest: string }) {
   const selectedCommitFile = signal<string | null>(null);
   const selectedFilePath = signal<string | null>(null);
 
-  const commitFiles = signal<HostGitFileRow[]>([]);
-  const commitFilesLoading = signal(false);
-  const fileMatches = signal<HostPaletteFileMatch[] | null>(null);
-  const fileSearchLoading = signal(false);
+  const commitFilesQuery = useQuery(() => codeCommitFilesQuery({ commitId: selectedCommitId() ?? "" }), {
+    enabled: () => Boolean(selectedCommitId()),
+  });
+  const fileSearchQuery = useQuery(() => codeSearchFilesQuery({ query: filesQuery().trim() }), {
+    enabled: () => filesQuery().trim().length > 0,
+  });
+  const commitFiles = () => (selectedCommitId() ? ready(commitFilesQuery, []) : []);
+  const commitFilesLoading = () => Boolean(selectedCommitId()) && commitFilesQuery.status() === "pending";
+  const fileMatches = () => (filesQuery().trim() ? (fileSearchQuery.data() ?? null) : null);
+  const fileSearchLoading = () => Boolean(filesQuery().trim()) && fileSearchQuery.status() === "pending";
 
   const diffMode = signal<DiffDisplayMode>("unified");
   const ignoreWhitespace = signal(false);
@@ -94,56 +101,6 @@ export function CodePage(_props: { readonly rest: string }) {
       selectedChangeId.set(items[0].id);
       viewAsSource.set(false);
     }
-  });
-
-  // Load commit changed files on demand when a commit is selected.
-  let commitReqSeq = 0;
-  effect(() => {
-    const sha = selectedCommitId();
-    if (!sha) {
-      commitFiles.set([]);
-      commitFilesLoading.set(false);
-      return;
-    }
-    const seq = ++commitReqSeq;
-    commitFilesLoading.set(true);
-    api.host
-      .codeCommitFiles({ commitId: sha })
-      .then((rows) => {
-        if (seq !== commitReqSeq) return;
-        commitFiles.set(rows);
-        commitFilesLoading.set(false);
-      })
-      .catch(() => {
-        if (seq !== commitReqSeq) return;
-        commitFiles.set([]);
-        commitFilesLoading.set(false);
-      });
-  });
-
-  // Fuzzy file search via native Rust FileIndex when query is non-empty.
-  let searchReqSeq = 0;
-  effect(() => {
-    const q = filesQuery().trim();
-    if (!q) {
-      fileMatches.set(null);
-      fileSearchLoading.set(false);
-      return;
-    }
-    const seq = ++searchReqSeq;
-    fileSearchLoading.set(true);
-    api.host
-      .codeSearchFiles({ query: q })
-      .then((hits) => {
-        if (seq !== searchReqSeq) return;
-        fileMatches.set(hits);
-        fileSearchLoading.set(false);
-      })
-      .catch(() => {
-        if (seq !== searchReqSeq) return;
-        fileMatches.set(null);
-        fileSearchLoading.set(false);
-      });
   });
 
   const worktreeMetaMap = computed(() => {

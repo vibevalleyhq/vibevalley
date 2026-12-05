@@ -34,13 +34,9 @@ export function formatWikilinkToken(kind: "note" | "issue", id: string, label: s
   return cleanLabel ? `${prefix}${kind}:${id}|${cleanLabel}]]` : `${prefix}${kind}:${id}]]`;
 }
 
-/**
- * The issue `raw` names (`i12`, `12`, `#12`), read by the server's `IssueRef::parse` through `VvCore`. Without
- * `VvCore` (headless `nsh test`) only an exact id matches.
- */
+/** The issue `raw` names (`i12`, `12`, `#12`), parsed by Rust `IssueRef::parse` through `VvCore`. */
 export function resolveIssueRef(issues: readonly Issue[], raw: string): Issue | undefined {
-  const bridge = coreBridge();
-  const ref = bridge?.parseIssueRef ? bridge.parseIssueRef(raw) : { id: raw };
+  const ref = coreBridge()?.parseIssueRef?.(raw);
   if (!ref) return undefined;
   return issues.find((i) => i.id === ref.id || (ref.number !== undefined && i.number === ref.number));
 }

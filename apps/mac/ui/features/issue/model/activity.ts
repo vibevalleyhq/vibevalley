@@ -164,52 +164,33 @@ function toFoldEntry(item: ActivityItem): ActivityFoldEntry {
   };
 }
 
-/**
- * Groups activity entries by local day and folds consecutive quiet milestones via Rust (`VvCore.foldActivity`).
- * Without `VvCore` (headless `nsh test`), displays day-grouped entries unfolded.
- */
+/** Groups activity entries by local day and folds consecutive quiet milestones via Rust (`VvCore.foldActivity`). */
 export function arrangeActivity(
   items: readonly ActivityItem[],
   opts: { readonly filter: "all" | "comments"; readonly expanded: ReadonlySet<string> },
 ): readonly ActivityRow[] {
   const commentsOnly = opts.filter === "comments";
-  const nativeFold = coreBridge()?.foldActivity;
-  if (nativeFold) {
-    const folded = nativeFold(items.map(toFoldEntry), commentsOnly, [...opts.expanded]);
-    const rows: ActivityRow[] = [];
-    for (const row of folded) {
-      switch (row.kind) {
-        case "day":
-          rows.push({ kind: "day", key: row.key, at: row.at });
-          break;
-        case "item": {
-          const item = items[row.index];
-          if (item !== undefined) rows.push({ kind: "item", key: row.key, item, quiet: row.quiet });
-          break;
-        }
-        case "fold": {
-          const group = row.indices.flatMap((idx) => {
-            const item = items[idx];
-            return item !== undefined ? [item] : [];
-          });
-          if (group.length > 0) rows.push({ kind: "fold", key: row.key, items: group });
-          break;
-        }
+  const folded = coreBridge()?.foldActivity?.(items.map(toFoldEntry), commentsOnly, [...opts.expanded]) ?? [];
+  const rows: ActivityRow[] = [];
+  for (const row of folded) {
+    switch (row.kind) {
+      case "day":
+        rows.push({ kind: "day", key: row.key, at: row.at });
+        break;
+      case "item": {
+        const item = items[row.index];
+        if (item !== undefined) rows.push({ kind: "item", key: row.key, item, quiet: row.quiet });
+        break;
+      }
+      case "fold": {
+        const group = row.indices.flatMap((idx) => {
+          const item = items[idx];
+          return item !== undefined ? [item] : [];
+        });
+        if (group.length > 0) rows.push({ kind: "fold", key: row.key, items: group });
+        break;
       }
     }
-    return rows;
-  }
-
-  const shown = commentsOnly ? items.filter((i) => i.kind === "comment") : items;
-  const rows: ActivityRow[] = [];
-  let day = "";
-  for (const it of shown) {
-    const k = dayKeyOf(it.at);
-    if (k !== day) {
-      day = k;
-      rows.push({ kind: "day", key: `day:${k}`, at: it.at });
-    }
-    rows.push({ kind: "item", key: it.key, item: it, quiet: false });
   }
   return rows;
 }

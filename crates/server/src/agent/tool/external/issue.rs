@@ -12,13 +12,11 @@ use vibevalley_protocol::{
     IssueUpdateInput, NoteUpdateRequest, Priority,
 };
 
-use super::util::{
-    BinaryReadMeta, BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
-};
+use super::util::{BinaryReadMeta, BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, issue_ref, issue_update_input, lenient_id,
-    non_empty_trimmed, paginate_vec, require_non_empty,
+    IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, format_api_error, issue_ref, issue_update_input,
+    lenient_id, non_empty_trimmed, paginate_vec, require_non_empty,
 };
 use crate::channel::Saying;
 
@@ -181,15 +179,7 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         issues.retain(|issue| matches_agent(issue, agent));
     }
     let (page_items, meta) = paginate_vec(issues, args.page, 50, 200);
-    ok_json(&json!({
-        "total": meta.total,
-        "count": meta.count,
-        "offset": meta.offset,
-        "limit": meta.limit,
-        "hasMore": meta.has_more,
-        "nextOffset": meta.next_offset,
-        "issues": page_items,
-    }))
+    ok_json(&meta.to_envelope("issues", page_items))
 }
 
 async fn tool_issue_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: RequiredIdArgs) -> ToolResult {
@@ -220,7 +210,7 @@ async fn tool_issue_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name
                 created.number,
                 created.id,
                 target_status.as_str(),
-                api_err(err)
+                format_api_error(&err)
             )
         })?;
         ok_json(&updated)
@@ -378,18 +368,8 @@ async fn tool_attachment_read(tools: &ToolRegistry, home: Option<&Path>, tool_na
         export_root: home,
         export_to_path: args.export_to_path,
         base_meta: BinaryReadMeta {
-            id: att.id.clone(),
-            mime: mime.clone(),
-            size: bytes.len() as u64,
             name: Some(att.name.clone()),
-            path: None,
-            hash: None,
-            exported_path: None,
-            width: None,
-            height: None,
-            note_type: None,
-            seq: None,
-            version: None,
+            ..BinaryReadMeta::new(att.id.clone(), mime.clone(), bytes.len() as u64)
         },
         image_extra_meta: None,
     })

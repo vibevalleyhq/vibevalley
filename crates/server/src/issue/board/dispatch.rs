@@ -186,7 +186,7 @@ impl Board {
     /// and Chat UI `@#<number>` orchestration). Assigns `agent` if needed, clears any
     /// pause, transitions backlog/todo into queued work, and starts or continues the
     /// primary worker run with `words`.
-    pub async fn dispatch_to_agent_async(&self, reference: &str, agent: &str, words: &str) -> Result<Sent> {
+    pub async fn dispatch_to_agent(&self, reference: &str, agent: &str, words: &str) -> Result<Sent> {
         let agent = agent.trim();
         let words = words.trim();
         let initial = self.stored(reference).await?;

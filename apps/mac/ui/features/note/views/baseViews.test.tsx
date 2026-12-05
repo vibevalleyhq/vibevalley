@@ -6,11 +6,8 @@ import "@vibevalley/i18n/catalogs";
 import { BaseColumnKindValues, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
 import { parseBoardDocument } from "../WhiteboardView";
-import { installBaseCellBridgeStub } from "./baseCellBridgeStub";
 import { columnKindIcon, formatCompactDateCell, timelineViewOf } from "./baseModel";
 import { buildSandboxedHtml } from "./noteFiles";
-
-installBaseCellBridgeStub();
 
 test("baseModel covers all 16 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
   expect(BaseColumnKindValues).toHaveLength(16);

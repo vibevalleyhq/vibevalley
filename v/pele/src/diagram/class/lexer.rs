@@ -5,11 +5,7 @@ use crate::util::unicode::is_unicode_letter;
 
 use super::tokens::Tok;
 
-pub struct Tokens {
-    pub types: Vec<Tok>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type Tokens = crate::diagram::common::OwnedTokens<Tok>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LexState {

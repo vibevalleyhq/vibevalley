@@ -27,11 +27,14 @@ use crate::setting::Setting;
 use crate::storage::Storage;
 
 pub use drive::{AgentDriver, instructions};
-pub use mcp::{HelperRunMode, Mcp, Resource, ResourceReadArgs, ToolDispatchPort, ToolSpecWire, tool_allowed_in_mode};
+pub use mcp::Mcp;
 pub use memory::{By, FinishedRun, Memory, Note};
 pub use orchestrator::{Execution, Input, Orchestrator, Parts as OrchestratorParts, PendingExecution, Reply, RuntimeInboxObserver, Source};
 pub use profile::{Profile, ProfileStore, RuntimeFleet};
-pub use tool::{Held, Route, RouteSource, Tool, ToolRegistry, Who, held, helper, orchestrator as orchestrator_tools, unrun};
+pub use tool::{
+    Held, Resource, ResourceReadArgs, Route, RouteSource, Tool, ToolRegistry, Who, held, helper, orchestrator as orchestrator_tools, tool_allowed_in_mode,
+    unrun,
+};
 
 /// Inputs needed to assemble [`Agent`] (`Resource`, `ToolRegistry`, `Mcp`, and `Orchestrator`).
 pub struct AgentAssemblyParts {

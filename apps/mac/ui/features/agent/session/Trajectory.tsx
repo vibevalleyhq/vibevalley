@@ -1,25 +1,20 @@
-import { List, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Session, SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { SearchField } from "../../../design/Field";
-import { Icon } from "../../../design/Icon";
 import { Quiet } from "../../../design/layout";
-import { motionClass } from "../../../design/motion";
-import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
-import { mix, tone } from "../../../design/tone";
+import { tone } from "../../../design/tone";
 import { useNow } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
-import { createSelector } from "../../../infra/base/selector";
 import { nativeTrajectoryComponent, type VvTrajectoryProps } from "../../../infra/rich";
 import { createMemo } from "../../../infra/solid";
 import { createSessionProjection } from "./events";
 import { collapsedStepSummary, collapsedSummaryText, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import { SubagentProgress } from "./SubagentProgress";
-import { Markable } from "./trajectory/Markable";
 import {
   haystack,
   isErrorStep,
@@ -33,7 +28,6 @@ import {
   stepTextOf,
   summaryText,
 } from "./trajectory/model";
-import { Row } from "./trajectory/StepRow";
 import { toVvTrajectorySteps } from "./trajectory/trajectoryAdapter";
 import { WaterfallView } from "./trajectory/WaterfallView";
 
@@ -117,7 +111,7 @@ export function Trajectory(props: {
   working?: boolean;
   onMarkWrong?: MarkWrong | undefined;
   head?: JSX.Element;
-  /** Optional native `VvTrajectory` component override for stories/tests; defaults to `vibevalley/rich` when present. */
+  /** Optional native `VvTrajectory` component override for stories/tests; defaults to `vibevalley/rich`. */
   trajectoryComponent?: ((trajectoryProps: VvTrajectoryProps) => JSX.Element) | undefined;
 }) {
   const query = signal("");
@@ -125,10 +119,6 @@ export function Trajectory(props: {
   const open = signal<ReadonlySet<number>>(new Set());
   const collapsedRuns = signal<ReadonlySet<string>>(new Set());
   const marked = signal<number>();
-  const isMarked = createSelector(() => marked());
-  // The messages marked wrong here, by their step: the case's file.
-  const wrong = signal<ReadonlyMap<number, string>>(new Map());
-  const rowRefs = new Map<number, ViewRef>();
 
   const activeProj = createMemo(() => props.trajectory ?? EMPTY_TRAJECTORY);
   const shown = createMemo(() => activeProj()?.shown ?? []);
@@ -223,7 +213,6 @@ export function Trajectory(props: {
     const o = open();
     if (!o.has(seq)) open.set(new Set([...o, seq]));
     marked.set(seq);
-    requestAnimationFrame(() => rowRefs.get(seq)?.reveal({ vertical: "nearest" }));
   };
 
   const toggle = (n: number) => {
@@ -315,104 +304,7 @@ export function Trajectory(props: {
           </View>
         }
       >
-        <If
-          when={nativeTrajectory()}
-          else={
-            <Scroll class="mt-2 min-h-0 flex-1" contentClass="pb-2">
-              <Each of={groups()} key={(g) => g.key}>
-                {(group) => {
-                  const singleStep = () => group().rows.length === 1;
-                  const isRunOpen = () => singleStep() || hasActiveFilter() || !collapsedRuns().has(group().key);
-                  const metaParts = () => {
-                    const g = group();
-                    return [
-                      t("web.session.trajectory.steps", { n: g.stepsCount }),
-                      ...(g.toolsCount > 0 ? [t("web.session.runs.usedTools", { n: g.toolsCount })] : []),
-                      g.took,
-                      ...(g.tokens !== undefined ? [g.tokens] : []),
-                    ];
-                  };
-                  return (
-                    <View testID={`run-group-${group().key}`} class="mb-2.5 overflow-hidden rounded-lg border border-line bg-elevated">
-                      <If when={!singleStep()}>
-                        <View
-                          role="button"
-                          testID={`run-header-${group().key}`}
-                          accessibilityState={{ expanded: isRunOpen() }}
-                          accessibilityLabel={isRunOpen() ? t("web.session.log.fold") : t("web.session.log.unfold")}
-                          onPress={() => toggleRun(group().key)}
-                          class={`h-8 flex-row items-center gap-2 bg-side px-3 focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover ${
-                            isRunOpen() ? "border-b border-line" : "border-b-0"
-                          }`}
-                        >
-                          <View
-                            class={`h-3.5 w-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-                            style={{ transform: [{ rotate: isRunOpen() ? "90deg" : "0deg" }] }}
-                          >
-                            <Icon name="expand" size={10} tone="muted" />
-                          </View>
-                          <View class="h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            <If
-                              when={group().live}
-                              else={
-                                <If when={group().hasError} else={<Icon name="check" size={12} />}>
-                                  <Icon name="cross" size={12} />
-                                </If>
-                              }
-                            >
-                              <Dot tone="water" size={7} ring={false} />
-                            </If>
-                          </View>
-                          <Text class="shrink-0 text-xs font-semibold text-ink">{group().label}</Text>
-                          <Text
-                            class={`min-w-0 flex-1 truncate text-2xs tabular-nums ${group().live ? "font-medium text-water" : group().hasError ? "text-berry" : "text-muted"}`}
-                          >
-                            {metaParts().join(" · ")}
-                          </Text>
-                          <If when={group().when}>
-                            <Text class="shrink-0 whitespace-nowrap text-right text-2xs text-faint tabular-nums">{group().when}</Text>
-                          </If>
-                        </View>
-                      </If>
-                      <If when={isRunOpen()}>
-                        <List viewport="parent" each={group().rows} keyExtractor={(r) => String(r.step.seq)} estimatedItemSize={40}>
-                          {(r, rowIdx) => {
-                            const hasDivider = () => rowIdx() < group().rows.length - 1;
-                            const row = (reserve?: () => number) => (
-                              <Row
-                                spec={r()}
-                                open={open().has(r().step.seq)}
-                                marked={isMarked(r().step.seq)}
-                                reserveRight={reserve?.() ?? 0}
-                                refTo={(el) => rowRefs.set(r().step.seq, el)}
-                                onToggle={() => toggle(r().step.seq)}
-                              />
-                            );
-                            return (
-                              <View class={hasDivider() ? "border-b" : ""} style={hasDivider() ? { borderColor: mix("line", 0.45) } : undefined}>
-                                <If when={r().markable ? props.onMarkWrong : undefined} else={row()}>
-                                  {(send) => (
-                                    <Markable
-                                      step={r().step.seq}
-                                      send={send()}
-                                      file={wrong().get(r().step.seq)}
-                                      onMarked={(file) => wrong.set(new Map([...wrong(), [r().step.seq, file]]))}
-                                      row={row}
-                                    />
-                                  )}
-                                </If>
-                              </View>
-                            );
-                          }}
-                        </List>
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
-            </Scroll>
-          }
-        >
+        <If when={nativeTrajectory()}>
           {(NativeTrajectory) => {
             const payload = createMemo(() =>
               toVvTrajectorySteps(groups(), {

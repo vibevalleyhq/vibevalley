@@ -7,14 +7,12 @@ import {
   type ActorRef,
   type Attachment,
   type Deliverable,
-  DeliverableValues,
   type Issue,
   IssueLaneValues,
   type IssueRelation,
   type IssueStatus,
   type IssueUpdate,
   type Priority,
-  PriorityValues,
 } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
@@ -43,17 +41,18 @@ import { reportIgnored } from "../../../infra/uiLogger";
 import { IssueBodyEditor, useNotes } from "../../note";
 import { useIssues } from "../model/history";
 import { isRefined } from "../model/issue";
-import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
+import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
 import { issueMove, issueMoveOf, movedIssue, sendMove } from "../model/moves";
 import { acceptanceHost } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
-import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, SubIssuesSection } from "./IssueMetaControls";
-import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, useIssueDanger } from "./Sheet";
-import { IssueRelationProperties, NewRepoPopoverBody, TodoTitle } from "./TodoSections";
+import { IssueClosedBanner, IssueDeliverProperty, IssueDetailHeading, IssueOwnerProperty, IssuePriorityProperty } from "./IssueDetailParts";
+import { SubIssuesSection } from "./IssueMetaControls";
+import { AgentFaceOf, StatusMark } from "./Marks";
+import { IssueChromeContext, IssueSheet, More, Note, Pick, Property, SheetLabel, useIssueDanger } from "./Sheet";
+import { IssueRelationProperties, NewRepoPopoverBody } from "./TodoSections";
 
 interface Draft {
   title: string;
@@ -126,8 +125,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const repoList = useRepos();
   const repos = computed(() => ready(repoList, []).map((p) => p.name));
   const repoOptions = computed(() => [...new Set([...repos(), ...(d().repo ? [d().repo] : [])])].map((p) => ({ value: p, label: p })));
-  const priorityOptions = computed(() => PriorityValues.map((p) => ({ value: p, label: t(`shared.priority.${p}`) })));
-  const deliverOptions = computed(() => DeliverableValues.map((v) => ({ value: v, label: t(`shared.deliverable.${v}`) })));
 
   // The issue as the server has it now replaces the draft, unless the user has started changing it.
   createEffect(
@@ -311,16 +308,16 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const blockers = computed(() => blockerIssuesOf({ blockedBy: [...d().blockedBy] }, allIssues()));
   const relations = computed(() => relationIssuesOf({ relations: [...d().relations] }, allIssues()));
   const heading = (
-    <View>
-      <IssueTrail parentId={d().parent || undefined} parent={parentIssue()} onOpenParent={(id) => props.onDone(id)} />
-      <TodoTitle value={d().title} editable={!closed()} onCommit={(title) => edit({ title })} />
-      <If when={blockers().length > 0 || relations().length > 0}>
-        <View class="mt-2 flex-row flex-wrap items-center gap-1.5">
-          <BlockedByChips blockers={blockers()} max={6} onOpen={(id) => props.onDone(id)} testid="detail-blocked-by" />
-          <RelationChips relations={relations()} max={6} onOpen={(id) => props.onDone(id)} testid="detail-relations" />
-        </View>
-      </If>
-    </View>
+    <IssueDetailHeading
+      parentId={d().parent || undefined}
+      parent={parentIssue()}
+      onOpenParent={(id) => props.onDone(id)}
+      title={d().title}
+      editable={!closed()}
+      onCommitTitle={(title) => edit({ title })}
+      blockers={blockers()}
+      relations={relations()}
+    />
   );
 
   // Only show the inline refine prompt while an agent is refining, asking clarifying questions, or when user opens it.
@@ -427,17 +424,15 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
 
   const side = (
     <>
-      <If when={closedStatusOf(liveStatus())}>
-        {(closedStatus) => (
-          <View testID="todo-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover py-1 pr-1 pl-3">
-            <Icon name="lock" size={12} tone="muted" />
-            <Text class="min-w-0 flex-1 truncate text-xs text-muted">{readOnlyNote(closedStatus())}</Text>
-            <If when={reopenTargets().length > 0}>
-              <ReopenControl targets={reopenTargets()} busy={busy()} onReopen={(status) => markStatusUndoable(status)} />
-            </If>
-          </View>
-        )}
-      </If>
+      <IssueClosedBanner
+        status={liveStatus()}
+        testid="todo-closed-note"
+        right={
+          <If when={reopenTargets().length > 0}>
+            <ReopenControl targets={reopenTargets()} busy={busy()} onReopen={(status) => markStatusUndoable(status)} />
+          </If>
+        }
+      />
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.todo.status")} icon={<StatusMark status={liveStatus()} size={13} />} inset>
         <Pick
@@ -481,9 +476,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           </If>
         </View>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={d().owner} size={15} />} inset>
-        <OwnerPicker owner={d().owner} allIssues={allIssues()} disabled={closed()} testid="issue-owner" onChange={(owner) => edit({ owner })} />
-      </Property>
+      <IssueOwnerProperty owner={d().owner} allIssues={allIssues()} disabled={closed()} onChange={(owner) => edit({ owner })} />
       <Property align="start" label={t("web.issue.task.repo")} icon={<Icon name="folder" size={13} tone="muted" />} inset>
         <View class="gap-1">
           <View class="flex-row items-center gap-1">
@@ -613,26 +606,8 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           </If>
         </View>
       </Property>
-      <Property label={t("web.issue.todo.priority")} icon={<PriorityMark priority={d().priority} size={13} />} inset>
-        <Pick
-          label={t("web.issue.todo.priority")}
-          testid="issue-priority"
-          value={d().priority}
-          onChange={(v) => edit({ priority: v })}
-          options={priorityOptions()}
-          optionMark={(priority) => <PriorityMark priority={priority} size={13} />}
-        />
-      </Property>
-      <Property label={t("web.issue.detail.deliver")} icon={<Icon name={d().deliver === "answer" ? "chat" : "diff"} size={13} tone="muted" />} inset>
-        <Pick
-          label={t("web.issue.detail.deliver")}
-          testid="issue-deliver"
-          value={d().deliver}
-          disabled={closed()}
-          onChange={(v) => edit({ deliver: v })}
-          options={deliverOptions()}
-        />
-      </Property>
+      <IssuePriorityProperty label={t("web.issue.todo.priority")} value={d().priority} onChange={(v) => edit({ priority: v })} />
+      <IssueDeliverProperty value={d().deliver} disabled={closed()} onChange={(v) => edit({ deliver: v })} />
       <IssueRelationProperties
         issueId={props.item.id}
         parentId={d().parent}

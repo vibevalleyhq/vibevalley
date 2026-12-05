@@ -13,8 +13,8 @@ use super::collab_ops::{commit_meta_for_maker, upsert_file_for_write};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
-    BOARD_FILE_PATH, CanvasDocument, Rect, add_sticky, allocate_frame, apply_meeting_template, draw_flowchart, extract_deduped_todo_items, pin_image,
-    render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc,
+    BOARD_FILE_PATH, BoardDoc, Rect2, add_sticky, allocate_frame, apply_meeting_template, draw_flowchart, encode_board_json, extract_deduped_todo_items,
+    parse_board_json, pin_image, rect_to_wire, render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc,
 };
 use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 
@@ -25,13 +25,13 @@ fn deterministic_agent_tone(id: &str) -> String {
     AGENT_PRESENCE_TONES[hash % AGENT_PRESENCE_TONES.len()].to_owned()
 }
 
-fn parse_board_from_disk(disk_files: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<CanvasDocument, ApiError> {
+fn parse_board_from_disk(disk_files: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<BoardDoc, ApiError> {
     if let Some(bytes) = disk_files.get(BOARD_FILE_PATH)
         && let Ok(text) = std::str::from_utf8(bytes)
     {
-        CanvasDocument::parse(text).map_err(refused)
+        parse_board_json(text).map_err(refused)
     } else {
-        Ok(CanvasDocument::default())
+        Ok(BoardDoc::default())
     }
 }
 
@@ -51,7 +51,7 @@ struct CanvasPresenceBroadcast<'a> {
     origin: Option<&'a str>,
     agent: Option<&'a CanvasAgentPresence>,
     target_id: &'a str,
-    bounds: Rect,
+    bounds: Rect2,
     default_status: &'a str,
 }
 
@@ -120,7 +120,7 @@ impl NoteManager {
         mutate: F,
     ) -> Result<(i64, T), ApiError>
     where
-        F: FnOnce(&mut CanvasDocument) -> Result<(T, Vec<(String, Value)>), String>,
+        F: FnOnce(&mut BoardDoc) -> Result<(T, Vec<(String, Value)>), String>,
     {
         let outcome = self
             .commit_note_tx(note_id, |mut ctx| async move {
@@ -134,7 +134,7 @@ impl NoteManager {
                     return Ok(NoteTxAction::Skip((ctx.row.seq, value)));
                 }
 
-                let encoded = board.serialize().map_err(refused)?;
+                let encoded = encode_board_json(&board).map_err(refused)?;
                 let written_metas = self
                     .storage
                     .write_files(
@@ -208,7 +208,7 @@ impl NoteManager {
             seq,
             frame_id,
             title: req.title.trim().to_owned(),
-            bounds: bounds.to_wire(),
+            bounds: rect_to_wire(bounds),
         })
     }
 
@@ -226,7 +226,7 @@ impl NoteManager {
         mutate: F,
     ) -> Result<NoteCanvasMutationResult, ApiError>
     where
-        F: FnOnce(&mut CanvasDocument) -> Result<crate::canvas::CanvasMutation, String>,
+        F: FnOnce(&mut BoardDoc) -> Result<crate::canvas::CanvasMutation, String>,
     {
         let (seq, m) = self
             .commit_canvas_mutation(note_id, maker, origin, summary, default_summary, |board| {
@@ -259,7 +259,7 @@ impl NoteManager {
             seq,
             frame_id: if use_frame_target { Some(m.frame_id.unwrap_or_default()) } else { m.frame_id },
             created_ids: m.created_ids,
-            bounds: m.bounds.to_wire(),
+            bounds: rect_to_wire(m.bounds),
         })
     }
 
@@ -355,19 +355,19 @@ impl NoteManager {
             frame_ids: applied.frame_ids,
             created_ids: applied.created_ids,
             moved_ids: applied.moved_ids,
-            bounds: applied.bounds.to_wire(),
+            bounds: rect_to_wire(applied.bounds),
         })
     }
 
     /// Reads and parses `structure/board.json` for a `canvas` whiteboard note.
-    pub async fn canvas_read_document(&self, note_id: &str) -> Result<(Note, CanvasDocument), ApiError> {
+    pub async fn canvas_read_document(&self, note_id: &str) -> Result<(Note, BoardDoc), ApiError> {
         let note = self.get(note_id).await?;
         if note.note_type != NoteType::Canvas {
             return Err(refused(format!("note `{}` is `{}`, expected `canvas`", note.id, note.note_type.as_str())));
         }
         let doc = match self.storage.read_file(&note.id, &note.title, BOARD_FILE_PATH, None).await {
-            Ok(file) => CanvasDocument::parse(&file.content).map_err(refused)?,
-            Err(_) => CanvasDocument::default(),
+            Ok(file) => parse_board_json(&file.content).map_err(refused)?,
+            Err(_) => BoardDoc::default(),
         };
         Ok((note, doc))
     }

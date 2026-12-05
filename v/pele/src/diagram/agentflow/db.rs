@@ -52,22 +52,11 @@ fn label_type_from_yaml(value: Option<&YamlValue>) -> LabelType {
     }
 }
 
-fn unquote(text: &str) -> String {
-    if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
-        text[1..text.len() - 1].to_string()
-    } else {
-        text.to_string()
-    }
-}
+use crate::diagram::common::{collapse_newline_ws, trim_acc_title};
+use crate::diagram::flowchart::db::{flow_edge_index, insert_flow_classes, is_truthy_yaml as is_truthy, normalize_flow_direction, unquote as unquote_str};
 
-fn is_truthy(value: &YamlValue) -> bool {
-    match value {
-        YamlValue::Null => false,
-        YamlValue::Bool(b) => *b,
-        YamlValue::Number(n) => *n != 0.0 && !n.is_nan(),
-        YamlValue::String(s) => !s.is_empty(),
-        YamlValue::Seq(_) | YamlValue::Map(_) => true,
-    }
+fn unquote(text: &str) -> String {
+    unquote_str(text).to_string()
 }
 
 fn yaml_to_js_string(value: &YamlValue) -> String {
@@ -728,19 +717,7 @@ impl AgentflowDb {
     }
 
     fn edge_index(&self, pos: &str) -> Result<usize, PeleError> {
-        if let Ok(idx) = pos.parse::<usize>()
-            && idx < self.edges.len()
-        {
-            return Ok(idx);
-        }
-        let max_idx = self.edges.len() as isize - 1;
-        Err(PeleError::new(
-            format!(
-                "The index {pos} for linkStyle is out of bounds. Valid indices for linkStyle are between 0 and {max_idx}. (Help: Ensure that the index is within the range of existing edges.)"
-            ),
-            ErrorCode::Semantic,
-        )
-        .with_diagram_type(DiagramType::Agentflow))
+        flow_edge_index(self.edges.len(), pos, DiagramType::Agentflow)
     }
 
     pub fn update_link_interpolate(&mut self, positions: &[String], interpolate: &str) -> Result<(), PeleError> {
@@ -771,42 +748,11 @@ impl AgentflowDb {
     }
 
     pub fn add_class(&mut self, ids: &str, styles: &[String]) {
-        let joined = styles.join(",");
-        let escaped = joined.replace("\\,", "§§§").replace(',', ";").replace("§§§", ",");
-        let parts: Vec<String> = escaped.split(';').map(str::to_string).collect();
-        for id in ids.split(',') {
-            let class_node = self.classes.entry(id.to_string()).or_insert_with(|| AgentClassDef {
-                id: id.to_string(),
-                styles: Vec::new(),
-                text_styles: Vec::new(),
-            });
-            for s in &parts {
-                if s.contains("color") {
-                    class_node.text_styles.push(s.replacen("fill", "bgFill", 1));
-                }
-                class_node.styles.push(s.clone());
-            }
-        }
+        insert_flow_classes(&mut self.classes, ids, styles);
     }
 
     pub fn set_direction(&mut self, dir: &str) {
-        let mut d = dir.trim();
-        if d.contains('<') {
-            d = "RL";
-        }
-        if d.contains('^') {
-            d = "BT";
-        }
-        if d.contains('>') {
-            d = "LR";
-        }
-        if d.contains('v') {
-            d = "TB";
-        }
-        if d == "TD" {
-            d = "TB";
-        }
-        self.direction = Some(d.to_string());
+        self.direction = Some(normalize_flow_direction(dir));
     }
 
     pub fn set_class(&mut self, ids: &str, class_name: &str) {
@@ -848,24 +794,11 @@ impl AgentflowDb {
     }
 
     pub fn set_acc_title(&mut self, text: &str) {
-        self.acc_title = Some(text.trim_start_matches(is_space_char).to_string());
+        self.acc_title = Some(trim_acc_title(text));
     }
 
     pub fn set_acc_description(&mut self, text: &str) {
-        let mut out = String::with_capacity(text.len());
-        let mut after_nl = false;
-        for ch in text.chars() {
-            if ch == '\n' {
-                out.push('\n');
-                after_nl = true;
-            } else if after_nl && is_space_char(ch) {
-                continue;
-            } else {
-                after_nl = false;
-                out.push(ch);
-            }
-        }
-        self.acc_descr = Some(out);
+        self.acc_descr = Some(collapse_newline_ws(text));
     }
 
     pub fn add_subgraph(&mut self, id_text: Option<&FlowText>, list: &[DocItem], title_text: Option<&FlowText>, same_id_and_title: bool) -> String {

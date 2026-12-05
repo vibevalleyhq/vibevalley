@@ -1,7 +1,7 @@
 use crate::detect::DiagramType;
 use crate::diagram::common::{
-    TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_acc_descr, scan_acc_title, scan_hidden, scan_keyword,
-    scan_newline, scan_string, scan_title, string_value, title_value,
+    HiddenScanner, TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, scan_newline, scan_string,
+    string_value, title_value,
 };
 use crate::error::{PeleError, SourceMap, syntax_error};
 
@@ -85,10 +85,7 @@ fn scan_domain(src: &str, at: usize) -> Option<usize> {
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
     let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
-
-    let mut unclosed_descr = false;
-    let mut dead_yaml = false;
-    let mut dead_dir = false;
+    let mut hidden = HiddenScanner::default();
 
     let bytes = src.as_bytes();
     let n = bytes.len();
@@ -103,10 +100,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 p = end;
                 continue;
             }
-            if tb.try_push(Tok::Keyword, scan_keyword(src, p, "cynefin-beta"), &mut p) {
-                continue;
-            }
-            if tb.try_push(Tok::Domain, scan_domain(src, p), &mut p) {
+            if tb.try_push(Tok::Keyword, scan_keyword(src, p, "cynefin-beta"), &mut p) || tb.try_push(Tok::Domain, scan_domain(src, p), &mut p) {
                 continue;
             }
         }
@@ -120,25 +114,11 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             p += 1;
             continue;
         }
-        if matches!(b, b'\t' | b' ' | b'a') {
-            if tb.try_push(Tok::AccDescr, scan_acc_descr(src, p, &mut unclosed_descr), &mut p) {
-                continue;
-            }
-            if tb.try_push(Tok::AccTitle, scan_acc_title(src, p), &mut p) {
-                continue;
-            }
-        }
-        if matches!(b, b'\t' | b' ' | b't') && tb.try_push(Tok::Title, scan_title(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p) {
-            continue;
-        }
-        if matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p) {
-            continue;
-        }
-        if let Some(end) = scan_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
-            p = end;
+        if hidden.try_acc_and_title(&mut tb, src, &mut p, (Tok::AccDescr, Tok::AccTitle, Tok::Title))
+            || (matches!(b, b'"' | b'\'') && tb.try_push(Tok::String, scan_string(src, p), &mut p))
+            || (matches!(b, b'\r' | b'\n') && tb.try_push(Tok::Newline, scan_newline(src, p), &mut p))
+            || hidden.try_hidden(src, &mut p)
+        {
             continue;
         }
         return Err(syntax_error(DiagramType::Cynefin, src, p, "", true, origin));

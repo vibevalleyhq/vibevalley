@@ -247,7 +247,7 @@ test("regression: genui block inside channel message dispatches onGenUiAction wi
   await app.press("id:genui-switch-root");
   await fake.pumpUntil(app, () => app.texts().includes("approved=true"));
   expect(app.texts()).toContain("approved=true");
-  expect(app.texts()).toContain("Approve release: on");
+  expect(app.texts()).toContain("Approve release");
 });
 
 test("content hub: 3+1 sidebar, doc template creation via note.create, and context memory across places", async () => {

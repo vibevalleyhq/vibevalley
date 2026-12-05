@@ -12,7 +12,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/game/` | `Game`（经 `FarmHost` 解耦）：账本落盘、事实订阅、每日任务、小摊与空地预约 |
+| `crates/server/src/game/` | `Game` 服务：账本落盘、事实订阅、每日任务、小摊与空地预约 |
 | `crates/core/src/game/` | 纯函数：账本折叠、金币/连胜/等级、小摊目录、每日任务与成就种子（`crates/core/data/seeds.json`） |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`game.*`）。

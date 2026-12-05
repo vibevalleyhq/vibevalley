@@ -19,19 +19,21 @@ pub enum DiffSpec {
     Range { from: String, to: String },
 }
 
+v_core::mirror_enum!(
+    impl From<DiffSpec> for v_core::git::DiffTarget {
+        Unstaged,
+        Staged,
+        Uncommitted,
+    }
+    extra {
+        DiffSpec::Commit { id } => v_core::git::DiffTarget::Commit(id),
+        DiffSpec::Range { from, to } => v_core::git::DiffTarget::Range { from, to },
+    }
+);
+
 impl DiffSpec {
     pub fn to_target(&self) -> v_core::git::DiffTarget {
-        use v_core::git::DiffTarget as T;
-        match self {
-            DiffSpec::Unstaged => T::Unstaged,
-            DiffSpec::Staged => T::Staged,
-            DiffSpec::Uncommitted => T::Uncommitted,
-            DiffSpec::Commit { id } => T::Commit(id.clone()),
-            DiffSpec::Range { from, to } => T::Range {
-                from: from.clone(),
-                to: to.clone(),
-            },
-        }
+        self.clone().into()
     }
 }
 

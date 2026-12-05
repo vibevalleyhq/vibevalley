@@ -139,6 +139,7 @@ pub(super) fn build_architecture_doc(copy: &TemplateCopy) -> BoardDoc {
         ],
         presences: Vec::new(),
         seq: 0,
+        ..BoardDoc::default()
     }
 }
 
@@ -232,6 +233,7 @@ pub(super) fn build_journey_doc(_copy: &TemplateCopy) -> BoardDoc {
         ],
         presences: Vec::new(),
         seq: 0,
+        ..BoardDoc::default()
     }
 }
 
@@ -310,6 +312,7 @@ pub(super) fn build_quadrant_doc(_copy: &TemplateCopy) -> BoardDoc {
         ],
         presences: Vec::new(),
         seq: 0,
+        ..BoardDoc::default()
     }
 }
 
@@ -363,5 +366,6 @@ pub(super) fn build_comparison_doc(_copy: &TemplateCopy) -> BoardDoc {
         ],
         presences: Vec::new(),
         seq: 0,
+        ..BoardDoc::default()
     }
 }

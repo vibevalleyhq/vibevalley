@@ -2,15 +2,16 @@ use std::collections::HashMap;
 
 use crate::diagram::RenderContext;
 use crate::diagram::common::{runs_across, turn_to_fit};
-use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, shift_layout};
+use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
 use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr, xy_attrs};
 use crate::svg::cluster::{Crossings, mark_crossings};
-use crate::svg::edges::{EdgePath, Fill, FillRelation, casing, casings_svg, edge_label_svg, fill_under, marker, marker_trim, route_path};
+use crate::svg::edges::{EdgePath, Fill, FillRelation, append_edge_layers, casing, edge_label_svg, fill_under, marker, marker_trim, route_path};
+use crate::svg::graph_render::{frame_compound_layout, hollow_on};
 use crate::svg::ink::{extract_css_prop, ink, ink_fill, paints};
 use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, resolve_style, sets_fill};
-use crate::svg::title::title_label;
+use crate::svg::title::title_svg;
 use crate::text::label::{Label, layout_label};
 use crate::{IconResolver, Rendered};
 
@@ -197,16 +198,6 @@ fn mark(marker_type: &str, tip: (f64, f64), dir: (f64, f64), color: &str, stroke
     }
 }
 
-fn hollow_on(marks: &str, fill_shape: &str, theme: &SvgTheme) -> String {
-    if let Some(color) = extract_css_prop(fill_shape, "fill").map(str::trim)
-        && !color.is_empty()
-    {
-        let needle = format!(r#" fill="{}""#, theme.bg());
-        return marks.replace(&needle, &format!(r#" fill="{color}""#));
-    }
-    marks.to_string()
-}
-
 fn figure(view: &View, theme: &SvgTheme, icons: Option<&IconResolver<'_>>) -> String {
     let node = &view.node;
     let shape = &view.style.shape;
@@ -317,7 +308,6 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
     let size = ctx.options.font_size.unwrap_or(16.0);
     let small = (size * 0.875).round();
     let tiny = (size * 0.8125).round();
-    let pad = ctx.options.padding.unwrap_or(8.0);
     let root_dir = if turned { Dir::TB } else { direction(Some(model.direction.as_str())) };
     let sideways = root_dir == Dir::LR || root_dir == Dir::RL;
     let shape_attrs = ctx.theme.shape_attrs();
@@ -495,14 +485,7 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
         },
     );
 
-    let title = title_label(model.title.as_deref(), ctx.measurer, size, 4000.0);
-    let title_height = if title.height > 0.0 { title.height + 12.0 } else { 0.0 };
-    let inner = layout.width.max(title.width);
-    let ox = pad + (inner - layout.width) / 2.0;
-    let oy = pad + title_height;
-    shift_layout(&mut cnodes, &mut cedges, ox, oy);
-    let width = (inner + 2.0 * pad).ceil();
-    let height = (layout.height + title_height + 2.0 * pad).ceil();
+    let framed = frame_compound_layout(&mut cnodes, &mut cedges, &layout, model.title.as_deref(), size, 4000.0, ctx);
 
     let mut crossings: Crossings = HashMap::new();
     for e in &cedges {
@@ -866,7 +849,7 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
             mark(end_type, (path.ex, path.ey), (path.edx, path.edy), &color, "none", bg),
         );
         let marks_final = match (inside_fill, &over_ink) {
-            (Some(fill), Some(_)) => hollow_on(&marks, &fill.shape, ctx.theme),
+            (Some(fill), Some(_)) => hollow_on(&marks, &fill.shape, ctx.theme.bg()),
             _ => marks,
         };
         let stroke_override = over_ink.as_deref().map_or_else(String::new, |c| format!(r#" stroke="{c}""#));
@@ -902,24 +885,14 @@ fn draw(model: &UsecaseModel, ctx: &RenderContext<'_>, turned: bool) -> Rendered
         }
     }
 
-    let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
-    let mut content = label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, None);
+    let mut content = title_svg(&framed.title, framed.width / 2.0, framed.pad + framed.title.height / 2.0, ctx.theme, None);
     push_group(&mut content, "pele-clusters", &clusters);
-    content.push_str(&casings_svg(&casings, ctx.theme));
-    if !edges_out.is_empty() {
-        content.push_str(&format!(
-            r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round">{edges_out}</g>"#,
-            ctx.theme.line(),
-        ));
-    }
-    if !labels_out.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small)));
-    }
+    append_edge_layers(&mut content, &casings, &edges_out, "", &labels_out, Some(small), ctx.theme);
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
     ctx.finish(
         "usecase",
-        (width, height, size),
+        (framed.width, framed.height, size),
         (
             (!model.acc_title.is_empty()).then_some(model.acc_title.as_str()),
             (!model.acc_descr.is_empty()).then_some(model.acc_descr.as_str()),

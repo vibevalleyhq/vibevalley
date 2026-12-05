@@ -1,694 +1,62 @@
-import { computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { computed, effect, PanResponder, Scroll, Text, untracked, View, type ViewRef } from "nsh";
 import { MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
+import type { DocBlock } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import { Region } from "../../../design/layout";
-import type { Picture } from "../../../design/Lightbox";
 import { Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, useAgents } from "../../../infra/query";
-import { docListOrdinals } from "../../../infra/rich";
-import { createContext, useContext } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
 import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
 import { suggestionDiffLines } from "../suggestionDiff";
-import { HostedBaseEmbed } from "./baseEmbedHost";
-import {
-  type RegisterCaretResolver,
-  type BlockEditorTelemetryPatch,
-  type FocusRequest,
-  childIndentClass,
-  isCardLikeBlock,
-  outerBlockSpacingClass,
-} from "./blockEditorShared";
+import { childIndentClass, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
 import {
   addTableColumn,
   addTableRow,
-  type BlockDropTarget,
-  type BlockFocusTarget,
   type BlockSuggestionDiff,
   type BlockType,
   columnsOf,
-  deleteBlockById,
   extractBlockTitle,
   findBlockById,
   isTurnIntoActive,
   makeBlockId,
   moveBlockToDropTarget,
-  replaceBlockById,
   resetColumnsRatio,
   setColumnsCount,
   slashCommandLabel,
   TURN_INTO_OPTIONS,
   turnBlockInto,
 } from "./docOps";
-import { DollyMotionBlockView } from "./DollyMotionBlockView";
-import {
-  BaseEmbedBlockView,
-  ChartBlockView,
-  CompareBlockView,
-  DiagramBlockView,
-  IssueCardBlockView,
-  IssueListBlockView,
-  KpiBlockView,
-  MediaBlockView,
-  PreviewBlockView,
-} from "./EmbedBlocks";
-import { HeadingBlockView, TodoBlockView } from "./HeadingTodoBlocks";
 import { DocMenuItem } from "./inlineSlash";
-import { ListItemBlockView, QuoteBlockView } from "./ListQuoteBlocks";
-import type { DocAnnotationIndex, DocAnnotationRef } from "./mediaAnnotationModel";
-import { ProseBlockView } from "./ProseBlockView";
-import { RichEmbedBlockView } from "./RichEmbedBlockView";
 import { RichInlineBlockBridgeContext, type RichInlineBlockBridge } from "./RichInlineField";
-import {
-  BookmarkBlockView,
-  CalloutBlockView,
-  CodeBlockView,
-  ColumnsBlockView,
-  MathBlockView,
-  PageBreakBlockView,
-  TableBlockView,
-  TocBlockView,
-  ToggleBlockView,
-} from "./StructuredBlocks";
-import { SvgArtifactBlockView } from "./SvgArtifactBlockView";
-import { WidgetBlockView } from "./WidgetBlockView";
 
 export type { BlockEditorProbeSnapshot, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 
-export interface BlockDocContextValue {
-  readonly allBlocks: () => readonly DocBlock[];
-  readonly slideIndices: () => ReadonlyMap<string, number>;
-  readonly note: () => Note | undefined;
-  readonly notes: () => readonly Note[];
-  readonly issues: () => readonly Issue[];
-  readonly focusedBlockId: () => string | undefined;
-  readonly focusRequest: () => FocusRequest | undefined;
-  readonly highlightedBlockId: () => string | undefined;
-  readonly isSelected: (id: string) => boolean;
-  readonly dropTarget: () => BlockDropTarget | undefined;
-  readonly suggestionFor: (id: string) => BlockSuggestionDiff | undefined;
-  readonly presences: () => readonly NotePresence[] | undefined;
-  readonly compactGutter: () => boolean;
-  readonly titleEchoBlockId: () => string | undefined;
-  readonly outlineShown: () => boolean;
-  readonly annotationIndex: () => DocAnnotationIndex | undefined;
-  readonly selectedAnnotationId: () => string | undefined;
-  readonly highlightedBaseRowId: () => string | undefined;
-  readonly getGapFromPrevBlockBottom: (blockId: string) => number;
-  readonly onFocusBlock: (id: string) => void;
-  readonly onRequestFocus: (target: BlockFocusTarget) => void;
-  readonly onFocusAdjacent: (id: string, dir: "prev" | "next") => void;
-  readonly onExtendSelection: (blockId: string, dir: "prev" | "next") => void;
-  readonly onSplitBlock: (id: string, selStart: number, selEnd: number) => void;
-  readonly onMergeBackward: (id: string) => void;
-  readonly onSplitListItem: (id: string, beforeMarkdown: string, afterMarkdown: string) => void;
-  readonly onIndentBlock: (id: string, outdent: boolean) => void;
-  readonly onPopupOpen: (id: string, open: boolean) => void;
-  readonly onUpdateBlock: (id: string, next: DocBlock) => void;
-  readonly onReplaceDoc?: ((nextBlocks: readonly DocBlock[]) => void) | undefined;
-  readonly onInsertBefore?: ((beforeId: string, newBlock: DocBlock) => void) | undefined;
-  readonly onInsertAfter: (afterId: string, newBlock: DocBlock) => void;
-  readonly onMoveBlock: (id: string, direction: "up" | "down") => void;
-  readonly onDuplicateBlock: (id: string) => void;
-  readonly onDeleteBlock: (id: string) => void;
-  readonly onPasteMarkdownBlocks: (blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void;
-  readonly onRegisterCaretResolver: RegisterCaretResolver;
-  readonly onUndoFallback: () => boolean;
-  readonly onRedoFallback: () => boolean;
-  readonly onStartDragBlock: (blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => void;
-  readonly onSelectBlockPress: (blockId: string, shiftKey: boolean) => void;
-  readonly onRemoveColumn: (columnsBlockId: string, colIdx: number) => void;
-  readonly onUnstackColumns: (columnsBlockId: string) => void;
-  readonly onBlockLayout: (blockId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void;
-  readonly onColumnLayout: (columnId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void;
-  readonly onAcceptSuggestion: (suggestionId: SuggestionId) => void;
-  readonly onRejectSuggestion: (suggestionId: SuggestionId) => void;
-  readonly hasCreateIssueFromBlock: () => boolean;
-  readonly onCreateIssueFromBlock: (title: string, blockId: string) => Promise<IssueId | undefined>;
-  readonly onOpenNote: (id: NoteId) => void;
-  readonly onOpenIssue: (id: IssueId) => void;
-  readonly onScrollToBlock: (blockId: string) => void;
-  readonly onOpenLightbox: (pic: Picture) => void;
-  readonly onOpenMediaLightbox: (blockId: string) => void;
-  readonly onSelectAnnotation: (blockId: string, annId: string | undefined, baseRowId?: string) => void;
-  readonly onJumpToBaseRow: (rowId: string, annId: string) => void;
-  readonly onSelectReviewRow: (rowId: string, ref?: DocAnnotationRef) => void;
-  readonly onCreateIssueFromAnnotation: (ann: MediaAnnotation, blockId: string) => Promise<IssueId | undefined>;
-  readonly onRequestAiImage: (afterBlockId: string) => void;
-  readonly onEditorTelemetry: (patch: BlockEditorTelemetryPatch) => void;
-}
-
-export const BlockDocContext = createContext<BlockDocContextValue | undefined>(undefined);
-
-function useBlockDocContext(): BlockDocContextValue {
-  const ctx = useContext(BlockDocContext);
-  if (!ctx) throw new Error("BlockItem must be rendered inside BlockDocContext.Provider");
-  return ctx;
-}
-
-interface BlockItemProps {
-  readonly block: DocBlock;
-  readonly prevBlock?: DocBlock | undefined;
-  readonly depth?: number | undefined;
-  /** This block's number in a numbered list among its siblings (`docListOrdinals`); 0 or absent when it has none. */
-  readonly ordinal?: number | undefined;
-  readonly embedded?: boolean | undefined;
-}
+import { BlockDocContext, useBlockDocContext, type BlockItemProps } from "./blockDocContext";
+export { BlockDocContext, type BlockItemProps };
 
 const menuPopupClass = `min-w-52 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
 
-const MAX_MEDIA_ROW_COLUMNS = 4;
-const activeMediaDragId = signal<string | undefined>(undefined);
-type MediaDropSide = "left" | "right" | "before" | "after";
-const activeMediaDropPreview = signal<{ readonly targetId: string; readonly side: MediaDropSide } | undefined>(undefined);
-
-interface DropBox {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-const dropTargetRefs = new Map<string, () => ViewRef | undefined>();
-const measuredDropBoxes = new Map<string, DropBox>();
-
-function refreshDropBoxes(): void {
-  for (const [id, getRef] of dropTargetRefs) {
-    const ref = getRef();
-    if (!ref) continue;
-    void ref.measure().then(
-      (m) => {
-        if (m) {
-          measuredDropBoxes.set(id, {
-            x: m.pagePosition.x,
-            y: m.pagePosition.y,
-            width: m.bounds.size.width,
-            height: m.bounds.size.height,
-          });
-        }
-      },
-      () => {},
-    );
-  }
-}
-
-function hitMediaDropTarget(
-  draggedId: string,
-  pageX: number,
-  pageY: number,
-  blocks: readonly DocBlock[],
-): { readonly targetId: string; readonly side: MediaDropSide } | undefined {
-  let columnsMatch: { readonly targetId: string; readonly side: MediaDropSide } | undefined;
-  let verticalFallback: { readonly targetId: string; readonly side: "before" | "after" } | undefined;
-  for (const [targetId, box] of measuredDropBoxes) {
-    if (targetId === draggedId) continue;
-    if (pageY < box.y - 4 || pageY > box.y + box.height + 4) continue;
-    if (pageX < box.x - 8 || pageX > box.x + box.width + 8) continue;
-    const targetBlock = findBlockById(blocks, targetId);
-    if (!targetBlock) continue;
-    const edgeW = Math.max(36, Math.min(72, box.width * 0.28));
-    const verticalSide: "before" | "after" = pageY < box.y + box.height / 2 ? "before" : "after";
-    if (targetBlock.type === "media") {
-      if (pageX >= box.x && pageX <= box.x + edgeW) return { targetId, side: "left" };
-      if (pageX >= box.x + box.width - edgeW && pageX <= box.x + box.width + 8) return { targetId, side: "right" };
-      return { targetId, side: verticalSide };
-    }
-    if (targetBlock.type === "columns") {
-      const remainingCols = columnsOf(targetBlock).filter((col) => (col.children ?? []).some((cb) => cb.id !== draggedId));
-      if (remainingCols.length > 0 && remainingCols.length < MAX_MEDIA_ROW_COLUMNS) {
-        if (pageX >= box.x && pageX <= box.x + edgeW) columnsMatch = { targetId, side: "left" };
-        else if (pageX >= box.x + box.width - edgeW && pageX <= box.x + box.width + 8) columnsMatch = { targetId, side: "right" };
-      }
-      if (pageY <= box.y + 8) verticalFallback ??= { targetId, side: "before" };
-      else if (pageY >= box.y + box.height - 8) verticalFallback ??= { targetId, side: "after" };
-      continue;
-    }
-    verticalFallback ??= { targetId, side: verticalSide };
-  }
-  return columnsMatch ?? verticalFallback;
-}
-
-function pruneMediaColumns(blocks: readonly DocBlock[]): DocBlock[] {
-  const out: DocBlock[] = [];
-  for (const b of blocks) {
-    if (b.type === "columns") {
-      const cols = columnsOf(b);
-      const nonEmpty = cols.filter((c) => (c.children ?? []).length > 0);
-      if (nonEmpty.length === 0) continue;
-      if (nonEmpty.length === 1 && nonEmpty[0] !== undefined) {
-        out.push(...(nonEmpty[0].children ?? []));
-        continue;
-      }
-      out.push(nonEmpty.length === cols.length ? b : { ...b, children: nonEmpty });
-      continue;
-    }
-    if (b.children) {
-      out.push({ ...b, children: pruneMediaColumns(b.children) });
-      continue;
-    }
-    out.push(b);
-  }
-  return out;
-}
-
-export function arrangeMediaBlocksSideBySide(blocks: readonly DocBlock[], draggedId: string, targetId: string, side: "left" | "right"): DocBlock[] {
-  if (draggedId === targetId) return [...blocks];
-  const draggedBlock = findBlockById(blocks, draggedId);
-  const targetBlock = findBlockById(blocks, targetId);
-  if (!draggedBlock || !targetBlock || draggedBlock.type === "columns") return [...blocks];
-
-  if (targetBlock.type === "columns") {
-    const remainingCols = columnsOf(targetBlock)
-      .map((col) => ({ ...col, children: (col.children ?? []).filter((cb) => cb.id !== draggedId) }))
-      .filter((col) => col.children.length > 0);
-    if (remainingCols.length === 0 || remainingCols.length >= MAX_MEDIA_ROW_COLUMNS) {
-      return [...blocks];
-    }
-    const withoutDragged = deleteBlockById(blocks, draggedId);
-    const newCol: DocBlock = { id: makeBlockId("col"), type: "column", children: [draggedBlock] };
-    const nextCols = side === "left" ? [newCol, ...remainingCols] : [...remainingCols, newCol];
-    const replaced = replaceBlockById(withoutDragged, targetBlock.id, () => ({
-      ...targetBlock,
-      children: nextCols,
-    }));
-    return pruneMediaColumns(replaced);
-  }
-
-  const moved = moveBlockToDropTarget(blocks, draggedId, {
-    kind: side === "left" ? "column-left" : "column-right",
-    targetBlockId: targetId,
-  });
-  return pruneMediaColumns(moved);
-}
-
-function renderChildBlocks(children: () => readonly DocBlock[], parentDepth: () => number): JSX.Element {
-  const ordinals = computed(() => docListOrdinals(children()));
-  return (
-    <Each of={children()} key={(child) => child.id}>
-      {(child, idx) => (
-        <BlockItem block={child()} prevBlock={children()[idx() - 1]} ordinal={ordinals()[idx()] ?? 0} depth={parentDepth() + 1} embedded={false} />
-      )}
-    </Each>
-  );
-}
-
-/** Toggles and column rows lay out their own `children`; every other block shows them indented below itself. */
-function laysOutOwnChildren(type: BlockType): boolean {
-  return type === "toggle" || type === "columns" || type === "column";
-}
-
-function renderBlockContent(blockType: BlockType, props: BlockItemProps, ctx: BlockDocContextValue): JSX.Element {
-  switch (blockType) {
-    case "prose":
-      return (
-        <If when={props.block.type === "prose" ? props.block : undefined}>
-          {(b) => (
-            <ProseBlockView
-              block={b()}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focused={ctx.focusedBlockId() === b().id}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
-              onSplit={(s, e) => ctx.onSplitBlock(b().id, s, e)}
-              onMergeBackward={() => ctx.onMergeBackward(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
-              onDelete={() => ctx.onDeleteBlock(b().id)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-              onRequestAiImage={ctx.onRequestAiImage}
-              onEditorTelemetry={ctx.onEditorTelemetry}
-            />
-          )}
-        </If>
-      );
-    case "heading":
-      return (
-        <If when={props.block.type === "heading" ? props.block : undefined}>
-          {(b) => (
-            <HeadingBlockView
-              block={b()}
-              echoesTitle={ctx.titleEchoBlockId() === b().id}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focused={ctx.focusedBlockId() === b().id}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
-              onSplit={(s, e) => ctx.onSplitBlock(b().id, s, e)}
-              onMergeBackward={() => ctx.onMergeBackward(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-              onEditorTelemetry={ctx.onEditorTelemetry}
-            />
-          )}
-        </If>
-      );
-    case "bulleted":
-    case "numbered":
-      return (
-        <If when={props.block.type === "bulleted" || props.block.type === "numbered" ? props.block : undefined}>
-          {(b) => (
-            <ListItemBlockView
-              block={b()}
-              ordinal={props.ordinal ?? 0}
-              depth={props.depth ?? 0}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focused={ctx.focusedBlockId() === b().id}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
-              onSplit={(before, after) => ctx.onSplitListItem(b().id, before, after)}
-              onMergeBackward={() => ctx.onMergeBackward(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-              onEditorTelemetry={ctx.onEditorTelemetry}
-            />
-          )}
-        </If>
-      );
-    case "todo":
-      return (
-        <If when={props.block.type === "todo" ? props.block : undefined}>
-          {(b) => (
-            <TodoBlockView
-              block={b()}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focused={ctx.focusedBlockId() === b().id}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
-              onSplit={(before, after) => ctx.onSplitListItem(b().id, before, after)}
-              onMergeBackward={() => ctx.onMergeBackward(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-              onEditorTelemetry={ctx.onEditorTelemetry}
-            />
-          )}
-        </If>
-      );
-    case "quote":
-      return (
-        <If when={props.block.type === "quote" ? props.block : undefined}>
-          {(b) => (
-            <QuoteBlockView
-              block={b()}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focused={ctx.focusedBlockId() === b().id}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onFocusAdjacent={(dir) => ctx.onFocusAdjacent(b().id, dir)}
-              onMergeBackward={() => ctx.onMergeBackward(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onReplace={(next) => ctx.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-              onEditorTelemetry={ctx.onEditorTelemetry}
-            />
-          )}
-        </If>
-      );
-    case "divider":
-      return (
-        <View testID={`doc-divider-${props.block.id}`} class="py-3">
-          <View class="h-px w-full bg-line" />
-        </View>
-      );
-    case "toggle":
-      return (
-        <If when={props.block.type === "toggle" ? props.block : undefined}>
-          {(b) => (
-            <ToggleBlockView
-              block={b()}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onAddChild={() => {
-                const child: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
-                ctx.onUpdateBlock(b().id, { ...b(), collapsed: false, children: [child, ...(b().children ?? [])] });
-                ctx.onRequestFocus({ blockId: child.id, caret: "start" });
-              }}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-              renderChildren={(children) => renderChildBlocks(children, () => props.depth ?? 0)}
-            />
-          )}
-        </If>
-      );
-    case "callout":
-      return (
-        <If when={props.block.type === "callout" ? props.block : undefined}>
-          {(b) => (
-            <CalloutBlockView
-              block={b()}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focused={ctx.focusedBlockId() === b().id}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => ctx.onInsertAfter(b().id, nb)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-            />
-          )}
-        </If>
-      );
-    case "code":
-      return (
-        <If when={props.block.type === "code" ? props.block : undefined}>
-          {(b) => (
-            <CodeBlockView
-              block={b()}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-            />
-          )}
-        </If>
-      );
-    case "table":
-      return (
-        <If when={props.block.type === "table" ? props.block : undefined}>
-          {(b) => (
-            <TableBlockView
-              block={b()}
-              notes={ctx.notes()}
-              issues={ctx.issues()}
-              focusRequest={ctx.focusRequest()}
-              onFocus={() => ctx.onFocusBlock(b().id)}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onOpenNote={ctx.onOpenNote}
-              onOpenIssue={ctx.onOpenIssue}
-            />
-          )}
-        </If>
-      );
-    case "bookmark":
-      return (
-        <If when={props.block.type === "bookmark" ? props.block : undefined}>
-          {(b) => <BookmarkBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "toc":
-      return (
-        <If when={props.block.type === "toc" ? props.block : undefined}>
-          {(b) => (
-            <TocBlockView
-              block={b()}
-              allBlocks={ctx.allBlocks()}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onScrollToBlock={ctx.onScrollToBlock}
-              outlineShown={ctx.outlineShown()}
-            />
-          )}
-        </If>
-      );
-    case "math":
-      return (
-        <If when={props.block.type === "math" ? props.block : undefined}>
-          {(b) => <MathBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "svgArtifact":
-      return (
-        <If when={props.block.type === "svgArtifact" ? props.block : undefined}>
-          {(b) => <SvgArtifactBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "embed":
-      return (
-        <If when={props.block.type === "embed" ? props.block : undefined}>
-          {(b) => <RichEmbedBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "motionScene":
-      return (
-        <If when={props.block.type === "motionScene" ? props.block : undefined}>
-          {(b) => <DollyMotionBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "widget":
-      return (
-        <If when={props.block.type === "widget" ? props.block : undefined}>
-          {(b) => <WidgetBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "columns":
-      return (
-        <If when={props.block.type === "columns" ? props.block : undefined}>
-          {(b) => {
-            const dropCol = () => {
-              const dt = ctx.dropTarget();
-              return dt?.kind === "into-column" ? dt.columnId : undefined;
-            };
-            return (
-              <ColumnsBlockView
-                block={b()}
-                dropColumnId={dropCol()}
-                onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-                onRemoveColumn={(cIdx) => ctx.onRemoveColumn(b().id, cIdx)}
-                onUnstack={() => ctx.onUnstackColumns(b().id)}
-                onColumnLayout={ctx.onColumnLayout}
-                renderChildren={(children) => renderChildBlocks(children, () => props.depth ?? 0)}
-              />
-            );
-          }}
-        </If>
-      );
-    case "column":
-      return renderChildBlocks(
-        () => props.block.children ?? [],
-        () => props.depth ?? 0,
-      );
-    case "pageBreak":
-      return (
-        <If when={props.block.type === "pageBreak" ? props.block : undefined}>
-          {(b) => <PageBreakBlockView block={b()} slideIndex={ctx.slideIndices().get(b().id) ?? 2} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "kpi":
-      return (
-        <If when={props.block.type === "kpi" ? props.block : undefined}>
-          {(b) => <KpiBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "chart":
-      return (
-        <If when={props.block.type === "chart" ? props.block : undefined}>
-          {(b) => <ChartBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "diagram":
-      return (
-        <If when={props.block.type === "diagram" ? props.block : undefined}>
-          {(b) => <DiagramBlockView block={b()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "compare":
-      return (
-        <If when={props.block.type === "compare" ? props.block : undefined}>
-          {(b) => (
-            <CompareBlockView
-              block={b()}
-              issues={ctx.issues()}
-              selectedAnnotationId={ctx.selectedAnnotationId()}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onSelectAnnotation={(annId, rowId) => ctx.onSelectAnnotation(b().id, annId, rowId)}
-              onJumpToBaseRow={ctx.onJumpToBaseRow}
-              onOpenIssue={ctx.onOpenIssue}
-              onCreateIssueFromAnnotation={ctx.hasCreateIssueFromBlock() ? ctx.onCreateIssueFromAnnotation : undefined}
-              onOpenLightbox={ctx.onOpenLightbox}
-            />
-          )}
-        </If>
-      );
-    case "media":
-      return (
-        <If when={props.block.type === "media" ? props.block : undefined}>
-          {(b) => (
-            <MediaBlockView
-              block={b()}
-              issues={ctx.issues()}
-              selectedAnnotationId={ctx.selectedAnnotationId()}
-              onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-              onSelectAnnotation={(annId, rowId) => ctx.onSelectAnnotation(b().id, annId, rowId)}
-              onJumpToBaseRow={ctx.onJumpToBaseRow}
-              onOpenIssue={ctx.onOpenIssue}
-              onCreateIssueFromAnnotation={ctx.hasCreateIssueFromBlock() ? ctx.onCreateIssueFromAnnotation : undefined}
-              onOpenMediaLightbox={ctx.onOpenMediaLightbox}
-              onOpenLightbox={ctx.onOpenLightbox}
-            />
-          )}
-        </If>
-      );
-    case "preview":
-      return (
-        <If when={props.block.type === "preview" ? props.block : undefined}>
-          {(b) => <PreviewBlockView block={b()} note={ctx.note()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "baseEmbed":
-      return (
-        <If when={props.block.type === "baseEmbed" ? props.block : undefined}>
-          {(b) => (
-            <HostedBaseEmbed noteId={b().noteId}>
-              <BaseEmbedBlockView
-                block={b()}
-                notes={ctx.notes()}
-                issues={ctx.issues()}
-                highlightedRowId={ctx.highlightedBaseRowId()}
-                annotationByRowId={ctx.annotationIndex()?.byBaseRowId}
-                annotationById={ctx.annotationIndex()?.byAnnotationId}
-                onUpdate={(next) => ctx.onUpdateBlock(b().id, next)}
-                onOpenNote={ctx.onOpenNote}
-                onOpenIssue={ctx.onOpenIssue}
-                onSelectReviewRow={ctx.onSelectReviewRow}
-              />
-            </HostedBaseEmbed>
-          )}
-        </If>
-      );
-    case "issueCard":
-      return (
-        <If when={props.block.type === "issueCard" ? props.block : undefined}>
-          {(b) => <IssueCardBlockView block={b()} issues={ctx.issues()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} onOpenIssue={ctx.onOpenIssue} />}
-        </If>
-      );
-    case "issueList":
-      return (
-        <If when={props.block.type === "issueList" ? props.block : undefined}>
-          {(b) => <IssueListBlockView block={b()} issues={ctx.issues()} onUpdate={(next) => ctx.onUpdateBlock(b().id, next)} onOpenIssue={ctx.onOpenIssue} />}
-        </If>
-      );
-  }
-}
+import { laysOutOwnChildren, renderBlockContent, renderChildBlocks } from "./BlockContentRenderer";
+import {
+  activeMediaDragId,
+  activeMediaDropPreview,
+  arrangeMediaBlocksSideBySide,
+  dropTargetRefs,
+  hitMediaDropTarget,
+  MAX_MEDIA_ROW_COLUMNS,
+  measuredDropBoxes,
+  type MediaDropSide,
+  refreshDropBoxes,
+} from "./mediaDropLayout";
+export { arrangeMediaBlocksSideBySide };
 
 function gutterTopClass(block: DocBlock, compact: boolean): string {
   // A column's first child hangs its handles where the columns block's own would sit, so those move up beside its floating controls.
@@ -1231,6 +599,7 @@ export function BlockItem(props: BlockItemProps) {
                 untracked(() => props.block.type),
                 props,
                 ctx,
+                BlockItem,
               )
             }
           </Keyed>
@@ -1265,6 +634,7 @@ export function BlockItem(props: BlockItemProps) {
               class={`min-w-0 gap-0 ${childIndentClass}`}
             >
               {renderChildBlocks(
+                BlockItem,
                 () => props.block.children ?? [],
                 () => props.depth ?? 0,
               )}

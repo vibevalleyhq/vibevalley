@@ -1,13 +1,4 @@
-mod board_file;
-mod decode;
-mod encode;
 mod json_canvas;
-mod wire;
 
-pub use board_file::board_file_entries;
-pub use decode::{decode_board_entries, decode_element, decode_meta, decode_presence, decode_presences_json, decode_presences_wire, merge_live_presences};
-pub use encode::{
-    encode_element_delete, encode_element_json, encode_element_patch, encode_element_value, encode_element_write, encode_meta_write, encode_presence_write,
-};
 pub use json_canvas::import_json_canvas;
-pub use wire::{CodecError, WhiteboardEntry, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput, WirePresence};
+pub use vibevalley_note::canvas::codec::*;

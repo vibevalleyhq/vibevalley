@@ -2,7 +2,6 @@ import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type HostRailProject, type HostRailRunningState, type HostRailTab, type RepoSummary, type SliceMap } from "@vibevalley/protocol";
 
 import { coreBridge } from "../../infra/rich";
-import { worktreeShortHash } from "../chrome";
 import type { GitWorktree } from "../GitPanel";
 import type { RepoDetailTarget } from "../RepoDetailPanel";
 
@@ -109,40 +108,8 @@ export function summarizeRepo(repo: RepoNode): RailTally {
 }
 
 export function disambiguatorMap(repos: RepoNode[]): Map<string, string> {
-  const native = coreBridge()?.disambiguateRepoPaths;
-  if (native) {
-    return new Map(native(repos.map((r) => ({ name: r.name, path: r.path }))).map((e) => [e.path, e.hint]));
-  }
-  const byName = new Map<string, RepoNode[]>();
-  for (const r of repos) {
-    const list = byName.get(r.name) ?? [];
-    list.push(r);
-    byName.set(r.name, list);
-  }
-  const result = new Map<string, string>();
-  for (const [, group] of byName) {
-    if (group.length < 2) continue;
-    const parents = group.map((r) => {
-      const segs = r.path.split("/").filter(Boolean);
-      return segs.length >= 2 ? segs[segs.length - 2] : r.path;
-    });
-    const parentCounts = new Map<string, number>();
-    for (const parent of parents) {
-      parentCounts.set(parent, (parentCounts.get(parent) ?? 0) + 1);
-    }
-    for (let i = 0; i < group.length; i++) {
-      const r = group[i];
-      const parent = parents[i];
-      if ((parentCounts.get(parent) ?? 0) > 1) {
-        const segs = r.path.split("/").filter(Boolean);
-        const hint = segs.length >= 3 ? `${segs[segs.length - 3]}/${segs[segs.length - 2]}` : parent;
-        result.set(r.path, hint);
-      } else {
-        result.set(r.path, parent);
-      }
-    }
-  }
-  return result;
+  const entries = coreBridge()?.disambiguateRepoPaths?.(repos.map((r) => ({ name: r.name, path: r.path }))) ?? [];
+  return new Map(entries.map((e) => [e.path, e.hint]));
 }
 
 export function formatTabTooltip(tab: RailTab, group: WorktreeGroup): string {
@@ -221,9 +188,8 @@ export function buildRepoTree(args: {
     byPath.set(normPath(proj.path), proj);
   }
 
-  const nativeProject = coreBridge()?.projectSidebarTree;
-  if (nativeProject) {
-    const projected = nativeProject(
+  const projected =
+    coreBridge()?.projectSidebarTree?.(
       projects.map((p) => ({
         id: p.id,
         name: p.name,
@@ -237,197 +203,29 @@ export function buildRepoTree(args: {
       [...issues],
       gitWorktrees ? gitWorktrees.map((w) => ({ path: w.path, branch: w.branch ?? null, main: w.main })) : null,
       curPath,
-    );
-    return projected.map((node) => ({
-      ...(node.projectId !== undefined && node.projectId !== null ? { projectId: node.projectId } : {}),
-      name: node.name,
-      path: node.path,
-      ...(node.branch !== undefined ? { branch: node.branch } : {}),
-      active: node.active,
-      vibevalley: node.vibevalley,
-      groups: node.groups.map((g) => ({
-        id: g.id,
-        label: g.label,
-        ...(g.branch !== undefined ? { branch: g.branch } : {}),
-        path: g.path,
-        isMain: g.isMain,
-        active: g.active,
-        ...(g.sessionAgent !== undefined && g.sessionAgent !== null ? { sessionAgent: g.sessionAgent } : {}),
-        sessionRunning: g.sessionRunning,
-        ...(g.agentName !== undefined && g.agentName !== null ? { agentName: g.agentName } : {}),
-        ...(g.issueLabel !== undefined && g.issueLabel !== null ? { issueLabel: g.issueLabel } : {}),
-        ...(g.shortHash !== undefined && g.shortHash !== null ? { shortHash: g.shortHash } : {}),
-        tabs: byPath.get(g.path)?.tabs ?? [],
-      })),
-    }));
-  }
-
-  const worktreePaths = new Set<string>();
-  const worktreeOwnerByPath = new Map<string, string>();
-  for (const proj of projects) {
-    const mainPath = proj.mainRoot ? normPath(proj.mainRoot) : normPath(proj.path);
-    for (const w of proj.worktrees ?? []) {
-      if (!w.main && w.path) {
-        const wp = normPath(w.path);
-        worktreePaths.add(wp);
-        if (mainPath) worktreeOwnerByPath.set(wp, mainPath);
-      }
-    }
-    if (proj.mainRoot && normPath(proj.mainRoot) !== normPath(proj.path)) {
-      const pp = normPath(proj.path);
-      worktreePaths.add(pp);
-      worktreeOwnerByPath.set(pp, normPath(proj.mainRoot));
-    }
-  }
-
-  const roots: { name: string; path: string }[] = [];
-  const seenRoots = new Set<string>();
-
-  for (const proj of projects) {
-    const mainPath = proj.mainRoot ? normPath(proj.mainRoot) : normPath(proj.path);
-    if (!mainPath || seenRoots.has(mainPath)) continue;
-    if (!proj.mainRoot && worktreePaths.has(mainPath)) continue;
-    const name = mainPath.split("/").pop() || proj.name;
-    roots.push({ name, path: mainPath });
-    seenRoots.add(mainPath);
-  }
-
-  for (const r of vvRepos) {
-    const rp = normPath(r.path);
-    if (!rp || seenRoots.has(rp)) continue;
-    roots.push({ name: r.name, path: rp });
-    seenRoots.add(rp);
-  }
-
-  const vvPaths = new Set(vvRepos.map((r) => normPath(r.path)));
-  const repoPathByName = repoPathsByName(vvRepos);
-  const issueMap = new Map(issues.map((i) => [i.id, i]));
-
-  return roots.map((root) => {
-    const mainProj = byPath.get(root.path);
-    const mainSession = sessions.find((s) => {
-      if (s.freeUser === true || s.orchestrator === true || s.phase._tag === "closed") return false;
-      if (!belongsTo(root.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd)) return false;
-      const cwd = normPath(s.cwd);
-      return !cwd || cwd === root.path;
-    });
-    const defaultTabs: RailTab[] = mainProj?.tabs ?? [];
-    const defaultGroup: WorktreeGroup = {
-      id: `main:${root.path}`,
-      label: mainProj?.branch || "main",
-      branch: mainProj?.branch,
-      path: root.path,
-      isMain: true,
-      active: curPath === root.path,
-      sessionAgent: mainSession?.runtime,
-      sessionRunning: mainSession?.phase._tag === "working",
-      tabs: defaultTabs,
-    };
-
-    const extraGroups: WorktreeGroup[] = [];
-    const seenGroupPaths = new Set<string>([root.path]);
-
-    const sessionByPath = new Map<string, SidebarSession>();
-    for (const s of sessions) {
-      if (!belongsTo(root.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd)) continue;
-      const wp = normPath(s.cwd);
-      if (!wp || wp === root.path) continue;
-      const prev = sessionByPath.get(wp);
-      if (!prev || (prev.phase._tag === "closed" && s.phase._tag !== "closed")) {
-        sessionByPath.set(wp, s);
-      }
-    }
-
-    for (const s of sessions) {
-      if (s.phase._tag === "closed" || !belongsTo(root.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd)) continue;
-      const wp = normPath(s.cwd);
-      if (!wp || seenGroupPaths.has(wp) || seenRoots.has(wp)) continue;
-      seenGroupPaths.add(wp);
-      const wtProj = byPath.get(wp);
-      const iid = s.issue;
-      const issue = iid ? issueMap.get(iid) : undefined;
-      const branch = wtProj?.branch;
-      const issueLabel = issue ? `#${issue.number} ${issue.title}` : undefined;
-      const agentName = s.name || undefined;
-      const shortHash = worktreeShortHash(branch ?? undefined) ?? worktreeShortHash(wp);
-      const label = agentName && issueLabel ? `${agentName} · ${issueLabel}` : (issueLabel ?? branch ?? (s.brief || agentName || wp));
-      const tabs: RailTab[] = wtProj?.tabs ?? [];
-      extraGroups.push({
-        id: `session:${s.id}`,
-        label,
-        branch,
-        path: wp,
-        isMain: false,
-        active: curPath === wp,
-        sessionAgent: s.runtime,
-        sessionRunning: s.phase._tag === "working",
-        ...(agentName !== undefined ? { agentName } : {}),
-        ...(issueLabel !== undefined ? { issueLabel } : {}),
-        ...(shortHash !== undefined ? { shortHash } : {}),
-        tabs,
-      });
-    }
-
-    const knownWorktrees = mainProj?.worktrees ?? (curPath === root.path ? gitWorktrees : undefined) ?? [];
-    for (const w of knownWorktrees) {
-      const wp = normPath(w.path);
-      if (w.main || !wp || seenGroupPaths.has(wp)) continue;
-      seenGroupPaths.add(wp);
-      const wtProj = byPath.get(wp);
-      const folder = wp.split("/").pop() || wp;
-      const matchedSession = sessionByPath.get(wp);
-      const issue = matchedSession?.issue ? issueMap.get(matchedSession.issue) : undefined;
-      const issueLabel = issue ? `#${issue.number} ${issue.title}` : undefined;
-      const agentName = matchedSession?.name || undefined;
-      const shortHash = worktreeShortHash(w.branch ?? undefined) ?? worktreeShortHash(folder);
-      const label = agentName && issueLabel ? `${agentName} · ${issueLabel}` : (issueLabel ?? agentName ?? w.branch ?? folder);
-      const tabs: RailTab[] = wtProj?.tabs ?? [];
-      extraGroups.push({
-        id: `wt:${wp}`,
-        label,
-        branch: w.branch,
-        path: wp,
-        isMain: false,
-        active: curPath === wp,
-        sessionRunning: matchedSession ? matchedSession.phase._tag === "working" : false,
-        ...(matchedSession ? { sessionAgent: matchedSession.runtime } : {}),
-        ...(agentName !== undefined ? { agentName } : {}),
-        ...(issueLabel !== undefined ? { issueLabel } : {}),
-        ...(shortHash !== undefined ? { shortHash } : {}),
-        tabs,
-      });
-    }
-
-    for (const proj of projects) {
-      const pp = normPath(proj.path);
-      if (proj.mainRoot && normPath(proj.mainRoot) === root.path && !seenGroupPaths.has(pp)) {
-        seenGroupPaths.add(pp);
-        extraGroups.push({
-          id: `proj:${proj.id}`,
-          label: proj.branch || proj.name,
-          branch: proj.branch,
-          path: pp,
-          isMain: false,
-          active: curPath === pp,
-          sessionRunning: false,
-          tabs: proj.tabs ?? [],
-        });
-      }
-    }
-
-    const allGroups = [defaultGroup, ...extraGroups];
-    const repoActive = allGroups.some((g) => g.active);
-
-    return {
-      projectId: mainProj?.id,
-      name: root.name,
-      path: root.path,
-      branch: mainProj?.branch,
-      active: repoActive,
-      groups: allGroups,
-      vibevalley: vvPaths.has(root.path),
-    };
-  });
+    ) ?? [];
+  return projected.map((node) => ({
+    ...(node.projectId !== undefined && node.projectId !== null ? { projectId: node.projectId } : {}),
+    name: node.name,
+    path: node.path,
+    ...(node.branch !== undefined ? { branch: node.branch } : {}),
+    active: node.active,
+    vibevalley: node.vibevalley,
+    groups: node.groups.map((g) => ({
+      id: g.id,
+      label: g.label,
+      ...(g.branch !== undefined ? { branch: g.branch } : {}),
+      path: g.path,
+      isMain: g.isMain,
+      active: g.active,
+      ...(g.sessionAgent !== undefined && g.sessionAgent !== null ? { sessionAgent: g.sessionAgent } : {}),
+      sessionRunning: g.sessionRunning,
+      ...(g.agentName !== undefined && g.agentName !== null ? { agentName: g.agentName } : {}),
+      ...(g.issueLabel !== undefined && g.issueLabel !== null ? { issueLabel: g.issueLabel } : {}),
+      ...(g.shortHash !== undefined && g.shortHash !== null ? { shortHash: g.shortHash } : {}),
+      tabs: byPath.get(g.path)?.tabs ?? [],
+    })),
+  }));
 }
 
 export function buildRepoDetailTarget(args: {

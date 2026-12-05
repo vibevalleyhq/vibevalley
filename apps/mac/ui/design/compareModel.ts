@@ -16,12 +16,12 @@ export function splitMarkdownCompareBlocks(text: string): CompareMarkdownSegment
   return getDesignCoreBridge()?.splitCompareBlocks?.(text) ?? [{ kind: "markdown", text }];
 }
 
-/** Serializes a validated `CompareSpec` into a fenced ` ```compare ` Markdown block via Rust `VvCore` (or plain fence in headless `nsh test`). */
+/** Serializes a validated `CompareSpec` into a fenced ` ```compare ` Markdown block via Rust `VvCore`. */
 export function formatCompareBlock(spec: CompareSpec): string {
-  return getDesignCoreBridge()?.formatCompareBlock?.(spec) ?? `\`\`\`compare\n${JSON.stringify(spec, null, 2)}\n\`\`\``;
+  return getDesignCoreBridge()?.formatCompareBlock?.(spec) ?? "";
 }
 
 /** Returns true when a spec has both Before and After images for dual comparison via Rust `VvCore`. */
 export function isDualCompare(spec: CompareSpec): boolean {
-  return getDesignCoreBridge()?.isDualCompare?.(spec) ?? (spec.before !== undefined && spec.after !== undefined);
+  return getDesignCoreBridge()?.isDualCompare?.(spec) ?? false;
 }

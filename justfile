@@ -149,6 +149,7 @@ mac-build-shell:
 
 [group('mac')]
 mac-tests:
+    cargo build -q -p vibevalley-rich --features test-runner --bin vv-nsh-test
     vpx scripts/audit/mac-tests.ts
 
 [group('site')]

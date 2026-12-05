@@ -9,6 +9,12 @@ description = "Native Rust rich UI set and rendering engines for VibeValley on n
 [features]
 default = []
 ts-gen = ["nsh-core/declarations"]
+test-runner = ["dep:nsh-testing", "dep:nsh-bundler", "dep:nsh-engine", "dep:nsh-js"]
+
+[[bin]]
+name = "vv-nsh-test"
+path = "src/bin/vv_nsh_test.rs"
+required-features = ["test-runner"]
 
 [[example]]
 name = "export_rich_meta"
@@ -32,7 +38,11 @@ v-core = { workspace = true }
 base64 = { workspace = true }
 image = { workspace = true }
 nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
+nsh-bundler = { version = "0.7.1", features = ["bundle"], default-features = false, optional = true }
 nsh-core = { workspace = true, features = ["svg"] }
+nsh-engine = { version = "0.7.2", default-features = false, optional = true }
+nsh-js = { version = "0.7.2", features = ["zlib", "crypto"], default-features = false, optional = true }
+nsh-testing = { version = "0.7.2", features = ["js"], optional = true }
 percent-encoding = { workspace = true }
 quick-xml = { workspace = true }
 ratex-font = "0.1.16"

@@ -2,6 +2,7 @@ pub mod db;
 pub mod graph;
 pub mod lexer;
 pub mod parser;
+pub(crate) mod parser_core;
 pub mod render;
 pub mod shapes;
 pub mod tokens;
