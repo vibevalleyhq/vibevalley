@@ -13,10 +13,10 @@ import { Tag } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api, reasonOf } from "../../../infra/api";
+import { reasonOf } from "../../../infra/api";
 import { createSettled, Keyed } from "../../../infra/base/dom";
 import { same } from "../../../infra/base/same";
-import { defineQuery, providerQuery, providerVoicesQuery, ready, useQuery, useSettings } from "../../../infra/query";
+import { defineEndpointQuery, keyedQuery, providerQuery, providerVoicesQuery, ready, useQuery, useSettings } from "../../../infra/query";
 import { Link as A } from "../../../infra/router";
 import { useSaveSettings } from "../../../infra/settings";
 import { NativeCall } from "./NativeCall";
@@ -133,15 +133,11 @@ function VoiceBindingCard(props: { status: ProviderStatus }) {
 }
 
 /** What the server says is wrong with the draft, asked a moment after it last changed. */
-const problemQuery = defineQuery({
-  key: (a: { input: SettingsUpdate; token: string }) => ["settings-check", a.token],
-  fetch: (a, context) => api.setting.validate(a.input, context),
-  gcTime: 0,
-});
+const problemQuery = defineEndpointQuery("setting.validate", { gcTime: 0 });
 
 function useProblem(update: () => SettingsUpdate) {
   const asked = createSettled(update);
-  const check = useQuery(() => problemQuery({ input: asked(), token: crypto.randomUUID() }));
+  const check = useQuery(() => keyedQuery(problemQuery(asked()), crypto.randomUUID()));
   return () => ready(check, undefined)?.problem;
 }
 

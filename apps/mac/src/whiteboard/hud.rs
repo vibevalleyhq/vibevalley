@@ -1,4 +1,4 @@
-//! Top-right HUD, bottom 14-tool icon Dock, contextual 8-color Style Bar, and Minimap + Zoom cluster.
+//! Bottom 14-tool icon Dock, contextual 8-color Style Bar, and Minimap + Zoom cluster.
 
 use std::rc::Rc;
 
@@ -8,171 +8,16 @@ use gpui::{
 };
 use vibevalley_core::i18n::t_in;
 use vibevalley_whiteboard::engine::{
-    AlignOp, ArrowCurve, BoardAction, DistributeAxis, ElementKind, GridStyle, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, ShapeKind, StrokeStyle, Tool,
-    WbFill, paint_minimap_painter,
+    AlignOp, ArrowCurve, BoardAction, DistributeAxis, ElementKind, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, ShapeKind, StrokeStyle, Tool, WbFill,
+    paint_minimap_painter,
 };
 
 use super::WhiteboardView;
-use super::chrome::{WbIcon, floating_card, floating_pill, hex_hsla, pill_divider, pill_icon_btn, pill_icon_text_btn, pill_text_btn};
+use super::chrome::{WbIcon, floating_card, floating_pill, hex_hsla, pill_divider, pill_icon_btn, pill_text_btn};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
 use crate::theme::Palette;
 
 impl WhiteboardView {
-    pub(super) fn render_top_right_hud(&self, colors: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let locale = vibevalley_core::i18n::locale();
-        let is_en = locale.starts_with("en");
-        let count = self.controller.doc.elements.len();
-        let count_txt = t_in(locale.as_str(), "web.note.whiteboard.elements", &[("n", count.into())]);
-        let can_undo = self.controller.history.can_undo();
-        let can_redo = self.controller.history.can_redo();
-        let ro = self.read_only;
-
-        let next_grid = match self.controller.doc.meta.grid {
-            GridStyle::Architectural => GridStyle::Dots,
-            GridStyle::Dots => GridStyle::None,
-            GridStyle::None => GridStyle::Architectural,
-        };
-        let grid_lbl = match self.controller.doc.meta.grid {
-            GridStyle::Architectural => {
-                if is_en {
-                    "Grid"
-                } else {
-                    "方格"
-                }
-            }
-            GridStyle::Dots => {
-                if is_en {
-                    "Dots"
-                } else {
-                    "点阵"
-                }
-            }
-            GridStyle::None => {
-                if is_en {
-                    "Plain"
-                } else {
-                    "纯白"
-                }
-            }
-        };
-        let sketch_on = self.controller.sketch_mode;
-
-        let mut row = floating_pill(colors)
-            .children(ro.then(|| {
-                div()
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .rounded(px(4.0))
-                    .bg(colors.hover)
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.muted)
-                    .child(if is_en { "Read-only" } else { "只读" })
-            }))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.muted)
-                    .px(px(6.0))
-                    .child(count_txt),
-            )
-            .child(pill_divider(colors))
-            .child(
-                pill_icon_btn("wb-m-undo", WbIcon::Undo, false, !can_undo || ro, colors)
-                    .tooltip(gpui_tooltip(if is_en { "Undo (⌘Z)" } else { "撤销 (⌘Z)" }, colors))
-                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if can_undo && !ro {
-                                this.run_action(BoardAction::Undo, cx);
-                            }
-                        }),
-                    ),
-            )
-            .child(
-                pill_icon_btn("wb-m-redo", WbIcon::Redo, false, !can_redo || ro, colors)
-                    .tooltip(gpui_tooltip(if is_en { "Redo (⇧⌘Z)" } else { "重做 (⇧⌘Z)" }, colors))
-                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if can_redo && !ro {
-                                this.run_action(BoardAction::Redo, cx);
-                            }
-                        }),
-                    ),
-            )
-            .child(pill_divider(colors))
-            .child(pill_text_btn("wb-m-grid", grid_lbl, false, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.run_action(BoardAction::SetGrid(next_grid), cx);
-                }),
-            ))
-            .child(
-                pill_icon_text_btn("wb-m-sketch", if is_en { "Sketch" } else { "手绘" }, WbIcon::Sketch, sketch_on, colors).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.run_action(BoardAction::SetSketchMode(!sketch_on), cx);
-                    }),
-                ),
-            );
-
-        if !ro {
-            row = row.child(pill_divider(colors)).child(
-                pill_text_btn("wb-m-tpl", if is_en { "Templates" } else { "模板" }, self.template_picker_open, false, colors).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.export_menu_open = false;
-                        this.context_menu = None;
-                        this.template_picker_open = !this.template_picker_open;
-                        cx.notify();
-                    }),
-                ),
-            );
-        }
-
-        row = row
-            .child(pill_divider(colors))
-            .child(pill_text_btn("wb-m-more", "⋯", self.export_menu_open, false, colors).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.template_picker_open = false;
-                    this.context_menu = None;
-                    this.export_menu_open = !this.export_menu_open;
-                    cx.notify();
-                }),
-            ))
-            .child(pill_divider(colors))
-            .child(
-                pill_text_btn(
-                    "wb-m-inspector",
-                    t_in(locale.as_str(), "web.note.whiteboard.inspector", &[]),
-                    self.inspector_open,
-                    false,
-                    colors,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.inspector_open = !this.inspector_open;
-                        cx.notify();
-                    }),
-                ),
-            );
-
-        div().absolute().top(px(12.0)).right(px(12.0)).child(row).into_any_element()
-    }
-
     pub(super) fn render_style_bar(&self, colors: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.controller.selection.is_empty() || self.read_only {
             return None;

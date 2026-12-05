@@ -384,7 +384,7 @@ function PageTreeRow(props: {
   const router = useRouter();
   return (
     <ContextMenu
-      class="min-w-44 rounded-lg border border-line bg-elevated p-1 shadow-float"
+      popupClass="min-w-44 rounded-lg border border-line bg-elevated p-1 shadow-float"
       trigger={
         <View
           testID={`page-tree-row-${props.row.note.id}`}

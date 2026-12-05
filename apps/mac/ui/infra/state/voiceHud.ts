@@ -25,10 +25,6 @@ export function closeVoiceHud(): void {
   voiceHudOpen.set(false);
 }
 
-export function toggleVoiceHud(): void {
-  voiceHudOpen.set(!voiceHudOpen());
-}
-
 export function voiceHudStepCount(): number {
   return voiceHudState().trajectory?.shown.length ?? 0;
 }

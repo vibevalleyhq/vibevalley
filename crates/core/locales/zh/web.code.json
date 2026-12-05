@@ -22,13 +22,11 @@
   },
   "tab": {
     "changes": "变更",
-    "history": "历史",
-    "files": "文件"
+    "history": "历史"
   },
   "filter": {
     "changesPlaceholder": "过滤改动文件…",
     "historyPlaceholder": "过滤提交记录…",
-    "filesPlaceholder": "按路径搜索源码文件…",
     "all": "全部",
     "modified": "修改",
     "added": "新增",
@@ -43,10 +41,7 @@
     "noFilterMatches": "没有匹配的文件",
     "noCommits": "暂无提交记录",
     "noCommitMatches": "没有匹配的提交",
-    "loadingCommitFiles": "正在加载提交文件…",
-    "noFiles": "当前目录没有文件",
-    "searchResults": "找到 {n} 个文件",
-    "searchingFiles": "正在搜索文件…"
+    "loadingCommitFiles": "正在加载提交文件…"
   },
   "viewer": {
     "unified": "统一视图",
@@ -58,7 +53,7 @@
     "copiedPath": "已复制路径",
     "viewOptions": "改动视图选项",
     "emptyTitle": "选择一个文件开始审阅",
-    "emptyHint": "从左侧面板选择改动文件、历史提交或源码文件。",
+    "emptyHint": "从左侧面板选择改动文件或历史提交。",
     "noRepoTitle": "尚未加载仓库",
     "noRepoHint": "请先在项目页挂载仓库，或从顶部选择仓库。",
     "nativeDiffHint": "正在使用原生改动视图展示 {path}",

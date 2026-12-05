@@ -7,6 +7,7 @@
 
 mod chrome;
 mod hud;
+mod inline_edit;
 mod overlays;
 pub mod surface;
 
@@ -24,6 +25,7 @@ use vibevalley_whiteboard::engine::{
     paint_board_frame, split_text_runs,
 };
 
+use inline_edit::InlineEditState;
 use surface::WhiteboardMetalSurface;
 
 /// Events emitted by [`WhiteboardView`] to the enclosing [`crate::shell::Shell`].
@@ -39,15 +41,6 @@ pub(super) struct ContextMenuState {
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) has_selection: bool,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct InlineEditState {
-    pub(super) id: ElementId,
-    pub(super) milestone_index: Option<usize>,
-    pub(super) title: String,
-    pub(super) body: String,
-    pub(super) editing_body: bool,
 }
 
 /// Native GPUI whiteboard pane backed by `vibevalley-raster` Metal compute + synchronous GPUI text.
@@ -67,11 +60,8 @@ pub struct WhiteboardView {
     last_dark: bool,
     pub(super) minimap_open: bool,
     pub(super) minimap_dragging: bool,
-    pub(super) template_picker_open: bool,
-    pub(super) export_menu_open: bool,
-    pub(super) inspector_open: bool,
     pub(super) context_menu: Option<ContextMenuState>,
-    pub(super) inline_edit: Option<InlineEditState>,
+    inline_edit: Option<InlineEditState>,
     space_held: bool,
     pending_initial_fit: bool,
     highlighted_ids: Vec<ElementId>,
@@ -106,9 +96,6 @@ impl WhiteboardView {
             last_dark: false,
             minimap_open: true,
             minimap_dragging: false,
-            template_picker_open: false,
-            export_menu_open: false,
-            inspector_open: false,
             context_menu: None,
             inline_edit: None,
             space_held: false,
@@ -135,8 +122,6 @@ impl WhiteboardView {
             self.context_menu = None;
             self.highlighted_ids.clear();
             self.minimap_dragging = false;
-            self.template_picker_open = false;
-            self.export_menu_open = false;
             self.space_held = false;
             self.pending_initial_fit = true;
         }
@@ -282,19 +267,9 @@ impl WhiteboardView {
                 ControllerEffect::FlushBatch(w) if !w.is_empty() => flushed = true,
                 ControllerEffect::OpenInlineEditor(target) if !self.read_only => {
                     self.context_menu = None;
-                    self.template_picker_open = false;
-                    self.export_menu_open = false;
-                    self.inline_edit = Some(InlineEditState {
-                        id: target.id,
-                        milestone_index: target.milestone_index,
-                        title: target.title,
-                        body: target.body,
-                        editing_body: false,
-                    });
+                    self.open_inline_edit(target);
                 }
                 ControllerEffect::OpenContextMenu { screen_pos, .. } => {
-                    self.template_picker_open = false;
-                    self.export_menu_open = false;
                     self.context_menu = Some(ContextMenuState {
                         x: (screen_pos.x as f32).max(12.0),
                         y: (screen_pos.y as f32).max(12.0),
@@ -439,15 +414,11 @@ impl Render for WhiteboardView {
         )
         .size_full();
 
-        let top_right_hud = self.render_top_right_hud(&colors, cx);
         let style_bar = self.render_style_bar(&colors, cx);
         let bottom_dock = self.render_bottom_dock(&colors, cx);
         let zoom_cluster = self.render_zoom_minimap_cluster(vw_vh, &colors, cx);
-        let template_popover = self.render_template_popover(&colors, cx);
-        let export_popover = self.render_export_popover(&colors, cx);
         let context_menu = self.render_context_menu(&colors, cx);
         let inline_editor = self.render_inline_editor(&colors, cx);
-        let inspector_drawer = self.render_inspector_drawer(&colors, cx);
 
         if self.pending_initial_fit
             && let Some(bounds) = self.stage_bounds.get()
@@ -484,8 +455,6 @@ impl Render for WhiteboardView {
                     window.focus(&this.focus, cx);
                     this.minimap_dragging = false;
                     this.context_menu = None;
-                    this.template_picker_open = false;
-                    this.export_menu_open = false;
                     if this.inline_edit.is_some() {
                         this.commit_inline_edit(cx);
                     }
@@ -598,9 +567,6 @@ impl Render for WhiteboardView {
                     .collect();
                 div().absolute().inset_0().children(rings)
             }))
-            .child(top_right_hud)
-            .children(template_popover)
-            .children(export_popover)
             .children(style_bar)
             .child(bottom_dock)
             .child(zoom_cluster)
@@ -615,42 +581,14 @@ impl Render for WhiteboardView {
             .overflow_hidden()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if let Some(ed) = &mut this.inline_edit {
-                    match e.keystroke.key.as_str() {
-                        "escape" => {
-                            this.inline_edit = None;
-                            this.bump_frame();
-                            cx.notify();
-                        }
-                        "enter" => {
-                            this.commit_inline_edit(cx);
-                        }
-                        "tab" => {
-                            ed.editing_body = !ed.editing_body;
-                            cx.notify();
-                        }
-                        "backspace" => {
-                            let target = if ed.editing_body { &mut ed.body } else { &mut ed.title };
-                            target.pop();
-                            cx.notify();
-                        }
-                        _ => {
-                            if let Some(ch) = e.keystroke.key_char.as_deref()
-                                && !e.keystroke.modifiers.platform
-                                && !e.keystroke.modifiers.control
-                            {
-                                let target = if ed.editing_body { &mut ed.body } else { &mut ed.title };
-                                target.push_str(ch);
-                                cx.notify();
-                            }
-                        }
+                if this.inline_edit.is_some() {
+                    if this.handle_inline_key_down(e, cx) {
+                        cx.stop_propagation();
                     }
                     return;
                 }
-                if e.keystroke.key == "escape" && (this.context_menu.is_some() || this.template_picker_open || this.export_menu_open) {
+                if e.keystroke.key == "escape" && this.context_menu.is_some() {
                     this.context_menu = None;
-                    this.template_picker_open = false;
-                    this.export_menu_open = false;
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -683,6 +621,5 @@ impl Render for WhiteboardView {
                 }
             }))
             .child(stage_wrapper)
-            .children(inspector_drawer)
     }
 }

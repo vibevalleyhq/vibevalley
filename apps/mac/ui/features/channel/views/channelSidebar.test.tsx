@@ -429,3 +429,43 @@ test("regression: the 工单 tab lists the channel's issues, and the cron empty 
   await app.press("id:cron-example");
   await fake.pumpUntil(app, () => app.value("id:composer-input") === t("web.channel.crons.example"));
 });
+
+test("regression: clicking an orchestrator in LocalAgentsSection or Members panel opens its direct channel", async () => {
+  setLocale("zh");
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  const dm = makeDirect("dm-orc", "全能主助手", "orchestrator", { at: SCENARIO_NOW - min });
+  const directCalls: string[] = [];
+  const { app, fake } = await mountChat(
+    "typical",
+    (f) => {
+      f.respond("channel.direct.create", (payload: { agent: string }) => {
+        directCalls.push(payload.agent);
+        return dm.id;
+      });
+    },
+    {
+      state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } },
+    },
+  );
+  await fake.pumpUntil(app, () => app.count("id:local-agent-orchestrator") === 1);
+
+  await app.press("id:local-agent-orchestrator");
+  await fake.pumpUntil(app, () => directCalls.length === 1);
+  expect(directCalls).toEqual(["orchestrator"]);
+  await fake.setSlice(app, "collab", {
+    ...scenarios.typical.state.collab,
+    chat: { userMentions: [], channels: [general, dm] },
+  });
+  await fake.pumpUntil(app, () => app.count("id:channel-row-dm-orc") === 1);
+
+  // Return to #general, open Members panel, and click the orchestrator row to jump into its DM.
+  await app.press("id:channel-row-general");
+  await fake.pumpUntil(app, () => app.count("id:channel-more-menu") === 1);
+  await app.press("id:channel-more-menu");
+  await fake.pumpUntil(app, () => app.shows(`text:${t("web.channel.members.open")}`));
+  await app.press(`text:${t("web.channel.members.open")}`);
+  await fake.pumpUntil(app, () => app.count("id:member-orchestrator-orchestrator") === 1);
+  await app.press("id:member-orchestrator-orchestrator");
+  await fake.pumpUntil(app, () => directCalls.length === 2);
+  expect(directCalls).toEqual(["orchestrator", "orchestrator"]);
+});

@@ -5,7 +5,7 @@ import type { QueryClient } from "./query/cache";
 import { defineEndpointQuery } from "./query/endpoint";
 import { useQuery } from "./query/solid";
 export { defineQuery, type QueryClient } from "./query/cache";
-export { defineEndpointQuery, endpointQuery, mutateEndpoint, useEndpointMutation } from "./query/endpoint";
+export { defineEndpointQuery, endpointQuery, keyedQuery, mutateEndpoint, useEndpointMutation } from "./query/endpoint";
 export { QueryProvider, ready, useQuery, useQueryClient, type QueryResult } from "./query/solid";
 export { resourceTag } from "@vibevalley/protocol/store";
 

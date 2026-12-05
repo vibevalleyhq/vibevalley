@@ -9,7 +9,10 @@ import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 import { motionClass } from "../../../design/motion";
 import { Tabs } from "../../../design/Tabs";
+import { toast } from "../../../design/toasts";
+import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
+import { api } from "../../../infra/api";
 import { Keyed, variant } from "../../../infra/base/dom";
 import { Link as A, Navigate, useRouter } from "../../../infra/router";
 import { VoiceForm } from "../../voice";
@@ -50,7 +53,12 @@ export function OrchestratorPage(props: { rest: string }) {
 
 function OrchestratorOf(props: { agent: string; tab: Tab }) {
   const router = useRouter();
+  const talking = createAct((msg) => toast(msg, "bad"));
   const profile = useAgent(() => props.agent);
+  const openDirect = () => {
+    const agent = props.agent;
+    void talking.run(async () => router.navigate(`/chat/${await api.channel.direct.create({ agent })}`));
+  };
   // Only the default orchestrator is on the phone: the voice is its.
   const shown = () => tabs.filter((item) => item.id !== "voice" || props.agent === DEFAULT_ORCHESTRATOR);
   const at = () => (shown().some((item) => item.id === props.tab) ? props.tab : "memory");
@@ -84,6 +92,16 @@ function OrchestratorOf(props: { agent: string; tab: Tab }) {
           <Text class="text-sm leading-relaxed text-muted">{t("web.orchestrator.orchestrator.intro")}</Text>
         </View>
         <View class="shrink-0 flex-row flex-wrap items-center gap-2">
+          <View
+            role="button"
+            testID="orchestrator-talk-link"
+            disabled={talking.busy()}
+            onPress={openDirect}
+            class={`h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 ${motionClass("transition-transform duration-120 ease-out")} hover:border-accent-hover hover:bg-accent-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
+          >
+            <Icon name="chat" size={14} tone="page" />
+            <Text class="text-sm font-medium text-page">{t("web.agent.talk")}</Text>
+          </View>
           <A
             href={runsHref({ session: props.agent })}
             testID="orchestrator-runs-link"

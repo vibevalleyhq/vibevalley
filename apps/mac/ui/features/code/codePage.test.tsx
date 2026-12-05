@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { HostFileTreeFrame, HostGitPanelFrame, HostRailFrame } from "@vibevalley/protocol";
+import type { HostGitPanelFrame, HostRailFrame } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
@@ -75,26 +75,6 @@ function sampleGitFrame(extraChanges = 0): HostGitPanelFrame {
   };
 }
 
-function sampleFilesFrame(): HostFileTreeFrame {
-  return {
-    root: "/Users/farmer/code/.worktrees/vibevalley-code-page",
-    name: "vibevalley-code-page",
-    expanded: ["apps"],
-    items: [
-      {
-        id: "apps",
-        label: "apps",
-        tone: "normal",
-        children: [
-          { id: "apps/mac/src/diff.rs", label: "diff.rs", tone: "modified" },
-          { id: "apps/mac/ui/app/places.ts", label: "places.ts", tone: "normal" },
-        ],
-      },
-      { id: "README.md", label: "README.md", tone: "normal" },
-    ],
-  };
-}
-
 function sampleRailFrame(): HostRailFrame {
   return {
     panel: "git",
@@ -156,14 +136,13 @@ test("code model flattens 150+ changes, filters by status and query, and merges 
   expect(merged[0]?.active).toBe(true);
 });
 
-test("CodePage renders 4-slot top bar, virtualized 120+ Changes, History commits, Files search, and emits host actions", async () => {
+test("CodePage renders 4-slot top bar, virtualized 120+ Changes, History commits, and omits redundant Files tab", async () => {
   setLocale("en");
   const fake = fakeHost(scenarios.typical, { route: "/code", globalShell: false });
   fake.respond("host.codeCommitFiles", () => [
     { path: "apps/mac/src/diff.rs", code: "M", tone: "modified" },
     { path: "crates/git/src/repo.rs", code: "M", tone: "modified" },
   ]);
-  fake.respond("host.codeSearchFiles", () => [{ id: "apps/mac/src/diff.rs", label: "diff.rs", detail: "apps/mac/src", indices: [0, 1, 2, 3] }]);
 
   const app = await open("../../app/main.tsx", {
     width: 1280,
@@ -177,11 +156,11 @@ test("CodePage renders 4-slot top bar, virtualized 120+ Changes, History commits
   await fake.pumpUntil(app, () => app.count("id:code-page") === 1);
   expect(app.count("id:place-code")).toBe(1);
   expect(app.count("id:place-workspace")).toBe(1);
+  expect(app.count("id:code-tab-files")).toBe(0);
 
-  // Push git, files, and rail frames into the workbench view
+  // Push git and rail frames into the workbench view
   await app.host.send("frame:rail", { rev: 1, data: sampleRailFrame() });
   await app.host.send("frame:git", { rev: 1, data: sampleGitFrame(120) });
-  await app.host.send("frame:files", { rev: 1, data: sampleFilesFrame() });
 
   await fake.pumpUntil(app, () => app.count("id:code-focused-path") === 1);
 
@@ -217,12 +196,4 @@ test("CodePage renders 4-slot top bar, virtualized 120+ Changes, History commits
   await fake.pumpUntil(app, () => app.count("id:code-commit-file-apps/mac/src/diff.rs") === 1);
   await app.press("id:code-commit-file-apps/mac/src/diff.rs");
   expect(fake.acts.some((a) => a.type === "code_viewport" && a.commit_id === "abc1234567890" && a.path === "apps/mac/src/diff.rs")).toBe(true);
-
-  // Switch to Files tab and open a file
-  await app.press("id:code-tab-files");
-  await fake.pumpUntil(app, () => app.count("id:code-files-search") === 1);
-  await app.type("id:code-files-search", "diff");
-  await fake.pumpUntil(app, () => app.count("id:code-search-file-apps/mac/src/diff.rs") === 1);
-  await app.press("id:code-search-file-apps/mac/src/diff.rs");
-  expect(fake.acts.some((a) => a.type === "code_viewport" && a.kind === "file" && a.path === "apps/mac/src/diff.rs")).toBe(true);
 });

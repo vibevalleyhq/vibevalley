@@ -1,33 +1,15 @@
 import { t } from "@vibevalley/i18n";
 import { type Issue, type IssueHistory, DEFAULT_ORCHESTRATOR, type Session } from "@vibevalley/protocol";
 
-import { api } from "../../../infra/api";
 import { useBoardSlice, useSessionsSlice } from "../../../infra/frame";
-import { defineEndpointQuery, defineQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../../infra/query";
+import { defineEndpointQuery, keyedQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../../infra/query";
 import { createEffect, createMemo, deep } from "../../../infra/solid";
 import { boardRows, historyKey } from "./cards";
 
 /** Every issue with its real sessions: the frame's issues as the frame has them, the history (issue.history.list) for the sessions that left and, with `older`, the issues the frame no longer keeps (rows.ts). */
 const historyQuery = defineEndpointQuery("issue.history.list", retryRead);
-const timelineQuery = defineQuery({
-  key: (a: { id: string; state: string; rounds: number; findings: number; propsKey: string }) => [
-    "issue.timeline.get",
-    a.id,
-    a.state,
-    a.rounds,
-    a.findings,
-    a.propsKey,
-  ],
-  tags: (a) => [resourceTag.issues(), resourceTag.issueTimeline(a.id)],
-  fetch: (a, context) => api.issue.timeline.get({ id: a.id }, context),
-  ...retryRead,
-});
-const runsQuery = defineQuery({
-  key: (a: { id: string; version: string }) => ["issue.run.list", a.id, a.version],
-  tags: (a) => [resourceTag.issues(), resourceTag.issueRuns(a.id)],
-  fetch: (a, context) => api.issue.run.list({ id: a.id }, context),
-  ...retryRead,
-});
+const timelineQuery = defineEndpointQuery("issue.timeline.get", retryRead);
+const runsQuery = defineEndpointQuery("issue.run.list", retryRead);
 
 export function useIssueHistory(older: () => boolean) {
   const queries = useQueryClient();
@@ -67,14 +49,13 @@ const issueActivityKey = (i: Issue) =>
 
 /** The issue's timeline, read again as it moves on or its tracked properties change. */
 export const useIssueTimeline = (issue: () => Issue, rounds: () => number, enabled: () => boolean = () => true) =>
-  useQuery(
-    () =>
-      timelineQuery({ id: issue().id, state: issue().stage.state, rounds: rounds(), findings: issue().findings.length, propsKey: issueActivityKey(issue()) }),
-    { keepPrevious: true, enabled },
-  );
+  useQuery(() => keyedQuery(timelineQuery({ id: issue().id }), issue().stage.state, rounds(), issue().findings.length, issueActivityKey(issue())), {
+    keepPrevious: true,
+    enabled,
+  });
 
 /** The issue's runs, read again whenever version changes. */
-export const useIssueRuns = (id: () => string, version: () => string) => useQuery(() => runsQuery({ id: id(), version: version() }), { keepPrevious: true });
+export const useIssueRuns = (id: () => string, version: () => string) => useQuery(() => keyedQuery(runsQuery({ id: id() }), version()), { keepPrevious: true });
 
 const noIssues: Issue[] = [];
 

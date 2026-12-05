@@ -24,13 +24,10 @@ pub(super) enum WbIcon {
     Highlighter,
     Eraser,
     Sticker,
-    Undo,
-    Redo,
     Minus,
     Plus,
     Fit,
     Minimap,
-    Sketch,
 }
 
 fn pt(b: Bounds<Pixels>, x: f32, y: f32, s: f32) -> gpui::Point<Pixels> {
@@ -168,24 +165,6 @@ pub(super) fn wb_icon(icon: WbIcon, size_px: f32, color: Hsla) -> AnyElement {
                     pb.move_to(pt(bounds, 8.5, 14.5, s));
                     pb.curve_to(pt(bounds, 15.5, 14.5, s), pt(bounds, 12.0, 17.5, s));
                 }
-                WbIcon::Undo => {
-                    pb.move_to(pt(bounds, 9.0, 14.0, s));
-                    pb.line_to(pt(bounds, 4.0, 9.0, s));
-                    pb.line_to(pt(bounds, 9.0, 4.0, s));
-                    pb.move_to(pt(bounds, 4.0, 9.0, s));
-                    pb.line_to(pt(bounds, 14.0, 9.0, s));
-                    pb.cubic_bezier_to(pt(bounds, 14.0, 20.0, s), pt(bounds, 20.0, 9.0, s), pt(bounds, 20.0, 20.0, s));
-                    pb.line_to(pt(bounds, 11.0, 20.0, s));
-                }
-                WbIcon::Redo => {
-                    pb.move_to(pt(bounds, 15.0, 14.0, s));
-                    pb.line_to(pt(bounds, 20.0, 9.0, s));
-                    pb.line_to(pt(bounds, 15.0, 4.0, s));
-                    pb.move_to(pt(bounds, 20.0, 9.0, s));
-                    pb.line_to(pt(bounds, 10.0, 9.0, s));
-                    pb.cubic_bezier_to(pt(bounds, 10.0, 20.0, s), pt(bounds, 4.0, 9.0, s), pt(bounds, 4.0, 20.0, s));
-                    pb.line_to(pt(bounds, 13.0, 20.0, s));
-                }
                 WbIcon::Minus => add_line(&mut pb, bounds, s, 5.0, 12.0, 19.0, 12.0),
                 WbIcon::Plus => {
                     add_line(&mut pb, bounds, s, 12.0, 5.0, 12.0, 19.0);
@@ -208,14 +187,6 @@ pub(super) fn wb_icon(icon: WbIcon, size_px: f32, color: Hsla) -> AnyElement {
                 WbIcon::Minimap => {
                     add_rect(&mut pb, bounds, s, 3.0, 4.0, 18.0, 16.0);
                     add_rect(&mut pb, bounds, s, 11.0, 10.0, 7.0, 6.0);
-                }
-                WbIcon::Sketch => {
-                    pb.move_to(pt(bounds, 14.5, 5.5, s));
-                    pb.line_to(pt(bounds, 18.5, 9.5, s));
-                    pb.line_to(pt(bounds, 10.0, 18.0, s));
-                    pb.line_to(pt(bounds, 6.0, 18.0, s));
-                    pb.line_to(pt(bounds, 6.0, 14.0, s));
-                    pb.close();
                 }
             }
             if let Ok(path) = pb.build() {
@@ -282,33 +253,6 @@ pub(super) fn pill_text_btn(id: &'static str, label: impl Into<SharedString>, ac
         .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
         .text_color(fg)
         .child(label.into())
-}
-
-pub(super) fn pill_icon_text_btn(id: &'static str, label: impl Into<SharedString>, icon: WbIcon, active: bool, colors: &Palette) -> Stateful<Div> {
-    let fg = if active { colors.text } else { colors.muted };
-    let bg = if active { colors.selected } else { elevated_bg(colors) };
-    let hover_bg = colors.hover;
-    div()
-        .id(id)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(4.0))
-        .rounded(px(7.0))
-        .px(px(8.0))
-        .py(px(4.0))
-        .bg(bg)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(wb_icon(icon, 13.0, fg))
-        .child(
-            div()
-                .text_size(px(11.5))
-                .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                .text_color(fg)
-                .child(label.into()),
-        )
 }
 
 pub(super) fn pill_icon_btn(id: &'static str, icon: WbIcon, active: bool, disabled: bool, colors: &Palette) -> Stateful<Div> {

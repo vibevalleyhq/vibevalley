@@ -1,7 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import type { HostGitBranch, HostGitCommit, HostGitFileRow, HostGitPanelFrame, HostGitWorktree, HostRailProject, RepoSummary } from "@vibevalley/protocol";
 
-export type CodeTab = "changes" | "history" | "files";
+export type CodeTab = "changes" | "history";
 export type ChangeStatusFilter = "all" | "modified" | "added" | "deleted" | "staged";
 export type DiffDisplayMode = "unified" | "split";
 

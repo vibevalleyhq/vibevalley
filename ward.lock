@@ -10,22 +10,22 @@ raw_git_commands = 0
 raw_path_joins = 53
 redundant_async_suffix = 0
 third_party_crates_mac = 707
-ts_manual_define_query = 8
-ts_manual_stale_seq_guard = 1
+ts_manual_define_query = 0
+ts_manual_stale_seq_guard = 0
 ts_page_zod_objects = 8
 
 [battlefields]
 domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
 server_store = { prod_loc = 85393, prod_tokens = 720977 }
-ui_ts = { prod_loc = 130822, prod_tokens = 1135177 }
+ui_ts = { prod_loc = 130478, prod_tokens = 1133025 }
 v_framework = { prod_loc = 172941, prod_tokens = 1411877 }
 
 [grandfather_files]
 "apps/mac/src/diff.rs" = 1361
 "apps/mac/src/diorama/scene.rs" = 1066
 "apps/mac/src/shell/mod.rs" = 245
-"apps/mac/src/whiteboard/mod.rs" = 625
+"apps/mac/src/whiteboard/mod.rs" = 586
 "crates/agent/src/profile/profile.rs" = 1197
 "crates/agent/src/runtime/session/engine.rs" = 1777
 "crates/agent/src/runtime/session/workspace.rs" = 1111

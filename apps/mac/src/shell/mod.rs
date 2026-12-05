@@ -94,7 +94,7 @@ impl NativeRoute {
             Self::Workspace
         } else if path == "/code" || path.starts_with("/code/") {
             Self::Code
-        } else if path == "/notes" || path.starts_with("/notes/") || path == "/library" || path.starts_with("/library/") {
+        } else if path == "/notes" || path.starts_with("/notes/") {
             Self::Notes
         } else if path == "/farm" || path.starts_with("/farm/") {
             Self::Farm

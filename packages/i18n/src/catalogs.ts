@@ -954,11 +954,10 @@ export const catalogs = {
         justNow: "刚刚",
         fetchedAgo: "{time}拉取",
       },
-      tab: { changes: "变更", history: "历史", files: "文件" },
+      tab: { changes: "变更", history: "历史" },
       filter: {
         changesPlaceholder: "过滤改动文件…",
         historyPlaceholder: "过滤提交记录…",
-        filesPlaceholder: "按路径搜索源码文件…",
         all: "全部",
         modified: "修改",
         added: "新增",
@@ -974,9 +973,6 @@ export const catalogs = {
         noCommits: "暂无提交记录",
         noCommitMatches: "没有匹配的提交",
         loadingCommitFiles: "正在加载提交文件…",
-        noFiles: "当前目录没有文件",
-        searchResults: "找到 {n} 个文件",
-        searchingFiles: "正在搜索文件…",
       },
       viewer: {
         unified: "统一视图",
@@ -988,7 +984,7 @@ export const catalogs = {
         copiedPath: "已复制路径",
         viewOptions: "改动视图选项",
         emptyTitle: "选择一个文件开始审阅",
-        emptyHint: "从左侧面板选择改动文件、历史提交或源码文件。",
+        emptyHint: "从左侧面板选择改动文件或历史提交。",
         noRepoTitle: "尚未加载仓库",
         noRepoHint: "请先在项目页挂载仓库，或从顶部选择仓库。",
         nativeDiffHint: "正在使用原生改动视图展示 {path}",
@@ -3098,8 +3094,6 @@ export const catalogs = {
         undo: "撤销",
         duplicate: "复制",
         chatWithOrchestrator: "问助手",
-        templateTimeline: "时间线模板",
-        templateArchitecture: "架构图模板",
         inspector: "属性检查器",
         save: "保存",
         exportedSvg: "已导出 SVG",
@@ -3113,96 +3107,18 @@ export const catalogs = {
         styleSolid: "实线",
         styleDashed: "虚线",
         meeting: {
-          toggle: "会议模式",
-          exit: "结束会议",
           statusListening: "语音聆听中",
           statusMuted: "已静音",
-          agentsCount: "{n} 位队友在线",
-          wrapUp: "散会归档",
-          wrappingUp: "正在归档…",
-          wrapUpDone: "已生成纪要「{title}」",
-          wrapUpDoneWithIssues: "已生成纪要「{title}」并创建 {n} 条工单",
-          openMinutes: "打开纪要",
-          demoPlay: "模拟开会",
-          demoPause: "暂停",
-          demoResume: "继续",
-          demoStop: "停止",
-          trajectoryButton: "轨迹",
           liveAssistant: "实时助手",
           trajectoryEmpty: "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
-          demo: {
-            hostName: "主持人",
-            act1: "现状复盘与目标",
-            act2: "绘制方案 A 主链路",
-            act3: "质疑与风险 PK",
-            act4: "拍板与排期认领",
-            act5: "作战室归位全景",
-            s1Text: "各位早，今天 30 分钟评审 OAuth 刷新雪崩。昨晚早高峰 401 误登出率飙到 3.8%，P99 卡在 480ms。",
-            s1Status: "记录线上故障指标…",
-            s1Title: "线上故障：401 误登出率 3.8%",
-            s1Body: "早高峰并发刷新 P99 480ms，触发连锁重登",
-            s2Text: "我把目标和边界钉在左边：P99 压到 60ms 内，峰值扛 12k req/s，本期不动老版 Session Cookie。",
-            s2Status: "补充量化目标与边界…",
-            s2Title: "目标：P99 < 60ms · 峰值 12k",
-            s2Body: "零误登出；本期不改动老版 Session Cookie",
-            s3Text: "我来画方案 A 入口：桌面与移动端请求进 API 网关，遇到过期先走单飞 KeyLock 合并器，同用户只放一条请求。",
-            s3Status: "绘制入口与 KeyLock 合并器…",
-            nClient: "桌面 / 移动端 SDK",
-            nClientBody: "双端自动续期与请求队列",
-            nGw: "API 网关",
-            nGwBody: "JWT 验签 + 401 拦截分发",
-            nLock: "KeyLock 单飞合并器",
-            nLockBody: "同用户并发刷新合并为 1 次",
-            nIdp: "OAuth IdP 服务",
-            nIdpBody: "签发新 Access / Refresh",
-            nQueue: "异步任务队列",
-            nQueueBody: "解耦审计、通知与 Webhook",
-            nStore: "Redis / SQLite 存储",
-            nStoreBody: "令牌黑名单与幂等状态",
-            eClientGw: "HTTPS 鉴权",
-            eGwLock: "401 过期",
-            eLockIdp: "单飞续期",
-            eIdpStore: "写新令牌",
-            eGwQueue: "旁路异步",
-            eQueueStore: "幂等落盘",
-            s4Text: "下游接 OAuth IdP 签发新令牌落 Redis，同时把慢通知和审计日志从网关旁路切到异步队列。",
-            s4Status: "补全 IdP、存储与异步队列…",
-            s5Text: "等一下，我反对纯单飞锁！如果 IdP 抖动 5 秒，KeyLock 会把网关工作池拖垮；而且旧客户端并发重放会被误踢！",
-            s5Status: "提出反驳并标注高危风险…",
-            s5Title: "风险：KeyLock 必须 2.5s 分片超时",
-            s5Body: "防 IdP 抖动拖死网关连接池，超时快速失败",
-            s5Title2: "风险：旧客户端并发重放误踢",
-            s5Body2: "必须留 15s 双令牌宽限窗口，不能立刻作废旧票",
-            s5Title3: "风险：异步队列积压雪崩",
-            s5Body3: "超 50k 堆积自动触发背压告警与降级通道",
-            s6Text: "好，反驳很有道理——拍板采纳折中方案 B：单飞 KeyLock + 2.5s 超时 + 15s 双令牌宽限。MOSS Live 把排期和负责人挂出来。",
-            s6Status: "记录拍板结论与负责人排期…",
-            s6Dec: "拍板方案 B：KeyLock + 15s 宽限",
-            s6DecBody: "2.5s 分片超时护航，主链路 P99 稳在 45ms",
-            s6Todo1: "实现网关单飞 KeyLock 中间件",
-            s6Todo1Body: "@Antigravity · 周三前 · 含 2.5s 超时与并发单测",
-            s6Todo2: "补齐 15s 宽限期 12k 压测脚本",
-            s6Todo2Body: "@Claude Code · 周四前 · 验证零 401 误踢",
-            s6Todo3: "接入异步队列 50k 背压告警看板",
-            s6Todo3Body: "@SRE · 周五前 · 含自动降级开关",
-            s7Text: "讨论收敛完毕，我按「技术架构作战室」四分区把全部 20+ 元素整理归位，镜头拉远看全景。",
-            s7Status: "整理归位至四分区作战室…",
-            s8Text: "评审会演播结束！你可以切右上角「✏️ 手绘」看草图风，或点「散会归档」一键生成笔记纪要与 3 条工单。",
-          },
           templates: {
-            button: "模板",
-            title: "会议模板",
-            subtitle: "开会前一键铺设分区，或散会后按模板自动归类整理",
-            apply: "铺模板",
-            organize: "按模板整理",
             appliedToast: "已铺设「{name}」模板（{n} 个分区）",
-            organizedToast: "已按「{name}」整理 {n} 个元素",
             emptyStarterTitle: "从会议模板开始",
             emptyStarterHint: "选一个结构化模板铺设分区，或在自由讨论后一键按模板整理",
-            architecture: { name: "技术架构作战室", desc: "目标边界 · 系统架构 · 风险权衡 · 行动项" },
-            kickoff: { name: "产品方案对齐", desc: "痛点目标 · 用户旅程 · 视觉参考 · 拍板排期" },
-            brainstorm: { name: "脑暴与聚类", desc: "灵感发散 · 方案聚类 · 争议约束 · 精选落地" },
-            retro: { name: "迭代复盘·帆船", desc: "顺风亮点 · 锚点卡点 · 暗礁风险 · 下轮改进" },
+            architecture: { name: "技术架构作战室" },
+            kickoff: { name: "产品方案对齐" },
+            brainstorm: { name: "脑暴与聚类" },
+            retro: { name: "迭代复盘·帆船" },
           },
         },
       },
@@ -4553,8 +4469,14 @@ export const catalogs = {
         activitySteps: "{n} 步",
         activityRunning: "执行中",
         activityFailed: "{n} 项失败",
-        toolInput: "输入",
-        toolOutput: "输出",
+        toolVerbRead: "读",
+        toolVerbWrite: "写",
+        toolVerbEdit: "改",
+        toolVerbAppend: "追加",
+        toolVerbDelete: "删",
+        toolVerbMove: "移",
+        toolVerbSearch: "搜",
+        toolVerbWeb: "查",
         toolLines: "{n} 行",
         toolExit: "退出 {code}",
         toolShell: "后台进程 {id}",
@@ -5774,11 +5696,10 @@ export const catalogs = {
         justNow: "Just now",
         fetchedAgo: "Fetched {time}",
       },
-      tab: { changes: "Changes", history: "History", files: "Files" },
+      tab: { changes: "Changes", history: "History" },
       filter: {
         changesPlaceholder: "Filter changed files…",
         historyPlaceholder: "Filter commits…",
-        filesPlaceholder: "Search files by path…",
         all: "All",
         modified: "Modified",
         added: "Added",
@@ -5794,9 +5715,6 @@ export const catalogs = {
         noCommits: "No commits yet",
         noCommitMatches: "No matching commits",
         loadingCommitFiles: "Loading commit files…",
-        noFiles: "No files in this directory",
-        searchResults: "{n} matches",
-        searchingFiles: "Searching files…",
       },
       viewer: {
         unified: "Unified",
@@ -5808,7 +5726,7 @@ export const catalogs = {
         copiedPath: "Path copied",
         viewOptions: "Diff view options",
         emptyTitle: "Select a file to inspect",
-        emptyHint: "Choose a changed file, commit, or source file from the left panel.",
+        emptyHint: "Choose a changed file or commit from the left panel.",
         noRepoTitle: "No repository loaded",
         noRepoHint: "Add a repository in Projects or choose one from the top bar.",
         nativeDiffHint: "Showing native GPUI DiffView for {path}",
@@ -8024,8 +7942,6 @@ export const catalogs = {
         undo: "Undo",
         duplicate: "Duplicate",
         chatWithOrchestrator: "Ask Assistant",
-        templateTimeline: "Timeline template",
-        templateArchitecture: "Architecture template",
         inspector: "Inspector",
         save: "Save",
         exportedSvg: "Exported SVG",
@@ -8039,96 +7955,18 @@ export const catalogs = {
         styleSolid: "Solid",
         styleDashed: "Dashed",
         meeting: {
-          toggle: "Meeting",
-          exit: "End meeting",
           statusListening: "Listening",
           statusMuted: "Muted",
-          agentsCount: "{n} teammates active",
-          wrapUp: "Wrap up",
-          wrappingUp: "Wrapping up…",
-          wrapUpDone: "Archived minutes “{title}”",
-          wrapUpDoneWithIssues: "Archived “{title}” and created {n} issues",
-          openMinutes: "Open minutes",
-          demoPlay: "Play demo",
-          demoPause: "Pause",
-          demoResume: "Resume",
-          demoStop: "Stop",
-          trajectoryButton: "Trajectory",
           liveAssistant: "Live assistant",
           trajectoryEmpty: "Start MOSS Live to see live speech turns and tool trajectories here.",
-          demo: {
-            hostName: "Host",
-            act1: "Incident & Goals",
-            act2: "Plan A Architecture",
-            act3: "Pushback & Risks",
-            act4: "Decision & Assignees",
-            act5: "War-Room Overview",
-            s1Text: "Morning everyone. Last night's peak hit 3.8% spurious 401 logouts with token refresh P99 stuck at 480ms.",
-            s1Status: "Logging incident metrics…",
-            s1Title: "Incident: 3.8% 401 logout spike",
-            s1Body: "Peak refresh P99 hit 480ms, triggering retry storms",
-            s2Text: "Pinning our targets on the left: P99 under 60ms at 12k req/s, zero changes to legacy Session Cookies.",
-            s2Status: "Adding targets & scope…",
-            s2Title: "Target: P99 < 60ms · 12k req/s",
-            s2Body: "Zero spurious logouts; legacy cookies untouched",
-            s3Text: "Sketching Plan A entry: Desktop/Mobile SDK -> API Gateway -> single-flight KeyLock coalescing per user.",
-            s3Status: "Drawing Gateway & KeyLock…",
-            nClient: "Desktop / Mobile SDK",
-            nClientBody: "Auto-refresh & request queue",
-            nGw: "API Gateway",
-            nGwBody: "JWT verify + 401 intercept",
-            nLock: "KeyLock Coalescer",
-            nLockBody: "Single-flight refresh per user",
-            nIdp: "OAuth IdP Service",
-            nIdpBody: "Issue fresh Access / Refresh",
-            nQueue: "Async Task Queue",
-            nQueueBody: "Decouple audit & webhooks",
-            nStore: "Redis / SQLite Store",
-            nStoreBody: "Token state & idempotency",
-            eClientGw: "HTTPS Auth",
-            eGwLock: "401 expired",
-            eLockIdp: "Single-flight",
-            eIdpStore: "Persist token",
-            eGwQueue: "Async fan-out",
-            eQueueStore: "Idempotent write",
-            s4Text: "Downstream connects to OAuth IdP and Redis, while slow audit and webhook work branches into the async queue.",
-            s4Status: "Connecting IdP, store & queue…",
-            s5Text: "Hold on—I push back on plain KeyLock! A 5s IdP hiccup will stall gateway pools, and legacy clients will hit replay 401s.",
-            s5Status: "Flagging deadlock & replay risks…",
-            s5Title: "Risk: KeyLock 2.5s shard timeout",
-            s5Body: "Fail fast so IdP jitter never stalls gateway pools",
-            s5Title2: "Risk: Legacy concurrent replay",
-            s5Body2: "Keep a 15s dual-token grace window before revocation",
-            s5Title3: "Risk: Async queue backpressure",
-            s5Body3: "Alert and shed load above 50k queued tasks",
-            s6Text: "Fair pushback—locked on Plan B: KeyLock + 2.5s timeout + 15s grace window. MOSS Live, assign leads and dates.",
-            s6Status: "Capturing decisions & assignees…",
-            s6Dec: "Plan B: KeyLock + 15s grace",
-            s6DecBody: "2.5s shard timeout keeps main path P99 at 45ms",
-            s6Todo1: "Build gateway KeyLock middleware",
-            s6Todo1Body: "@Antigravity · Wed · 2.5s timeout + concurrency tests",
-            s6Todo2: "Run 12k req/s grace-window load test",
-            s6Todo2Body: "@Claude Code · Thu · verify zero spurious 401s",
-            s6Todo3: "Wire 50k queue backpressure alerts",
-            s6Todo3Body: "@SRE · Fri · includes fast-path circuit breaker",
-            s7Text: "Converged! Organizing all 20+ elements into the 4-zone Architecture War Room and zooming out for the full picture.",
-            s7Status: "Organizing into War Room zones…",
-            s8Text: "Review complete! Toggle Sketch in the top-right HUD or click Wrap up to archive minutes and 3 tracked issues.",
-          },
           templates: {
-            button: "Templates",
-            title: "Meeting templates",
-            subtitle: "Lay out structured zones before a call, or organize a freeform board after",
-            apply: "Apply",
-            organize: "Organize",
             appliedToast: "Applied “{name}” template ({n} zones)",
-            organizedToast: "Organized {n} elements into “{name}”",
             emptyStarterTitle: "Start with a meeting template",
             emptyStarterHint: "Lay out four structured zones right away, or organize scattered notes anytime",
-            architecture: { name: "Architecture War Room", desc: "Goals & Scope · System Flow · Risks & Trade-offs · Actions" },
-            kickoff: { name: "Product Kickoff", desc: "Pain & Goals · User Journey · Visuals · Decisions & Plan" },
-            brainstorm: { name: "Brainstorm & Cluster", desc: "Ideas · Clusters · Constraints · Shortlist" },
-            retro: { name: "Sailboat Retro", desc: "Wind (Wins) · Anchor (Blockers) · Reefs (Risks) · Next" },
+            architecture: { name: "Architecture War Room" },
+            kickoff: { name: "Product Kickoff" },
+            brainstorm: { name: "Brainstorm & Cluster" },
+            retro: { name: "Sailboat Retro" },
           },
         },
       },
@@ -9508,8 +9346,14 @@ export const catalogs = {
         activitySteps: "{n} steps",
         activityRunning: "Running",
         activityFailed: "{n} failed",
-        toolInput: "Input",
-        toolOutput: "Output",
+        toolVerbRead: "Read",
+        toolVerbWrite: "Write",
+        toolVerbEdit: "Edit",
+        toolVerbAppend: "Append",
+        toolVerbDelete: "Delete",
+        toolVerbMove: "Move",
+        toolVerbSearch: "Search",
+        toolVerbWeb: "Web",
         toolLines: "{n} lines",
         toolExit: "exit {code}",
         toolShell: "shell {id}",
@@ -10743,7 +10587,6 @@ export interface Messages {
   "web.code.filter.all": undefined;
   "web.code.filter.changesPlaceholder": undefined;
   "web.code.filter.deleted": undefined;
-  "web.code.filter.filesPlaceholder": undefined;
   "web.code.filter.historyPlaceholder": undefined;
   "web.code.filter.modified": undefined;
   "web.code.filter.staged": undefined;
@@ -10754,10 +10597,7 @@ export interface Messages {
   "web.code.list.noChangesHint": undefined;
   "web.code.list.noCommitMatches": undefined;
   "web.code.list.noCommits": undefined;
-  "web.code.list.noFiles": undefined;
   "web.code.list.noFilterMatches": undefined;
-  "web.code.list.searchResults": { readonly n: string | number };
-  "web.code.list.searchingFiles": undefined;
   "web.code.slot.branch": undefined;
   "web.code.slot.detachedHead": undefined;
   "web.code.slot.fetch": undefined;
@@ -10777,7 +10617,6 @@ export interface Messages {
   "web.code.slot.sync": undefined;
   "web.code.slot.worktree": undefined;
   "web.code.tab.changes": undefined;
-  "web.code.tab.files": undefined;
   "web.code.tab.history": undefined;
   "web.code.title": undefined;
   "web.code.viewer.copiedPath": undefined;
@@ -13134,103 +12973,21 @@ export interface Messages {
   "web.note.whiteboard.exportedSvg": undefined;
   "web.note.whiteboard.fitView": undefined;
   "web.note.whiteboard.inspector": undefined;
-  "web.note.whiteboard.meeting.agentsCount": { readonly n: string | number };
-  "web.note.whiteboard.meeting.demo.act1": undefined;
-  "web.note.whiteboard.meeting.demo.act2": undefined;
-  "web.note.whiteboard.meeting.demo.act3": undefined;
-  "web.note.whiteboard.meeting.demo.act4": undefined;
-  "web.note.whiteboard.meeting.demo.act5": undefined;
-  "web.note.whiteboard.meeting.demo.eClientGw": undefined;
-  "web.note.whiteboard.meeting.demo.eGwLock": undefined;
-  "web.note.whiteboard.meeting.demo.eGwQueue": undefined;
-  "web.note.whiteboard.meeting.demo.eIdpStore": undefined;
-  "web.note.whiteboard.meeting.demo.eLockIdp": undefined;
-  "web.note.whiteboard.meeting.demo.eQueueStore": undefined;
-  "web.note.whiteboard.meeting.demo.hostName": undefined;
-  "web.note.whiteboard.meeting.demo.nClient": undefined;
-  "web.note.whiteboard.meeting.demo.nClientBody": undefined;
-  "web.note.whiteboard.meeting.demo.nGw": undefined;
-  "web.note.whiteboard.meeting.demo.nGwBody": undefined;
-  "web.note.whiteboard.meeting.demo.nIdp": undefined;
-  "web.note.whiteboard.meeting.demo.nIdpBody": undefined;
-  "web.note.whiteboard.meeting.demo.nLock": undefined;
-  "web.note.whiteboard.meeting.demo.nLockBody": undefined;
-  "web.note.whiteboard.meeting.demo.nQueue": undefined;
-  "web.note.whiteboard.meeting.demo.nQueueBody": undefined;
-  "web.note.whiteboard.meeting.demo.nStore": undefined;
-  "web.note.whiteboard.meeting.demo.nStoreBody": undefined;
-  "web.note.whiteboard.meeting.demo.s1Body": undefined;
-  "web.note.whiteboard.meeting.demo.s1Status": undefined;
-  "web.note.whiteboard.meeting.demo.s1Text": undefined;
-  "web.note.whiteboard.meeting.demo.s1Title": undefined;
-  "web.note.whiteboard.meeting.demo.s2Body": undefined;
-  "web.note.whiteboard.meeting.demo.s2Status": undefined;
-  "web.note.whiteboard.meeting.demo.s2Text": undefined;
-  "web.note.whiteboard.meeting.demo.s2Title": undefined;
-  "web.note.whiteboard.meeting.demo.s3Status": undefined;
-  "web.note.whiteboard.meeting.demo.s3Text": undefined;
-  "web.note.whiteboard.meeting.demo.s4Status": undefined;
-  "web.note.whiteboard.meeting.demo.s4Text": undefined;
-  "web.note.whiteboard.meeting.demo.s5Body": undefined;
-  "web.note.whiteboard.meeting.demo.s5Body2": undefined;
-  "web.note.whiteboard.meeting.demo.s5Body3": undefined;
-  "web.note.whiteboard.meeting.demo.s5Status": undefined;
-  "web.note.whiteboard.meeting.demo.s5Text": undefined;
-  "web.note.whiteboard.meeting.demo.s5Title": undefined;
-  "web.note.whiteboard.meeting.demo.s5Title2": undefined;
-  "web.note.whiteboard.meeting.demo.s5Title3": undefined;
-  "web.note.whiteboard.meeting.demo.s6Dec": undefined;
-  "web.note.whiteboard.meeting.demo.s6DecBody": undefined;
-  "web.note.whiteboard.meeting.demo.s6Status": undefined;
-  "web.note.whiteboard.meeting.demo.s6Text": undefined;
-  "web.note.whiteboard.meeting.demo.s6Todo1": undefined;
-  "web.note.whiteboard.meeting.demo.s6Todo1Body": undefined;
-  "web.note.whiteboard.meeting.demo.s6Todo2": undefined;
-  "web.note.whiteboard.meeting.demo.s6Todo2Body": undefined;
-  "web.note.whiteboard.meeting.demo.s6Todo3": undefined;
-  "web.note.whiteboard.meeting.demo.s6Todo3Body": undefined;
-  "web.note.whiteboard.meeting.demo.s7Status": undefined;
-  "web.note.whiteboard.meeting.demo.s7Text": undefined;
-  "web.note.whiteboard.meeting.demo.s8Text": undefined;
-  "web.note.whiteboard.meeting.demoPause": undefined;
-  "web.note.whiteboard.meeting.demoPlay": undefined;
-  "web.note.whiteboard.meeting.demoResume": undefined;
-  "web.note.whiteboard.meeting.demoStop": undefined;
-  "web.note.whiteboard.meeting.exit": undefined;
   "web.note.whiteboard.meeting.liveAssistant": undefined;
-  "web.note.whiteboard.meeting.openMinutes": undefined;
   "web.note.whiteboard.meeting.statusListening": undefined;
   "web.note.whiteboard.meeting.statusMuted": undefined;
   "web.note.whiteboard.meeting.templates.appliedToast": { readonly n: string | number; readonly name: string | number };
-  "web.note.whiteboard.meeting.templates.apply": undefined;
-  "web.note.whiteboard.meeting.templates.architecture.desc": undefined;
   "web.note.whiteboard.meeting.templates.architecture.name": undefined;
-  "web.note.whiteboard.meeting.templates.brainstorm.desc": undefined;
   "web.note.whiteboard.meeting.templates.brainstorm.name": undefined;
-  "web.note.whiteboard.meeting.templates.button": undefined;
   "web.note.whiteboard.meeting.templates.emptyStarterHint": undefined;
   "web.note.whiteboard.meeting.templates.emptyStarterTitle": undefined;
-  "web.note.whiteboard.meeting.templates.kickoff.desc": undefined;
   "web.note.whiteboard.meeting.templates.kickoff.name": undefined;
-  "web.note.whiteboard.meeting.templates.organize": undefined;
-  "web.note.whiteboard.meeting.templates.organizedToast": { readonly n: string | number; readonly name: string | number };
-  "web.note.whiteboard.meeting.templates.retro.desc": undefined;
   "web.note.whiteboard.meeting.templates.retro.name": undefined;
-  "web.note.whiteboard.meeting.templates.subtitle": undefined;
-  "web.note.whiteboard.meeting.templates.title": undefined;
-  "web.note.whiteboard.meeting.toggle": undefined;
-  "web.note.whiteboard.meeting.trajectoryButton": undefined;
   "web.note.whiteboard.meeting.trajectoryEmpty": undefined;
-  "web.note.whiteboard.meeting.wrapUp": undefined;
-  "web.note.whiteboard.meeting.wrapUpDone": { readonly title: string | number };
-  "web.note.whiteboard.meeting.wrapUpDoneWithIssues": { readonly n: string | number; readonly title: string | number };
-  "web.note.whiteboard.meeting.wrappingUp": undefined;
   "web.note.whiteboard.save": undefined;
   "web.note.whiteboard.sticky": undefined;
   "web.note.whiteboard.styleDashed": undefined;
   "web.note.whiteboard.styleSolid": undefined;
-  "web.note.whiteboard.templateArchitecture": undefined;
-  "web.note.whiteboard.templateTimeline": undefined;
   "web.note.whiteboard.undo": undefined;
   "web.note.widget.askAgentFix": undefined;
   "web.note.widget.emptySource": undefined;
@@ -14380,16 +14137,22 @@ export interface Messages {
   "web.shell.chat.toolExit": { readonly code: string | number };
   "web.shell.chat.toolFailed": undefined;
   "web.shell.chat.toolHiddenLines": { readonly n: string | number };
-  "web.shell.chat.toolInput": undefined;
   "web.shell.chat.toolLines": { readonly n: string | number };
   "web.shell.chat.toolNoOutput": undefined;
   "web.shell.chat.toolOk": undefined;
   "web.shell.chat.toolOpenDiff": undefined;
   "web.shell.chat.toolOpenFile": undefined;
-  "web.shell.chat.toolOutput": undefined;
   "web.shell.chat.toolPending": undefined;
   "web.shell.chat.toolRunning": undefined;
   "web.shell.chat.toolShell": { readonly id: string | number };
+  "web.shell.chat.toolVerbAppend": undefined;
+  "web.shell.chat.toolVerbDelete": undefined;
+  "web.shell.chat.toolVerbEdit": undefined;
+  "web.shell.chat.toolVerbMove": undefined;
+  "web.shell.chat.toolVerbRead": undefined;
+  "web.shell.chat.toolVerbSearch": undefined;
+  "web.shell.chat.toolVerbWeb": undefined;
+  "web.shell.chat.toolVerbWrite": undefined;
   "web.shell.chat.turnCost": { readonly cost: string | number };
   "web.shell.chat.turnDuration": { readonly duration: string | number };
   "web.shell.chat.unreadCount": { readonly n: string | number };

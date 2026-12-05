@@ -223,6 +223,7 @@
 | `defineQuery` | `query/cache.ts` | A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. |
 | `createQueryClient` | `query/cache.ts` |  |
 | `defineEndpointQuery` | `query/endpoint.ts` | Defines a typed query bound to a generated protocol op, deriving its cache key and resource tags automatically. |
+| `keyedQuery` | `query/endpoint.ts` | Appends reactive revision/version tokens to a typed endpoint query descriptor without bypassing contract tags. |
 | `endpointQuery` | `query/endpoint.ts` | Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. |
 | `useEndpointQuery` | `query/endpoint.ts` | Reactive query hook bound directly to a protocol op with automatic cache key and resource-tag wiring. |
 | `mutateEndpoint` | `query/endpoint.ts` | Executes a typed protocol write op and invalidates all affected resource tags after commit. |
@@ -359,7 +360,6 @@
 | `voiceHudState` | `state/voiceHud.ts` | Latest live voice snapshot observed globally across all surfaces. |
 | `openVoiceHud` | `state/voiceHud.ts` |  |
 | `closeVoiceHud` | `state/voiceHud.ts` |  |
-| `toggleVoiceHud` | `state/voiceHud.ts` |  |
 | `voiceHudStepCount` | `state/voiceHud.ts` |  |
 | `setVoiceHudState` | `state/voiceHud.ts` |  |
 | `setNativeCanvasLease` | `state/voiceHud.ts` | Ref-counted tracker for mounted native Metal whiteboard viewports (safe across keep-alive tabs). |

@@ -290,21 +290,25 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
   );
 }
 
-/** One-click DM entries for available local coding agents that do not already have an open DM row. */
+/** One-click DM entries for available assistants and local coding agents that do not already have an open DM row. */
 function LocalAgentsSection(props: { openDirectPeers: ReadonlySet<string>; onOpened: (channelId: string) => void }) {
   const allAgents = useAgents();
   const runtimes = useRuntimes();
   const sessionsSlice = useSessionsSlice();
-  const act = createAct();
+  const act = createAct((msg) => toast(msg, "bad"));
   const localAgents = computed((): readonly Agent[] => {
     const rtList = ready(runtimes, []);
     const availableRuntimes = new Set(rtList.filter((r) => r.installation.status === "available" && r.stop === "").map((r) => r.id));
-    return ready(allAgents, []).filter((a) => {
-      if (a.role !== "worker" || a.enabled === false) return false;
-      if (props.openDirectPeers.has(a.id)) return false;
-      if (rtList.length > 0 && a.mode !== "external" && !availableRuntimes.has(a.runtime)) return false;
-      return true;
-    });
+    return ready(allAgents, [])
+      .filter((a) => {
+        if (a.enabled === false) return false;
+        if (props.openDirectPeers.has(a.id)) return false;
+        if (a.role === "orchestrator") return true;
+        if (a.role !== "worker") return false;
+        if (rtList.length > 0 && a.mode !== "external" && !availableRuntimes.has(a.runtime)) return false;
+        return true;
+      })
+      .toSorted((a, b) => (a.role === b.role ? 0 : a.role === "orchestrator" ? -1 : 1));
   });
   const isWorking = (agentId: string) => (sessionsSlice()?.sessions ?? []).some((s) => s.profile === agentId && s.phase._tag === "working");
   const open = async (agentId: string) => {
@@ -323,8 +327,12 @@ function LocalAgentsSection(props: { openDirectPeers: ReadonlySet<string>; onOpe
       >
         <Each of={localAgents()} key={(a) => a.id}>
           {(a) => {
+            const isOrc = () => a().role === "orchestrator";
             const working = () => isWorking(a().id);
-            const statusText = () => `${a().runtime} · ${working() ? t("web.channel.direct.localAgentWorking") : t("web.channel.direct.localAgentReady")}`;
+            const statusText = () =>
+              isOrc()
+                ? t("web.channel.orchestrator")
+                : `${a().runtime} · ${working() ? t("web.channel.direct.localAgentWorking") : t("web.channel.direct.localAgentReady")}`;
             return (
               <View
                 role="button"
@@ -334,7 +342,9 @@ function LocalAgentsSection(props: { openDirectPeers: ReadonlySet<string>; onOpe
                 class="flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover active:bg-selected"
               >
                 <View class="relative size-7 shrink-0">
-                  <HelperFace agent={a().id} runtime={a().runtime} size={28} />
+                  <If when={isOrc()} else={<HelperFace agent={a().id} runtime={a().runtime} size={28} />}>
+                    <OrchestratorFace size={28} agent={a().id} />
+                  </If>
                   <View class="absolute -right-0.5 -bottom-0.5">
                     <Dot tone={working() ? "leaf" : "muted"} size={6} />
                   </View>
@@ -357,7 +367,7 @@ function LocalAgentsSection(props: { openDirectPeers: ReadonlySet<string>; onOpe
 function DirectPicker(props: { onPicked: (channel: string) => void }) {
   const all = useAgents();
   const agents = computed(() => [...ready(all, [])].toSorted((a, b) => (a.role === b.role ? 0 : a.role === "orchestrator" ? -1 : 1)));
-  const act = createAct();
+  const act = createAct((msg) => toast(msg, "bad"));
   const open = async (agent: string) => {
     const id = await act.run(() => api.channel.direct.create({ agent }));
     if (id !== undefined) props.onPicked(id);
@@ -465,7 +475,7 @@ function ChannelRow(props: {
   const copyLabel = () => (props.channel.type === "channel" ? `#${channelName(props.channel)}` : channelName(props.channel));
   return (
     <ContextMenu
-      class="min-w-40 rounded-lg border border-line bg-elevated p-1 shadow-float"
+      popupClass="min-w-40 rounded-lg border border-line bg-elevated p-1 shadow-float"
       trigger={
         <View
           role="button"

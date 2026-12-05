@@ -77,4 +77,9 @@ test("NotePage renders PageTree inside unified ContentSidebar, full-width header
 
   await app.press("id:content-sidebar-toggle");
   await fake.pumpUntil(app, () => app.count("id:content-sidebar") === 1 && app.count("id:page-tree") === 1);
+
+  // Clicking the Content rail button while viewing a note returns to the Notes library hub with sidebar visible.
+  await app.press("id:place-content");
+  await fake.pumpUntil(app, () => app.count("id:library-page") === 1);
+  expect(app.count("id:content-sidebar")).toBe(1);
 });

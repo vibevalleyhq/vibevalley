@@ -5,8 +5,7 @@ import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 import { extractAttachmentIdFromSrc, extractNoteAssetFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/protocol/ui";
 
 import { useDesignHost } from "../../../design/host";
-import { api } from "../../../infra/api";
-import { defineQuery, ready, useQuery } from "../../../infra/query";
+import { defineEndpointQuery, ready, useQuery } from "../../../infra/query";
 
 export { extractAttachmentIdFromSrc, normalizeNoteAssetPath };
 
@@ -32,12 +31,7 @@ export function resolveNoteMediaSrcSync(
   });
 }
 
-const noteMediaFileQuery = defineQuery({
-  key: (req: { readonly noteId: string; readonly path: string }) => ["note-media-file", req.noteId, req.path],
-  fetch: (req, context) => api.note.file.get({ id: toNoteId(req.noteId), path: req.path }, context),
-  staleTime: 60_000,
-  retry: 0,
-});
+const noteMediaFileQuery = defineEndpointQuery("note.file.get", { staleTime: 60_000, retry: 0 });
 
 /**
  * Reactive media URI resolver for Doc `Media` / `Compare`, `BaseEmbed` media cells, and `VisualReviewLightbox`.
@@ -63,7 +57,7 @@ export function useResolvedNoteMediaSrc(src: () => string, noteId?: () => NoteId
   });
   const relativePath = computed(() => vvNoteAsset()?.path ?? normalizeNoteAssetPath(src()) ?? "");
 
-  const noteFileQuery = useQuery(() => noteMediaFileQuery({ noteId: effectiveNoteId(), path: relativePath() }), {
+  const noteFileQuery = useQuery(() => noteMediaFileQuery({ id: toNoteId(effectiveNoteId()), path: relativePath() }), {
     enabled: () => effectiveNoteId() !== "" && relativePath() !== "",
   });
 

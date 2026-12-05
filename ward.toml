@@ -913,7 +913,7 @@ scope = "dirty_rs"
 inputs = ["v/", "crates/", "apps/mac/src/", "apps/mac/build.rs", "rustfmt.toml"]
 
 [tend.tasks.rust-clippy]
-cmd = "cargo clippy {{args}} --lib --bins -- -D warnings"
+cmd = "cargo clippy {{args}} -- -D warnings"
 stage = "lanes"
 lane = "rust"
 resource = "cargo"

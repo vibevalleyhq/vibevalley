@@ -85,6 +85,11 @@ export function defineEndpointQuery<O extends Op>(op: O, options?: EndpointQuery
 
 const defaultEndpointQueries = new Map<Op, (input: never) => QueryDescriptor<unknown>>();
 
+/** Appends reactive revision/version tokens to a typed endpoint query descriptor without bypassing contract tags. */
+export function keyedQuery<T>(descriptor: QueryDescriptor<T>, ...extraKey: QueryKey): QueryDescriptor<T> {
+  return extraKey.length === 0 ? descriptor : { ...descriptor, key: [...descriptor.key, ...extraKey] };
+}
+
 /** Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. */
 export function endpointQuery<O extends Op>(op: O): EndpointQueryFactory<O> {
   const existing = defaultEndpointQueries.get(op);

@@ -609,9 +609,11 @@ pub fn event_tokens_of(usage: &v_oar::Usage) -> Option<EventTokens> {
 pub fn tool_detail(input: &serde_json::Value, cwd: &str) -> String {
     let pick = [
         "command",
+        "CommandLine",
         "cmd",
         "file_path",
         "filePath",
+        "Path",
         "TargetFile",
         "targetFile",
         "AbsolutePath",
@@ -619,8 +621,11 @@ pub fn tool_detail(input: &serde_json::Value, cwd: &str) -> String {
         "path",
         "notebook_path",
         "pattern",
+        "Pattern",
         "url",
+        "Url",
         "query",
+        "Query",
     ];
     let found = pick.iter().find_map(|k| match &input[*k] {
         serde_json::Value::String(s) if !s.is_empty() => Some(s.clone()),

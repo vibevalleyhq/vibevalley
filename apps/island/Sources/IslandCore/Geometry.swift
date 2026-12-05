@@ -29,6 +29,8 @@ public enum IslandLayout {
   public static let minimalTabWidth: CGFloat = 172
   public static let openWidth: CGFloat = 440
   public static let rowHeight: CGFloat = 44
+  /** Footer row height when total active/waiting items exceed `maxRows`. */
+  public static let overflowFooterHeight: CGFloat = 22
   /** Space under the top strip and under the last row, when open. */
   public static let openPadding: CGFloat = 10
   /** At most this many rows are shown open; the rest are counted in the strip. */
@@ -46,8 +48,81 @@ public enum IslandLayout {
     s.notch?.height ?? max(s.menuBarHeight, 24)
   }
 
+  /** How many tracked items remain hidden beyond the expanded row cap. */
+  public static func overflowCount(for glance: Glance) -> Int {
+    let total = max(glance.rows.count, glance.working + glance.waiting)
+    let visible = min(glance.rows.count, maxRows)
+    return max(0, total - visible)
+  }
+
+  /**
+   * Picks up to `limit` rows for the collapsed left-wing avatar cluster:
+   * actively working agents with real avatars first (deduplicated by agent), then other working agents,
+   * then waiting/stuck rows with avatars, before falling back to remaining rows.
+   */
+  public static func compactAvatars(from rows: [IslandRow], limit: Int = 2) -> [IslandRow] {
+    guard limit > 0, !rows.isEmpty else { return [] }
+    func rank(_ row: IslandRow) -> Int {
+      let hasAvatar = row.avatarPath?.isEmpty == false
+      let hasAgent = row.agentName?.isEmpty == false || row.agentId?.isEmpty == false
+      switch (row.tone == .working, hasAvatar, hasAgent) {
+      case (true, true, _): return 0
+      case (true, false, true): return 1
+      case (false, true, _): return 2
+      case (false, false, true): return 3
+      case (true, false, false): return 4
+      case (false, false, false): return 5
+      }
+    }
+    let ordered = rows.enumerated().sorted { lhs, rhs in
+      let rl = rank(lhs.element)
+      let rr = rank(rhs.element)
+      return rl != rr ? rl < rr : lhs.offset < rhs.offset
+    }.map(\.element)
+
+    var picked: [IslandRow] = []
+    var seenAgents = Set<String>()
+    for row in ordered {
+      if picked.count >= limit { break }
+      if let agentKey = row.agentId, !agentKey.isEmpty {
+        if !seenAgents.insert(agentKey).inserted { continue }
+      }
+      picked.append(row)
+    }
+    if picked.count < limit {
+      for row in ordered where !picked.contains(where: { $0.id == row.id }) {
+        if picked.count >= limit { break }
+        picked.append(row)
+      }
+    }
+    return picked
+  }
+
+  /**
+   * Pointer hit region in AppKit screen coordinates. Bleeds past the screen's top edge so a cursor
+   * resting against the top bezel / camera notch still registers as hovering the island.
+   */
+  public static func hitFrame(for panelFrame: CGRect, on shape: ScreenShape, open: Bool) -> CGRect {
+    let horizPad: CGFloat = 4
+    let bottomPad: CGFloat = open ? 6 : 4
+    let topEdge = max(panelFrame.maxY, shape.frame.maxY) + 4
+    let minY = panelFrame.minY - bottomPad
+    return CGRect(
+      x: panelFrame.minX - horizPad,
+      y: minY,
+      width: panelFrame.width + horizPad * 2,
+      height: max(0, topEdge - minY)
+    )
+  }
+
   /** The island's frame: closed, the strip; open, the strip and its rows, wider. Centred on the notch (or the screen). */
-  public static func frame(on s: ScreenShape, open: Bool, rows: Int, compactStyle: CompactStyle = .avatarsAndAction) -> CGRect {
+  public static func frame(
+    on s: ScreenShape,
+    open: Bool,
+    rows: Int,
+    compactStyle: CompactStyle = .avatarsAndAction,
+    hasOverflow: Bool = false
+  ) -> CGRect {
     let strip = stripHeight(s)
     let activeWing = compactStyle == .minimalBar ? minimalWing : wing
     let activeTab = compactStyle == .minimalBar ? minimalTabWidth : tabWidth
@@ -55,7 +130,8 @@ public enum IslandLayout {
     let shown = min(max(rows, 0), maxRows)
     let isExpanded = open && shown > 0
     let width = isExpanded ? max(closedWidth, openWidth) : closedWidth
-    let height = isExpanded ? strip + openPadding + CGFloat(shown) * rowHeight + openPadding : strip
+    let footer = isExpanded && hasOverflow ? overflowFooterHeight : 0
+    let height = isExpanded ? strip + openPadding + CGFloat(shown) * rowHeight + footer + openPadding : strip
     let midX = s.notch?.midX ?? s.frame.midX
     return CGRect(x: (midX - width / 2).rounded(), y: s.frame.maxY - height, width: width, height: height)
   }
