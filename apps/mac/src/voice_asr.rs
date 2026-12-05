@@ -762,6 +762,7 @@ where
             | Effect::Flush
             | Effect::ToolCall(_)
             | Effect::ToolCancelled { .. }
+            | Effect::DelegationEvent(_)
             | Effect::OutputTranscript { .. } => {}
         }
         Ok(())

@@ -1,6 +1,6 @@
 {
   "spoken": "口语，先说结论；不念代码、路径、命令和长列表。",
-  "moss_tail": "涉及农场现状、工单、帮工或派活时调用 ask_orchestrator。",
+  "moss_tail": "涉及复杂推理、代码改动、工单派活或后台任务时使用客户端委派（delegation），轻量实时状态查询直接调用同步工具。",
   "moss_greeting": "开场先简短问候：「{greeting}」。{tail}",
   "call_name": "小谷",
   "asr_name": "听写助手",

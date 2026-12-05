@@ -217,14 +217,21 @@ fn a_farm_call_runs_over_moss_live() {
     // The host's line: where to connect, with which key, and the typed session setup.
     let line = f.voice().moss_line().unwrap();
     let setup = line.setup();
-    let (mut session, _) = Session::new(setup.clone()).unwrap();
+    let (mut session, attach_frame) = Session::new(setup.clone()).unwrap();
+    let attach_wire: Value = serde_json::from_str(&attach_frame.to_json()).unwrap();
+    assert_eq!(attach_wire["delegation"]["type"], "client");
     let effects = session
-        .on_text(r#"{"action":"session_attached","data":{"session_id":"s1","memory_scope":"session","delegation":"none"}}"#)
+        .on_text(r#"{"action":"session_attached","data":{"session_id":"s1","memory_scope":"session","delegation":"client"}}"#)
         .unwrap();
-    let Some(Effect::Send(update_frame)) = effects.into_iter().next() else {
-        panic!("expected session.update frame");
-    };
-    let update: Value = serde_json::from_str(&update_frame.to_json()).unwrap();
+    let mut update_frame = None;
+    for effect in effects {
+        match effect {
+            Effect::Send(frame) => update_frame = Some(frame),
+            Effect::DelegationEvent(ev) => line.on_delegation_event(ev),
+            _ => {}
+        }
+    }
+    let update: Value = serde_json::from_str(&update_frame.expect("expected session.update frame").to_json()).unwrap();
     assert_eq!(
         (setup.url().as_str(), line.key.expose()),
         ("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0", "test-key")
@@ -235,7 +242,10 @@ fn a_farm_call_runs_over_moss_live() {
         v_core::rt::block_on(async { v_core::task::timeout(wait, rx.recv()).await.ok().flatten() })
     };
     assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
-    assert!(update["session"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "ask_orchestrator"));
+    let tools = update["session"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "get_workspace_status" && t["execution_mode"] == "sync"));
+    assert!(!tools.iter().any(|t| t["name"] == "ask_orchestrator"));
+    assert!(!tools.iter().any(|t| t["name"] == "whiteboard_dispatch_agent"));
     assert!(Session::new(setup).is_ok());
 
     // Words for the call wait until MOSS session becomes live.
@@ -252,29 +262,64 @@ fn a_farm_call_runs_over_moss_live() {
         LiveVoiceOutbound::Commentary { content, .. } if content == "后面的直接送到。"
     ));
 
-    // The model's async tool call returns an immediate dispatched ack, then speaks the orchestrator's answer as commentary.
-    let asked = ToolCall::new("c1", "ask_orchestrator", r#"{"question":"现在有几张工单？"}"#);
-    line.on_tool_call(asked.clone());
-    line.on_tool_call(asked);
-    let ack = recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap();
-    match ack {
-        LiveVoiceOutbound::ToolAnswer { call_id, output } => {
-            assert_eq!(call_id, "c1");
+    // Fast sync tool executes via v_agent::Tool and returns typed is_error=false.
+    let status_call = ToolCall::new("c-status", "get_workspace_status", "{}");
+    line.on_tool_call(status_call.clone());
+    line.on_tool_call(status_call);
+    match recv_timeout(&mut outgoing, Duration::from_secs(10)).unwrap() {
+        LiveVoiceOutbound::ToolAnswer { call_id, output, is_error } => {
+            assert_eq!(call_id, "c-status");
+            assert!(!is_error, "{output}");
             let parsed: Value = serde_json::from_str(&output).unwrap();
-            assert_eq!(parsed["status"], "dispatched");
+            assert!(parsed.get("active_sessions").is_some());
         }
-        other => panic!("expected dispatched ToolAnswer, got {other:?}"),
+        other => panic!("expected sync ToolAnswer, got {other:?}"),
     }
-    let spoken = recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap();
-    assert!(matches!(
-        spoken,
-        LiveVoiceOutbound::Commentary { content, .. } if content == "一共三张，两张在做。"
-    ));
     // Duplicate call_id is executed once.
-    assert!(recv_timeout(&mut outgoing, Duration::from_millis(300)).is_none());
+    assert!(recv_timeout(&mut outgoing, Duration::from_millis(200)).is_none());
+
+    // Native MOSS client delegation (`session.delegation.created`) runs on the orchestrator,
+    // emits silent `session.thinking.append` progress, and finishes with `session.commentary.append`.
+    let created = vibevalley_media::moss::decode_inbound(
+        r#"{"action":"session.delegation.created","data":{"delegation":{"id":"del-1","target":"client"},"objective":"现在有几张工单？","purpose":"task","context":[{"role":"user","content":"现在有几张工单？"}]}}"#,
+    )
+    .unwrap();
+    line.on_delegation_event(created);
+    let mut saw_thinking = false;
+    let mut final_commentary = None;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while final_commentary.is_none() && std::time::Instant::now() < deadline {
+        match recv_timeout(&mut outgoing, Duration::from_secs(5)).expect("timed out waiting for delegation frame") {
+            LiveVoiceOutbound::Delegation(vibevalley_media::moss::OutboundFrame::ThinkingAppend { event_id, delegation_id, .. }) => {
+                assert_eq!(delegation_id, "del-1");
+                saw_thinking = true;
+                line.on_delegation_event(vibevalley_media::moss::InboundEvent::ThinkingAppended {
+                    client_event_id: Some(event_id),
+                    delegation_id: Some(delegation_id),
+                });
+            }
+            LiveVoiceOutbound::Delegation(vibevalley_media::moss::OutboundFrame::CommentaryAppend {
+                event_id,
+                delegation_id,
+                content,
+                status,
+            }) => {
+                assert_eq!(delegation_id, "del-1");
+                assert_eq!(status, vibevalley_media::moss::AppendStatus::Completed);
+                line.on_delegation_event(vibevalley_media::moss::InboundEvent::CommentaryAppended {
+                    client_event_id: Some(event_id),
+                    delegation_id: Some(delegation_id),
+                });
+                final_commentary = Some(content);
+            }
+            other => panic!("unexpected outbound frame during delegation: {other:?}"),
+        }
+    }
+    assert!(saw_thinking, "expected silent thinking progress before commentary");
+    assert_eq!(final_commentary.as_deref(), Some("一共三张，两张在做。"));
     assert_eq!(f.model.seen.lock().unwrap().len(), 1);
     let input = f.model.seen.lock().unwrap()[0].messages.last().unwrap().content.clone().unwrap_or_default();
-    assert!(input.ends_with("[来源：通话]\n现在有几张工单？"), "{input}");
+    assert!(input.contains("现在有几张工单？"), "{input}");
 
     // Heard and said transcripts go into chat; sendKey deduplicates, greeting is skipped.
     v_core::rt::block_on(f.voice().heard(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();

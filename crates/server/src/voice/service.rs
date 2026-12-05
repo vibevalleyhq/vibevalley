@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
-use v_agent::voice::VoiceToolSpec;
-use v_core::sync::Mutex;
+use v_agent::ToolSpec;
+use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::i18n::t;
-use vibevalley_media::moss::{LiveModel, Setup, ToolCall};
+use vibevalley_media::moss::{DelegationBridge, InboundEvent, LiveError, LiveErrorCode, LiveModel, RunnerOptions, Setup, ToolCall, sender_fn};
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
 
 use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
@@ -106,30 +106,12 @@ struct State {
     stopped: bool,
 }
 
-/// Scoped commentary handle bound to a single MOSS Live session; once that session closes,
-/// `speak` becomes a no-op and never leaks commentary into a subsequent call.
-#[derive(Clone)]
-pub struct MossSpeaker {
-    voice: Arc<Voice>,
-    shared: Arc<MossShared>,
-}
-
-impl MossSpeaker {
-    pub fn speak(&self, text: &str) -> bool {
-        let piece = text.trim();
-        if piece.is_empty() {
-            return true;
-        }
-        self.voice.say_piece_on(&self.shared, piece).is_ok()
-    }
-}
-
-/// Inbound MOSS Live tool call emitted by [`MossLine`] for orchestration handling.
+/// Inbound MOSS Live fast tool call emitted by [`MossLine`] for orchestration handling.
 pub struct MossToolRequest {
     pub call_id: String,
     pub name: String,
     pub arguments: String,
-    voice: Arc<Voice>,
+    pub cancel: CancellationToken,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
     out: mpsc::Sender<LiveVoiceOutbound>,
@@ -137,30 +119,22 @@ pub struct MossToolRequest {
 }
 
 impl MossToolRequest {
-    /// Returns a commentary handle bound strictly to this tool call's MOSS Live session.
-    pub fn speaker(&self) -> MossSpeaker {
-        MossSpeaker {
-            voice: self.voice.clone(),
-            shared: self.shared.clone(),
-        }
-    }
-
-    /// Sends the orchestrator's answer back onto the active MOSS Live socket.
-    pub fn respond(mut self, answer: &str) {
+    /// Sends the tool result back onto the active MOSS Live socket.
+    pub fn respond(mut self, answer: &str, is_error: bool) {
         self.responded = true;
         let answer = if answer.is_empty() {
             t("server.voice.moss.toolFailed", &[])
         } else {
             answer.to_string()
         };
-        let mut tools = self.tools.lock();
-        tools.in_flight = tools.in_flight.saturating_sub(1);
-        if matches!(*self.shared.phase.lock(), MossPhase::Closed) {
+        self.tools.lock().in_flight.remove(&self.call_id);
+        if self.cancel.is_cancelled() || matches!(*self.shared.phase.lock(), MossPhase::Closed) {
             return;
         }
         let _ = self.out.try_send(LiveVoiceOutbound::ToolAnswer {
             call_id: self.call_id.clone(),
             output: answer,
+            is_error,
         });
     }
 }
@@ -168,8 +142,7 @@ impl MossToolRequest {
 impl Drop for MossToolRequest {
     fn drop(&mut self) {
         if !self.responded {
-            let mut tools = self.tools.lock();
-            tools.in_flight = tools.in_flight.saturating_sub(1);
+            self.tools.lock().in_flight.remove(&self.call_id);
         }
     }
 }
@@ -428,7 +401,7 @@ impl Voice {
     /// MOSS tool-call requests to be answered by the caller (e.g. `orchestration::voice`).
     pub fn moss_line(
         self: &Arc<Self>,
-        tool_specs: Vec<VoiceToolSpec>,
+        tool_specs: Vec<ToolSpec>,
         whiteboard: Option<(String, String)>,
     ) -> Result<(MossLine, mpsc::Receiver<MossToolRequest>), ApiError> {
         let account = self.live_account()?;
@@ -458,6 +431,7 @@ impl Voice {
                 tool_specs,
                 whiteboard,
                 tool_tx,
+                delegation: None,
             },
             tool_rx,
         ))
@@ -532,33 +506,56 @@ impl LiveVoiceLine for MossAsrLine {
 struct Tools {
     enabled: bool,
     executed: HashSet<String>,
-    in_flight: usize,
+    in_flight: HashMap<String, CancellationToken>,
 }
 
 /// The MOSS Live session of a farm call, without its socket: the host
 /// drives [`vibevalley_media::moss::Session`] with [`MossLine::setup`],
 /// delivers [`MossLine::take_outgoing`] frames, notifies [`MossLine::on_ready`]
-/// once the session is live, and forwards [`MossLine::on_tool_call`].
+/// once the session is live, and forwards [`MossLine::on_tool_call`],
+/// [`MossLine::on_tool_cancelled`], and [`MossLine::on_delegation_event`].
 pub struct MossLine {
     pub model: LiveModel,
     pub key: Secret,
-    /// Outbound commentary and tool answers for MOSS, in order (taken once by the socket driver).
+    /// Outbound commentary, tool answers, and delegation frames for MOSS, in order (taken once by the socket driver).
     pub outgoing: Mutex<Option<mpsc::Receiver<LiveVoiceOutbound>>>,
     out: mpsc::Sender<LiveVoiceOutbound>,
     voice: Arc<Voice>,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
-    tool_specs: Vec<VoiceToolSpec>,
+    tool_specs: Vec<ToolSpec>,
     whiteboard: Option<(String, String)>,
     tool_tx: mpsc::Sender<MossToolRequest>,
+    delegation: Option<Arc<DelegationBridge>>,
 }
 
 impl MossLine {
+    /// Mounts a [`DelegationBridge`] onto this live session's single outbound WebSocket channel.
+    pub fn attach_delegation(&mut self, opts: RunnerOptions) -> Result<(), ApiError> {
+        let out = self.out.clone();
+        let shared = self.shared.clone();
+        let sender = sender_fn(move |frame| {
+            let out = out.clone();
+            let shared = shared.clone();
+            async move {
+                if matches!(*shared.phase.lock(), MossPhase::Closed) {
+                    return Err(LiveError::new(LiveErrorCode::ConnectionClosed));
+                }
+                out.send(LiveVoiceOutbound::Delegation(frame))
+                    .await
+                    .map_err(|_| LiveError::new(LiveErrorCode::ConnectionClosed))
+            }
+        });
+        let bridge = DelegationBridge::new(opts, None, sender).map_err(|e| failed(e.to_string()))?;
+        self.delegation = Some(Arc::new(bridge));
+        Ok(())
+    }
+
     pub fn take_outgoing(&self) -> Option<mpsc::Receiver<LiveVoiceOutbound>> {
         self.outgoing.lock().take()
     }
 
-    /// The session's typed setup: model endpoint, scene-aware persona/instructions, and all `VoiceAgentHost` tools.
+    /// The session's typed setup: model endpoint, client delegation, scene-aware persona/instructions, and fast tools.
     pub fn setup(&self) -> Setup {
         let voice = self.voice.setting.voice();
         let wb = self.whiteboard.as_ref().map(|(id, title)| (id.as_str(), title.as_str()));
@@ -581,47 +578,73 @@ impl MossLine {
         }
     }
 
-    /// Validates and dispatches one inbound MOSS Live tool call to orchestration.
+    /// Validates and dispatches one inbound MOSS Live fast tool call to orchestration.
     pub fn on_tool_call(&self, call: ToolCall) {
         if !moss::validate_tool_call(&call) {
             return;
         }
+        let cancel = CancellationToken::new();
         {
             let mut tools = self.tools.lock();
             if self.closed() || !tools.enabled || tools.executed.contains(&call.call_id) {
                 return;
             }
-            if tools.executed.len() >= MOSS_TOOL_CALLS || tools.in_flight >= MOSS_TOOLS_AT_ONCE {
+            if tools.executed.len() >= MOSS_TOOL_CALLS || tools.in_flight.len() >= MOSS_TOOLS_AT_ONCE {
                 let _ = self.out.try_send(LiveVoiceOutbound::ToolAnswer {
                     call_id: call.call_id,
                     output: t("server.voice.moss.toolFailed", &[]),
+                    is_error: true,
                 });
                 return;
             }
             tools.executed.insert(call.call_id.clone());
-            tools.in_flight += 1;
+            tools.in_flight.insert(call.call_id.clone(), cancel.clone());
         }
         let req = MossToolRequest {
             call_id: call.call_id,
             name: call.name,
             arguments: call.arguments,
-            voice: self.voice.clone(),
+            cancel,
             shared: self.shared.clone(),
             tools: self.tools.clone(),
             out: self.out.clone(),
             responded: false,
         };
         if let Err(err) = self.tool_tx.try_send(req) {
-            // Dropping `err.into_inner()` decrements `tools.in_flight` via `MossToolRequest::drop`.
+            // Dropping `err.into_inner()` removes the call from `tools.in_flight` via `MossToolRequest::drop`.
             drop(err.into_inner());
+        }
+    }
+
+    /// Cancels an in-flight fast tool call requested by MOSS (`response.function_call.cancel_requested`).
+    pub fn on_tool_cancelled(&self, call_id: &str) {
+        if let Some(cancel) = self.tools.lock().in_flight.remove(call_id) {
+            cancel.cancel();
+        }
+    }
+
+    /// Routes one decoded MOSS Live client-delegation event into the mounted [`DelegationBridge`].
+    pub fn on_delegation_event(&self, event: InboundEvent) {
+        if let Some(bridge) = &self.delegation
+            && let Err(err) = bridge.handle(event)
+        {
+            tracing::warn!(error = %err, "MOSS delegation bridge rejected inbound event");
         }
     }
 }
 
 impl Drop for MossLine {
-    /// The line ended (the host's socket closed): its calls end with it.
+    /// The line ended (the host's socket closed): its calls, tools, and delegation bridge end with it.
     fn drop(&mut self) {
         *self.shared.phase.lock() = MossPhase::Closed;
+        for (_, cancel) in self.tools.lock().in_flight.drain() {
+            cancel.cancel();
+        }
+        if let Some(bridge) = self.delegation.take() {
+            self.voice.ctx.spawn("voice.delegation_close", async move {
+                let _ = bridge.close().await;
+            });
+        }
         let ended: Vec<Arc<Call>> = {
             let mut state = self.voice.state.lock();
             state.live_line = false;
@@ -667,5 +690,13 @@ impl LiveVoiceLine for MossLine {
 
     fn on_tool_call(&self, call: ToolCall) {
         MossLine::on_tool_call(self, call)
+    }
+
+    fn on_tool_cancelled(&self, call_id: &str) {
+        MossLine::on_tool_cancelled(self, call_id)
+    }
+
+    fn on_delegation_event(&self, event: InboundEvent) {
+        MossLine::on_delegation_event(self, event)
     }
 }

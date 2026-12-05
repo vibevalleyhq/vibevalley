@@ -23,5 +23,5 @@ pub use execution::{Execution, PendingExecution};
 pub use inbox::RuntimeInboxObserver;
 pub use state::{Orchestrator, Parts, Reply};
 pub use types::Input;
-pub use voice_host::{TOOL_ASK_ORCHESTRATOR, TOOL_GET_WORKSPACE_STATUS, VoiceAgentHost};
+pub use voice_host::{TOOL_GET_WORKSPACE_STATUS, VoiceAgentHost, VoiceDelegationRunner};
 pub use words::Source;

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use v_agent::voice::{VoiceToolSpec, VoiceToolTier};
+use v_agent::ToolSpec;
 use vibevalley_media::Stop;
 pub use vibevalley_media::moss::pcm16_to_wav;
 use vibevalley_media::moss::{LiveModel, Setup, ToolCall, split_instruction_chunks};
@@ -18,9 +18,18 @@ use crate::setting::Secret;
 const ARGUMENTS_MAX_UTF16: usize = 32_000;
 const CALL_ID_MAX_UTF16: usize = 256;
 
-/// Builds the typed [`Setup`] for a voice call over MOSS Live, registering fast tools as `Sync`
-/// and async dispatch tools as `AsyncEffect`, with scene-aware whiteboard persona when active.
-pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[VoiceToolSpec], whiteboard: Option<(&str, &str)>) -> Setup {
+fn moss_tool_parameters(schema: &serde_json::Value) -> serde_json::Value {
+    let mut value = schema.clone();
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("$schema");
+        obj.remove("title");
+    }
+    value
+}
+
+/// Builds the typed [`Setup`] for a voice call over MOSS Live with native client delegation
+/// enabled and all fast [`v_agent::ToolSpec`] tools registered as `Sync`.
+pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[ToolSpec], whiteboard: Option<(&str, &str)>) -> Setup {
     let (active_persona, instructions) = match whiteboard {
         Some((note_id, title)) => (
             prompt::whiteboard_meeting_persona(title),
@@ -29,17 +38,14 @@ pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[Voic
         None => (persona.to_owned(), prompt::moss_instructions(greeting)),
     };
     let mut setup = Setup::call(model)
+        .with_client_delegation()
         .with_persona(&prompt::prompts().call_name, &active_persona)
         .with_instructions(instructions);
     for spec in tools {
-        setup = match spec.tier {
-            VoiceToolTier::Fast => setup
-                .with_sync_tool(&spec.name, &spec.description, &spec.parameters)
-                .expect("fast voice tool schema serializes"),
-            VoiceToolTier::AsyncDispatch => setup
-                .with_async_tool(&spec.name, &spec.description, &spec.parameters)
-                .expect("async voice tool schema serializes"),
-        };
+        let params = moss_tool_parameters(&spec.parameters);
+        setup = setup
+            .with_sync_tool(&spec.name, &spec.description, &params)
+            .expect("voice tool schema serializes");
     }
     setup
 }
@@ -143,12 +149,17 @@ mod tests {
         ToolCall::new(id, name, arguments.to_string())
     }
 
-    fn session_update_frame(setup: Setup) -> Value {
+    fn session_update_frame(setup: Setup, delegation: &str) -> Value {
         let (mut session, _) = Session::new(setup).unwrap();
-        let effects = session
-            .on_text(r#"{"action":"session_attached","data":{"session_id":"s1","memory_scope":"session","delegation":"none"}}"#)
-            .unwrap();
-        let Some(Effect::Send(frame)) = effects.into_iter().next() else {
+        let attached = json!({
+            "action": "session_attached",
+            "data": { "session_id": "s1", "memory_scope": "session", "delegation": delegation }
+        });
+        let effects = session.on_text(&attached.to_string()).unwrap();
+        let Some(frame) = effects.into_iter().find_map(|e| match e {
+            Effect::Send(frame) => Some(frame),
+            _ => None,
+        }) else {
             panic!("expected session.update frame");
         };
         serde_json::from_str(&frame.to_json()).unwrap()
@@ -160,10 +171,10 @@ mod tests {
         assert!(validate_tool_call(&valid));
 
         for bad in [
-            make_call("", "ask_orchestrator", json!({ "question": "q" })),
-            make_call(&"x".repeat(257), "ask_orchestrator", json!({ "question": "q" })),
-            make_call("c1", "  ", json!({ "question": "q" })),
-            ToolCall::new("c1", "ask_orchestrator", "q".repeat(32_001)),
+            make_call("", "get_workspace_status", json!({})),
+            make_call(&"x".repeat(257), "get_workspace_status", json!({})),
+            make_call("c1", "  ", json!({})),
+            ToolCall::new("c1", "whiteboard_add_sticky", "q".repeat(32_001)),
         ] {
             assert!(!validate_tool_call(&bad));
         }
@@ -172,25 +183,34 @@ mod tests {
     #[test]
     fn setups_pass_session_limits_and_commentary_chunks_at_append_limit() {
         let specs = vec![
-            VoiceToolSpec::fast("whiteboard_snapshot", "Read whiteboard snapshot", json!({ "type": "object", "properties": {} })),
-            VoiceToolSpec::async_dispatch(
-                "ask_orchestrator",
-                "Ask orchestrator",
-                json!({ "type": "object", "properties": { "question": { "type": "string" } }, "required": ["question"] }),
-            ),
+            ToolSpec {
+                name: "get_workspace_status".into(),
+                description: "Read workspace status".into(),
+                parameters: json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "Empty", "type": "object", "properties": {} }),
+            },
+            ToolSpec {
+                name: "whiteboard_snapshot".into(),
+                description: "Read whiteboard snapshot".into(),
+                parameters: json!({ "type": "object", "properties": {} }),
+            },
         ];
         let call = call_setup(LiveModel::Live, "你是助手。", "来啦", &specs, None);
         assert_eq!(call.url(), "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
-        let update = session_update_frame(call);
+        let (_, attach_frame) = Session::new(call.clone()).unwrap();
+        let attach_wire: Value = serde_json::from_str(&attach_frame.to_json()).unwrap();
+        assert_eq!(attach_wire["delegation"]["type"], "client");
+
+        let update = session_update_frame(call, "client");
         assert_eq!(update["session"]["persona"]["name"], "小谷");
         assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
-        assert_eq!(update["session"]["tools"][0]["name"], "whiteboard_snapshot");
+        assert_eq!(update["session"]["tools"][0]["name"], "get_workspace_status");
         assert_eq!(update["session"]["tools"][0]["execution_mode"], "sync");
-        assert_eq!(update["session"]["tools"][1]["name"], "ask_orchestrator");
-        assert_eq!(update["session"]["tools"][1]["execution_mode"], "async_effect");
+        assert!(update["session"]["tools"][0]["parameters"].get("$schema").is_none());
+        assert_eq!(update["session"]["tools"][1]["name"], "whiteboard_snapshot");
+        assert_eq!(update["session"]["tools"][1]["execution_mode"], "sync");
 
         let asr = asr_setup(LiveModel::Live);
-        let asr_update = session_update_frame(asr);
+        let asr_update = session_update_frame(asr, "none");
         assert_eq!(asr_update["session"]["tools"], json!([]));
 
         let chunks = commentary_chunks(&format!(" {} ", "字".repeat(4500)));

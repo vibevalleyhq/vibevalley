@@ -207,7 +207,9 @@ trait CallHooks: Send {
         Ok(())
     }
     fn on_tool_call(&mut self, _call: ToolCall) {}
-    fn on_tool_result(&mut self, _call_id: &str, _output: &str) {}
+    fn on_tool_cancelled(&mut self, _call_id: &str) {}
+    fn on_tool_result(&mut self, _call_id: &str, _output: &str, _is_error: bool) {}
+    fn on_delegation_event(&mut self, _event: vibevalley_media::moss::InboundEvent) {}
     fn muted(&self) -> bool {
         false
     }
@@ -217,17 +219,6 @@ trait CallHooks: Send {
 
 fn now_epoch_ms() -> i64 {
     v_core::time::now_ms()
-}
-
-fn looks_like_tool_error(output: &str) -> bool {
-    let lower = output.trim_start().to_ascii_lowercase();
-    lower.starts_with("error")
-        || lower.starts_with("no active whiteboard")
-        || lower.starts_with("invalid `")
-        || lower.starts_with("unsupported ")
-        || lower.starts_with("failed to ")
-        || lower.starts_with("not found")
-        || lower.contains("note not found")
 }
 
 #[derive(Default)]
@@ -415,13 +406,13 @@ impl VoiceTrajectoryLog {
         self.project(now)
     }
 
-    fn record_tool_result(&mut self, call_id: &str, output: &str) -> SessionTrajectoryProjection {
+    fn record_tool_result(&mut self, call_id: &str, output: &str, is_error: bool) -> SessionTrajectoryProjection {
         let now = self.monotonic_now();
         if self.turn_idx == 0 {
             self.turn_idx = 1;
         }
         let call_seq = self.call_seq_by_id.get(call_id).copied();
-        let ok = !looks_like_tool_error(output);
+        let ok = !is_error;
         let clipped: String = output.chars().take(1200).collect();
         let seq = self.alloc_seq();
         self.events.push(SessionEvent {
@@ -506,11 +497,19 @@ impl CallHooks for LiveCallHooks<'_> {
         self.line.on_tool_call(call_req);
     }
 
-    fn on_tool_result(&mut self, call_id: &str, output: &str) {
-        let proj = self.log.record_tool_result(call_id, output);
+    fn on_tool_cancelled(&mut self, call_id: &str) {
+        self.line.on_tool_cancelled(call_id);
+    }
+
+    fn on_tool_result(&mut self, call_id: &str, output: &str, is_error: bool) {
+        let proj = self.log.record_tool_result(call_id, output, is_error);
         call().with_state(|s| {
             s.trajectory = Some(proj);
         });
+    }
+
+    fn on_delegation_event(&mut self, event: vibevalley_media::moss::InboundEvent) {
+        self.line.on_delegation_event(event);
     }
 
     fn muted(&self) -> bool {
@@ -646,6 +645,10 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
             }
             Effect::ToolCancelled { call_id, reason } => {
                 tracing::debug!(call_id = %call_id, reason = ?reason, "MOSS cancelled tool call");
+                self.hooks.on_tool_cancelled(&call_id);
+            }
+            Effect::DelegationEvent(event) => {
+                self.hooks.on_delegation_event(event);
             }
             Effect::InputTranscript { text, turn, is_final } => {
                 if is_final && !text.trim().is_empty() {
@@ -674,6 +677,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                 | Effect::Ready { .. }
                 | Effect::ToolCall(_)
                 | Effect::ToolCancelled { .. }
+                | Effect::DelegationEvent(_)
                 | Effect::InputTranscript { .. }
                 | Effect::OutputTranscript { .. }
                 | Effect::Warning { .. }
@@ -692,8 +696,8 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                     None
                 }
             },
-            LiveVoiceOutbound::ToolAnswer { call_id, output } => {
-                self.hooks.on_tool_result(&call_id, &output);
+            LiveVoiceOutbound::ToolAnswer { call_id, output, is_error } => {
+                self.hooks.on_tool_result(&call_id, &output, is_error);
                 match session.tool_output(&call_id, output) {
                     Ok(ev) => ev,
                     Err(err) => {
@@ -702,6 +706,13 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                     }
                 }
             }
+            LiveVoiceOutbound::Delegation(frame) => match session.send_delegation_frame(frame) {
+                Ok(checked) => Some(checked),
+                Err(err) => {
+                    tracing::warn!(error = %err, "dropped MOSS delegation frame");
+                    None
+                }
+            },
         }
     }
 

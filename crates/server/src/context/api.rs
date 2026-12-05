@@ -302,7 +302,8 @@ pub async fn dispatch_mcp_tunnel(mcp: Option<SharedMcp>, req: vibevalley_protoco
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LiveVoiceOutbound {
     Commentary { event_id: String, content: String },
-    ToolAnswer { call_id: String, output: String },
+    ToolAnswer { call_id: String, output: String, is_error: bool },
+    Delegation(vibevalley_media::moss::OutboundFrame),
 }
 
 /// Live MOSS realtime line handle consumed by the desktop host audio pipeline.
@@ -312,9 +313,28 @@ pub trait LiveVoiceLine: Send + Sync {
     fn take_outgoing(&self) -> Option<tokio::sync::mpsc::Receiver<LiveVoiceOutbound>>;
     fn on_ready(&self);
     fn on_tool_call(&self, call: vibevalley_media::moss::ToolCall);
+    fn on_tool_cancelled(&self, _call_id: &str) {}
+    fn on_delegation_event(&self, _event: vibevalley_media::moss::InboundEvent) {}
 }
 
-pub use v_agent::voice::VoiceViewportContext;
+/// Structured viewport & selection snapshot synced from an active Whiteboard Meeting session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceViewportContext {
+    pub note_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub selected_ids: Vec<String>,
+    #[serde(default)]
+    pub selected_labels: Vec<String>,
+    pub viewport_x: Option<f64>,
+    pub viewport_y: Option<f64>,
+    pub viewport_w: Option<f64>,
+    pub viewport_h: Option<f64>,
+    pub zoom: Option<f64>,
+    #[serde(default)]
+    pub active_agents: Vec<String>,
+}
 
 /// Real-time visual-guidance command emitted by voice tools to drive the active native whiteboard.
 #[derive(Debug, Clone)]
