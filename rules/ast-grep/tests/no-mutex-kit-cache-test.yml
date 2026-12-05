@@ -1,10 +1,10 @@
 id: no-mutex-kit-cache
 valid:
   - |
-    use vibevalley_kit::cache::Cache;
+    use v_core::cache::Cache;
     struct S { items: Cache<String, usize> }
   - |
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
     struct S { count: Mutex<usize> }
 invalid:
   - |

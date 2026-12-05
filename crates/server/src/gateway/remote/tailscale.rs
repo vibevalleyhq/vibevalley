@@ -45,7 +45,7 @@ struct RawSelfPeer {
 
 /// True for Tailscale's CGNAT IPv4 range (`100.64.0.0/10`).
 pub fn is_tailscale_ipv4(ip: Ipv4Addr) -> bool {
-    vibevalley_kit::net::gateway::remote::is_cgnat_ipv4(ip)
+    v_net::net::gateway::remote::is_cgnat_ipv4(ip)
 }
 
 fn first_tailscale_ipv4<'a>(ips: impl IntoIterator<Item = &'a str>) -> Option<String> {
@@ -75,7 +75,7 @@ pub fn parse_status_json(raw: &str) -> Result<TailscaleInfo, serde_json::Error> 
 }
 
 async fn run_tailscale_status(bin: &str) -> Option<String> {
-    vibevalley_kit::process::command(bin)
+    v_core::process::command(bin)
         .args(["status", "--json"])
         .timeout(PROBE_TIMEOUT)
         .max_output_bytes(MAX_OUTPUT_BYTES)

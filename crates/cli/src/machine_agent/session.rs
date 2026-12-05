@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 use vibevalley_oar::{self as oar, ContentBlock, EventKind, InteractionDecision, InteractionOption, PermissionDecision};
 use vibevalley_protocol::{MachineInputKind, MachineSessionAck, MachineSessionEvent, MachineSessionInput, MachineSessionRespond, MachineWireFrame};
 

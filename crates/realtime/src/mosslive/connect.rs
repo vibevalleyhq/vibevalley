@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use vibevalley_kit::core::Secret;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::task::{spawn, timeout};
-use vibevalley_kit::ws::{WsCloseFrame, WsError, WsFrame, WsStream};
+use v_core::core::Secret;
+use v_core::sync::CancellationToken;
+use v_core::task::{spawn, timeout};
+use v_net::ws::{WsCloseFrame, WsError, WsFrame, WsStream};
 
 use super::bridge::{DelegationBridge, RunnerOptions, sender_fn};
 use super::error::{LiveError, LiveErrorCode};
@@ -376,7 +376,7 @@ pub async fn connect_live(options: ConnectOptions) -> Result<LiveConnection, Liv
     }
     options.runner.validate()?;
 
-    let mut stream = vibevalley_kit::ws::connect(&full_url)
+    let mut stream = v_net::ws::connect(&full_url)
         .bearer(&options.api_key)
         .timeout(options.connect_timeout)
         .connect()

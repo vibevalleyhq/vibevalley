@@ -7,8 +7,8 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hash};
 use std::num::NonZeroUsize;
 
-use vibevalley_kit::cache::CacheStats;
-use vibevalley_kit::crypt::sha256_bytes;
+use v_core::cache::CacheStats;
+use v_core::crypt::sha256_bytes;
 
 /// Combined entry-count and byte-budget diagnostics for [`ByteWeightedLruCache`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -364,7 +364,7 @@ macro_rules! define_byte_cache {
             })
         }
 
-        pub fn $stats_fn() -> vibevalley_kit::cache::CacheStats {
+        pub fn $stats_fn() -> v_core::cache::CacheStats {
             $cache_fn().lock().unwrap_or_else(|p| p.into_inner()).stats()
         }
 

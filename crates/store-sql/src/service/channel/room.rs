@@ -1,7 +1,7 @@
 //! Dual-backend persistence for channel rooms, threads, direct messages,
 //! unreads, and room metadata updates.
 
-use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, table};
+use v_db::{IntoExec, RawQuery, SqlVal, table};
 
 use super::{ChannelRow, ChannelService, NewThread, UnreadRow, limit_u64};
 use crate::db::entity::channel::{self, cols};

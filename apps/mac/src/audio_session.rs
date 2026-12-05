@@ -7,8 +7,8 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
-use vibevalley_kit::sync::{CancellationToken, Mutex};
-use vibevalley_kit::task::{TaskGroup, Ticker};
+use v_core::sync::{CancellationToken, Mutex};
+use v_core::task::{TaskGroup, Ticker};
 use vibevalley_realtime::moss::{Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect};
 use vibevalley_server::gateway::api::LiveVoiceOutbound;
 
@@ -271,7 +271,7 @@ pub(crate) async fn connect_moss(
     cancel: &CancellationToken,
     label: &'static str,
 ) -> Result<Option<(LiveWriter, LiveReader)>, WireError> {
-    let key = vibevalley_kit::core::Secret::new(bearer_token);
+    let key = v_core::core::Secret::new(bearer_token);
     match connect(url, &key, cancel).await {
         Ok(pair) => Ok(Some(pair)),
         Err(RealtimeError::Cancelled) => Ok(None),
@@ -334,7 +334,7 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
         let (mut session, first) = Session::new(setup).map_err(|e| WireError::Failed(e.to_string()))?;
         send_event_or_cancel(&mut writer, &cancel, &first).await?;
 
-        let deadline = vibevalley_kit::task::sleep(SETUP_TIMEOUT);
+        let deadline = v_core::task::sleep(SETUP_TIMEOUT);
         tokio::pin!(deadline);
         let mut tick = Ticker::periodic(Duration::from_millis(20));
         let mut tick_count: u64 = 0;

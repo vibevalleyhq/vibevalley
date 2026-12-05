@@ -13,8 +13,8 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use v_net::ws::WsFrame;
 use vibevalley_i18n::t;
-use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin, ConnectorState};
 
 use super::adapter::{Adapter, AppFailed, ConnectorHttp, Inbound, Linked, LoginIo, Progress, Receiving, TokenCache, WsStep, timed, ws_heartbeat_loop};
@@ -412,7 +412,7 @@ impl Feishu {
     async fn form<T: DeserializeOwned>(&self, domain: Domain, fields: &[(&str, &str)]) -> Result<T, AppFailed> {
         let why = |e: String| AppFailed::failed(t("server.connector.feishu.register", &[("why", e.into())]));
         let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish();
-        let req = vibevalley_kit::http::client()
+        let req = v_net::http::client()
             .post(format!("{}/oauth/v1/app/registration", self.accounts(domain)))
             .header("content-type", "application/x-www-form-urlencoded")
             .body_bytes(body.into_bytes());
@@ -570,7 +570,7 @@ impl Adapter for Feishu {
         timed(expires, || AppFailed::failed(t("server.connector.feishu.tooLong", &[])), async {
             let mut domain = Domain::Feishu;
             loop {
-                vibevalley_kit::task::sleep(every).await;
+                v_core::task::sleep(every).await;
                 match self.poll(&device_code, domain).await {
                     Polled::Succeeded(linked) => {
                         if linked.keys.app_id.trim().is_empty() || linked.keys.app_secret.expose().trim().is_empty() {
@@ -594,7 +594,7 @@ impl Adapter for Feishu {
         let why = |e: String| AppFailed::failed(t("server.connector.feishu.send", &[("why", e.into())]));
         timed(Duration::from_secs(25), || why("timed out".into()), async {
             let token = self.tenant_token(keys).await?;
-            let req = vibevalley_kit::http::client()
+            let req = v_net::http::client()
                 .post(format!("{}/open-apis/im/v1/messages?receive_id_type=open_id", self.open(keys.domain)))
                 .bearer(token)
                 .json(&json!({ "receive_id": to, "msg_type": "text", "content": json!({ "text": text }).to_string() }));

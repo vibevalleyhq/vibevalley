@@ -3,7 +3,7 @@ use vibevalley_protocol::{Session, SessionSubagents, SubagentStatus, SubagentSte
 
 use super::journal::tool_detail;
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn plan_status_to_step(vibevalley_oar::SubagentPlanStatus) -> SubagentStepStatus {
         Pending,
         InProgress,
@@ -179,7 +179,7 @@ fn thread<'a>(summary: &'a mut SessionSubagents, id: &str, at: i64) -> &'a mut S
     &mut summary.threads[index]
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn wire_status(ObservedStatus) -> SubagentStatus {
         PendingInit, Running, Completed, Interrupted, Errored, Shutdown, NotFound
     }

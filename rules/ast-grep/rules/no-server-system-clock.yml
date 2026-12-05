@@ -1,7 +1,7 @@
 id: no-server-system-clock
 language: Rust
 severity: error
-message: "Bypassing the injected `ctx.clock` with `system_clock()` or `vibevalley_kit::time::now_ms()` is forbidden in `crates/server/src/`; read timestamps from the injected `Clock`."
+message: "Bypassing the injected `ctx.clock` with `system_clock()` or `v_core::time::now_ms()` is forbidden in `crates/server/src/`; read timestamps from the injected `Clock`."
 files:
   - "crates/server/src/**/*.rs"
 ignores:
@@ -13,9 +13,9 @@ ignores:
   - "**/tests/**"
 rule:
   any:
-    - pattern: "vibevalley_kit::core::time::system_clock()"
-    - pattern: "vibevalley_kit::time::system_clock()"
-    - pattern: "vibevalley_kit::time::now_ms()"
+    - pattern: "v_core::core::time::system_clock()"
+    - pattern: "v_core::time::system_clock()"
+    - pattern: "v_core::time::now_ms()"
     - pattern: "system_clock().now_ms()"
   not:
     inside:

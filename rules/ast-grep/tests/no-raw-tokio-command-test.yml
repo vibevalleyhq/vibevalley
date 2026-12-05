@@ -1,7 +1,7 @@
 id: no-raw-tokio-command
 valid:
   - |
-    async fn run() { let _ = vibevalley_kit::process::command("git").arg("status").output().await; }
+    async fn run() { let _ = v_core::process::command("git").arg("status").output().await; }
   - |
     #[cfg(test)]
     mod tests {

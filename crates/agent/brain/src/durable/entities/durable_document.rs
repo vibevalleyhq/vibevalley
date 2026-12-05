@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("durable_document") -> Row {
         pub scope_kind: String,
         pub scope_id: String,

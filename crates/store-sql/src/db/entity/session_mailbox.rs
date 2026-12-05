@@ -1,6 +1,6 @@
 use crate::db::enums::{DbMailboxSource, DbMailboxStatus};
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("session_mailbox") -> Row {
         pub id: i64,
         pub session_id: String,

@@ -16,11 +16,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::task::JoinHandle;
+use v_core::Kit;
+use v_core::app::{ManagedService, ServiceStatus, ServiceSupervisor};
+use v_core::core::time::SharedClock;
+use v_core::sync::CancellationToken;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::Kit;
-use vibevalley_kit::app::{ManagedService, ServiceStatus, ServiceSupervisor};
-use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::Millis;
 
 pub use api::{
@@ -138,8 +138,8 @@ impl Context {
         self.task.every(name, interval, f)
     }
 
-    /// Returns a fluent [`vibevalley_kit::schedule::Schedule`] builder bound to [`Self::kit`].
-    pub fn schedule(&self) -> vibevalley_kit::schedule::Schedule {
+    /// Returns a fluent [`v_core::schedule::Schedule`] builder bound to [`Self::kit`].
+    pub fn schedule(&self) -> v_core::schedule::Schedule {
         self.kit.schedule()
     }
 
@@ -192,7 +192,7 @@ impl Context {
 
     #[cfg(test)]
     pub(crate) fn test_default(service: Arc<Service>) -> Arc<Self> {
-        Self::test_with_clock(service, Arc::new(vibevalley_kit::core::time::SystemClock))
+        Self::test_with_clock(service, Arc::new(v_core::core::time::SystemClock))
     }
 
     #[cfg(test)]
@@ -211,7 +211,7 @@ mod tests {
         let service = Service::open(dir.path()).await.unwrap();
         let outbox = Arc::new(Outbox::new(service.clone()));
 
-        let core_clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(1_700_000_000_000));
+        let core_clock = Arc::new(v_core::core::time::ManualClock::new(1_700_000_000_000));
         let ctx = Context::new(
             service.clone(),
             TaskGroup::new(),
@@ -227,7 +227,7 @@ mod tests {
         core_clock.advance(Duration::from_secs(5));
         assert_eq!(ctx.kit.clock.now_ms(), 1_700_000_005_000);
 
-        let kit_clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(1_800_000_000_000));
+        let kit_clock = Arc::new(v_core::core::time::ManualClock::new(1_800_000_000_000));
         let kit = Arc::new(Kit::with_clock(kit_clock.clone()));
         let ctx_from_kit = Context::from_kit(
             kit.clone(),

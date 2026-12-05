@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{ApiError, BizCode, Machine as ProtocolMachine};
 

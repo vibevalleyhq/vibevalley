@@ -1,6 +1,6 @@
 //! Transactional outbox adapter: atomic enqueue inside [`crate::service::Tx`]
 //! transactions via [`crate::service::Service`], typed [`OutboxEvent`] payloads,
-//! and background dispatch delegated to [`vibevalley_kit::queue::outbox::OutboxDispatcher`].
+//! and background dispatch delegated to [`v_core::queue::outbox::OutboxDispatcher`].
 
 use std::fmt::Display;
 use std::future::Future;
@@ -10,18 +10,18 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use v_core::app::{FnService, service as managed_service};
+use v_core::core::time::SharedClock;
+pub use v_core::queue::outbox::OutboxDeadLetter;
+use v_core::queue::outbox::{
+    BoxFuture as KitBoxFuture, OutboxDelivery as KitOutboxDelivery, OutboxDispatcher, OutboxDispatcherConfig, OutboxError, OutboxItem, OutboxStore,
+};
+#[cfg(test)]
+use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
 pub use vibevalley_core::events::{
     OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
     OutboxEvent, OutboxSessionReported,
 };
-use vibevalley_kit::app::{FnService, service as managed_service};
-use vibevalley_kit::core::time::SharedClock;
-pub use vibevalley_kit::queue::outbox::OutboxDeadLetter;
-use vibevalley_kit::queue::outbox::{
-    BoxFuture as KitBoxFuture, OutboxDelivery as KitOutboxDelivery, OutboxDispatcher, OutboxDispatcherConfig, OutboxError, OutboxItem, OutboxStore,
-};
-#[cfg(test)]
-use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
 use vibevalley_protocol::{ApiError, BizCode};
 
 use super::task::TaskGroup;
@@ -553,7 +553,7 @@ mod tests {
         });
 
         outbox.start(&task);
-        vibevalley_kit::task::timeout(Duration::from_secs(2), done_notify.notified()).await.unwrap();
+        v_core::task::timeout(Duration::from_secs(2), done_notify.notified()).await.unwrap();
 
         let delivered2 = Arc::new(Notify::new());
         let delivered2_tx = delivered2.clone();
@@ -575,7 +575,7 @@ mod tests {
             .await
             .unwrap();
         outbox.wake();
-        vibevalley_kit::task::timeout(Duration::from_secs(2), delivered2.notified()).await.unwrap();
+        v_core::task::timeout(Duration::from_secs(2), delivered2.notified()).await.unwrap();
 
         assert!(task.shutdown(Duration::from_secs(2)).await);
         let rows = service.outbox.list().await.unwrap();
@@ -588,7 +588,7 @@ mod tests {
     #[tokio::test]
     async fn with_clock_timestamps_enqueues_and_register_replaces_existing_handler() {
         let (_dir, service) = test_service().await;
-        let clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(42_000));
+        let clock = Arc::new(v_core::core::time::ManualClock::new(42_000));
         let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
 
         let first_calls = Arc::new(AtomicUsize::new(0));
@@ -639,7 +639,7 @@ mod tests {
         use std::sync::atomic::AtomicBool;
 
         let (_dir, service) = test_service().await;
-        let clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(10_000));
+        let clock = Arc::new(v_core::core::time::ManualClock::new(10_000));
         let outbox = Arc::new(
             Outbox::with_config(
                 service.clone(),
@@ -741,7 +741,7 @@ mod tests {
         outbox.start(&task);
 
         // Rolled-back transaction must NOT commit row or deliver event.
-        let rb: Result<((), vibevalley_kit::core::DirtyMask), ApiError> = vibevalley_kit::db::tx(service.as_ref())
+        let rb: Result<((), v_core::core::DirtyMask), ApiError> = v_db::tx(service.as_ref())
             .run({
                 let outbox = outbox.clone();
                 move |tx| {
@@ -762,7 +762,7 @@ mod tests {
         assert!(service.outbox.list().await.unwrap().is_empty());
 
         // Committed transaction enqueues row AND fires post-commit `outbox.wake()` immediately.
-        let (id, _) = vibevalley_kit::db::tx(service.as_ref())
+        let (id, _) = v_db::tx(service.as_ref())
             .run({
                 let outbox = outbox.clone();
                 move |tx| {
@@ -780,7 +780,7 @@ mod tests {
             .await
             .unwrap();
         assert!(id > 0);
-        vibevalley_kit::task::timeout(Duration::from_secs(2), delivered.notified()).await.unwrap();
+        v_core::task::timeout(Duration::from_secs(2), delivered.notified()).await.unwrap();
         assert!(task.shutdown(Duration::from_secs(2)).await);
         service.close().await;
     }

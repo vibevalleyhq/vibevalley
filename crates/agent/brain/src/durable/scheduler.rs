@@ -6,8 +6,8 @@ use std::time::Duration;
 use futures_util::FutureExt as _;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 
 use super::telemetry::TelemetryEvent;
 use super::{Error, Read, Result, Signal, Store, Task, TaskStatus, Tx, WaitMode};
@@ -154,7 +154,7 @@ struct Engine {
     max_workers: usize,
     wake: Notify,
     shutdown: CancellationToken,
-    tasks: vibevalley_kit::task::TaskGroup,
+    tasks: v_core::task::TaskGroup,
 }
 
 struct Owner {
@@ -223,7 +223,7 @@ impl Scheduler {
             max_workers: if max_workers == 0 { 32 } else { max_workers },
             wake: Notify::new(),
             shutdown: CancellationToken::new(),
-            tasks: vibevalley_kit::task::TaskGroup::new(),
+            tasks: v_core::task::TaskGroup::new(),
         });
         let e = Arc::clone(&engine);
         let coordinator = engine.tasks.spawn_named("agent.durable.coordinator", run_scheduler(e, changes));
@@ -389,7 +389,7 @@ impl Scheduler {
 
     pub async fn wait(&self, id: &str, timeout: Duration) -> Result<Task> {
         let never = CancellationToken::new();
-        vibevalley_kit::task::timeout(timeout, self.wait_until_done(id, &never))
+        v_core::task::timeout(timeout, self.wait_until_done(id, &never))
             .await
             .map_err(|_| Error::Timeout)?
     }
@@ -816,7 +816,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(2);
         while store.read(|r| Box::pin(async move { r.task("parent-waiter").await })).await?.status != TaskStatus::Sleeping {
             assert!(Instant::now() < deadline, "parent failed to reach Sleeping");
-            let _ = vibevalley_kit::task::timeout(Duration::from_millis(50), changes.recv()).await;
+            let _ = v_core::task::timeout(Duration::from_millis(50), changes.recv()).await;
         }
 
         let t0 = Instant::now();
@@ -869,7 +869,7 @@ mod tests {
             })
             .await?;
         scheduler.start(parent).await?;
-        vibevalley_kit::task::timeout(Duration::from_secs(2), rx_ready.recv())
+        v_core::task::timeout(Duration::from_secs(2), rx_ready.recv())
             .await
             .expect("task started")
             .expect("channel open");

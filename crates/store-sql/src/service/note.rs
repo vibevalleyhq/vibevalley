@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use vibevalley_kit::db::{Col, IntoExec, IntoSqlVal, RawQuery, SqlRow, SqlVal, table};
+use v_db::{Col, IntoExec, IntoSqlVal, RawQuery, SqlRow, SqlVal, table};
 use vibevalley_protocol::{
     Attachment, LibraryFileKind, LibraryItem, LibraryListRequest, LibraryOrigin, LibraryOriginKind, LibrarySort, NotePreview, NoteType, Suggestion,
     SuggestionStatus,
@@ -440,14 +440,14 @@ async fn save_media_job_impl<'a>(db: impl IntoExec<'a>, row: &MediaJobRow) -> Db
 #[derive(Clone)]
 pub struct NoteService {
     db: Arc<Database>,
-    locks: Arc<vibevalley_kit::sync::KeyLock<String>>,
+    locks: Arc<v_core::sync::KeyLock<String>>,
 }
 
 impl NoteService {
     pub(super) fn new(db: Arc<Database>) -> Self {
         Self {
             db,
-            locks: Arc::new(vibevalley_kit::sync::KeyLock::new()),
+            locks: Arc::new(v_core::sync::KeyLock::new()),
         }
     }
 
@@ -1024,7 +1024,7 @@ impl super::Service {
 
         let note_id = update.note_id.clone();
         let update = Arc::new(update);
-        vibevalley_kit::db::tx(self)
+        v_db::tx(self)
             .locked(&self.note.locks, note_id)
             .attempts(super::DEFAULT_CAS_ATTEMPTS)
             .retry_if(|err: &MetaUpdateErr| matches!(err, MetaUpdateErr::Db(e) if e.is_revision_conflict()))

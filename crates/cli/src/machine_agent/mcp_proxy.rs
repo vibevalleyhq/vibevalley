@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 use uuid::Uuid;
-use vibevalley_kit::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::extract::{DefaultBodyLimit, State};
-use vibevalley_kit::web::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
-use vibevalley_kit::web::response::{IntoResponse, Response};
-use vibevalley_kit::web::routing::post;
+use v_core::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
+use v_net::web::Router;
+use v_net::web::extract::{DefaultBodyLimit, State};
+use v_net::web::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use v_net::web::response::{IntoResponse, Response};
+use v_net::web::routing::post;
 use vibevalley_protocol::{MachineMcpRequest, MachineMcpResponse, MachineWireFrame};
 
 use super::transport::TransportSlot;
@@ -65,10 +65,8 @@ impl LocalMcpProxy {
             .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
             .with_state(state);
 
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, app)
-                .with_graceful_shutdown(loop_cancel.cancelled_owned())
-                .await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, app).with_graceful_shutdown(loop_cancel.cancelled_owned()).await;
         });
 
         Ok(Self { url, cancel, _cancel_guard })
@@ -148,7 +146,7 @@ async fn handle_mcp(State(state): State<ProxyState>, uri: Uri, headers: HeaderMa
 #[cfg(test)]
 mod tests {
     use tokio::sync::mpsc;
-    use vibevalley_kit::web::body::to_bytes;
+    use v_net::web::body::to_bytes;
 
     use super::*;
 
@@ -173,7 +171,7 @@ mod tests {
         let (state, mut rx) = test_state(cancel);
         let pending = state.pending.clone();
 
-        let resp_task = vibevalley_kit::task::spawn(handle_mcp(
+        let resp_task = v_core::task::spawn(handle_mcp(
             State(state),
             Uri::from_static("/mcp?x=1"),
             HeaderMap::new(),
@@ -207,7 +205,7 @@ mod tests {
         let (state, mut rx) = test_state(cancel.clone());
         let pending = state.pending.clone();
 
-        let resp_task = vibevalley_kit::task::spawn(handle_mcp(State(state), Uri::from_static("/mcp"), HeaderMap::new(), "{}".into()));
+        let resp_task = v_core::task::spawn(handle_mcp(State(state), Uri::from_static("/mcp"), HeaderMap::new(), "{}".into()));
 
         match rx.recv().await.expect("MachineMcpRequest sent") {
             MachineWireFrame::MachineMcpRequest(_) => {}

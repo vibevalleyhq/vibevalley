@@ -1,9 +1,9 @@
 //! Server storage configuration adapter delegating URL parsing & validation to
-//! `vibevalley_kit::storage::StorageConfig` while preserving `crate::setting::Secret`.
+//! `v_core::storage::StorageConfig` while preserving `crate::setting::Secret`.
 
 use std::path::{Path, PathBuf};
 
-use vibevalley_kit::storage::backend as kit_backend;
+use v_core::storage::backend as kit_backend;
 
 use super::{StorageError, StorageKind};
 use crate::setting::Secret;
@@ -31,7 +31,7 @@ impl S3Config {
             prefix: self.prefix.clone(),
             path_style: self.path_style,
             access_key_id: self.access_key_id.clone(),
-            secret_access_key: vibevalley_kit::core::Secret::new(self.secret_access_key.expose()),
+            secret_access_key: v_core::core::Secret::new(self.secret_access_key.expose()),
         }
     }
 
@@ -56,7 +56,7 @@ pub enum StorageConfig {
     Memory,
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn storage_config_kind(&StorageConfig) -> StorageKind {
         Memory
     }
@@ -66,7 +66,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn storage_config_to_kit(&StorageConfig) -> kit_backend::StorageConfig {
         Memory
     }
@@ -76,7 +76,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn storage_config_from_kit(kit_backend::StorageConfig) -> StorageConfig {
         Memory
     }

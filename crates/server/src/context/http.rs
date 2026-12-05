@@ -1,7 +1,7 @@
 //! Shared HTTP fetch abstraction, process TLS initialization, pooled/no-redirect
-//! clients, and bound-DNS public HTTPS downloads delegated to [`vibevalley_kit::net::outbound`].
+//! clients, and bound-DNS public HTTPS downloads delegated to [`v_net::net::outbound`].
 
-pub use vibevalley_kit::net::outbound::{
+pub use v_net::net::outbound::{
     Fetch, FetchError, Http, PublicBytes, PublicDownload, PublicDownloadError, ReadError, Request, Response, install_tls, no_redirect_client, pooled_client,
     public_https, read_max, read_max_until,
 };
@@ -13,14 +13,14 @@ mod tests {
     use std::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Duration;
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
 
     use tokio::net::TcpListener;
-    use vibevalley_kit::sync::{CancellationToken, DropGuard};
-    use vibevalley_kit::web::Router;
-    use vibevalley_kit::web::body::{Body, Bytes};
-    use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
-    use vibevalley_kit::web::routing::{get, post};
+    use v_core::sync::{CancellationToken, DropGuard};
+    use v_net::web::Router;
+    use v_net::web::body::{Body, Bytes};
+    use v_net::web::http::{HeaderMap, StatusCode, header};
+    use v_net::web::routing::{get, post};
 
     use super::*;
 
@@ -29,10 +29,8 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, router)
-                .with_graceful_shutdown(cancel.cancelled_owned())
-                .await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (addr, guard)
     }
@@ -114,7 +112,7 @@ mod tests {
         .unwrap();
         assert_eq!(res.status, 201);
         assert_eq!(res.media_type(), "application/json");
-        let body = vibevalley_kit::task::blocking(move || {
+        let body = v_core::task::blocking(move || {
             let mut body = String::new();
             res.body.read_to_string(&mut body).unwrap();
             body
@@ -161,7 +159,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(res.status, 200);
-        let body = vibevalley_kit::task::blocking(move || {
+        let body = v_core::task::blocking(move || {
             let mut text = String::new();
             res.body.read_to_string(&mut text).unwrap();
             text
@@ -178,7 +176,7 @@ mod tests {
             .route(
                 "/chunks",
                 get(|| async {
-                    let stream = vibevalley_kit::stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"hello")), Ok(Bytes::from_static(b"world"))]);
+                    let stream = v_net::stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"hello")), Ok(Bytes::from_static(b"world"))]);
                     ([(header::CONTENT_TYPE, "application/octet-stream")], Body::from_stream(stream))
                 }),
             )
@@ -186,7 +184,7 @@ mod tests {
                 "/stalled",
                 get(move || {
                     let cancel = stream_cancel_for_route.clone();
-                    let stream = vibevalley_kit::stream::unfold((true, cancel), |(first, cancel)| async move {
+                    let stream = v_net::stream::unfold((true, cancel), |(first, cancel)| async move {
                         if first {
                             Some((Ok::<_, Infallible>(Bytes::from_static(b"first")), (false, cancel)))
                         } else {
@@ -212,7 +210,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let read_res = vibevalley_kit::task::blocking(move || read_max(&mut res.body, 8)).await;
+        let read_res = v_core::task::blocking(move || read_max(&mut res.body, 8)).await;
         assert_eq!(read_res, Err(ReadError::TooLarge));
 
         let cancel = CancellationToken::new();
@@ -228,7 +226,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let res = vibevalley_kit::task::blocking(move || {
+        let res = v_core::task::blocking(move || {
             let mut first = [0u8; 5];
             res.body.read_exact(&mut first).unwrap();
             assert_eq!(&first, b"first");
@@ -237,12 +235,12 @@ mod tests {
         .await;
 
         let cancel_trigger = cancel.clone();
-        let canceller = vibevalley_kit::task::spawn(async move {
-            vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
+        let canceller = v_core::task::spawn(async move {
+            v_core::task::sleep(Duration::from_millis(20)).await;
             cancel_trigger.cancel();
         });
         let started = std::time::Instant::now();
-        vibevalley_kit::task::blocking(move || {
+        v_core::task::blocking(move || {
             let mut res = res;
             let mut rest = [0u8; 16];
             let err = res.body.read(&mut rest).expect_err("cancelled read must fail");

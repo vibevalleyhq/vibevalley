@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
+use v_core::core::OptionStrExt;
+use v_core::core::time::Clock;
 use vibevalley_core::Move;
 use vibevalley_core::brief::{findings_of, milestones_of, resume_words};
 use vibevalley_core::rules::short_title;
 use vibevalley_i18n::t;
-use vibevalley_kit::core::OptionStrExt;
-use vibevalley_kit::core::time::Clock;
 use vibevalley_protocol::{
     ActWords, ActorKind, ApiError, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BacklogTriageSuggestInput, BacklogTriageSuggestion,
     BizCode, Caller, Changes, Channel, DeliveryReceipt, Issue, IssueAction, IssueDigestGetInput, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
@@ -35,9 +35,9 @@ impl From<BoardError> for ApiError {
     }
 }
 
-impl vibevalley_kit::core::fault::Reportable for BoardError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        use vibevalley_kit::core::fault::ErrorClass;
+impl v_core::core::fault::Reportable for BoardError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        use v_core::core::fault::ErrorClass;
         match self {
             Self::NoIssue(_) => ErrorClass::NotFound,
             Self::Refused(_) | Self::WordsRequired | Self::NoRoom(_) | Self::Other(_) => ErrorClass::Conflict,

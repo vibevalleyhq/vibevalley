@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Weak},
 };
 use tokio::sync::mpsc;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 const DEPTH: &str = "OAR_SUBAGENT_DEPTH";
 pub struct Pool {

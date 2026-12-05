@@ -8,7 +8,7 @@ use vibevalley_server::gateway::bridge::fake::FakeServer;
 
 fn main() {
     let fake = match std::env::args().nth(1) {
-        Some(dir) => vibevalley_kit::rt::block_on(FakeServer::from_dir(std::path::Path::new(&dir))).expect("fixtures"),
+        Some(dir) => v_core::rt::block_on(FakeServer::from_dir(std::path::Path::new(&dir))).expect("fixtures"),
         None => FakeServer::new(),
     };
     fake.respond("issue.list", serde_json::json!([]));

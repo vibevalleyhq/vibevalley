@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
+use v_core::queue::Sink;
+use v_core::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_i18n::{list, t};
-use vibevalley_kit::queue::Sink;
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
     ApiError, Channel, ChannelEvent as ProtocolChannelEvent, ChannelUnread, ChannelUpdate, ChatMessage, DEFAULT_ORCHESTRATOR, MessageKind, Notify,
     ParticipantId, Preview, SubjectKind,
@@ -897,7 +897,7 @@ async fn relay(live: broadcast::Receiver<ChannelEvent>, cancel: CancellationToke
     if sink.stopped() {
         return;
     }
-    vibevalley_kit::broadcast::subscribe("channel.relay", live)
+    v_core::broadcast::subscribe("channel.relay", live)
         .cancel(&sink.stop)
         .cancel(cancel)
         .on_lag_sync(|_| {

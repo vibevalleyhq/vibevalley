@@ -155,10 +155,10 @@ pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, 
     let root_dir = export_root
         .map(|h| h.join("exports"))
         .ok_or_else(|| "exportToPath requires an active server export root".to_string())?;
-    vibevalley_kit::fs::create_dir_all(&root_dir)
+    v_core::fs::create_dir_all(&root_dir)
         .await
         .tool_ctx(format_args!("failed to prepare export root '{}'", root_dir.display()))?;
-    let rooted = vibevalley_kit::fs::RootedPath::new(&root_dir).map_err(|e| format!("failed to resolve export root '{}': {e}", root_dir.display()))?;
+    let rooted = v_core::fs::RootedPath::new(&root_dir).map_err(|e| format!("failed to resolve export root '{}': {e}", root_dir.display()))?;
 
     let candidate = Path::new(trimmed);
     let confined = if candidate.is_absolute() {
@@ -178,7 +178,7 @@ pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, 
     };
 
     let target = confined.into_path_buf();
-    vibevalley_kit::fs::write(&target, bytes)
+    v_core::fs::write(&target, bytes)
         .await
         .tool_ctx(format_args!("failed to write exportToPath '{}'", target.display()))?;
     Ok(target)

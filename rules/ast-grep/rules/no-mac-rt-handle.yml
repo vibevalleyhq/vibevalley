@@ -10,7 +10,7 @@ ignores:
   - "**/tests/**"
 rule:
   any:
-    - pattern: "vibevalley_kit::rt::handle($$$)"
+    - pattern: "v_core::rt::handle($$$)"
     - pattern: "rt::handle($$$)"
     - pattern: "tokio::runtime::Handle::current()"
     - pattern: "tokio::runtime::Handle::try_current()"

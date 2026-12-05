@@ -62,7 +62,7 @@ pub(crate) struct AppCore {
 
 impl AppCore {
     pub(crate) fn register_lifecycle(&self) {
-        use vibevalley_kit::app::ShutdownPhase::{Modules, Persistence, Runtime};
+        use v_core::app::ShutdownPhase::{Modules, Persistence, Runtime};
         let lc = &self.ctx.kit.lifecycle;
         let (machine, note, voice) = (self.machine.clone(), self.note.clone(), self.voice.clone());
         lc.on_shutdown_blocking(Modules, "machine", move || machine.close());

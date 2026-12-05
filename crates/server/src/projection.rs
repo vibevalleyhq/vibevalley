@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
+use v_net::net::gateway::feed::FeedPublish;
 use vibevalley_core::SliceMask;
 use vibevalley_core::projection::{
     CollabInput, OpsInput, prepare_shared_context, project_board_shared, project_collab, project_farm_shared, project_inbox_shared, project_ops,
     project_sessions_shared,
 };
-use vibevalley_kit::net::gateway::feed::FeedPublish;
 use vibevalley_protocol::{ApiError, Chat as ProtocolChat, FarmFrame, SliceKind};
 
 use crate::channel::Chat;

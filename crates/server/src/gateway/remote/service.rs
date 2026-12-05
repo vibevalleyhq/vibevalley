@@ -4,14 +4,12 @@ use std::time::Duration;
 
 use hmac::{Hmac, KeyInit, Mac};
 use tokio::sync::Mutex as AsyncMutex;
+use v_core::cache::Cache;
+use v_core::core::{OptionStrExt, constant_time_eq};
+use v_core::crypt::{Sha256, hex_encode};
+use v_core::sync::Mutex;
+use v_net::net::gateway::remote::{PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format};
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::core::{OptionStrExt, constant_time_eq};
-use vibevalley_kit::crypt::{Sha256, hex_encode};
-use vibevalley_kit::net::gateway::remote::{
-    PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format,
-};
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, Millis, RemoteDeviceRevokeRequest, RemoteDeviceRotateResult, RemoteDeviceSummary, RemoteEnableRequest, RemoteMediaSignRequest,
     RemoteMediaSignResult, RemotePairCode, RemotePairExchangeRequest, RemotePairExchangeResult, RemoteStatus, RemoteWhoami,
@@ -31,7 +29,7 @@ pub(super) const DEVICE_TOKEN_TTL_MS: Millis = 90 * 24 * 60 * 60 * 1000;
 pub(super) const MEDIA_URL_TTL_MS: Millis = 5 * 60 * 1000;
 const MEDIA_URL_MAX_SKEW_MS: Millis = 60 * 1000;
 #[cfg(test)]
-pub(super) const CODE_ALPHABET: &[u8; 32] = vibevalley_kit::net::gateway::remote::DEFAULT_PAIR_CODE_ALPHABET;
+pub(super) const CODE_ALPHABET: &[u8; 32] = v_net::net::gateway::remote::DEFAULT_PAIR_CODE_ALPHABET;
 pub(super) const PAIR_CODE_LEN: usize = 6;
 pub(super) const PAIR_CODE_TTL_MS: Millis = 5 * 60 * 1000;
 const EXPIRED_CODE_RETENTION_MS: Millis = 30 * 60 * 1000;
@@ -235,7 +233,7 @@ impl Remote {
     pub async fn open(ctx: Arc<Context>, config_store: Arc<dyn RemoteConfigStore>, version: String) -> Result<Arc<Self>, ApiError> {
         let persisted_enabled = config_store.get_remote_config().is_some_and(|cfg| cfg.enabled);
         let media_signing_key = generate_prefixed_token("vv_sig_").expose().as_bytes().to_vec();
-        let last_seen_cache = vibevalley_kit::cache::builder(LAST_SEEN_CACHE_CAP)
+        let last_seen_cache = v_core::cache::builder(LAST_SEEN_CACHE_CAP)
             .ttl(Duration::from_millis(LAST_SEEN_THROTTLE_MS as u64))
             .clock(ctx.clock.clone())
             .build();

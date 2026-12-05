@@ -1,7 +1,7 @@
 id: no-direct-subtle
 valid:
   - |
-    use vibevalley_kit::crypt::constant_time_eq;
+    use v_core::crypt::constant_time_eq;
     fn eq(a: &[u8], b: &[u8]) -> bool { constant_time_eq(a, b) }
 invalid:
   - |

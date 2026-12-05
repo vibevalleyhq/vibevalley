@@ -6,10 +6,10 @@
 //! [`SliceMask`], mark [`crate::context::StateFeed`] dirty, and emit the typed
 //! events onto `ctx.kit.events` via [`CommitEvents`].
 
+use v_core::core::DirtyMask;
+use v_core::events::{CommitEvents, Event};
+use v_db::PostCommitHooks;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::core::DirtyMask;
-use vibevalley_kit::db::PostCommitHooks;
-use vibevalley_kit::events::{CommitEvents, Event};
 use vibevalley_protocol::SliceKind;
 
 /// Typed domain event staged inside a write transaction and dispatched only after commit.
@@ -123,8 +123,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use vibevalley_kit::core::time::ManualClock;
-    use vibevalley_kit::sync::Mutex;
+    use v_core::core::time::ManualClock;
+    use v_core::sync::Mutex;
     use vibevalley_protocol::{ApiError, BizCode};
 
     use super::*;
@@ -202,7 +202,7 @@ mod tests {
         });
 
         // Rolled-back transaction discards staged DomainEvents and does not dirty StateFeed.
-        let rolled_back: Result<((), DirtyMask, Vec<DomainEvent>), ApiError> = vibevalley_kit::db::tx(ctx.service.as_ref())
+        let rolled_back: Result<((), DirtyMask, Vec<DomainEvent>), ApiError> = v_db::tx(ctx.service.as_ref())
             .with_events::<DomainEvent>()
             .run(move |tx| async move {
                 tx.emit(DomainEvent::IssueMutated {
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(ctx.feed.seq(), 0);
 
         // Committed transaction yields staged DomainEvents in FIFO order; dispatch marks StateFeed dirty and notifies EventBus.
-        let (_, raw_dirty, events) = vibevalley_kit::db::tx(ctx.service.as_ref())
+        let (_, raw_dirty, events) = v_db::tx(ctx.service.as_ref())
             .with_events::<DomainEvent>()
             .run(move |tx| async move {
                 tx.emit_all([

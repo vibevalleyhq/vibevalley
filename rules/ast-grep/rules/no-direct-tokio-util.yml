@@ -1,13 +1,14 @@
 id: no-direct-tokio-util
 language: Rust
 severity: error
-message: "Direct `tokio_util` usage is forbidden outside `crates/kit`; use `vibevalley_kit::sync` or `vibevalley_kit::stream` instead."
+message: "Direct `tokio_util` usage is forbidden outside `v/`; use `v_core::sync` or `v_net::stream` instead."
 note: "See docs/subsystems/kit.md for `CancellationToken`, `DropGuard`, `StreamReader`, `SyncIoBridge`, `FramedRead`, and `LinesCodec`."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
 rule:
   any:
     - pattern: "use tokio_util::$$$;"

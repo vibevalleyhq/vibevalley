@@ -1,18 +1,18 @@
 //! Thin S3-compatible [`StorageBackend`] adapter delegating SigV4 signing, XML parsing,
-//! retries, and HTTP I/O to `vibevalley_kit::storage::S3Storage`.
+//! retries, and HTTP I/O to `v_core::storage::S3Storage`.
 
 use std::path::PathBuf;
 
 use jiff::Timestamp;
-pub use vibevalley_kit::storage::SigV4Headers;
-use vibevalley_kit::storage::backend::s3 as kit_s3;
+pub use v_net::SigV4Headers;
+use v_net::s3 as kit_s3;
 
 use super::config::S3Config;
 use super::{ObjectMeta, StorageBackend, StorageError, StorageKind};
 use crate::BoxFuture;
 use crate::setting::Secret;
 
-/// Signs an S3 HTTP request using AWS Signature Version 4 (delegates to `vibevalley_kit::storage`).
+/// Signs an S3 HTTP request using AWS Signature Version 4 (delegates to `v_core::storage`).
 #[allow(clippy::too_many_arguments)]
 pub fn sign_v4_request(
     method: &str,
@@ -26,7 +26,7 @@ pub fn sign_v4_request(
     region: &str,
     timestamp: Timestamp,
 ) -> SigV4Headers {
-    let kit_secret = vibevalley_kit::core::Secret::new(secret_access_key.expose());
+    let kit_secret = v_core::core::Secret::new(secret_access_key.expose());
     kit_s3::sign_v4_request(
         method,
         canonical_uri,
@@ -41,7 +41,7 @@ pub fn sign_v4_request(
     )
 }
 
-/// Generates an AWS SigV4 presigned `GET` URL (delegates to `vibevalley_kit::storage`).
+/// Generates an AWS SigV4 presigned `GET` URL (delegates to `v_core::storage`).
 #[allow(clippy::too_many_arguments)]
 pub fn presign_v4_get(
     scheme: &str,
@@ -53,7 +53,7 @@ pub fn presign_v4_get(
     timestamp: Timestamp,
     expires_secs: u64,
 ) -> String {
-    let kit_secret = vibevalley_kit::core::Secret::new(secret_access_key.expose());
+    let kit_secret = v_core::core::Secret::new(secret_access_key.expose());
     kit_s3::presign_v4_get(scheme, host, canonical_uri, access_key_id, &kit_secret, region, timestamp, expires_secs)
 }
 

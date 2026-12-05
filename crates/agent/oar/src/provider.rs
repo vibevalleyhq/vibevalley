@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::Value;
-use vibevalley_kit::sync::{Mutex, MutexGuard, PendingRpcGuard, PendingRpcTable};
+use v_core::sync::{Mutex, MutexGuard, PendingRpcGuard, PendingRpcTable};
 
 use crate::core::{SessionCore, rejected, rejection};
 use crate::process::{AbortWatchdog, LineChild};

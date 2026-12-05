@@ -11,7 +11,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use image::imageops::FilterType;
 use image::{ImageFormat, Rgba, RgbaImage};
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::{LruCache, hash_str};
+use v_core::cache::{LruCache, hash_str};
 
 /// A channel differs once it moves more than this, so antialiasing and compression noise read as unchanged.
 const CHANNEL_TOLERANCE: u8 = 32;

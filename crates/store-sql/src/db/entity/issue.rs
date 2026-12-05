@@ -29,7 +29,7 @@ pub(crate) struct StoredAutoReview {
     pub(crate) refining: Option<IssueRefining>,
 }
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("issue") -> Row {
         pub id: String,
         pub number: i64,

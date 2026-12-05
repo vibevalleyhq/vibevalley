@@ -3,7 +3,7 @@ use vibevalley_protocol::NotePreview;
 use crate::db::column::DbJson;
 use crate::db::enums::DbNoteType;
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("note") -> Row {
         pub id: String,
         pub title: String,

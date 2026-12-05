@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use loro::LoroValue;
 use loro::awareness::EphemeralStore;
@@ -234,7 +234,7 @@ fn decode_payload(value: &LoroValue) -> Option<PresencePayload> {
 }
 
 fn unix_now_ms() -> i64 {
-    vibevalley_kit::time::now_ms()
+    v_core::time::now_ms()
 }
 
 fn encode_zigzag_varint_i64(value: i64) -> Vec<u8> {

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use vibevalley_kit::http::Client;
+use v_net::http::Client;
 
 use crate::ai::providers::anthropic::AnthropicClient;
 use crate::ai::providers::build_http_client;

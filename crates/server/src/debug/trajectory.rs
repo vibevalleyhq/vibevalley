@@ -192,7 +192,7 @@ struct LoadedVoyage {
 async fn load_voyage(home: &Path, id: &str) -> Option<LoadedVoyage> {
     let path = voyage_record_path(home, id).await?;
     let file = tokio::fs::File::open(&path).await.ok()?.into_std().await;
-    vibevalley_kit::task::blocking(move || {
+    v_core::task::blocking(move || {
         let mut reader = VoyageReader::new(BufReader::new(file)).ok()?;
         let header = reader.header.clone();
         let mut records = Vec::new();

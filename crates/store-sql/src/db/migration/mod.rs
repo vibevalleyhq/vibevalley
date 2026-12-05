@@ -8,7 +8,7 @@
 
 pub mod m20261203_000001_baseline;
 
-use vibevalley_kit::db::{DbBackendKind, SqlMigration, SqlPool, exec_raw_sql};
+use v_db::{DbBackendKind, SqlMigration, SqlPool, exec_raw_sql};
 
 use crate::db::DbResult;
 
@@ -19,18 +19,18 @@ pub const MIGRATIONS: &[SqlMigration] = &[m20261203_000001_baseline::MIGRATION];
 
 /// Non-mutating check returning the ordered list of unapplied server migration versions.
 pub async fn pending_versions(pool: &SqlPool) -> DbResult<Vec<&'static str>> {
-    Ok(vibevalley_kit::db::pending_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?)
+    Ok(v_db::pending_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?)
 }
 
 /// Non-mutating check returning `true` when at least one server migration is pending.
 pub async fn has_pending_migrations(pool: &SqlPool) -> DbResult<bool> {
-    Ok(vibevalley_kit::db::has_pending_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?)
+    Ok(v_db::has_pending_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?)
 }
 
 /// Applies all pending server migrations inside transactions and ensures best-effort
 /// PostgreSQL `pg_trgm` search indexes outside the transaction.
 pub async fn up(pool: &SqlPool) -> DbResult<Vec<&'static str>> {
-    let applied = vibevalley_kit::db::run_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?;
+    let applied = v_db::run_migrations(pool, SERVER_MIGRATIONS_TABLE, MIGRATIONS).await?;
     if pool.backend() == DbBackendKind::Postgres && exec_raw_sql(pool, "CREATE EXTENSION IF NOT EXISTS pg_trgm").await.is_ok() {
         for sql in m20261203_000001_baseline::POSTGRES_PG_TRGM_INDEXES {
             exec_raw_sql(pool, sql).await?;

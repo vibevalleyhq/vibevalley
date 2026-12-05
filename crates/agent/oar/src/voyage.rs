@@ -11,7 +11,7 @@ pub const FORMAT: &str = "oar-voyage/3";
 const VERSION: u8 = 3;
 
 pub fn now_ms() -> u64 {
-    u64::try_from(vibevalley_kit::time::now_ms()).unwrap_or(0)
+    u64::try_from(v_core::time::now_ms()).unwrap_or(0)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

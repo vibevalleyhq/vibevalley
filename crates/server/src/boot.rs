@@ -56,7 +56,7 @@ pub(crate) async fn open_context(config: &Config, overrides: &TestOverrides) -> 
         }
         None => (Arc::new(Http), Arc::new(PublicDownload)),
     };
-    let clock = overrides.clock.clone().unwrap_or_else(vibevalley_kit::core::time::system_clock);
+    let clock = overrides.clock.clone().unwrap_or_else(v_core::core::time::system_clock);
     let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
     Ok(Arc::new(Context::new(
         service,

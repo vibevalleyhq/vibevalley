@@ -8,30 +8,30 @@ use vibevalley_server::service::Service;
 fn regression_failed_batch_changes_neither_database_nor_core() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("server.db");
-    let service = vibevalley_kit::rt::block_on(Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).unwrap();
+    let service = v_core::rt::block_on(Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).unwrap();
     let mut db = inspect_db(&path);
     execute_sql(
         &mut db,
         "create trigger refuse_second before insert on issue when new.id = 'second' begin select raise(abort, 'refused'); end;",
     );
-    let result = vibevalley_kit::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1), Issue::new("second", 2, "Second", 1)], &[]));
+    let result = v_core::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1), Issue::new("second", 2, "Second", 1)], &[]));
     assert!(result.is_err());
-    assert!(vibevalley_kit::rt::block_on(IssueState::snapshot(&path)).unwrap().board.issues.is_empty());
+    assert!(v_core::rt::block_on(IssueState::snapshot(&path)).unwrap().board.issues.is_empty());
     assert_eq!(
-        vibevalley_kit::rt::block_on(sqlx::query_scalar::<_, i64>("select count(*) from issue").fetch_one(&mut db)).unwrap(),
+        v_core::rt::block_on(sqlx::query_scalar::<_, i64>("select count(*) from issue").fetch_one(&mut db)).unwrap(),
         0
     );
-    vibevalley_kit::rt::block_on(service.close());
+    v_core::rt::block_on(service.close());
 }
 
 #[test]
 fn regression_invalid_stored_enum_fails_open_instead_of_losing_the_issue() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("server.db");
-    let service = vibevalley_kit::rt::block_on(Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).unwrap();
-    vibevalley_kit::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1)], &[])).unwrap();
+    let service = v_core::rt::block_on(Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).unwrap();
+    v_core::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1)], &[])).unwrap();
     let mut db = inspect_db(&path);
     execute_sql(&mut db, "update issue set priority = 'unknown'");
-    assert!(vibevalley_kit::rt::block_on(IssueState::snapshot(&path)).is_err());
-    vibevalley_kit::rt::block_on(service.close());
+    assert!(v_core::rt::block_on(IssueState::snapshot(&path)).is_err());
+    v_core::rt::block_on(service.close());
 }

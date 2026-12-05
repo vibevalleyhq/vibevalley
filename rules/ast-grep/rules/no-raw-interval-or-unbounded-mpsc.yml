@@ -1,7 +1,7 @@
 id: no-raw-interval-or-unbounded-mpsc
 language: Rust
 severity: error
-message: "Use `vibevalley_kit::task::Ticker` / `Schedule` and bounded channels instead of raw `tokio::time::interval*` or `mpsc::unbounded_channel` in `crates/server/src/`."
+message: "Use `v_core::task::Ticker` / `Schedule` and bounded channels instead of raw `tokio::time::interval*` or `mpsc::unbounded_channel` in `crates/server/src/`."
 files:
   - "crates/server/src/**/*.rs"
 ignores:

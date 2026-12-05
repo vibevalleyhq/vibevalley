@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use v_net::stream::{self, StreamExt as _};
 use vibevalley_i18n::t;
-use vibevalley_kit::stream::{self, StreamExt as _};
 use vibevalley_protocol::{
     ApiError, BizCode, EmbedMeta, Note as Wire, NoteAssetImportRequest, NoteAssetImportResult, NoteContent, NoteEmbedUnfurlRequest, NoteLinkRef,
     NoteListRequest, NoteType, NoteVersion, Preview,

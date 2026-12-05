@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::ws::WsWriter;
+use v_core::sync::Mutex;
+use v_net::ws::WsWriter;
 use vibevalley_protocol::MachineWireFrame;
 
 enum TransportSink {

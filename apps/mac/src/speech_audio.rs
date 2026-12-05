@@ -2,9 +2,9 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine as _;
-use vibevalley_kit::sync::CancellationToken;
+use v_core::sync::CancellationToken;
 #[cfg(test)]
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 use vibevalley_protocol::HostSpeechAudioPhase as Phase;
 pub use vibevalley_protocol::HostSpeechAudioState as State;
 use vibevalley_protocol::MediaSpeechEvent;
@@ -40,7 +40,7 @@ pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
             problem: None,
         },
         |claim, cancel| async move {
-            let reserved = vibevalley_kit::task::try_blocking(crate::audio::reserve_output, || "audio reserve task cancelled".into()).await;
+            let reserved = v_core::task::try_blocking(crate::audio::reserve_output, || "audio reserve task cancelled".into()).await;
             match reserved {
                 Ok(lease) => {
                     let outcome = play(claim, cancel.abort, &mut Native, || {
@@ -48,7 +48,7 @@ pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
                     })
                     .await;
                     // Release CoreAudio lease off the Tokio worker thread.
-                    let _ = vibevalley_kit::task::spawn_blocking(move || drop(lease)).await;
+                    let _ = v_core::task::spawn_blocking(move || drop(lease)).await;
                     outcome
                 }
                 Err(err) => Err(err),
@@ -74,7 +74,7 @@ pub async fn preempt_for_call() {
         return;
     }
     let _ = stop(None);
-    let deadline = vibevalley_kit::task::sleep(Duration::from_secs(1));
+    let deadline = v_core::task::sleep(Duration::from_secs(1));
     tokio::pin!(deadline);
     loop {
         if playback().is_idle(|s| s.phase == Phase::Idle) && !crate::audio::output_reserved() {
@@ -120,7 +120,7 @@ async fn wait_capacity(cancel: &CancellationToken, output: &impl Output, seconds
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return Ok(false),
-            _ = vibevalley_kit::task::sleep(Duration::from_millis(20)) => {}
+            _ = v_core::task::sleep(Duration::from_millis(20)) => {}
         }
     }
     Ok(!cancel.is_cancelled())
@@ -191,7 +191,7 @@ async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Out
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => return Ok(()),
-                        _ = vibevalley_kit::task::sleep(Duration::from_millis(20)) => {}
+                        _ = v_core::task::sleep(Duration::from_millis(20)) => {}
                     }
                 }
                 return Ok(());
@@ -257,7 +257,7 @@ mod tests {
     }
     #[test]
     fn regression_a_ten_second_burst_waits_for_playback_capacity_then_drains() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let (claim, send, gone) = claim();
             let cancel = CancellationToken::new();
             send.send(json!({"type":"format","sampleRate":8000,"channels":1,"bitDepth":16})).await.unwrap();
@@ -287,14 +287,14 @@ mod tests {
     }
     #[test]
     fn regression_stop_interrupts_a_full_playback_window_and_releases_the_claim() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let (claim, send, gone) = claim();
             let cancel = CancellationToken::new();
             send.send(json!({"type":"format","sampleRate":8000,"channels":1,"bitDepth":16})).await.unwrap();
             send.send(json!({"type":"audio","sequence":0,"audio":"AAAAAA=="})).await.unwrap();
             let (full, mut reached) = tokio::sync::mpsc::channel(1);
             let task_cancel = cancel.clone();
-            let worker = vibevalley_kit::task::spawn(async move {
+            let worker = v_core::task::spawn(async move {
                 let mut output = OutputProbe {
                     queued: Mutex::new(5.0),
                     bytes: 0,
@@ -304,7 +304,7 @@ mod tests {
                 play(claim, task_cancel, &mut output, || {}).await.unwrap();
                 output.bytes
             });
-            vibevalley_kit::task::timeout(Duration::from_secs(5), reached.recv()).await.unwrap().unwrap();
+            v_core::task::timeout(Duration::from_secs(5), reached.recv()).await.unwrap().unwrap();
             cancel.cancel();
             assert_eq!(worker.await.unwrap(), 0);
             assert!(gone.load(Ordering::SeqCst));

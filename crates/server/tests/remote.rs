@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use sqlx::Row;
+use v_core::core::time::{Clock, ManualClock};
 use vibevalley_i18n::t;
-use vibevalley_kit::core::time::{Clock, ManualClock};
 use vibevalley_protocol::{BizCode, Caller};
 use vibevalley_server::gateway::http::{is_allowed_remote_ip, serve, serve_remote};
 use vibevalley_server::gateway::remote::{default_remote_port, tailscale};
@@ -19,7 +19,7 @@ use crate::support::inspect_db;
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "2.3.4-remote-test".into(),
             debug_enabled: true,
@@ -30,16 +30,12 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     .unwrap()
 }
 
-fn http_agent() -> vibevalley_kit::http::Client {
-    vibevalley_kit::http::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap()
+fn http_agent() -> v_net::http::Client {
+    v_net::http::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
 }
 
 fn post_json(url: &str, token: Option<&str>, body: Value) -> (u16, Value) {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let mut req = http_agent().post(url);
         if let Some(tok) = token {
             req = req.header("authorization", format!("Bearer {tok}"));
@@ -53,7 +49,7 @@ fn post_json(url: &str, token: Option<&str>, body: Value) -> (u16, Value) {
 }
 
 fn get_json(url: &str, token: Option<&str>) -> (u16, Value) {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let mut req = http_agent().get(url);
         if let Some(tok) = token {
             req = req.header("authorization", format!("Bearer {tok}"));
@@ -66,8 +62,8 @@ fn get_json(url: &str, token: Option<&str>) -> (u16, Value) {
     })
 }
 
-fn open_sse(url: &str, token: &str, last_event_id: Option<&str>) -> vibevalley_kit::http::SseStream {
-    vibevalley_kit::rt::block_on(async {
+fn open_sse(url: &str, token: &str, last_event_id: Option<&str>) -> v_net::http::SseStream {
+    v_core::rt::block_on(async {
         let mut req = http_agent()
             .get(url)
             .header("authorization", format!("Bearer {token}"))
@@ -82,8 +78,8 @@ fn open_sse(url: &str, token: &str, last_event_id: Option<&str>) -> vibevalley_k
     })
 }
 
-fn next_sse_event(reader: &mut vibevalley_kit::http::SseStream) -> (Option<String>, Value) {
-    vibevalley_kit::rt::block_on(async {
+fn next_sse_event(reader: &mut v_net::http::SseStream) -> (Option<String>, Value) {
+    v_core::rt::block_on(async {
         let ev = reader.next_event().await.unwrap().expect("SSE stream closed before yielding an event");
         (ev.id, serde_json::from_str(ev.data.trim()).unwrap())
     })
@@ -134,7 +130,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(code.len(), 6);
     assert_eq!(pair["url"], remote_url);
     assert!(pair["pairUrl"].as_str().unwrap().starts_with("vibevalley://pair?url="));
-    assert!(pair["expiresAt"].as_i64().unwrap() > vibevalley_kit::core::time::system_clock().now_ms());
+    assert!(pair["expiresAt"].as_i64().unwrap() > v_core::core::time::system_clock().now_ms());
 
     let (exchange_status, exchange_body) = post_json(
         &format!("{remote_url}/api/v1/remote/pair/exchange"),
@@ -156,7 +152,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
 
     {
         let mut conn = inspect_db(&dir.path().join("server.db"));
-        let row = vibevalley_kit::rt::block_on(
+        let row = v_core::rt::block_on(
             sqlx::query("select token_hash from remote_device where id = ?1")
                 .bind(&device_id)
                 .fetch_one(&mut conn),
@@ -246,7 +242,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert!(disabled.get("url").is_none());
 
     assert!(
-        vibevalley_kit::rt::block_on(http_agent().post(format!("{remote_url}/api/v1/remote/whoami")).json(&json!({})).send()).is_err(),
+        v_core::rt::block_on(http_agent().post(format!("{remote_url}/api/v1/remote/whoami")).json(&json!({})).send()).is_err(),
         "disabled remote listener must stop accepting TCP connections"
     );
     let (st, disabled_err) = post_json(&format!("{}/api/v1/issue/list", local_listener.url()), Some(&token), json!({}));
@@ -261,7 +257,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     let persisted_port = reenabled["port"].as_u64().unwrap();
     drop(local_listener);
     let weak = Arc::downgrade(started.router());
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak.strong_count(), 0, "Router must drop cleanly after App::close");
 
@@ -270,7 +266,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(restored["enabled"], true);
     assert_eq!(restored["listening"], true);
     assert_eq!(restored["port"], persisted_port);
-    vibevalley_kit::rt::block_on(reopened.close());
+    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -382,7 +378,7 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
     assert_eq!(ts.host.as_deref(), Some("mbp.tailnet.ts.net"));
 
     drop(local_listener);
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -390,7 +386,7 @@ fn remote_manual_clock_drives_pair_expiry_rate_limit_and_last_seen_over_http() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "2.3.4-clock-test".into(),
             ..vibevalley_server::Config::for_test(dir.path())
@@ -466,5 +462,5 @@ fn remote_manual_clock_drives_pair_expiry_rate_limit_and_last_seen_over_http() {
     assert_eq!(st, 200, "{who3}");
     assert_eq!(who3["data"]["device"]["lastSeenAt"], t2);
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }

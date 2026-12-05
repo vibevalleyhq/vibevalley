@@ -37,7 +37,7 @@ pub struct HostedView {
     view: String,
     outbox: Outbox,
     /// Last rev the view reported applied, per topic (updated directly on the engine thread).
-    applied: Arc<vibevalley_kit::sync::Mutex<HashMap<String, u64>>>,
+    applied: Arc<v_core::sync::Mutex<HashMap<String, u64>>>,
     ready: bool,
     /// The surface committed a tree after the script applied a pushed frame: what it draws is no longer the bare first render.
     has_content: bool,
@@ -109,7 +109,7 @@ impl HostedView {
             .map(|c| c.0.clone())
             .unwrap_or_else(|| Arc::new(connection::Mode::Embedded));
         let mut client = None;
-        let applied = Arc::new(vibevalley_kit::sync::Mutex::new(HashMap::new()));
+        let applied = Arc::new(v_core::sync::Mutex::new(HashMap::new()));
         let applied_for_engine = applied.clone();
         let ui_font_size = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.ui_font_size).unwrap_or(13.0);
         let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
@@ -185,7 +185,7 @@ impl HostedView {
                                 reply_host.clone(),
                                 active_connection.clone(),
                             );
-                            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                            v_core::rt::current_or_global_handle().spawn(async move {
                                 let env = handle_desktop_connection_op(&op_name, payload, &server_home(), &active).await;
                                 let _ = reply_host.send(format!("reply:{reply_id}"), serde_json::to_value(env).unwrap_or(Value::Null));
                             });

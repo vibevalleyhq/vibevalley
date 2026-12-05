@@ -71,7 +71,7 @@ impl Shell {
             if let Some(earlier) = running {
                 earlier.await;
             }
-            let loaded = vibevalley_kit::rt::current_or_global_handle()
+            let loaded = v_core::rt::current_or_global_handle()
                 .spawn(async move {
                     if !tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_dir()) {
                         return Err(format!("{}: {}", vibevalley_i18n::t("desktop.terminal.missingFolder", &[]), path.display()));
@@ -153,7 +153,7 @@ impl Shell {
             let (Some(path), Some(store)) = (paths.into_iter().next(), store) else {
                 return;
             };
-            let loaded = vibevalley_kit::rt::current_or_global_handle()
+            let loaded = v_core::rt::current_or_global_handle()
                 .spawn(async move { load_project(&*store, &path).await })
                 .await
                 .unwrap_or_else(|e| Err(vibevalley_workspace::StoreError::Io(e.to_string())));
@@ -355,7 +355,7 @@ impl Shell {
                 return;
             }
             let (tx, rx) = tokio::sync::oneshot::channel();
-            let rt = vibevalley_kit::rt::current_or_global_handle();
+            let rt = v_core::rt::current_or_global_handle();
             rt.spawn(async move {
                 let mut any_mounted = false;
                 for root in repo_roots {

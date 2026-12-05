@@ -7,7 +7,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
-use vibevalley_git::Repo;
+use v_core::git::Repo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SidebarTopics {

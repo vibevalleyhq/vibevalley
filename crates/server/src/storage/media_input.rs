@@ -8,16 +8,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Mutex as AsyncMutex;
+use v_core::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas};
+use v_core::sync::Mutex as SyncMutex;
 use vibevalley_i18n::t;
-use vibevalley_kit::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas};
-use vibevalley_kit::sync::Mutex as SyncMutex;
 use vibevalley_protocol::{ApiError, AttachmentFile, BizCode, MediaInput, MediaInputKind, MediaInputPhase, MediaInputRequest, Preview};
 
 use super::attachment::AttachmentStorage;
 use super::validate;
 use crate::context::{Context, Ticker};
 use crate::service::Tx;
-use vibevalley_kit::task::try_blocking;
+use v_core::task::try_blocking;
 
 const LIFETIME: i64 = 86_400_000;
 const QUOTA_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -444,7 +444,7 @@ mod tests {
     use std::io::Cursor;
 
     use serde_json::json;
-    use vibevalley_kit::core::time::{Clock, ManualClock};
+    use v_core::core::time::{Clock, ManualClock};
 
     use super::*;
     use crate::service::Service;
@@ -520,7 +520,7 @@ mod tests {
 
         let shared: SharedMediaInputs = inputs.clone();
         let inputs_async = inputs.clone();
-        let file = vibevalley_kit::task::spawn(async move {
+        let file = v_core::task::spawn(async move {
             let reserved = inputs_async.create(&png_request()).await.unwrap();
             let uploaded = shared
                 .clone()

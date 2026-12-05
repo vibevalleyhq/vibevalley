@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use v_core::git::{MergeCheck, Repo};
+use v_core::process::ProcessError;
+use v_core::sync::KeyLock;
+use v_core::task::{blocking, try_blocking};
+use v_core::time::DurationExt;
 use vibevalley_core::error::refused as refuse;
-use vibevalley_git::{MergeCheck, Repo};
 use vibevalley_i18n::t;
-use vibevalley_kit::process::ProcessError;
-use vibevalley_kit::sync::KeyLock;
-use vibevalley_kit::task::{blocking, try_blocking};
-use vibevalley_kit::time::DurationExt;
 use vibevalley_protocol::{ApiError, BizCode, BranchCheck, BranchPublication, BranchPublicationState, PublishPlatform, PullRequestState, Secret, SubmitBranch};
 
 use crate::repo::{GitHubApiError, GitHubRest, TokenSource};
@@ -42,7 +42,7 @@ impl HostRunner {
     pub async fn run(&self, args: Vec<String>) -> Answer {
         match self {
             Self::Cli(tool) => {
-                let mut cmd = vibevalley_kit::process::command(tool).args(&args).timeout(15.seconds());
+                let mut cmd = v_core::process::command(tool).args(&args).timeout(15.seconds());
                 if *tool == "glab" {
                     cmd = cmd.env("GITLAB_HOST", "gitlab.com").env("GLAB_PROMPT_DISABLED", "1");
                 } else {
@@ -580,9 +580,9 @@ async fn run_project_check_script(cwd: &Path, limit: Duration) -> ScriptOutcome 
     #[cfg(not(unix))]
     let executable = true;
     let cmd = if executable {
-        vibevalley_kit::process::command(&script)
+        v_core::process::command(&script)
     } else {
-        vibevalley_kit::process::command("sh").arg(&script)
+        v_core::process::command("sh").arg(&script)
     };
     match cmd.cwd(cwd).env("PATH", path_with_local_bins(cwd)).timeout(limit).run().await {
         Ok(_) => ScriptOutcome::Passed,
@@ -760,7 +760,7 @@ impl Publisher {
         let repo_root = repo.root().to_path_buf();
         let key = try_blocking(
             move || {
-                let common = vibevalley_git::read::git_common_dir(&repo_root).map_err(|_| refused("git failed; checkout retained"))?;
+                let common = v_core::git::read::git_common_dir(&repo_root).map_err(|_| refused("git failed; checkout retained"))?;
                 let key = if common.file_name().is_some_and(|n| n == ".git") {
                     common.parent().unwrap_or(&common)
                 } else {

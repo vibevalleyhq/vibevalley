@@ -1,8 +1,9 @@
 id: no-pollster
 language: Rust
 severity: error
-message: "`pollster` is banned workspace-wide; use the shared Tokio runtime (`vibevalley_kit::rt`) or async code."
+message: "`pollster` is banned workspace-wide; use the shared Tokio runtime (`v_core::rt`) or async code."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 rule:

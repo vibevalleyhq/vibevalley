@@ -12,11 +12,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::Notify;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::body::Bytes;
-use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
-use vibevalley_kit::ws::{WsFrame, WsStream};
+use v_core::sync::{CancellationToken, DropGuard};
+use v_net::web::Router;
+use v_net::web::body::Bytes;
+use v_net::web::http::{HeaderMap, Method, StatusCode, Uri, header};
+use v_net::ws::{WsFrame, WsStream};
 use vibevalley_server::channel::{ChannelEvent, Posting};
 use vibevalley_server::connector::{Options, Vendors};
 use vibevalley_server::{App, Config};
@@ -130,33 +130,33 @@ where
             (code, [(header::CONTENT_TYPE, "application/json")], payload.to_string())
         }
     });
-    vibevalley_kit::rt::block_on(async move {
+    v_core::rt::block_on(async move {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (base, guard)
     })
 }
 
-/// A local WebSocket server backed by `vibevalley_kit::ws::accept`; returns its URL.
+/// A local WebSocket server backed by `v_net::ws::accept`; returns its URL.
 fn serve_ws<F, Fut>(each: F) -> String
 where
     F: Fn(WsStream) -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let each = Arc::new(each);
-    vibevalley_kit::rt::block_on(async move {
+    v_core::rt::block_on(async move {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-        vibevalley_kit::task::spawn(async move {
+        v_core::task::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let each = each.clone();
-                vibevalley_kit::task::spawn(async move {
-                    let Ok(socket) = vibevalley_kit::ws::accept(stream).await else { return };
+                v_core::task::spawn(async move {
+                    let Ok(socket) = v_net::ws::accept(stream).await else { return };
                     each(socket).await;
                 });
             }
@@ -167,7 +167,7 @@ where
 
 /// The next frame, `Ok(None)` on 10 ms poll timeout, `Err(())` once the socket is closed.
 async fn next_frame(socket: &mut WsStream) -> Result<Option<WsFrame>, ()> {
-    match vibevalley_kit::task::timeout(Duration::from_millis(10), socket.recv()).await {
+    match v_core::task::timeout(Duration::from_millis(10), socket.recv()).await {
         Ok(Some(Ok(frame))) => Ok(Some(frame)),
         Ok(Some(Err(_)) | None) => Err(()),
         Err(_) => Ok(None),
@@ -571,7 +571,7 @@ fn start(dir: &std::path::Path, world: &World) -> App {
     vibevalley_i18n::set_locale("zh");
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
@@ -635,7 +635,7 @@ fn call(s: &App, op: &str, payload: Value) -> Value {
 }
 
 fn wait_notify<T>(notify: &Notify, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         loop {
             let notified = notify.notified();
@@ -650,7 +650,7 @@ fn wait_notify<T>(notify: &Notify, what: &str, mut look: impl FnMut() -> Option<
 }
 
 fn connectors_snapshot(s: &App) -> Vec<Value> {
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
     let collab: Value = serde_json::from_str(&s.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Collab)).unwrap();
     collab["connectors"].as_array().unwrap().clone()
 }
@@ -735,7 +735,7 @@ fn weixin_is_scanned_and_verified_and_the_users_words_reach_the_default_channel_
         Duration::from_secs(15),
         "the state has it connected",
         || {
-            vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+            v_core::rt::block_on(s.ctx().feed.flush());
             let collab: vibevalley_protocol::CollabSlice = serde_json::from_str(&s.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Collab)).ok()?;
             collab
                 .connectors
@@ -757,7 +757,7 @@ fn weixin_is_scanned_and_verified_and_the_users_words_reach_the_default_channel_
     assert_eq!(said_in(&s, &general), vec!["帮我看看打卡页"]);
     let after = status_is(&s, "weixin", "nothing pending", |st| st["pending"] == 0);
     assert!(after["lastInbound"].is_i64());
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
@@ -776,7 +776,7 @@ fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
     assert_ne!(s.router().call("channel.delete", json!({ "id": clock_in })).biz_code, 0);
 
     let post = |channel: &str, text: &str| {
-        vibevalley_kit::rt::block_on(s.test_internals().channel.post(Posting {
+        v_core::rt::block_on(s.test_internals().channel.post(Posting {
             from: "orchestrator".into(),
             channel: channel.into(),
             text: text.into(),
@@ -800,7 +800,7 @@ fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
         .as_str()
         .unwrap()
         .to_string();
-    let thread = vibevalley_kit::rt::block_on(s.test_internals().channel.thread_under(&root)).unwrap();
+    let thread = v_core::rt::block_on(s.test_internals().channel.thread_under(&root)).unwrap();
     post(&thread, "串里的话");
     let threaded = nth(&world, "weixin", 1);
     assert_eq!(threaded.text, "【主助手 · 在工单话题里】\n串里的话");
@@ -819,7 +819,7 @@ fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
         (said_in(&s, &thread) == vec!["接着说"]).then_some(())
     });
     assert_eq!(said_in(&s, &clock_in), vec!["打卡页怎么样了"]);
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
@@ -843,7 +843,7 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
 
     // A read in the workbench withdraws what has not gone out.
     world.restricted.store(true, Ordering::SeqCst);
-    let (said, _) = vibevalley_kit::rt::block_on(s.test_internals().channel.post(Posting {
+    let (said, _) = v_core::rt::block_on(s.test_internals().channel.post(Posting {
         from: "orchestrator".into(),
         channel: general.clone(),
         text: "已经接下来了".into(),
@@ -854,7 +854,7 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
     call(&s, "channel.markRead", json!({ "id": general, "number": said.number }));
     pending(0, "the seen handoff withdrawn");
     let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
-    let state: String = vibevalley_kit::rt::block_on(
+    let state: String = v_core::rt::block_on(
         sqlx::query_scalar("select state from connector_outbox where message_id = ?1")
             .bind(&said.id)
             .fetch_one(&mut db),
@@ -880,18 +880,18 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
     let fresh = nth(&world, "weixin", 1);
     assert_eq!((fresh.text.as_str(), fresh.reply.as_str()), ("【主助手】\n收到：六", "ctx-fresh"));
     pending(0, "nothing pending");
-    let (pending_rows, sent_rows): (i64, i64) = vibevalley_kit::rt::block_on(
+    let (pending_rows, sent_rows): (i64, i64) = v_core::rt::block_on(
         sqlx::query_as("select sum(case when state = 'pending' then 1 else 0 end), sum(case when state = 'sent' then 1 else 0 end) from connector_outbox where connector = 'weixin'")
             .fetch_one(&mut db),
     )
     .unwrap();
     assert_eq!((pending_rows, sent_rows), (0, 2));
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let notified = world.sent_notify.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         assert_eq!(world.by("weixin").len(), 2);
-        let _ = vibevalley_kit::task::timeout(Duration::from_millis(400), notified).await;
+        let _ = v_core::task::timeout(Duration::from_millis(400), notified).await;
     });
     assert_eq!(world.by("weixin").len(), 2);
 
@@ -900,7 +900,7 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
     pending(1, "held again");
     let out = call(&s, "connector.logout", json!({ "id": "weixin" }));
     assert_eq!((out["state"].as_str(), out["pending"].as_i64(), out.get("user")), (Some("off"), Some(0), None));
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
@@ -910,7 +910,7 @@ fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
     {
         let s = start(dir.path(), &world);
         weixin_connected(&s, &world);
-        vibevalley_kit::rt::block_on(s.close());
+        v_core::rt::block_on(s.close());
     }
     {
         let s = start(dir.path(), &world);
@@ -924,7 +924,7 @@ fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
         let resting = reaches(&s, "weixin", "paused");
         assert!(resting["pausedUntil"].is_i64());
         assert!(resting["error"].as_str().unwrap().contains("登录过期了"), "{resting}");
-        vibevalley_kit::rt::block_on(s.close());
+        v_core::rt::block_on(s.close());
     }
     // Saved secrets that are not this app's keys are said, not guessed at.
     let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
@@ -932,7 +932,7 @@ fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
     drop(db);
     let s = start(dir.path(), &world);
     assert!(status(&s, "weixin")["error"].as_str().unwrap().contains("存着的登录信息读不出来"));
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
@@ -994,7 +994,7 @@ fn qq_pairs_by_its_code_takes_only_the_users_words_and_listens_again_after_the_g
         || said_in(&s, &general).contains(&"重连后".to_string()).then_some(()),
     );
     assert!(world.qq_gateway_auth.lock().unwrap().len() >= 2);
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
@@ -1029,7 +1029,7 @@ fn regression_rotating_qq_credentials_evicts_the_previous_token_and_expired_toke
     listening_with("tok-4");
     let tokens = world.qq_tokens.lock().unwrap().clone();
     assert_eq!((tokens[2].0.as_str(), tokens[3].0.as_str()), ("104", "104"));
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
@@ -1062,7 +1062,7 @@ fn the_feishu_bot_is_made_by_a_scan_and_takes_only_the_users_direct_words() {
     });
 
     // What the farm says for the user goes out without the user asking.
-    vibevalley_kit::rt::block_on(s.test_internals().channel.post(Posting {
+    v_core::rt::block_on(s.test_internals().channel.post(Posting {
         from: "orchestrator".into(),
         channel: s.test_internals().channel.default_channel(),
         text: "部署好了".into(),
@@ -1073,13 +1073,13 @@ fn the_feishu_bot_is_made_by_a_scan_and_takes_only_the_users_direct_words() {
 
     let out = call(&s, "connector.logout", json!({ "id": "feishu" }));
     assert_eq!(out["state"], "off");
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 fn start_with_clock_and_notify(
     dir: &std::path::Path,
     world: &World,
-    clock: vibevalley_kit::core::time::SharedClock,
+    clock: v_core::core::time::SharedClock,
     notify: vibevalley_server::orchestration::NotifyOptions,
 ) -> App {
     use crate::support::{HookRuntime, quick};
@@ -1105,7 +1105,7 @@ fn start_with_clock_and_notify(
         turn.commit("fix.txt", "ok\n");
         turn.done("all checks green");
     }));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir),
         vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
@@ -1136,7 +1136,7 @@ fn start_with_clock_and_notify(
 #[test]
 fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygiene() {
     use crate::support::{inspect_db, repo, wait_stage};
-    use vibevalley_kit::core::time::{Clock, ManualClock, SystemClock};
+    use v_core::core::time::{Clock, ManualClock, SystemClock};
     use vibevalley_protocol::{ExecutionPolicy, IssueStageKind as StageKind, IssueStatus, Outcome, Session, SessionController};
     use vibevalley_server::context::{OUTBOX_SESSION_REPORTED, OutboxEvent, OutboxSessionReported};
     use vibevalley_server::issue::NewIssue;
@@ -1161,7 +1161,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#ops-bridge" }));
 
     let board = s.test_internals().board.clone();
-    let issue = vibevalley_kit::rt::block_on(board.create(NewIssue {
+    let issue = v_core::rt::block_on(board.create(NewIssue {
         title: "微信个人推送".into(),
         description: "测试各阶段通知".into(),
         repo: Some(main_repo.clone()),
@@ -1171,9 +1171,9 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     .unwrap();
 
     // 1. Asking pushes immediately and deduplicates identical board refreshes.
-    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&issue.id, "ask", "")).unwrap();
+    v_core::rt::block_on(board.dispatch_to_agent_async(&issue.id, "ask", "")).unwrap();
     wait_stage(&board, &issue.id, StageKind::Asking);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
 
     let ask_msg = nth(&world, "weixin", 0);
     assert!(ask_msg.text.contains("【需要回复 · #1 微信个人推送】"), "{}", ask_msg.text);
@@ -1181,12 +1181,12 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
 
     // Re-marking BOARD dirty without changing stage must not push a duplicate.
     s.ctx().mark_dirty(vibevalley_core::SliceMask::BOARD);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
 
     // 2. Answering moves the round to Reviewing -> pushes review notification.
-    vibevalley_kit::rt::block_on(board.tell_async(&issue.id, "启用安静时段")).unwrap();
+    v_core::rt::block_on(board.tell_async(&issue.id, "启用安静时段")).unwrap();
     wait_stage(&board, &issue.id, StageKind::Reviewing);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
     let review_msg = nth(&world, "weixin", 1);
     assert!(review_msg.text.contains("【待你验收 · #1 微信个人推送】"), "{}", review_msg.text);
     assert!(review_msg.text.contains("已实现初版"), "{}", review_msg.text);
@@ -1194,7 +1194,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     // 3. Restricted delivery holds a push in connector_outbox, and closing the issue in workbench withdraws it!
     *world.opened.lock().unwrap() = "ctx-open".into();
     world.restricted.store(true, Ordering::SeqCst);
-    let i2 = vibevalley_kit::rt::block_on(board.create(NewIssue {
+    let i2 = v_core::rt::block_on(board.create(NewIssue {
         title: "待撤回推送".into(),
         description: "在工作台先解决".into(),
         repo: Some(main_repo.clone()),
@@ -1202,17 +1202,17 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
         ..Default::default()
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&i2.id, "fail", "")).unwrap();
+    v_core::rt::block_on(board.dispatch_to_agent_async(&i2.id, "fail", "")).unwrap();
     wait_stage(&board, &i2.id, StageKind::Stuck);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
     status_is(&s, "weixin", "restricted push pending in connector_outbox", |st| {
         st["pending"].as_i64().unwrap_or(0) >= 1
     });
     assert_eq!(world.by("weixin").len(), 2);
 
     // Close i2 in workbench -> pending push for i2 is withdrawn cleanly!
-    vibevalley_kit::rt::block_on(board.move_to_async(&i2.id, IssueStatus::Canceled, None)).unwrap();
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(board.move_to_async(&i2.id, IssueStatus::Canceled, None)).unwrap();
+    v_core::rt::block_on(s.ctx().feed.flush());
     status_is(&s, "weixin", "withdrawn after workbench close", |st| st["pending"] == 0);
     world.restricted.store(false, Ordering::SeqCst);
 
@@ -1225,7 +1225,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
         ExecutionPolicy::SandboxDir,
         clock.now_ms(),
     );
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         s.test_internals().runtime.upsert_orchestrator(&ws).await.unwrap();
         let report = OutboxSessionReported {
             id: "s-ws-1".into(),
@@ -1244,11 +1244,11 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
 
     // 6. Secret hygiene: bot_token ("tok") never leaks into DB outbox tables or ConnectorStatus.
     let mut db = inspect_db(&dir.path().join("server.db"));
-    let leaked_outbox: i64 = vibevalley_kit::rt::block_on(
+    let leaked_outbox: i64 = v_core::rt::block_on(
         sqlx::query_scalar("select count(*) from connector_outbox where body like '%tok%' or coalesce(error, '') like '%tok%'").fetch_one(&mut db),
     )
     .unwrap();
-    let leaked_ctx_outbox: i64 = vibevalley_kit::rt::block_on(
+    let leaked_ctx_outbox: i64 = v_core::rt::block_on(
         sqlx::query_scalar("select count(*) from outbox_item where topic = ? and payload_json like '%bot_token%'")
             .bind(OUTBOX_SESSION_REPORTED)
             .fetch_one(&mut db),
@@ -1257,13 +1257,13 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     assert_eq!((leaked_outbox, leaked_ctx_outbox), (0, 0));
     assert!(!status(&s, "weixin").to_string().contains("\"tok\""));
 
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }
 
 #[test]
 fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_restart() {
     use crate::support::{repo, wait_stage};
-    use vibevalley_kit::core::time::{Clock, ManualClock, SystemClock};
+    use v_core::core::time::{Clock, ManualClock, SystemClock};
     use vibevalley_protocol::{ActorKind, ConnectorID, CronWhen, CronWhenEvery, IssueStageKind as StageKind, IssueStatus};
     use vibevalley_server::issue::NewIssue;
     use vibevalley_server::orchestration::{DigestCronRequest, DigestSpec, DigestTargets, NotifyOptions};
@@ -1286,7 +1286,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         let board = s.test_internals().board.clone();
 
         // Run a real issue through completion to produce both a Done issue and a Completed Run.
-        let done_issue = vibevalley_kit::rt::block_on(board.create(NewIssue {
+        let done_issue = v_core::rt::block_on(board.create(NewIssue {
             title: "完成夜间编译修复".into(),
             description: "修好 clippy".into(),
             repo: Some(main_repo.clone()),
@@ -1294,11 +1294,11 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
             ..Default::default()
         }))
         .unwrap();
-        vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&done_issue.id, "done", "")).unwrap();
+        v_core::rt::block_on(board.dispatch_to_agent_async(&done_issue.id, "done", "")).unwrap();
         wait_stage(&board, &done_issue.id, StageKind::Reviewing);
-        vibevalley_kit::rt::block_on(board.move_to_async(&done_issue.id, IssueStatus::Done, None)).unwrap();
+        v_core::rt::block_on(board.move_to_async(&done_issue.id, IssueStatus::Done, None)).unwrap();
 
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             // Schedule a 15-minute digest targeting WeChat.
             s.test_internals()
                 .orchestration
@@ -1322,19 +1322,19 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         });
 
         // Before 15 minutes pass, ticking does not push a digest.
-        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick());
+        v_core::rt::block_on(s.test_internals().orchestration.cron.tick());
         assert!(world.by("weixin").is_empty());
 
         // Advance ManualClock past 15m -> digest pushes to WeChat!
         clock.advance(Duration::from_secs(15 * 60));
-        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick());
+        v_core::rt::block_on(s.test_internals().orchestration.cron.tick());
         let first_digest = nth(&world, "weixin", 0);
         assert!(first_digest.text.contains("【进展简报 · 研发日报】"), "{}", first_digest.text);
         assert!(first_digest.text.contains("近期完成 1"), "{}", first_digest.text);
         assert!(first_digest.text.contains("#1 完成夜间编译修复"), "{}", first_digest.text);
         assert!(first_digest.text.contains("完成 1"), "{}", first_digest.text);
 
-        vibevalley_kit::rt::block_on(s.close());
+        v_core::rt::block_on(s.close());
     }
 
     // Reopen server on same DB & clock -> scheduled digest cron persists and fires on next interval!
@@ -1356,17 +1356,17 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         assert_eq!(created["enabled"], true);
 
         clock2.advance(Duration::from_secs(5 * 60));
-        vibevalley_kit::rt::block_on(s.test_internals().orchestration.cron.tick());
+        v_core::rt::block_on(s.test_internals().orchestration.cron.tick());
         let second_digest = nth(&world, "weixin", 1);
         assert!(second_digest.text.contains("【进展简报 · 小时简报】"), "{}", second_digest.text);
-        vibevalley_kit::rt::block_on(s.close());
+        v_core::rt::block_on(s.close());
     }
 }
 
 #[test]
 fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     use crate::support::{HookRuntime, quick, repo, wait_stage};
-    use vibevalley_kit::core::time::{Clock, ManualClock, SystemClock};
+    use v_core::core::time::{Clock, ManualClock, SystemClock};
     use vibevalley_oar::StopReason;
     use vibevalley_oar::scripted::{Script, Step};
     use vibevalley_protocol::{IssueStageKind as StageKind, IssueStatus, SessionPermissionMode};
@@ -1420,7 +1420,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
         |_| {},
     ));
 
-    let s = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let s = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
@@ -1474,7 +1474,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let board = s.test_internals().board.clone();
 
     // 1. Issue Asking -> quote-reply answers directly -> Reviewing -> quote-reply `reject <reason>` -> Reviewing -> `accept`.
-    let i1 = vibevalley_kit::rt::block_on(board.create(NewIssue {
+    let i1 = v_core::rt::block_on(board.create(NewIssue {
         title: "微信闭环操作".into(),
         description: "验证问答和验收".into(),
         repo: Some(main_repo.clone()),
@@ -1482,9 +1482,9 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
         ..Default::default()
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&i1.id, "qa_flow", "")).unwrap();
+    v_core::rt::block_on(board.dispatch_to_agent_async(&i1.id, "qa_flow", "")).unwrap();
     wait_stage(&board, &i1.id, StageKind::Asking);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
 
     let ask_push = nth(&world, "weixin", 0);
     assert!(ask_push.text.contains("【需要回复 · #1 微信闭环操作】"), "{}", ask_push.text);
@@ -1493,7 +1493,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let ask_receipt = nth(&world, "weixin", 1);
     assert!(ask_receipt.text.contains("【已回复 · #1 微信闭环操作】"), "{}", ask_receipt.text);
     wait_stage(&board, &i1.id, StageKind::Reviewing);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
 
     let review_push_1 = nth(&world, "weixin", 2);
     assert!(review_push_1.text.contains("【待你验收 · #1 微信闭环操作】"), "{}", review_push_1.text);
@@ -1508,7 +1508,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let rej_receipt = nth(&world, "weixin", 4);
     assert!(rej_receipt.text.contains("【已打回 · #1 微信闭环操作】"), "{}", rej_receipt.text);
     wait_stage(&board, &i1.id, StageKind::Reviewing);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
 
     let review_push_2 = nth(&world, "weixin", 5);
     assert!(review_push_2.text.contains("已按反馈更新端口"), "{}", review_push_2.text);
@@ -1518,7 +1518,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let acc_receipt = nth(&world, "weixin", 6);
     assert!(acc_receipt.text.contains("【已完成 · #1 微信闭环操作】"), "{}", acc_receipt.text);
     crate::support::wait_until_settled(Some(s.ctx()), Duration::from_secs(15), "issue done", || {
-        vibevalley_kit::rt::block_on(board.issue(&i1.id))
+        v_core::rt::block_on(board.issue(&i1.id))
             .ok()
             .flatten()
             .filter(|i| i.status == IssueStatus::Done)
@@ -1530,7 +1530,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     assert!(dup_receipt.text.contains("【无需重复处理 · #1 微信闭环操作】"), "{}", dup_receipt.text);
 
     // 2. Failed issue -> quote-reply `retry` -> restarts and completes to Reviewing.
-    let i2 = vibevalley_kit::rt::block_on(board.create(NewIssue {
+    let i2 = v_core::rt::block_on(board.create(NewIssue {
         title: "失败重试工单".into(),
         description: "测试 retry".into(),
         repo: Some(main_repo.clone()),
@@ -1538,9 +1538,9 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
         ..Default::default()
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(board.dispatch_to_agent_async(&i2.id, "fail_then_fix", "")).unwrap();
+    v_core::rt::block_on(board.dispatch_to_agent_async(&i2.id, "fail_then_fix", "")).unwrap();
     wait_stage(&board, &i2.id, StageKind::Stuck);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
 
     let fail_push = nth(&world, "weixin", 8);
     assert!(fail_push.text.contains("【执行失败 · #2 失败重试工单】"), "{}", fail_push.text);
@@ -1549,7 +1549,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     let retry_receipt = nth(&world, "weixin", 9);
     assert!(retry_receipt.text.contains("【已重试 · #2 失败重试工单】"), "{}", retry_receipt.text);
     wait_stage(&board, &i2.id, StageKind::Reviewing);
-    vibevalley_kit::rt::block_on(s.ctx().feed.flush());
+    v_core::rt::block_on(s.ctx().feed.flush());
     let i2_rev = nth(&world, "weixin", 10);
     assert!(i2_rev.text.contains("【待你验收 · #2 失败重试工单】"), "{}", i2_rev.text);
 
@@ -1585,5 +1585,5 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     });
     assert!(perm_dup_receipt.text.contains("【无需重复处理 ·"), "{}", perm_dup_receipt.text);
 
-    vibevalley_kit::rt::block_on(s.close());
+    v_core::rt::block_on(s.close());
 }

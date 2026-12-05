@@ -4,15 +4,15 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
+v-core = { workspace = true }
+v-net = { workspace = true }
 percent-encoding = { workspace = true }
 raw-window-handle = "0.6.2"
 base64 = { workspace = true }
 block2 = "0.6.2"
 vibevalley-core = { workspace = true }
 vibevalley-files = { workspace = true }
-vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net"] }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
 vibevalley-raster = { workspace = true }

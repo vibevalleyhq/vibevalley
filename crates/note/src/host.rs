@@ -6,10 +6,10 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use v_core::core::time::SharedClock;
+use v_core::task::TaskGroup;
+use v_net::net::outbound::Fetch;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::net::outbound::Fetch;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, MediaJob, SuggestionStatus};
 
 use crate::store_types::{FileChangeRow, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow};
@@ -64,13 +64,13 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, Ordering};
 
+    use v_core::core::Clock as _;
+    use v_core::core::time::{ManualClock, SharedClock};
+    use v_core::sync::CancellationToken;
+    use v_core::sync::Mutex;
+    use v_core::task::TaskGroup;
+    use v_net::net::outbound::{Fetch, FetchError, Request, Response};
     use vibevalley_core::SliceMask;
-    use vibevalley_kit::core::Clock as _;
-    use vibevalley_kit::core::time::{ManualClock, SharedClock};
-    use vibevalley_kit::net::outbound::{Fetch, FetchError, Request, Response};
-    use vibevalley_kit::sync::CancellationToken;
-    use vibevalley_kit::sync::Mutex;
-    use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{
         ApiError, BaseCreateRequest, BizCode, MediaJob, NoteCollabExportRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteListRequest, NoteRequest,
         NoteType, SuggestionStatus,

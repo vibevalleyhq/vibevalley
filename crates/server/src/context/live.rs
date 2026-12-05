@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use tokio::sync::{broadcast, mpsc, watch};
+use v_core::broadcast::Broadcaster;
+pub use v_core::queue::{DEFAULT_SUBSCRIPTION_CAPACITY, Sink, SubscriptionRx};
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
+use v_core::sync::Snapshot;
 use vibevalley_core::LiveSessionOverlay;
 pub use vibevalley_core::events::LiveSessionSnapshot;
-use vibevalley_kit::broadcast::Broadcaster;
-pub use vibevalley_kit::queue::{DEFAULT_SUBSCRIPTION_CAPACITY, Sink, SubscriptionRx};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{
     CallState, CommitCount, ConnectorStatus, GameEffect, InboxItem, LiveEvent, LiveEventNotice, LiveEventRuntime, LiveEventSession, Machine, Millis,
     NoticeLevel, Phase, Progress, RuntimeInfo, SessionEvent, SessionId,
@@ -424,7 +424,7 @@ pub fn bridge_live_receiver(rx: broadcast::Receiver<LiveEvent>, cancel: Cancella
 }
 
 pub(crate) fn bridge_live_receiver_with_capacity(rx: broadcast::Receiver<LiveEvent>, cancel: CancellationToken, capacity: usize) -> mpsc::Receiver<LiveEvent> {
-    vibevalley_kit::broadcast::bridge_to_mpsc("live.bridge", rx, cancel, capacity)
+    v_core::broadcast::bridge_to_mpsc("live.bridge", rx, cancel, capacity)
 }
 
 #[cfg(test)]
@@ -568,14 +568,8 @@ mod tests {
 
         let cancel = CancellationToken::new();
         let mut bridged = bridge_live_receiver_with_capacity(raw_rx, cancel.clone(), 8);
-        let first = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), bridged.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        let second = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), bridged.recv())
-            .await
-            .unwrap()
-            .unwrap();
+        let first = v_core::task::timeout(std::time::Duration::from_secs(2), bridged.recv()).await.unwrap().unwrap();
+        let second = v_core::task::timeout(std::time::Duration::from_secs(2), bridged.recv()).await.unwrap().unwrap();
         assert!(matches!(first, LiveEvent::Notice(n) if n.text == "kept-a"));
         assert!(matches!(second, LiveEvent::Notice(n) if n.text == "kept-b"));
         cancel.cancel();
@@ -588,7 +582,7 @@ mod tests {
             live_full.publish_notice(i as i64, NoticeLevel::Info, format!("burst-{i}"));
         }
         let mut drained = Vec::new();
-        while let Ok(Some(ev)) = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), slow_rx.recv()).await {
+        while let Ok(Some(ev)) = v_core::task::timeout(std::time::Duration::from_secs(2), slow_rx.recv()).await {
             drained.push(ev);
         }
         assert_eq!(drained.len(), 2, "slow bridge consumer must close after bounded capacity");

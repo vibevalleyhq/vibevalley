@@ -213,7 +213,7 @@ impl Weixin {
     async fn request<T: DeserializeOwned>(&self, label: &str, url: String, body: Option<serde_json::Value>, token: &str) -> Result<T, AppFailed> {
         let why = |e: String| AppFailed::failed(format!("{label}: {e}"));
         let client_version = (VERSION.0 & 0xff) << 16 | (VERSION.1 & 0xff) << 8 | (VERSION.2 & 0xff);
-        let http = vibevalley_kit::http::client();
+        let http = v_net::http::client();
         let mut call = match &body {
             Some(_) => http.post(url),
             None => http.get(url),
@@ -276,7 +276,7 @@ impl Weixin {
         match polled {
             Ok(status) => status,
             Err(_) => {
-                vibevalley_kit::task::sleep(Duration::from_secs(2)).await;
+                v_core::task::sleep(Duration::from_secs(2)).await;
                 QrStatus::default()
             }
         }
@@ -306,7 +306,7 @@ impl Weixin {
                         state: ConnectorState::Verify,
                         qr: show.clone(),
                     });
-                    vibevalley_kit::task::sleep(Duration::from_secs(1)).await;
+                    v_core::task::sleep(Duration::from_secs(1)).await;
                 }
                 "scaned_but_redirect" => {
                     if let Some(host) = status.redirect_host.filter(|h| !h.is_empty()) {
@@ -344,7 +344,7 @@ impl Weixin {
 
     /// Nothing within `within` reads as an empty answer.
     async fn updates(&self, keys: &Keys, buf: &str, within: Duration) -> Result<Updates, AppFailed> {
-        let polled = vibevalley_kit::task::timeout(
+        let polled = v_core::task::timeout(
             within,
             self.request::<Updates>(
                 "getupdates",
@@ -503,13 +503,13 @@ mod tests {
     #[tokio::test]
     async fn send_over_mock_http_handles_context_token_restricted_stale_and_64bit_id() {
         use std::sync::Arc;
-        use vibevalley_kit::sync::Mutex;
+        use v_core::sync::Mutex;
 
         use serde_json::Value;
-        use vibevalley_kit::sync::CancellationToken;
-        use vibevalley_kit::web::Router;
-        use vibevalley_kit::web::body::Bytes;
-        use vibevalley_kit::web::http::{HeaderMap, StatusCode};
+        use v_core::sync::CancellationToken;
+        use v_net::web::Router;
+        use v_net::web::body::Bytes;
+        use v_net::web::http::{HeaderMap, StatusCode};
 
         #[derive(Default)]
         struct StubState {
@@ -523,7 +523,7 @@ mod tests {
         let st = state.clone();
         let app = Router::new().route(
             "/ilink/bot/sendmessage",
-            vibevalley_kit::web::routing::post(move |headers: HeaderMap, body: Bytes| {
+            v_net::web::routing::post(move |headers: HeaderMap, body: Bytes| {
                 let st = st.clone();
                 async move {
                     let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
@@ -542,8 +542,8 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
 
         let wx = Weixin::new(base.clone());

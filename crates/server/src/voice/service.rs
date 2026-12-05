@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
+use v_core::sync::Mutex;
 use vibevalley_agent::voice::VoiceToolSpec;
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
 use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall};
 

@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("durable_task") -> Row {
         pub id: String,
         pub conversation_id: String,

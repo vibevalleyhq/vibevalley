@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("media_job") -> Row {
         pub id: String,
         pub kind: String,

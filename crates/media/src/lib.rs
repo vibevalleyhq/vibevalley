@@ -25,10 +25,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use v_core::sync::CancellationToken;
+use v_core::task::TaskGroup;
+use v_net::net::outbound::Fetch;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::net::outbound::Fetch;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{
     ApiError, Attachment, AttachmentFile, LibraryItem, LibraryListRequest, LibraryOrigin, MediaInput, MediaInputRequest, MediaJobRow, Millis, ProviderScene,
     SceneAccount,
@@ -160,7 +160,7 @@ impl Stop {
         tokio::select! {
             biased;
             _ = self.0.cancelled() => true,
-            _ = vibevalley_kit::task::sleep(duration) => false,
+            _ = v_core::task::sleep(duration) => false,
         }
     }
 }

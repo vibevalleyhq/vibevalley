@@ -12,7 +12,7 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             link_previews: true,
             orchestrator_listens: true,
@@ -54,10 +54,10 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     // regression: with no agent, todo is a plain lane move, not a refused start.
     let tracked = call("issue.status.previewUpdate", json!({ "id": unassigned, "status": "todo" }));
     assert_eq!(tracked.biz_code, 0, "{}", tracked.message);
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    let helper = v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
     let assigned = call("issue.create", json!({ "title": "say hi", "repo": "farm", "agent": "小帮手" }));
     let assigned = assigned.data.unwrap_or_else(|| panic!("{}", assigned.message));
     assert_eq!(assigned["assignments"][0]["agent"], helper.id.as_str());
@@ -67,7 +67,7 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     assert!(does["does"][0].as_str().unwrap().contains("小帮手"), "{does}");
     let sent = call("issue.status.update", json!({ "id": id, "status": "todo" }));
     assert!(sent.data.is_some(), "{}", sent.message);
-    let issue = vibevalley_kit::rt::block_on(app.test_internals().board.issue(&id)).unwrap().unwrap();
+    let issue = v_core::rt::block_on(app.test_internals().board.issue(&id)).unwrap().unwrap();
     let session = crate::support::board_sessions(app.test_internals().board)
         .into_iter()
         .find(|s| Some(&s.id) == issue.latest_session_id())
@@ -103,7 +103,7 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
         call("repo.template.list", json!({ "id": "nope" })).biz_code,
         vibevalley_protocol::BizCode::RepoNotFound.code()
     );
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -118,17 +118,17 @@ fn a_closed_farm_opens_again_in_the_same_process() {
         )
     };
     let (cfg, ov) = open();
-    let first = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
+    let first = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
     let made = first
         .router()
         .call_as_sync(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
     assert_eq!(made.biz_code, 0, "{}", made.message);
-    vibevalley_kit::rt::block_on(first.close());
+    v_core::rt::block_on(first.close());
     let (cfg, ov) = open();
-    let second = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).expect("the board's lock was let go");
+    let second = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).expect("the board's lock was let go");
     let list = second.router().call_as_sync(Caller::User, "issue.list", json!({})).data.unwrap();
     assert!(list.to_string().contains("kept across a reopen"), "{list}");
-    vibevalley_kit::rt::block_on(second.close());
+    v_core::rt::block_on(second.close());
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     let work = dir.path().join("work");
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             home,
             work_root: work.clone(),
@@ -151,7 +151,7 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
 
     assert!(work.join("repos").is_dir(), "repos");
     assert!(!work.join("worktrees").exists(), "server must not create worktrees dir");
-    assert!(vibevalley_kit::http::Client::builder().build().is_ok());
+    assert!(v_net::http::Client::builder().build().is_ok());
 
     let health = app.router().call_as_sync(Caller::User, "server.health.get", json!({})).data.unwrap();
     assert_eq!(health["version"], "9.8.7-test");
@@ -183,7 +183,7 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     );
 
     let weak = Arc::downgrade(app.router());
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
     drop(app);
     assert_eq!(weak.strong_count(), 0, "Router still held by strong Arc cycle after App::close + drop");
 }
@@ -193,7 +193,7 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -203,15 +203,15 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let repo = call("repo.create", json!({ "name": "handover-repo" }));
     assert_eq!(repo.biz_code, 0, "{}", repo.message);
 
-    let mut alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut alpha = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     alpha.runtime = "scripted".into();
     alpha.name = "Alpha".into();
-    let alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(alpha)).unwrap();
+    let alpha = v_core::rt::block_on(app.test_internals().agent.profile.store.save(alpha)).unwrap();
 
-    let mut beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut beta = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     beta.runtime = "scripted".into();
     beta.name = "Beta".into();
-    let beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(beta)).unwrap();
+    let beta = v_core::rt::block_on(app.test_internals().agent.profile.store.save(beta)).unwrap();
 
     let created = call("issue.create", json!({ "title": "first title", "repo": "handover-repo", "agent": "Alpha" }))
         .data
@@ -259,7 +259,7 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     crate::support::wait_until_transition(app.ctx(), std::time::Duration::from_secs(10), "handover issue InReview", || {
         crate::support::board_issue(app.test_internals().board, &work_id).filter(|i| i.status == vibevalley_protocol::IssueStatus::InReview)
     });
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
 
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             link_previews: true,
             orchestrator_listens: true,
@@ -327,10 +327,10 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
     let activity = call("repo.activity.get", json!({ "id": "external-service" })).data.unwrap();
     assert_eq!(activity["total"], 1);
 
-    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut helper = v_core::rt::block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Helper".into();
-    let _helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
+    let _helper = v_core::rt::block_on(app.test_internals().agent.profile.store.save(helper)).unwrap();
 
     let created = call(
         "issue.create",
@@ -351,5 +351,5 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
     assert_eq!(unmounted.biz_code, 0, "{}", unmounted.message);
     assert!(ext_repo.exists(), "unmounting must never delete user external folder");
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

@@ -1,8 +1,8 @@
 //! GitHub pull request snapshots (`gh api`), CI verdicts, and check fingerprinting.
 
 use serde::{Deserialize, Serialize};
+use v_core::crypt::{Digest, Sha256};
 use vibevalley_i18n::t;
-use vibevalley_kit::crypt::{Digest, Sha256};
 use vibevalley_protocol::{ApiError, BizCode};
 
 use super::publish::{HostRunner, missing_credentials};

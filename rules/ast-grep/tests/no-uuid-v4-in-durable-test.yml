@@ -2,7 +2,7 @@ id: no-uuid-v4-in-durable
 valid:
   - |
     fn next_id() -> String {
-        vibevalley_kit::id::new_v7()
+        v_core::id::new_v7()
     }
 invalid:
   - |

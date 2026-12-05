@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
+use v_core::task::TaskGroup;
+use v_db::{TableQuery, table};
 use vibevalley_core::SliceMask;
-use vibevalley_kit::db::{TableQuery, table};
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorStatus};
 use vibevalley_work::connector::ConnectorStore;
 use vibevalley_work::connector::adapter::BoxFuture;
@@ -21,7 +21,7 @@ use crate::db::{Database, DbResult};
 pub use vibevalley_work::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
 
 /// Default crash-recovery lease duration for claimed `connector_outbox` rows (5 minutes).
-pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = vibevalley_kit::queue::outbox::DEFAULT_OUTBOX_LEASE_MS;
+pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = v_core::queue::outbox::DEFAULT_OUTBOX_LEASE_MS;
 
 fn with_expired_lease(q: TableQuery<connector_outbox::Row>, at: i64) -> TableQuery<connector_outbox::Row> {
     q.where_any(|sub| sub.where_null(outbox_cols::locked_until).where_lte(outbox_cols::locked_until, Some(at)))

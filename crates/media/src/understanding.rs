@@ -29,7 +29,7 @@ fn invalid() -> ApiError {
     refused("inputInvalid")
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn understanding_status_phase(MediaUnderstandingStatus) -> Phase {
         Incomplete
     }
@@ -350,7 +350,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use vibevalley_kit::core::time::ManualClock;
+    use v_core::core::time::ManualClock;
     use vibevalley_protocol::{MediaInputRequest, MediaUnderstandingPhase};
 
     use super::*;

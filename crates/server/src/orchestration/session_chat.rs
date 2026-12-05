@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
+use v_core::broadcast::subscribe;
+use v_core::schedule::ScheduledHandle;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::subscribe;
-use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ChannelType, MessageKind, Outcome, Session};
 
 use super::issue_chat::{CHAT_CLOSE_GRACE, IssueChat, REPORT_MAX, view_context_of};

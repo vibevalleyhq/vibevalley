@@ -10,10 +10,10 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use vibevalley_kit::app::service;
-use vibevalley_kit::broadcast::subscribe;
-use vibevalley_kit::queue::{KeyedLane, LaneConfig};
-use vibevalley_kit::sync::CancellationToken;
+use v_core::app::service;
+use v_core::broadcast::subscribe;
+use v_core::queue::{KeyedLane, LaneConfig};
+use v_core::sync::CancellationToken;
 use vibevalley_protocol::ParticipantId;
 
 use super::issue_chat::IssueChat;
@@ -160,7 +160,7 @@ impl RouterCore {
 
 type DeliveryHandler = Box<dyn Fn(ParticipantId, DeliveryWork) -> crate::BoxFuture<'static, ()> + Send + Sync>;
 
-/// Unified channel delivery router backed by [`vibevalley_kit::queue::KeyedLane`].
+/// Unified channel delivery router backed by [`v_core::queue::KeyedLane`].
 pub struct DeliveryRouter {
     channel: Arc<Chat>,
     core: Arc<RouterCore>,

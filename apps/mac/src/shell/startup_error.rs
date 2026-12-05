@@ -106,7 +106,7 @@ async fn relaunch_bundled_app() -> Result<bool, String> {
     let Some(bundle) = bundled_app_root_from(exe.as_deref()) else {
         return Ok(false);
     };
-    let status = vibevalley_kit::process::command("/usr/bin/open")
+    let status = v_core::process::command("/usr/bin/open")
         .arg("-n")
         .arg(&bundle)
         .status()
@@ -218,7 +218,7 @@ impl Shell {
                 .spawn(async move {
                     let backup_path = archive_home_for_reset(&db_path, &home_dir)?;
                     // tokio::process needs a Tokio reactor; this future runs on the GPUI background executor.
-                    let relaunched = vibevalley_kit::rt::on_runtime(relaunch_bundled_app()).await?;
+                    let relaunched = v_core::rt::on_runtime(relaunch_bundled_app()).await?;
                     Ok::<(PathBuf, bool), String>((backup_path, relaunched))
                 })
                 .await;

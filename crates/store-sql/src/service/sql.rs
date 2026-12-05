@@ -2,11 +2,9 @@
 
 use std::future::Future;
 
-pub(super) use vibevalley_kit::db::query::escape_like;
-pub(super) use vibevalley_kit::db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
-use vibevalley_kit::db::{
-    Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, RowSetter, SqlPool, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, table,
-};
+pub(super) use v_db::query::escape_like;
+pub(super) use v_db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
+use v_db::{Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, RowSetter, SqlPool, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, table};
 
 use crate::db::{Database, DbError, DbResult, Tx, begin_write_tx, commit_tx, rollback_tx};
 
@@ -101,7 +99,7 @@ where
         })
 }
 
-impl vibevalley_kit::db::TxBackend for super::Service {
+impl v_db::TxBackend for super::Service {
     type Tx = Tx;
     type Error = DbError;
 

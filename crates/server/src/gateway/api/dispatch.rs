@@ -20,7 +20,7 @@ pub trait ClientRpc: Send + Sync {
 
 /// What the server provides to views and transports (async-first).
 ///
-/// External callers use [`ServerExt`] (which enforces [`vibevalley_kit::rt::on_runtime`]
+/// External callers use [`ServerExt`] (which enforces [`v_core::rt::on_runtime`]
 /// once at the boundary, provides generic [`ServerExt::subscribe_typed`], and exposes
 /// [`GatewayPorts`] convenience accessors).
 pub trait Server: Send + Sync + 'static {
@@ -88,17 +88,17 @@ pub trait Server: Send + Sync + 'static {
 pub trait ServerExt: Server {
     /// Asynchronous endpoint invocation on the shared Tokio runtime.
     fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_with_raw(ctx, op, payload).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.call_with_raw(ctx, op, payload).await }))
     }
 
     /// Asynchronous pre-encoded UTF-8 JSON snapshot for one domain slice on the shared Tokio runtime.
     fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.slice_snapshot_json_raw(slice).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.slice_snapshot_json_raw(slice).await }))
     }
 
     /// Asynchronous `tokio::sync::watch` subscription for a domain slice on the shared Tokio runtime.
     fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_slice_raw(slice).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.subscribe_slice_raw(slice).await }))
     }
 
     /// Asynchronous subscription invocation on the shared Tokio runtime.
@@ -109,7 +109,7 @@ pub trait ServerExt: Server {
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_with_raw(ctx, name, payload).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.subscribe_with_raw(ctx, name, payload).await }))
     }
 
     /// Typed `watch::Receiver<Arc<T>>` for in-process Rust consumers. Uses the
@@ -161,7 +161,7 @@ where
 {
     let initial = serde_json::from_str::<T>(&sub.borrow_and_update(true).json).ok()?;
     let (tx, rx) = tokio::sync::watch::channel(Arc::new(initial));
-    vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+    v_core::rt::current_or_global_handle().spawn(async move {
         loop {
             tokio::select! {
                 biased;
@@ -223,7 +223,7 @@ where
     }
     let p = if payload.is_null() { Value::Object(Default::default()) } else { payload };
     let domain_sub = decode_subscription(sub_id, p).map_err(|e| Envelope::failure(&e))?;
-    let stop = vibevalley_kit::sync::CancellationToken::new();
+    let stop = v_core::sync::CancellationToken::new();
     let id = gw.subs.next_id.fetch_add(1, Ordering::Relaxed);
     let (sink, rx) = crate::context::Sink::with_default_capacity(stop.clone());
     if let Err(err) = open_domain(domain_sub, sink).await {
@@ -251,7 +251,7 @@ pub(crate) async fn flush_and_subscribe_slice(ctx: Arc<crate::context::Context>,
 
 #[derive(Default)]
 pub(crate) struct SubscriptionRegistry {
-    pub(crate) active: vibevalley_kit::sync::Mutex<std::collections::HashMap<u64, vibevalley_kit::sync::CancellationToken>>,
+    pub(crate) active: v_core::sync::Mutex<std::collections::HashMap<u64, v_core::sync::CancellationToken>>,
     pub(crate) next_id: std::sync::atomic::AtomicU64,
     pub(crate) count: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -259,7 +259,7 @@ pub(crate) struct SubscriptionRegistry {
 impl SubscriptionRegistry {
     pub(crate) fn with_counter(count: Arc<std::sync::atomic::AtomicUsize>) -> Self {
         Self {
-            active: vibevalley_kit::sync::Mutex::new(std::collections::HashMap::new()),
+            active: v_core::sync::Mutex::new(std::collections::HashMap::new()),
             next_id: std::sync::atomic::AtomicU64::new(1),
             count,
         }
@@ -291,7 +291,7 @@ pub(crate) struct GatewayMeta {
     pub(crate) fault_gate: Option<SharedFaultGate>,
     pub(crate) host_debug: Option<SharedHostDebug>,
     pub(crate) subs: SubscriptionRegistry,
-    pub(crate) kernel: vibevalley_kit::web::Pipeline<GatewayMeta, super::rpc::RpcCall, Envelope>,
+    pub(crate) kernel: v_net::web::Pipeline<GatewayMeta, super::rpc::RpcCall, Envelope>,
 }
 
 impl GatewayMeta {

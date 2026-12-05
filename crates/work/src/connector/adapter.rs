@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use v_core::cache::Cache;
+use v_core::sync::CancellationToken;
+use v_core::task::{TaskGroup, Ticker};
+use v_core::time::DurationExt;
+use v_net::ws::WsFrame;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::task::{TaskGroup, Ticker};
-use vibevalley_kit::time::DurationExt;
-use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
@@ -273,23 +273,23 @@ impl<A: Adapter> App for A {
     }
 }
 
-/// Shared pooled [`vibevalley_kit::http::Client`] reused across connector calls.
-pub fn client() -> Result<vibevalley_kit::http::Client, AppFailed> {
-    Ok(vibevalley_kit::http::client())
+/// Shared pooled [`v_net::http::Client`] reused across connector calls.
+pub fn client() -> Result<v_net::http::Client, AppFailed> {
+    Ok(v_net::http::client())
 }
 
 /// Bounded HTTP helpers shared by IM connector adapters.
 pub(super) struct ConnectorHttp;
 
 impl ConnectorHttp {
-    pub(super) async fn send_bytes(req: vibevalley_kit::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<(u16, bool, Vec<u8>), AppFailed> {
+    pub(super) async fn send_bytes(req: v_net::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<(u16, bool, Vec<u8>), AppFailed> {
         let ans = req.send().await.map_err(|e| err(e.to_string()))?;
         let (status, is_ok) = (ans.status(), ans.is_success());
         let bytes = ans.bytes().await.map_err(|e| err(e.to_string()))?;
         Ok((status, is_ok, bytes.to_vec()))
     }
 
-    pub(super) async fn send_json<T: DeserializeOwned>(req: vibevalley_kit::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<T, AppFailed> {
+    pub(super) async fn send_json<T: DeserializeOwned>(req: v_net::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<T, AppFailed> {
         let ans = req.send().await.map_err(|e| err(e.to_string()))?;
         ans.json().await.map_err(|e| err(e.to_string()))
     }
@@ -300,7 +300,7 @@ impl ConnectorHttp {
         headers: &[(&str, &str)],
         err: impl Fn(String) -> AppFailed,
     ) -> Result<T, AppFailed> {
-        let req = vibevalley_kit::http::client().post(url.as_ref()).json(body).headers(headers.iter().copied());
+        let req = v_net::http::client().post(url.as_ref()).json(body).headers(headers.iter().copied());
         Self::send_json(req, err).await
     }
 
@@ -309,7 +309,7 @@ impl ConnectorHttp {
         headers: &[(&str, &str)],
         err: impl Fn(String) -> AppFailed,
     ) -> Result<T, AppFailed> {
-        let req = vibevalley_kit::http::client().get(url.as_ref()).headers(headers.iter().copied());
+        let req = v_net::http::client().get(url.as_ref()).headers(headers.iter().copied());
         Self::send_json(req, err).await
     }
 }
@@ -350,7 +350,7 @@ pub(super) async fn ws_heartbeat_loop<S>(
     mut heartbeat_frame: impl FnMut(&S) -> WsFrame,
     mut on_frame: impl FnMut(WsFrame, &mut S) -> Result<WsStep, AppFailed>,
 ) -> AppFailed {
-    let ws = match vibevalley_kit::ws::connect(url).connect().await {
+    let ws = match v_net::ws::connect(url).connect().await {
         Ok(ws) => ws,
         Err(e) => return on_err(e.to_string()),
     };
@@ -395,7 +395,7 @@ pub(super) async fn ws_heartbeat_loop<S>(
 
 /// `work` with a deadline; past it, what `late` says.
 pub async fn timed<T>(within: Duration, late: impl FnOnce() -> AppFailed, work: impl Future<Output = Result<T, AppFailed>>) -> Result<T, AppFailed> {
-    match vibevalley_kit::task::timeout(within, work).await {
+    match v_core::task::timeout(within, work).await {
         Ok(done) => done,
         Err(_) => Err(late()),
     }

@@ -1,7 +1,7 @@
 id: no-direct-tokio-tungstenite
 valid:
   - |
-    use vibevalley_kit::ws::{WsFrame, connect};
+    use v_net::ws::{WsFrame, connect};
     async fn dial(url: &str) { let _ = connect(url).send().await; }
 invalid:
   - |

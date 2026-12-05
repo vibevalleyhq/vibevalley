@@ -6,7 +6,7 @@ valid:
     }
   - |
     fn make() {
-        let _ = vibevalley_kit::broadcast::Broadcaster::new(128);
+        let _ = v_core::broadcast::Broadcaster::new(128);
     }
 invalid:
   - |
@@ -19,5 +19,5 @@ invalid:
     }
   - |
     fn make() {
-        let _ = vibevalley_kit::broadcast::Broadcaster::new(std::num::NonZeroUsize::new(64).unwrap());
+        let _ = v_core::broadcast::Broadcaster::new(std::num::NonZeroUsize::new(64).unwrap());
     }

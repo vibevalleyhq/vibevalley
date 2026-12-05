@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{broadcast, watch};
+use v_core::app::service;
+use v_core::broadcast::subscribe;
+use v_core::schedule::ScheduledHandle;
+use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::channel::for_user;
 use vibevalley_i18n::t;
-use vibevalley_kit::app::service;
-use vibevalley_kit::broadcast::subscribe;
-use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_protocol::{
     ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, Session, SessionPermissionDecision,
     SessionRespondPermissionInput, SliceKind, StuckReason, ops,
@@ -398,7 +398,7 @@ impl ConnectorWorkflow {
                         biased;
                         () = cancel.cancelled() => break,
                         () = stop.cancelled() => break,
-                        () = vibevalley_kit::task::sleep(DAY) => {}
+                        () = v_core::task::sleep(DAY) => {}
                     }
                 }
             }));

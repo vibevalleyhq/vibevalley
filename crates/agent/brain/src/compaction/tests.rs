@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::json;
 

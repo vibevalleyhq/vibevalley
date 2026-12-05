@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
-use vibevalley_kit::sync::CancellationToken;
+use v_core::sync::CancellationToken;
 use vibevalley_protocol::{HostOp, HostTitleBar, Note, host_ops};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, Server, ServerExt as _, refusal};
 
@@ -117,7 +117,7 @@ impl AppletHost {
             let _ = std::fs::remove_file(&sock_path);
         }
 
-        let rt = vibevalley_kit::rt::current_or_global_handle();
+        let rt = v_core::rt::current_or_global_handle();
         let listener = {
             let _guard = rt.enter();
             match UnixListener::bind(&sock_path) {
@@ -182,7 +182,7 @@ impl AppletHost {
 }
 
 async fn accept_loop(listener: UnixListener, cmd_tx: mpsc::UnboundedSender<HostCommand>, cancel: CancellationToken) {
-    let conn_tasks = vibevalley_kit::task::TaskGroup::new();
+    let conn_tasks = v_core::task::TaskGroup::new();
     let mut next_conn_id = 1u64;
     loop {
         let accepted = tokio::select! {
@@ -214,7 +214,7 @@ async fn run_connection(conn_id: u64, stream: UnixStream, cmd_tx: mpsc::Unbounde
     }
 
     let write_cancel = cancel.clone();
-    let writer = vibevalley_kit::task::spawn(async move {
+    let writer = v_core::task::spawn(async move {
         loop {
             let msg = tokio::select! {
                 biased;
@@ -347,7 +347,7 @@ fn handle_shim_message(inner: &Rc<HostInner>, conn_id: u64, msg: ShimToHost, cx:
                 });
                 return;
             };
-            let rt = vibevalley_kit::rt::current_or_global_handle();
+            let rt = v_core::rt::current_or_global_handle();
             let (tx, rx) = tokio::sync::oneshot::channel();
             let server_bg = server.clone();
             let note_id_bg = note_id.clone();
@@ -873,11 +873,11 @@ mod tests {
     fn unix_socket_ndjson_roundtrip_and_invalid_json_reports_error() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("applet.sock");
-        vibevalley_kit::rt::block_on(async move {
+        v_core::rt::block_on(async move {
             let listener = UnixListener::bind(&sock).unwrap();
             let cancel = CancellationToken::new();
             let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
-            let accept = vibevalley_kit::task::spawn(accept_loop(listener, cmd_tx, cancel.clone()));
+            let accept = v_core::task::spawn(accept_loop(listener, cmd_tx, cancel.clone()));
 
             let stream = UnixStream::connect(&sock).await.unwrap();
             let (r, mut w) = tokio::io::split(stream);
@@ -896,7 +896,7 @@ mod tests {
 
             let mut received = Vec::new();
             for _ in 0..4 {
-                let Ok(cmd) = vibevalley_kit::task::timeout(Duration::from_secs(2), cmd_rx.recv()).await else {
+                let Ok(cmd) = v_core::task::timeout(Duration::from_secs(2), cmd_rx.recv()).await else {
                     break;
                 };
                 if let Some(cmd) = cmd {

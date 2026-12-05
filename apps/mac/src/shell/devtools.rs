@@ -685,7 +685,7 @@ impl Shell {
         let win_handle = window.window_handle();
         cx.spawn(async move |_, cx| {
             // The VDP dispatcher waits with tokio::time::timeout, which needs a Tokio context this GPUI task does not have.
-            let best = vibevalley_kit::rt::on_runtime(crate::vdp_bus::inspect_hosted_views_at(
+            let best = v_core::rt::on_runtime(crate::vdp_bus::inspect_hosted_views_at(
                 hosted_views,
                 x,
                 y,

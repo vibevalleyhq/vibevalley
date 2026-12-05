@@ -2,13 +2,13 @@ use std::io::{self, SeekFrom};
 use std::sync::Arc;
 
 use tokio::io::AsyncSeekExt;
-use vibevalley_kit::net::gateway::range::{RangeOutcome, bounded_range_stream, encode_rfc5987_filename, evaluate_range, unsatisfiable_content_range};
-use vibevalley_kit::stream::Stream;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::web::body::{Body, Bytes};
-use vibevalley_kit::web::extract::FromRef;
-use vibevalley_kit::web::http::{HeaderMap, StatusCode};
-use vibevalley_kit::web::response::{IntoResponse, Response};
+use v_core::sync::CancellationToken;
+use v_net::net::gateway::range::{RangeOutcome, bounded_range_stream, encode_rfc5987_filename, evaluate_range, unsatisfiable_content_range};
+use v_net::stream::Stream;
+use v_net::web::body::{Body, Bytes};
+use v_net::web::extract::FromRef;
+use v_net::web::http::{HeaderMap, StatusCode};
+use v_net::web::response::{IntoResponse, Response};
 use vibevalley_protocol::{ApiError, BizCode, Envelope, Op};
 
 use crate::gateway::api::{CallerContext, GatewayPorts, Server, ServerExt as _};
@@ -23,7 +23,7 @@ pub(super) struct HttpState {
     pub(super) ports: Option<GatewayPorts>,
     pub(super) shutdown: CancellationToken,
     pub(super) is_remote: bool,
-    pub(super) local_token: Option<vibevalley_kit::core::Secret>,
+    pub(super) local_token: Option<v_core::core::Secret>,
 }
 
 impl HttpState {
@@ -125,7 +125,7 @@ pub(super) async fn invoke_op<O: Op>(server: &Shared, ctx: CallerContext, input:
     serde_json::from_value(data).map_err(|e| HttpError::new(BizCode::InternalError, format!("{} answered invalid data: {e}", O::NAME)))
 }
 
-/// Streams exactly `length` bytes from `file` via [`vibevalley_kit::net::gateway::range::bounded_range_stream`],
+/// Streams exactly `length` bytes from `file` via [`v_net::net::gateway::range::bounded_range_stream`],
 /// surfacing `UnexpectedEof` if the file was truncated beneath `length`.
 pub(super) fn file_range_stream(file: tokio::fs::File, length: u64, truncated_msg: &'static str) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static {
     bounded_range_stream(file, length, FILE_STREAM_CHUNK_BYTES, truncated_msg)
@@ -137,7 +137,7 @@ pub(super) fn is_media_input_uuid(id: &str) -> bool {
 
 #[cfg(test)]
 pub(super) fn parse_byte_range(text: &str, size: u64) -> Option<(u64, u64)> {
-    vibevalley_kit::net::gateway::range::parse_byte_range(text, size).map(|r| (r.start, r.end))
+    v_net::net::gateway::range::parse_byte_range(text, size).map(|r| (r.start, r.end))
 }
 
 pub(super) struct FileRangeSpec<'a> {
@@ -256,7 +256,7 @@ pub(super) async fn serve_file_range(headers: &HeaderMap, spec: FileRangeSpec<'_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vibevalley_kit::web::body::to_bytes;
+    use v_net::web::body::to_bytes;
 
     #[tokio::test]
     async fn http_envelope_redacts_5xx_internal_details_and_preserves_4xx() {

@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("durable_entry") -> Row {
         pub conversation_id: String,
         pub seq: i64,

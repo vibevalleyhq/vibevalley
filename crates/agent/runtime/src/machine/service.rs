@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use tokio::sync::mpsc;
 use tracing::Instrument as _;
+use v_core::sync::CancellationToken;
+use v_core::sync::RwLock;
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::RwLock;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_machine::{LocalMachine, Machine as RuntimeMachine, MachineRegistry, RemoteMachine};
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{

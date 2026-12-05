@@ -3,8 +3,8 @@
 
 use std::cmp::Ordering;
 
-use vibevalley_kit::db::engine::DbBackendKind;
-use vibevalley_kit::db::query::{
+use v_db::engine::DbBackendKind;
+use v_db::query::{
     BuiltSql, Col, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QueryBuildError, QuerySpec, QueryValue, SortDir, SqlQueryBuilder, with_id_tiebreaker,
 };
 

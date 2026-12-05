@@ -4,15 +4,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
+use v_core::sync::Mutex;
+use v_db::outbox::{DEFAULT_OUTBOX_TABLE, enqueue_outbox_sql};
+use v_db::{SqlTx, SqlVal, query_scalar_params};
 use vibevalley_core::events::OutboxEvent;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
 use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionTx, SessionsSliceSubscription};
-use vibevalley_kit::db::{SqlTx, SqlVal, query_scalar_params};
-use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, enqueue_outbox_sql};
-use vibevalley_kit::sync::Mutex;
 
 type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
-use vibevalley_kit::task::TaskGroup;
+use v_core::task::TaskGroup;
 use vibevalley_protocol::{
     ApiError, Issue, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionController, SessionEvent, SessionSubagents, SessionTelemetry, Spent,
 };

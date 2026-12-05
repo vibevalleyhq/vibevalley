@@ -5,12 +5,12 @@ valid:
   - |
     #[cfg(test)]
     mod tests {
-        fn ok_in_test() -> i64 { vibevalley_kit::time::system_clock().now_ms() }
+        fn ok_in_test() -> i64 { v_core::time::system_clock().now_ms() }
     }
 invalid:
   - |
-    fn stamp() -> i64 { vibevalley_kit::core::time::system_clock().now_ms() }
+    fn stamp() -> i64 { v_core::core::time::system_clock().now_ms() }
   - |
-    fn stamp() -> i64 { vibevalley_kit::time::now_ms() }
+    fn stamp() -> i64 { v_core::time::now_ms() }
   - |
     fn stamp() -> i64 { system_clock().now_ms() }

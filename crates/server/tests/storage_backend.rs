@@ -13,15 +13,15 @@ use base64::Engine as _;
 use jiff::Timestamp;
 use serde_json::json;
 use tokio::net::TcpListener;
-use vibevalley_kit::crypt::{Digest, Sha256};
-use vibevalley_kit::sync::RwLock;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::body::Bytes;
-use vibevalley_kit::web::extract::{Path as AxumPath, Query, State};
-use vibevalley_kit::web::http::{HeaderMap, HeaderValue, StatusCode, header};
-use vibevalley_kit::web::response::{IntoResponse, Response};
-use vibevalley_kit::web::routing::get;
+use v_core::crypt::{Digest, Sha256};
+use v_core::sync::RwLock;
+use v_core::sync::{CancellationToken, DropGuard};
+use v_net::web::Router;
+use v_net::web::body::Bytes;
+use v_net::web::extract::{Path as AxumPath, Query, State};
+use v_net::web::http::{HeaderMap, HeaderValue, StatusCode, header};
+use v_net::web::response::{IntoResponse, Response};
+use v_net::web::routing::get;
 use vibevalley_protocol::{AttachmentUpload, MediaInputPhase, MediaInputRequest, NoteFileEncoding, NoteFileWriteItem, NoteType};
 use vibevalley_server::Config;
 use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
@@ -226,7 +226,7 @@ async fn mock_get_object(
     let Some(obj) = state.objects.read().get(&key).cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut resp = Response::new(vibevalley_kit::web::body::Body::from(obj.bytes));
+    let mut resp = Response::new(v_net::web::body::Body::from(obj.bytes));
     resp.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_str(&obj.content_type).unwrap());
     resp.headers_mut()
@@ -329,8 +329,8 @@ impl MockS3Server {
 
         let cancel = CancellationToken::new();
         let shutdown = cancel.clone();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, router)
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, router)
                 .with_graceful_shutdown(async move { shutdown.cancelled().await })
                 .await;
         });
@@ -413,7 +413,7 @@ async fn test_ctx(home: &Path) -> Arc<Context> {
         Arc::new(LiveState::new()),
         Arc::new(Outbox::new(service)),
         Arc::new(StateFeed::new()),
-        vibevalley_kit::core::time::system_clock(),
+        v_core::core::time::system_clock(),
         Arc::new(Http),
         Arc::new(PublicDownload),
     ))
@@ -449,7 +449,7 @@ async fn s3_backend_presigned_url_download_and_invalid_signature_rejection() {
         .unwrap();
 
     let url = s3.signed_url("attachments/sample.bin", 120).expect("presigned URL");
-    let resp = vibevalley_kit::http::loopback_client().get(&url).send().await.expect("presigned GET");
+    let resp = v_net::http::loopback_client().get(&url).send().await.expect("presigned GET");
     assert_eq!(resp.status(), 200);
     assert_eq!(resp.bytes().await.unwrap().as_slice(), payload);
 
@@ -512,7 +512,7 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
 
     // 4. Presigned attachment URL works directly over HTTP.
     let presigned = storage.signed_attachment_url(&att.id, 60).expect("signed attachment url");
-    let dl = vibevalley_kit::http::loopback_client().get(&presigned).send().await.unwrap();
+    let dl = v_net::http::loopback_client().get(&presigned).send().await.unwrap();
     assert_eq!(dl.status(), 200);
     assert_eq!(dl.bytes().await.unwrap().as_slice(), png_bytes.as_slice());
 

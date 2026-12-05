@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::App;
 use tokio::sync::watch;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 use vibevalley_protocol::UpdateState;
 
 use super::fetch::{self, EtagCache, FailureKind, UpdateError};
@@ -144,7 +144,7 @@ fn arch() -> &'static str {
 }
 
 fn now_ms() -> i64 {
-    vibevalley_kit::time::now_ms()
+    v_core::time::now_ms()
 }
 
 pub(super) struct Staged {
@@ -257,7 +257,7 @@ fn leftover_pid(name: &str) -> Option<u32> {
 }
 
 async fn process_missing(pid: u32) -> bool {
-    let Ok(output) = vibevalley_kit::process::command("/bin/kill").args(["-0", &pid.to_string()]).output().await else {
+    let Ok(output) = v_core::process::command("/bin/kill").args(["-0", &pid.to_string()]).output().await else {
         return false;
     };
     if output.success() {
@@ -511,10 +511,10 @@ impl Updater {
         }
         let next = parent.join(format!(".VibeValley-update-{}.app", std::process::id()));
         let _ = tokio::fs::remove_dir_all(&next).await;
-        if let Err(e) = vibevalley_kit::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).run().await {
+        if let Err(e) = v_core::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).run().await {
             let _ = tokio::fs::remove_dir_all(&next).await;
             let (kind, detail) = match &e {
-                vibevalley_kit::process::ProcessError::Failed { stderr, .. } => {
+                v_core::process::ProcessError::Failed { stderr, .. } => {
                     let trimmed = stderr.trim();
                     let lower = trimmed.to_ascii_lowercase();
                     let kind = if lower.contains("permission denied") || lower.contains("read-only") {
@@ -602,10 +602,10 @@ pub fn install(cx: &mut App) {
     let updater = updater().clone();
     let cancel = (updater.feed != Feed::Off).then(|| {
         let asking = updater.clone();
-        let cancel = vibevalley_kit::sync::CancellationToken::new();
+        let cancel = v_core::sync::CancellationToken::new();
         let task_cancel = cancel.clone();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-            let mut ticker = vibevalley_kit::schedule::Ticker::periodic(EVERY).with_delay_behavior();
+        v_core::rt::current_or_global_handle().spawn(async move {
+            let mut ticker = v_core::schedule::Ticker::periodic(EVERY).with_delay_behavior();
             loop {
                 tokio::select! {
                     biased;
@@ -623,7 +623,7 @@ pub fn install(cx: &mut App) {
             cancel.cancel();
         }
         let updater = updater.clone();
-        let handle = vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        let handle = v_core::rt::current_or_global_handle().spawn(async move {
             let _ = updater.swap(false).await;
         });
         async move {
@@ -654,7 +654,7 @@ pub fn host_call(op: UpdateOp, reply: crate::host_types::Replier, cx: &mut App) 
         UpdateOp::Check => {
             if updater.begin_check() {
                 let running = updater.clone();
-                vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                v_core::rt::current_or_global_handle().spawn(async move {
                     running.run_check().await;
                 });
             }
@@ -662,7 +662,7 @@ pub fn host_call(op: UpdateOp, reply: crate::host_types::Replier, cx: &mut App) 
         }
         // Restarts into the new version.
         UpdateOp::Install => {
-            let handle = vibevalley_kit::rt::current_or_global_handle().spawn(async move { updater.swap(true).await });
+            let handle = v_core::rt::current_or_global_handle().spawn(async move { updater.swap(true).await });
             cx.spawn(async move |cx| match handle.await {
                 Ok(Ok(())) => {
                     reply.send(Envelope::answer::<host_ops::UpdateInstall>(()));

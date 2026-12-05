@@ -3,7 +3,7 @@ use vibevalley_protocol::LibraryOrigin;
 use crate::db::column::DbJson;
 use crate::db::enums::DbLibraryOriginKind;
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("media_library_item") -> Row {
         pub attachment_id: String,
         pub kind: DbLibraryOriginKind,

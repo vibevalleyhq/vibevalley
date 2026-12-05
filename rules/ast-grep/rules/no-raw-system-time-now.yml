@@ -1,9 +1,9 @@
 id: no-raw-system-time-now
 language: Rust
 severity: error
-message: "Direct `SystemTime::now()`, `Timestamp::now()`, or `Zoned::now()` is forbidden in production crates; use an injected `vibevalley_kit::time::Clock` or `vibevalley_kit::time::now_ms()` so virtual-clock tests stay deterministic."
+message: "Direct `SystemTime::now()`, `Timestamp::now()`, or `Zoned::now()` is forbidden in production crates; use an injected `v_core::time::Clock` or `v_core::time::now_ms()` so virtual-clock tests stay deterministic."
 files:
-  - "crates/kit/src/**/*.rs"
+  - "v/*/src/**/*.rs"
   - "crates/server/src/**/*.rs"
   - "crates/agent/runtime/src/**/*.rs"
   - "crates/work/src/**/*.rs"
@@ -15,7 +15,7 @@ files:
   - "crates/agent/oar/src/**/*.rs"
   - "apps/mac/src/**/*.rs"
 ignores:
-  - "crates/kit/src/core/time/clock.rs"
+  - "v/core/src/core/time/clock.rs"
   - "**/tests.rs"
   - "**/*_tests.rs"
   - "**/tests/**"

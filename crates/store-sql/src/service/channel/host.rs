@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, Attachment, EntityKind, EntityRef, NoteLinkRef, NoticeLevel, RelationKind};
 use vibevalley_work::channel::{ChannelBoxFuture, ChannelHost, ChannelWriteTx, MessageLocation, MessageReceipt, PrimaryThreadLink, ReadReport};
 use vibevalley_work::store_types::{ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow};

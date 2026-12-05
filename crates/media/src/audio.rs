@@ -16,7 +16,7 @@ use super::Stop;
 use super::job::Media;
 use super::state::{Ask, Held, Phase, Record, RecordUsage, active, id_ok, refused};
 use super::vendor::{Account, Moss, MossBody, Outcome, StreamError, TranscriptionEvent, VendorError};
-use vibevalley_kit::task::try_blocking;
+use v_core::task::try_blocking;
 use vibevalley_protocol::ProviderScene;
 
 const SAMPLE_MAX: i64 = 10_000_000;

@@ -7,12 +7,12 @@ use std::time::Duration;
 use crate::embed::{enrich_embed_from_html, parse_embed_url};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
+use v_core::cache::{self, Cache};
+use v_core::core::time::SharedClock;
+use v_core::sync::CancellationToken;
+use v_core::sync::RwLock;
+use v_net::net::outbound::{Fetch, Request, is_forbidden_ip, read_max};
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::{self, Cache};
-use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, read_max};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::RwLock;
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta};
 
 const CACHE_CAPACITY: usize = 256;
@@ -342,7 +342,7 @@ async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &
         }
         let media_type = resp.media_type();
         let mut body = resp.body;
-        let Ok(bytes) = vibevalley_kit::task::blocking(move || read_max(&mut *body, MAX_BODY_BYTES)).await else {
+        let Ok(bytes) = v_core::task::blocking(move || read_max(&mut *body, MAX_BODY_BYTES)).await else {
             return Ok(None);
         };
         return Ok(Some(FetchPayload {
@@ -475,8 +475,8 @@ fn count(n: u64) -> vibevalley_i18n::Value {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_kit::core::time::ManualClock;
-    use vibevalley_kit::net::outbound::{MemoryFetch, MemoryResponse};
+    use v_core::core::time::ManualClock;
+    use v_net::net::outbound::{MemoryFetch, MemoryResponse};
 
     use super::*;
 

@@ -4,10 +4,10 @@ use std::path::{Component, Path};
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use v_core::core::OptionStrExt as _;
+use v_core::crypt::sha256_hex;
+use v_net::net::outbound::{PublicDownload, public_https};
 use vibevalley_core::SliceMask;
-use vibevalley_kit::core::OptionStrExt as _;
-use vibevalley_kit::crypt::sha256_hex;
-use vibevalley_kit::net::outbound::{PublicDownload, public_https};
 use vibevalley_protocol::{
     ApiError, BizCode, BlockKind, DocBlock, MediaJob, MediaPhase, NoteAssetImportRequest, NoteAssetImportResult, NoteCoverSetRequest,
     NoteDocAppendBlockRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,

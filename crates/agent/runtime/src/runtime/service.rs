@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use v_core::queue::Sink;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::queue::Sink;
 use vibevalley_protocol::{ApiError, Millis, Session, SessionRespondPermissionInput, SessionSendInput, SessionWatchPayload};
 
 use super::host::RuntimeHost;
@@ -19,7 +19,7 @@ async fn reap_orphan_runs_on_boot(host: &Arc<dyn RuntimeHost>) -> Result<()> {
     if active.is_empty() {
         return Ok(());
     }
-    let results = vibevalley_kit::task::map_bounded(8, active, |(run_id, pgid)| async move {
+    let results = v_core::task::map_bounded(8, active, |(run_id, pgid)| async move {
         let reaped = vibevalley_oar::reap_orphan_process_group(pgid, std::time::Duration::from_secs(2)).await;
         (run_id, pgid, reaped)
     })

@@ -1,7 +1,7 @@
 id: no-direct-rustls
 valid:
   - |
-    use vibevalley_kit::net::install_default_tls;
+    use v_net::net::install_default_tls;
     fn init() { install_default_tls(); }
 invalid:
   - |

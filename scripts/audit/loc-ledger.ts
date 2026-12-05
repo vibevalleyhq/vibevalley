@@ -115,7 +115,7 @@ function parseArgs(): { top: number; json: boolean; compare: string | null } {
 }
 
 function gitSourceFiles(): string[] {
-  const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "--", "crates", "apps", "packages"], {
+  const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "--", "v", "crates", "apps", "packages"], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

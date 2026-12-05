@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use vibevalley_kit::sync::Snapshot;
+use v_core::sync::Snapshot;
 use vibevalley_mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::{Agent, Session};
 
@@ -15,7 +15,7 @@ use crate::agent::mcp::{
     HelperRunMode, McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader, ToolDispatchPort, ToolSpecWire, tool_allowed_in_mode,
 };
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn to_helper_run_mode(crate::agent::runtime::RunMode) -> HelperRunMode {
         Execution, Drafting, ReadOnlyAnswer, ReadOnlyReview, ReadOnlyCollaborator
     }

@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 use uuid::Uuid;
+use v_core::sync::CancellationToken;
 use vibevalley_cli::machine_agent::{
     MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret as MachineSecret, build_runtime_registry, load_machine_auth, save_machine_auth,
 };
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{MachineInfo, RemotePairExchangeRequest, RemotePlatform, SCOPE_REMOTE_MACHINE, ops};
 
 use crate::auth::{default_device_name, normalize_server_url, same_server};
@@ -181,7 +181,7 @@ async fn run_up(client: &Client, args: MachineUpArgs) -> Done {
 
     let agent = MachineAgent::new(config, registry, cancel.clone()).await;
     let sig_cancel = cancel.clone();
-    let sig_task = vibevalley_kit::task::spawn(async move {
+    let sig_task = v_core::task::spawn(async move {
         wait_for_shutdown_signal().await;
         sig_cancel.cancel();
     });

@@ -3,8 +3,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::Snapshot;
+use v_core::sync::Mutex;
+use v_core::sync::Snapshot;
 
 use vibevalley_oar::{Registry, Runtime};
 

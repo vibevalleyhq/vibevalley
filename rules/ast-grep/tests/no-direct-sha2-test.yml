@@ -1,7 +1,7 @@
 id: no-direct-sha2
 valid:
   - |
-    use vibevalley_kit::crypt::sha256_hex;
+    use v_core::crypt::sha256_hex;
     fn hash(b: &[u8]) -> String { sha256_hex(b) }
 invalid:
   - |

@@ -1,7 +1,7 @@
 id: no-raw-tokio-command
 language: Rust
 severity: error
-message: "Direct `tokio::process::Command::new(...)` is forbidden here; use `vibevalley_kit::process::command(...)` for `kill_on_drop(true)`, timeout, cancellation, and bounded output capture."
+message: "Direct `tokio::process::Command::new(...)` is forbidden here; use `v_core::process::command(...)` for `kill_on_drop(true)`, timeout, cancellation, and bounded output capture."
 files:
   - "crates/server/src/**/*.rs"
   - "crates/work/src/**/*.rs"

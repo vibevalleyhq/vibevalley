@@ -56,7 +56,7 @@ fn flags() -> Result<Flags, String> {
 fn main() {
     if let Some(raw) = vibevalley_env::env::var_trimmed("VIBEVALLEY_IO_WORKERS") {
         match raw.parse::<usize>() {
-            Ok(workers) => vibevalley_kit::rt::configure_io_workers(workers),
+            Ok(workers) => v_core::rt::configure_io_workers(workers),
             Err(_) => {
                 eprintln!("vibevalley: invalid VIBEVALLEY_IO_WORKERS={raw:?} (expected positive integer)");
                 std::process::exit(2);
@@ -69,7 +69,7 @@ fn main() {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);
     }
-    vibevalley_kit::trace::install_panic_hook(home, "vibevalley-server", env!("CARGO_PKG_VERSION"));
+    v_core::trace::install_panic_hook(home, "vibevalley-server", env!("CARGO_PKG_VERSION"));
     if let Err(why) = run() {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);
@@ -88,7 +88,7 @@ fn run() -> Result<(), String> {
     let storage_config =
         vibevalley_server::storage::StorageConfig::from_url_override(flags.storage_url.as_deref(), &home).map_err(|e| format!("the storage: {e}"))?;
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let app = vibevalley_server::app::create_app_with_overrides(config, vibevalley_server::app::Overrides::new().with_storage(storage_config))
             .await
             .map_err(|e| match &e.detail {

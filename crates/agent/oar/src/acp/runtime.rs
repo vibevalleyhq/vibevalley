@@ -5,7 +5,7 @@ use std::time::Duration;
 use agent_client_protocol::v1::schema::{RequestPermissionOutcome, RequestPermissionResponse, SelectedPermissionOutcome};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use super::antigravity;
 use super::antigravity_db;
@@ -170,7 +170,7 @@ impl Driver for AcpDriver {
                 permission_mode,
                 reply: reply_tx,
             })?;
-            vibevalley_kit::task::timeout(CONFIG_TIMEOUT, reply_rx)
+            v_core::task::timeout(CONFIG_TIMEOUT, reply_rx)
                 .await
                 .map_err(|_| AgentError::Protocol("timed out waiting for session config update".into()))?
                 .map_err(|_| AgentError::Protocol("timed out waiting for session config update".into()))?
@@ -228,7 +228,7 @@ impl AcpRuntime {
             runtime_id: self.spec.id.clone(),
             flavor,
             proc: ChildProcess::new(),
-            tasks: vibevalley_kit::task::TaskGroup::new(),
+            tasks: v_core::task::TaskGroup::new(),
             core: OnceLock::new(),
             acp_session: OnceLock::new(),
             session_title: Mutex::new(None),
@@ -310,7 +310,7 @@ impl AcpRuntime {
             "oar.acp_connection",
             run_connection(shared.clone(), child.clone(), incoming_rx, opts.clone(), probe_models, commands_rx, ready_tx),
         );
-        match vibevalley_kit::task::timeout(opts.request_timeout.unwrap_or(OPEN_TIMEOUT), ready_rx.recv()).await {
+        match v_core::task::timeout(opts.request_timeout.unwrap_or(OPEN_TIMEOUT), ready_rx.recv()).await {
             Ok(Some(Ok(opened))) => {
                 if flavor == AcpFlavor::Antigravity
                     && let Some((gemini_dir, app_data_dir)) = antigravity::resolve_db_dirs(&spawn_args, &spawn_env, opts.base_env.as_deref())

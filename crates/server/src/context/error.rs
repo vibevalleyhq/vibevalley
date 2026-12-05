@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use tokio::sync::Mutex as AsyncMutex;
+use v_core::core::fault::Reportable;
+use v_core::time::{Clock, SharedClock, system_clock};
 pub use vibevalley_core::error::{ApiResultExt, LookIn, internal, internal_ctx, missing, refused, refused_t};
 use vibevalley_i18n::t;
-use vibevalley_kit::core::fault::Reportable;
-use vibevalley_kit::time::{Clock, SharedClock, system_clock};
 use vibevalley_protocol::{ApiError, BizCode};
 
 /// Maps a [`Reportable`] error into an [`ApiError`], emitting a `tracing::warn!`
@@ -121,7 +121,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use vibevalley_kit::time::ManualClock;
+    use v_core::time::ManualClock;
 
     use super::*;
 
@@ -146,7 +146,7 @@ mod tests {
         let not_found = report_to_api(crate::service::DbError::not_found("missing row"));
         assert_eq!(not_found.biz_code, BizCode::NotFound);
 
-        let invalid: Result<(), vibevalley_kit::task::CronError> = Err(vibevalley_kit::task::CronError::WrongFieldCount);
+        let invalid: Result<(), v_core::task::CronError> = Err(v_core::task::CronError::WrongFieldCount);
         let mapped = invalid.report_api().unwrap_err();
         assert_eq!(mapped.biz_code, BizCode::InvalidInput);
     }

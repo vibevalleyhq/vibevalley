@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use vibevalley_kit::sync::{Mutex, RwLock};
-use vibevalley_kit::ws::{WsError, WsFrame};
+use v_core::sync::{Mutex, RwLock};
+use v_net::ws::{WsError, WsFrame};
 use vibevalley_protocol::{
     HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpPerfReport, VdpRequest, VdpTarget, VdpUiBounds,
     VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpUiProbeError, VdpUiProbeResponse, VdpWireMessage,
@@ -33,7 +33,7 @@ static VDP_ENABLED: AtomicBool = AtomicBool::new(false);
 static VDP_LOG_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn now_millis() -> i64 {
-    vibevalley_kit::time::now_ms()
+    v_core::time::now_ms()
 }
 
 /// Parses `--remote-debugging-port=<port>` / `--remote-debugging-port <port>` from CLI args,
@@ -446,7 +446,7 @@ pub(crate) fn resolve_loopback_ws_url(req: &HostVdpCallPayload) -> Result<String
             return Err("vdpCall only permits loopback ws:// URLs".into());
         }
         let host = parsed.host_str().ok_or_else(|| "wsUrl missing host".to_string())?;
-        if !vibevalley_kit::net::is_loopback_host(host) {
+        if !v_net::net::is_loopback_host(host) {
             return Err(format!("vdpCall refused non-loopback host {host:?}"));
         }
         parsed
@@ -496,7 +496,7 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
     let session_id = req.session_id;
 
     let work = async move {
-        let mut ws = match vibevalley_kit::ws::connect(&url).connect().await {
+        let mut ws = match v_net::ws::connect(&url).connect().await {
             Ok(conn) => conn,
             Err(WsError::Http { status, .. }) if status == 401 || status == 403 => {
                 return refusal(BizCode::Unauthorized, format!("VDP rejected credentials (HTTP {status})"));
@@ -530,7 +530,7 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
         refusal(BizCode::ServiceUnavailable, "VDP connection closed before response")
     };
 
-    match vibevalley_kit::task::timeout(timeout, work).await {
+    match v_core::task::timeout(timeout, work).await {
         Ok(env) => env,
         Err(_) => refusal(BizCode::ServiceUnavailable, format!("VDP call timed out after {}ms", timeout.as_millis())),
     }
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn unhandled_ui_error_lands_in_desktop_log_even_without_vdp() {
         use tracing_subscriber::layer::SubscriberExt as _;
-        use vibevalley_kit::trace::{RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
+        use v_core::trace::{RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
 
         let dir = tempfile::tempdir().unwrap();
         let log_path = dir.path().join("logs/desktop.log");

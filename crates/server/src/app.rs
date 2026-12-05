@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
-use vibevalley_kit::app::ServiceStatus;
+use v_core::app::ServiceStatus;
 
 use crate::agent::machine::{Machine, machine_bus, open_machine};
 use crate::agent::runtime::Runtime;
@@ -72,7 +72,7 @@ const SUPERVISOR_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// Assembled server handle returned by [`create_app`].
 pub struct App {
     router: Arc<Router>,
-    home_lock: vibevalley_kit::sync::Mutex<Option<crate::home::HomeLock>>,
+    home_lock: v_core::sync::Mutex<Option<crate::home::HomeLock>>,
 }
 
 impl App {
@@ -91,7 +91,7 @@ impl App {
     pub fn on_system_wake(&self) {
         self.router.core.ctx.task.notify_wake();
     }
-    /// Names of all currently running [`vibevalley_kit::app::ManagedService`]s in registration order.
+    /// Names of all currently running [`v_core::app::ManagedService`]s in registration order.
     pub fn running_services(&self) -> Vec<&'static str> {
         self.router.core.ctx.running_services()
     }
@@ -344,7 +344,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
 
     Ok(App {
         router,
-        home_lock: vibevalley_kit::sync::Mutex::new(Some(home_lock)),
+        home_lock: v_core::sync::Mutex::new(Some(home_lock)),
     })
 }
 
@@ -367,18 +367,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
 
         let (cfg, ov) = test_app_inputs(dir.path());
-        let first = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let first = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
         let (cfg, ov) = test_app_inputs(dir.path());
-        let err = match vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)) {
+        let err = match v_core::rt::block_on(create_app_with_overrides(cfg, ov)) {
             Ok(_) => panic!("second instance on same home must fail"),
             Err(err) => err,
         };
         assert_eq!(err.kind, StartErrorKind::AlreadyRunning);
 
-        vibevalley_kit::rt::block_on(first.close());
+        v_core::rt::block_on(first.close());
         let (cfg, ov) = test_app_inputs(dir.path());
-        let second = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).expect("lock released after close");
-        vibevalley_kit::rt::block_on(second.close());
+        let second = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).expect("lock released after close");
+        v_core::rt::block_on(second.close());
     }
 
     #[test]
@@ -386,8 +386,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
 
         let (cfg, ov) = test_app_inputs(dir.path());
-        let first = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
-        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run(
+        let first = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let run_id = v_core::rt::block_on(first.test_internals().runtime.session_engine().begin_run(
             "orphan-session",
             vibevalley_protocol::RunTrigger {
                 kind: vibevalley_protocol::RunTriggerKind::Runtime,
@@ -404,24 +404,24 @@ mod tests {
         let mut cmd = tokio::process::Command::new("sleep");
         cmd.arg("60");
         let mut orphan = {
-            let _enter = vibevalley_kit::rt::handle().enter();
+            let _enter = v_core::rt::handle().enter();
             vibevalley_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep")
         };
         let pgid = orphan.id().expect("orphan pid");
-        vibevalley_kit::rt::block_on(first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid))).unwrap();
-        vibevalley_kit::rt::block_on(first.close());
+        v_core::rt::block_on(first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid))).unwrap();
+        v_core::rt::block_on(first.close());
 
         // Rebooting the server must reap the surviving process group before session reconciliation.
         let (cfg, ov) = test_app_inputs(dir.path());
-        let second = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
-        let status = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
+        let second = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let status = v_core::rt::block_on(async { v_core::task::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
             .expect("orphan process group must be terminated on boot")
             .expect("wait on orphan");
         assert!(!status.success(), "orphan should exit via signal, got {status}");
 
-        let remaining = vibevalley_kit::rt::block_on(second.test_internals().service.session.active_run_pgids()).unwrap();
+        let remaining = v_core::rt::block_on(second.test_internals().service.session.active_run_pgids()).unwrap();
         assert!(remaining.is_empty(), "pgid must be cleared after boot reap: {remaining:?}");
-        vibevalley_kit::rt::block_on(second.close());
+        v_core::rt::block_on(second.close());
     }
 
     #[test]
@@ -429,9 +429,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (mut cfg, ov) = test_app_inputs(dir.path());
         cfg.debug_enabled = false;
-        let app = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let app = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
 
-        vibevalley_kit::trace::write_crash_report(
+        v_core::trace::write_crash_report(
             dir.path(),
             "vibevalley-server",
             "0.1.0",
@@ -442,7 +442,7 @@ mod tests {
         )
         .unwrap();
 
-        let res = vibevalley_kit::rt::block_on(
+        let res = v_core::rt::block_on(
             app.router()
                 .invoke_as::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ()),
         )
@@ -456,7 +456,7 @@ mod tests {
             );
         }
         assert!(std::path::Path::new(&res.path).is_file());
-        vibevalley_kit::rt::block_on(app.close());
+        v_core::rt::block_on(app.close());
     }
 
     #[test]
@@ -464,7 +464,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
         for rel in ["crates/server/src/main.rs", "apps/mac/src/main.rs"] {
             let src = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-            assert!(src.contains("install_panic_hook"), "{rel} must call vibevalley_kit::trace::install_panic_hook");
+            assert!(src.contains("install_panic_hook"), "{rel} must call v_core::trace::install_panic_hook");
         }
     }
 
@@ -472,7 +472,7 @@ mod tests {
     fn supervised_background_services_start_in_order_and_drain_cleanly_on_close() {
         let dir = tempfile::tempdir().unwrap();
         let (cfg, ov) = test_app_inputs(dir.path());
-        let app = vibevalley_kit::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        let app = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
 
         let running = app.running_services();
         for expected in [
@@ -489,13 +489,13 @@ mod tests {
             );
         }
 
-        vibevalley_kit::rt::block_on(app.close());
+        v_core::rt::block_on(app.close());
 
         assert!(app.running_services().is_empty(), "all supervised services must stop after App::close");
         for status in app.service_statuses() {
             assert_eq!(
                 status.state,
-                vibevalley_kit::app::ServiceState::Stopped,
+                v_core::app::ServiceState::Stopped,
                 "service `{}` did not reach Stopped state: {status:?}",
                 status.name
             );

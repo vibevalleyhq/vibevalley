@@ -19,7 +19,7 @@ fn mock_fetch(handler: impl Fn(Request) -> Result<Response, FetchError> + Send +
 #[test]
 fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let setting = Setting::open(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
@@ -142,7 +142,7 @@ fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
 #[test]
 fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let setting = Setting::open(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
@@ -203,7 +203,7 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
             Err(FetchError::Network(format!("unexpected url: {}", req.url)))
         });
 
-        let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
+        let provider = Provider::new(setting.clone(), fetch, v_core::time::system_clock());
         let saved = provider
             .update(
                 &serde_json::from_value(json!({
@@ -269,18 +269,14 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
 #[test]
 fn web_search_settings_update_redaction_and_scene_policy_retention() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let setting = Setting::open(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
             ..Default::default()
         })
         .await;
-        let provider = Provider::new(
-            setting.clone(),
-            Arc::new(vibevalley_server::context::Http),
-            vibevalley_kit::time::system_clock(),
-        );
+        let provider = Provider::new(setting.clone(), Arc::new(vibevalley_server::context::Http), v_core::time::system_clock());
 
         let bad_url: ProviderUpdate = serde_json::from_value(json!({
             "revision": 0,

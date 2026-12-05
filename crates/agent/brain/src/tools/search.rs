@@ -10,8 +10,8 @@ use url::Url;
 use super::fetch::decode_html_entities;
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::http::{Client, HttpError, RequestBuilder};
+use v_core::cache::Cache;
+use v_net::http::{Client, HttpError, RequestBuilder};
 use vibevalley_oar::BoxFuture;
 
 const SEARCH_CACHE_CAPACITY: usize = 256;

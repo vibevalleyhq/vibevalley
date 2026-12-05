@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use tokio::sync::broadcast;
-use vibevalley_kit::sync::RwLock;
+use v_core::sync::RwLock;
 
 use super::{
     LOCAL_MACHINE_ID, LocalMachine, Machine, MachineDescriptor, MachinePlatform, MachineRegistry, MachineRegistryEvent, MachineStatus, RuntimeRef,
@@ -107,7 +107,7 @@ async fn local_machine_wraps_scripted_runtime_and_runs_session() {
 
     let mut echoed = String::new();
     loop {
-        let event = vibevalley_kit::task::timeout(Duration::from_secs(5), events.recv())
+        let event = v_core::task::timeout(Duration::from_secs(5), events.recv())
             .await
             .expect("event before timeout")
             .expect("channel open");
@@ -460,7 +460,7 @@ async fn remote_runtime_open_forwards_typed_dispatch_meta_without_env_smuggling(
     assert!(!debug.contains("mcp_secret_token_999"), "RemoteDispatchMeta Debug leaked secret: {debug}");
 
     let open_machine = Arc::clone(&machine);
-    let responder = vibevalley_kit::task::spawn(async move {
+    let responder = v_core::task::spawn(async move {
         let frame = rx.recv().await.expect("session.open frame");
         let MachineWireFrame::MachineSessionOpen(open) = frame else {
             panic!("expected MachineSessionOpen, got {frame:?}");
@@ -510,7 +510,7 @@ async fn remote_runtime_open_supports_directoryless_session() {
     let runtime = machine.runtime("claude").expect("remote claude runtime");
 
     let open_machine = Arc::clone(&machine);
-    let responder = vibevalley_kit::task::spawn(async move {
+    let responder = v_core::task::spawn(async move {
         let frame = rx.recv().await.expect("session.open frame");
         let MachineWireFrame::MachineSessionOpen(open) = frame else {
             panic!("expected MachineSessionOpen, got {frame:?}");
@@ -555,7 +555,7 @@ async fn remote_runtime_open_falls_back_to_mcp_bearer_token_when_meta_token_abse
     let runtime = machine.runtime("claude").expect("remote claude runtime");
 
     let open_machine = Arc::clone(&machine);
-    let responder = vibevalley_kit::task::spawn(async move {
+    let responder = v_core::task::spawn(async move {
         let frame = rx.recv().await.expect("session.open frame");
         let MachineWireFrame::MachineSessionOpen(open) = frame else {
             panic!("expected MachineSessionOpen, got {frame:?}");
@@ -604,7 +604,7 @@ async fn remote_session_evicts_slow_event_subscriber_when_bounded_channel_fills(
     let runtime = machine.runtime("claude").expect("remote claude runtime");
 
     let open_machine = Arc::clone(&machine);
-    vibevalley_kit::task::spawn(async move {
+    v_core::task::spawn(async move {
         if let Some(MachineWireFrame::MachineSessionOpen(open)) = rx.recv().await {
             open_machine.handle_session_opened(MachineSessionOpened {
                 request_id: open.request_id,

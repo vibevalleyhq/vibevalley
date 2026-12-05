@@ -14,7 +14,7 @@ use crate::agent::runtime::Step;
 use crate::agent::tool::Route;
 use crate::channel::{Chat, Posting};
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn outcome_to_stop_reason(Outcome) -> vibevalley_oar::StopReason {
         Completed,
     }
@@ -52,7 +52,7 @@ impl<'a> Run<'a> {
         let id_owned = id.to_string();
         let root = o.repo.root().to_path_buf();
         let model_owned = model.map(str::to_string);
-        vibevalley_kit::task::blocking(move || {
+        v_core::task::blocking(move || {
             let file = vibevalley_oar::record::open_file(Some(&path)).ok()??;
             vibevalley_oar::record::Recorder::start(Some(file), ORCHESTRATOR_RUNTIME, &id_owned, &root, model_owned.as_deref())
         })

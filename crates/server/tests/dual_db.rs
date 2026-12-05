@@ -11,13 +11,13 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
+use v_core::sync::{CancellationToken, DropGuard};
+use v_db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
+use v_db::qb::exec_raw_sql;
+use v_net::web::Router;
+use v_net::web::extract::Query;
+use v_net::web::routing::{get, post};
 use vibevalley_agent::durable::now_ms;
-use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
-use vibevalley_kit::db::qb::exec_raw_sql;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::extract::Query;
-use vibevalley_kit::web::routing::{get, post};
 use vibevalley_protocol::{Caller, PublishPlatform, PullRequestState, SliceKind};
 use vibevalley_server::channel::Noticing;
 use vibevalley_server::connector::{Options as ConnectorOptions, Vendors};
@@ -46,7 +46,7 @@ impl EphemeralPostgres {
         let sock_dir = temp.path().join("sock");
         std::fs::create_dir_all(&sock_dir).ok()?;
 
-        let port = vibevalley_kit::rt::block_on(async {
+        let port = v_core::rt::block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.ok()?;
             listener.local_addr().ok().map(|a| a.port())
         })?;
@@ -97,7 +97,7 @@ impl EphemeralPostgres {
     fn create_database(&self, db_name: &str) {
         let admin_url = format!("postgres://postgres@127.0.0.1:{}/postgres", self.port);
         let name = db_name.to_owned();
-        vibevalley_kit::rt::block_on(async move {
+        v_core::rt::block_on(async move {
             let cfg = PostgresPoolConfig {
                 url: admin_url,
                 max_connections: 2,
@@ -141,7 +141,7 @@ impl MockWeixin {
         let ready = Arc::new(Notify::new());
         let ready_wait = ready.clone();
 
-        let base_url = vibevalley_kit::rt::block_on(async move {
+        let base_url = v_core::rt::block_on(async move {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let base = format!("http://{addr}");
@@ -152,7 +152,7 @@ impl MockWeixin {
                 .route(
                     "/ilink/bot/get_bot_qrcode",
                     post(|| async move {
-                        vibevalley_kit::web::Json(json!({
+                        v_net::web::Json(json!({
                             "qrcode": "qr-dual-db",
                             "qrcode_img_content": "https://example.com/qr-dual-db"
                         }))
@@ -163,7 +163,7 @@ impl MockWeixin {
                     get(move |_q: Query<std::collections::HashMap<String, String>>| {
                         let base = base_for_status.clone();
                         async move {
-                            vibevalley_kit::web::Json(json!({
+                            v_net::web::Json(json!({
                                 "status": "confirmed",
                                 "bot_token": "wx-dual-tok",
                                 "ilink_bot_id": "wx-bot-dual",
@@ -180,9 +180,9 @@ impl MockWeixin {
                         async move {
                             tokio::select! {
                                 _ = c.cancelled() => {},
-                                _ = vibevalley_kit::task::sleep(Duration::from_millis(50)) => {},
+                                _ = v_core::task::sleep(Duration::from_millis(50)) => {},
                             }
-                            vibevalley_kit::web::Json(json!({
+                            v_net::web::Json(json!({
                                 "ret": 0,
                                 "msgs": [],
                                 "get_updates_buf": "wx-cur-1"
@@ -192,9 +192,9 @@ impl MockWeixin {
                 );
 
             let shutdown = token.cancelled_owned();
-            vibevalley_kit::rt::spawn(async move {
+            v_core::rt::spawn(async move {
                 ready_wait.notify_one();
-                let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(shutdown).await;
+                let _ = v_net::web::serve(listener, app).with_graceful_shutdown(shutdown).await;
             });
             ready.notified().await;
             base
@@ -215,7 +215,7 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
         ..Vendors::default()
     };
 
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "0.1.0-dual-db-test".into(),
             debug_enabled: false,
@@ -234,7 +234,7 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
 }
 
 fn ok(started: &vibevalley_server::App, op: &str, payload: Value) -> Value {
-    let env = vibevalley_kit::rt::block_on(started.router().call_as(Caller::User, op, payload));
+    let env = v_core::rt::block_on(started.router().call_as(Caller::User, op, payload));
     assert_eq!(env.biz_code, 0, "{op} failed (biz={}): {}", env.biz_code, env.message);
     env.data.unwrap_or(Value::Null)
 }
@@ -247,9 +247,9 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let started = start_server(home, database_url.clone(), &wx.base_url);
 
     // Install a scripted agent profile for memory / session exercises.
-    let mut reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut reviewer = v_core::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     reviewer.runtime = "scripted".into();
-    let reviewer = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(reviewer)).unwrap();
+    let reviewer = v_core::rt::block_on(started.test_internals().agent.profile.store.save(reviewer)).unwrap();
 
     // 1. work/issue
     let created_issue = ok(
@@ -286,7 +286,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     ok(&started, "cron.update", json!({ "id": cron_id, "enabled": false }));
 
     // 4. work/pull
-    let pull_rec = vibevalley_kit::rt::block_on(started.test_internals().pull.upsert(UpsertPullInput {
+    let pull_rec = v_core::rt::block_on(started.test_internals().pull.upsert(UpsertPullInput {
         platform: PublishPlatform::Github,
         repo: "acme/dual".into(),
         number: 88,
@@ -298,20 +298,20 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         at: now_ms(),
     }))
     .unwrap();
-    vibevalley_kit::rt::block_on(started.test_internals().pull.keep_event(&pull_rec.id, "ev-dual-1", Some("round-1"), Some(1))).unwrap();
+    v_core::rt::block_on(started.test_internals().pull.keep_event(&pull_rec.id, "ev-dual-1", Some("round-1"), Some(1))).unwrap();
 
     // 5. collab/channel + system_code suppression
     let eng_channel = ok(&started, "channel.create", json!({ "name": "dual-eng", "description": "Dual DB channel" }));
     let eng_id = eng_channel.as_str().unwrap().to_string();
 
-    vibevalley_kit::rt::block_on(started.test_internals().channel.notice(Noticing {
+    v_core::rt::block_on(started.test_internals().channel.notice(Noticing {
         channel: eng_id.clone(),
         text: "Welcome to dual-eng".into(),
         code: "dual_welcome".into(),
         send_key: "dual-welcome-1".into(),
         until_user_speaks: true,
     }));
-    vibevalley_kit::rt::block_on(started.test_internals().channel.notice(Noticing {
+    v_core::rt::block_on(started.test_internals().channel.notice(Noticing {
         channel: eng_id.clone(),
         text: "Welcome to dual-eng".into(),
         code: "dual_welcome".into(),
@@ -355,7 +355,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     );
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+        v_core::rt::block_on(started.ctx().feed.flush());
         let collab: vibevalley_protocol::CollabSlice = serde_json::from_str(&started.ctx().feed.snapshot_json(SliceKind::Collab)).unwrap();
         if collab.connectors.iter().any(|c| c.id.as_str() == "weixin" && c.state.as_str() == "connected") {
             break;
@@ -365,7 +365,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             "connector weixin did not reach connected: {:?}",
             collab.connectors
         );
-        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(25)).await });
+        v_core::rt::block_on(async { v_core::task::sleep(Duration::from_millis(25)).await });
     }
     ok(&started, "connector.channel.set", json!({ "id": "weixin", "channel": "#dual-eng" }));
 
@@ -381,7 +381,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         json!({ "kind": "image", "mime": "image/png", "name": "in.png", "size": media_bytes.len() }),
     );
     let media_id = media_created["id"].as_str().unwrap().to_string();
-    vibevalley_kit::rt::block_on(
+    v_core::rt::block_on(
         started
             .test_internals()
             .storage
@@ -443,12 +443,8 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let pair = ok(&started, "remote.pair.create", json!({}));
     let pair_code = pair["code"].as_str().unwrap().to_string();
 
-    let client = vibevalley_kit::http::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap();
-    let exchanged: Value = vibevalley_kit::rt::block_on(async {
+    let client = v_net::http::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    let exchanged: Value = v_core::rt::block_on(async {
         client
             .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
             .json(&json!({ "code": pair_code, "deviceName": "DualDB CLI", "platform": "cli" }))
@@ -463,7 +459,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let remote_token = exchanged["data"]["token"].as_str().unwrap().to_string();
     let device_id = exchanged["data"]["device"]["id"].as_str().unwrap().to_string();
 
-    let whoami: Value = vibevalley_kit::rt::block_on(async {
+    let whoami: Value = v_core::rt::block_on(async {
         client
             .post(format!("{remote_url}/api/v1/remote/whoami"))
             .header("authorization", format!("Bearer {remote_token}"))
@@ -479,8 +475,8 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     assert_eq!(whoami["data"]["device"]["id"], device_id);
 
     // 13. durable store sharing the same Database backend
-    let durable = vibevalley_kit::rt::block_on(started.test_internals().service.durable()).unwrap();
-    vibevalley_kit::rt::block_on(durable.write(|tx| {
+    let durable = v_core::rt::block_on(started.test_internals().service.durable()).unwrap();
+    v_core::rt::block_on(durable.write(|tx| {
         Box::pin(async move {
             tx.create_conversation("dual-conv", "deepseek-flash").await?;
             tx.append_entry("dual-conv", "pi.user", &json!({ "msg": "dual-db" })).await?;
@@ -514,7 +510,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         json!({ "id": pre_id, "text": "pre-hire dual-db note", "sendKey": "dual-pre-1" }),
     );
     ok(&started, "issue.status.update", json!({ "id": pre_id, "status": "todo" }));
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let pre_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
             let env = started.router().call_as(Caller::User, "issue.run.list", json!({ "id": pre_id })).await;
@@ -523,7 +519,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             if has_run || tokio::time::Instant::now() >= pre_deadline {
                 break;
             }
-            vibevalley_kit::task::sleep(Duration::from_millis(50)).await;
+            v_core::task::sleep(Duration::from_millis(50)).await;
         }
     });
 
@@ -558,7 +554,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             "target": { "kind": "issue", "id": issue_id }
         }),
     );
-    let agent_up = vibevalley_kit::rt::block_on(started.router().call_as(
+    let agent_up = v_core::rt::block_on(started.router().call_as(
         Caller::Orchestrator,
         "entity.link.upsert",
         json!({
@@ -580,12 +576,12 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     );
 
     // Verify slice feed snapshot works before shutdown.
-    vibevalley_kit::rt::block_on(started.ctx().feed.flush());
+    v_core::rt::block_on(started.ctx().feed.flush());
     let board_json = started.ctx().feed.snapshot_json(SliceKind::Board);
     assert!(board_json.contains("Dual DB Issue"));
 
     // Clean shutdown and reopen to prove full persistence across restart.
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 
     let reopened = start_server(home, database_url, &wx.base_url);
 
@@ -598,10 +594,10 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let crons = ok(&reopened, "cron.list", json!({}));
     assert!(crons.as_array().unwrap().iter().any(|c| c["id"] == cron_id && c["enabled"] == false));
 
-    let pull_reloaded = vibevalley_kit::rt::block_on(reopened.test_internals().pull.find("acme/dual", 88)).expect("pull persisted");
+    let pull_reloaded = v_core::rt::block_on(reopened.test_internals().pull.find("acme/dual", 88)).expect("pull persisted");
     assert_eq!(pull_reloaded.issue_id.as_deref(), Some(issue_id.as_str()));
     assert_eq!(
-        vibevalley_kit::rt::block_on(reopened.test_internals().pull.known_events(&pull_reloaded.id))
+        v_core::rt::block_on(reopened.test_internals().pull.known_events(&pull_reloaded.id))
             .unwrap()
             .len(),
         1
@@ -643,7 +639,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         "hired session runs must resolve via issue executions after reopen"
     );
 
-    vibevalley_kit::rt::block_on(reopened.ctx().feed.flush());
+    v_core::rt::block_on(reopened.ctx().feed.flush());
     let collab: vibevalley_protocol::CollabSlice = serde_json::from_str(&reopened.ctx().feed.snapshot_json(SliceKind::Collab)).unwrap();
     assert!(
         collab
@@ -712,16 +708,16 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
         "canonical single-row related must hydrate both peers: {reopened_peer}"
     );
 
-    let durable2 = vibevalley_kit::rt::block_on(reopened.test_internals().service.durable()).unwrap();
-    let doc = vibevalley_kit::rt::block_on(durable2.read(|rd| Box::pin(rd.document("dual", "e2e", "state"))))
+    let durable2 = v_core::rt::block_on(reopened.test_internals().service.durable()).unwrap();
+    let doc = v_core::rt::block_on(durable2.read(|rd| Box::pin(rd.document("dual", "e2e", "state"))))
         .unwrap()
         .unwrap();
     assert_eq!(doc.state, json!({ "ok": true }));
-    let entries2 = vibevalley_kit::rt::block_on(durable2.read(|rd| Box::pin(rd.entries("dual-conv", 0)))).unwrap();
+    let entries2 = v_core::rt::block_on(durable2.read(|rd| Box::pin(rd.entries("dual-conv", 0)))).unwrap();
     assert_eq!(entries2.len(), 1);
     drop(durable2);
 
-    vibevalley_kit::rt::block_on(reopened.close());
+    v_core::rt::block_on(reopened.close());
 }
 
 #[test]

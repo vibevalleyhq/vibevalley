@@ -19,8 +19,8 @@ pub const ENV_CONTROL_PLANE_LABEL: &str = "VIBEVALLEY_CONTROL_PLANE_LABEL";
 pub(super) const REMOTE_CLIENT_HEADER: &str = "remote";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub(super) fn build_http_client(base_url: &str, timeout: Option<Duration>) -> Result<vibevalley_kit::http::Client, String> {
-    let mut builder = vibevalley_kit::http::Client::builder().connect_timeout(CONNECT_TIMEOUT).redirect_none();
+pub(super) fn build_http_client(base_url: &str, timeout: Option<Duration>) -> Result<v_net::http::Client, String> {
+    let mut builder = v_net::http::Client::builder().connect_timeout(CONNECT_TIMEOUT).redirect_none();
     if let Some(timeout) = timeout {
         builder = builder.timeout(timeout);
     }
@@ -151,7 +151,7 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
     Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
 
-pub use vibevalley_kit::net::is_loopback_url;
+pub use v_net::net::is_loopback_url;
 
 fn non_empty_trimmed(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
@@ -193,7 +193,7 @@ pub fn save(home: &Path, mode: &Mode) -> Result<PathBuf, String> {
     let mut body = serde_json::to_string_pretty(&stored).map_err(|err| format!("failed to encode desktop connection config: {err}"))?;
     body.push('\n');
     let path = connection_path(home);
-    vibevalley_kit::fs::WriteFile::new(&path)
+    v_core::fs::WriteFile::new(&path)
         .private()
         .bytes_sync(body.as_bytes())
         .map_err(|err| format!("failed to write {}: {err}", path.display()))?;

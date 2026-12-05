@@ -1,7 +1,7 @@
 use crate::db::column::DbJson;
 use crate::db::enums::DbNoteChangeKind;
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("note_change") -> Row {
         pub note_id: String,
         pub seq: i64,

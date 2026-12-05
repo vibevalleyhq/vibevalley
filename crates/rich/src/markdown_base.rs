@@ -20,7 +20,7 @@ use nsh_base::text_view::{
 use nsh_core::element::{ImageSrc, image_size};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
-use vibevalley_kit::cache::hash_str;
+use v_core::cache::hash_str;
 
 use crate::canvas::vv_canvas;
 use crate::chart::vv_chart;

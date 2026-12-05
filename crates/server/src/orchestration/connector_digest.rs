@@ -3,9 +3,9 @@
 //! waited.
 
 use serde::{Deserialize, Serialize};
+use v_core::crypt::{Digest as _, Sha256};
 use vibevalley_core::rules::actor_role_of;
 use vibevalley_i18n::{locale as current_locale, t, t_in};
-use vibevalley_kit::crypt::{Digest as _, Sha256};
 use vibevalley_protocol::{
     AgentRole, Channel, ChannelType, ChatMessage, ConnectorID, Issue, IssueStageKind, MessageKind, Millis, Outcome, Session, Spent, StuckReason,
 };

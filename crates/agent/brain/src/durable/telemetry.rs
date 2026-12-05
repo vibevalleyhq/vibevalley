@@ -3,7 +3,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 

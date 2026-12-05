@@ -12,7 +12,7 @@ use std::sync::Arc;
 use nsh_core::Color;
 use nsh_core::canvas::{CanvasFont, CanvasOp, CanvasTextAlign, CanvasTextBaseline, Composite, Drawing, Num, Paint, PathOp};
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn to_text_run_align(CanvasTextAlign) -> TextRunAlign {
         Center
     }

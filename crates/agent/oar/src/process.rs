@@ -19,7 +19,7 @@ use tempfile::{Builder, TempDir};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex as AsyncMutex, Notify, oneshot, watch};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use crate::core::SessionCore;
 use crate::{AgentError, EventKind, Installation, Result, SessionOptions, StopReason, Usage};
@@ -187,13 +187,13 @@ pub async fn reap_process_group(child: &mut Child, pid: u32, grace: Duration) ->
         return child.wait().await.ok();
     };
     let _ = killpg(pgid, Signal::SIGTERM);
-    let leader_status = match vibevalley_kit::task::timeout(grace, child.wait()).await {
+    let leader_status = match v_core::task::timeout(grace, child.wait()).await {
         Ok(res) => Some(res.ok()),
         Err(_) => None,
     };
     if let Some(status) = leader_status {
         if killpg(pgid, None) != Err(Errno::ESRCH) {
-            vibevalley_kit::task::sleep(GRANDCHILD_SETTLE).await;
+            v_core::task::sleep(GRANDCHILD_SETTLE).await;
             if killpg(pgid, None) != Err(Errno::ESRCH) {
                 let _ = killpg(pgid, Signal::SIGKILL);
             }
@@ -236,7 +236,7 @@ pub async fn reap_orphan_process_group(pgid: u32, grace: Duration) -> bool {
         if now >= deadline {
             break;
         }
-        vibevalley_kit::task::sleep(Duration::from_millis(50).min(deadline - now)).await;
+        v_core::task::sleep(Duration::from_millis(50).min(deadline - now)).await;
     }
     let _ = killpg(pgid, Signal::SIGKILL);
     true
@@ -328,8 +328,8 @@ pub async fn run_output_with_timeout(mut command: Command, timeout: Duration, ma
         .kill_on_drop(true);
     let mut child = command.spawn()?;
     let pid = child.id().unwrap_or(0);
-    let stdout_task = child.stdout.take().map(|out| vibevalley_kit::task::spawn(read_pipe_bounded(out, max_bytes)));
-    let stderr_task = child.stderr.take().map(|err| vibevalley_kit::task::spawn(read_pipe_bounded(err, max_bytes)));
+    let stdout_task = child.stdout.take().map(|out| v_core::task::spawn(read_pipe_bounded(out, max_bytes)));
+    let stderr_task = child.stderr.take().map(|err| v_core::task::spawn(read_pipe_bounded(err, max_bytes)));
 
     let deadline = tokio::time::Instant::now() + timeout;
     match tokio::time::timeout_at(deadline, child.wait()).await {
@@ -394,7 +394,7 @@ pub(crate) async fn run_capture(binary: &Path, args: &[&str], timeout: Duration)
 /// Exit status and output; `with_stderr` appends stderr (some CLIs print
 /// their status there). `None` when it could not run or timed out.
 pub(crate) async fn run_capture_streams(binary: &Path, args: &[&str], timeout: Duration, with_stderr: bool) -> Option<(bool, String)> {
-    let output = vibevalley_kit::process::command(binary)
+    let output = v_core::process::command(binary)
         .args(args)
         .env("PATH", child_path())
         .stdin_null()
@@ -579,7 +579,7 @@ pub fn recent_wire_traces() -> Vec<WireTraceSnapshot> {
 
 /// Raw wire capture for debugging and diagnostics: always records into a bounded
 /// in-memory ring of the last [`MAX_WIRE_TRACE_SESSIONS`] sessions (redacted via
-/// `vibevalley_kit::core::secret::global_redactor`), and when `VIBEVALLEY_AGENTS_TRACE=<dir>`
+/// `v_core::core::secret::global_redactor`), and when `VIBEVALLEY_AGENTS_TRACE=<dir>`
 /// is set also appends to `<dir>/<label>-<pid>.jsonl`.
 pub(crate) struct Trace {
     file: Option<Mutex<File>>,
@@ -604,7 +604,7 @@ impl Trace {
 
     pub(crate) fn log(&self, direction: &str, line: &str) {
         let mut count = 0u32;
-        let clean = vibevalley_kit::core::secret::global_redactor().redact_str(line, &mut count);
+        let clean = v_core::core::secret::global_redactor().redact_str(line, &mut count);
         self.ring_slot.lock().push(direction, clean);
         if let Some(file) = &self.file {
             let parsed = serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|_| json!(line));
@@ -637,7 +637,7 @@ struct LineChildInner {
     killed: AtomicBool,
     kill_notify: Notify,
     exit_rx: watch::Receiver<Option<Option<ExitStatus>>>,
-    tasks: vibevalley_kit::task::TaskGroup,
+    tasks: v_core::task::TaskGroup,
 }
 
 impl LineChildInner {
@@ -715,7 +715,7 @@ impl LineChild {
             command.env(name, value);
         }
 
-        let rt = vibevalley_kit::rt::current_or_global_handle();
+        let rt = v_core::rt::current_or_global_handle();
         // Enter the active Tokio runtime so `tokio::process::Command` registers its pipes and SIGCHLD driver.
         let mut child = {
             let _enter = rt.enter();
@@ -742,7 +742,7 @@ impl LineChild {
             killed: AtomicBool::new(false),
             kill_notify: Notify::new(),
             exit_rx,
-            tasks: vibevalley_kit::task::TaskGroup::new(),
+            tasks: v_core::task::TaskGroup::new(),
         });
 
         let this = Arc::new(Self {
@@ -760,7 +760,7 @@ impl LineChild {
                         && let Some(pgid) = pgid_of(pid)
                         && killpg(pgid, None) != Err(Errno::ESRCH)
                     {
-                        vibevalley_kit::task::sleep(GRANDCHILD_SETTLE).await;
+                        v_core::task::sleep(GRANDCHILD_SETTLE).await;
                         if killpg(pgid, None) != Err(Errno::ESRCH) {
                             let _ = killpg(pgid, Signal::SIGKILL);
                         }
@@ -781,7 +781,7 @@ impl LineChild {
                             reaper_inner.stdin.lock().await.take();
                             status
                         }
-                        _ = vibevalley_kit::task::sleep(STDOUT_EOF_EXIT_GRACE) => {
+                        _ = v_core::task::sleep(STDOUT_EOF_EXIT_GRACE) => {
                             let status = reap_process_group(&mut child, pid, Duration::from_millis(500)).await;
                             reaper_inner.stdin.lock().await.take();
                             status
@@ -902,9 +902,9 @@ mod tests {
     use super::*;
 
     async fn wait_until_dead(pid: i32, timeout: Duration) {
-        vibevalley_kit::task::timeout(timeout, async {
+        v_core::task::timeout(timeout, async {
             while nix::sys::signal::kill(Pid::from_raw(pid), None) != Err(Errno::ESRCH) {
-                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
+                v_core::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
@@ -937,7 +937,7 @@ mod tests {
         )
         .unwrap();
 
-        let (code, stderr) = vibevalley_kit::task::timeout(Duration::from_secs(5), exit_rx).await.unwrap().unwrap();
+        let (code, stderr) = v_core::task::timeout(Duration::from_secs(5), exit_rx).await.unwrap().unwrap();
         let mut lines = Vec::new();
         while let Ok(line) = line_rx.try_recv() {
             lines.push(line);
@@ -973,7 +973,7 @@ mod tests {
             |_, _| async {},
         )
         .unwrap();
-        let grandchild_pid = vibevalley_kit::task::timeout(Duration::from_secs(5), pid_rx.recv()).await.unwrap().unwrap();
+        let grandchild_pid = v_core::task::timeout(Duration::from_secs(5), pid_rx.recv()).await.unwrap().unwrap();
         child.kill().await;
         wait_until_dead(grandchild_pid, Duration::from_secs(2)).await;
 
@@ -1000,7 +1000,7 @@ mod tests {
             |_, _| async {},
         )
         .unwrap();
-        let orphan_grandchild = vibevalley_kit::task::timeout(Duration::from_secs(5), drop_rx.recv()).await.unwrap().unwrap();
+        let orphan_grandchild = v_core::task::timeout(Duration::from_secs(5), drop_rx.recv()).await.unwrap().unwrap();
         drop(orphan);
         wait_until_dead(orphan_grandchild, Duration::from_secs(4)).await;
     }

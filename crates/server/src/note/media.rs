@@ -4,10 +4,10 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
+use v_core::task::TaskGroup;
+use v_net::net::outbound::Fetch;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::net::outbound::Fetch;
-use vibevalley_kit::task::TaskGroup;
 pub use vibevalley_media::{AddedBy, Library, Media, MediaAnnouncement, png, validate, vendor};
 use vibevalley_media::{AdmitOutcome, MediaBoxFuture, MediaHost, MediaJobAdmit, MediaJobPatch};
 use vibevalley_protocol::{

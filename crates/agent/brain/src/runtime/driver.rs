@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::Value;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
+use v_core::sync::{CancellationToken, DropGuard};
 use vibevalley_oar::BoxFuture;
 use vibevalley_oar::core::{CoreSession, Driver, SessionCore, render_text};
 use vibevalley_oar::{

@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::Deserialize;
-use vibevalley_kit::core::Secret;
-use vibevalley_kit::sync::Mutex;
+use v_core::core::Secret;
+use v_core::sync::Mutex;
 
 use super::error::{LiveError, LiveErrorCode};
 use super::protocol::MAX_CONTENT_CHARS;

@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
+use v_core::cache::Cache;
+use v_core::task::{blocking, map_bounded, try_blocking};
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::task::{blocking, map_bounded, try_blocking};
 use vibevalley_protocol::{
     ApiError, Author, DayCount, Issue, IssueTemplate, JsNumber, LanguageCount, RepoActivity, RepoLanguages, RepoStack, RepoTemplates, TemplateBlank,
     TemplateKind,
@@ -239,7 +239,7 @@ async fn repo_dirs(root: &Path, max_depth: usize) -> Vec<PathBuf> {
 }
 
 fn global_email() -> String {
-    vibevalley_git::read::global_config_value("user", "email")
+    v_core::git::read::global_config_value("user", "email")
         .ok()
         .flatten()
         .map(|e| e.trim().to_lowercase())
@@ -356,7 +356,7 @@ async fn contributions_for_dirs(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<v
 
     let commons: Vec<(PathBuf, PathBuf)> = map_bounded(REPO_CONCURRENCY, dirs, |dir| async move {
         blocking(move || {
-            let common = vibevalley_git::read::git_common_dir(&dir).ok()?;
+            let common = v_core::git::read::git_common_dir(&dir).ok()?;
             Some((dir, common))
         })
         .await
@@ -390,7 +390,7 @@ async fn contributions_for_dirs(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<v
             let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
             let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]).await;
             let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
-            let top = vibevalley_git::Repo::discover(&dir).await.ok().flatten().map(|r| r.root().to_path_buf());
+            let top = v_core::git::Repo::discover(&dir).await.ok().flatten().map(|r| r.root().to_path_buf());
             let repo = vibevalley_protocol::Repo {
                 path: top.unwrap_or(dir).display().to_string(),
                 commits,

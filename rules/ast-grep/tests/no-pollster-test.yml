@@ -1,7 +1,7 @@
 id: no-pollster
 valid:
   - |
-    fn run() { vibevalley_kit::rt::block_on(async {}); }
+    fn run() { v_core::rt::block_on(async {}); }
 invalid:
   - |
     use pollster::FutureExt;

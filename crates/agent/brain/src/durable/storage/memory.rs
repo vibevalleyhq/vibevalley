@@ -7,7 +7,7 @@ use futures_util::FutureExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
-use vibevalley_kit::sync::Mutex as SyncMutex;
+use v_core::sync::Mutex as SyncMutex;
 
 use super::live::{DocKey, LiveHub};
 use super::query::{

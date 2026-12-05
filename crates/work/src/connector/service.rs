@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig, OutboxRetryPolicy};
 use vibevalley_core::error::refused;
 use vibevalley_i18n::t;
-use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig, OutboxRetryPolicy};
 use vibevalley_protocol::{ApiError, BizCode, ConnectorID, ConnectorLogin, ConnectorStatus, Op, ops};
 
 use super::adapter::{App, ConnectorHost, ConnectorStore};

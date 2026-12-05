@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::canvas::Drawing;
-use vibevalley_kit::cache::CacheStats;
+use v_core::cache::CacheStats;
 
 use vibevalley_rich::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 

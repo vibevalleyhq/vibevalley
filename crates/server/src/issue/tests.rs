@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_kit::core::time::ManualClock;
+use v_core::core::time::ManualClock;
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{BizCode, IssueFilter, IssueLastRun, IssueRequest, IssueUpdateInput, Landing, Outcome};
 
@@ -771,7 +771,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
 #[tokio::test]
 async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triage_requires_confirm() {
-    use vibevalley_kit::core::time::ManualClock;
+    use v_core::core::time::ManualClock;
     use vibevalley_protocol::{
         BacklogTriageConfirmInput, BacklogTriageSuggestInput, Caller, IssueDigestGetInput, IssueRelation, IssueRelationKind, Priority, TriagePatch,
     };
@@ -943,7 +943,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
     // 2. Hold `runtime.write_lock()` exclusively (simulating an active SessionEngine turn commit).
     //    Unrelated IssueState edits MUST proceed immediately without blocking on runtime.write_lock().
     let _held_session_lock = board.runtime().write_lock().lock().await;
-    let drafted = vibevalley_kit::task::timeout(
+    let drafted = v_core::task::timeout(
         Duration::from_secs(2),
         board.state.change(
             &sibling.id,
@@ -959,7 +959,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
     .unwrap();
     assert_eq!(drafted.title, "Drafted while session write_lock held");
 
-    let edited = vibevalley_kit::task::timeout(
+    let edited = v_core::task::timeout(
         Duration::from_secs(2),
         board.edit_async(
             &sibling.id,

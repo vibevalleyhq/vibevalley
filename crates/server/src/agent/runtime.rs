@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
+use v_core::task::TaskGroup;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
 pub use vibevalley_execution::runtime::*;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, LiveEvent, Millis, Phase, SessionEvent, SliceKind};
 
 use crate::context::{Context, SliceSubscription};

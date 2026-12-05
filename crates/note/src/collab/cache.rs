@@ -6,8 +6,8 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use loro::{Frontiers, VersionVector};
-use vibevalley_kit::cache::{CacheStats, LruCache};
-use vibevalley_kit::sync::Mutex;
+use v_core::cache::{CacheStats, LruCache};
+use v_core::sync::Mutex;
 
 use crate::collab::{CollabDoc, CollabError};
 
@@ -182,7 +182,7 @@ struct CacheInner {
 
 /// Bounded hot `CollabDoc` LRU cache with crash-safe two-phase dirty-flush tracking.
 ///
-/// Reuses [`vibevalley_kit::cache::LruCache`] for O(1) hot-room eviction while
+/// Reuses [`v_core::cache::LruCache`] for O(1) hot-room eviction while
 /// pinning dirty rooms until [`Self::mark_flushed`] confirms their `VersionVector`
 /// has been durably persisted.
 pub struct CollabRoomCache {

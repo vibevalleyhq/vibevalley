@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use tokio::sync::{Notify, mpsc};
+use v_core::sync::Mutex;
+use v_core::sync::Snapshot;
 use vibevalley_agent::extensions::governance::Permissions;
 use vibevalley_agent::{ModelClient, RoutedModelClient};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{ExecutionPolicy, NoticeLevel, ORCHESTRATOR_RUNTIME, ProviderConnectionAdapter, ProviderScene, Session, SessionController};
 
 use super::execution::{Execution, PendingExecution};
@@ -43,7 +43,7 @@ pub struct Reply {
 impl Reply {
     /// The next words, none once the turn is over or nothing came in `wait`.
     pub async fn next(&mut self, wait: std::time::Duration) -> Option<String> {
-        vibevalley_kit::task::timeout(wait, self.words.recv()).await.ok().flatten()
+        v_core::task::timeout(wait, self.words.recv()).await.ok().flatten()
     }
 
     /// Everything said until the turn ends, or what came within `wait` of each other.
@@ -129,7 +129,7 @@ impl Orchestrator {
             return;
         }
         let _ = tokio::fs::create_dir_all(&skills_dir).await;
-        let _ = vibevalley_kit::task::blocking(move || SKILLS.extract(&skills_dir)).await;
+        let _ = v_core::task::blocking(move || SKILLS.extract(&skills_dir)).await;
     }
 
     /// `keepOnDuty`: ensures an orchestrator's standing session is persisted.

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use crate::voyage::{Header, Kind, Reader, Record, Writer, now_ms};
 use crate::{AgentError, Event, EventKind, Result};

@@ -23,6 +23,8 @@ default = []
 eval = ["dep:vibevalley-agent"]
 
 [dependencies]
+v-core = { workspace = true }
+v-net = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }
@@ -33,7 +35,6 @@ url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true, optional = true }
 vibevalley-core = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net"] }
 vibevalley-note = { workspace = true }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true, features = ["clap"] }

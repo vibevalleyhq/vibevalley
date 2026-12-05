@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use v_core::cache::Cache;
+use v_core::core::OptionStrExt as _;
+use v_core::core::time::SharedClock;
+use v_core::crypt::sha256_hex;
+use v_core::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
 use vibevalley_core::error::internal;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::core::OptionStrExt as _;
-use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::crypt::sha256_hex;
-use vibevalley_kit::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };
@@ -309,7 +309,7 @@ async fn refresh_manifest_files(root: &Path, note_id: &str, note_type: NoteType,
     let files_map = collect_relative_files(root).await.map_err(internal)?;
     manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
     let encoded = serialize_manifest(&manifest).map_err(refused)?;
-    vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+    v_core::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
     Ok(())
 }
 
@@ -405,7 +405,7 @@ impl NoteStorage {
                 continue;
             }
             if let Some(bytes) = self.backend.get(&obj.key).await.map_err(internal)? {
-                vibevalley_kit::fs::write(&target_root.join(rel), &bytes).await.map_err(internal)?;
+                v_core::fs::write(&target_root.join(rel), &bytes).await.map_err(internal)?;
                 restored += 1;
             }
         }
@@ -414,26 +414,26 @@ impl NoteStorage {
 
     pub fn note_dir(&self, id: &str) -> PathBuf {
         self.rooted_note_dir(id)
-            .map(vibevalley_kit::fs::RootedPath::into_path_buf)
+            .map(v_core::fs::RootedPath::into_path_buf)
             .unwrap_or_else(|_| self.live_root.join(id))
     }
 
-    pub fn rooted_note_dir(&self, id: &str) -> Result<vibevalley_kit::fs::RootedPath, ApiError> {
-        let note_id = vibevalley_kit::fs::NoteId::parse(id).map_err(|e| refused(format!("invalid note id '{id}': {e}")))?;
-        let root = vibevalley_kit::fs::RootedPath::new(&self.live_root).map_err(internal)?;
+    pub fn rooted_note_dir(&self, id: &str) -> Result<v_core::fs::RootedPath, ApiError> {
+        let note_id = v_core::fs::NoteId::parse(id).map_err(|e| refused(format!("invalid note id '{id}': {e}")))?;
+        let root = v_core::fs::RootedPath::new(&self.live_root).map_err(internal)?;
         root.join(&note_id.as_rel_path()).map_err(|e| refused(format!("invalid note path '{id}': {e}")))
     }
 
     pub fn snapshot_dir(&self, note_id: &str, storage_id: &str) -> PathBuf {
         self.rooted_snapshot_dir(note_id, storage_id)
-            .map(vibevalley_kit::fs::RootedPath::into_path_buf)
+            .map(v_core::fs::RootedPath::into_path_buf)
             .unwrap_or_else(|_| self.snapshot_root.join(note_id).join(storage_id))
     }
 
-    pub fn rooted_snapshot_dir(&self, note_id: &str, storage_id: &str) -> Result<vibevalley_kit::fs::RootedPath, ApiError> {
-        let nid = vibevalley_kit::fs::NoteId::parse(note_id).map_err(|e| refused(format!("invalid note id '{note_id}': {e}")))?;
-        let sid = vibevalley_kit::fs::RelPath::segment(storage_id).map_err(|e| refused(format!("invalid snapshot id '{storage_id}': {e}")))?;
-        let root = vibevalley_kit::fs::RootedPath::new(&self.snapshot_root).map_err(internal)?;
+    pub fn rooted_snapshot_dir(&self, note_id: &str, storage_id: &str) -> Result<v_core::fs::RootedPath, ApiError> {
+        let nid = v_core::fs::NoteId::parse(note_id).map_err(|e| refused(format!("invalid note id '{note_id}': {e}")))?;
+        let sid = v_core::fs::RelPath::segment(storage_id).map_err(|e| refused(format!("invalid snapshot id '{storage_id}': {e}")))?;
+        let root = v_core::fs::RootedPath::new(&self.snapshot_root).map_err(internal)?;
         root.join(&nid.as_rel_path())
             .and_then(|dir| dir.join(&sid))
             .map_err(|e| refused(format!("invalid snapshot path '{note_id}/{storage_id}': {e}")))
@@ -455,7 +455,7 @@ impl NoteStorage {
             tokio::fs::create_dir_all(root.join(rel_dir)).await.map_err(internal)?;
         }
         for f in &starter.files {
-            vibevalley_kit::fs::write(&root.join(&f.path), f.content.as_bytes()).await.map_err(internal)?;
+            v_core::fs::write(&root.join(&f.path), f.content.as_bytes()).await.map_err(internal)?;
         }
         if let Some(content) = entry_override {
             let entry_path = type_spec(note_type).entry_path;
@@ -468,7 +468,7 @@ impl NoteStorage {
             };
             let zone = validate_note_path(&item.path).map_err(refused)?;
             let bytes = decode_write_bytes(&item, zone)?;
-            vibevalley_kit::fs::write(&root.join(&item.path), &bytes).await.map_err(internal)?;
+            v_core::fs::write(&root.join(&item.path), &bytes).await.map_err(internal)?;
         }
         for item in initial_files {
             let zone = validate_note_path(&item.path).map_err(refused)?;
@@ -478,13 +478,11 @@ impl NoteStorage {
                 let parsed = parse_manifest(text).map_err(refused)?;
                 validate_manifest(&parsed).map_err(refused)?;
             }
-            vibevalley_kit::fs::write(&root.join(&item.path), &bytes).await.map_err(internal)?;
+            v_core::fs::write(&root.join(&item.path), &bytes).await.map_err(internal)?;
         }
         if !tokio::fs::try_exists(root.join(MANIFEST_FILE)).await.map_err(internal)? {
             let encoded = serialize_manifest(&starter.manifest).map_err(refused)?;
-            vibevalley_kit::fs::write(&root.join(MANIFEST_FILE), encoded.as_bytes())
-                .await
-                .map_err(internal)?;
+            v_core::fs::write(&root.join(MANIFEST_FILE), encoded.as_bytes()).await.map_err(internal)?;
         }
         refresh_manifest_files(&root, id, note_type, title).await?;
 
@@ -630,7 +628,7 @@ impl NoteStorage {
                 wrote_manifest = true;
             }
             let abs = root.join(&rel);
-            vibevalley_kit::fs::write(&abs, &bytes).await.map_err(internal)?;
+            v_core::fs::write(&abs, &bytes).await.map_err(internal)?;
             self.mirror_live_file(note_id, &rel, &bytes).await?;
             let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
             let hash = sha256_hex(&bytes);
@@ -699,7 +697,7 @@ impl NoteStorage {
             };
             manifest.in_tree = in_tree;
             let encoded = serialize_manifest(&manifest).map_err(refused)?;
-            vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+            v_core::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
             refresh_manifest_files(&root, note_id, note_type, title).await?;
             self.mirror_manifest_from_disk(note_id).await?;
         }
@@ -757,7 +755,7 @@ impl NoteStorage {
             let updated_at = if let Some(existing_mtime) = unchanged {
                 existing_mtime
             } else {
-                vibevalley_kit::fs::write(&abs, bytes).await.map_err(internal)?;
+                v_core::fs::write(&abs, bytes).await.map_err(internal)?;
                 self.mirror_live_file(note_id, rel, bytes).await?;
                 let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
                 let mtime = mtime_ms(meta.modified(), now_at);
@@ -792,7 +790,7 @@ impl NoteStorage {
         for (rel, abs) in files {
             let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
             total_bytes += bytes.len() as i64;
-            vibevalley_kit::fs::write(&dst_root.join(&rel), &bytes).await.map_err(internal)?;
+            v_core::fs::write(&dst_root.join(&rel), &bytes).await.map_err(internal)?;
             if self.mirrors_to_remote() {
                 let key = Self::snapshot_object_key(note_id, &storage_id, &rel);
                 self.backend.put(&key, bytes, Some(infer_mime(&rel))).await.map_err(internal)?;
@@ -806,8 +804,8 @@ impl NoteStorage {
         self.preview_cache.forget(note_id);
         self.cover_cache.forget(note_id);
         let live = self.rooted_note_dir(note_id)?.into_path_buf();
-        let nid = vibevalley_kit::fs::NoteId::parse(note_id).map_err(|e| refused(format!("invalid note id '{note_id}': {e}")))?;
-        let snap = vibevalley_kit::fs::RootedPath::new(&self.snapshot_root)
+        let nid = v_core::fs::NoteId::parse(note_id).map_err(|e| refused(format!("invalid note id '{note_id}': {e}")))?;
+        let snap = v_core::fs::RootedPath::new(&self.snapshot_root)
             .and_then(|r| r.join(&nid.as_rel_path()))
             .map_err(|e| refused(format!("invalid snapshot path '{note_id}': {e}")))?
             .into_path_buf();
@@ -831,14 +829,12 @@ impl NoteStorage {
 
     async fn resolve_frame_path(&self, root: &Path, preview: &mut NotePreview) {
         let resolved = match preview_frame_asset(preview) {
-            Some(rel) if validate_note_path(rel).ok() == Some(NotePathZone::Asset) => {
-                match vibevalley_kit::fs::RootedPath::new(root).and_then(|r| r.join_str(rel)) {
-                    Ok(confined) if tokio::fs::metadata(confined.as_path()).await.is_ok_and(|m| m.is_file()) => {
-                        Some(confined.as_path().to_string_lossy().into_owned())
-                    }
-                    _ => None,
+            Some(rel) if validate_note_path(rel).ok() == Some(NotePathZone::Asset) => match v_core::fs::RootedPath::new(root).and_then(|r| r.join_str(rel)) {
+                Ok(confined) if tokio::fs::metadata(confined.as_path()).await.is_ok_and(|m| m.is_file()) => {
+                    Some(confined.as_path().to_string_lossy().into_owned())
                 }
-            }
+                _ => None,
+            },
             _ => None,
         };
         set_preview_frame_path(preview, resolved);
@@ -860,7 +856,7 @@ impl NoteStorage {
 
         let root = self.note_dir(note_id);
         let cache_file = root.join(PREVIEW_CACHE_FILE);
-        if let Ok(mut disk) = vibevalley_kit::fs::read_json::<StoredPreviewCache>(&cache_file).await
+        if let Ok(mut disk) = v_core::fs::read_json::<StoredPreviewCache>(&cache_file).await
             && disk.schema_version == PREVIEW_CACHE_VERSION
             && disk.seq == seq
         {
@@ -889,7 +885,7 @@ impl NoteStorage {
         self.resolve_frame_path(&root, &mut preview).await;
 
         if tokio::fs::try_exists(&root).await.unwrap_or(false) {
-            let _ = vibevalley_kit::fs::write_json(
+            let _ = v_core::fs::write_json(
                 &cache_file,
                 &StoredPreviewCache {
                     schema_version: PREVIEW_CACHE_VERSION,
@@ -906,7 +902,7 @@ impl NoteStorage {
 
     async fn read_cover_from_disk(&self, note_id: &str) -> Option<NoteCover> {
         let root = self.note_dir(note_id);
-        if let Ok(meta) = vibevalley_kit::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await
+        if let Ok(meta) = v_core::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await
             && is_safe_cover_file(&meta.file)
         {
             let abs = root.join(&meta.file);
@@ -1025,7 +1021,7 @@ impl NoteStorage {
         let files_map = collect_relative_files(root).await.map_err(internal)?;
         manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
         let encoded = serialize_manifest(&manifest).map_err(refused)?;
-        vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+        v_core::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
         self.mirror_live_file(note_id, MANIFEST_FILE, encoded.as_bytes()).await?;
         Ok(cover_meta.is_some() || had_cover)
     }
@@ -1070,7 +1066,7 @@ impl NoteStorage {
         let root = self.note_dir(note_id);
         let existing = self.cover(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
         let now_at = self.clock.now_ms();
-        let mut stored = if let Ok(parsed) = vibevalley_kit::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await {
+        let mut stored = if let Ok(parsed) = v_core::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await {
             parsed
         } else {
             let file_rel = existing.asset_path.clone().unwrap_or_else(|| {
@@ -1094,7 +1090,7 @@ impl NoteStorage {
         };
         stored.focal_y = Some(clamped);
         stored.updated_at = now_at;
-        vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
+        v_core::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
 
         let mut written_files = Vec::new();
         let mut touched_directory = false;
@@ -1154,7 +1150,7 @@ impl NoteStorage {
             return Err(refused(format!("note exceeds {FILE_MAX_COUNT} file limit")));
         }
 
-        vibevalley_kit::fs::write(&abs, bytes).await.map_err(internal)?;
+        v_core::fs::write(&abs, bytes).await.map_err(internal)?;
         self.mirror_live_file(note_id, &rel, bytes).await?;
         let deleted_files = self.cleanup_asset_cover_files(note_id, &root, Some(&rel)).await?;
         Self::cleanup_dot_cover_files(&root, None).await;
@@ -1183,7 +1179,7 @@ impl NoteStorage {
             prompt,
             updated_at: now_at,
         };
-        vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
+        v_core::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
 
         let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
         let wire = cover_wire(note_id, &canonical, &stored);
@@ -1326,8 +1322,8 @@ impl NoteStorage {
             updated_at,
         };
         let cover_abs = root.join(&filename);
-        vibevalley_kit::fs::write(&cover_abs, &bytes).await.map_err(internal)?;
-        vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
+        v_core::fs::write(&cover_abs, &bytes).await.map_err(internal)?;
+        v_core::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
         Self::cleanup_dot_cover_files(&root, Some(&filename)).await;
 
         let canonical = tokio::fs::canonicalize(&cover_abs).await.unwrap_or(cover_abs);
@@ -1386,7 +1382,7 @@ mod tests {
     #[tokio::test]
     async fn materialize_directory_skips_rewriting_unchanged_files() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let storage = NoteStorage::open(dir.path(), vibevalley_kit::core::system_clock());
+        let storage = NoteStorage::open(dir.path(), v_core::core::system_clock());
         let mut files = BTreeMap::new();
         files.insert("structure/doc.json".to_owned(), b"{\"blocks\":[]}".to_vec());
         files.insert("asset/hero.bin".to_owned(), vec![42u8; 4096]);
@@ -1423,12 +1419,12 @@ mod tests {
     #[tokio::test]
     async fn restore_from_backend_rejects_traversal_note_id() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let backend = std::sync::Arc::new(vibevalley_kit::storage::MemoryStorage::new());
+        let backend = std::sync::Arc::new(v_core::storage::MemoryStorage::new());
         backend
             .put("note/../escape/structure/doc.json", b"pwned".to_vec(), None)
             .await
             .expect("seed memory backend");
-        let storage = NoteStorage::open_with_backend(dir.path(), backend, vibevalley_kit::core::system_clock());
+        let storage = NoteStorage::open_with_backend(dir.path(), backend, v_core::core::system_clock());
 
         let err = storage
             .restore_from_backend("../escape", None)

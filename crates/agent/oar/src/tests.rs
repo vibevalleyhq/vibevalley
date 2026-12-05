@@ -27,7 +27,7 @@ fn text(s: &str) -> Vec<ContentBlock> {
 async fn until(rx: &mut tokio::sync::mpsc::Receiver<Event>, stop: impl Fn(&EventKind) -> bool) -> Vec<Event> {
     let mut out = Vec::new();
     loop {
-        let event = vibevalley_kit::task::timeout(WAIT, rx.recv())
+        let event = v_core::task::timeout(WAIT, rx.recv())
             .await
             .expect("event before timeout")
             .expect("channel open before stop event");
@@ -522,7 +522,7 @@ async fn fake_claude(fixture_name: &str, requests: usize, mode: PermissionMode) 
         })
         .await
         .unwrap();
-    let (stream, _) = vibevalley_kit::task::timeout(WAIT, listener.accept())
+    let (stream, _) = v_core::task::timeout(WAIT, listener.accept())
         .await
         .expect("fake claude connected before timeout")
         .expect("accept fake claude stream");
@@ -536,7 +536,7 @@ impl FakeClaude {
         let mut lines = self.lines.lock().await;
         let mut answers = Vec::new();
         while answers.len() < n {
-            let line = vibevalley_kit::task::timeout(WAIT, lines.next_line())
+            let line = v_core::task::timeout(WAIT, lines.next_line())
                 .await
                 .expect("driver answer before timeout")
                 .expect("read driver answer line")
@@ -1279,7 +1279,7 @@ async fn observer_receives_events_outside_session_lock_and_stops_when_cleared() 
 
     let mut first_batch = Vec::new();
     loop {
-        let item = vibevalley_kit::task::timeout(WAIT, obs_rx.recv())
+        let item = v_core::task::timeout(WAIT, obs_rx.recv())
             .await
             .expect("observer event before timeout")
             .expect("observer sender open");

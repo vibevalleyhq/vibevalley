@@ -1,8 +1,8 @@
 id: no-direct-tokio-util
 valid:
   - |
-    use vibevalley_kit::sync::CancellationToken;
-    use vibevalley_kit::stream::{StreamReader, SyncIoBridge};
+    use v_core::sync::CancellationToken;
+    use v_net::stream::{StreamReader, SyncIoBridge};
 invalid:
   - |
     use tokio_util::sync::CancellationToken;

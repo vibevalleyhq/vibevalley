@@ -146,7 +146,7 @@ fn map_anchor_side(side: AnchorSide) -> Side {
     }
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn map_head(ArrowHead) -> End {
         None
     }

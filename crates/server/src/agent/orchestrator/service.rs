@@ -3,11 +3,11 @@ use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
 use tracing::Instrument as _;
+use v_core::sync::CancellationToken;
 use vibevalley_agent::ai::CancelToken;
 use vibevalley_agent::durable::Error as DurableError;
 use vibevalley_agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
     Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalResolveInput,
     SessionCompactResult, SessionController, SessionRunCodeInput, SessionRunCodeResult,
@@ -26,7 +26,7 @@ use crate::context::error::{LookIn, missing};
 use crate::context::text::format_note_view_context;
 use crate::service::session::{MailboxSource, MailboxStatus};
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn route_source(Source) -> RouteSource {
         User, Chat, Issue, Cron, Patrol, Call
     }
@@ -346,7 +346,7 @@ impl Orchestrator {
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => return,
-                        _ = vibevalley_kit::task::timeout(std::time::Duration::from_secs(1), notified) => {}
+                        _ = v_core::task::timeout(std::time::Duration::from_secs(1), notified) => {}
                     }
                 };
                 if !ready || cancel.is_cancelled() {
@@ -633,7 +633,7 @@ impl Orchestrator {
         let cancel_token = CancellationToken::new();
         let cancel = CancelToken::from_tokio(cancel_token.clone());
         let mut sink = |_delta: Delta| {};
-        let completion = vibevalley_kit::task::timeout(std::time::Duration::from_secs(10), client.complete_cancellable(&req, &cancel, &mut sink))
+        let completion = v_core::task::timeout(std::time::Duration::from_secs(10), client.complete_cancellable(&req, &cancel, &mut sink))
             .await
             .map_err(|_| {
                 cancel_token.cancel();

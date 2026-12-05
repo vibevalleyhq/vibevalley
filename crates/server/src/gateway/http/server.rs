@@ -5,20 +5,20 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
-use vibevalley_kit::core::Secret;
-use vibevalley_kit::net::gateway::remote::generate_prefixed_token;
-use vibevalley_kit::stream::{Stream, StreamExt};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::body::Bytes;
-use vibevalley_kit::web::extract::{DefaultBodyLimit, Path, Query, Request, State};
-use vibevalley_kit::web::handler::Handler as _;
-use vibevalley_kit::web::http::{HeaderMap, StatusCode};
-use vibevalley_kit::web::middleware::{self, Next};
-use vibevalley_kit::web::response::sse::{Event, KeepAlive, Sse};
-use vibevalley_kit::web::response::{IntoResponse, Response};
-use vibevalley_kit::web::routing::{get, post};
-use vibevalley_kit::web::sse::{BroadcastStream, BroadcastStreamRecvError, ReceiverStream};
+use v_core::core::Secret;
+use v_core::sync::CancellationToken;
+use v_net::net::gateway::remote::generate_prefixed_token;
+use v_net::stream::{Stream, StreamExt};
+use v_net::web::Router;
+use v_net::web::body::Bytes;
+use v_net::web::extract::{DefaultBodyLimit, Path, Query, Request, State};
+use v_net::web::handler::Handler as _;
+use v_net::web::http::{HeaderMap, StatusCode};
+use v_net::web::middleware::{self, Next};
+use v_net::web::response::sse::{Event, KeepAlive, Sse};
+use v_net::web::response::{IntoResponse, Response};
+use v_net::web::routing::{get, post};
+use v_net::web::sse::{BroadcastStream, BroadcastStreamRecvError, ReceiverStream};
 use vibevalley_protocol::{AttachmentFileInput, BizCode, Envelope, NoteExportHtmlRequest, NoteExportPreset, NoteGetInput, SliceKind, native_ops, ops};
 
 use super::auth::{Authenticated, AuthenticatedQuery, ClientAuth, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
@@ -147,7 +147,7 @@ fn bind_and_serve(server: Shared, ports: Option<GatewayPorts>, addr: SocketAddr,
     let std_listener = std::net::TcpListener::bind(addr)?;
     std_listener.set_nonblocking(true)?;
     let addr = std_listener.local_addr()?;
-    let handle = vibevalley_kit::rt::current_or_global_handle();
+    let handle = v_core::rt::current_or_global_handle();
     let listener = {
         let _guard = handle.enter();
         tokio::net::TcpListener::from_std(std_listener)?
@@ -157,7 +157,7 @@ fn bind_and_serve(server: Shared, ports: Option<GatewayPorts>, addr: SocketAddr,
     let app = router_with_shutdown(server, ports, shutdown.clone(), is_remote, local_token.clone());
     let token = shutdown.clone();
     let task = handle.spawn(async move {
-        let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(token.cancelled_owned()).await;
+        let _ = v_net::web::serve(listener, app).with_graceful_shutdown(token.cancelled_owned()).await;
     });
     Ok(Listener {
         addr,
@@ -294,12 +294,7 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
 
 /// The op is read from the URL, not a route parameter: the GET routes
 /// hand their POSTs here too.
-async fn command(
-    State(state): State<HttpState>,
-    Authenticated(ctx): Authenticated,
-    uri: vibevalley_kit::web::http::Uri,
-    body: Bytes,
-) -> HttpResult<HttpEnvelope> {
+async fn command(State(state): State<HttpState>, Authenticated(ctx): Authenticated, uri: v_net::web::http::Uri, body: Bytes) -> HttpResult<HttpEnvelope> {
     let path = uri.path().strip_prefix("/api/v1/").unwrap_or_default();
     let op = path.trim_matches('/').replace('/', ".");
     if vibevalley_protocol::NATIVE_ENDPOINTS.iter().any(|endpoint| endpoint.op == op) {
@@ -369,7 +364,7 @@ async fn slice(
                     }
                     let delay = gate.delay_ms(topic);
                     if delay > 0 {
-                        vibevalley_kit::task::sleep(Duration::from_millis(delay)).await;
+                        v_core::task::sleep(Duration::from_millis(delay)).await;
                     }
                 }
                 Some(Event::default().id(seq.to_string()).data(&*json_str))

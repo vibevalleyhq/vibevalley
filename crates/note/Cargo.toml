@@ -12,13 +12,14 @@ manager = [
     "dep:percent-encoding",
     "dep:tokio",
     "dep:uuid",
-    "vibevalley-kit/net",
+    "dep:v-net",
 ]
 
 [dependencies]
+v-core = { workspace = true }
+v-net = { workspace = true, optional = true }
 vibevalley-core = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
 base64 = { workspace = true }

@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::{Value, json};
 
@@ -403,7 +403,7 @@ async fn abort_stops_before_the_next_step() {
                 if matches!(e, AgentEvent::ToolEnd { .. }) {
                     let h = harness_abort.clone();
                     let c = conv_abort.clone();
-                    vibevalley_kit::task::spawn(async move {
+                    v_core::task::spawn(async move {
                         let _ = h.abort_conversation(&c).await;
                     });
                 }
@@ -501,7 +501,7 @@ async fn governance_extension_allows_readonly_tools_and_parks_on_unsafe_tool() {
     let (_, task, _) = submit_prompt(&harness, &conv, "deepseek-flash", "req", "read then count", "sys").await.unwrap();
 
     // `read` is allowlisted in DefaultClassifier so it runs without parking; `count` parks.
-    let (parked_task, call_id, tool_name) = vibevalley_kit::task::timeout(Duration::from_secs(10), perm_rx.recv()).await.unwrap().unwrap();
+    let (parked_task, call_id, tool_name) = v_core::task::timeout(Duration::from_secs(10), perm_rx.recv()).await.unwrap().unwrap();
     assert_eq!(call_id, "c1");
     assert_eq!(tool_name, "count");
     assert_eq!(*runs.lock(), 0);
@@ -846,7 +846,7 @@ async fn deepseek_live_tool_turn() {
 
 mod kit_tests {
     use std::sync::Arc;
-    use vibevalley_kit::sync::Mutex;
+    use v_core::sync::Mutex;
 
     use serde_json::json;
 

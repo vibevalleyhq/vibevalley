@@ -44,7 +44,7 @@ impl ReplyReceiver {
 
     /// Next text chunk, or `None` once the turn ends or `wait` elapses.
     pub async fn next(&mut self, wait: Duration) -> Option<String> {
-        vibevalley_kit::task::timeout(wait, self.rx.recv()).await.ok().flatten()
+        v_core::task::timeout(wait, self.rx.recv()).await.ok().flatten()
     }
 
     /// Collects all chunks emitted until the turn ends or `wait` elapses between chunks.

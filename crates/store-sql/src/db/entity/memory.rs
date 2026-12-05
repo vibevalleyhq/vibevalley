@@ -1,6 +1,6 @@
 use crate::db::enums::{DbActorKind, DbMemoryKind};
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("memory") -> Row {
         pub id: String,
         pub agent: String,

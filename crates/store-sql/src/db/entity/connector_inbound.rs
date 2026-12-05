@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("connector_inbound") -> Row {
         pub seq: i64,
         pub connector: String,

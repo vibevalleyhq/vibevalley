@@ -3,7 +3,7 @@ use vibevalley_protocol::SuggestionChange;
 use crate::db::column::DbJson;
 use crate::db::enums::DbSuggestionStatus;
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("note_suggestion") -> Row {
         pub id: String,
         pub note_id: String,

@@ -4,8 +4,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
+use v_core::task::TaskGroup;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, OutboxSessionReported, SliceMask};
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, Issue, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionEvent, SessionSubagents, SessionTelemetry, Spent};
 
 use crate::store_types::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra};

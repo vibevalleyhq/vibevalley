@@ -8,7 +8,7 @@ use crate::engine::chart::scale::{NumericScale, format_value, nice_number};
 use crate::engine::chart::spec::{AxisScale, BarOrientation, BoxStats, BoxplotSpec, ChartSpec, HistogramMode, HistogramSpec, NumberFormat};
 use crate::engine::chart::svg::{BarRoundEnd, Paint, SvgBuilder, TextAnchor, TextStyle, rounded_bar_path};
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn default_histogram_y_format(HistogramMode) -> NumberFormat {
         Percent
     }

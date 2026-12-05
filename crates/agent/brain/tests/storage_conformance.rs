@@ -11,6 +11,8 @@ use std::time::Duration;
 use futures_util::FutureExt as _;
 use serde_json::{Value, json};
 use tempfile::tempdir;
+use v_db::engine::DbBackendKind;
+use v_db::qb::exec_raw_sql;
 use vibevalley_agent::core::engine::{BrainProvider, KIND as GENERATION_KIND, Request};
 use vibevalley_agent::core::tool::{Tool, ToolOutput};
 use vibevalley_agent::durable::conformance::{run_reopen_conformance, run_storage_conformance};
@@ -23,8 +25,6 @@ use vibevalley_agent::extensions::OarPolicy;
 use vibevalley_agent::harness::Harness;
 use vibevalley_agent::tools::{Workspace, coding_tools};
 use vibevalley_agent::{Brain, ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Result as AiResult, Role, ToolCall, ToolSpec, Usage};
-use vibevalley_kit::db::engine::DbBackendKind;
-use vibevalley_kit::db::qb::exec_raw_sql;
 use vibevalley_oar::Registry;
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 
@@ -142,12 +142,8 @@ impl EphemeralPostgres {
     }
 
     async fn create_database(&self, db_name: &str) {
-        let cfg = vibevalley_kit::db::engine::PostgresPoolConfig::new(self.admin_url()).expect("postgres admin config");
-        let pool = vibevalley_kit::db::engine::SqlPool::Postgres(
-            vibevalley_kit::db::engine::connect_postgres_pool(&cfg)
-                .await
-                .expect("connect postgres admin db"),
-        );
+        let cfg = v_db::engine::PostgresPoolConfig::new(self.admin_url()).expect("postgres admin config");
+        let pool = v_db::engine::SqlPool::Postgres(v_db::engine::connect_postgres_pool(&cfg).await.expect("connect postgres admin db"));
         exec_raw_sql(&pool, &format!("CREATE DATABASE \"{db_name}\""))
             .await
             .expect("create test database");

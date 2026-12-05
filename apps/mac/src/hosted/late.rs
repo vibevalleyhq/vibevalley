@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 use vibevalley_server::SliceSubscription;
 use vibevalley_server::gateway::api::{BoxFuture, GatewayPorts, refusal};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, LiveEvent, Server, SliceKind};
@@ -66,7 +66,7 @@ impl LateServer {
     {
         let late = LateServer::new();
         let handle = late.clone();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        v_core::rt::current_or_global_handle().spawn(async move {
             let guard = CloseOnDrop(handle.clone());
             let server = make.await;
             handle.attach(server);
@@ -158,7 +158,7 @@ impl Server for LateServer {
         let (tx, rx) = tokio::sync::mpsc::channel(512);
         let cell = self.cell.clone();
         let mut ready = self.ready.clone();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        v_core::rt::current_or_global_handle().spawn(async move {
             tokio::select! {
                 biased;
                 _ = tx.closed() => return,
@@ -172,10 +172,10 @@ impl Server for LateServer {
                 return;
             }
             let Some(server) = cell.get() else { return };
-            let cancel = vibevalley_kit::sync::CancellationToken::new();
+            let cancel = v_core::sync::CancellationToken::new();
             let _cancel_guard = cancel.clone().drop_guard();
             let mut from = match server.subscribe_live() {
-                Some(live_rx) => vibevalley_kit::broadcast::bridge_to_mpsc("late_server.live", live_rx, cancel, 512),
+                Some(live_rx) => v_core::broadcast::bridge_to_mpsc("late_server.live", live_rx, cancel, 512),
                 None => server.live(),
             };
             loop {
@@ -258,8 +258,8 @@ pub(super) mod tests {
     }
 
     pub(crate) fn wait_notify(notify: &Notify, what: &str, mut cond: impl FnMut() -> bool) {
-        vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
+        v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let notified = notify.notified();
                     tokio::pin!(notified);
@@ -367,11 +367,11 @@ pub(super) mod tests {
             starting.recv().unwrap();
             Arc::new(FakeServer::new())
         }));
-        let stop = vibevalley_kit::sync::CancellationToken::new();
+        let stop = v_core::sync::CancellationToken::new();
         let stopped = stop.clone();
         let late_wait = Arc::clone(&late);
-        let finished = vibevalley_kit::rt::block_on(async move {
-            let task = vibevalley_kit::task::spawn(async move {
+        let finished = v_core::rt::block_on(async move {
+            let task = v_core::task::spawn(async move {
                 tokio::select! {
                     biased;
                     _ = stopped.cancelled() => true,
@@ -379,7 +379,7 @@ pub(super) mod tests {
                 }
             });
             stop.cancel();
-            vibevalley_kit::task::timeout(Duration::from_secs(2), task).await.unwrap().unwrap()
+            v_core::task::timeout(Duration::from_secs(2), task).await.unwrap().unwrap()
         });
         assert!(finished);
         release.send(()).unwrap();
@@ -395,15 +395,15 @@ pub(super) mod tests {
             let _ = go_rx.recv();
             inner
         }));
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let late_sub = Arc::clone(&late);
-            let sub_task = vibevalley_kit::task::spawn(async move { late_sub.subscribe_slice_async(SliceKind::Board).await });
-            vibevalley_kit::task::sleep(Duration::from_millis(15)).await;
+            let sub_task = v_core::task::spawn(async move { late_sub.subscribe_slice_async(SliceKind::Board).await });
+            v_core::task::sleep(Duration::from_millis(15)).await;
             assert!(!sub_task.is_finished(), "no frame before the server is up");
             go_tx.send(()).unwrap();
             let env = Arc::clone(&late).call_with_async(CallerContext::local(), "issue.list".into(), json!({})).await;
             assert_eq!(env.data, Some(json!([])));
-            let mut sub = vibevalley_kit::task::timeout(Duration::from_secs(5), sub_task).await.unwrap().unwrap().unwrap();
+            let mut sub = v_core::task::timeout(Duration::from_secs(5), sub_task).await.unwrap().unwrap().unwrap();
             let frame = sub.borrow_and_update(true);
             assert_eq!(frame.seq, 4);
             let val: Value = serde_json::from_str(&frame.json).unwrap();
@@ -418,7 +418,7 @@ pub(super) mod tests {
         assert!(late.subscribe_typed::<BoardSlice>().is_none());
         assert!(late.subscribe_typed::<FarmFrame>().is_none());
         late.attach(Arc::new(FakeServer::from_bundle(empty_bundle(9))));
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let board = late.subscribe_typed::<BoardSlice>().expect("typed board after attach");
             assert_eq!(board.borrow().seq, 9);
             let sessions = late.subscribe_typed::<SessionsSlice>().expect("typed sessions after attach");
@@ -521,20 +521,20 @@ pub(super) mod tests {
 
     #[test]
     fn call_with_async_waits_pre_attach_and_delegates_directly_post_attach() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let late = Arc::new(LateServer::new());
             let fake = Arc::new(FakeServer::new());
             fake.respond("issue.list", json!([{ "id": "i1" }]));
 
             let pre_late = late.clone();
-            let pre_task = vibevalley_kit::task::spawn(async move {
+            let pre_task = v_core::task::spawn(async move {
                 let mut ctx = CallerContext::local();
                 ctx.client = Some(test_identity("pre-async"));
                 pre_late.call_with_async(ctx, "issue.list".into(), json!({})).await
             });
 
             // Yield briefly to confirm pre-attach call stays pending until attach().
-            vibevalley_kit::task::sleep(Duration::from_millis(15)).await;
+            v_core::task::sleep(Duration::from_millis(15)).await;
             assert!(!pre_task.is_finished(), "pre-attach call_with_async should await readiness");
 
             late.attach(Arc::new(AsyncCallOnlyServer(fake.clone())));
@@ -650,7 +650,7 @@ pub(super) mod tests {
         assert_eq!(pre_rec.named("sub:s1")[0], json!({ "event": { "text": "hello-after-attach" } }));
         assert!(cancelled_rec.named("sub:s2").is_empty());
 
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let snap = late.clone().slice_snapshot_json_async(SliceKind::Board).await;
             assert!(snap.contains("\"seq\":11"));
             assert!(late.clone().subscribe_slice_async(SliceKind::Board).await.is_some());

@@ -1,3 +1,3 @@
-//! Local filesystem [`super::StorageBackend`] re-exported from `vibevalley_kit::storage`.
+//! Local filesystem [`super::StorageBackend`] re-exported from `v_core::storage`.
 
-pub use vibevalley_kit::storage::LocalFsStorage as LocalFsBackend;
+pub use v_core::storage::LocalFsStorage as LocalFsBackend;

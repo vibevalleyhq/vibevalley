@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use vibevalley_kit::http::HttpError;
+use v_net::http::HttpError;
 
 use crate::ai::providers::openai_compat::{OpenAiCompatClient, OpenAiDialect, compat_request_body};
 use crate::ai::providers::{error_message, impl_model_client};
@@ -108,7 +108,7 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        vibevalley_kit::task::spawn(async move {
+        v_core::task::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut req_buf = vec![0u8; 4096];
             let _ = sock.read(&mut req_buf).await;
@@ -119,7 +119,7 @@ mod tests {
             sock.write_all(&part1).await.unwrap();
             sock.write_all(b"\r\n").await.unwrap();
             sock.flush().await.unwrap();
-            vibevalley_kit::task::sleep(Duration::from_millis(15)).await;
+            v_core::task::sleep(Duration::from_millis(15)).await;
             sock.write_all(format!("{:x}\r\n", part2.len()).as_bytes()).await.unwrap();
             sock.write_all(&part2).await.unwrap();
             sock.write_all(b"\r\n0\r\n\r\n").await.unwrap();

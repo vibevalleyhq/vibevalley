@@ -4,16 +4,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::time::{Duration, Instant};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::json;
 use tokio::net::TcpListener;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::Router;
-use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
-use vibevalley_kit::web::response::IntoResponse;
-use vibevalley_kit::web::response::sse::{Event, Sse};
-use vibevalley_kit::web::routing::get;
+use v_core::sync::{CancellationToken, DropGuard};
+use v_net::web::Router;
+use v_net::web::http::{HeaderMap, StatusCode, header};
+use v_net::web::response::IntoResponse;
+use v_net::web::response::sse::{Event, Sse};
+use v_net::web::routing::get;
 
 use crate::BrainError;
 use crate::ai::ModelClient;
@@ -28,10 +28,8 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
-    vibevalley_kit::task::spawn(async move {
-        let _ = vibevalley_kit::web::serve(listener, router)
-            .with_graceful_shutdown(cancel.cancelled_owned())
-            .await;
+    v_core::task::spawn(async move {
+        let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
     });
     (addr, guard)
 }
@@ -131,8 +129,8 @@ async fn cancel_aborts_retry_backoff_immediately() {
     let app = Router::new().fallback(move || {
         let cancel_after_hit = cancel_after_hit.clone();
         async move {
-            vibevalley_kit::task::spawn(async move {
-                vibevalley_kit::task::sleep(Duration::from_millis(40)).await;
+            v_core::task::spawn(async move {
+                v_core::task::sleep(Duration::from_millis(40)).await;
                 cancel_after_hit.cancel();
             });
             (
@@ -299,7 +297,7 @@ async fn deepseek_https_client_initializes_rustls_platform_verifier_without_webp
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    vibevalley_kit::task::spawn(async move {
+    v_core::task::spawn(async move {
         tokio::select! {
             _ = cancel.cancelled() => {}
             _ = listener.accept() => {}
@@ -351,10 +349,8 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
     let addr = listener.local_addr().unwrap();
     let server_cancel = CancellationToken::new();
     let _server_guard = server_cancel.clone().drop_guard();
-    vibevalley_kit::task::spawn(async move {
-        let _ = vibevalley_kit::web::serve(listener, app)
-            .with_graceful_shutdown(server_cancel.cancelled_owned())
-            .await;
+    v_core::task::spawn(async move {
+        let _ = v_net::web::serve(listener, app).with_graceful_shutdown(server_cancel.cancelled_owned()).await;
     });
 
     let wall = std::time::Instant::now();
@@ -373,7 +369,7 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
             tokio::task::yield_now().await;
         }
         // Wait until the 45s retry timer is armed on the paused runtime.
-        vibevalley_kit::task::sleep(Duration::from_secs(1)).await;
+        v_core::task::sleep(Duration::from_secs(1)).await;
         assert_eq!(hits.load(Ordering::SeqCst), 1, "must not retry before Retry-After: 45s");
         tokio::time::advance(Duration::from_secs(43)).await;
         tokio::task::yield_now().await;

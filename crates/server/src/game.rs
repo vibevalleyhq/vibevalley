@@ -4,10 +4,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 pub use vibevalley_farm::Game;
 use vibevalley_farm::{FarmBoxFuture, FarmHost};
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{CommitCount, GameEffect, Issue, Millis, Progress, Repo as RepoContribution};
 
 use crate::context::Context;

@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio::sync::Mutex as AsyncMutex;
-use vibevalley_kit::sync::{KeyLock, KeyLockGuard, Mutex, RwLock};
+use v_core::sync::{KeyLock, KeyLockGuard, Mutex, RwLock};
 use vibevalley_protocol::{AppliedIssue, Issue};
 
 use super::execution_port::{IssueAfterRoundHook, IssueExecutionPort};

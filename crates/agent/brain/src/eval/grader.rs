@@ -364,7 +364,7 @@ async fn run_rubric_grader(ctx: &GradeContext<'_>, markdown: &str, model_overrid
 async fn collect_workspace_deliverables(workspace: &Path) -> (String, bool) {
     let mut parts = Vec::new();
     if workspace.join(".git").exists()
-        && let Ok(Some(repo)) = vibevalley_git::Repo::discover(workspace).await
+        && let Ok(Some(repo)) = v_core::git::Repo::discover(workspace).await
         && let Ok(out) = repo.run(&["status", "--short"]).await
         && out.ok()
     {

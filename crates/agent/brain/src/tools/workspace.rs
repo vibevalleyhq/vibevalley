@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vibevalley_kit::fs::RootedPath;
+use v_core::fs::RootedPath;
 
 /// Where coding tools work and what their shell sees.
 #[derive(Debug, Clone)]

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use v_core::sync::Mutex;
 use vibevalley_core::cron::{Zone, given_zone};
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ConnectorID, Issue, Millis, Notify, Session};
 
 use super::connector_digest::{PersonalEvent, format_personal_event, personal_event_for_issue};
@@ -413,7 +413,7 @@ mod tests {
     async fn notify_router_submits_to_outbox_with_rate_limit_schedule_and_manual_clock() {
         use std::sync::Arc;
 
-        use vibevalley_kit::core::time::{Clock, ManualClock};
+        use v_core::core::time::{Clock, ManualClock};
 
         use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
         use crate::service::Service;
@@ -489,7 +489,7 @@ mod tests {
     async fn notify_router_pushes_urgent_permission_requests_with_push_perm_id() {
         use std::sync::Arc;
 
-        use vibevalley_kit::core::time::{Clock, ManualClock};
+        use v_core::core::time::{Clock, ManualClock};
 
         use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
         use crate::service::Service;

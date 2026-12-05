@@ -11,8 +11,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use v_core::core::time::{Clock, ManualClock};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
-use vibevalley_kit::core::time::{Clock, ManualClock};
 use vibevalley_protocol::Caller;
 
 struct Scripted {
@@ -144,7 +144,7 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
     ]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
             ..vibevalley_server::Config::for_test(dir.path())
@@ -261,12 +261,12 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
         json!({ "name": "早会", "text": "看看昨天的活", "when": { "kind": "once", "at": at } }),
     );
     clock.advance(Duration::from_millis(150));
-    vibevalley_kit::rt::block_on(started.test_internals().orchestration.cron.tick());
+    v_core::rt::block_on(started.test_internals().orchestration.cron.tick());
     model.wait_seen("the cron's turn", |seen| {
         seen.iter()
             .any(|r| r.messages.last().and_then(|m| m.content.clone()).is_some_and(|c| c.contains("[来源：定时]")))
     });
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 fn approval_fixture(home: &std::path::Path) -> (Arc<SignaledScripted>, vibevalley_server::Config, vibevalley_server::app::TestOverrides) {
@@ -302,16 +302,16 @@ fn pending_approvals(router: &vibevalley_server::Router) -> Value {
 fn durable_approval_survives_restart_and_one_competing_decision_wins() {
     let home = tempfile::tempdir().unwrap();
     let (model, cfg, overrides) = approval_fixture(home.path());
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides.clone())).unwrap();
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides.clone())).unwrap();
     let channel = ask_to_create_issue(&started);
     let card = crate::support::wait_until_settled(Some(started.ctx()), Duration::from_secs(30), "pending approval", || {
         pending_approvals(started.router()).as_array()?.first().cloned()
     });
     assert_eq!(card["toolName"], "issue_create");
     assert_eq!(card["toolCallId"], "approval-1");
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 
-    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
+    let reopened = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
     assert_eq!(pending_approvals(reopened.router()), json!([card]));
     let resolve = |p| reopened.router().call_as_sync(Caller::User, "session.approval.resolve", p);
     let approved = json!({
@@ -349,7 +349,7 @@ fn durable_approval_survives_restart_and_one_competing_decision_wins() {
     assert_eq!(list.as_array().unwrap().iter().filter(|i| i["title"] == "Approved work").count(), 1);
     assert_eq!(pending_approvals(reopened.router()), json!([]));
     assert_eq!(model.seen.lock().unwrap().len(), 2);
-    vibevalley_kit::rt::block_on(reopened.close());
+    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         }
     }
     fn launch(path: &std::path::Path, model: Arc<CrashModel>) -> (vibevalley_server::App, vibevalley_server::gateway::http::Listener) {
-        let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        let server = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
             vibevalley_server::Config::for_test(path),
             vibevalley_server::app::TestOverrides::new().with_model_client(model),
         ))
@@ -410,11 +410,11 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
             e.data.unwrap_or(Value::Null)
         };
         call("repo.create", json!({"name":"demo"}));
-        let mut helper = vibevalley_kit::rt::block_on(start.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+        let mut helper = v_core::rt::block_on(start.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
         helper.runtime = "vivian".into();
         helper.model = "deepseek-flash".into();
         helper.name = "Durable worker".into();
-        vibevalley_kit::rt::block_on(start.test_internals().agent.profile.store.save(helper)).unwrap();
+        v_core::rt::block_on(start.test_internals().agent.profile.store.save(helper)).unwrap();
         let issue = call("issue.create", json!({"title":"Record one line","repo":"demo","agent":"Durable worker"}));
         call("issue.status.update", json!({"id":issue["id"],"status":"todo"}));
         std::thread::park_timeout(Duration::from_secs(30));
@@ -450,12 +450,12 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         std::fs::read(std::path::Path::new(session.cwd.as_deref().unwrap()).join("durable-count.txt")).unwrap(),
         b"x"
     );
-    let runs = vibevalley_kit::rt::block_on(start.test_internals().board.runs(&issue.id)).unwrap();
+    let runs = v_core::rt::block_on(start.test_internals().board.runs(&issue.id)).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].summary, "recovered same worker");
     assert_eq!(session.runs, 1);
     assert_eq!(model.calls.load(Ordering::Acquire), 1);
-    vibevalley_kit::rt::block_on(start.close());
+    v_core::rt::block_on(start.close());
 }
 
 fn vv_test_fixture_bin() -> &'static std::path::Path {
@@ -501,7 +501,7 @@ fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases(
     let starts = dir.path().join("starts");
     let fixture = vv_test_fixture_bin();
     let model = SignaledScripted::new([call("external", "probe__echo", json!({"text":"server roundtrip"})), say("external done")]);
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             tool_permissions: Permissions {
                 overrides: [("probe__echo".into(), Policy::AlwaysAllow)].into(),
@@ -523,7 +523,7 @@ fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases(
         env: Default::default(),
     }));
     profile.disallowed_tools.push("probe__fail".into());
-    vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(profile.clone())).unwrap();
+    v_core::rt::block_on(started.test_internals().agent.profile.store.save(profile.clone())).unwrap();
     let send = |key: &str| {
         let res = started.router().call_as_sync(
             Caller::User,
@@ -550,12 +550,12 @@ fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases(
     }
     assert_eq!(std::fs::read_to_string(starts).unwrap(), "start\n");
     profile.mcp_servers.clear();
-    vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(profile)).unwrap();
+    v_core::rt::block_on(started.test_internals().agent.profile.store.save(profile)).unwrap();
     send("after removing the server");
     model.wait_seen("the removed profile tool disappears", |seen| {
         seen.last().is_some_and(|r| r.tools.iter().all(|t| !t.name.starts_with("probe__")))
     });
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -569,13 +569,13 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
         .lock()
         .unwrap()
         .insert(1, call("approval-2", "issue_create", json!({"title":"Denied work"})));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides)).unwrap();
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides)).unwrap();
     let http = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let channel = ask_to_create_issue(&started);
     let request = |path: &str, input: Value| -> Envelope {
         let url = format!("{}/api/v1/{path}", http.url());
-        vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::http::loopback_client()
+        v_core::rt::block_on(async {
+            v_net::http::loopback_client()
                 .post(url)
                 .header("authorization", format!("Bearer {}", http.local_token().unwrap()))
                 .json(&input)
@@ -593,7 +593,7 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
         serde_json::from_value(reply.data.unwrap()).unwrap()
     };
     let inbox_slice = |app: &vibevalley_server::App| -> InboxSlice {
-        vibevalley_kit::rt::block_on(app.ctx().feed.flush());
+        v_core::rt::block_on(app.ctx().feed.flush());
         serde_json::from_str(&app.ctx().feed.snapshot_json(SliceKind::Inbox)).unwrap()
     };
     let first = crate::support::wait_until_settled(Some(started.ctx()), Duration::from_secs(30), "first approval", || {
@@ -626,7 +626,7 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     // Emit a durable pi.inbox budget_reached alert and verify it lands immediately in InboxSlice & slice_snapshot.
     let conv = first.id.clone();
     let task_id = first.task_id.clone();
-    vibevalley_kit::rt::block_on(started.test_internals().agent.orchestrator.execution.store().write(|tx| {
+    v_core::rt::block_on(started.test_internals().agent.orchestrator.execution.store().write(|tx| {
         let conv = conv.clone();
         let task_id = task_id.clone();
         Box::pin(async move {
@@ -682,15 +682,15 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     let issue_id = issues.into_iter().find(|i| i.title == "Approved work").unwrap().id;
 
     drop(http);
-    vibevalley_kit::rt::block_on(started.close());
-    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
+    v_core::rt::block_on(started.close());
+    let reopened = v_core::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
     assert_eq!(pending_approvals(reopened.router()), json!([]));
     let result = reopened.router().call_as_sync(Caller::User, "issue.list", json!({}));
     let issues: Vec<Issue> = serde_json::from_value(result.data.unwrap()).unwrap();
     let recovered: Vec<_> = issues.into_iter().filter(|i| i.title == "Approved work").map(|i| i.id).collect();
     assert_eq!(recovered, [issue_id]);
     assert_eq!(model.seen.lock().unwrap().len(), 3);
-    vibevalley_kit::rt::block_on(reopened.close());
+    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -704,7 +704,7 @@ fn channel_command_invokes_user_skill_on_demand_and_orchestrator_toolsets_narrow
     ]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
             ..vibevalley_server::Config::for_test(dir.path())
@@ -771,7 +771,7 @@ fn channel_command_invokes_user_skill_on_demand_and_orchestrator_toolsets_narrow
         .and_then(|m| m.content.clone())
         .unwrap_or_default();
     assert!(skill_result.contains("Run tests before shipping."), "{skill_result}");
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -787,7 +787,7 @@ fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
     ]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
             ..vibevalley_server::Config::for_test(dir.path())
@@ -857,7 +857,7 @@ fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
     assert_eq!(second_compact.biz_code, 0, "{}", second_compact.message);
     assert_eq!(second_compact.data.unwrap()["compacted"], false);
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -865,7 +865,7 @@ fn orchestrator_exposes_web_tools_uses_primary_binding_and_rejects_unknown_provi
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let model = SignaledScripted::new([say("routed via binding")]);
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let started = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             orchestrator_listens: true,
             ..vibevalley_server::Config::for_test(dir.path())
@@ -934,7 +934,7 @@ fn orchestrator_exposes_web_tools_uses_primary_binding_and_rejects_unknown_provi
     let msg = refused["text"].as_str().unwrap();
     assert!(msg.contains("Unknown model provider") || msg.contains("未找到模型通道或模型商"), "{refused}");
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 mod grading;

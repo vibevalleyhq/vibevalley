@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
+use v_net::ws::{WsError, WsFrame, WsStream};
 use vibevalley_machine::RuntimeRef as RtRuntimeRef;
 use vibevalley_oar::{ContentBlock, Event, EventKind, SessionOptions, StopReason, Usage};
 use vibevalley_protocol::{
@@ -25,7 +25,7 @@ use vibevalley_server::gateway::http::serve;
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "3.0.0-machine-test".into(),
             debug_enabled: false,
@@ -36,12 +36,8 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     .unwrap()
 }
 
-fn http_client() -> vibevalley_kit::http::Client {
-    vibevalley_kit::http::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap()
+fn http_client() -> v_net::http::Client {
+    v_net::http::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
 }
 
 fn enable_remote(started: &vibevalley_server::App) -> String {
@@ -54,7 +50,7 @@ fn enable_remote(started: &vibevalley_server::App) -> String {
 
 fn pair_device(started: &vibevalley_server::App, remote_url: &str, platform: &str, name: &str, scope: Option<&str>) -> String {
     let code = started.test_internals().remote.pair_create_with_scope(scope).unwrap().code;
-    let body: Value = vibevalley_kit::rt::block_on(async {
+    let body: Value = v_core::rt::block_on(async {
         let res = http_client()
             .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
             .json(&json!({ "code": code, "deviceName": name, "platform": platform }))
@@ -77,7 +73,7 @@ fn ws_url(http_base: &str, query: Option<&str>) -> String {
 }
 
 async fn connect_ws(url: &str, bearer: Option<&str>) -> Result<WsStream, u16> {
-    let builder = vibevalley_kit::ws::connect(url).bearer(bearer);
+    let builder = v_net::ws::connect(url).bearer(bearer);
     match builder.connect().await {
         Ok(ws) => Ok(ws),
         Err(WsError::Http { status, .. }) => Err(status),
@@ -120,7 +116,7 @@ fn runtime_summary(id: &str, label: &str) -> MachineRuntimeSummary {
 }
 
 fn sessions_slice(app: &vibevalley_server::App) -> vibevalley_protocol::SessionsSlice {
-    vibevalley_kit::rt::block_on(app.ctx().feed.flush());
+    v_core::rt::block_on(app.ctx().feed.flush());
     serde_json::from_str(&app.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Sessions)).unwrap()
 }
 
@@ -134,7 +130,7 @@ fn machine_ws_enforces_bearer_auth_and_machine_scope_on_loopback_and_remote() {
     let client_token = pair_device(&started, &remote_url, "ios", "Client iPhone", Some(SCOPE_REMOTE_CLIENT));
     let machine_token = pair_device(&started, &remote_url, "machine", "Linux Runner", Some(SCOPE_REMOTE_MACHINE));
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         for base in [local_listener.url(), remote_url.clone()] {
             // Unauthenticated -> 401
             assert_eq!(connect_ws(&ws_url(&base, None), None).await.unwrap_err(), 401, "{base} unauth");
@@ -173,7 +169,7 @@ fn machine_ws_enforces_bearer_auth_and_machine_scope_on_loopback_and_remote() {
     });
 
     // Plain HTTP probe without WS upgrade header still returns 401 / 403 with protocol BizCode before upgrade rejection.
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let client = http_client();
         let unauth_resp = client.get(format!("{remote_url}/api/v1/machine/ws")).send().await.unwrap();
         assert_eq!(unauth_resp.status(), 401);
@@ -190,7 +186,7 @@ fn machine_ws_enforces_bearer_auth_and_machine_scope_on_loopback_and_remote() {
     });
 
     drop(local_listener);
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -210,7 +206,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
     assert_eq!(list[0].status, MachineStatus::Online);
     assert!(sessions_slice(&started).machines.iter().any(|m| m.id == LOCAL_MACHINE_ID && m.here));
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         // 1. Connect persistent remote machine `gpu-1`.
         let mut gpu_ws = connect_ws(&ws_url(&remote_url, None), Some(&machine_token)).await.unwrap();
         send_frame(
@@ -314,7 +310,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         .await;
     });
 
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -337,13 +333,13 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     assert!(git_status.success());
 
     // Create an agent profile that targets remote runtime `"claude"` (not installed locally).
-    let mut profile = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
+    let mut profile = v_core::rt::block_on(started.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
     profile.runtime = "claude".into();
     profile.name = "Remote Builder".into();
-    let profile = vibevalley_kit::rt::block_on(started.test_internals().agent.profile.store.save(profile)).unwrap();
+    let profile = v_core::rt::block_on(started.test_internals().agent.profile.store.save(profile)).unwrap();
 
     // Connect remote machine `gpu-dev` advertising `"claude"`.
-    let mut ws = vibevalley_kit::rt::block_on(async {
+    let mut ws = v_core::rt::block_on(async {
         let mut ws = connect_ws(&ws_url(&remote_url, None), Some(&machine_token)).await.unwrap();
         send_frame(
             &mut ws,
@@ -382,7 +378,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
         std::thread::spawn(move || hub_dispatch.call_as_sync(Caller::User, "issue.status.update", json!({ "id": issue_id_for_dispatch, "status": "todo" })));
 
     // Drive the remote WS side of `session.open`, `session.input`, partial events, DROP, RECONNECT, and lossless replay!
-    let (session_id, mcp_token) = vibevalley_kit::rt::block_on(async {
+    let (session_id, mcp_token) = v_core::rt::block_on(async {
         // 1. Expect `MachineSessionOpen` with PR-first dispatch metadata.
         let open = match recv_frame(&mut ws).await {
             MachineWireFrame::MachineSessionOpen(open) => open,
@@ -485,7 +481,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     );
 
     // 5. RECONNECT with the same `machine_id = "gpu-dev"` -> expect `MachineSessionAttach { after_seq: 2 }`!
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let mut ws2 = connect_ws(&ws_url(&remote_url, None), Some(&machine_token)).await.unwrap();
         send_frame(
             &mut ws2,
@@ -604,7 +600,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     assert_eq!(summary, "alpha-omega", "duplicate seq 2 must not be replayed into output");
 
     // Verify `MachineSessionInput` idempotent `input_id` propagation directly via `MachineRegistry::resolve`.
-    let mut ws3 = vibevalley_kit::rt::block_on(async {
+    let mut ws3 = v_core::rt::block_on(async {
         let mut ws = connect_ws(&ws_url(&remote_url, None), Some(&machine_token)).await.unwrap();
         send_frame(
             &mut ws,
@@ -631,7 +627,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
         .expect("resolve gpu-ctrl/codex");
 
     let rt_thread = std::thread::spawn(move || {
-        vibevalley_kit::rt::block_on(async move {
+        v_core::rt::block_on(async move {
             let sess = rt.open(SessionOptions::default()).await.unwrap();
             sess.steer(vec![ContentBlock::Text("focus tests".into())]).await.unwrap();
             sess.queue(vec![ContentBlock::Text("then lint".into())]).await.unwrap();
@@ -641,7 +637,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
         });
     });
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let open = match recv_frame(&mut ws3).await {
             MachineWireFrame::MachineSessionOpen(o) => o,
             other => panic!("expected open, got {other:?}"),
@@ -695,7 +691,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     rt_thread.join().unwrap();
 
     drop(ws3);
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
 }
 
 #[test]
@@ -722,7 +718,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
     let mut wake_b = started.ctx().task.subscribe_wake();
     assert_eq!(started.ctx().task.wake_count(), 0);
 
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let mut ws = connect_ws(&ws_url(&remote_url, None), Some(&machine_token)).await.unwrap();
         send_frame(
             &mut ws,
@@ -778,8 +774,8 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
         // Trigger `App::on_system_wake()` -> both subscribers wake AND connected machine gets an immediate MachinePing!
         started.on_system_wake();
         assert_eq!(started.ctx().task.wake_count(), 1);
-        vibevalley_kit::task::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
-        vibevalley_kit::task::timeout(Duration::from_secs(2), wake_b.changed()).await.unwrap().unwrap();
+        v_core::task::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
+        v_core::task::timeout(Duration::from_secs(2), wake_b.changed()).await.unwrap().unwrap();
         assert_eq!(*wake_a.borrow_and_update(), 1);
         assert_eq!(*wake_b.borrow_and_update(), 1);
 
@@ -789,14 +785,14 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
         }
 
         started.on_system_wake();
-        vibevalley_kit::task::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
+        v_core::task::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
         assert_eq!(*wake_a.borrow_and_update(), 2);
 
         let _ = ws.close().await;
     });
 
     // Verify invalid `machine_id == "local"` is rejected with MachineWireError.
-    vibevalley_kit::rt::block_on(async {
+    v_core::rt::block_on(async {
         let mut ws = connect_ws(&ws_url(&remote_url, None), Some(&machine_token)).await.unwrap();
         send_frame(
             &mut ws,
@@ -818,7 +814,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
 
     // Clean shutdown with zero Arc cycles.
     let weak_router = Arc::downgrade(started.router());
-    vibevalley_kit::rt::block_on(started.close());
+    v_core::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak_router.strong_count(), 0, "Router must drop cleanly after App::close");
 }

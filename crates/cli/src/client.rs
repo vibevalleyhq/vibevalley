@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use v_core::time::DurationExt;
+use v_net::http::{self as kit_http, HttpError};
 use vibevalley_env::home::AnnouncedServer;
-use vibevalley_kit::http::{self as kit_http, HttpError};
-use vibevalley_kit::time::DurationExt;
 use vibevalley_protocol::{ApiErrorKind, BizCode, Envelope, Health, Next, Op, Preview, SliceKind, ops};
 
 use crate::auth::{self, AuthConfig, Secret, normalize_server_url_lossy, same_server};
@@ -93,7 +93,7 @@ pub(crate) fn build_http_client(server: &str) -> kit_http::Client {
         .connect_timeout(5.seconds())
         .max_body(MAX_JSON_RESPONSE_BYTES)
         .max_err_body(MAX_JSON_RESPONSE_BYTES);
-    if vibevalley_kit::net::is_loopback_url(server) {
+    if v_net::net::is_loopback_url(server) {
         builder = builder.no_proxy();
     }
     builder.build().expect("kit::http CLI client")
@@ -555,7 +555,7 @@ impl Client {
         };
 
         match timeout {
-            Some(dur) => vibevalley_kit::task::timeout(dur, stream)
+            Some(dur) => v_core::task::timeout(dur, stream)
                 .await
                 .map_err(|_| Failure::new(exit::OTHER, "Timeout", "timed out waiting for server event"))?,
             None => stream.await,
@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn detects_loopback_servers_for_no_proxy() {
-        use vibevalley_kit::net::is_loopback_url;
+        use v_net::net::is_loopback_url;
         assert!(is_loopback_url("http://127.0.0.1:8790"));
         assert!(is_loopback_url("http://127.0.0.1:8790/"));
         assert!(is_loopback_url("http://localhost:8790"));
@@ -712,38 +712,34 @@ mod tests {
         assert_eq!(r.token_source, TokenSource::Env);
     }
 
-    async fn spawn_mock(
-        router: vibevalley_kit::web::Router,
-    ) -> (std::net::SocketAddr, vibevalley_kit::sync::CancellationToken, vibevalley_kit::sync::DropGuard) {
+    async fn spawn_mock(router: v_net::web::Router) -> (std::net::SocketAddr, v_core::sync::CancellationToken, v_core::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let cancel = vibevalley_kit::sync::CancellationToken::new();
+        let cancel = v_core::sync::CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         let shutdown = cancel.clone();
-        vibevalley_kit::task::spawn(async move {
-            let _ = vibevalley_kit::web::serve(listener, router)
-                .with_graceful_shutdown(shutdown.cancelled_owned())
-                .await;
+        v_core::task::spawn(async move {
+            let _ = v_net::web::serve(listener, router).with_graceful_shutdown(shutdown.cancelled_owned()).await;
         });
         (addr, cancel, guard)
     }
 
     #[tokio::test]
     async fn sse_streams_multiline_events_and_enforces_timeout_with_bearer_header() {
-        use vibevalley_kit::web::http::HeaderMap;
-        use vibevalley_kit::web::response::sse::{Event, Sse};
-        use vibevalley_kit::web::routing::get;
+        use v_net::web::http::HeaderMap;
+        use v_net::web::response::sse::{Event, Sse};
+        use v_net::web::routing::get;
 
         let (auth_tx, auth_rx) = std::sync::mpsc::channel::<Option<String>>();
-        let stream_cancel = vibevalley_kit::sync::CancellationToken::new();
+        let stream_cancel = v_core::sync::CancellationToken::new();
         let stream_cancel_for_route = stream_cancel.clone();
-        let router = vibevalley_kit::web::Router::new().route(
+        let router = v_net::web::Router::new().route(
             "/events",
             get(move |headers: HeaderMap| {
                 let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).map(ToString::to_string);
                 let _ = auth_tx.send(auth);
                 let cancel = stream_cancel_for_route.clone();
-                let stream = vibevalley_kit::stream::unfold((true, cancel), |(first, cancel)| async move {
+                let stream = v_net::stream::unfold((true, cancel), |(first, cancel)| async move {
                     if first {
                         Some((Ok::<_, std::convert::Infallible>(Event::default().data("line-1\nline-2")), (false, cancel)))
                     } else {
@@ -783,10 +779,10 @@ mod tests {
 
     #[tokio::test]
     async fn api_download_and_upload_attach_bearer_header() {
-        use vibevalley_kit::web::http::{HeaderMap, StatusCode, Uri, header};
+        use v_net::web::http::{HeaderMap, StatusCode, Uri, header};
 
         let (req_tx, req_rx) = std::sync::mpsc::channel::<Option<String>>();
-        let router = vibevalley_kit::web::Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
+        let router = v_net::web::Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
             let req_tx = req_tx.clone();
             async move {
                 let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(ToString::to_string);

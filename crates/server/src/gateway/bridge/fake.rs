@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::{Mutex, RwLock};
+use v_core::sync::CancellationToken;
+use v_core::sync::{Mutex, RwLock};
 use vibevalley_protocol::{SliceBundle, SliceKind};
 
 use crate::context::{SliceFeed, SliceSubscription, bridge_live_receiver};

@@ -11,9 +11,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use url::Url;
+use v_core::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
+use v_net::ws::{WsError, WsFrame, WsWriter};
 use vibevalley_env::home;
-use vibevalley_kit::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
-use vibevalley_kit::ws::{WsError, WsFrame, WsWriter};
 use vibevalley_protocol::{
     Next, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpError, VdpEvent, VdpInputResult,
     VdpMouseButton, VdpMouseEventKind, VdpNotification, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpServerInvokeParams, VdpServerSliceParams,
@@ -58,7 +58,7 @@ pub enum ScreenshotTargetArg {
     Shell,
     Webview,
 }
-vibevalley_kit::mirror_enum!(impl From<ScreenshotTargetArg> for VdpScreenshotTarget { Shell, Webview });
+v_core::mirror_enum!(impl From<ScreenshotTargetArg> for VdpScreenshotTarget { Shell, Webview });
 
 #[derive(Debug, Args)]
 pub struct UiTreeArgs {
@@ -478,10 +478,10 @@ pub(crate) struct VdpWsClient {
 
 impl VdpWsClient {
     pub(crate) async fn connect(endpoint: &ResolvedEndpoint) -> Result<Self, Failure> {
-        let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
+        let ws = v_net::ws::connect(endpoint.ws_url.as_str())
             .bearer(endpoint.token.as_ref().map(Secret::expose))
             .header("X-VibeValley-Client", "cli")
-            .timeout(vibevalley_kit::time::DurationExt::seconds(5))
+            .timeout(v_core::time::DurationExt::seconds(5))
             .connect()
             .await
             .map_err(|err| match err {
@@ -504,7 +504,7 @@ impl VdpWsClient {
 
         let reader_writer = writer.clone();
         let reader_pending = pending.clone();
-        vibevalley_kit::task::spawn(async move {
+        v_core::task::spawn(async move {
             while let Some(frame) = reader.recv().await {
                 match frame {
                     Ok(WsFrame::Text(text)) => match serde_json::from_str::<VdpWireMessage>(&text) {
@@ -756,8 +756,8 @@ async fn fetch_version(endpoint: &ResolvedEndpoint) -> Result<VdpVersionInfo, Fa
         .send_json()
         .await
         .map_err(|err| match err {
-            vibevalley_kit::http::HttpError::Status { status, body, .. } => http_status_failure(status, &body),
-            vibevalley_kit::http::HttpError::Decode(msg) => decode_failure(msg),
+            v_net::http::HttpError::Status { status, body, .. } => http_status_failure(status, &body),
+            v_net::http::HttpError::Decode(msg) => decode_failure(msg),
             other => {
                 let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot reach VDP at {url}: {other}"));
                 failure.next = debug_start_hint();

@@ -11,8 +11,8 @@ use gpui::{
     AnyElement, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, uniform_list,
 };
+use v_core::git::{Change, DiffTarget, FileDiff, LineKind, Repo};
 use vibevalley_files::{HighlightKind, Language};
-use vibevalley_git::{Change, DiffTarget, FileDiff, LineKind, Repo};
 use vibevalley_workspace::DiffSpec;
 
 use crate::icon::{CompactIconTone, compact_icon_button, gpui_icon, icon_button};
@@ -99,7 +99,7 @@ struct ExpansionState {
     expand_all: bool,
 }
 
-fn side(line: &vibevalley_git::DiffLine, no: Option<u32>, syntax: Vec<(Range<usize>, HighlightKind)>) -> Side {
+fn side(line: &v_core::git::DiffLine, no: Option<u32>, syntax: Vec<(Range<usize>, HighlightKind)>) -> Side {
     Side {
         no,
         kind: line.kind,
@@ -302,7 +302,7 @@ fn rows_with_state(files: &[FileDiff], prepared: &[PreparedFile], mode: Mode, co
                 push_context_range(&mut out, mode, prep, up_start, gap_end_new, up_old_offset);
             }
             let hunk_syn = prep.hunk_syntax.get(hi);
-            let line_syntax = |idx: usize, l: &vibevalley_git::DiffLine| -> Vec<(Range<usize>, HighlightKind)> {
+            let line_syntax = |idx: usize, l: &v_core::git::DiffLine| -> Vec<(Range<usize>, HighlightKind)> {
                 if matches!(l.kind, LineKind::Added | LineKind::Context)
                     && let Some(new_no) = l.new_no
                     && let Some(s) = new_no.checked_sub(1).and_then(|i| prep.source_syntax.get(i as usize))
@@ -1432,7 +1432,7 @@ impl DiffView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vibevalley_git::{DiffLine, Hunk};
+    use v_core::git::{DiffLine, Hunk};
 
     fn line(kind: LineKind, old: Option<u32>, new: Option<u32>, text: &str) -> DiffLine {
         DiffLine {

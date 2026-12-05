@@ -58,8 +58,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use v_core::core::time::ManualClock;
     use vibevalley_execution::store_types::{MailboxSource, MailboxStatus};
-    use vibevalley_kit::core::time::ManualClock;
     use vibevalley_oar::Registry;
     use vibevalley_protocol::{ActorKind, ConnectorID, CronRequest, CronWhen, CronWhenOnce};
     use vibevalley_store_sql::service::connector::DEFAULT_CONNECTOR_OUTBOX_LEASE_MS;

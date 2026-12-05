@@ -10,7 +10,7 @@ mod tests;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 
 use serde_json::json;
 use tokio::sync::Notify;
@@ -63,7 +63,7 @@ pub struct Compactor {
     store: Store,
     summarizer: Arc<dyn Summarizer>,
     active: Arc<(Mutex<HashSet<String>>, Notify)>,
-    tasks: vibevalley_kit::task::TaskGroup,
+    tasks: v_core::task::TaskGroup,
     pub soft_tokens: usize,
     pub hard_tokens: usize,
     pub keep_recent: usize,
@@ -75,7 +75,7 @@ impl Compactor {
             store,
             summarizer,
             active: Arc::new((Mutex::new(HashSet::new()), Notify::new())),
-            tasks: vibevalley_kit::task::TaskGroup::new(),
+            tasks: v_core::task::TaskGroup::new(),
             soft_tokens: 88_000,
             hard_tokens: 120_000,
             keep_recent: 4,

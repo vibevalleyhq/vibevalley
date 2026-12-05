@@ -6,8 +6,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, broadcast};
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
+use v_core::sync::Mutex;
+use v_core::sync::{CancellationToken, DropGuard};
 
 use crate::context::SliceSubscription;
 use crate::gateway::bridge::{
@@ -172,7 +172,7 @@ impl BridgeRpc for Bridge {
     fn call_with(&self, ctx: CallerContext, op: String, payload: Value, reply: impl FnOnce(Envelope) + Send + 'static) {
         let server = self.server.clone();
         let permits = self.permits.clone();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        v_core::rt::current_or_global_handle().spawn(async move {
             let Ok(_permit) = permits.acquire_owned().await else { return };
             let envelope = server.call_with_async(ctx, op, payload).await;
             reply(envelope);
@@ -246,7 +246,7 @@ where
     F: FnOnce(Arc<dyn Server>, CancellationToken) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
-    let handle = vibevalley_kit::rt::current_or_global_handle();
+    let handle = v_core::rt::current_or_global_handle();
     if let Some(ready) = server.ready_async() {
         handle.spawn(async move {
             tokio::select! {
@@ -301,7 +301,7 @@ async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, ta
                 tokio::select! {
                     biased;
                     _ = task_cancel.cancelled() => break,
-                    _ = vibevalley_kit::task::sleep(Duration::from_millis(delay)) => {}
+                    _ = v_core::task::sleep(Duration::from_millis(delay)) => {}
                 }
             }
         }
@@ -349,7 +349,7 @@ async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, ta
 
 async fn pump_live_broadcast(rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn Outlet>, task_cancel: CancellationToken) {
     let mut rev = 0u64;
-    vibevalley_kit::broadcast::subscribe("bridge.live", rx)
+    v_core::broadcast::subscribe("bridge.live", rx)
         .cancel(task_cancel)
         .run_sync(move |event| {
             match serde_json::to_value(&event) {
@@ -537,7 +537,7 @@ impl ClientRpc for Client {
         let inner = Arc::downgrade(&self.inner);
         let key = id.to_string();
         let sub_name = name.to_string();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        v_core::rt::current_or_global_handle().spawn(async move {
             if cancel.is_cancelled() {
                 return;
             }
@@ -637,8 +637,8 @@ mod tests {
         }
 
         fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
+            v_core::rt::block_on(async {
+                v_core::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.notify.notified();
                         tokio::pin!(notified);
@@ -671,8 +671,8 @@ mod tests {
         }
 
         fn wait_subscribers(&self, what: &str, expected: usize) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
+            v_core::rt::block_on(async {
+                v_core::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_subscribe.notified();
                         tokio::pin!(notified);
@@ -689,8 +689,8 @@ mod tests {
         }
 
         fn wait_live_watcher(&self, what: &str) {
-            vibevalley_kit::rt::block_on(async {
-                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
+            v_core::rt::block_on(async {
+                v_core::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_live.notified();
                         tokio::pin!(notified);
@@ -746,15 +746,15 @@ mod tests {
     }
 
     fn wait_task_cleanup(what: &str, mut f: impl FnMut() -> bool) {
-        vibevalley_kit::rt::block_on(async {
-            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
+        v_core::rt::block_on(async {
+            v_core::task::timeout(Duration::from_secs(3), async {
                 let mut yields = 0usize;
                 while !f() {
                     if yields < 64 {
                         yields += 1;
                         tokio::task::yield_now().await;
                     } else {
-                        vibevalley_kit::task::sleep(Duration::from_millis(1)).await;
+                        v_core::task::sleep(Duration::from_millis(1)).await;
                     }
                 }
             })
@@ -870,7 +870,7 @@ mod tests {
 
     #[test]
     fn pump_live_broadcast_recovers_after_lag() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let (tx, rx) = broadcast::channel::<LiveEvent>(2);
             for (at, text) in [(1, "drop-1"), (2, "drop-2"), (3, "keep-1"), (4, "keep-2")] {
                 let ev: LiveEvent = serde_json::from_value(json!({ "type": "notice", "at": at, "level": "info", "text": text })).unwrap();
@@ -878,9 +878,9 @@ mod tests {
             }
             let rec = Arc::new(Recorder::default());
             let cancel = CancellationToken::new();
-            let task = vibevalley_kit::task::spawn(pump_live_broadcast(rx, rec.clone(), cancel.clone()));
+            let task = v_core::task::spawn(pump_live_broadcast(rx, rec.clone(), cancel.clone()));
 
-            vibevalley_kit::task::timeout(Duration::from_secs(2), async {
+            v_core::task::timeout(Duration::from_secs(2), async {
                 loop {
                     if rec.named("frame:live").len() >= 2 {
                         break;
@@ -901,7 +901,7 @@ mod tests {
 
     #[test]
     fn pump_slice_subscription_skips_malformed_json_without_emitting_null() {
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let feed = crate::context::StateFeed::new();
             feed.feed(SliceKind::Board).publish(1, "{not valid json");
             let sub = feed.subscribe(SliceKind::Board);
@@ -923,13 +923,13 @@ mod tests {
                 outlet: rec.clone(),
                 event_name: "frame:slice:board".into(),
             };
-            let task = vibevalley_kit::task::spawn(pump_slice_subscription(pump, sub, cancel.clone()));
+            let task = v_core::task::spawn(pump_slice_subscription(pump, sub, cancel.clone()));
 
-            vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
+            v_core::task::sleep(Duration::from_millis(20)).await;
             assert!(rec.named("frame:slice:board").is_empty(), "malformed JSON must not emit null frame");
 
             feed.feed(SliceKind::Board).publish(2, r#"{"seq":2,"issues":[]}"#);
-            vibevalley_kit::task::timeout(Duration::from_secs(2), async {
+            v_core::task::timeout(Duration::from_secs(2), async {
                 while rec.named("frame:slice:board").is_empty() {
                     tokio::task::yield_now().await;
                 }
@@ -970,7 +970,7 @@ mod tests {
     #[test]
     fn bridge_client_call_assigns_non_empty_ulid_trace_id() {
         struct TraceCaptureServer {
-            traces: vibevalley_kit::sync::Mutex<Vec<String>>,
+            traces: v_core::sync::Mutex<Vec<String>>,
         }
         impl Server for TraceCaptureServer {
             fn call_with_raw(self: Arc<Self>, ctx: CallerContext, _op: String, _payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
@@ -995,7 +995,7 @@ mod tests {
         }
 
         let server = Arc::new(TraceCaptureServer {
-            traces: vibevalley_kit::sync::Mutex::new(Vec::new()),
+            traces: v_core::sync::Mutex::new(Vec::new()),
         });
         let bridge = Bridge::new(server.clone(), 2);
         let rec = Arc::new(Recorder::default());
@@ -1004,7 +1004,7 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while rec.named("reply:1").is_empty() {
             assert!(std::time::Instant::now() < deadline, "timed out waiting for bridge reply");
-            vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(5)).await });
+            v_core::rt::block_on(async { v_core::task::sleep(Duration::from_millis(5)).await });
         }
         let traces = server.traces.lock().clone();
         assert_eq!(traces.len(), 1);

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, PublishPlatform, PullRequestState};
 
@@ -324,7 +324,7 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
     let _guard = tracing::subscriber::set_default(subscriber);
     pulls.start_poller(Some(1));
 
-    vibevalley_kit::task::timeout(Duration::from_secs(5), notify.notified())
+    v_core::task::timeout(Duration::from_secs(5), notify.notified())
         .await
         .expect("background pull poller should fire within 5s");
     assert!(
@@ -339,16 +339,16 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_credentials() {
     use serde_json::json;
-    use vibevalley_kit::sync::CancellationToken;
-    use vibevalley_kit::web::Json;
-    use vibevalley_kit::web::routing::get;
+    use v_core::sync::CancellationToken;
+    use v_net::web::Json;
+    use v_net::web::routing::get;
 
     use super::publish::HostRunner;
     use crate::repo::GitHubRest;
     use crate::setting::Secret;
 
     vibevalley_i18n::set_locale("en");
-    let router = vibevalley_kit::web::Router::new()
+    let router = v_net::web::Router::new()
         .route(
             "/repos/acme/demo/pulls/12",
             get(|| async {
@@ -384,10 +384,8 @@ async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_crede
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    vibevalley_kit::task::spawn(async move {
-        let _ = vibevalley_kit::web::serve(listener, router)
-            .with_graceful_shutdown(cancel.cancelled_owned())
-            .await;
+    v_core::task::spawn(async move {
+        let _ = v_net::web::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
     });
 
     let missing_gh = HostRunner::Custom(Arc::new(|_| Answer {

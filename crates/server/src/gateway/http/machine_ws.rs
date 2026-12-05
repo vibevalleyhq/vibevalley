@@ -14,12 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tracing::Instrument as _;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::web::extract::State;
-use vibevalley_kit::web::extract::ws::rejection::WebSocketUpgradeRejection;
-use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
-use vibevalley_kit::web::response::IntoResponse;
-use vibevalley_kit::web::ws::{ServerWs, WsFrame};
+use v_core::sync::CancellationToken;
+use v_net::web::extract::State;
+use v_net::web::extract::ws::rejection::WebSocketUpgradeRejection;
+use v_net::web::extract::ws::{WebSocket, WebSocketUpgrade};
+use v_net::web::response::IntoResponse;
+use v_net::web::ws::{ServerWs, WsFrame};
 use vibevalley_protocol::{BizCode, MachinePing, MachinePong, MachineWireError, MachineWireFrame};
 
 use crate::gateway::api::{MachineConnection, RemoteDeviceIdentity, Server, ServerExt as _, SharedMachineBus};
@@ -39,7 +39,7 @@ pub(super) async fn upgrade(
     let bus = ports
         .machine
         .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "machine bus unavailable"))?;
-    let clock = ports.clock.unwrap_or_else(vibevalley_kit::time::system_clock);
+    let clock = ports.clock.unwrap_or_else(v_core::time::system_clock);
 
     let ws = match ws {
         Ok(ws) => ws,
@@ -58,12 +58,12 @@ async fn handle_socket(
     shutdown: CancellationToken,
     bus: SharedMachineBus,
     device: RemoteDeviceIdentity,
-    clock: vibevalley_kit::time::SharedClock,
+    clock: v_core::time::SharedClock,
 ) {
     let (mut ws_tx, mut ws_rx) = ServerWs::new(socket).split();
     let (in_tx, in_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
-    let conn_tasks = vibevalley_kit::task::TaskGroup::new();
+    let conn_tasks = v_core::task::TaskGroup::new();
 
     bus.accept_connection(MachineConnection {
         device,
@@ -71,7 +71,7 @@ async fn handle_socket(
         outgoing: out_tx.clone(),
     });
 
-    let mut heartbeat = vibevalley_kit::task::Ticker::periodic_delayed(HEARTBEAT_INTERVAL).with_delay_behavior();
+    let mut heartbeat = v_core::task::Ticker::periodic_delayed(HEARTBEAT_INTERVAL).with_delay_behavior();
 
     loop {
         tokio::select! {

@@ -1,4 +1,4 @@
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("note_collab") -> Row {
         pub note_id: String,
         pub snapshot: Vec<u8>,

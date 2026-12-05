@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use vibevalley_kit::core::Secret;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::ws::{WsFrame, WsStream};
+use v_core::core::Secret;
+use v_core::sync::CancellationToken;
+use v_net::ws::{WsFrame, WsStream};
 use vibevalley_realtime::moss::{Closed, Effect, Incoming, LiveModel, Session, Setup, connect};
 
 async fn next_text(ws: &mut WsStream) -> Value {
@@ -22,9 +22,9 @@ async fn next_text(ws: &mut WsStream) -> Value {
 async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let server = vibevalley_kit::task::spawn(async move {
+    let server = v_core::task::spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
-        let mut ws = vibevalley_kit::ws::accept_with_headers(tcp, |headers| {
+        let mut ws = v_net::ws::accept_with_headers(tcp, |headers| {
             assert!(headers.iter().any(|(k, v)| k == "authorization" && v == "Bearer sk-test"));
         })
         .await
@@ -61,7 +61,7 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     writer.send(&first).await.unwrap();
     let mut played = Duration::ZERO;
     let closed = loop {
-        let effects = match vibevalley_kit::task::timeout(Duration::from_secs(5), reader.recv()).await.unwrap().unwrap() {
+        let effects = match v_core::task::timeout(Duration::from_secs(5), reader.recv()).await.unwrap().unwrap() {
             Incoming::Text(raw) => session.on_text(&raw).unwrap(),
             Incoming::Audio(audio) => session.on_binary(&audio).unwrap(),
             Incoming::Closed(c) => break c,

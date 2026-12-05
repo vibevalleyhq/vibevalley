@@ -20,7 +20,7 @@ async fn run_with_timeout<T>(future: impl Future<Output = Result<T, String>>, ca
     tokio::select! {
         biased;
         () = cancel.cancelled() => Err("aborted by the user".into()),
-        res = vibevalley_kit::task::timeout(CALL_TIMEOUT, future) => res.unwrap_or_else(|_| Err("timed out".into())),
+        res = v_core::task::timeout(CALL_TIMEOUT, future) => res.unwrap_or_else(|_| Err("timed out".into())),
     }
 }
 
@@ -49,7 +49,7 @@ impl Client {
                             let value = value.parse().map_err(|_| format!("invalid MCP header value for {name}"))?;
                             cfg.custom_headers.insert(key, value);
                         }
-                        vibevalley_kit::net::install_default_tls();
+                        v_net::net::install_default_tls();
                         info.serve(StreamableHttpClientTransport::from_config(cfg)).await
                     }
                 }

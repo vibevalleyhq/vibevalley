@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 
+use v_core::cache::LruCache;
+use v_db::{IntoExec, RawQuery, SqlVal, TableQuery, query_all, table};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
-use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, TableQuery, query_all, table};
 use vibevalley_protocol::{SessionEvent, SessionTelemetry};
 
 use super::super::sql::ReborrowExec;

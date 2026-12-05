@@ -3,7 +3,7 @@ use vibevalley_protocol::{ContextRef, ExecutionPolicy, LastRun, Phase, Spent, To
 use crate::db::column::DbJson;
 use crate::db::enums::{DbAgentRole, DbSessionController, DbSessionPermissionMode};
 
-vibevalley_kit::sql_table! {
+v_db::sql_table! {
     pub cols ("session") -> Row {
         pub id: String,
         pub controller: DbSessionController,

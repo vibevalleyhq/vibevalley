@@ -1,7 +1,7 @@
 id: no-raw-system-time-now
 valid:
   - |
-    fn ts() -> i64 { vibevalley_kit::time::now_ms() }
+    fn ts() -> i64 { v_core::time::now_ms() }
   - |
     #[cfg(test)]
     mod tests {

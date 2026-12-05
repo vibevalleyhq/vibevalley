@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use vibevalley_kit::sync::RwLock;
+use v_core::sync::RwLock;
 
 use crate::ai::types::Usage;
 

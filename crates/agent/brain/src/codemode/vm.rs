@@ -9,8 +9,8 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 
 struct Replay {
     id: String,

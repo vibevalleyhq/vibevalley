@@ -64,8 +64,8 @@ fn worker_profile(id: &str, name: &str, runtime: &str) -> Agent {
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    vibevalley_kit::rt::block_on(async {
-        vibevalley_kit::http::loopback_client()
+    v_core::rt::block_on(async {
+        v_net::http::loopback_client()
             .post(url)
             .header("authorization", format!("Bearer {token}"))
             .json(&body)
@@ -234,9 +234,7 @@ impl Session for InteractiveSession {
         let action = self.action.clone();
         let inner = self.inner.clone();
         Box::pin(async move {
-            vibevalley_kit::task::spawn_blocking(move || action(&opts, &cwd, &report, &prompt, idx))
-                .await
-                .unwrap();
+            v_core::task::spawn_blocking(move || action(&opts, &cwd, &report, &prompt, idx)).await.unwrap();
             inner.prompt_with(content, turn_opts).await
         })
     }
@@ -357,7 +355,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -424,7 +422,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     }
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -462,7 +460,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -524,7 +522,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     assert_eq!(rev_rt.turns.load(Ordering::SeqCst), 1);
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }
 
 #[test]
@@ -579,7 +577,7 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(collab_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir.path()),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -655,5 +653,5 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     assert!(app.test_internals().channel.issue_thread_id(&issue_id).is_none());
 
     drop(listener);
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

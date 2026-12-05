@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, query_all, query_optional, table};
+use v_db::{IntoExec, RawQuery, SqlVal, query_all, query_optional, table};
 use vibevalley_protocol::{Attachment, MediaInput, MediaInputPhase, MediaInputRequest};
 
 use super::sql::ReborrowExec;

@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
-use vibevalley_kit::sync::{CancellationToken, Mutex};
-use vibevalley_kit::task::{sleep, spawn, timeout};
+use v_core::sync::{CancellationToken, Mutex};
+use v_core::task::{sleep, spawn, timeout};
 
 use super::error::{LiveError, LiveErrorCode};
 use super::progress::{MAX_PROGRESS_BYTES, ProgressOptions, ProgressSink};
@@ -432,7 +432,7 @@ impl BridgeInner {
         if status != AppendStatus::InProgress {
             entry.final_sent.store(true, Ordering::SeqCst);
         }
-        let event_id = vibevalley_kit::id::new_v7();
+        let event_id = v_core::id::new_v7();
         let delegation_id = entry.task.delegation_id.clone();
         let frame = if spoken {
             OutboundFrame::CommentaryAppend {

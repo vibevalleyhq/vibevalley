@@ -20,8 +20,8 @@ pub enum DiffSpec {
 }
 
 impl DiffSpec {
-    pub fn to_target(&self) -> vibevalley_git::DiffTarget {
-        use vibevalley_git::DiffTarget as T;
+    pub fn to_target(&self) -> v_core::git::DiffTarget {
+        use v_core::git::DiffTarget as T;
         match self {
             DiffSpec::Unstaged => T::Unstaged,
             DiffSpec::Staged => T::Staged,

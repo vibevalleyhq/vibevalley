@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use tokio::sync::broadcast;
+use v_core::broadcast::{Broadcaster, RecvOutcome};
+use v_core::queue::Sink;
+use v_core::sync::CancellationToken;
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
-use vibevalley_kit::queue::Sink;
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_oar::{ControlAction, ControlStatus};
 use vibevalley_protocol::{
     ApiError, BizCode, LiveEvent, Session, SessionController, SessionEventListInput, SessionEventPage, SessionWatchEvent, SessionWatchPayload,
@@ -218,7 +218,7 @@ async fn watch_session(
                 RecvOutcome::Closed => Msg::Stop,
             },
             // Poll mtime-cached native-swarm snapshots on the 500 ms tick only while a native-swarm agent is live.
-            _ = vibevalley_kit::task::sleep(Duration::from_millis(500)), if poll_swarm => Msg::SwarmTick,
+            _ = v_core::task::sleep(Duration::from_millis(500)), if poll_swarm => Msg::SwarmTick,
         };
         match got {
             Msg::Stop => return,

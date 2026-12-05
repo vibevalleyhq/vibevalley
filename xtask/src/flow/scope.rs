@@ -21,6 +21,7 @@ pub enum Inputs {
 /// What Rust builds and tests read: the crates, the toolchain and Cargo config, and the files the tests open
 /// outside the crates (`assets/`, the page fixtures that `vibevalley-core` checks).
 const RUST: &[&str] = &[
+    "v/",
     "crates/",
     "apps/mac/src/",
     "apps/mac/crates/",
@@ -66,6 +67,7 @@ const SCRIPTS_TEST: &[&str] = &[
     "apps/site/src/ui/global.css",
 ];
 const AUDIT_RUST_CODE: &[&str] = &[
+    "v/",
     "crates/",
     "apps/mac/src/",
     "apps/mac/crates/",
@@ -75,6 +77,7 @@ const AUDIT_RUST_CODE: &[&str] = &[
     "Cargo.lock",
 ];
 const AUDIT_SSOT_RUST: &[&str] = &[
+    "v/",
     "crates/",
     "apps/mac/",
     "apps/mobile/",
@@ -157,7 +160,7 @@ const DOCS_LINKS: &[&str] = &[
     "scripts/docs/doc-links.ts",
 ];
 const DOCS_GLOSSARY: &[&str] = &["docs/README.md", "crates/i18n/", "scripts/docs/glossary.ts"];
-const AUDIT_AST: &[&str] = &["crates/", "apps/", "packages/", "scripts/", "sgconfig.yml", "rules/ast-grep/"];
+const AUDIT_AST: &[&str] = &["v/", "crates/", "apps/", "packages/", "scripts/", "sgconfig.yml", "rules/ast-grep/"];
 
 impl StepId {
     pub fn inputs(self) -> Inputs {

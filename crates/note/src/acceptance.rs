@@ -57,9 +57,9 @@ impl std::fmt::Display for AcceptanceEditError {
 
 impl std::error::Error for AcceptanceEditError {}
 
-impl vibevalley_kit::core::fault::Reportable for AcceptanceEditError {
-    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
-        vibevalley_kit::core::fault::ErrorClass::Conflict
+impl v_core::core::fault::Reportable for AcceptanceEditError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::Conflict
     }
 }
 

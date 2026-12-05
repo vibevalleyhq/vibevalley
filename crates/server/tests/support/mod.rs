@@ -28,11 +28,11 @@ use vibevalley_server::service::Service;
 /// Opens a separate connection for assertions or SQLite failure injection.
 pub fn inspect_db(path: &Path) -> sqlx::SqliteConnection {
     use sqlx::ConnectOptions;
-    vibevalley_kit::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(path).connect()).unwrap()
+    v_core::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(path).connect()).unwrap()
 }
 
 pub fn execute_sql(connection: &mut sqlx::SqliteConnection, sql: &'static str) {
-    vibevalley_kit::rt::block_on(sqlx::raw_sql(sql).execute(connection)).unwrap();
+    v_core::rt::block_on(sqlx::raw_sql(sql).execute(connection)).unwrap();
 }
 
 /// What a hook sees of a turn.
@@ -350,7 +350,7 @@ pub fn config(dir: &Path) -> BoardConfig {
 }
 
 pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-    vibevalley_kit::rt::block_on(fut)
+    v_core::rt::block_on(fut)
 }
 
 pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) -> Result<(Arc<Board>, Arc<Context>), BoardError> {
@@ -362,7 +362,7 @@ pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) ->
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service)),
             Arc::new(StateFeed::new()),
-            vibevalley_kit::core::time::system_clock(),
+            v_core::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
@@ -468,7 +468,7 @@ pub async fn await_transition<T>(ctx: &Context, timeout: Duration, what: &str, m
     let mut live = ctx.live.subscribe_live();
     let _ = *dirty.borrow_and_update();
     let _ = *cycles.borrow_and_update();
-    vibevalley_kit::task::timeout(timeout, async {
+    v_core::task::timeout(timeout, async {
         loop {
             if ctx.feed.has_unprojected_dirty() {
                 ctx.feed.flush().await;
@@ -513,7 +513,7 @@ pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: 
         }
         let remaining = deadline.checked_duration_since(Instant::now())?;
         let res = block_on(async {
-            vibevalley_kit::task::timeout(remaining, async {
+            v_core::task::timeout(remaining, async {
                 tokio::select! {
                     r = dirty.changed() => r.is_ok(),
                     r = cycles.changed() => r.is_ok(),
@@ -551,7 +551,7 @@ pub fn wait_until_slice<T>(ctx: &Context, kind: SliceKind, timeout: Duration, wh
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
             panic!("timed out after {timeout:?} waiting for {what}");
         };
-        let changed = block_on(async { vibevalley_kit::task::timeout(remaining, sub.changed()).await });
+        let changed = block_on(async { v_core::task::timeout(remaining, sub.changed()).await });
         match changed {
             Ok(true) => {}
             Ok(false) | Err(_) => {
@@ -580,7 +580,7 @@ pub fn wait_until_channel_event<T>(chat: &Chat, timeout: Duration, what: &str, m
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
             panic!("timed out after {timeout:?} waiting for {what}");
         };
-        let res = block_on(async { vibevalley_kit::task::timeout(remaining, rx.recv()).await });
+        let res = block_on(async { v_core::task::timeout(remaining, rx.recv()).await });
         match res {
             Ok(Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
             Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) | Err(_) => {
@@ -609,7 +609,7 @@ pub fn wait_until_settled<T>(ctx: Option<&Context>, timeout: Duration, what: &st
         let step = remaining.min(Duration::from_millis(5));
         if let (Some(d), Some(c)) = (dirty.as_mut(), cycles.as_mut()) {
             let _ = block_on(async {
-                vibevalley_kit::task::timeout(step, async {
+                v_core::task::timeout(step, async {
                     tokio::select! {
                         _ = d.changed() => {}
                         _ = c.changed() => {}
@@ -651,13 +651,7 @@ pub trait ServerTestExt {
         payload: serde_json::Value,
     ) -> Result<(u64, tokio::sync::mpsc::Receiver<serde_json::Value>), vibevalley_protocol::Envelope>;
     fn slice_snapshot(&self, slice: SliceKind) -> serde_json::Value;
-    fn watch_slice(
-        &self,
-        slice: SliceKind,
-        after_seq: Option<i64>,
-        stop: &vibevalley_kit::sync::CancellationToken,
-        receive: &mut dyn FnMut(i64, &serde_json::Value),
-    );
+    fn watch_slice(&self, slice: SliceKind, after_seq: Option<i64>, stop: &v_core::sync::CancellationToken, receive: &mut dyn FnMut(i64, &serde_json::Value));
 }
 
 impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<T> {
@@ -666,7 +660,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
     }
 
     fn call_with(&self, ctx: &vibevalley_server::gateway::api::CallerContext, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
-        vibevalley_kit::rt::block_on(self.clone().call_with_async(ctx.clone(), op.to_owned(), payload))
+        v_core::rt::block_on(self.clone().call_with_async(ctx.clone(), op.to_owned(), payload))
     }
 
     fn subscribe(
@@ -683,24 +677,18 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
         name: &str,
         payload: serde_json::Value,
     ) -> Result<(u64, tokio::sync::mpsc::Receiver<serde_json::Value>), vibevalley_protocol::Envelope> {
-        vibevalley_kit::rt::block_on(self.clone().subscribe_with_async(ctx.clone(), name.to_owned(), payload))
+        v_core::rt::block_on(self.clone().subscribe_with_async(ctx.clone(), name.to_owned(), payload))
     }
 
     fn slice_snapshot(&self, slice: SliceKind) -> serde_json::Value {
-        let json = vibevalley_kit::rt::block_on(self.clone().slice_snapshot_json_async(slice));
+        let json = v_core::rt::block_on(self.clone().slice_snapshot_json_async(slice));
         serde_json::from_str(&json).unwrap_or(serde_json::Value::Null)
     }
 
-    fn watch_slice(
-        &self,
-        slice: SliceKind,
-        after_seq: Option<i64>,
-        stop: &vibevalley_kit::sync::CancellationToken,
-        receive: &mut dyn FnMut(i64, &serde_json::Value),
-    ) {
-        use vibevalley_kit::stream::StreamExt as _;
+    fn watch_slice(&self, slice: SliceKind, after_seq: Option<i64>, stop: &v_core::sync::CancellationToken, receive: &mut dyn FnMut(i64, &serde_json::Value)) {
+        use v_net::stream::StreamExt as _;
         let server = self.clone();
-        vibevalley_kit::rt::block_on(async {
+        v_core::rt::block_on(async {
             let Some(sub) = server.clone().subscribe_slice_async(slice).await else {
                 return;
             };
@@ -722,7 +710,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
                         tokio::select! {
                             biased;
                             _ = stop.cancelled() => break,
-                            _ = vibevalley_kit::task::sleep(Duration::from_millis(delay)) => {}
+                            _ = v_core::task::sleep(Duration::from_millis(delay)) => {}
                         }
                     }
                 }
@@ -758,7 +746,7 @@ pub trait RouterTestExt {
 
 impl RouterTestExt for vibevalley_server::Router {
     fn call_as_sync(&self, caller: vibevalley_protocol::Caller, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
-        vibevalley_kit::rt::block_on(self.call_as(caller, op, payload))
+        v_core::rt::block_on(self.call_as(caller, op, payload))
     }
 
     fn invoke_sync<O: vibevalley_protocol::Op>(
@@ -769,7 +757,7 @@ impl RouterTestExt for vibevalley_server::Router {
     where
         O::Result: serde::de::DeserializeOwned,
     {
-        vibevalley_kit::rt::block_on(self.invoke::<O>(ctx, input))
+        v_core::rt::block_on(self.invoke::<O>(ctx, input))
     }
 
     fn invoke_as_sync<O: vibevalley_protocol::Op>(
@@ -780,7 +768,7 @@ impl RouterTestExt for vibevalley_server::Router {
     where
         O::Result: serde::de::DeserializeOwned,
     {
-        vibevalley_kit::rt::block_on(self.invoke_as::<O>(caller, input))
+        v_core::rt::block_on(self.invoke_as::<O>(caller, input))
     }
 }
 
@@ -829,8 +817,8 @@ impl Runtime for RecordingRuntime {
 
 pub fn mcp_rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: serde_json::Value) -> serde_json::Value {
     let body = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    vibevalley_kit::rt::block_on(async {
-        let mut req = vibevalley_kit::http::loopback_client().post(url).json(&body);
+    v_core::rt::block_on(async {
+        let mut req = v_net::http::loopback_client().post(url).json(&body);
         if let Some(tok) = token {
             req = req.header("authorization", format!("Bearer {tok}"));
         }

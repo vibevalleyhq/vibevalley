@@ -9,7 +9,7 @@ use crate::agent::runtime::session::*;
 use crate::agent::runtime::session::journal::*;
 
 fn now() -> i64 {
-    vibevalley_kit::core::time::system_clock().now_ms()
+    v_core::core::time::system_clock().now_ms()
 }
 use std::path::PathBuf;
 use tokio::sync::mpsc;
@@ -343,7 +343,7 @@ mod workspace_tests {
     struct StubSession {
         id: String,
         tx: mpsc::Sender<Event>,
-        rx: vibevalley_kit::sync::Mutex<Option<mpsc::Receiver<Event>>>,
+        rx: v_core::sync::Mutex<Option<mpsc::Receiver<Event>>>,
         aborts: Arc<AtomicUsize>,
         disposes: Arc<AtomicUsize>,
     }
@@ -469,7 +469,7 @@ mod workspace_tests {
                 Ok(Arc::new(StubSession {
                     id: "stub-1".into(),
                     tx,
-                    rx: vibevalley_kit::sync::Mutex::new(Some(rx)),
+                    rx: v_core::sync::Mutex::new(Some(rx)),
                     aborts,
                     disposes,
                 }) as Arc<dyn OarSession>)
@@ -746,8 +746,8 @@ mod engine_tests {
     use std::time::Duration;
 
     use tokio::sync::mpsc;
+    use v_core::sync::Mutex;
     use vibevalley_agent::durable::BoxFuture;
-    use vibevalley_kit::sync::Mutex;
     use vibevalley_oar::{
         Capabilities, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation, ModelInfo, PermissionDecision, Registry,
         Runtime as OarRuntime, Session as OarSession, SessionOptions, SessionStatus, voyage,
@@ -990,7 +990,7 @@ mod engine_tests {
             {
                 break;
             }
-            vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
+            v_core::task::sleep(Duration::from_millis(10)).await;
         }
         let settled = sessions.session("w1").await.unwrap();
         assert!(!settled.phase.is_working(), "{:?}", settled.phase);

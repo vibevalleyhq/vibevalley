@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use vibevalley_kit::db::{FromSqlRow, IntoExec, RawQuery, RowSetter, SqlRow, SqlTx, SqlVal, UpsertSpec, table};
+use v_db::{FromSqlRow, IntoExec, RawQuery, RowSetter, SqlRow, SqlTx, SqlVal, UpsertSpec, table};
 use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
@@ -1254,7 +1254,7 @@ impl super::Service {
     pub async fn seed_for_test(&self, issues: &[Issue], sessions: &[(&vibevalley_protocol::Session, bool)]) -> DbResult<()> {
         if !issues.is_empty() {
             self.issue.put_batch(issues).await?;
-            vibevalley_kit::db::tx(self)
+            v_db::tx(self)
                 .execute(async |tx| {
                     for iss in issues {
                         if !iss.relations.is_empty() {

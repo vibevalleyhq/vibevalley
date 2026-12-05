@@ -7,9 +7,11 @@ description = "VibeValley's L1 agent execution domain crate: agent profiles & sk
 
 [features]
 default = []
-loom = ["dep:loom", "vibevalley-kit/loom"]
+loom = ["dep:loom", "v-core/loom"]
 
 [dependencies]
+v-core = { workspace = true }
+v-net = { workspace = true }
 base64 = { workspace = true }
 flate2 = "1.1.11"
 futures-util = { workspace = true }
@@ -25,9 +27,7 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true }
 vibevalley-core = { workspace = true }
-vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net"] }
 vibevalley-machine = { workspace = true }
 vibevalley-mcp = { workspace = true }
 vibevalley-oar = { workspace = true }

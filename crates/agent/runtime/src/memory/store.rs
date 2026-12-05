@@ -6,9 +6,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use v_core::cache::Cache;
+use v_core::sync::FlightGroup;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::Cache;
-use vibevalley_kit::sync::FlightGroup;
 use vibevalley_protocol::{
     ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryFound, MemoryKind, MemoryList, MemoryRecallInput, MemoryScope,
     MemorySearch, MemorySearchInput, MemorySourceInfo, Outcome, Preview, RecallPreview, Session,
@@ -18,7 +18,7 @@ use super::rules as m;
 use crate::profile::Profile;
 use crate::store_types::NewMemory;
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn static_memory_caller(Caller) -> Option<By> {
         Orchestrator
     }
@@ -762,7 +762,7 @@ mod tests {
         let n1 = calls.clone();
         let e1 = entered.clone();
         let r1 = release.clone();
-        let t1 = vibevalley_kit::task::spawn(async move {
+        let t1 = v_core::task::spawn(async move {
             c1.once(Some("k1"), || {
                 let n = n1.clone();
                 let e = e1.clone();
@@ -780,7 +780,7 @@ mod tests {
         entered.notified().await;
         let c2 = cache.clone();
         let n2 = calls.clone();
-        let t2 = vibevalley_kit::task::spawn(async move {
+        let t2 = v_core::task::spawn(async move {
             c2.once(Some("k1"), || {
                 let n = n2.clone();
                 async move {

@@ -83,13 +83,13 @@ async fn an_http_server_s_tools_are_offered_and_called() {
     use std::sync::{Arc, Mutex};
 
     use tokio::net::TcpListener;
-    use vibevalley_kit::sync::CancellationToken;
-    use vibevalley_kit::web::Router;
-    use vibevalley_kit::web::body::Bytes;
-    use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
-    use vibevalley_kit::web::response::IntoResponse;
-    use vibevalley_kit::web::response::sse::{Event, Sse};
-    use vibevalley_kit::web::routing::get;
+    use v_core::sync::CancellationToken;
+    use v_net::web::Router;
+    use v_net::web::body::Bytes;
+    use v_net::web::http::{HeaderMap, StatusCode, header};
+    use v_net::web::response::IntoResponse;
+    use v_net::web::response::sse::{Event, Sse};
+    use v_net::web::routing::get;
 
     let errors = Arc::new(Mutex::new(Vec::<String>::new()));
     let check_auth = |headers: &HeaderMap, errors: &Mutex<Vec<String>>| {
@@ -152,8 +152,8 @@ async fn an_http_server_s_tools_are_offered_and_called() {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    vibevalley_kit::task::spawn(async move {
-        let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+    v_core::task::spawn(async move {
+        let _ = v_net::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
     });
 
     let cfg: McpConfig = serde_json::from_value(json!({"mcpServers": {
@@ -180,7 +180,7 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::net::TcpListener;
     use tokio::process::Command;
-    use vibevalley_kit::sync::CancellationToken;
+    use v_core::sync::CancellationToken;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cfg = serde_json::from_value(json!({"mcpServers": {"slow": {
@@ -194,7 +194,7 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     let tool = hub.tools().pop().unwrap();
     let (events, _) = listener.accept().await.unwrap();
     let mut lines = BufReader::new(events).lines();
-    let pid = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
+    let pid = v_core::task::timeout(Duration::from_secs(10), lines.next_line())
         .await
         .unwrap()
         .unwrap()
@@ -203,18 +203,18 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     let cancel_token = cancel.clone();
     let tool: std::sync::Arc<dyn vibevalley_agent::Tool> = std::sync::Arc::from(tool);
     let running_tool = tool.clone();
-    let running = vibevalley_kit::task::spawn(async move {
+    let running = v_core::task::spawn(async move {
         let ctx = vibevalley_agent::ToolContext::with_cancel(vibevalley_agent::ai::CancelToken::from_tokio(cancel_token));
         running_tool.execute_with_context(&json!({}), &ctx).await
     });
-    let sent = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
+    let sent = v_core::task::timeout(Duration::from_secs(10), lines.next_line())
         .await
         .unwrap()
         .unwrap()
         .unwrap();
     let id = sent.strip_prefix("begin:").unwrap();
     cancel.cancel();
-    let cancelled_line = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
+    let cancelled_line = v_core::task::timeout(Duration::from_secs(10), lines.next_line())
         .await
         .unwrap()
         .unwrap()
@@ -225,10 +225,7 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     drop(hub);
     assert_eq!(tool.execute(&json!({"ping":true})).await.text, "pong");
     drop(tool);
-    let eof = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
-        .await
-        .unwrap()
-        .unwrap();
+    let eof = v_core::task::timeout(Duration::from_secs(10), lines.next_line()).await.unwrap().unwrap();
     assert!(eof.is_none(), "MCP process still owns its socket");
     let deadline = Instant::now() + Duration::from_secs(5);
     while Command::new("kill").args(["-0", &pid]).stderr(Stdio::null()).status().await.unwrap().success() {

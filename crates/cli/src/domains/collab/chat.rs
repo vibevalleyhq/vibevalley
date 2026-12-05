@@ -95,7 +95,7 @@ async fn orchestrator_turn(client: &Client, channel: &str, prompt: &str, timeout
 async fn interactive_loop(mut on_line: impl AsyncFnMut(&str) -> Done) -> Done {
     let tty = std::io::stdin().is_terminal();
     loop {
-        let Some(buf) = vibevalley_kit::task::try_blocking(
+        let Some(buf) = v_core::task::try_blocking(
             move || {
                 if tty {
                     eprint!("> ");

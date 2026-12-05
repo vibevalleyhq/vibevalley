@@ -1,7 +1,7 @@
 id: no-raw-tokio-spawn-blocking
 valid:
   - |
-    use vibevalley_kit::task::spawn_blocking;
+    use v_core::task::spawn_blocking;
     fn run() { let _ = spawn_blocking(|| 42); }
 invalid:
   - |

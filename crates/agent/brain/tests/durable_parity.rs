@@ -279,7 +279,7 @@ async fn all_wait_modes_use_persisted_child_results() -> Result<()> {
         });
         sched.register("child", "finish", |_| async { Ok(Transition::Complete(Value::Null)) });
         let (parent, _) = sched.start(Task::new("family", "spawn")).await?;
-        let parked = vibevalley_kit::task::timeout(MAX, seen.recv()).await.unwrap().unwrap();
+        let parked = v_core::task::timeout(MAX, seen.recv()).await.unwrap().unwrap();
         if mode == WaitMode::AllSettled {
             sched.send_signal(&parked, "go", None, &Value::Null).await?;
         }
@@ -435,13 +435,13 @@ async fn cancellation_wakes_blocked_phase_and_ignores_late_completion() -> Resul
         let started = started.clone();
         async move {
             started.send(()).unwrap();
-            vibevalley_kit::task::timeout(MAX, ctx.cancel_token().cancelled()).await.unwrap();
+            v_core::task::timeout(MAX, ctx.cancel_token().cancelled()).await.unwrap();
             assert!(ctx.is_cancelled());
             Ok(Transition::Complete(json!("late")))
         }
     });
     let (task, _) = scheduler.start(Task::new("io", "run")).await?;
-    vibevalley_kit::task::timeout(MAX, seen.recv()).await.unwrap().unwrap();
+    v_core::task::timeout(MAX, seen.recv()).await.unwrap().unwrap();
     scheduler.abort(&task.id).await?;
     scheduler.close().await;
     let tid = task.id.clone();
@@ -480,7 +480,7 @@ async fn advancing_clock_wakes_sleepers_and_leaves_the_pool_free() -> Result<()>
         tasks.push(t.id);
     }
     let (last, _) = scheduler.start(Task::new("barrier", "done")).await?;
-    vibevalley_kit::task::timeout(MAX, rx.recv()).await.unwrap().unwrap();
+    v_core::task::timeout(MAX, rx.recv()).await.unwrap().unwrap();
     scheduler.wait(&last.id, MAX).await?;
     assert_eq!(
         s.read(|r| Box::pin(async move { r.tasks_by_status(TaskStatus::Sleeping).await })).await?.len(),
@@ -505,7 +505,7 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
     let (held, started) = tokio::sync::oneshot::channel();
     let (allow, await_commit) = tokio::sync::oneshot::channel();
     let writer = store.clone();
-    let writing = vibevalley_kit::task::spawn(async move {
+    let writing = v_core::task::spawn(async move {
         let mut held = Some(held);
         let mut await_commit = Some(await_commit);
         writer
@@ -518,14 +518,14 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
                         held.send(()).unwrap();
                     }
                     if let Some(await_commit) = await_commit {
-                        vibevalley_kit::task::timeout(MAX, await_commit).await.unwrap().unwrap();
+                        v_core::task::timeout(MAX, await_commit).await.unwrap().unwrap();
                     }
                     Ok(())
                 })
             })
             .await
     });
-    vibevalley_kit::task::timeout(MAX, started).await.unwrap().unwrap();
+    v_core::task::timeout(MAX, started).await.unwrap().unwrap();
     assert_eq!(
         store
             .read(|r| Box::pin(async move { r.document("global", "desk", "pi.agent").await }))
@@ -569,7 +569,7 @@ async fn regression_domain_write_and_settlement_share_the_outer_commit() -> Resu
             store
                 .write(move |tx| {
                     Box::pin(async move {
-                        vibevalley_kit::db::qb::exec_raw_sql(&mut *tx.sql_tx().await, "INSERT INTO domain_result VALUES ('run')").await?;
+                        v_db::qb::exec_raw_sql(&mut *tx.sql_tx().await, "INSERT INTO domain_result VALUES ('run')").await?;
                         tx.settle(&sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
                         tx.put_document("run", "run", "issue.report", &json!("report")).await?;
                         Ok(())
@@ -649,7 +649,7 @@ async fn async_write_shares_outer_commit_and_flushes_telemetry_on_commit_only() 
         let sub_id = submission.id.as_str();
         store.write_with(sub_id, |tx, sub_id| {
             Box::pin(async move {
-                vibevalley_kit::db::qb::exec_raw_sql(&mut *tx.sql_tx().await, "INSERT INTO domain_async VALUES ('run')").await?;
+                v_db::qb::exec_raw_sql(&mut *tx.sql_tx().await, "INSERT INTO domain_async VALUES ('run')").await?;
                 tx.settle(sub_id, SubmissionStatus::Done, &json!("delivered")).await?;
                 tx.put_document("run", "run", "issue.report", &json!("report")).await?;
                 Ok(())

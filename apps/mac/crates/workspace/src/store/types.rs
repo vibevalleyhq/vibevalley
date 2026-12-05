@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_kit::db::QbError;
+use v_db::QbError;
 
 use super::schema::ProjectRow;
 

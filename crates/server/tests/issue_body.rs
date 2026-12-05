@@ -11,7 +11,7 @@ use vibevalley_protocol::{Caller, Envelope};
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+    v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config::for_test(dir),
         vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
     ))
@@ -111,14 +111,14 @@ fn issue_create_materializes_hidden_body_note_supports_tree_promotion_and_zero_c
     let missing_note = user("note.get", json!({ "id": temp_note_id }));
     assert_ne!(missing_note.biz_code, 0, "unshared hidden body note must be cleaned up on issue delete");
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
     drop(app);
 
     // 5. Reboot persists the exact same bodyNoteId & promoted `inTree` flag.
     let second = start(dir.path());
     let persisted = ok(second.router().call_as_sync(Caller::User, "issue.get", json!({ "id": issue_id })));
     assert_eq!(persisted["bodyNoteId"].as_str(), Some(body_note_id.as_str()));
-    vibevalley_kit::rt::block_on(second.close());
+    v_core::rt::block_on(second.close());
 }
 
 #[test]
@@ -184,5 +184,5 @@ fn doc_edits_project_board_summary_and_divert_agent_edits_to_suggestions() {
         "expected accepted suggestion body: {accepted_desc}"
     );
 
-    vibevalley_kit::rt::block_on(app.close());
+    v_core::rt::block_on(app.close());
 }

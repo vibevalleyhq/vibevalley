@@ -9,10 +9,10 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle as TaskHandle;
 use tokio::time::Instant;
+use v_core::sync::CancellationToken;
+use v_core::sync::Mutex;
 use vibevalley_core::rules::cut;
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     EventTokens, Outcome, SessionEvent, SessionEventKind, SessionEventListInput, SessionEventPage, SessionEventType, SessionInteractionRequest,
     SessionInteractionResolution, SessionPermissionRequest, ToolAction,
@@ -638,7 +638,7 @@ pub fn tool_detail(input: &serde_json::Value, cwd: &str) -> String {
     detail.replace(&prefix, "")
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn from_oar_tool_action(vibevalley_oar::ToolAction) -> ToolAction {
         RunCommand, ReadFile, EditFile, Search, Web, Mcp, Wait, Other
     }
@@ -660,7 +660,7 @@ const CLOSED_NEXT_CACHE_CAPACITY: usize = 2048;
 pub struct Trajectory {
     host: Arc<dyn RuntimeHost>,
     open: Mutex<HashMap<String, Journal>>,
-    closed_next: vibevalley_kit::cache::Cache<String, i64>,
+    closed_next: v_core::cache::Cache<String, i64>,
     wake: Arc<Notify>,
     worker: Mutex<Option<(CancellationToken, TaskHandle<()>)>>,
 }
@@ -672,7 +672,7 @@ impl Trajectory {
         let t = Arc::new(Trajectory {
             host: host.clone(),
             open: Mutex::default(),
-            closed_next: vibevalley_kit::cache::Cache::new(CLOSED_NEXT_CACHE_CAPACITY),
+            closed_next: v_core::cache::Cache::new(CLOSED_NEXT_CACHE_CAPACITY),
             wake: wake.clone(),
             worker: Mutex::new(None),
         });

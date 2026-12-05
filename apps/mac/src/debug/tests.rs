@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use v_core::sync::Mutex;
+use v_net::ws::{WsFrame, WsStream};
 use vibevalley_env::home::{debug_json_path, read_debug_endpoint};
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_protocol::{
     HostVdpCallPayload, VDP_PROTOCOL_VERSION, VdpCommand, VdpError, VdpLogEntriesResult, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent,
     VdpRequest, VdpTarget, VdpTargetAttachParams, VdpTargetAttachResult, VdpTargetDetachParams, VdpTargetKind, VdpTargetListResult, VdpUiBounds,
@@ -228,7 +228,7 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     assert_eq!(info.token.len(), 64);
 
     // 2. Unauthenticated HTTP & WS requests are rejected with 401.
-    let client = vibevalley_kit::http::loopback_client();
+    let client = v_net::http::loopback_client();
     for path in ["/json/version", "/json/list", "/devtools"] {
         let resp = client.get(format!("{}{path}", info.http_url)).send().await.unwrap();
         assert_eq!(resp.status(), 401, "missing token on {path}");
@@ -253,12 +253,12 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     assert!(targets.iter().any(|t| t.id == "view:workbench" && t.kind == VdpTargetKind::View));
 
     // 5. WebSocket JSON-RPC round-trip: Target.list, Target.attach, Shell.getState, Shell.navigate, Log.enable + live events.
-    let mut ws = vibevalley_kit::ws::connect(info.ws_url_with_token()).connect().await.expect("connect WS");
+    let mut ws = v_net::ws::connect(info.ws_url_with_token()).connect().await.expect("connect WS");
 
     async fn rpc(ws: &mut WsStream, req: VdpRequest) -> vibevalley_protocol::VdpResponse {
         ws.send_text(serde_json::to_string(&req).unwrap()).await.unwrap();
         loop {
-            let frame = vibevalley_kit::task::timeout(Duration::from_secs(3), ws.recv())
+            let frame = v_core::task::timeout(Duration::from_secs(3), ws.recv())
                 .await
                 .expect("WS response timeout")
                 .expect("WS open")
@@ -331,11 +331,7 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     assert_eq!(unknown.code, VdpError::METHOD_NOT_FOUND);
 
     ws.send_text("{not-json").await.unwrap();
-    let parse_err_frame = vibevalley_kit::task::timeout(Duration::from_secs(3), ws.recv())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let parse_err_frame = v_core::task::timeout(Duration::from_secs(3), ws.recv()).await.unwrap().unwrap().unwrap();
     let WsFrame::Text(parse_err_text) = parse_err_frame else {
         panic!("expected text frame");
     };
@@ -366,11 +362,7 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
         height: Some(820.0),
     }));
 
-    let ev_frame = vibevalley_kit::task::timeout(Duration::from_secs(3), ws.recv())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let ev_frame = v_core::task::timeout(Duration::from_secs(3), ws.recv()).await.unwrap().unwrap().unwrap();
     let WsFrame::Text(ev_text) = ev_frame else {
         panic!("expected event text frame");
     };

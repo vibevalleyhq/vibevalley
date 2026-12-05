@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use vibevalley_kit::sync::Mutex;
+use v_core::sync::Mutex;
 use vibevalley_protocol::{ChannelChild, EntityKind, EntityLinkListRequest, Issue, NoteChild, PullSection, ResourceCaller, ResourceUri, Session, SessionChild};
 
 use crate::agent::runtime::Runtime;
@@ -34,7 +34,7 @@ pub enum ResourceReader<'a> {
     LocalReadOnly,
 }
 
-vibevalley_kit::mirror_enum!(
+v_core::mirror_enum!(
     fn static_resource_caller(ResourceReader<'_>) -> Option<ResourceCaller> {
         LocalReadOnly
     }

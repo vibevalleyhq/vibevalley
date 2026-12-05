@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::pin::Pin;
 
 use tokio::sync::Mutex as AsyncMutex;
+use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, Attachment, BizCode, EntityKind, EntityRef, NoteLinkRef, NoticeLevel};
 
 use crate::store_types::{ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow};

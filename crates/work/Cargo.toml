@@ -6,6 +6,8 @@ license.workspace = true
 description = "VibeValley's L1 work collaboration domain crate: workspace repositories & GitHub PR publishing, scheduled crons, external IM connectors, and channels/threads/mentions"
 
 [dependencies]
+v-core = { workspace = true }
+v-net = { workspace = true }
 base64 = { workspace = true }
 jiff = { workspace = true }
 regex = { workspace = true }
@@ -17,9 +19,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-core = { workspace = true }
 vibevalley-files = { workspace = true }
-vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net"] }
 vibevalley-protocol = { workspace = true }
 
 [dev-dependencies]

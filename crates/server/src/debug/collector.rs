@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
+use v_core::sync::{Mutex, RwLock};
 use vibevalley_core::{SliceMask, Transition};
-use vibevalley_kit::sync::{Mutex, RwLock};
 use vibevalley_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver};
 use vibevalley_protocol::{DebugCacheStat, DebugOverrideConfig, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTimelineQuery, Fact};
 
@@ -75,7 +75,7 @@ impl LaneState {
 
 pub struct DebugCollector {
     setting: Arc<Setting>,
-    clock: vibevalley_kit::time::SharedClock,
+    clock: v_core::time::SharedClock,
     lanes: Mutex<LaneState>,
     next_id: AtomicI64,
     in_flight: Mutex<HashMap<(String, String), Value>>,
@@ -83,7 +83,7 @@ pub struct DebugCollector {
 }
 
 impl DebugCollector {
-    pub fn new(setting: Arc<Setting>, clock: vibevalley_kit::time::SharedClock) -> Arc<Self> {
+    pub fn new(setting: Arc<Setting>, clock: v_core::time::SharedClock) -> Arc<Self> {
         Arc::new(Self {
             setting,
             clock,

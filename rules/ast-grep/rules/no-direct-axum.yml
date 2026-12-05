@@ -1,13 +1,14 @@
 id: no-direct-axum
 language: Rust
 severity: error
-message: "Direct `axum` usage is forbidden outside `crates/kit`; use `vibevalley_kit::web` instead."
+message: "Direct `axum` usage is forbidden outside `v/`; use `v_net::web` instead."
 note: "See docs/subsystems/kit.md for `kit::web::{Router, routing, extract, response, serve_graceful, TestServer}`."
 files:
+  - "v/**/*.rs"
   - "crates/**/*.rs"
   - "apps/**/*.rs"
 ignores:
-  - "crates/kit/**"
+  - "v/**"
 rule:
   any:
     - pattern: "use axum::$$$;"

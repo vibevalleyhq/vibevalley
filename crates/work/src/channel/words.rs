@@ -336,7 +336,7 @@ pub fn links_in(text: &str) -> Vec<String> {
 /// `privateAddress`: one only this computer, its network or its cloud
 /// reaches.
 pub fn private_address(ip: &std::net::IpAddr) -> bool {
-    vibevalley_kit::net::outbound::is_forbidden_ip(*ip)
+    v_net::net::outbound::is_forbidden_ip(*ip)
 }
 
 /// `reachable`: http(s), no credentials, not a local name, and every
@@ -418,7 +418,7 @@ pub fn embed_of(url: &str, html: &str) -> Option<Embed> {
 /// `readEmbed`: asynchronously reads a link's preview via DNS-pinned per-hop SSRF
 /// validation, or returns none when it cannot be read (not public, not a page, too slow, too big).
 pub async fn read_embed(link: &str) -> Option<Embed> {
-    let fetched = vibevalley_kit::net::outbound::PublicDownload::get_bytes_with_redirects(link, EMBED_TIMEOUT, BODY_MAX, REDIRECTS_MAX)
+    let fetched = v_net::net::outbound::PublicDownload::get_bytes_with_redirects(link, EMBED_TIMEOUT, BODY_MAX, REDIRECTS_MAX)
         .await
         .ok()?;
     if !fetched.media_type.contains("text/html") {
@@ -587,7 +587,7 @@ mod tests {
             "http://example.com/downgrade",
         ] {
             assert!(
-                vibevalley_kit::net::outbound::validate_public_redirect(&base, bad_redirect).is_err(),
+                v_net::net::outbound::validate_public_redirect(&base, bad_redirect).is_err(),
                 "redirect to {bad_redirect} must be rejected"
             );
         }

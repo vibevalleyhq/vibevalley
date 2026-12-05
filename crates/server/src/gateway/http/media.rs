@@ -2,10 +2,10 @@
 use super::auth::{ClientAuth, ClientQueryAuth};
 use super::shared::{FileRangeSpec, HttpEnvelope, HttpError, HttpResult, HttpState, is_media_input_uuid, serve_file_range};
 use std::{io, time::Duration};
-use vibevalley_kit::stream::{Stream, StreamExt};
-use vibevalley_kit::stream::{StreamReader, SyncIoBridge};
-use vibevalley_kit::web::sse::ReceiverStream;
-use vibevalley_kit::web::{
+use v_net::stream::{Stream, StreamExt};
+use v_net::stream::{StreamReader, SyncIoBridge};
+use v_net::web::sse::ReceiverStream;
+use v_net::web::{
     body::{Body, Bytes},
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -18,7 +18,7 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub(super) fn bounded_upload_stream(body: Body, max_bytes: u64, timeout: Duration) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static {
     let deadline = tokio::time::Instant::now() + timeout;
-    vibevalley_kit::stream::unfold((body.into_data_stream(), 0u64, false), move |(mut stream, mut seen, done)| async move {
+    v_net::stream::unfold((body.into_data_stream(), 0u64, false), move |(mut stream, mut seen, done)| async move {
         if done {
             return None;
         }
@@ -116,7 +116,7 @@ pub(super) async fn speech(State(state): State<HttpState>, ClientQueryAuth(_ctx)
     let gone = Gone(Some(claim.gone));
     let lines = ReceiverStream::new(claim.events).map(move |event| {
         let _keep = &gone;
-        Ok::<_, std::convert::Infallible>(vibevalley_kit::web::body::Bytes::from(format!("{event}\n")))
+        Ok::<_, std::convert::Infallible>(v_net::web::body::Bytes::from(format!("{event}\n")))
     });
     Ok((
         [
@@ -125,7 +125,7 @@ pub(super) async fn speech(State(state): State<HttpState>, ClientQueryAuth(_ctx)
             ("x-accel-buffering", "no"),
             ("x-content-type-options", "nosniff"),
         ],
-        vibevalley_kit::web::body::Body::from_stream(lines),
+        v_net::web::body::Body::from_stream(lines),
     )
         .into_response())
 }

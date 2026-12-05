@@ -184,7 +184,7 @@ impl BridgeHub {
             if let Ok(running) = running_rx.await {
                 let close_now = cx.update(|cx| cx.global_mut::<crate::serving::RunningServer>().install(running));
                 if let Some(running) = close_now {
-                    vibevalley_kit::rt::current_or_global_handle().spawn(async move { running.shutdown().await });
+                    v_core::rt::current_or_global_handle().spawn(async move { running.shutdown().await });
                 }
             }
         })

@@ -47,13 +47,13 @@ pub fn mono_fonts() -> Vec<String> {
 
 /// Lowercase hex SHA-256 digest of UTF-8 `text`.
 pub fn sha256_hex(text: &str) -> String {
-    vibevalley_kit::crypt::sha256_hex(text.as_bytes())
+    v_core::crypt::sha256_hex(text.as_bytes())
 }
 
 /// Generates `length` uniformly random bytes using OS CSPRNG entropy via `uuid::Uuid::new_v4`
 /// whitened with SHA-256, returned as lowercase hex.
 pub fn random_bytes_hex(length: usize) -> Result<String, String> {
-    use vibevalley_kit::crypt::{Digest as _, Sha256, hex_encode};
+    use v_core::crypt::{Digest as _, Sha256, hex_encode};
     if length == 0 || length > MAX_RANDOM_BYTES {
         return Err(format!("randomBytes length must be between 1 and {MAX_RANDOM_BYTES}"));
     }

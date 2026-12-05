@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Window};
+use v_core::git::{Branch, Commit, LineChanges, Repo, Status, Worktree};
 use vibevalley_files::{FsChange, Watcher};
-use vibevalley_git::{Branch, Commit, LineChanges, Repo, Status, Worktree};
 use vibevalley_workspace::ProjectId;
 
 use crate::hosted::frames;
@@ -81,7 +81,7 @@ impl Shell {
                                 let conflicts = s
                                     .entries
                                     .iter()
-                                    .filter(|e| e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted)
+                                    .filter(|e| e.index == v_core::git::Change::Conflicted || e.worktree == v_core::git::Change::Conflicted)
                                     .count();
                                 (s.entries.len(), conflicts, s.ahead, s.behind)
                             }
@@ -259,7 +259,7 @@ impl Shell {
                 } else {
                     repo.fetch_blocking().map_err(|e| e.to_string())?;
                 }
-                let now_ms = vibevalley_kit::time::now_ms();
+                let now_ms = v_core::time::now_ms();
                 Ok(now_ms)
             },
             move |s, result, cx| {
@@ -398,7 +398,7 @@ impl Shell {
         );
     }
 
-    pub(in crate::shell) fn git_op(&mut self, op: impl FnOnce(&Repo) -> vibevalley_git::Result<()> + Send + 'static, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn git_op(&mut self, op: impl FnOnce(&Repo) -> v_core::git::Result<()> + Send + 'static, cx: &mut Context<Self>) {
         let Some(id) = self.workspace.ws.active_id() else { return };
         let Some(root) = self.workspace.projects.get(&id).map(|p| p.repo_root.clone().unwrap_or(p.tree.root.clone())) else {
             return;
