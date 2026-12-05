@@ -47,7 +47,7 @@ import {
 } from "./chatHelpers";
 import { HashRefMenu } from "./HashRefMenu";
 import { MentionMenu } from "./MentionMenu";
-import { type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
+import { skillIconFor, type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
 import { SlashMenu } from "./SlashMenu";
 import { TelemetryPopover } from "./TelemetryPopover";
 
@@ -383,7 +383,7 @@ export function ChatComposer(props: {
                     }`}
                   >
                     <Icon
-                      name={part().kind === "skill" ? "idea" : part().kind === "issue" ? "issues" : "file"}
+                      name={part().kind === "skill" ? skillIconFor(part().label) : part().kind === "issue" ? "issues" : "file"}
                       size={12}
                       tone={part().kind === "skill" ? "accent" : "muted"}
                     />

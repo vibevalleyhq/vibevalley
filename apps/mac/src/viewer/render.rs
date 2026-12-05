@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Window, anchored, deferred, div, hsla, img, px,
-    uniform_list,
+    relative, uniform_list,
 };
 
 use crate::host::EditorTarget;
@@ -265,7 +265,9 @@ impl Render for FileViewer {
                     }),
                 ));
         let toolbar = if is_image {
-            let keep_visible = menu_open || self.toolbar.copied;
+            let keep_visible = menu_open || self.toolbar.copied || (self.image_zoom - 1.0).abs() > 0.01;
+            let zoom_pct = format!("{}%", (self.image_zoom * 100.0).round() as u32);
+            let hover = colors.hover;
             div()
                 .id("viewer-image-floating-bar")
                 .absolute()
@@ -278,7 +280,7 @@ impl Render for FileViewer {
                 .group_hover("image-stage", |s| s.opacity(1.0))
                 .child(
                     div()
-                        .max_w(px(640.0))
+                        .max_w(px(720.0))
                         .h(px(34.0))
                         .px(px(12.0))
                         .rounded(px(10.0))
@@ -318,6 +320,35 @@ impl Render for FileViewer {
                                         .text_color(colors.faint)
                                         .child(dir)
                                 })),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(2.0))
+                                .child(
+                                    icon_button("viewer-zoom-out", "minus", "Zoom out (⌘-)", false, &colors)
+                                        .on_click(cx.listener(|v, _, _, cx| v.zoom_out(cx))),
+                                )
+                                .child(
+                                    div()
+                                        .id("viewer-zoom-reset")
+                                        .h(px(22.0))
+                                        .px(px(6.0))
+                                        .rounded(px(4.0))
+                                        .flex()
+                                        .items_center()
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.0))
+                                        .text_color(colors.muted)
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(hover))
+                                        .child(zoom_pct)
+                                        .on_click(cx.listener(|v, _, _, cx| v.zoom_reset(cx))),
+                                )
+                                .child(icon_button("viewer-zoom-in", "add", "Zoom in (⌘+)", false, &colors).on_click(cx.listener(|v, _, _, cx| v.zoom_in(cx)))),
                         )
                         .child(toolbar_actions),
                 )
@@ -436,32 +467,36 @@ impl Render for FileViewer {
                 fallback_actions(cx),
                 &colors,
             ),
-            State::Image => div()
-                .id("viewer-image-canvas")
-                .size_full()
-                .bg(colors.surface)
-                .p(px(24.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|v, _, _, cx| {
-                        if v.image_context_menu.is_some() {
-                            v.set_image_context_menu(None, cx);
-                        }
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|v, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        v.set_editor_menu_open(false, cx);
-                        v.set_image_context_menu(Some(event.position), cx);
-                    }),
-                )
-                .child(img(self.path.clone()).size_full().object_fit(ObjectFit::Contain))
-                .into_any_element(),
+            State::Image => {
+                let zoom = self.image_zoom;
+                div()
+                    .id("viewer-image-canvas")
+                    .size_full()
+                    .overflow_hidden()
+                    .bg(colors.surface)
+                    .p(px(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, _, cx| {
+                            if v.image_context_menu.is_some() {
+                                v.set_image_context_menu(None, cx);
+                            }
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|v, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            v.set_editor_menu_open(false, cx);
+                            v.set_image_context_menu(Some(event.position), cx);
+                        }),
+                    )
+                    .child(img(self.path.clone()).w(relative(zoom)).h(relative(zoom)).object_fit(ObjectFit::Contain))
+                    .into_any_element()
+            }
             State::Text { lines, .. } if lines.is_empty() => state_card("Empty file", "This file has no content yet.".into(), None, false, Vec::new(), &colors),
             State::Text { .. } if is_html && self.html_mode == HtmlViewMode::Preview => {
                 if let Some(err) = &self.html_preview_error {
@@ -625,6 +660,22 @@ impl Render for FileViewer {
                     } else if v.image_context_menu.is_some() {
                         v.set_image_context_menu(None, cx);
                         cx.stop_propagation();
+                    }
+                } else if matches!(v.state, State::Image) && event.keystroke.modifiers.platform {
+                    match event.keystroke.key.as_str() {
+                        "=" | "+" => {
+                            v.zoom_in(cx);
+                            cx.stop_propagation();
+                        }
+                        "-" => {
+                            v.zoom_out(cx);
+                            cx.stop_propagation();
+                        }
+                        "0" => {
+                            v.zoom_reset(cx);
+                            cx.stop_propagation();
+                        }
+                        _ => {}
                     }
                 }
             }))

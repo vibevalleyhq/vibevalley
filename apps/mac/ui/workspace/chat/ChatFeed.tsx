@@ -35,6 +35,7 @@ import {
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
 import { PlanCard } from "./PlanCard";
+import { skillIconFor } from "./slash";
 import { CopyTextButton } from "./ToolPreviews";
 
 const AWAY_THRESHOLD_PX = 48;
@@ -71,7 +72,7 @@ function UserMessageParts(props: { readonly text: string; readonly cwd?: string 
                 }`}
               >
                 <Icon
-                  name={part().kind === "skill" ? "idea" : part().kind === "issue" ? "issues" : "file"}
+                  name={part().kind === "skill" ? skillIconFor(part().label) : part().kind === "issue" ? "issues" : "file"}
                   size={11}
                   tone={part().kind === "skill" ? "accent" : "muted"}
                 />

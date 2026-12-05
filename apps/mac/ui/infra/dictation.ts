@@ -77,6 +77,7 @@ export function createDictation(target: DictationTarget): Dictation {
   const rawRevert = signal<{ raw: string; caret: number } | undefined>(undefined);
   const id = crypto.randomUUID();
   let polling = false;
+  let starting = false;
   let closed = false;
   let applying = false;
 
@@ -137,15 +138,20 @@ export function createDictation(target: DictationTarget): Dictation {
     try {
       await call("stop");
     } catch (error) {
+      anchor.set(undefined);
+      since.set(undefined);
+      asr.set(idle);
       target.onProblem(reasonOf(error), false);
     }
   };
 
   const toggle = async () => {
+    if (starting) return;
     if (asr().phase !== "idle") {
       await stop(false);
       return;
     }
+    starting = true;
     rawRevert.set(undefined);
     const { start, end } = untracked(target.getSelection);
     const current = untracked(target.getText);
@@ -158,6 +164,8 @@ export function createDictation(target: DictationTarget): Dictation {
       anchor.set(undefined);
       since.set(undefined);
       target.onProblem(reasonOf(error), true);
+    } finally {
+      starting = false;
     }
   };
 
