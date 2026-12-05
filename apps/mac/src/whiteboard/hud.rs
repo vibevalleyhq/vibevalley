@@ -58,6 +58,17 @@ impl WhiteboardView {
         let sketch_on = self.controller.sketch_mode;
 
         let mut row = floating_pill(colors)
+            .children(ro.then(|| {
+                div()
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded(px(4.0))
+                    .bg(colors.hover)
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.muted)
+                    .child(if is_en { "Read-only" } else { "只读" })
+            }))
             .child(
                 div()
                     .text_size(px(11.5))

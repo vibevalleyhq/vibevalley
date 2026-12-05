@@ -664,6 +664,24 @@ impl Render for WhiteboardView {
                     }
                     return;
                 }
+                if e.keystroke.key == "escape" && (this.context_menu.is_some() || this.template_picker_open || this.export_menu_open) {
+                    this.context_menu = None;
+                    this.template_picker_open = false;
+                    this.export_menu_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                if e.keystroke.modifiers.platform && e.keystroke.key == "0" {
+                    this.run_action(BoardAction::ResetZoom, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if e.keystroke.modifiers.shift && (e.keystroke.key == "1" || e.keystroke.key == "!") {
+                    this.run_action(BoardAction::FitToContent, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if e.keystroke.key == "space" {
                     this.space_held = true;
                 }

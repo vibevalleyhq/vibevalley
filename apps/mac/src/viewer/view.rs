@@ -69,6 +69,13 @@ impl FileViewer {
         self.toolbar.copy_path(&self.path, cx, |v| &mut v.toolbar);
     }
 
+    pub(super) fn copy_mention(&mut self, cx: &mut Context<Self>) {
+        let mention = format!("@{}", self.path.to_string_lossy());
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(mention));
+        self.toolbar.copied = true;
+        cx.notify();
+    }
+
     pub(super) fn toggle_editor_menu(&mut self, was_open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.toolbar.toggle_editor_menu(was_open, &self.focus, window, cx, |v| &mut v.toolbar);
         self.sync_html_covered(cx);

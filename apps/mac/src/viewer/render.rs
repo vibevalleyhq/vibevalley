@@ -631,6 +631,12 @@ impl Render for FileViewer {
                                         v.zoom_reset(cx);
                                     }))
                                 }))
+                                .child(
+                                    row("img-ctx-copy-mention", "chat", "Copy @mention for chat").on_click(cx.listener(|v, _, _, cx| {
+                                        v.set_image_context_menu(None, cx);
+                                        v.copy_mention(cx);
+                                    })),
+                                )
                                 .child(row("img-ctx-copy", "copy", "Copy path").on_click(cx.listener(|v, _, _, cx| {
                                     v.set_image_context_menu(None, cx);
                                     v.copy_path(cx);
