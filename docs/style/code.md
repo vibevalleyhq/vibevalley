@@ -6,7 +6,7 @@
 
 - 格式交 oxfmt（160 列，`vite.config.ts`），lint 交 oxlint（`vp check --fix --deny-warnings`，钩子与 CI 警告均拦截）；Markdown 不排，表格写 `|---|`。
 - import 自动排五组：Node、第三方、`@vibevalley/*`、`#/`、同目录；文件说明注释放 import 上方；样式用 `design/tokens.json` 令牌 class（[apps/AGENTS.md](apps/AGENTS.md)）。
-- 分隔线与分段标题注释由 `vibevalley/no-comment-divider` 拦截；语义冗余注释由 `vpx scripts/audit/comment-review.ts` 初审（[理由](docs/subsystems/process.md#为什么这样)）。
+- 分隔线与分段标题注释由 `ward guard`（`ts-no-comment-divider`）拦截（[理由](docs/subsystems/process.md#为什么这样)）。
 
 ## 叫法
 
@@ -28,7 +28,7 @@
 
 ## 检查管着的写法
 
-- **三段式报错**：规则失败应写清「错在哪与原因 + `Fix:` 可直接照抄的改法 + `See` 仓库文件」（`scripts/audit/oxlint-plugin.ts` 的 `says`、`vite.config.ts` 的 `refused`、`oxlint-plugin.test.ts` 校验），能机械修复的提供自动修复。
+- **三段式报错**：规则失败应写清「错在哪与原因 + `Fix:` 可直接照抄的改法」（`v/ward/src/guard.rs`、`v/ward/src/ts_guard.rs` 与 `vite.config.ts`），能机械修复的提供自动修复。
 - **不应收窄 `as`**：外部值用 Schema/守卫，DOM 用 `instanceof`；确需断言应加 `// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- <原因>`。
 - **全局门、正则、不可变与循环 `await`**：全局属性仅在 `vite.config.ts` `{ door: true }` 门内声明（`vibevalley/global-doors`）；正则带 `u`；排序/倒序用 `toSorted`/`toReversed`；独立循环 `await` 改 `Promise.all`，应串行的写明原因。
 

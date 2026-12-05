@@ -1,6 +1,6 @@
 //! Pre-release squashed baseline schema for VibeValley (`vibevalley-store-sql`).
 //!
-//! Creates all 29 business tables, 2 `vibevalley-kit` mechanism tables
+//! Creates all 29 business tables, 2 `v-db` mechanism tables
 //! (`seq_counter`, `outbox_item`), their indexes, foreign keys, CHECK constraints,
 //! and backend-specific full-text search indexes (SQLite FTS5 + triggers / PostgreSQL GIN).
 //!

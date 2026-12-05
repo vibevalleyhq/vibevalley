@@ -1,5 +1,5 @@
 [alias]
-xtask = "run --package xtask --"
+ward = "run --package v-ward --bin ward --"
 
 [env]
 CARGO_FORK_AUTO_UPDATE = "0"

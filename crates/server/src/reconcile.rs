@@ -17,7 +17,7 @@ pub struct ReconcileEntry {
 /// Authoritative registry of table-level startup reconcilers.
 ///
 /// Every SQL table that transitions rows into `"claimed"` or `"processing"` MUST have a
-/// `locked_until` lease column and an entry here (enforced by the `xtask` ratchet).
+/// `locked_until` lease column and an entry here (enforced by `v-ward` `queue_reconcile`).
 pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[
     ReconcileEntry {
         table: "outbox_item",

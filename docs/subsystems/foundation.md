@@ -6,7 +6,7 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| Cargo/pnpm 工作区依赖边界、服务端扁平单数分层与 `xtask` 静态门禁 | 各包对外细节（各包 `README.md`）与业务规则（各子系统文档） |
+| Cargo/pnpm 工作区依赖边界、服务端扁平单数分层与 `v-ward` 静态门禁 | 各包对外细节（各包 `README.md`）与业务规则（各子系统文档） |
 | 契约真源生成（`crates/protocol` → `packages/protocol`）与双后端 SQL 底座 | 核心状态推流与路由（[核心状态](docs/subsystems/core.md)） |
 | 测试金字塔、词典（`crates/core`）与模型提示（`assets/`）分工 | 页面分层（[客户端](docs/subsystems/app.md)）、用语标准（[用语表](docs/README.md#用语)） |
 
@@ -14,7 +14,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `Cargo.toml`、`justfile`、`xtask/` | 工作区、门禁视图与零新依赖边界/棘轮/架构审计 |
+| `Cargo.toml`、`justfile`、`v/ward/`、`ward.toml`、`ward.lock` | 工作区、四角色治理引擎与声明式边界/棘轮/数目字水位 |
 | `pnpm-workspace.yaml`、`vite.config.ts`、`scripts/` | TS catalog、oxlint、生成器与文档/发版脚本 |
 | `v/`、`crates/protocol/`、`crates/store-sql/` | Ring 0 通用框架（[v](docs/subsystems/kit.md)）、契约源与双后端持久化服务 |
 | `crates/server/src/{app,router}.rs`、`crates/core/` | 不可变组合根、薄路由与中英双语词典 |
@@ -23,7 +23,7 @@
 
 ```mermaid
 flowchart TD
-  V["v/: core · net · db · vfs · term · oar · agent · shiki · pele · gfx · diorama"] --> L0["L0 Pure Core: crates/protocol · crates/core"]
+  V["v/: core · net · db · vfs · term · oar · agent · shiki · pele · gfx · diorama · ward"] --> L0["L0 Pure Core: crates/protocol · crates/core"]
   L0 --> L1["L1 Product Domains: note · media · agent · rich · whiteboard · workspace"]
   L1 --> L2["L2 Store: store-sql (sql_table! isolated)"]
   L2 --> L3["L3 Hosts: server (App -> Router -> Gateway) · cli · apps/mac"]
@@ -32,7 +32,7 @@ flowchart TD
 
 ## 模型和不变量
 
-- **四环与 L0–L4 无环 DAG**：服务端按基础设施 → 能力底座 → 深业务域（禁横向互赖）→ 助手装配 → `orchestration/` 组织；`gateway/` 禁导业务域；`create_app` 不可变装配，无运行时 handler `HashMap` 与晚绑定钩子（`xtask/src/boundaries.rs` 与 `arch_audit.rs` 强拦）。
+- **四环与 L0–L4 无环 DAG**：服务端按基础设施 → 能力底座 → 深业务域（禁横向互赖）→ 助手装配 → `orchestration/` 组织；`gateway/` 禁导业务域；`create_app` 不可变装配，无运行时 handler `HashMap` 与晚绑定钩子（`v/ward/src/guard.rs` 与 `ward.toml` 强拦）。
 - **进门解码一次**：HTTP、`HostOp`、文件与厂商响应在入口 serde 解码，门内禁传 `serde_json::Value`；密钥包入 `Secret`；对外拒绝用带 `bizCode` 的 `ApiError`，内部用 `thiserror` enum。
 - **共享运行时与确定性并发**：全进程共用 `v_core::rt`（禁 `pollster` 与异步内 `block_on`）；挂钟注入 `Clock`/`ManualClock`，4 个原子内核走 `just rust-loom`。
 
@@ -59,7 +59,7 @@ flowchart TD
 ## 为什么这样
 
 - **扁平单数装配 + `store-sql` 独占表定义**：目录直映无环 DAG，避免多层人工分组与分散查询难审计。
-- **零新依赖 `xtask`**：纯 `std` 词法分析保秒级编译，避免多套外部配置漂移。
+- **声明式预编译治理引擎 `v-ward`**：单遍持久索引 `.ward/index.v1` + 声明式 `ward.toml` + 单向收紧 `ward.lock`，消除脚本胶水与 N-API 进程开销。
 - **模型提示仅留中文**：省去双语提示调优与评测漂移。
 
 ## 怎么验证

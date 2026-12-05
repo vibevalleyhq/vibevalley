@@ -29,7 +29,7 @@
 
 ## 静态检查清单
 
-`scripts/audit/oxlint-plugin.ts` 注册以下规则（随 `vp check` 运行）：
+`nsh check` 编译器与 `ward guard`（[ts_guard.rs](v/ward/src/ts_guard.rs) 与 [ward.toml](ward.toml)）覆盖以下响应式与样式纪律：
 
 | 规则 | 拦截对象 | 改法 |
 |---|---|---|

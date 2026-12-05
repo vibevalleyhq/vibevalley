@@ -1,6 +1,6 @@
 # 通用应用框架（`v`）
 
-`v`（`v/{core,net,db,vfs,term,oar,agent,shiki,pele,gfx,diorama}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢运行时基础设施、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统与 2D/3D/排版渲染引擎。
+`v`（`v/{core,net,db,vfs,term,oar,agent,shiki,pele,gfx,diorama,ward}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢运行时基础设施、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统、2D/3D/排版渲染引擎与代码库治理引擎。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-入口位于顶层 `v/` 下 11 个独立包：`v-core`（内核/并发/文件/Git/音频）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（排版与图表）、`v-gfx`（2D Metal 栅格化与动画）与 `v-diorama`（3D 纸雕渲染）。
+入口位于顶层 `v/` 下 12 个独立包：`v-core`（内核/并发/文件/Git/音频）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（排版与图表）、`v-gfx`（2D Metal 栅格化与动画）、`v-diorama`（3D 纸雕渲染）与 `v-ward`（声明式四角色治理引擎）。
 
 ## 分层与停机顺序
 
@@ -25,9 +25,9 @@ flowchart LR
 
 ## 模型和不变量
 
-- **Ring 0 零业务依赖与编译隔离**：禁止依赖任何 `vibevalley-*` 业务包或 ORM 实体（`xtask/src/boundaries.rs` 强拦）；拆为 `v-core`/`v-net`/`v-db` 消除 Cargo feature 穿透重编。
+- **Ring 0 零业务依赖与编译隔离**：禁止依赖任何 `vibevalley-*` 业务包或 ORM 实体（`v/ward/src/guard.rs` 强拦）；拆为 `v-core`/`v-net`/`v-db` 消除 Cargo feature 穿透重编。
 - **提交钩子与同键 CAS 重试**：`v_db::tx` 仅在事务提交成功后按 FIFO 执行 `PostCommitHooks` 并返回合并 `DirtyMask`；`KeyLock<K>` 串行同键写者重折版本冲突。
-- **全仓原语收口**：`v/` 外禁止直调裸 `reqwest`/`axum`/`parking_lot`/`arc-swap`/`tokio::spawn`/`std::sync::Mutex` 等底层原语（由 `boundaries.rs`、`sgconfig.yml` 与 `clippy.toml` 守卫）。
+- **全仓原语收口**：`v/` 外禁止直调裸 `reqwest`/`axum`/`parking_lot`/`arc-swap`/`tokio::spawn`/`std::sync::Mutex` 等底层原语（由 `ward.toml` 与 `clippy.toml` 守卫）。
 
 ## 为什么这样
 

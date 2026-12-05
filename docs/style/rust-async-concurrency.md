@@ -54,6 +54,5 @@
 
 | 检查 | 守卫范围 | 命令 |
 |---|---|---|
-| [ratchets.rs](xtask/src/ratchets.rs) | 禁 `pollster`、`SERVER_BLOCK_ON_CEILING = 0`（仅 `main.rs`）、禁 `apps/mac/src` 用 `rt::handle`、`no-tokio-io-in-gpui-task`、零容忍区禁 `thread::sleep`、禁 `rich` 同步回退、`kit` 三条零天花板棘轮 | `just audit-ratchets` |
-| [boundaries.rs](xtask/src/boundaries.rs) | Ring 0 `kit` 三边界、服务端 `L0–L4` 无环 DAG、零破环 trait、脊柱与 `apps/mac/src` 不导具体业务域 | `just audit-boundaries` |
+| [guard.rs](v/ward/src/guard.rs) · [ward.toml](ward.toml) | 禁 `pollster`、`server_block_on = 0`（仅 `main.rs`）、禁 `apps/mac/src` 用 `rt::handle`、`no-tokio-io-in-gpui-task`、零容忍区禁 `thread::sleep`、禁 `rich` 同步回退、`v/` Ring 0 边界与服务端 `L0–L4` 无环 DAG | `just guard` |
 | Rust 全检 / Loom | `fmt`、`clippy -D warnings`、测试 / 4 个状态机内核穷举检验 | `just check --only rust` / `just rust-loom` |

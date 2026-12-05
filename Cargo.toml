@@ -12,6 +12,7 @@ members = [
   "v/pele",
   "v/gfx",
   "v/diorama",
+  "v/ward",
   "crates/protocol",
   "crates/env",
   "crates/core",
@@ -25,7 +26,6 @@ members = [
   "crates/server",
   "crates/cli",
   "apps/mac",
-  "xtask",
 ]
 exclude = ["apps/mac/ui"]
 
@@ -63,6 +63,7 @@ percent-encoding = "2.3.2"
 png = "0.18.1"
 proptest = "1.12.0"
 quick-xml = "0.42.0"
+quote = "1"
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
 resvg = { version = "0.48.1", default-features = false }
@@ -75,6 +76,7 @@ serde_json = { version = "1.0.154", features = ["raw_value"] }
 sha2 = "0.11.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "derive", "runtime-tokio"] }
 subtle = "2.6.1"
+syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 # Base crates carry one feature set for every member: a member adding its own forks every dependent crate into another build.
@@ -225,4 +227,13 @@ incremental = true
 inherits = "dev"
 opt-level = 2
 debug = false
+incremental = true
+
+[profile.ward]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+debug = false
+strip = "none"
 incremental = true

@@ -1,4 +1,0 @@
-ruleDirs:
-  - rules/ast-grep/rules
-testConfigs:
-  - testDir: rules/ast-grep/tests

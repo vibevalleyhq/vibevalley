@@ -7,7 +7,7 @@ description = "Open Agent Runtime (OAR) Rust implementation: Claude Code, Codex,
 
 [features]
 default = []
-# Test-only model checking (cargo xtask loom); never enable in release binaries.
+# Test-only model checking (just rust-loom); never enable in release binaries.
 loom = ["dep:loom", "v-core/loom"]
 
 [dependencies]
