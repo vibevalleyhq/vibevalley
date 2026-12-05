@@ -123,6 +123,7 @@ export function ChatComposer(props: {
   readonly swarmOpen: boolean;
   readonly onToggleSwarm: () => void;
   readonly telemetry: ChatTelemetry;
+  readonly lastTurnDurationMs?: number | undefined;
   /** The branch and worktree the chat works in, shown at the bottom left. */
   readonly branch?: ComposerBranch | undefined;
   readonly telemetryOpen: boolean;
@@ -768,17 +769,22 @@ export function ChatComposer(props: {
 
       <View testID="chat-composer-footer" class="flex-row items-center justify-between gap-2 overflow-hidden px-1">
         <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
+          <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
+        </View>
+        <View class="min-w-0 shrink flex-row items-center gap-1.5">
+          <If when={props.effectivePhase !== "working"}>
+            <Text testID="chat-composer-hints" class="min-w-0 shrink truncate text-right text-2xs text-faint">
+              {t("web.shell.chat.composerHints")}
+            </Text>
+          </If>
           <TelemetryPopover
             telemetry={props.telemetry}
             currentRuntime={props.currentRuntime}
+            lastTurnDurationMs={props.lastTurnDurationMs}
             open={props.telemetryOpen}
             onOpenChange={props.onTelemetryOpenChange}
           />
-          <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
         </View>
-        <Text testID="chat-composer-hints" class="min-w-0 max-w-1/2 shrink truncate text-right text-2xs text-faint">
-          {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
-        </Text>
       </View>
     </View>
   );

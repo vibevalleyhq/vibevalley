@@ -508,19 +508,27 @@ export function ChatFeed(props: {
                       )}
                     </If>
 
-                    <If when={variant(single().step, "type", "llm/usage")?.tokens?.costMicros}>
-                      {(cost) => (
-                        <View testID={`chat-turn-cost-${single().step.seq}`} class="flex-row items-center justify-end gap-2">
-                          <If when={formatHumanDuration(props.turnDurations?.get(single().step.seq))}>
-                            {(dur) => (
-                              <Text testID={`chat-turn-duration-${single().step.seq}`} class="text-2xs text-faint tabular-nums">
-                                {t("web.shell.chat.turnDuration", { duration: dur() })}
-                              </Text>
-                            )}
+                    <If when={variant(single().step, "type", "llm/usage")}>
+                      {(usage) => {
+                        const dur = () => formatHumanDuration(props.turnDurations?.get(usage().seq));
+                        const cost = () => usage().tokens?.costMicros;
+                        return (
+                          <If when={cost() !== undefined || dur() !== undefined}>
+                            <View testID={`chat-turn-cost-${usage().seq}`} class="flex-row items-center justify-end gap-2">
+                              <If when={dur()}>
+                                {(d) => (
+                                  <Text testID={`chat-turn-duration-${usage().seq}`} class="text-2xs text-faint tabular-nums">
+                                    {t("web.shell.chat.turnDuration", { duration: d() })}
+                                  </Text>
+                                )}
+                              </If>
+                              <If when={cost()}>
+                                {(c) => <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.turnCost", { cost: formatUsd(c()) })}</Text>}
+                              </If>
+                            </View>
                           </If>
-                          <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.turnCost", { cost: formatUsd(cost()) })}</Text>
-                        </View>
-                      )}
+                        );
+                      }}
                     </If>
 
                     <If when={variant(single().step, "type", "hook/notice")}>

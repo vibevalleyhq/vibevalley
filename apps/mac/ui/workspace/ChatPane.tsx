@@ -214,6 +214,11 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const shownSteps = computed(() => chat().visibleSteps);
   const deniedToolSeqs = computed(() => computeDeniedToolSeqs(shownSteps()));
   const turnDurations = computed(() => computeTurnDurations(shownSteps()));
+  const lastTurnDurationMs = computed(() => {
+    let last: number | undefined;
+    for (const ms of turnDurations().values()) last = ms;
+    return last;
+  });
   const mentionFiles = computed(() => {
     const projects = railFrame()?.projects ?? [];
     const currentProject = projects.find((p) => (cwd ? p.path === cwd : p.active)) ?? projects.find((p) => p.active);
@@ -947,6 +952,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         swarmOpen={swarmOpen()}
         onToggleSwarm={() => swarmOpen.set(!swarmOpen())}
         telemetry={telemetry()}
+        lastTurnDurationMs={lastTurnDurationMs()}
         branch={composerBranch()}
         telemetryOpen={telemetryOpen()}
         onTelemetryOpenChange={(open) => telemetryOpen.set(open)}

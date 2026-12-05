@@ -1,4 +1,4 @@
-import { computed, Scroll, Text, View, windowSize } from "nsh";
+import { Canvas, colorScheme, computed, Scroll, Text, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry } from "@vibevalley/protocol";
@@ -6,12 +6,14 @@ import type { ChatTelemetry } from "@vibevalley/protocol";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Popover } from "../../design/Popover";
 import { Bubble } from "../../design/Tip";
-import { formatTokens, formatUsd, type WorkspaceRuntimeOption } from "../chatSession";
+import { tone } from "../../design/tone";
+import { formatHumanDuration, formatTokens, formatUsd, type WorkspaceRuntimeOption } from "../chatSession";
 import { ContextBar } from "./ActivityWidgets";
 
 export function TelemetryPopover(props: {
   readonly telemetry: ChatTelemetry;
   readonly currentRuntime: WorkspaceRuntimeOption | undefined;
+  readonly lastTurnDurationMs?: number | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -46,13 +48,16 @@ export function TelemetryPopover(props: {
     return Math.min(100 - cachedBarPercent(), Math.round((tel.uncachedInput / tel.contextWindow) * 100));
   });
 
+  const displayPct = computed(() => Math.max(0, Math.min(100, showQuotaPill() ? (quotaPct() ?? 0) : props.telemetry.contextPct)));
+  const lastDuration = computed(() => formatHumanDuration(props.lastTurnDurationMs));
+
   return (
     <If when={hasTelemetry()}>
       <Popover
         open={props.open}
         onOpenChange={(e) => props.onOpenChange(e.open)}
         placement="top"
-        align="start"
+        align="end"
         offset={8}
         popupClass={`w-72 flex-col overflow-hidden rounded-xl border border-line bg-elevated p-2.5 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
         popupStyle={{ maxHeight: Math.min(420, Math.max(200, Math.round(windowSize().height * 0.7))) }}
@@ -68,27 +73,31 @@ export function TelemetryPopover(props: {
             }
             accessibilityLabel={props.open ? t("web.shell.chat.telemetryHide") : t("web.shell.chat.telemetryDetails")}
             accessibilityState={{ expanded: props.open }}
-            class={`h-6 shrink-0 flex-row items-center gap-1.5 rounded-full border border-line bg-side px-2 shadow-raise hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus ${
-              props.open ? "bg-selected" : ""
+            class={`size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover/60 focus-visible:outline-2 focus-visible:outline-focus ${
+              props.open ? "bg-selected opacity-100" : telemetryWarn() ? "opacity-90 hover:opacity-100" : "opacity-55 hover:opacity-100"
             }`}
           >
-            <If
-              when={showQuotaPill()}
-              else={
-                <ContextBar
-                  cached={cachedBarPercent()}
-                  uncached={uncachedBarPercent()}
-                  class="h-1.5 w-6 shrink-0 flex-row overflow-hidden rounded-full bg-selected"
-                />
-              }
-            >
-              <View class="h-1.5 w-6 shrink-0 overflow-hidden rounded-full bg-selected">
-                <View class={(quotaPct() ?? 100) <= 15 ? "h-full bg-wheat" : "h-full bg-accent"} style={{ width: `${quotaPct() ?? 0}%` }} />
-              </View>
-            </If>
-            <Text class={`text-2xs tabular-nums ${telemetryWarn() ? "text-warn-ink" : "text-muted"}`}>
-              {`${showQuotaPill() ? (quotaPct() ?? 0) : props.telemetry.contextPct}%`}
-            </Text>
+            <Canvas
+              class="shrink-0"
+              style={{ width: 14, height: 14 }}
+              draw={(cx) => {
+                colorScheme();
+                const frac = displayPct() / 100;
+                const start = -Math.PI / 2;
+                cx.lineWidth = 1.75;
+                cx.lineCap = "round";
+                cx.strokeStyle = tone("line");
+                cx.beginPath();
+                cx.arc(7, 7, 5, 0, Math.PI * 2);
+                cx.stroke();
+                if (frac > 0) {
+                  cx.strokeStyle = telemetryWarn() ? tone("wheat") : tone("muted");
+                  cx.beginPath();
+                  cx.arc(7, 7, 5, start, start + Math.PI * 2 * frac);
+                  cx.stroke();
+                }
+              }}
+            />
           </View>
         }
       >
@@ -147,7 +156,9 @@ export function TelemetryPopover(props: {
                 <View class="min-w-0 gap-0.5">
                   <Text class="truncate text-xs font-medium text-muted">{t("web.shell.chat.telemetryCacheTitle")}</Text>
                   <Text class="text-xs font-semibold text-ink tabular-nums">
-                    {t("web.shell.chat.telemetryTurns", { turns: props.telemetry.turns, tools: props.telemetry.toolCount })}
+                    {lastDuration() !== undefined
+                      ? `${t("web.shell.chat.telemetryTurns", { turns: props.telemetry.turns, tools: props.telemetry.toolCount })} · ${t("web.shell.chat.turnDuration", { duration: lastDuration() ?? "" })}`
+                      : t("web.shell.chat.telemetryTurns", { turns: props.telemetry.turns, tools: props.telemetry.toolCount })}
                   </Text>
                 </View>
                 <Text class="shrink-0 text-xs font-semibold text-ok-ink tabular-nums">
