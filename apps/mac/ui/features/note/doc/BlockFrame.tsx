@@ -1,8 +1,12 @@
 import { Text, View, type JSX, type ViewRef } from "nsh";
 
+import { t } from "@vibevalley/i18n";
+
 import { useDesignProbe } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Popover } from "../../../design/Popover";
+import { Bubble } from "../../../design/Tip";
 
 /** Why the content could not be drawn; the frame shows it in place of the content. */
 export interface BlockFrameFault {
@@ -108,5 +112,45 @@ export function BlockFrame(props: {
         )}
       </If>
     </View>
+  );
+}
+
+export function BlockEditPopover(props: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly testID: string;
+  readonly label?: string | undefined;
+  readonly icon?: "edit" | "filter" | undefined;
+  readonly framedTrigger?: boolean | undefined;
+  readonly popupClass?: string | undefined;
+  readonly children: JSX.Element;
+}) {
+  const label = () => props.label ?? t("web.note.doc.blockEdit");
+  return (
+    <Popover
+      open={props.open}
+      onOpenChange={(e) => props.onOpenChange(e.open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass={props.popupClass ?? "w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"}
+      trigger={
+        <View
+          role="button"
+          testID={props.testID}
+          accessibilityLabel={label()}
+          tooltip={<Bubble text={label()} />}
+          class={
+            props.framedTrigger === true
+              ? "rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
+              : "rounded-xs border border-transparent p-1 hover:bg-hover"
+          }
+        >
+          <Icon name={props.icon ?? "edit"} size={13} tone="muted" />
+        </View>
+      }
+    >
+      {props.children}
+    </Popover>
   );
 }

@@ -1,12 +1,9 @@
-import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type InputRef, type ScrollRef, type ViewRef } from "nsh";
-import { Input, MenuItem } from "nsh/base";
+import { cleanup, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type {
   DocBlock,
   DocView,
-  EntityKind,
-  EntityLink,
   EntityLinkListResult,
   Issue,
   IssueId,
@@ -15,76 +12,39 @@ import type {
   NoteCover,
   NoteId,
   NotePresence,
-  RelationKind,
   Suggestion,
   SuggestionId,
 } from "@vibevalley/protocol";
-import { issueId, noteId } from "@vibevalley/protocol/schema";
 
-import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
-import { IconButton } from "../../design/IconButton";
-import { EditSession, SelectionLayer } from "../../design/Layer";
+import { SelectionLayer } from "../../design/Layer";
 import { Pressable } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
-import { Menu } from "../../design/Menu";
-import { menuRowClass } from "../../design/MenuRow";
-import { motionClass, motionOff, popupTransition } from "../../design/motion";
+import { motionClass, motionOff } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
-import { toast } from "../../design/toasts";
 import { api, reasonOf } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { docListOrdinals } from "../../infra/rich";
 import { reportIgnored } from "../../infra/uiLogger";
 import { isVdpEnabled, useVdpNode } from "../../infra/vdpProbe";
-import { AiImageCard } from "./doc/AiImageCard";
 import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
 import { BlockDocContext, BlockItem, type BlockEditorProbeSnapshot, type BlockEditorTelemetryPatch, type FocusRequest } from "./doc/BlockItem";
-import { DocCoverBanner } from "./doc/DocCoverBanner";
 import {
-  type BlockDropTarget,
   type BlockFocusTarget,
   type BlockSuggestionDiff,
-  blocksToMarkdown,
   collectBlockIds,
-  collectBlocksByIdSet,
-  columnsOf,
   computeDocMutationOps,
   computeDocStats,
   computeSlideIndices,
-  deleteBlockById,
-  deleteSelectedBlocks,
-  duplicateBlockById,
-  duplicateSelectedBlocks,
   extractBlockSuggestions,
   extractTocEntries,
   findBlockById,
-  indentBlock,
-  insertBlockAfter,
-  insertBlockBefore,
   LocalDocUndoStack,
   makeBlockId,
-  mergeBlockBackward,
-  moveBlockById,
-  moveBlockToDropTarget,
-  moveSelectedBlocks,
-  neighborBlockId,
-  outdentBlock,
-  removeColumnAt,
   replaceBlockById,
-  replaceBlockWithManyById,
-  selectContiguousBlockIds,
-  slashCommandLabel,
-  splitBlockAtSelection,
-  splitListItem,
-  TURN_INTO_OPTIONS,
-  turnSelectedBlocksInto,
-  unstackColumnsById,
 } from "./doc/docOps";
 import { buildDocAnnotationIndex, type DocAnnotationRef } from "./doc/mediaAnnotationModel";
-import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
-import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
 import { useNoteSuggestions } from "./store";
 
 interface BlockBoxLayout {
@@ -117,105 +77,13 @@ interface BlockDocViewProps {
   readonly onOpenPresenter?: () => void;
 }
 
+import { createBlockDocPointerController, updateLayoutMap } from "./doc/blockDocDropTarget";
+import { createBlockDocMutations } from "./doc/blockDocHandlers";
+import { buildDocLightboxPictures, DocCoverTitleHeader } from "./doc/BlockDocHeader";
+import { DocBatchBar, DocLinksPanel, DocOutlineRail } from "./doc/BlockDocPanels";
+import { BlockDocPresenceOverlay } from "./doc/BlockDocPresenceOverlay";
+
 const SAVE_DEBOUNCE_MS = 350;
-
-function relationLabel(rel: RelationKind): string {
-  switch (rel) {
-    case "link":
-      return t("web.note.links.relation.link");
-    case "embed":
-      return t("web.note.links.relation.embed");
-    case "mentions":
-      return t("web.note.links.relation.mentions");
-    case "primary_thread":
-      return t("web.note.links.relation.primary_thread");
-    case "discusses":
-      return t("web.note.links.relation.discusses");
-    case "primary_project":
-      return t("web.note.links.relation.primary_project");
-    case "in_project":
-      return t("web.note.links.relation.in_project");
-    case "related":
-      return t("web.note.links.relation.related");
-    case "duplicate":
-      return t("web.note.links.relation.duplicate");
-    case "helper_session":
-      return t("web.note.links.relation.helper_session");
-  }
-}
-
-/** What a link row says when the server found no title for its other end: that end was deleted. Never its raw id. */
-function missingEntityLabel(kind: EntityKind): string {
-  switch (kind) {
-    case "note":
-      return t("web.note.links.missingNote");
-    case "issue":
-      return t("web.note.links.missingIssue");
-    case "channel":
-    case "project":
-    case "message":
-    case "session":
-    case "pull":
-      return t("web.note.links.missingEntity");
-  }
-}
-
-function LinkRowItem(props: {
-  readonly link: EntityLink;
-  readonly idPrefix: string;
-  readonly onOpenNote: (id: NoteId) => void;
-  readonly onOpenIssue: (id: IssueId) => void;
-}) {
-  const isOutgoing = () => props.idPrefix === "outgoing";
-  const entityKind = () => (isOutgoing() ? props.link.targetKind : props.link.sourceKind);
-  const entityId = () => (isOutgoing() ? props.link.targetId : props.link.sourceId);
-
-  return (
-    <View
-      role="button"
-      testID={`doc-link-${props.idPrefix}-${props.link.id}`}
-      onPress={() => {
-        if (entityKind() === "note") props.onOpenNote(noteId(entityId()));
-        else if (entityKind() === "issue") props.onOpenIssue(issueId(entityId()));
-      }}
-      class="flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-hover"
-    >
-      <Icon name={entityKind() === "note" ? "notes" : entityKind() === "channel" ? "chat" : "issues"} size={13} tone="muted" />
-      <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.link.title ? "text-ink" : "text-faint"}`}>
-        {props.link.title || missingEntityLabel(entityKind())}
-      </Text>
-      <If when={props.link.origin === "agent" ? props.link.reason : undefined}>
-        {(reason) => (
-          <View class="shrink-0 rounded-xs bg-side px-1.5 py-px">
-            <Text class="text-2xs text-muted">{t("web.note.links.agentDiscovered", { reason: reason() })}</Text>
-          </View>
-        )}
-      </If>
-      <Text class="shrink-0 text-2xs text-faint">{relationLabel(props.link.kind)}</Text>
-    </View>
-  );
-}
-
-function updateLayoutMap<T extends { readonly x: number; readonly y: number; readonly width: number; readonly height: number }>(
-  sig: { (): ReadonlyMap<string, T>; set(next: ReadonlyMap<string, T>): void },
-  id: string,
-  bounds: T,
-): boolean {
-  const prev = untracked(sig).get(id);
-  if (
-    prev &&
-    Math.abs(prev.x - bounds.x) <= 0.5 &&
-    Math.abs(prev.y - bounds.y) <= 0.5 &&
-    Math.abs(prev.width - bounds.width) <= 0.5 &&
-    Math.abs(prev.height - bounds.height) <= 0.5
-  ) {
-    return false;
-  }
-  const next = new Map(untracked(sig));
-  next.set(id, bounds);
-  sig.set(next);
-  return true;
-}
 
 export function BlockDocView(props: BlockDocViewProps) {
   const blocks = signal<readonly DocBlock[]>(untracked(() => props.docView?.blocks ?? []));
@@ -225,16 +93,25 @@ export function BlockDocView(props: BlockDocViewProps) {
   const highlightedBlockId = signal<string | undefined>(undefined);
   const selectedBlockIds = signal<ReadonlySet<string>>(new Set());
   const selectionAnchorId = signal<string | undefined>(undefined);
-  const pointerSelecting = signal<{ readonly anchorId: string; readonly active: boolean; readonly startY: number } | undefined>(undefined);
-  const draggingBlock = signal<{ readonly draggedId: string; readonly startX: number; readonly startY: number; readonly active: boolean } | undefined>(
-    undefined,
-  );
-  const dropTarget = signal<BlockDropTarget | undefined>(undefined);
-  const listPageOrigin = signal<{ readonly x: number; readonly y: number } | undefined>(undefined);
   const enteringStartIds = signal<ReadonlySet<string>>(new Set());
   const blockLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
   const nestedBlockLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
   const columnLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
+  let blocksListRef: ViewRef | undefined;
+  const embedded = () => props.embedded === true;
+  const pointer = createBlockDocPointerController({
+    blocks,
+    visibleBlocks: () => visibleBlocks(),
+    blockLayouts,
+    nestedBlockLayouts,
+    columnLayouts,
+    embedded,
+    getListRef: () => blocksListRef,
+    selectedBlockIds,
+    selectionAnchorId,
+    onSelectBlockPress: (blockId, shiftKey) => handleSelectBlockPress(blockId, shiftKey),
+    commitBlocks: (next) => commitBlocks(next),
+  });
   const dirty = signal(false);
   const saving = signal(false);
   const linksOpen = signal(true);
@@ -320,8 +197,6 @@ export function BlockDocView(props: BlockDocViewProps) {
 
   const telemetryHandler = handleEditorTelemetry;
 
-  const isReviewSlashIntent = (text: string): boolean => /\/(?:review(?:-table)?|zoucha|duibi|走查表?|对照)/iu.test(text);
-
   const materializeReviewTableForBlock = (targetBlockId: string) => {
     void api.note.base
       .create({ title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", parentId: props.note.id, announce: false })
@@ -372,9 +247,7 @@ export function BlockDocView(props: BlockDocViewProps) {
       caretResolvers.clear();
       selectedBlockIds.set(new Set());
       selectionAnchorId.set(undefined);
-      pointerSelecting.set(undefined);
-      draggingBlock.set(undefined);
-      dropTarget.set(undefined);
+      pointer.reset();
       enteringStartIds.set(new Set());
       blockLayouts.set(new Map());
       nestedBlockLayouts.set(new Map());
@@ -629,344 +502,41 @@ export function BlockDocView(props: BlockDocViewProps) {
     return Math.max(0, curBox.y - (prevBox.y + prevBox.height));
   };
 
-  const handlePasteMarkdownBlocks = (blockId: string, pastedBlocks: readonly DocBlock[], beforeText: string, afterText: string) => {
-    const cur = untracked(blocks);
-    const next = replaceBlockWithManyById(cur, blockId, pastedBlocks, { beforeText, afterText });
-    commitBlocks(next.blocks);
-    const targetFocusId = next.focusBlockId ?? pastedBlocks.at(-1)?.id ?? blockId;
-    requestFocus({ blockId: targetFocusId, caret: "end" });
-  };
+  const {
+    handlePasteMarkdownBlocks,
+    handleExtendSelection,
+    handleSelectBlockPress,
+    handleBatchMove,
+    handleBatchDuplicate,
+    handleBatchDelete,
+    handleBatchTurnInto,
+    handleBatchCopyMarkdown,
+    handleRemoveColumn,
+    handleUnstackColumns,
+    handleUpdateBlock,
+    handleInsertBefore,
+    handleInsertAfter,
+    handleSplitBlock,
+    handleSplitListItem,
+    handleIndentBlock,
+    handleMergeBackward,
+    handleAppendTail,
+    handleMoveBlock,
+    handleDuplicateBlock,
+    handleDeleteBlock,
+    handleFocusAdjacent,
+  } = createBlockDocMutations({
+    blocks,
+    dirty,
+    focusedBlockId,
+    selectedBlockIds,
+    selectionAnchorId,
+    commitBlocks,
+    requestFocus,
+    materializeReviewTableForBlock,
+    onAppendBlock: props.onAppendBlock,
+  });
 
-  const handleExtendSelection = (blockId: string, dir: "prev" | "next") => {
-    const cur = untracked(blocks);
-    const target = neighborBlockId(cur, blockId, dir);
-    if (target === undefined) return;
-    const anchor = untracked(selectionAnchorId) ?? blockId;
-    selectionAnchorId.set(anchor);
-    selectedBlockIds.set(selectContiguousBlockIds(cur, anchor, target));
-    requestFocus({ blockId: target, caret: dir === "prev" ? "end" : "start" });
-  };
-
-  const handleSelectBlockPress = (blockId: string, shiftKey: boolean) => {
-    const cur = untracked(blocks);
-    if (shiftKey) {
-      const anchor = untracked(selectionAnchorId) ?? untracked(focusedBlockId) ?? blockId;
-      selectionAnchorId.set(anchor);
-      selectedBlockIds.set(selectContiguousBlockIds(cur, anchor, blockId));
-      return;
-    }
-    const existing = untracked(selectedBlockIds);
-    if (existing.size === 1 && existing.has(blockId)) {
-      selectedBlockIds.set(new Set());
-      selectionAnchorId.set(undefined);
-      return;
-    }
-    selectionAnchorId.set(blockId);
-    selectedBlockIds.set(new Set([blockId]));
-  };
-
-  const handleBatchMove = (direction: "up" | "down") => {
-    const sel = untracked(selectedBlockIds);
-    if (sel.size === 0) return;
-    commitBlocks(moveSelectedBlocks(untracked(blocks), sel, direction));
-  };
-
-  const handleBatchDuplicate = () => {
-    const sel = untracked(selectedBlockIds);
-    if (sel.size === 0) return;
-    commitBlocks(duplicateSelectedBlocks(untracked(blocks), sel));
-  };
-
-  const handleBatchDelete = () => {
-    const sel = untracked(selectedBlockIds);
-    if (sel.size === 0) return;
-    const before = untracked(blocks);
-    const next = deleteSelectedBlocks(before, sel);
-    selectedBlockIds.set(new Set());
-    selectionAnchorId.set(undefined);
-    let after: readonly DocBlock[];
-    if (next.length === 0) {
-      const fresh: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
-      requestFocus({ blockId: fresh.id, caret: 0 });
-      after = [fresh];
-    } else {
-      after = next;
-    }
-    commitBlocks(after);
-    // Undo only while nothing else has changed the doc; a later edit makes the toast's snapshot stale.
-    toast(t("web.note.doc.batchDeleted", { n: sel.size }), "info", {
-      undo: () => {
-        if (untracked(blocks) === after) commitBlocks(before);
-      },
-    });
-  };
-
-  const handleBatchTurnInto = (type: Parameters<typeof turnSelectedBlocksInto>[2], opts?: Parameters<typeof turnSelectedBlocksInto>[3]) => {
-    const sel = untracked(selectedBlockIds);
-    if (sel.size === 0) return;
-    commitBlocks(turnSelectedBlocksInto(untracked(blocks), sel, type, opts));
-  };
-
-  const handleBatchCopyMarkdown = () => {
-    const sel = untracked(selectedBlockIds);
-    if (sel.size === 0) return;
-    const picked = collectBlocksByIdSet(untracked(blocks), sel);
-    const md = blocksToMarkdown(picked);
-    if (!md) return;
-    void Clipboard.write({ text: md });
-    toast(t("web.note.doc.batchCopyMd"));
-  };
-
-  const handleRemoveColumn = (columnsBlockId: string, colIdx: number) => {
-    commitBlocks(removeColumnAt(untracked(blocks), columnsBlockId, colIdx));
-  };
-
-  const handleUnstackColumns = (columnsBlockId: string) => {
-    commitBlocks(unstackColumnsById(untracked(blocks), columnsBlockId));
-  };
-
-  const refreshListPageOrigin = () => {
-    void blocksListRef?.measure().then((m) => {
-      if (!m) return;
-      const prev = untracked(listPageOrigin);
-      if (prev && Math.abs(prev.x - m.pagePosition.x) <= 0.5 && Math.abs(prev.y - m.pagePosition.y) <= 0.5) return;
-      listPageOrigin.set({ x: m.pagePosition.x, y: m.pagePosition.y });
-    });
-  };
-
-  const resolveListLocalPoint = (pagePosition: { readonly x: number; readonly y: number }): { readonly x: number; readonly y: number } | undefined => {
-    const origin = untracked(listPageOrigin);
-    if (!origin) return undefined;
-    return { x: pagePosition.x - origin.x, y: pagePosition.y - origin.y };
-  };
-
-  const findBlockAtLocalY = (ly: number): DocBlock | undefined => {
-    const vis = untracked(visibleBlocks);
-    if (vis.length === 0) return undefined;
-    const layouts = untracked(blockLayouts);
-    for (const b of vis) {
-      const box = layouts.get(b.id);
-      if (box && ly >= box.y && ly <= box.y + box.height) return b;
-    }
-    const first = vis[0];
-    const firstBox = first !== undefined ? layouts.get(first.id) : undefined;
-    if (first !== undefined && firstBox && ly < firstBox.y) return first;
-    return vis.at(-1);
-  };
-
-  const computeDropTargetAtPoint = (draggedId: string, pagePos: { readonly x: number; readonly y: number }): BlockDropTarget | undefined => {
-    const local = resolveListLocalPoint(pagePos);
-    if (!local) return undefined;
-    const vis = untracked(visibleBlocks);
-    const layouts = untracked(blockLayouts);
-    let draggedIsColumns = false;
-    const draggedFound = findBlockById(untracked(blocks), draggedId);
-    if (draggedFound?.type === "columns") draggedIsColumns = true;
-    const childMap = untracked(nestedBlockLayouts);
-    // Each child's box is relative to its parent's children list (`<id>:children`), which sits in the parent's own box.
-    const hitChildList = (children: readonly DocBlock[], listTop: number): BlockDropTarget | undefined => {
-      for (const child of children) {
-        if (child.id === draggedId) continue;
-        const childBox = childMap.get(child.id);
-        if (!childBox) continue;
-        const childTop = listTop + childBox.y;
-        if (local.y < childTop || local.y > childTop + childBox.height) continue;
-        return (
-          hitNestedChildren(child, childTop) ??
-          (local.y < childTop + childBox.height * 0.5 ? { kind: "before", targetBlockId: child.id } : { kind: "after", targetBlockId: child.id })
-        );
-      }
-      return undefined;
-    };
-    const hitNestedChildren = (parent: DocBlock, parentTop: number): BlockDropTarget | undefined => {
-      if (parent.collapsed === true || parent.type === "columns") return undefined;
-      const list = childMap.get(`${parent.id}:children`);
-      return list ? hitChildList(parent.children ?? [], parentTop + list.y) : undefined;
-    };
-
-    for (const b of vis) {
-      const box = layouts.get(b.id);
-      if (!box) continue;
-      if (local.y < box.y - 4 || local.y > box.y + box.height + 4) continue;
-      if (b.id === draggedId) return undefined;
-
-      if (b.type === "columns" && !draggedIsColumns) {
-        if (local.y <= box.y + 8) return { kind: "before", targetBlockId: b.id };
-        if (local.y >= box.y + box.height - 8) return { kind: "after", targetBlockId: b.id };
-        const cols = columnsOf(b);
-        const ratioOf = (col: DocBlock) => Math.max(0.2, col.type === "column" ? (col.widthRatio ?? 1) : 1);
-        const contentLeft = box.x + (embedded() ? 0 : 44);
-        const contentWidth = Math.max(120, box.width - (embedded() ? 0 : 44));
-        const totalRatio = cols.reduce((acc, c) => acc + ratioOf(c), 0);
-        const colMap = untracked(columnLayouts);
-        let cursorX = contentLeft;
-        for (let i = 0; i < cols.length; i += 1) {
-          const col = cols[i];
-          if (col === undefined) continue;
-          const w = (contentWidth * ratioOf(col)) / Math.max(0.2, totalRatio);
-          if (local.x <= cursorX + w || i === cols.length - 1) {
-            const colBox = colMap.get(col.id);
-            if (colBox) {
-              const hit = hitChildList(col.children ?? [], box.y + colBox.y);
-              if (hit) return hit;
-            }
-            return { kind: "into-column", columnId: col.id };
-          }
-          cursorX += w;
-        }
-      }
-
-      if (b.type !== "columns" && (b.children ?? []).length > 0) {
-        const hit = hitNestedChildren(b, box.y);
-        if (hit) return hit;
-      }
-
-      if (!draggedIsColumns && b.type !== "columns") {
-        const contentLeft = box.x + (embedded() ? 0 : 36);
-        const rightEdge = box.x + box.width;
-        if (local.x >= contentLeft && local.x <= contentLeft + 24) {
-          return { kind: "column-left", targetBlockId: b.id };
-        }
-        if (local.x >= rightEdge - 24 && local.x <= rightEdge + 8) {
-          return { kind: "column-right", targetBlockId: b.id };
-        }
-      }
-
-      return local.y < box.y + box.height * 0.5 ? { kind: "before", targetBlockId: b.id } : { kind: "after", targetBlockId: b.id };
-    }
-
-    const first = vis[0];
-    const last = vis.at(-1);
-    const firstBox = first !== undefined ? layouts.get(first.id) : undefined;
-    if (first !== undefined && firstBox && local.y < firstBox.y && first.id !== draggedId) {
-      return { kind: "before", targetBlockId: first.id };
-    }
-    if (last !== undefined && last.id !== draggedId) {
-      return { kind: "after", targetBlockId: last.id };
-    }
-    return undefined;
-  };
-
-  const handleStartDragBlock = (blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => {
-    if (shiftKey) {
-      handleSelectBlockPress(blockId, true);
-      return;
-    }
-    refreshListPageOrigin();
-    draggingBlock.set({ draggedId: blockId, startX: pagePosition.x, startY: pagePosition.y, active: false });
-    dropTarget.set(undefined);
-  };
-
-  const handleUpdateBlock = (id: string, next: DocBlock) => {
-    const cur = untracked(blocks);
-    const prevBlock = findBlockById(cur, id);
-    const typeChanged = prevBlock !== undefined && prevBlock.type !== next.type;
-    commitBlocks(replaceBlockById(cur, id, () => next));
-    if (prevBlock?.type === "prose" && next.type === "baseEmbed" && next.noteId === "" && isReviewSlashIntent(prevBlock.text)) {
-      materializeReviewTableForBlock(next.id);
-    }
-    if (typeChanged && untracked(focusedBlockId) === id) {
-      requestFocus({ blockId: next.id, caret: "end" });
-    }
-  };
-
-  const handleInsertBefore = (beforeId: string, newBlock: DocBlock) => {
-    const next = insertBlockBefore(untracked(blocks), beforeId, newBlock);
-    requestFocus({ blockId: newBlock.id, caret: "start" });
-    commitBlocks(next);
-  };
-
-  const handleInsertAfter = (afterId: string, newBlock: DocBlock) => {
-    const cur = untracked(blocks);
-    const afterBlock = findBlockById(cur, afterId);
-    const next = insertBlockAfter(cur, afterId, newBlock);
-    requestFocus({ blockId: newBlock.id, caret: "start" });
-    commitBlocks(next);
-    if (afterBlock?.type === "prose" && newBlock.type === "baseEmbed" && newBlock.noteId === "" && isReviewSlashIntent(afterBlock.text)) {
-      materializeReviewTableForBlock(newBlock.id);
-    }
-  };
-
-  const handleSplitBlock = (id: string, selStart: number, selEnd: number) => {
-    const res = splitBlockAtSelection(untracked(blocks), id, selStart, selEnd);
-    if (!res) return;
-    requestFocus(res.focus);
-    commitBlocks(res.blocks);
-  };
-
-  const handleSplitListItem = (id: string, beforeMarkdown: string, afterMarkdown: string) => {
-    const res = splitListItem(untracked(blocks), id, beforeMarkdown, afterMarkdown);
-    if (!res) return;
-    requestFocus(res.focus);
-    commitBlocks(res.blocks);
-  };
-
-  const handleIndentBlock = (id: string, outdent: boolean) => {
-    const cur = untracked(blocks);
-    const next = outdent ? outdentBlock(cur, id) : indentBlock(cur, id);
-    if (!next) return;
-    requestFocus({ blockId: id, caret: "end" });
-    commitBlocks(next);
-  };
-
-  const handleMergeBackward = (id: string) => {
-    const res = mergeBlockBackward(untracked(blocks), id);
-    if (!res) return;
-    if (res.blocks.length === 0) {
-      const fresh: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
-      requestFocus({ blockId: fresh.id, caret: 0 });
-      commitBlocks([fresh]);
-      return;
-    }
-    commitBlocks(res.blocks);
-    requestFocus(res.focus);
-  };
-
-  const handleAppendTail = () => {
-    const cur = untracked(blocks);
-    const tailId = cur.at(-1)?.id;
-    const newBlock: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
-    const next = insertBlockAfter(cur, tailId, newBlock);
-    requestFocus({ blockId: newBlock.id, caret: "start" });
-    blocks.set(next);
-    if (props.onAppendBlock && !untracked(dirty)) {
-      void props.onAppendBlock(newBlock, tailId);
-    } else {
-      commitBlocks(next);
-    }
-  };
-
-  const handleMoveBlock = (id: string, direction: "up" | "down") => {
-    commitBlocks(moveBlockById(untracked(blocks), id, direction));
-  };
-
-  const handleDuplicateBlock = (id: string) => {
-    commitBlocks(duplicateBlockById(untracked(blocks), id));
-  };
-
-  const handleDeleteBlock = (id: string) => {
-    const cur = untracked(blocks);
-    const prevId = neighborBlockId(cur, id, "prev");
-    const next = deleteBlockById(cur, id);
-    if (next.length === 0) {
-      const fresh: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
-      requestFocus({ blockId: fresh.id, caret: 0 });
-      commitBlocks([fresh]);
-      return;
-    }
-    commitBlocks(next);
-    if (prevId !== undefined) requestFocus({ blockId: prevId, caret: "end" });
-  };
-
-  const handleFocusAdjacent = (id: string, dir: "prev" | "next") => {
-    const target = neighborBlockId(untracked(blocks), id, dir);
-    if (target !== undefined) {
-      requestFocus({ blockId: target, caret: dir === "prev" ? "end" : "start" });
-    }
-  };
-
-  const titleFocused = signal(false);
-  let titleInput: InputRef | undefined;
   const commitTitleRename = () => {
     const trimmed = untracked(titleDraft).trim();
     if (trimmed && trimmed !== props.note.title) {
@@ -1014,10 +584,7 @@ export function BlockDocView(props: BlockDocViewProps) {
     return props.onCreateIssueFromBlock(`[#${ann.number}] ${ann.title}`, blockId);
   };
 
-  const outgoingCount = () => props.links?.outgoing.length ?? 0;
-  const backlinksCount = () => props.links?.backlinks.length ?? 0;
   let docRootRef: ViewRef | undefined;
-  let blocksListRef: ViewRef | undefined;
   useVdpNode({ testId: "note-block-doc-view", role: "region", getRef: () => docRootRef });
   useVdpNode({ testId: "doc-blocks-list", role: "list", getRef: () => blocksListRef });
   useVdpNode({
@@ -1032,222 +599,61 @@ export function BlockDocView(props: BlockDocViewProps) {
     return blk !== undefined && blk.type === "media" ? blk.src : "";
   });
   const lightboxMediaResolvedSrc = useResolvedNoteMediaSrc(lightboxMediaRawSrc, () => props.note.id);
-  const lightboxPictures = computed((): readonly Picture[] => {
-    const mediaId = lightboxMediaBlockId();
-    if (mediaId !== undefined) {
-      const blk = findBlockById(blocks(), mediaId);
-      if (blk !== undefined && blk.type === "media" && blk.src.trim() !== "") {
-        const resolved = lightboxMediaResolvedSrc() ?? blk.src;
-        return [
-          {
-            src: resolved,
-            name: blk.caption || blk.src,
-            renderOverlay: (frame) => {
-              const liveBlk = () => {
-                const found = findBlockById(blocks(), mediaId);
-                return found?.type === "media" ? found : undefined;
-              };
-              const liveAnns = () => liveBlk()?.annotations ?? [];
-              return (
-                <MediaAnnotationOverlay
-                  scopeId={`lb-${mediaId}`}
-                  annotations={liveAnns()}
-                  containerWidth={frame().width}
-                  containerHeight={frame().height}
-                  naturalWidth={frame().naturalWidth}
-                  naturalHeight={frame().naturalHeight}
-                  showOverlay
-                  unresolvedOnly={false}
-                  selectedId={activeAnnotationLink()?.annotationId}
-                  issues={props.issues}
-                  onSelect={(annId) => {
-                    const found = annId !== undefined ? liveAnns().find((a) => a.id === annId) : undefined;
-                    handleSelectAnnotation(mediaId, annId, found?.baseRowId);
-                  }}
-                  onChange={(next) => {
-                    const current = liveBlk();
-                    if (current !== undefined) handleUpdateBlock(mediaId, { ...current, annotations: [...next] });
-                  }}
-                  onOpenIssue={props.onOpenIssue}
-                  onCreateIssue={props.onCreateIssueFromBlock ? (ann) => handleCreateIssueFromAnnotation(ann, mediaId) : undefined}
-                  onJumpToBaseRow={(rowId, annId) => {
-                    lightboxMediaBlockId.set(undefined);
-                    handleJumpToBaseRow(rowId, annId);
-                  }}
-                />
-              );
-            },
-          },
-        ];
-      }
-    }
-    const pic = lightboxPicture();
-    return pic !== undefined ? [pic] : [];
-  });
+  const lightboxPictures = computed((): readonly Picture[] =>
+    buildDocLightboxPictures({
+      mediaBlockId: lightboxMediaBlockId(),
+      resolvedSrc: lightboxMediaResolvedSrc(),
+      fallbackPicture: lightboxPicture(),
+      blocks,
+      selectedAnnotationId: () => activeAnnotationLink()?.annotationId,
+      issues: () => props.issues,
+      canCreateIssue: props.onCreateIssueFromBlock !== undefined,
+      onSelectAnnotation: handleSelectAnnotation,
+      onUpdateBlock: handleUpdateBlock,
+      onOpenIssue: props.onOpenIssue,
+      onCreateIssueFromAnnotation: handleCreateIssueFromAnnotation,
+      onJumpToBaseRow: handleJumpToBaseRow,
+      onCloseMediaLightbox: () => lightboxMediaBlockId.set(undefined),
+    }),
+  );
 
-  const embedded = () => props.embedded === true;
   // Blocks start their text 44px in (BlockItem's pl-11, the drag gutter); the title and the rows around them start there too.
   const contentInsetClass = () => (embedded() ? "" : "pl-11");
   const bodyContent = (
     <>
-      <If when={!embedded()}>
-        <DocCoverBanner
-          note={effectiveNote()}
-          onOpenAiImage={() => aiImagePromptState.set({ afterBlockId: undefined, defaultSetAsCover: true })}
-          onCoverUpdated={(next) => coverOverride.set({ cover: next })}
-        />
+      <DocCoverTitleHeader
+        note={props.note}
+        effectiveNote={effectiveNote()}
+        embedded={embedded()}
+        contentInsetClass={contentInsetClass()}
+        titleDraft={titleDraft()}
+        onTitleDraftChange={(next) => titleDraft.set(next)}
+        onCommitTitleRename={commitTitleRename}
+        saveError={saveError()}
+        dirty={dirty()}
+        saving={saving()}
+        onFlushSave={() => void flushSave()}
+        slideCount={stats().slideCount}
+        onOpenPresenter={props.onOpenPresenter}
+        aiImagePromptState={aiImagePromptState()}
+        onOpenAiCover={() => aiImagePromptState.set({ afterBlockId: undefined, defaultSetAsCover: true })}
+        onDismissAiImage={() => aiImagePromptState.set(undefined)}
+        onCoverUpdated={(next) => coverOverride.set({ cover: next })}
+      />
 
-        <View class="mb-2 flex-row items-center justify-between gap-3 pl-11 pr-1">
-          <EditSession
-            active={titleFocused()}
-            name="doc-title"
-            inside={() => titleInput}
-            onCommit={() => {
-              commitTitleRename();
-              titleInput?.blur();
-            }}
-            onCancel={() => {
-              titleDraft.set(untracked(() => props.note.title));
-              titleInput?.blur();
-            }}
-          />
-          <Input
-            ref={(el) => {
-              titleInput = el;
-            }}
-            testID="doc-title-input"
-            accessibilityLabel={t("web.note.page.title")}
-            value={titleDraft()}
-            placeholder={t("web.note.page.title")}
-            multiline
-            scrollbar={false}
-            submitBehavior="submit"
-            onChange={(e) => titleDraft.set(e.value)}
-            onSubmit={commitTitleRename}
-            onFocus={() => titleFocused.set(true)}
-            onBlur={() => titleFocused.set(false)}
-            class="min-w-0 flex-1 bg-transparent px-0 text-3xl font-bold leading-tight text-ink placeholder:text-faint"
-          />
-          <View class="shrink-0 flex-row items-center gap-2">
-            <If
-              when={saveError()}
-              else={
-                <If when={dirty() || saving()}>
-                  <Text testID="doc-save-status" class="text-2xs text-faint">
-                    {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
-                  </Text>
-                </If>
-              }
-            >
-              {(err) => (
-                <View testID="doc-save-error" class="flex-row items-center gap-1.5">
-                  <Text class="max-w-44 truncate text-2xs text-berry">{err()}</Text>
-                  <Button size="compact" icon="retry" testID="doc-save-retry" onPress={() => void flushSave()}>
-                    {t("web.base.dashboard.retro.retry")}
-                  </Button>
-                </View>
-              )}
-            </If>
-            <If when={stats().slideCount > 1 && props.onOpenPresenter !== undefined}>
-              {/* An icon, not a labelled button: a label here pushed the title's last character onto a line of its own. */}
-              <IconButton icon="present" size={16} label={t("web.note.doc.presenter")} testid="doc-presenter-btn" onClick={() => props.onOpenPresenter?.()} />
-            </If>
-          </View>
-        </View>
-      </If>
-
-      <If when={aiImagePromptState()}>
-        {(aiState) => (
-          <View class={`pr-1 ${contentInsetClass()}`}>
-            <AiImageCard
-              note={effectiveNote()}
-              afterBlockId={aiState().afterBlockId}
-              defaultSetAsCover={aiState().defaultSetAsCover}
-              onImported={(res) => {
-                if (res.cover !== undefined) coverOverride.set({ cover: res.cover });
-              }}
-              onDismiss={() => aiImagePromptState.set(undefined)}
-            />
-          </View>
-        )}
-      </If>
-
-      <If when={selectedBlockIds().size > 0}>
-        <View
-          testID="doc-batch-bar"
-          class={`flex-row flex-wrap items-center justify-between gap-2 rounded-lg border border-line-strong bg-elevated px-2.5 py-1.5 shadow-float ${contentInsetClass()}`}
-        >
-          <View class="flex-row items-center gap-2">
-            <Text testID="doc-batch-count" class="text-xs font-semibold text-ink">
-              {t("web.note.doc.batchSelected", { n: selectedBlockIds().size })}
-            </Text>
-          </View>
-          <View class="flex-row flex-wrap items-center gap-1">
-            <Button size="compact" tone="quiet" icon="moveUp" testID="doc-batch-move-up" onPress={() => handleBatchMove("up")}>
-              {t("web.note.doc.batchMoveUp")}
-            </Button>
-            <Button size="compact" tone="quiet" icon="moveDown" testID="doc-batch-move-down" onPress={() => handleBatchMove("down")}>
-              {t("web.note.doc.batchMoveDown")}
-            </Button>
-            <Button size="compact" tone="quiet" icon="copy" testID="doc-batch-duplicate" onPress={handleBatchDuplicate}>
-              {t("web.note.doc.batchDuplicate")}
-            </Button>
-            <Menu
-              placement="bottom"
-              align="start"
-              offset={4}
-              popupClass={`min-w-44 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
-              popupStartingClass={popupTransition("opacity-0")}
-              popupEndingClass={popupTransition("opacity-0")}
-              trigger={
-                <View
-                  role="button"
-                  testID="doc-batch-turn-into"
-                  class="h-6 flex-row items-center gap-1 rounded-md border border-line bg-page px-2 hover:bg-hover"
-                >
-                  <Icon name="edit" size={12} tone="muted" />
-                  <Text class="text-xs text-ink">{t("web.note.doc.turnInto")}</Text>
-                </View>
-              }
-            >
-              <Scroll class="max-h-72" contentClass="gap-0.5">
-                <Each of={TURN_INTO_OPTIONS} key={(opt) => opt.key}>
-                  {(opt) => (
-                    <MenuItem
-                      testID={`doc-batch-turn-${opt().key}`}
-                      onSelect={() =>
-                        handleBatchTurnInto(opt().type, {
-                          ...(opt().headingLevel !== undefined ? { headingLevel: opt().headingLevel } : {}),
-                        })
-                      }
-                      class={menuRowClass}
-                    >
-                      <Icon name={opt().icon} size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
-                    </MenuItem>
-                  )}
-                </Each>
-              </Scroll>
-            </Menu>
-            <Button size="compact" tone="quiet" icon="copy" testID="doc-batch-copy-md" onPress={handleBatchCopyMarkdown}>
-              {t("web.note.doc.batchCopyMd")}
-            </Button>
-            <Button size="compact" tone="danger" icon="delete" testID="doc-batch-delete" onPress={handleBatchDelete}>
-              {t("web.note.doc.batchDelete")}
-            </Button>
-            <Button
-              size="compact"
-              tone="quiet"
-              icon="close"
-              testID="doc-batch-clear"
-              onPress={() => {
-                selectedBlockIds.set(new Set());
-                selectionAnchorId.set(undefined);
-              }}
-            />
-          </View>
-        </View>
-      </If>
+      <DocBatchBar
+        selectedCount={selectedBlockIds().size}
+        insetClass={contentInsetClass()}
+        onMove={handleBatchMove}
+        onDuplicate={handleBatchDuplicate}
+        onTurnInto={handleBatchTurnInto}
+        onCopyMarkdown={handleBatchCopyMarkdown}
+        onDelete={handleBatchDelete}
+        onClear={() => {
+          selectedBlockIds.set(new Set());
+          selectionAnchorId.set(undefined);
+        }}
+      />
 
       <If
         when={visibleBlocks().length > 0}
@@ -1267,65 +673,10 @@ export function BlockDocView(props: BlockDocViewProps) {
       >
         <View
           class="relative w-full min-w-0"
-          onPressDown={(e) => {
-            if (untracked(draggingBlock)) return;
-            refreshListPageOrigin();
-            const local = resolveListLocalPoint(e.pagePosition);
-            if (!local) return;
-            const hit = findBlockAtLocalY(local.y);
-            if (!hit) return;
-            if (e.modifiers.shift) {
-              handleSelectBlockPress(hit.id, true);
-              return;
-            }
-            pointerSelecting.set({ anchorId: hit.id, active: false, startY: e.pagePosition.y });
-          }}
-          onMouseMove={(e) => {
-            const drag = untracked(draggingBlock);
-            if (drag) {
-              const movedDist = Math.hypot(e.pagePosition.x - drag.startX, e.pagePosition.y - drag.startY);
-              if (!drag.active && movedDist >= 4) {
-                draggingBlock.set({ ...drag, active: true });
-              }
-              if (drag.active || movedDist >= 4) {
-                dropTarget.set(computeDropTargetAtPoint(drag.draggedId, e.pagePosition));
-              }
-              return;
-            }
-            const selDrag = untracked(pointerSelecting);
-            if (selDrag) {
-              if (!selDrag.active && Math.abs(e.pagePosition.y - selDrag.startY) >= 12) {
-                pointerSelecting.set({ ...selDrag, active: true });
-              }
-              if (selDrag.active || Math.abs(e.pagePosition.y - selDrag.startY) >= 12) {
-                const local = resolveListLocalPoint(e.pagePosition);
-                if (!local) return;
-                const hit = findBlockAtLocalY(local.y);
-                if (hit) {
-                  selectionAnchorId.set(selDrag.anchorId);
-                  selectedBlockIds.set(selectContiguousBlockIds(untracked(blocks), selDrag.anchorId, hit.id));
-                }
-              }
-            }
-          }}
-          onMouseUp={(e) => {
-            const drag = untracked(draggingBlock);
-            if (drag) {
-              const target = untracked(dropTarget) ?? (drag.active ? computeDropTargetAtPoint(drag.draggedId, e.pagePosition) : undefined);
-              draggingBlock.set(undefined);
-              dropTarget.set(undefined);
-              if (drag.active && target) {
-                commitBlocks(moveBlockToDropTarget(untracked(blocks), drag.draggedId, target));
-              }
-              return;
-            }
-            if (untracked(pointerSelecting)) {
-              pointerSelecting.set(undefined);
-            }
-          }}
-          onMouseLeave={() => {
-            if (untracked(pointerSelecting)) pointerSelecting.set(undefined);
-          }}
+          onPressDown={pointer.handlePressDown}
+          onMouseMove={pointer.handleMouseMove}
+          onMouseUp={pointer.handleMouseUp}
+          onMouseLeave={pointer.handleMouseLeave}
         >
           <SelectionLayer
             active={selectedBlockIds().size > 0}
@@ -1341,7 +692,7 @@ export function BlockDocView(props: BlockDocViewProps) {
               blocksListRef = el;
             }}
             onLayout={() => {
-              refreshListPageOrigin();
+              pointer.refreshListPageOrigin();
             }}
             testID="doc-blocks-list"
             class="w-full min-w-0 gap-0"
@@ -1357,7 +708,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                 focusRequest,
                 highlightedBlockId,
                 isSelected: (id) => selectedBlockIds().has(id),
-                dropTarget,
+                dropTarget: pointer.dropTarget,
                 suggestionFor: (id) => suggestionByBlockId().get(id),
                 presences: () => props.presences,
                 compactGutter: embedded,
@@ -1386,7 +737,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                 onRegisterCaretResolver: handleRegisterCaretResolver,
                 onUndoFallback: handleUndo,
                 onRedoFallback: handleRedo,
-                onStartDragBlock: handleStartDragBlock,
+                onStartDragBlock: pointer.handleStartDragBlock,
                 onSelectBlockPress: handleSelectBlockPress,
                 onRemoveColumn: handleRemoveColumn,
                 onUnstackColumns: handleUnstackColumns,
@@ -1438,7 +789,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                             height: e.bounds.size.height,
                           })
                         ) {
-                          refreshListPageOrigin();
+                          pointer.refreshListPageOrigin();
                         }
                       }}
                       // The focused block's slash and link menus hang over the blocks below it, so it paints above its later siblings.
@@ -1451,65 +802,17 @@ export function BlockDocView(props: BlockDocViewProps) {
               </Each>
             </BlockDocContext.Provider>
           </View>
-          <View class="pointer-events-none absolute inset-0 overflow-visible">
-            <Each
-              of={filterRemotePresences(props.presences ?? []).filter((p) => {
-                const targetId = p.nodeId ?? p.selector;
-                return targetId !== undefined && collectBlockIds(visibleBlocks()).has(targetId);
-              })}
-              key={(p) => p.id}
-            >
-              {(p) => {
-                const resolvedPlacement = computed(() => {
-                  const targetId = p().nodeId ?? p().selector ?? "";
-                  const box = blockLayouts().get(targetId) ?? nestedBlockLayouts().get(targetId);
-                  caretResolversRevision();
-                  const resolver = caretResolvers.get(targetId);
-                  const glyphRect = resolver?.(p().offset ?? 0);
-                  const listOrigin = listPageOrigin();
-
-                  let caretTop = box ? Math.round(box.y + Math.min(20, Math.max(6, box.height * 0.25))) : 16;
-                  let caretLeft = (box?.x ?? 0) + (embedded() ? 0 : 44);
-                  let caretHeight = 20;
-
-                  if (glyphRect && listOrigin && glyphRect.y >= listOrigin.y - 4) {
-                    caretTop = Math.max(0, Math.round(glyphRect.y - listOrigin.y));
-                    caretLeft = Math.max(0, Math.round(glyphRect.x - listOrigin.x));
-                    caretHeight = Math.max(14, Math.round(glyphRect.height));
-                  } else if (glyphRect && box) {
-                    caretTop = Math.max(0, Math.round(box.y + glyphRect.y));
-                    caretLeft = Math.max(0, Math.round(box.x + (embedded() ? 0 : 44) + glyphRect.x));
-                    caretHeight = Math.max(14, Math.round(glyphRect.height));
-                  }
-
-                  return { caretTop, caretLeft, caretHeight };
-                });
-                const labelPlacement = computed(() =>
-                  caretLabelPlacement({ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft, height: resolvedPlacement().caretHeight }),
-                );
-                return (
-                  <>
-                    <CollaboratorCaretLine
-                      peer={p()}
-                      testIdPrefix="doc-presence"
-                      height={resolvedPlacement().caretHeight}
-                      class="pointer-events-none absolute"
-                      style={{ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft }}
-                    />
-                    <If when={openPopups().size === 0}>
-                      <CollaboratorCaretLabel
-                        peer={p()}
-                        testIdPrefix="doc-presence-badge"
-                        motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
-                        below={labelPlacement().below}
-                        style={{ top: labelPlacement().top, left: labelPlacement().left }}
-                      />
-                    </If>
-                  </>
-                );
-              }}
-            </Each>
-          </View>
+          <BlockDocPresenceOverlay
+            presences={props.presences}
+            visibleBlocks={visibleBlocks()}
+            blockLayouts={blockLayouts()}
+            nestedBlockLayouts={nestedBlockLayouts()}
+            caretResolvers={caretResolvers}
+            caretResolversRevision={caretResolversRevision()}
+            listPageOrigin={pointer.listPageOrigin()}
+            embedded={embedded()}
+            hasOpenPopups={openPopups().size > 0}
+          />
         </View>
       </If>
 
@@ -1533,44 +836,15 @@ export function BlockDocView(props: BlockDocViewProps) {
         </If>
       </View>
 
-      <If when={backlinksCount() > 0 || outgoingCount() > 0}>
-        <>
-          <View class={`pr-1 ${contentInsetClass()}`}>
-            <Pressable role="region" testID="doc-links-panel" class={`${embedded() ? "mt-5 pt-4" : "mt-10 pt-6"} gap-3 border-t border-line`}>
-              <View
-                role="button"
-                testID="doc-links-toggle"
-                accessibilityState={{ expanded: linksOpen() }}
-                onPress={() => linksOpen.set(!linksOpen())}
-                class="flex-row items-center gap-2"
-              >
-                <Icon name={linksOpen() ? "choose" : "expand"} size={12} tone="faint" />
-                <Text class="text-xs font-semibold text-muted">{t("web.note.links.backlinks", { n: backlinksCount() })}</Text>
-                <Text class="text-xs text-faint">·</Text>
-                <Text class="text-xs font-medium text-faint">{t("web.note.links.outgoing", { n: outgoingCount() })}</Text>
-              </View>
-              <If when={linksOpen()}>
-                <View class="gap-4 md:flex-row">
-                  <If when={backlinksCount() > 0}>
-                    <View class="min-w-0 flex-1 gap-0.5">
-                      <Each of={props.links?.backlinks ?? []} key={(l) => l.id}>
-                        {(l) => <LinkRowItem link={l()} idPrefix="backlink" onOpenNote={props.onOpenNote} onOpenIssue={props.onOpenIssue} />}
-                      </Each>
-                    </View>
-                  </If>
-                  <If when={outgoingCount() > 0}>
-                    <View class="min-w-0 flex-1 gap-0.5">
-                      <Each of={props.links?.outgoing ?? []} key={(l) => l.id}>
-                        {(l) => <LinkRowItem link={l()} idPrefix="outgoing" onOpenNote={props.onOpenNote} onOpenIssue={props.onOpenIssue} />}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
-              </If>
-            </Pressable>
-          </View>
-        </>
-      </If>
+      <DocLinksPanel
+        links={props.links}
+        open={linksOpen()}
+        embedded={embedded()}
+        insetClass={contentInsetClass()}
+        onToggle={() => linksOpen.set(!linksOpen())}
+        onOpenNote={props.onOpenNote}
+        onOpenIssue={props.onOpenIssue}
+      />
     </>
   );
 
@@ -1619,27 +893,12 @@ export function BlockDocView(props: BlockDocViewProps) {
         </If>
 
         <If when={!embedded() && showOutlineRail()}>
-          <View testID="doc-outline-rail" class="absolute top-0 right-0 w-44 pt-10 pr-4">
-            <View class="w-full min-w-0 gap-1 border-l border-line pl-3">
-              <Text class="mb-1 text-2xs font-semibold text-faint">{t("web.note.doc.outline")}</Text>
-              <Each of={outlineEntries()} key={(entry) => entry.blockId}>
-                {(entry) => {
-                  const active = () => highlightedBlockId() === entry().blockId || focusedBlockId() === entry().blockId;
-                  return (
-                    <Pressable
-                      role="button"
-                      testID={`doc-outline-item-${entry().blockId}`}
-                      onPress={() => scrollToOutlineBlock(entry().blockId)}
-                      class="w-full min-w-0 rounded-sm py-0.5 pr-1 hover:bg-hover"
-                      style={{ paddingLeft: Math.max(0, entry().level - 1) * 10 }}
-                    >
-                      <Text class={`w-full truncate text-2xs font-medium ${active() ? "text-accent" : "text-faint hover:text-ink"}`}>{entry().text}</Text>
-                    </Pressable>
-                  );
-                }}
-              </Each>
-            </View>
-          </View>
+          <DocOutlineRail
+            entries={outlineEntries()}
+            highlightedBlockId={highlightedBlockId()}
+            focusedBlockId={focusedBlockId()}
+            onSelect={scrollToOutlineBlock}
+          />
         </If>
 
         <Lightbox

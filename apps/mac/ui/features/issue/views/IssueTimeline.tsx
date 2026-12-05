@@ -1,7 +1,7 @@
 import { cleanup, computed, List, PanResponder, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus, DAY_MS, ISSUE_STATUS_SPECS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
+import { isClosedIssueStatus, DAY_MS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
@@ -13,12 +13,12 @@ import { Segmented } from "../../../design/Segmented";
 import { CountPill } from "../../../design/Tag";
 import { estimateLabelWidth } from "../../../design/textOverflow";
 import { Bubble } from "../../../design/Tip";
-import { mix, tone } from "../../../design/tone";
+import { mix } from "../../../design/tone";
 import { createSelector } from "../../../infra/base/selector";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { type BoardCard, cardAgent, type Tone } from "../model/cards";
+import { type BoardCard, cardAgent } from "../model/cards";
 import { type BoardDensity, defaultFields, type IssueFieldVisibility } from "../model/display";
-import { buildIssueIndex, formatIsoDate, indexedBlockersOf } from "../model/meta";
+import { buildIssueIndex, indexedBlockersOf } from "../model/meta";
 import {
   buildScheduleForCards,
   computeTimelineDrag,
@@ -27,222 +27,40 @@ import {
   type ScheduledSpan,
   type TimelineDragMode,
   type TimelineScale,
-  timelineScales,
   timelineScaleSpec,
 } from "../model/schedule";
 import { EmptyNote } from "./Board";
 import { OwnerMark } from "./IssueMetaControls";
+import {
+  type ActiveDragState,
+  BAR_INNER_GAP,
+  BAR_INNER_PADDING,
+  BAR_TITLE_INSIDE_MIN,
+  barBorderColor,
+  barFillColor,
+  barToneOf,
+  barTooltipText,
+  computeViewportWindow,
+  createFrameQueue,
+  createScrollThrottle,
+  DRAG_ACTIVATION_PX,
+  formatDateSpan,
+  GRID_BOTTOM_GUTTER,
+  HEADER_HEIGHT,
+  MONTH_LABEL_RESERVE,
+  ROW_WINDOW_OVERSCAN,
+  scaleOptions,
+  TICK_WINDOW_OVERSCAN,
+  tickLabelHalfWidth,
+  tickLabelStep,
+  TODAY_CHIP_HALF,
+  visibleTreeRows,
+  weekdayKeys,
+} from "./issueTimelineModel";
 import { CardFace, PriorityMark, StatusMark } from "./Marks";
 import type { NewIssueAt } from "./NewIssue";
 
-const HEADER_HEIGHT = 42;
-const MONTH_LABEL_RESERVE = 104;
-const DRAG_ACTIVATION_PX = 4;
-/** Keeps the horizontal scrollbar off the last lane. */
-const GRID_BOTTOM_GUTTER = 14;
-/** A bar at least this wide keeps a truncated title inside instead of moving it to the right. */
-const BAR_TITLE_INSIDE_MIN = 160;
-const BAR_INNER_PADDING = 16;
-const BAR_INNER_GAP = 6;
-const TODAY_CHIP_HALF = 20;
-const TICK_WINDOW_OVERSCAN = 6;
-const ROW_WINDOW_OVERSCAN = 6;
-const SCROLL_THROTTLE_MS = 32;
-
-export interface ViewportWindow {
-  readonly start: number;
-  readonly end: number;
-}
-
-/** Half-open `[start, end)` slice covering `[offset, offset + viewportSize]` plus `overscan` items on each side. */
-export function computeViewportWindow(offset: number, viewportSize: number, itemSize: number, totalCount: number, overscan: number): ViewportWindow {
-  if (totalCount <= 0) return { start: 0, end: 0 };
-  if (viewportSize <= 0 || itemSize <= 0) return { start: 0, end: totalCount };
-  const clampedOffset = Math.max(0, offset);
-  const start = Math.max(0, Math.floor(clampedOffset / itemSize) - overscan);
-  const end = Math.min(totalCount, Math.ceil((clampedOffset + viewportSize) / itemSize) + overscan);
-  return { start, end };
-}
-
-/** Day-tick label step per scale, so labels stay evenly spaced; month starts and today get their own markers. */
-const tickLabelStep: Record<TimelineScale, number> = { week: 1, month: 2, quarter: 7 };
-const tickLabelHalfWidth: Record<TimelineScale, number> = { week: 22, month: 8, quarter: 8 };
-
-/** Rows arrive in depth-first order with `depth` set. */
-export function visibleTreeRows<R extends { readonly issue: { readonly id: string }; readonly depth: number; readonly isParent: boolean }>(
-  rows: readonly R[],
-  collapsed: ReadonlySet<string>,
-): R[] {
-  const out: R[] = [];
-  let hideBelow: number | undefined;
-  for (const row of rows) {
-    if (hideBelow !== undefined) {
-      if (row.depth > hideBelow) continue;
-      hideBelow = undefined;
-    }
-    out.push(row);
-    if (row.isParent && collapsed.has(row.issue.id)) hideBelow = row.depth;
-  }
-  return out;
-}
-
-const weekdayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-
-const scaleOptions = (): { value: TimelineScale; label: string }[] =>
-  timelineScales.map((s) => ({
-    value: s,
-    label: t(`web.issue.timeline.scale.${s}`),
-  }));
-
-function barToneOf(row: ScheduledCardRow): Tone {
-  const spec = ISSUE_STATUS_SPECS[row.issue.status];
-  if (spec.closed) return spec.tone;
-  if (row.span.overdue) return "berry";
-  // Work under way keeps its status tone; queued and draft bars take their priority's.
-  if (spec.tone === "wheat" || spec.tone === "water") return spec.tone;
-  if (row.issue.priority === "urgent") return "berry";
-  if (row.issue.priority === "high") return "wheat";
-  return "muted";
-}
-
-function barFillColor(tName: Tone): string {
-  switch (tName) {
-    case "leaf":
-      return mix("leaf", 0.22);
-    case "wheat":
-      return mix("wheat", 0.22);
-    case "berry":
-      return mix("berry", 0.2);
-    case "water":
-      return mix("water", 0.2);
-    case "muted":
-    case "faint":
-      return mix("idle", 0.18);
-  }
-}
-
-function barBorderColor(tName: Tone, selected: boolean): string {
-  if (selected) return tone("accent");
-  switch (tName) {
-    case "leaf":
-      return mix("leaf", 0.65);
-    case "wheat":
-      return mix("wheat", 0.65);
-    case "berry":
-      return mix("berry", 0.65);
-    case "water":
-      return mix("water", 0.6);
-    case "muted":
-    case "faint":
-      return tone("line-strong");
-  }
-}
-
-function formatDateSpan(startMs: number, endMs: number): string {
-  const start = formatIsoDate(startMs);
-  const end = formatIsoDate(endMs);
-  return start === end ? start : `${start} -> ${end}`;
-}
-
-function barTooltipText(row: ScheduledCardRow): string {
-  const parts = [`#${row.issue.number} ${row.issue.title}`, `${t(`shared.status.${row.issue.status}`)} · ${formatDateSpan(row.span.startMs, row.span.endMs)}`];
-  if (row.span.overdue) parts.push(t("web.issue.timeline.overdue"));
-  if (row.span.rolledUp) parts.push(t("web.issue.timeline.rolledUp"));
-  return parts.join("\n");
-}
-
-/** Tracks pending `requestAnimationFrame` callbacks under the active reactive owner and cancels them on cleanup. */
-export function createFrameQueue() {
-  let disposed = false;
-  const pending = new Set<number>();
-  const schedule = (fn: () => void) => {
-    if (disposed) return;
-    const id = requestAnimationFrame(() => {
-      pending.delete(id);
-      if (!disposed) fn();
-    });
-    pending.add(id);
-  };
-  const cancelAll = () => {
-    disposed = true;
-    for (const id of pending) cancelAnimationFrame(id);
-    pending.clear();
-  };
-  cleanup(cancelAll);
-  return { schedule, cancelAll };
-}
-
-/** Leading + trailing scroll throttle backed by `createFrameQueue` and `setTimeout`; cancels both on cleanup. */
-export function createScrollThrottle(
-  frames: ReturnType<typeof createFrameQueue>,
-  onFlush: (value: number) => void,
-  intervalMs = SCROLL_THROTTLE_MS,
-  now: () => number = () => Date.now(),
-) {
-  let disposed = false;
-  let pending: number | undefined;
-  let frameQueued = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let lastFlushAt: number | undefined;
-
-  const clearTimer = () => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-  };
-
-  const queueFrame = () => {
-    if (disposed || frameQueued) return;
-    frameQueued = true;
-    frames.schedule(() => {
-      frameQueued = false;
-      if (disposed) return;
-      const target = pending;
-      pending = undefined;
-      if (target !== undefined) {
-        lastFlushAt = now();
-        onFlush(target);
-      }
-    });
-  };
-
-  const push = (next: number) => {
-    if (disposed) return;
-    pending = Math.max(0, next);
-    if (frameQueued || timer !== undefined) return;
-    const elapsed = lastFlushAt === undefined ? intervalMs : now() - lastFlushAt;
-    if (elapsed >= intervalMs) {
-      queueFrame();
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!disposed && pending !== undefined) queueFrame();
-      }, intervalMs - elapsed);
-    }
-  };
-
-  const reset = () => {
-    pending = undefined;
-    clearTimer();
-  };
-
-  const cancel = () => {
-    disposed = true;
-    pending = undefined;
-    frameQueued = false;
-    clearTimer();
-  };
-
-  cleanup(cancel);
-  return { push, reset, cancel };
-}
-
-interface ActiveDragState {
-  readonly issueId: string;
-  readonly mode: TimelineDragMode;
-  readonly deltaDays: number;
-}
+export { computeViewportWindow, createFrameQueue, createScrollThrottle, visibleTreeRows };
 
 /** Interactive Gantt / Timeline view with zoom scales, parent-child rollup, today marker, sticky month labels, and direct drag/resize bars. */
 export function IssueTimeline(props: {

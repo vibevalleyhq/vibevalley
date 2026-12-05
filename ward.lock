@@ -26,14 +26,6 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "apps/mac/src/diorama/scene.rs" = 1066
 "apps/mac/src/shell/mod.rs" = 245
 "apps/mac/src/whiteboard/mod.rs" = 625
-"apps/mac/ui/features/issue/views/IssueTimeline.tsx" = 908
-"apps/mac/ui/features/note/BlockDocView.tsx" = 1524
-"apps/mac/ui/features/note/doc/BlockItem.tsx" = 1329
-"apps/mac/ui/features/note/doc/EmbedBlocks.tsx" = 1235
-"apps/mac/ui/features/note/doc/RichInlineField.tsx" = 1030
-"apps/mac/ui/features/note/doc/StructuredBlocks.tsx" = 1421
-"apps/mac/ui/features/note/views/BaseCell.tsx" = 1108
-"apps/mac/ui/features/note/views/BaseView.tsx" = 1261
 "crates/agent/src/profile/mod.rs" = 233
 "crates/agent/src/profile/profile.rs" = 1219
 "crates/agent/src/profile/runtime.rs" = 1013
