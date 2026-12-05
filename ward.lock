@@ -5,10 +5,10 @@
 cjk_literals = 50
 duplicate_crate_versions = 54
 mac_os_threads = 1
-mirror_enum_branches = 7
-raw_git_commands = 1
-raw_path_joins = 54
-redundant_async_suffix = 1
+mirror_enum_branches = 2
+raw_git_commands = 0
+raw_path_joins = 53
+redundant_async_suffix = 0
 third_party_crates_mac = 707
 ts_manual_define_query = 8
 ts_manual_stale_seq_guard = 1
@@ -17,20 +17,18 @@ ts_page_zod_objects = 8
 [battlefields]
 domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
-server_store = { prod_loc = 85802, prod_tokens = 725601 }
+server_store = { prod_loc = 85393, prod_tokens = 720977 }
 ui_ts = { prod_loc = 130822, prod_tokens = 1135177 }
-v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
+v_framework = { prod_loc = 172941, prod_tokens = 1411877 }
 
 [grandfather_files]
 "apps/mac/src/diff.rs" = 1361
 "apps/mac/src/diorama/scene.rs" = 1066
 "apps/mac/src/shell/mod.rs" = 245
 "apps/mac/src/whiteboard/mod.rs" = 625
-"crates/agent/src/profile/mod.rs" = 233
-"crates/agent/src/profile/profile.rs" = 1219
-"crates/agent/src/profile/runtime.rs" = 1013
+"crates/agent/src/profile/profile.rs" = 1197
 "crates/agent/src/runtime/session/engine.rs" = 1777
-"crates/agent/src/runtime/session/workspace.rs" = 1125
+"crates/agent/src/runtime/session/workspace.rs" = 1111
 "crates/core/src/scenario.rs" = 1670
 "crates/core/src/trajectory.rs" = 1142
 "crates/media/src/job.rs" = 1210
@@ -45,13 +43,12 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "crates/protocol/src/contract/note.rs" = 2474
 "crates/protocol/src/contract/session.rs" = 1816
 "crates/protocol/src/vdp.rs" = 1181
-"crates/server/src/debug/trajectory.rs" = 1422
+"crates/server/src/debug/trajectory.rs" = 1411
 "packages/vdp/src/dsl.ts" = 912
 "v/agent/src/core/engine.rs" = 1619
 "v/agent/src/durable/storage/memory.rs" = 1078
 "v/agent/src/extensions/oar.rs" = 1094
 "v/db/src/query.rs" = 1008
-"v/gfx/src/motion/dolly.rs" = 1655
 "v/oar/src/acp/antigravity.rs" = 1087
 "v/oar/src/acp/session.rs" = 1134
 "v/oar/src/claude.rs" = 1813
