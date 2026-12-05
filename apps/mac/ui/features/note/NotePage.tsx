@@ -429,7 +429,9 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
         toast(t("web.note.page.deleted", { title }));
         router.navigate("/library");
       },
-      () => {},
+      (err) => {
+        toast(reasonOf(err), "bad");
+      },
     );
   };
 

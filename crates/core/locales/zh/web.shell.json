@@ -293,7 +293,6 @@
     "sendDisabledSending": "正在发送…",
     "sendDisabledEmpty": "输入内容或添加文件后发送",
     "composerHints": "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · ↑ 编辑上一条",
-    "steerHints": "Enter 插入引导 · Esc 停止",
     "branchLines": "未提交改动 +{added} −{removed}",
     "branchClean": "没有未提交的改动",
     "branchLastCommit": "上次提交 {ago}",
@@ -301,9 +300,7 @@
     "emptyExample2": "排查并修复潜在的边界问题",
     "emptyExample3": "为最近的改动补充单元测试",
     "runtimeReady": "可用",
-    "runtimeUnavailable": "不可用",
-    "renameTab": "重命名标签",
-    "tabTitlePlaceholder": "会话标题…"
+    "runtimeUnavailable": "不可用"
   },
   "swarm": {
     "pill": "Swarm · {working}/{active}",

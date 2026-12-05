@@ -2,8 +2,8 @@
 //! dividers, and per group a tab bar over the active tab's pane.
 
 use gpui::{
-    AnyElement, App, Context, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, px, relative,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, anchored, canvas, deferred, div, px, relative,
 };
 use vibevalley_workspace::{Axis, Group, GroupId, Layout, Node, PaneKind, ProjectId, Tab, TabId};
 
@@ -154,6 +154,25 @@ pub fn tab_title(shell: &Shell, tab: &Tab, cx: &App) -> String {
                 None => what,
             }
         }
+        PaneKind::Hosted { module, props } if module == "detail" => {
+            let pid = shell.workspace.ws.active_id().unwrap_or_default();
+            if let Some(crate::panes::PaneEntity::Detail(view)) = shell.workspace.panes.get(&(pid, tab.id)).map(|s| &s.entity) {
+                view.read(cx).title().to_owned()
+            } else {
+                props
+                    .get("route")
+                    .and_then(|r| r.as_str())
+                    .and_then(|r| r.rsplit('/').next())
+                    .map(|id| {
+                        if props["route"].as_str().is_some_and(|r| r.starts_with("/issues/")) {
+                            format!("#{id}")
+                        } else {
+                            id.to_owned()
+                        }
+                    })
+                    .unwrap_or_else(|| "Detail".into())
+            }
+        }
         PaneKind::Hosted { module, props } => match props.get("path").and_then(|p| p.as_str()) {
             Some(path) => format!("{} ({module})", path.rsplit('/').next().unwrap_or(path)),
             None => module.clone(),
@@ -177,6 +196,14 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
     let sidebar_visible = shell.chrome.sidebar_visible;
     let inspector_open = shell.chrome.inspector_open;
 
+    let names = shell
+        .workspace
+        .ws
+        .active()
+        .map(|p| numbered_titles(shell, p.layout.tabs(), cx))
+        .unwrap_or_default();
+
+    let tab_list_slot = render_tab_list_slot(shell, g, pid, &names, &colors, cx);
     let tabs_wrap = div()
         .h_full()
         .flex_1()
@@ -192,9 +219,11 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
             multi_group,
             is_first_group,
             sidebar_visible,
+            &names,
             &colors,
             cx,
         ))
+        .children(tab_list_slot)
         .child(render_new_tab_slot(shell, group_id, is_last_group, &colors, cx));
 
     let hook_badge_slot = render_terminal_hooks_slot(shell, g, pid, is_last_group, &colors, cx);
@@ -216,6 +245,11 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
     }
 
     let content = render_group_content(shell, g, pid);
+    let tab_ctx_menu = shell
+        .workspace
+        .tab_context_menu
+        .filter(|(gid, _, _)| *gid == group_id)
+        .and_then(|(_, tid, pos)| render_tab_context_menu(g, tid, pos, &colors, cx));
 
     div()
         .id(("group", group_id as usize))
@@ -225,6 +259,12 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
         .flex_col()
         .capture_any_mouse_down(cx.listener(move |shell, _, _, cx| {
             let mut changed = shell.workspace.chat_menu_group.take().is_some();
+            if shell.workspace.tab_list_menu_group.take().is_some() {
+                changed = true;
+            }
+            if shell.workspace.tab_context_menu.take().is_some() {
+                changed = true;
+            }
             if shell.workspace.terminal_hooks_menu_group.take().is_some() {
                 changed = true;
             }
@@ -240,7 +280,67 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
         }))
         .child(bar)
         .child(div().flex_1().min_h_0().child(content))
+        .children(tab_ctx_menu)
         .into_any_element()
+}
+
+#[derive(Clone)]
+struct DraggedTab {
+    tab_id: TabId,
+    title: String,
+    colors: Palette,
+}
+
+struct DraggedTabGhost {
+    title: String,
+    colors: Palette,
+}
+
+impl Render for DraggedTabGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .h(px(26.0))
+            .px(px(10.0))
+            .max_w(px(210.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(self.colors.accent)
+            .bg(self.colors.elevated)
+            .shadow_md()
+            .flex()
+            .items_center()
+            .text_size(px(12.0))
+            .text_color(self.colors.text)
+            .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(self.title.clone()))
+    }
+}
+
+/// Computes the insertion index passed to [`Layout::move_tab`] when dropping a tab
+/// onto the left edge of `target_index` in `to_group`.
+pub(crate) fn compute_tab_drop_index(from_group: GroupId, from_index: usize, to_group: GroupId, target_index: usize) -> usize {
+    if from_group == to_group && from_index < target_index {
+        target_index.saturating_sub(1)
+    } else {
+        target_index
+    }
+}
+
+fn tab_kind_icon(kind: &PaneKind) -> &'static str {
+    match kind {
+        PaneKind::Terminal { .. } => "terminal",
+        PaneKind::Chat { .. } => "chat",
+        PaneKind::File { .. } => "file",
+        PaneKind::Diff { .. } => "open",
+        PaneKind::Hosted { module, props } if module == "detail" => {
+            if props.get("route").and_then(|r| r.as_str()).is_some_and(|r| r.starts_with("/issues/")) {
+                "issues"
+            } else {
+                "notes"
+            }
+        }
+        PaneKind::Hosted { .. } => "open",
+        PaneKind::Diorama { .. } => "open",
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -252,11 +352,15 @@ fn render_tabs_row(
     multi_group: bool,
     is_first_group: bool,
     sidebar_visible: bool,
+    names: &std::collections::HashMap<TabId, String>,
     colors: &Palette,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let hover_bg = colors.hover;
+    let drop_accent = colors.accent;
     let group_id = g.id;
+    let tab_count = g.tabs.len();
+    let scroll_handle = shell.workspace.tab_bar_scrolls.entry(group_id).or_default().clone();
     let mut tabs_row = div()
         .id(("tabbar", group_id as usize))
         .h_full()
@@ -268,7 +372,8 @@ fn render_tabs_row(
         .flex_row()
         .items_center()
         .gap(px(4.0))
-        .overflow_x_scroll();
+        .overflow_x_scroll()
+        .track_scroll(&scroll_handle);
     if is_first_group && !sidebar_visible {
         tabs_row = tabs_row.child(
             icon_toggle_btn("expand-left-sidebar", "sidebar", 14.0, "Show sidebar ⌘B", false, colors)
@@ -282,12 +387,6 @@ fn render_tabs_row(
                 ),
         );
     }
-    let names = shell
-        .workspace
-        .ws
-        .active()
-        .map(|p| numbered_titles(shell, p.layout.tabs(), cx))
-        .unwrap_or_default();
     for (i, tab) in g.tabs.iter().enumerate() {
         let active = i == g.active;
         let tab_id = tab.id;
@@ -334,6 +433,11 @@ fn render_tabs_row(
         } else {
             None
         };
+        let drag_payload = DraggedTab {
+            tab_id,
+            title: title.clone(),
+            colors: colors.clone(),
+        };
         tabs_row = tabs_row.child(
             div()
                 .id(("tab", tab_id as usize))
@@ -351,7 +455,42 @@ fn render_tabs_row(
                 .text_size(px(12.0))
                 .cursor_pointer()
                 .tab_style(active, colors)
+                .on_drag(drag_payload, |drag, _, _, cx| {
+                    cx.new(|_| DraggedTabGhost {
+                        title: drag.title.clone(),
+                        colors: drag.colors.clone(),
+                    })
+                })
+                .drag_over::<DraggedTab>(move |style, _, _, _| style.border_l_2().border_color(drop_accent))
+                .on_drop(cx.listener(move |shell, drag: &DraggedTab, window, cx| {
+                    if drag.tab_id == tab_id {
+                        return;
+                    }
+                    let moved = if let Some(p) = shell.workspace.ws.active_mut() {
+                        let target_idx = match p.layout.locate(drag.tab_id) {
+                            Some((from_group, from_idx)) => compute_tab_drop_index(from_group, from_idx, group_id, i),
+                            None => i,
+                        };
+                        p.layout.move_tab(drag.tab_id, group_id, target_idx)
+                    } else {
+                        false
+                    };
+                    if moved {
+                        shell.layout_changed(window, cx);
+                    }
+                }))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |shell, event: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        shell.workspace.chat_menu_group = None;
+                        shell.workspace.tab_list_menu_group = None;
+                        shell.workspace.terminal_hooks_menu_group = None;
+                        shell.workspace.tab_context_menu = Some((group_id, tab_id, event.position));
+                        cx.notify();
+                    }),
+                )
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener(move |shell, event: &gpui::MouseDownEvent, window, cx| {
@@ -362,9 +501,7 @@ fn render_tabs_row(
                 .on_click(cx.listener(move |shell, _, window, cx| {
                     if let Some(p) = shell.workspace.ws.active_mut() {
                         p.layout.activate(tab_id);
-                        if let Some(p) = shell.workspace.ws.active_mut() {
-                            p.layout.focus_group(group_id);
-                        }
+                        p.layout.focus_group(group_id);
                     }
                     shell.layout_changed(window, cx);
                 }))
@@ -394,7 +531,305 @@ fn render_tabs_row(
                 ),
         );
     }
+    // Trailing drop target so dragging a tab past the last tab appends it to the end of this group.
+    tabs_row = tabs_row.child(
+        div()
+            .id(("tab-drop-tail", group_id as usize))
+            .w(px(12.0))
+            .h(px(26.0))
+            .flex_none()
+            .rounded(px(4.0))
+            .drag_over::<DraggedTab>(move |style, _, _, _| style.border_l_2().border_color(drop_accent))
+            .on_drop(cx.listener(move |shell, drag: &DraggedTab, window, cx| {
+                let moved = if let Some(p) = shell.workspace.ws.active_mut() {
+                    p.layout.move_tab(drag.tab_id, group_id, tab_count)
+                } else {
+                    false
+                };
+                if moved {
+                    shell.layout_changed(window, cx);
+                }
+            })),
+    );
     tabs_row
+}
+
+fn render_tab_context_menu(g: &Group, tab_id: TabId, pos: gpui::Point<gpui::Pixels>, colors: &Palette, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let idx = g.tabs.iter().position(|t| t.id == tab_id)?;
+    let tab = &g.tabs[idx];
+    let other_ids: Vec<TabId> = g.tabs.iter().filter(|t| t.id != tab_id).map(|t| t.id).collect();
+    let right_ids: Vec<TabId> = g.tabs.iter().skip(idx + 1).map(|t| t.id).collect();
+    let file_path = match &tab.kind {
+        PaneKind::File { path, .. } => Some(path.clone()),
+        _ => None,
+    };
+
+    let mut items = div()
+        .id(("tab-context-menu", tab_id as usize))
+        .w(px(196.0))
+        .p(px(4.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.elevated)
+        .shadow_lg()
+        .flex()
+        .flex_col()
+        .gap(px(1.0))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+    items = items.child(
+        menu_row(("tab-ctx-close", tab_id as usize), colors)
+            .gap(px(8.0))
+            .child(gpui_icon("close", 12.0, colors.muted))
+            .child("Close tab")
+            .on_click(cx.listener(move |shell, _, window, cx| {
+                shell.workspace.tab_context_menu = None;
+                shell.close_tab_with_force(tab_id, false, window, cx);
+            })),
+    );
+
+    if !other_ids.is_empty() {
+        items = items.child(
+            menu_row(("tab-ctx-close-others", tab_id as usize), colors)
+                .gap(px(8.0))
+                .child(gpui_icon("close", 12.0, colors.muted))
+                .child("Close other tabs")
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.workspace.tab_context_menu = None;
+                    for id in &other_ids {
+                        shell.close_tab_with_force(*id, false, window, cx);
+                    }
+                })),
+        );
+    }
+
+    if !right_ids.is_empty() {
+        items = items.child(
+            menu_row(("tab-ctx-close-right", tab_id as usize), colors)
+                .gap(px(8.0))
+                .child(gpui_icon("next", 12.0, colors.muted))
+                .child("Close tabs to the right")
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.workspace.tab_context_menu = None;
+                    for id in &right_ids {
+                        shell.close_tab_with_force(*id, false, window, cx);
+                    }
+                })),
+        );
+    }
+
+    if let Some(path) = file_path {
+        let copy_path = path.to_string_lossy().into_owned();
+        let reveal_path = path;
+        items = items
+            .child(div().my(px(2.0)).h(px(1.0)).w_full().bg(colors.border))
+            .child(
+                menu_row(("tab-ctx-copy-path", tab_id as usize), colors)
+                    .gap(px(8.0))
+                    .child(gpui_icon("copy", 12.0, colors.muted))
+                    .child("Copy path")
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.workspace.tab_context_menu = None;
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                        cx.notify();
+                    })),
+            )
+            .child(
+                menu_row(("tab-ctx-reveal", tab_id as usize), colors)
+                    .gap(px(8.0))
+                    .child(gpui_icon("folder", 12.0, colors.muted))
+                    .child("Reveal in Finder")
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.workspace.tab_context_menu = None;
+                        let _ = crate::host::reveal(&reveal_path);
+                        cx.notify();
+                    })),
+            );
+    }
+
+    Some(
+        deferred(anchored().position(pos).snap_to_window_with_margin(px(8.0)).child(items))
+            .with_priority(3)
+            .into_any_element(),
+    )
+}
+
+fn render_tab_list_slot(
+    shell: &mut Shell,
+    g: &Group,
+    pid: ProjectId,
+    names: &std::collections::HashMap<TabId, String>,
+    colors: &Palette,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    if g.tabs.len() <= 1 {
+        return None;
+    }
+    let group_id = g.id;
+    let menu_open = shell.workspace.tab_list_menu_group == Some(group_id);
+    let hover_bg = colors.hover;
+    let show_count = g.tabs.len() >= 4;
+    let count_text = g.tabs.len().to_string();
+
+    let mut trigger = div()
+        .id(("tab-list-btn", group_id as usize))
+        .h(px(26.0))
+        .px(px(if show_count { 6.0 } else { 0.0 }))
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(3.0))
+        .rounded(px(6.0))
+        .border_1()
+        .cursor_pointer()
+        .tooltip(gpui_tooltip("All tabs", colors))
+        .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |shell, _, _, cx| {
+                cx.stop_propagation();
+                shell.workspace.chat_menu_group = None;
+                shell.workspace.terminal_hooks_menu_group = None;
+                shell.workspace.tab_list_menu_group = if menu_open { None } else { Some(group_id) };
+                cx.notify();
+            }),
+        );
+    if !show_count {
+        trigger = trigger.w(px(26.0));
+    }
+    trigger = if menu_open {
+        trigger.bg(colors.elevated).border_color(colors.border)
+    } else {
+        trigger.bg(transparent()).border_color(transparent()).hover(move |s| s.bg(hover_bg))
+    };
+    if show_count {
+        trigger = trigger.child(
+            div()
+                .text_size(px(11.0))
+                .text_color(if menu_open { colors.text } else { colors.muted })
+                .child(count_text),
+        );
+    }
+    trigger = trigger.child(gpui_icon("choose", 12.0, if menu_open { colors.text } else { colors.muted }));
+
+    let menu = menu_open.then(|| render_tab_list_menu(shell, g, pid, names, colors, cx));
+    Some(div().relative().ml(px(2.0)).flex_none().child(trigger).children(menu))
+}
+
+fn render_tab_list_menu(
+    shell: &Shell,
+    g: &Group,
+    pid: ProjectId,
+    names: &std::collections::HashMap<TabId, String>,
+    colors: &Palette,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let group_id = g.id;
+    let hover_bg = colors.hover;
+    let mut list = div()
+        .id(("tab-list-scroll", group_id as usize))
+        .max_h(px(360.0))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap(px(2.0));
+    for (idx, tab) in g.tabs.iter().enumerate() {
+        let active = idx == g.active;
+        let tab_id = tab.id;
+        let title = names.get(&tab.id).cloned().unwrap_or_else(|| tab_title(shell, tab, cx));
+        let (attention, chat_working) = match &tab.kind {
+            PaneKind::Terminal { terminal_id, .. } => (
+                shell.workspace.ws.active().and_then(|p| p.terminal(terminal_id)).is_some_and(|t| t.attention),
+                false,
+            ),
+            PaneKind::Chat { .. } => shell
+                .workspace
+                .chat_statuses
+                .get(&(pid, tab.id))
+                .map(|s| (s.attention, s.status == "working"))
+                .unwrap_or((false, false)),
+            _ => (false, false),
+        };
+        let indicator = if attention {
+            Some(div().size(px(6.0)).flex_none().rounded_full().bg(colors.warning))
+        } else if chat_working {
+            Some(div().size(px(6.0)).flex_none().rounded_full().bg(colors.accent))
+        } else {
+            None
+        };
+        let mut row = menu_row(("tab-list-item", tab_id as usize), colors);
+        if active {
+            row = row.bg(colors.selected);
+        }
+        list = list.child(
+            row.child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.0))
+                    .child(gpui_icon(tab_kind_icon(&tab.kind), 12.0, if active { colors.accent } else { colors.muted }))
+                    .children(indicator)
+                    .child(div().min_w_0().flex_1().overflow_hidden().text_ellipsis().whitespace_nowrap().child(title)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .children(active.then(|| gpui_icon("check", 12.0, colors.accent)))
+                    .child(
+                        div()
+                            .id(("tab-list-close", tab_id as usize))
+                            .size(px(18.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.0))
+                            .hover(move |s| s.bg(hover_bg))
+                            .child(gpui_icon("close", 11.0, colors.faint))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                shell.close_tab_with_force(tab_id, event.modifiers().shift, window, cx);
+                            })),
+                    ),
+            )
+            .on_click(cx.listener(move |shell, _, window, cx| {
+                shell.workspace.tab_list_menu_group = None;
+                if let Some(p) = shell.workspace.ws.active_mut() {
+                    p.layout.activate(tab_id);
+                    p.layout.focus_group(group_id);
+                }
+                if let Some(handle) = shell.workspace.tab_bar_scrolls.get(&group_id) {
+                    let has_sidebar_btn = shell
+                        .workspace
+                        .ws
+                        .active()
+                        .and_then(|p| p.layout.groups().first().map(|first| first.id == group_id))
+                        .unwrap_or(false)
+                        && !shell.chrome.sidebar_visible;
+                    handle.scroll_to_item(idx + usize::from(has_sidebar_btn));
+                }
+                shell.layout_changed(window, cx);
+            })),
+        );
+    }
+    let panel = popover_panel(("tab-list-menu", group_id as usize), 248.0, 4.0, 2.0, colors)
+        .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
+            if shell.workspace.tab_list_menu_group.take().is_some() {
+                cx.notify();
+            }
+        }))
+        .child(list);
+    anchored_popover(gpui::Anchor::TopRight, panel)
 }
 
 fn render_new_tab_slot(shell: &mut Shell, group_id: GroupId, is_last_group: bool, colors: &Palette, cx: &mut Context<Shell>) -> Div {
@@ -405,6 +840,8 @@ fn render_new_tab_slot(shell: &mut Shell, group_id: GroupId, is_last_group: bool
             cx.stop_propagation();
             // Use render-time `menu_open`: `on_mouse_down_out` already cleared
             // `chat_menu_group` during capture when clicking `+` to toggle off.
+            shell.workspace.tab_list_menu_group = None;
+            shell.workspace.terminal_hooks_menu_group = None;
             shell.workspace.chat_menu_group = if menu_open { None } else { Some(group_id) };
             cx.notify();
         }),
@@ -520,6 +957,7 @@ fn render_terminal_hooks_slot(shell: &mut Shell, g: &Group, pid: ProjectId, is_l
             cx.listener(move |shell, _, _, cx| {
                 cx.stop_propagation();
                 shell.workspace.chat_menu_group = None;
+                shell.workspace.tab_list_menu_group = None;
                 shell.workspace.terminal_hooks_menu_group = if hooks_open { None } else { Some(group_id) };
                 cx.notify();
             }),

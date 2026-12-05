@@ -5,10 +5,12 @@ import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { hasOpenModal } from "../../design/Dialog";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import { layers } from "../../design/layerStack";
 import { Menu } from "../../design/Menu";
-import { motionClass, popupTransition } from "../../design/motion";
+import { motionClass, motionEnter, popupTransition } from "../../design/motion";
 import { Popover } from "../../design/Popover";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
@@ -26,12 +28,26 @@ import {
   type WorkspaceRuntimeOption,
 } from "../chatSession";
 import { menuPopupClass, ShellIconButton } from "../chrome";
-import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { BranchChip, type ComposerBranch } from "./BranchChip";
-import { applyMention, classifyChatError, errorCategoryLabel, filterMentionFiles, mentionQuery, type MentionFileItem } from "./chatHelpers";
+import {
+  applyHashReference,
+  applyMention,
+  classifyChatError,
+  errorCategoryLabel,
+  extractDraftParts,
+  filterHashRefs,
+  filterMentionFiles,
+  hashQuery,
+  mentionQuery,
+  removeDraftPart,
+  type HashRefItem,
+  type MentionFileItem,
+} from "./chatHelpers";
+import { thoughtLabel, TodoProgressPanel, WorkingSpinner } from "./ChatPrimitives";
+import { HashRefMenu } from "./HashRefMenu";
 import { MentionMenu } from "./MentionMenu";
-import { type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
+import { skillIconFor, type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
 import { SlashMenu } from "./SlashMenu";
 import { TelemetryPopover } from "./TelemetryPopover";
 
@@ -83,6 +99,8 @@ export function ChatComposer(props: {
   readonly onStop: () => void;
   readonly onRecallLastMessage?: (() => void) | undefined;
   readonly mentionFiles?: readonly MentionFileItem[] | undefined;
+  readonly hashRefs?: readonly HashRefItem[] | undefined;
+  readonly onHashOpen?: (() => void) | undefined;
   readonly sessionId: string;
   readonly runtime: string;
   readonly runtimes: readonly WorkspaceRuntimeOption[];
@@ -105,6 +123,7 @@ export function ChatComposer(props: {
   readonly swarmOpen: boolean;
   readonly onToggleSwarm: () => void;
   readonly telemetry: ChatTelemetry;
+  readonly lastTurnDurationMs?: number | undefined;
   /** The branch and worktree the chat works in, shown at the bottom left. */
   readonly branch?: ComposerBranch | undefined;
   readonly telemetryOpen: boolean;
@@ -151,6 +170,21 @@ export function ChatComposer(props: {
     mentionActive.set(0);
   });
 
+  const hashText = computed(() => hashQuery(props.draft));
+  const hashDismissed = signal(false);
+  const hashOptions = computed((): readonly HashRefItem[] => {
+    const query = hashText();
+    return query === undefined ? [] : filterHashRefs(props.hashRefs ?? [], query);
+  });
+  const hashOpen = computed(() => props.composerFocused && !slashOpen() && !mentionOpen() && !hashDismissed() && hashText() !== undefined);
+  const hashActive = signal(0);
+  effect(() => {
+    const q = hashText();
+    hashDismissed.set(false);
+    hashActive.set(0);
+    if (q !== undefined) props.onHashOpen?.();
+  });
+
   const pickSlash = (item: SlashItem) => {
     if (item.action === undefined) {
       props.onDraftChange(`/${item.name} `);
@@ -160,11 +194,22 @@ export function ChatComposer(props: {
     if (item.action === "model") modelMenuOpen.set(true);
     else props.onSlashAction(item.action);
   };
+  const draftParts = computed(() => extractDraftParts(props.draft));
+  const hasComposerParts = computed(() => props.attachedFiles.length > 0 || draftParts().length > 0);
   const pickMention = (item: MentionFileItem) => {
     props.onDraftChange(
       applyMention(
         untracked(() => props.draft),
         item.path,
+      ),
+    );
+    queueMicrotask(() => inputRef?.focus());
+  };
+  const pickHash = (item: HashRefItem) => {
+    props.onDraftChange(
+      applyHashReference(
+        untracked(() => props.draft),
+        item.token,
       ),
     );
     queueMicrotask(() => inputRef?.focus());
@@ -178,6 +223,11 @@ export function ChatComposer(props: {
     const count = untracked(mentionOptions).length;
     if (count === 0) return;
     mentionActive.set((untracked(mentionActive) + step + count) % count);
+  };
+  const moveHash = (step: number) => {
+    const count = untracked(hashOptions).length;
+    if (count === 0) return;
+    hashActive.set((untracked(hashActive) + step + count) % count);
   };
   effect(() => {
     if (!slashOpen()) return;
@@ -209,13 +259,32 @@ export function ChatComposer(props: {
       { when: "always" },
     );
   });
+  effect(() => {
+    if (!hashOpen()) return;
+    return keymap.bind(
+      {
+        up: () => moveHash(-1),
+        down: () => moveHash(1),
+        tab: () => {
+          const item = untracked(hashOptions).at(untracked(hashActive));
+          if (item !== undefined) pickHash(item);
+        },
+        escape: () => hashDismissed.set(true),
+      },
+      { when: "always" },
+    );
+  });
   const isEmpty = computed(() => props.draft.length === 0);
-  const canRecallUp = computed(() => props.composerFocused && isEmpty() && !slashOpen() && !mentionOpen() && props.onRecallLastMessage !== undefined);
+  const canRecallUp = computed(
+    () => props.composerFocused && isEmpty() && !slashOpen() && !mentionOpen() && !hashOpen() && props.onRecallLastMessage !== undefined,
+  );
   effect(() => {
     if (!canRecallUp()) return;
     return keymap.bind("up", () => props.onRecallLastMessage?.(), { when: "always" });
   });
-  const canEscStop = computed(() => props.effectivePhase === "working" && !slashOpen() && !mentionOpen());
+  const canEscStop = computed(
+    () => props.effectivePhase === "working" && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
+  );
   effect(() => {
     if (!canEscStop()) return;
     return keymap.bind("escape", () => props.onStop(), { when: "always" });
@@ -244,6 +313,13 @@ export function ChatComposer(props: {
         return;
       }
     }
+    if (untracked(hashOpen)) {
+      const item = untracked(hashOptions).at(untracked(hashActive));
+      if (item !== undefined) {
+        pickHash(item);
+        return;
+      }
+    }
     props.onSend();
   };
   const sendTooltip = computed(() => {
@@ -253,7 +329,7 @@ export function ChatComposer(props: {
   const composerMenuClass = `${menuPopupClass} ${motionClass("transition-opacity duration-120 ease-out")}`;
 
   return (
-    <View class="shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
+    <View class="relative shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
       <If when={props.errorText}>
         {(err) => (
           <View testID="chat-error" class="flex-row items-center gap-1.5 rounded-md bg-bad-soft px-2.5 py-1">
@@ -274,54 +350,108 @@ export function ChatComposer(props: {
 
       <If when={props.effectivePhase === "starting"}>
         <View testID="chat-starting-badge" class="flex-row items-center gap-1.5 px-1">
-          <Dot tone="water" size={6} ring={false} />
+          <WorkingSpinner size={11} />
           <Text class="text-2xs font-medium text-water">{t("web.shell.chat.startingSession")}</Text>
         </View>
       </If>
 
-      <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
-
-      <View testID="chat-composer-card" class={`rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
+      <View testID="chat-composer-card" class={`relative rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
+        <If when={props.latestTodos !== undefined || hasComposerParts()}>
+          <View class={`pointer-events-box-none absolute right-0 bottom-full left-0 z-10 gap-1.5 pb-1.5 ${motionEnter("fast")}`}>
+            <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
+            <If when={hasComposerParts()}>
+              <View
+                testID="chat-composer-attachments"
+                class="flex-row flex-wrap items-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 py-1.5 shadow-float"
+              >
+                <Each of={draftParts()} key={(p) => p.key}>
+                  {(part) => {
+                    const filePath = () => {
+                      const p = part();
+                      return p.kind === "file" ? p.path : undefined;
+                    };
+                    const pillStyle = () => {
+                      const p = part();
+                      switch (p.kind) {
+                        case "skill":
+                          return { box: "border-accent/40 bg-selected", text: "font-medium text-accent", icon: skillIconFor(p.label), tone: "accent" as const };
+                        case "issue":
+                          return { box: "border-line bg-warn-soft", text: "font-medium text-warn-ink", icon: "issues" as const, tone: "warn-ink" as const };
+                        case "note":
+                          return { box: "border-line bg-ok-soft", text: "font-medium text-ok-ink", icon: "notes" as const, tone: "ok-ink" as const };
+                        case "file":
+                          return {
+                            box: "border-line bg-side",
+                            text: "text-ink",
+                            icon: p.isImage ? ("media" as const) : ("file" as const),
+                            tone: "muted" as const,
+                          };
+                      }
+                    };
+                    return (
+                      <View
+                        testID={`chat-part-${part().kind}-${part().label}`}
+                        tooltip={filePath() !== undefined ? <Bubble text={filePath() ?? ""} /> : undefined}
+                        class={`h-6 max-w-48 flex-row items-center gap-1.5 rounded-md border pr-1 pl-2 ${pillStyle().box}`}
+                      >
+                        <Icon name={pillStyle().icon} size={12} tone={pillStyle().tone} />
+                        <Text class={`min-w-0 shrink truncate font-mono text-2xs ${pillStyle().text}`}>{part().label}</Text>
+                        <View
+                          role="button"
+                          testID={`chat-part-remove-${part().label}`}
+                          accessibilityLabel={t("web.shell.chat.removeFile", { name: part().label })}
+                          onPress={() => props.onDraftChange(removeDraftPart(props.draft, part().token))}
+                          class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                        >
+                          <Icon name="close" size={10} tone="muted" />
+                        </View>
+                      </View>
+                    );
+                  }}
+                </Each>
+                <Each of={props.attachedFiles} key={(f) => f.path}>
+                  {(file) => (
+                    <View
+                      testID={`chat-attachment-${file().name}`}
+                      tooltip={<Bubble text={file().path} />}
+                      class="h-6 max-w-44 flex-row items-center gap-1.5 rounded-md border border-line bg-side pr-1 pl-2"
+                    >
+                      <If
+                        when={file().attachmentId}
+                        else={
+                          <View class="shrink-0">
+                            <Icon name={file().mime.startsWith("image/") ? "media" : "file"} size={12} tone="muted" />
+                          </View>
+                        }
+                      >
+                        {(id) => <AttachmentThumbs ids={[id()]} size={18} />}
+                      </If>
+                      <Text class="min-w-0 shrink truncate font-mono text-2xs text-ink">{file().name}</Text>
+                      <View
+                        role="button"
+                        testID={`chat-attachment-remove-${file().name}`}
+                        accessibilityLabel={t("web.shell.chat.removeFile", { name: file().name })}
+                        tooltip={<Bubble text={t("web.shell.chat.removeFile", { name: file().name })} />}
+                        onPress={() => props.onRemoveAttachment(file().path)}
+                        class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                      >
+                        <Icon name="close" size={10} tone="muted" />
+                      </View>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        </If>
         <If when={slashOpen()}>
           <SlashMenu items={slashOptions()} active={slashActive()} onPick={pickSlash} />
         </If>
         <If when={mentionOpen()}>
           <MentionMenu items={mentionOptions()} active={mentionActive()} onPick={pickMention} />
         </If>
-        <If when={props.attachedFiles.length > 0}>
-          <View testID="chat-composer-attachments" class="flex-row flex-wrap items-center gap-1.5 border-b border-line px-3 pt-2.5 pb-2">
-            <Each of={props.attachedFiles} key={(f) => f.path}>
-              {(file) => (
-                <View
-                  testID={`chat-attachment-${file().name}`}
-                  tooltip={<Bubble text={file().path} />}
-                  class="h-6 max-w-44 flex-row items-center gap-1.5 rounded-md border border-line bg-side pr-1 pl-2"
-                >
-                  <If
-                    when={file().attachmentId}
-                    else={
-                      <View class="shrink-0">
-                        <Icon name={file().mime.startsWith("image/") ? "media" : "file"} size={12} tone="muted" />
-                      </View>
-                    }
-                  >
-                    {(id) => <AttachmentThumbs ids={[id()]} size={18} />}
-                  </If>
-                  <Text class="min-w-0 shrink truncate font-mono text-2xs text-ink">{file().name}</Text>
-                  <View
-                    role="button"
-                    testID={`chat-attachment-remove-${file().name}`}
-                    accessibilityLabel={t("web.shell.chat.removeFile", { name: file().name })}
-                    tooltip={<Bubble text={t("web.shell.chat.removeFile", { name: file().name })} />}
-                    onPress={() => props.onRemoveAttachment(file().path)}
-                    class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <Icon name="close" size={10} tone="muted" />
-                  </View>
-                </View>
-              )}
-            </Each>
-          </View>
+        <If when={hashOpen()}>
+          <HashRefMenu items={hashOptions()} active={hashActive()} onPick={pickHash} />
         </If>
 
         <Input
@@ -650,17 +780,22 @@ export function ChatComposer(props: {
 
       <View testID="chat-composer-footer" class="flex-row items-center justify-between gap-2 overflow-hidden px-1">
         <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
+          <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
+        </View>
+        <View class="min-w-0 shrink flex-row items-center gap-1.5">
+          <If when={props.effectivePhase !== "working"}>
+            <Text testID="chat-composer-hints" class="min-w-0 shrink truncate text-right text-2xs text-faint">
+              {t("web.shell.chat.composerHints")}
+            </Text>
+          </If>
           <TelemetryPopover
             telemetry={props.telemetry}
             currentRuntime={props.currentRuntime}
+            lastTurnDurationMs={props.lastTurnDurationMs}
             open={props.telemetryOpen}
             onOpenChange={props.onTelemetryOpenChange}
           />
-          <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
         </View>
-        <Text testID="chat-composer-hints" class="min-w-0 max-w-1/2 shrink truncate text-right text-2xs text-faint">
-          {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
-        </Text>
       </View>
     </View>
   );

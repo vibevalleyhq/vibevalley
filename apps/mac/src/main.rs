@@ -5,6 +5,7 @@ mod audio_session;
 mod capture;
 mod command_line;
 mod debug;
+mod detail_pane;
 mod diff;
 mod diorama;
 mod env;
@@ -140,6 +141,14 @@ fn main() {
     update::enter_bundle();
     vibevalley_core::i18n::set_locale(vibevalley_server::home::saved_locale(&env::server_home()));
     let background = has_background_flag();
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        channel = vibevalley_env::home::current_channel().as_str(),
+        pid = std::process::id(),
+        background,
+        home = %home.display(),
+        "vibevalley-mac starting"
+    );
     let app = gpui_platform::application();
     app.on_reopen(|cx| {
         ensure_main_window(cx);
@@ -152,7 +161,10 @@ fn main() {
         tray::install(cx);
         theme::Ui::apply(theme::Settings::default(), cx);
         shell::bind_keys(cx);
-        cx.on_action(|_: &shell::Quit, cx| cx.quit());
+        cx.on_action(|_: &shell::Quit, cx| {
+            tracing::info!("quit requested via app action");
+            cx.quit();
+        });
         cx.on_action(|_: &shell::Hide, cx| cx.hide());
         cx.on_action(|_: &shell::HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &shell::ShowAll, cx| cx.unhide_other_apps());
@@ -172,14 +184,17 @@ fn main() {
             cx.activate(true);
         }
         cx.on_app_quit(|cx| {
+            let started = std::time::Instant::now();
             debug::shutdown(cx);
             applet::AppletHost::shutdown(cx);
             let running = serving::RunningServer::take_for_shutdown(cx);
+            tracing::info!(server_remaining = running.is_some(), "on_app_quit entered");
             async move {
                 if let Some(running) = running {
                     // Closing the server drains Tokio tasks and sqlx pools, so it must run on the shared runtime, not a GPUI executor.
                     v_core::rt::on_runtime(running.shutdown()).await;
                 }
+                tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "on_app_quit completed");
             }
         })
         .detach();

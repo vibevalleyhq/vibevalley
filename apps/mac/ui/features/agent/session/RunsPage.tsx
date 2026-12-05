@@ -134,7 +134,9 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       <View desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-page px-3">
         <View class="min-w-0 flex-row items-center gap-2">
           <Text class="truncate text-sm font-semibold text-ink">{t("web.session.hub.list")}</Text>
-          <CountPill count={visibleEntries().length} />
+          <If when={sessions.status() !== "pending" || allEntries().length > 0}>
+            <CountPill count={visibleEntries().length} />
+          </If>
         </View>
         <If when={activeCount() > 0}>
           <View class="h-5 shrink-0 flex-row items-center gap-1 rounded-sm px-1.5" style={{ backgroundColor: mix("water", 0.14) }}>

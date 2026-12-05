@@ -293,7 +293,6 @@
     "sendDisabledSending": "Sending…",
     "sendDisabledEmpty": "Type a message or attach a file to send",
     "composerHints": "Enter send · Shift+Enter newline · / commands · @ files · ↑ edit last",
-    "steerHints": "Enter steer · Esc stop",
     "branchLines": "Uncommitted +{added} −{removed}",
     "branchClean": "No uncommitted changes",
     "branchLastCommit": "Last commit {ago}",
@@ -301,9 +300,7 @@
     "emptyExample2": "Find and fix any edge-case bugs",
     "emptyExample3": "Write unit tests for recent changes",
     "runtimeReady": "Ready",
-    "runtimeUnavailable": "Unavailable",
-    "renameTab": "Rename tab",
-    "tabTitlePlaceholder": "Session title…"
+    "runtimeUnavailable": "Unavailable"
   },
   "swarm": {
     "pill": "Swarm · {working}/{active}",

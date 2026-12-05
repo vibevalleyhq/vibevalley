@@ -8,7 +8,8 @@ description = "VibeValley's L2 dual-backend SQL persistence adapter (SQLite + Po
 [features]
 default = []
 fake = []
-postgres = [
+# Team (multi-user decoupled server) persistence capabilities layered additively over solo SQLite.
+team = [
   "v-db/postgres",
   "v-agent/postgres",
 ]

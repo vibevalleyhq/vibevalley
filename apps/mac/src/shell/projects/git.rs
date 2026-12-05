@@ -198,7 +198,7 @@ impl Shell {
                                 md.update(cx, |v, cx| v.reload(cx));
                             }
                         }
-                        PaneEntity::Diff(_) | PaneEntity::Hosted(_) | PaneEntity::Diorama(_) => {}
+                        PaneEntity::Detail(_) | PaneEntity::Diff(_) | PaneEntity::Hosted(_) | PaneEntity::Diorama(_) => {}
                     }
                 }
             }

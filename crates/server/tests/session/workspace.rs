@@ -1099,9 +1099,13 @@ fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_ch
         .data
         .unwrap();
     let pasted_id = pasted["id"].as_str().unwrap().to_string();
+    assert!(pasted_id.ends_with(".png"), "expected .png extension on CAS id, got {pasted_id}");
     let sent = call("session.send", json!({ "id": sid, "text": "what is this?", "attachments": [pasted_id] }));
     assert_eq!(sent.biz_code, 0, "{}", sent.message);
-    assert!(matches!(log.lock().unwrap().prompts[0][1], ContentBlock::Image { .. }));
+    match &log.lock().unwrap().prompts[0][1] {
+        ContentBlock::Image { path } => assert_eq!(path.extension().and_then(|e| e.to_str()), Some("png")),
+        other => panic!("expected ContentBlock::Image, got {other:?}"),
+    }
 
     // The message carries the pasted image; the tool's image is kept and put on its result.
     let asked = recv_until(&mut rx, "user message with its image", |v| {
@@ -1112,6 +1116,7 @@ fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_ch
         v["kind"] == "event" && v["event"]["type"] == "tool/result" && v["event"]["attachments"].is_array()
     });
     let kept = result["event"]["attachments"][0].as_str().unwrap();
+    assert!(kept.ends_with(".png"), "expected .png extension on tool image CAS id, got {kept}");
     assert_ne!(kept, pasted_id);
     let hook = recv_until(&mut rx, "hook notice", |v| v["kind"] == "event" && v["event"]["type"] == "hook/notice");
     assert_eq!(hook["event"]["tool"], "PreToolUse:Bash");

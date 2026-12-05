@@ -123,7 +123,7 @@ enum DbBackendState {
     Sqlite {
         path: PathBuf,
     },
-    #[cfg(feature = "postgres")]
+    #[cfg(feature = "team")]
     Postgres,
 }
 
@@ -215,7 +215,7 @@ impl Database {
                 idle_timeout,
                 max_lifetime,
             } => {
-                #[cfg(feature = "postgres")]
+                #[cfg(feature = "team")]
                 {
                     use v_db::engine::{PostgresPoolConfig, connect_postgres_pool};
                     use v_db::telemetry::DEFAULT_SLOW_QUERY_THRESHOLD;
@@ -236,10 +236,10 @@ impl Database {
                     run_migrations_and_verify(&sql_pool, DbBackend::Postgres, None).await?;
                     (DbBackendState::Postgres, sql_pool.clone(), sql_pool)
                 }
-                #[cfg(not(feature = "postgres"))]
+                #[cfg(not(feature = "team"))]
                 {
                     let _ = (max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime);
-                    return Err(DbError::custom(format!("postgres feature is not enabled for {}", redact_db_url(url))));
+                    return Err(DbError::custom(format!("team feature is not enabled for {}", redact_db_url(url))));
                 }
             }
         };
@@ -325,7 +325,7 @@ impl Database {
     pub fn path(&self) -> Option<&Path> {
         match &self.backend_state {
             DbBackendState::Sqlite { path } => Some(path.as_path()),
-            #[cfg(feature = "postgres")]
+            #[cfg(feature = "team")]
             DbBackendState::Postgres => None,
         }
     }
@@ -350,7 +350,7 @@ impl Database {
                 let _ = exec_raw_sql(&self.write_pool, "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;").await;
                 self.write_pool.close().await;
             }
-            #[cfg(feature = "postgres")]
+            #[cfg(feature = "team")]
             DbBackendState::Postgres => {
                 self.write_pool.close().await;
             }
@@ -422,7 +422,7 @@ pub(crate) async fn begin_write_tx(pool: &SqlPool) -> DbResult<Tx> {
     SharedTx::begin_write(pool).await.map_err(DbError::from)
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(feature = "team")]
 #[doc(hidden)]
 pub mod test_pg {
     use std::io::Write;

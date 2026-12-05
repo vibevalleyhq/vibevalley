@@ -1,4 +1,5 @@
 use super::inspector::{SurfaceSyncDecision, surface_sync_decision};
+use super::pane_layout::compute_tab_drop_index;
 use super::{
     should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, should_warm_workspace_projects,
     visible_pane_tabs,
@@ -110,4 +111,40 @@ fn workspace_panes_are_not_instantiated_until_workspace_is_shown() {
 fn workspace_project_indexing_and_git_summaries_defer_until_workspace_is_shown() {
     assert!(!should_warm_workspace_projects(false));
     assert!(should_warm_workspace_projects(true));
+}
+
+#[test]
+fn tab_drag_drop_reorders_within_group_and_moves_across_splits() {
+    let mut layout = Layout::new();
+    let a = layout.add_tab(None, file_tab("a.rs"));
+    let b = layout.add_tab(None, file_tab("b.rs"));
+    let c = layout.add_tab(None, file_tab("c.rs"));
+    let g1 = layout.focused;
+
+    // Drag c (index 2) onto left edge of a (index 0) -> [c, a, b]
+    let (from_g, from_i) = layout.locate(c).unwrap();
+    let idx = compute_tab_drop_index(from_g, from_i, g1, 0);
+    assert!(layout.move_tab(c, g1, idx));
+    let ids: Vec<_> = layout.group(g1).unwrap().tabs.iter().map(|t| t.id).collect();
+    assert_eq!(ids, vec![c, a, b]);
+
+    // Drag c (index 0) onto left edge of b (index 2) -> [a, c, b]
+    let (from_g, from_i) = layout.locate(c).unwrap();
+    let idx = compute_tab_drop_index(from_g, from_i, g1, 2);
+    assert!(layout.move_tab(c, g1, idx));
+    let ids: Vec<_> = layout.group(g1).unwrap().tabs.iter().map(|t| t.id).collect();
+    assert_eq!(ids, vec![a, c, b]);
+
+    // Drag a (index 0) to trailing tail (len = 3) -> [c, b, a]
+    assert!(layout.move_tab(a, g1, 3));
+    let ids: Vec<_> = layout.group(g1).unwrap().tabs.iter().map(|t| t.id).collect();
+    assert_eq!(ids, vec![c, b, a]);
+
+    // Cross-group drag into a split pane
+    let (g2, d) = layout.split(g1, Axis::Horizontal, file_tab("d.rs")).unwrap();
+    let (from_g, from_i) = layout.locate(b).unwrap();
+    let idx = compute_tab_drop_index(from_g, from_i, g2, 0);
+    assert!(layout.move_tab(b, g2, idx));
+    let g2_ids: Vec<_> = layout.group(g2).unwrap().tabs.iter().map(|t| t.id).collect();
+    assert_eq!(g2_ids, vec![b, d]);
 }

@@ -35,6 +35,8 @@ pub struct FileViewer {
     pub(super) html_preview_error: Option<String>,
     /// The preview is a native web view that stays on screen even when GPUI stops drawing this pane (another tab, project or overlay is in front), so the shell tells it when it is hidden.
     occluded: bool,
+    pub(super) image_context_menu: Option<gpui::Point<gpui::Pixels>>,
+    pub(super) image_zoom: f32,
 }
 
 impl FileViewer {
@@ -55,6 +57,8 @@ impl FileViewer {
             html_preview_dark: None,
             html_preview_error: None,
             occluded: false,
+            image_context_menu: None,
+            image_zoom: 1.0,
         };
         EditorToolbarState::refresh_editors(cx, |v: &mut Self| &mut v.toolbar);
         viewer.reload(cx);
@@ -63,6 +67,13 @@ impl FileViewer {
 
     pub(super) fn copy_path(&mut self, cx: &mut Context<Self>) {
         self.toolbar.copy_path(&self.path, cx, |v| &mut v.toolbar);
+    }
+
+    pub(super) fn copy_mention(&mut self, cx: &mut Context<Self>) {
+        let mention = format!("@{}", self.path.to_string_lossy());
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(mention));
+        self.toolbar.copied = true;
+        cx.notify();
     }
 
     pub(super) fn toggle_editor_menu(&mut self, was_open: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -74,6 +85,36 @@ impl FileViewer {
         if self.toolbar.editor_menu_open != open {
             self.toolbar.editor_menu_open = open;
             self.sync_html_covered(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_image_context_menu(&mut self, pos: Option<gpui::Point<gpui::Pixels>>, cx: &mut Context<Self>) {
+        if self.image_context_menu != pos {
+            self.image_context_menu = pos;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        let next = (self.image_zoom * 1.25).min(4.0);
+        if (next - self.image_zoom).abs() > f32::EPSILON {
+            self.image_zoom = next;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        let next = (self.image_zoom / 1.25).max(0.25);
+        if (next - self.image_zoom).abs() > f32::EPSILON {
+            self.image_zoom = next;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn zoom_reset(&mut self, cx: &mut Context<Self>) {
+        if (self.image_zoom - 1.0).abs() > f32::EPSILON {
+            self.image_zoom = 1.0;
             cx.notify();
         }
     }

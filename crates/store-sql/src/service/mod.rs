@@ -525,7 +525,7 @@ mod batch_tests {
         svc.close().await;
     }
 
-    #[cfg(feature = "postgres")]
+    #[cfg(feature = "team")]
     #[tokio::test]
     async fn postgres_large_batch_writes_and_pool_config_succeed() {
         use std::time::Duration;

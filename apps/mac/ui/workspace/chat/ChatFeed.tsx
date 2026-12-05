@@ -8,8 +8,9 @@ import { Icon } from "../../design/Icon";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
 import { useNow, variant } from "../../infra/base/dom";
+import { act } from "../../infra/bridge";
 import {
-  formatDurationMs,
+  formatHumanDuration,
   formatTokens,
   formatUsd,
   type ChatPhase,
@@ -20,23 +21,70 @@ import {
   type SessionPermissionRequest,
 } from "../chatSession";
 import { ShellIconButton } from "../chrome";
-import {
-  ActivityGroup,
-  ChatMarkdown,
-  InteractionCard,
-  LiveDurationPill,
-  MemoryRecalledRow,
-  PermissionCard,
-  SubagentGroup,
-  ThinkingBlock,
-  ToolCallCard,
-} from "./ActivityWidgets";
+import { ActivityGroup, MemoryRecalledRow, SubagentGroup, ThinkingBlock, ToolCallCard } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
-import { classifyChatError, errorCategoryLabel, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
+import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
+import { ChatMarkdown, LiveDurationPill, ShimmerText, WorkingSpinner } from "./ChatPrimitives";
 import { PlanCard } from "./PlanCard";
+import { InteractionCard, PermissionCard } from "./PromptCards";
+import { skillIconFor } from "./slash";
 import { CopyTextButton } from "./ToolPreviews";
 
 const AWAY_THRESHOLD_PX = 48;
+
+function UserMessageParts(props: { readonly text: string; readonly cwd?: string | undefined }) {
+  const parts = computed(() => extractDraftParts(props.text));
+  const resolvePath = (raw: string) => {
+    if (raw.startsWith("/") || !props.cwd) return raw;
+    return `${props.cwd.replace(/\/+$/u, "")}/${raw}`;
+  };
+  return (
+    <If when={parts().length > 0}>
+      <View testID="chat-user-parts" class="flex-row flex-wrap items-center gap-1.5 pb-0.5">
+        <Each of={parts()} key={(p) => p.key}>
+          {(part) => {
+            const openablePath = () => {
+              const p = part();
+              return p.kind === "file" ? resolvePath(p.path) : undefined;
+            };
+            const pillStyle = () => {
+              const p = part();
+              switch (p.kind) {
+                case "skill":
+                  return { box: "border-accent/40 bg-selected", text: "font-medium text-accent", icon: skillIconFor(p.label), tone: "accent" as const };
+                case "issue":
+                  return { box: "border-line bg-warn-soft", text: "font-medium text-warn-ink", icon: "issues" as const, tone: "warn-ink" as const };
+                case "note":
+                  return { box: "border-line bg-ok-soft", text: "font-medium text-ok-ink", icon: "notes" as const, tone: "ok-ink" as const };
+                case "file":
+                  return {
+                    box: "border-line bg-page hover:bg-hover",
+                    text: "text-ink",
+                    icon: p.isImage ? ("media" as const) : ("file" as const),
+                    tone: "muted" as const,
+                  };
+              }
+            };
+            return (
+              <View
+                role={openablePath() !== undefined ? "button" : undefined}
+                testID={`chat-user-part-${part().kind}-${part().label}`}
+                onPress={() => {
+                  const target = openablePath();
+                  if (target !== undefined) act({ type: "open_file", path: target });
+                }}
+                class={`h-5.5 max-w-48 flex-row items-center gap-1 rounded-md border px-1.5 ${pillStyle().box}`}
+              >
+                <Icon name={pillStyle().icon} size={11} tone={pillStyle().tone} />
+                <Text class={`min-w-0 shrink truncate font-mono text-2xs ${pillStyle().text}`}>{part().label}</Text>
+              </View>
+            );
+          }}
+        </Each>
+      </View>
+    </If>
+  );
+}
 
 /** Where the conversation was summarized: a quiet rule across the feed, with what is left. */
 function CompactedMarker(props: { step: Extract<SessionEvent, { type: "context/compacted" }> }) {
@@ -265,11 +313,13 @@ export function ChatFeed(props: {
     <If when={waitingForFirstToken() || props.pendingPermissions.length > 0 || props.pendingInteractions.length > 0}>
       <View class="gap-3">
         <If when={waitingForFirstToken()}>
-          <View testID="chat-working-indicator" class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3 py-2">
-            <Dot tone="water" size={6} ring={false} />
-            <Text class="min-w-0 flex-1 text-xs font-medium text-water">
-              {props.effectivePhase === "starting" ? t("web.shell.chat.startingSession") : t("web.shell.chat.thinkingBeforeReply")}
-            </Text>
+          <View testID="chat-working-indicator" class="flex-row items-center gap-2 px-1.5 py-1">
+            <WorkingSpinner size={12} />
+            <ShimmerText
+              text={props.effectivePhase === "starting" ? t("web.shell.chat.startingSession") : t("web.shell.chat.thinkingBeforeReply")}
+              active
+              class="truncate text-xs font-medium text-muted"
+            />
             <LiveDurationPill startedAt={workingStartedAt()} />
           </View>
         </If>
@@ -355,7 +405,7 @@ export function ChatFeed(props: {
                       {(step) => (
                         <View
                           class="group relative gap-1 rounded-lg border border-line bg-side px-3 py-2"
-                          style={props.steeredSeqs.has(step().seq) ? { borderLeftColor: mix("water", 0.9), backgroundColor: mix("water", 0.08) } : undefined}
+                          style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
                         >
                           <If when={props.steeredSeqs.has(step().seq)}>
                             <View class="flex-row items-center gap-1.5">
@@ -364,6 +414,7 @@ export function ChatFeed(props: {
                               </View>
                             </View>
                           </If>
+                          <UserMessageParts text={step().text} cwd={props.cwd} />
                           <Text class="text-sm text-ink select-text">{step().text}</Text>
                           <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
                           <MessageActionBar
@@ -451,19 +502,27 @@ export function ChatFeed(props: {
                       )}
                     </If>
 
-                    <If when={variant(single().step, "type", "llm/usage")?.tokens?.costMicros}>
-                      {(cost) => (
-                        <View testID={`chat-turn-cost-${single().step.seq}`} class="flex-row items-center justify-end gap-2">
-                          <If when={formatDurationMs(props.turnDurations?.get(single().step.seq))}>
-                            {(dur) => (
-                              <Text testID={`chat-turn-duration-${single().step.seq}`} class="text-2xs text-faint tabular-nums">
-                                {t("web.shell.chat.turnDuration", { duration: dur() })}
-                              </Text>
-                            )}
+                    <If when={variant(single().step, "type", "llm/usage")}>
+                      {(usage) => {
+                        const dur = () => formatHumanDuration(props.turnDurations?.get(usage().seq));
+                        const cost = () => usage().tokens?.costMicros;
+                        return (
+                          <If when={cost() !== undefined || dur() !== undefined}>
+                            <View testID={`chat-turn-cost-${usage().seq}`} class="flex-row items-center justify-end gap-2">
+                              <If when={dur()}>
+                                {(d) => (
+                                  <Text testID={`chat-turn-duration-${usage().seq}`} class="text-2xs text-faint tabular-nums">
+                                    {t("web.shell.chat.turnDuration", { duration: d() })}
+                                  </Text>
+                                )}
+                              </If>
+                              <If when={cost()}>
+                                {(c) => <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.turnCost", { cost: formatUsd(c()) })}</Text>}
+                              </If>
+                            </View>
                           </If>
-                          <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.turnCost", { cost: formatUsd(cost()) })}</Text>
-                        </View>
-                      )}
+                        );
+                      }}
                     </If>
 
                     <If when={variant(single().step, "type", "hook/notice")}>

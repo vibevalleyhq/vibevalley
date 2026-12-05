@@ -144,6 +144,8 @@ pub fn bind_keys(cx: &mut gpui::App) {
         KeyBinding::new("cmd-shift-d", SplitDown, Some("Workspace")),
         KeyBinding::new("cmd-shift-]", NextTab, Some("Workspace")),
         KeyBinding::new("cmd-shift-[", PrevTab, Some("Workspace")),
+        KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Workspace")),
         KeyBinding::new("cmd-`", FocusNextGroup, Some("Workspace")),
         KeyBinding::new("escape", ClosePalette, Some("Palette")),
         // Terminal-only keys: outside a terminal Cmd+C/V belong to the focused view.

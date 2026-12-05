@@ -1,12 +1,14 @@
-import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Clipboard, signal, Text, View } from "nsh";
+import { Button, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
+import { ContextMenu } from "../../design/Menu";
 import { motionClass } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
+import { api, background } from "../../infra/api";
 import { act } from "../../infra/bridge";
-import { gitToneTextClass, ShellIconButton, startEllipsis } from "../chrome";
+import { gitToneTextClass, menuItemClass, menuPopupClass, menuSeparatorClass, ShellIconButton, startEllipsis } from "../chrome";
 import type { GitRow } from "./model";
 
 export function FileRow(props: { row: GitRow; staged: boolean }) {
@@ -15,7 +17,7 @@ export function FileRow(props: { row: GitRow; staged: boolean }) {
   const name = () => props.row.path.split("/").pop() ?? props.row.path;
   const dir = () => props.row.path.slice(0, Math.max(0, props.row.path.length - name().length - 1));
   const showActions = () => hovered() || confirmingDiscard();
-  return (
+  const rowContent = (
     <View
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -95,5 +97,42 @@ export function FileRow(props: { row: GitRow; staged: boolean }) {
       </If>
       <Text class={`w-4 shrink-0 text-center font-mono text-2xs font-semibold ${gitToneTextClass(props.row.tone)}`}>{props.row.code}</Text>
     </View>
+  );
+  return (
+    <ContextMenu trigger={rowContent} popupClass={menuPopupClass}>
+      <MenuItem onSelect={() => act({ type: "open_diff", path: props.row.path, staged: props.staged })} class={menuItemClass}>
+        <Text class="text-xs text-ink">{t("web.shell.chat.toolOpenDiff")}</Text>
+      </MenuItem>
+      <MenuItem onSelect={() => act({ type: "open_file_adjacent", path: props.row.path })} class={menuItemClass}>
+        <Text class="text-xs text-ink">{t("web.shell.chat.toolOpenFile")}</Text>
+      </MenuItem>
+      <MenuSeparator class={menuSeparatorClass} />
+      <If
+        when={props.staged}
+        else={
+          <MenuItem onSelect={() => act({ type: "stage", paths: [props.row.path] })} class={menuItemClass}>
+            <Text class="text-xs text-ink">{t("web.shell.git.stagePath", { path: name() })}</Text>
+          </MenuItem>
+        }
+      >
+        <MenuItem onSelect={() => act({ type: "unstage", paths: [props.row.path] })} class={menuItemClass}>
+          <Text class="text-xs text-ink">{t("web.shell.git.unstagePath", { path: name() })}</Text>
+        </MenuItem>
+      </If>
+      <MenuSeparator class={menuSeparatorClass} />
+      <MenuItem onSelect={() => void Clipboard.writeText(props.row.path)} class={menuItemClass}>
+        <Text class="text-xs text-ink">{t("web.shell.fileTree.copyRelPath")}</Text>
+      </MenuItem>
+      <MenuItem onSelect={() => background(api.host.reveal(props.row.path))} class={menuItemClass}>
+        <Text class="text-xs text-ink">{t("web.shell.fileTree.revealInFinder")}</Text>
+      </MenuItem>
+      <If when={dir()}>
+        {(d) => (
+          <MenuItem onSelect={() => act({ type: "new_terminal_at", path: d() })} class={menuItemClass}>
+            <Text class="text-xs text-ink">{t("web.shell.fileTree.newTerminalInDir")}</Text>
+          </MenuItem>
+        )}
+      </If>
+    </ContextMenu>
   );
 }

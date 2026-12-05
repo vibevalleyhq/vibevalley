@@ -31,7 +31,6 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "apps/mac/ui/features/note/doc/StructuredBlocks.tsx" = 1421
 "apps/mac/ui/features/note/views/BaseCell.tsx" = 1108
 "apps/mac/ui/features/note/views/BaseView.tsx" = 1261
-"apps/mac/ui/workspace/chat/ActivityWidgets.tsx" = 1200
 "crates/agent/src/profile/mod.rs" = 233
 "crates/agent/src/profile/profile.rs" = 1219
 "crates/agent/src/profile/runtime.rs" = 1013

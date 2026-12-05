@@ -14,7 +14,7 @@ pub mod migration;
 pub mod verify;
 
 pub(crate) use database::begin_read_tx;
-#[cfg(feature = "postgres")]
+#[cfg(feature = "team")]
 #[doc(hidden)]
 pub use database::test_pg;
 pub use database::{

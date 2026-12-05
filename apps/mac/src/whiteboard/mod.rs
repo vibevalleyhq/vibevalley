@@ -15,12 +15,12 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, Styled as _, Window, canvas, div, px,
+    App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, Styled as _, Window, canvas, div, px,
 };
 use vibevalley_whiteboard::engine::{
     BoardAction, ControllerEffect, ElementId, FramePaintInput, GridStyle, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform,
-    Modifiers as WbModifiers, Point2, PointerButton as WbPointerButton, PointerInput, WhiteboardController, board_file_entries, decode_board_entries,
+    Modifiers as WbModifiers, Point2, PointerButton as WbPointerButton, PointerInput, Tool, WhiteboardController, board_file_entries, decode_board_entries,
     encode_element_json, paint_board_frame, split_text_runs,
 };
 
@@ -73,6 +73,7 @@ pub struct WhiteboardView {
     pub(super) context_menu: Option<ContextMenuState>,
     pub(super) inline_edit: Option<InlineEditState>,
     space_held: bool,
+    pending_initial_fit: bool,
     highlighted_ids: Vec<ElementId>,
 }
 
@@ -112,6 +113,7 @@ impl WhiteboardView {
             context_menu: None,
             inline_edit: None,
             space_held: false,
+            pending_initial_fit: true,
             highlighted_ids: Vec::new(),
         }
     }
@@ -138,6 +140,7 @@ impl WhiteboardView {
             self.template_picker_open = false;
             self.export_menu_open = false;
             self.space_held = false;
+            self.pending_initial_fit = true;
         }
         self.last_seq = seq;
         self.last_board_json = board_json.to_owned();
@@ -463,6 +466,24 @@ impl Render for WhiteboardView {
         let inline_editor = self.render_inline_editor(&colors, cx);
         let inspector_drawer = self.render_inspector_drawer(&colors, cx);
 
+        if self.pending_initial_fit
+            && let Some(bounds) = self.stage_bounds.get()
+            && f32::from(bounds.size.width) > 120.0
+            && f32::from(bounds.size.height) > 120.0
+        {
+            self.pending_initial_fit = false;
+            let _ = self.controller.run_action(BoardAction::FitToContent);
+            self.bump_frame();
+        }
+        let stage_cursor = if self.space_held || matches!(self.controller.tool, Tool::Hand) {
+            CursorStyle::OpenHand
+        } else if matches!(self.controller.tool, Tool::Text) {
+            CursorStyle::IBeam
+        } else if matches!(self.controller.tool, Tool::Select) {
+            CursorStyle::Arrow
+        } else {
+            CursorStyle::Crosshair
+        };
         let stage_wrapper = div()
             .id("wb-metal-stage")
             .relative()
@@ -470,6 +491,7 @@ impl Render for WhiteboardView {
             .min_w_0()
             .h_full()
             .overflow_hidden()
+            .cursor(stage_cursor)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
@@ -640,6 +662,24 @@ impl Render for WhiteboardView {
                             }
                         }
                     }
+                    return;
+                }
+                if e.keystroke.key == "escape" && (this.context_menu.is_some() || this.template_picker_open || this.export_menu_open) {
+                    this.context_menu = None;
+                    this.template_picker_open = false;
+                    this.export_menu_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                if e.keystroke.modifiers.platform && e.keystroke.key == "0" {
+                    this.run_action(BoardAction::ResetZoom, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if e.keystroke.modifiers.shift && (e.keystroke.key == "1" || e.keystroke.key == "!") {
+                    this.run_action(BoardAction::FitToContent, cx);
+                    cx.stop_propagation();
                     return;
                 }
                 if e.keystroke.key == "space" {

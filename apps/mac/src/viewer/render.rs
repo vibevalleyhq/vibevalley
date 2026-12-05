@@ -1,6 +1,7 @@
 use gpui::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ObjectFit, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Window, div, hsla, img, px, uniform_list,
+    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Window, anchored, deferred, div, hsla, img, px,
+    relative, uniform_list,
 };
 
 use crate::host::EditorTarget;
@@ -230,101 +231,192 @@ impl Render for FileViewer {
             self.ensure_html_preview(html, window, cx);
         }
         let show_html_toggle = is_html && !matches!(self.state, State::Binary(_) | State::TooLarge(_) | State::Error(_));
+        let is_image = matches!(self.state, State::Image);
         let menu_open = self.toolbar.editor_menu_open;
-        let toolbar = div()
-            .h(px(34.0))
-            .flex_none()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .px(px(12.0))
-            .border_b_1()
-            .border_color(colors.border)
-            .bg(colors.surface)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(gpui_icon("file", 13.0, colors.muted))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.text)
-                            .child(file_name),
+        let toolbar_actions =
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(3.0))
+                .children(show_html_toggle.then(|| html_mode_toggle(self.html_mode, &colors, cx)))
+                .children(self.is_markdown().then(|| {
+                    icon_button("preview", "show", "Preview Markdown", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Preview)))
+                }))
+                .child(
+                    icon_button(
+                        "copy-path",
+                        if self.toolbar.copied { "check" } else { "copy" },
+                        if self.toolbar.copied { "Copied" } else { "Copy path" },
+                        false,
+                        &colors,
                     )
-                    .children(parent_dir.map(|dir| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(px(11.5))
-                            .text_color(colors.faint)
-                            .child(dir)
-                    })),
-            )
-            .children(lang_badge.map(|lang| {
-                div()
-                    .flex_none()
-                    .h(px(20.0))
-                    .px(px(6.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(4.0))
-                    .bg(colors.hover)
-                    .text_size(px(11.0))
-                    .text_color(colors.muted)
-                    .child(lang)
-            }))
-            .children(meta_text.map(|meta| {
-                div()
-                    .flex_none()
-                    .font_family(mono.clone())
-                    .text_size(px(11.5))
-                    .text_color(colors.faint)
-                    .child(meta)
-            }))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(3.0))
-                    .children(show_html_toggle.then(|| html_mode_toggle(self.html_mode, &colors, cx)))
-                    .children(self.is_markdown().then(|| {
-                        icon_button("preview", "show", "Preview Markdown", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Preview)))
-                    }))
-                    .child(
-                        icon_button(
-                            "copy-path",
-                            if self.toolbar.copied { "check" } else { "copy" },
-                            if self.toolbar.copied { "Copied" } else { "Copy path" },
-                            false,
-                            &colors,
+                    .on_click(cx.listener(|v, _, _, cx| v.copy_path(cx))),
+                )
+                .child(icon_button("reload", "refresh", "Reload", false, &colors).on_click(cx.listener(|v, _, _, cx| v.reload(cx))))
+                .child(icon_button("reveal", "folder", "Reveal in Finder", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Reveal))))
+                .child(icon_caret_button("editor", "open", "Open in editor…", menu_open, &colors).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, _, window, cx| {
+                        cx.stop_propagation();
+                        v.set_image_context_menu(None, cx);
+                        v.toggle_editor_menu(menu_open, window, cx);
+                    }),
+                ));
+        let toolbar = if is_image {
+            let keep_visible = menu_open || self.toolbar.copied || (self.image_zoom - 1.0).abs() > 0.01;
+            let zoom_pct = format!("{}%", (self.image_zoom * 100.0).round() as u32);
+            let hover = colors.hover;
+            div()
+                .id("viewer-image-floating-bar")
+                .absolute()
+                .top(px(12.0))
+                .left(px(16.0))
+                .right(px(16.0))
+                .flex()
+                .justify_center()
+                .opacity(if keep_visible { 1.0 } else { 0.0 })
+                .group_hover("image-stage", |s| s.opacity(1.0))
+                .child(
+                    div()
+                        .max_w(px(720.0))
+                        .h(px(34.0))
+                        .px(px(12.0))
+                        .rounded(px(10.0))
+                        .border_1()
+                        .border_color(colors.border)
+                        .bg(Hsla { a: 0.92, ..colors.elevated })
+                        .shadow_md()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(gpui_icon("image", 13.0, colors.muted))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(colors.text)
+                                        .child(file_name),
+                                )
+                                .children(parent_dir.map(|dir| {
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .text_size(px(11.5))
+                                        .text_color(colors.faint)
+                                        .child(dir)
+                                })),
                         )
-                        .on_click(cx.listener(|v, _, _, cx| v.copy_path(cx))),
-                    )
-                    .child(icon_button("reload", "refresh", "Reload", false, &colors).on_click(cx.listener(|v, _, _, cx| v.reload(cx))))
-                    .child(
-                        icon_button("reveal", "folder", "Reveal in Finder", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Reveal))),
-                    )
-                    .child(icon_caret_button("editor", "open", "Open in editor…", menu_open, &colors).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, _, window, cx| {
-                            cx.stop_propagation();
-                            v.toggle_editor_menu(menu_open, window, cx);
-                        }),
-                    )),
-            );
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(2.0))
+                                .child(
+                                    icon_button("viewer-zoom-out", "minus", "Zoom out (⌘-)", false, &colors)
+                                        .on_click(cx.listener(|v, _, _, cx| v.zoom_out(cx))),
+                                )
+                                .child(
+                                    div()
+                                        .id("viewer-zoom-reset")
+                                        .h(px(22.0))
+                                        .px(px(6.0))
+                                        .rounded(px(4.0))
+                                        .flex()
+                                        .items_center()
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.0))
+                                        .text_color(colors.muted)
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(hover))
+                                        .child(zoom_pct)
+                                        .on_click(cx.listener(|v, _, _, cx| v.zoom_reset(cx))),
+                                )
+                                .child(icon_button("viewer-zoom-in", "add", "Zoom in (⌘+)", false, &colors).on_click(cx.listener(|v, _, _, cx| v.zoom_in(cx)))),
+                        )
+                        .child(toolbar_actions),
+                )
+        } else {
+            div()
+                .id("viewer-toolbar")
+                .h(px(34.0))
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(12.0))
+                .border_b_1()
+                .border_color(colors.border)
+                .bg(colors.surface)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(gpui_icon("file", 13.0, colors.muted))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors.text)
+                                .child(file_name),
+                        )
+                        .children(parent_dir.map(|dir| {
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_size(px(11.5))
+                                .text_color(colors.faint)
+                                .child(dir)
+                        })),
+                )
+                .children(lang_badge.map(|lang| {
+                    div()
+                        .flex_none()
+                        .h(px(20.0))
+                        .px(px(6.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(4.0))
+                        .bg(colors.hover)
+                        .text_size(px(11.0))
+                        .text_color(colors.muted)
+                        .child(lang)
+                }))
+                .children(meta_text.map(|meta| {
+                    div()
+                        .flex_none()
+                        .font_family(mono.clone())
+                        .text_size(px(11.5))
+                        .text_color(colors.faint)
+                        .child(meta)
+                }))
+                .child(toolbar_actions)
+        };
         let editor_menu = menu_open.then(|| {
             let select_entity = cx.entity();
             let dismiss_entity = cx.entity();
@@ -375,23 +467,36 @@ impl Render for FileViewer {
                 fallback_actions(cx),
                 &colors,
             ),
-            State::Image => div()
-                .size_full()
-                .p(px(20.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .size_full()
-                        .rounded(px(8.0))
-                        .border_1()
-                        .border_color(colors.border)
-                        .bg(colors.surface)
-                        .p(px(16.0))
-                        .child(img(self.path.clone()).size_full().object_fit(ObjectFit::Contain)),
-                )
-                .into_any_element(),
+            State::Image => {
+                let zoom = self.image_zoom;
+                div()
+                    .id("viewer-image-canvas")
+                    .size_full()
+                    .overflow_hidden()
+                    .bg(colors.surface)
+                    .p(px(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, _, cx| {
+                            if v.image_context_menu.is_some() {
+                                v.set_image_context_menu(None, cx);
+                            }
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|v, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            v.set_editor_menu_open(false, cx);
+                            v.set_image_context_menu(Some(event.position), cx);
+                        }),
+                    )
+                    .child(img(self.path.clone()).w(relative(zoom)).h(relative(zoom)).object_fit(ObjectFit::Contain))
+                    .into_any_element()
+            }
             State::Text { lines, .. } if lines.is_empty() => state_card("Empty file", "This file has no content yet.".into(), None, false, Vec::new(), &colors),
             State::Text { .. } if is_html && self.html_mode == HtmlViewMode::Preview => {
                 if let Some(err) = &self.html_preview_error {
@@ -479,23 +584,124 @@ impl Render for FileViewer {
                 .into_any_element()
             }
         };
-        div()
+        let image_context_menu = self.image_context_menu.map(|pos| {
+            let hover = colors.hover;
+            let row = |id: &'static str, icon_name: &'static str, label: &'static str| {
+                div()
+                    .id(id)
+                    .h(px(28.0))
+                    .px(px(10.0))
+                    .rounded(px(5.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .text_size(px(12.0))
+                    .text_color(colors.text)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(gpui_icon(icon_name, 13.0, colors.muted))
+                    .child(label)
+            };
+            deferred(
+                div()
+                    .id("viewer-image-context-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|v, _, _, cx| v.set_image_context_menu(None, cx)))
+                    .on_mouse_down(MouseButton::Right, cx.listener(|v, _, _, cx| v.set_image_context_menu(None, cx)))
+                    .child(
+                        anchored().position(pos).snap_to_window_with_margin(px(8.0)).child(
+                            div()
+                                .id("viewer-image-context-menu")
+                                .w(px(196.0))
+                                .p(px(4.0))
+                                .rounded(px(8.0))
+                                .border_1()
+                                .border_color(colors.border)
+                                .bg(colors.elevated)
+                                .shadow_lg()
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.0))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .children(((self.image_zoom - 1.0).abs() > 0.01).then(|| {
+                                    row("img-ctx-reset-zoom", "refresh", "Reset zoom (100%)").on_click(cx.listener(|v, _, _, cx| {
+                                        v.set_image_context_menu(None, cx);
+                                        v.zoom_reset(cx);
+                                    }))
+                                }))
+                                .child(
+                                    row("img-ctx-copy-mention", "chat", "Copy @mention for chat").on_click(cx.listener(|v, _, _, cx| {
+                                        v.set_image_context_menu(None, cx);
+                                        v.copy_mention(cx);
+                                    })),
+                                )
+                                .child(row("img-ctx-copy", "copy", "Copy path").on_click(cx.listener(|v, _, _, cx| {
+                                    v.set_image_context_menu(None, cx);
+                                    v.copy_path(cx);
+                                })))
+                                .child(row("img-ctx-reload", "refresh", "Reload").on_click(cx.listener(|v, _, _, cx| {
+                                    v.set_image_context_menu(None, cx);
+                                    v.reload(cx);
+                                })))
+                                .child(row("img-ctx-reveal", "folder", "Reveal in Finder").on_click(cx.listener(|v, _, _, cx| {
+                                    v.set_image_context_menu(None, cx);
+                                    cx.emit(ViewerEvent::Reveal);
+                                })))
+                                .child(row("img-ctx-open", "open", "Open with Default App").on_click(cx.listener(|v, _, _, cx| {
+                                    v.set_image_context_menu(None, cx);
+                                    cx.emit(ViewerEvent::OpenInEditor(EditorTarget::DefaultApp));
+                                }))),
+                        ),
+                    ),
+            )
+            .with_priority(3)
+        });
+        let root = div()
             .id("viewer")
             .relative()
+            .group("image-stage")
             .track_focus(&self.focus)
             .key_context("FileViewer")
             .on_key_down(cx.listener(|v, event: &KeyDownEvent, _, cx| {
-                if v.toolbar.editor_menu_open && event.keystroke.key == "escape" {
-                    v.set_editor_menu_open(false, cx);
-                    cx.stop_propagation();
+                if event.keystroke.key == "escape" {
+                    if v.toolbar.editor_menu_open {
+                        v.set_editor_menu_open(false, cx);
+                        cx.stop_propagation();
+                    } else if v.image_context_menu.is_some() {
+                        v.set_image_context_menu(None, cx);
+                        cx.stop_propagation();
+                    }
+                } else if matches!(v.state, State::Image) && event.keystroke.modifiers.platform {
+                    match event.keystroke.key.as_str() {
+                        "=" | "+" => {
+                            v.zoom_in(cx);
+                            cx.stop_propagation();
+                        }
+                        "-" => {
+                            v.zoom_out(cx);
+                            cx.stop_propagation();
+                        }
+                        "0" => {
+                            v.zoom_reset(cx);
+                            cx.stop_propagation();
+                        }
+                        _ => {}
+                    }
                 }
             }))
             .size_full()
             .flex()
             .flex_col()
-            .bg(colors.bg)
-            .child(toolbar)
-            .child(div().flex_1().min_h_0().child(body))
-            .children(editor_menu)
+            .bg(colors.bg);
+        if is_image {
+            root.child(div().flex_1().min_h_0().child(body))
+                .child(toolbar)
+                .children(editor_menu)
+                .children(image_context_menu)
+        } else {
+            root.child(toolbar).child(div().flex_1().min_h_0().child(body)).children(editor_menu)
+        }
     }
 }

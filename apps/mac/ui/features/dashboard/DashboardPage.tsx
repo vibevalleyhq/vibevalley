@@ -76,6 +76,7 @@ function DashboardOverview() {
   const openIssueCount = computed(() => (laneCounts()?.todo ?? 0) + (laneCounts()?.inProgress ?? 0));
   const reviewIssueCount = computed(() => laneCounts()?.inReview ?? 0);
   const todoIssueCount = computed(() => laneCounts()?.todo ?? 0);
+  const slicesReady = computed(() => board() !== undefined && sessionsSlice() !== undefined && inbox() !== undefined);
   const hasPending = computed(() => waitingCount() > 0 || reviewIssueCount() > 0 || todoIssueCount() > 0);
 
   const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));
@@ -184,13 +185,15 @@ function DashboardOverview() {
           <If
             when={hasPending()}
             else={
-              <View testID="dashboard-pending-empty" class="flex-row items-center gap-3 px-4 py-5">
-                <Icon name="check" size={16} tone="leaf" />
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <Text class="text-sm font-medium text-ink">{t("web.base.dashboard.pending.zeroTitle")}</Text>
-                  <Text class="text-xs text-muted">{t("web.base.dashboard.pending.empty")}</Text>
+              <If when={slicesReady()}>
+                <View testID="dashboard-pending-empty" class="flex-row items-center gap-3 px-4 py-5">
+                  <Icon name="check" size={16} tone="leaf" />
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <Text class="text-sm font-medium text-ink">{t("web.base.dashboard.pending.zeroTitle")}</Text>
+                    <Text class="text-xs text-muted">{t("web.base.dashboard.pending.empty")}</Text>
+                  </View>
                 </View>
-              </View>
+              </If>
             }
           >
             <View class="gap-1.5 px-4 py-3">

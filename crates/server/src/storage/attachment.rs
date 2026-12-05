@@ -1,11 +1,11 @@
 //! Content-addressed attachment storage: each file kept once by the SHA-256
-//! of its bytes at key `attachments/<sha256>` on the configured [`StorageBackend`]
-//! and indexed via `ctx.service.storage`.
+//! of its bytes plus its canonical file extension at key `attachments/<sha256>[.<ext>]`
+//! on the configured [`StorageBackend`] and indexed via `ctx.service.storage`.
 //!
-//! When backed by [`LocalFsBackend`], objects live directly at `<home>/attachments/<sha256>`.
+//! When backed by [`LocalFsBackend`], objects live directly at `<home>/attachments/<sha256>[.<ext>]`.
 //! When backed by a remote or in-memory backend (`backend.local_path(...) == None`),
 //! reads requiring a native OS path (`file_async`, `materialize_local`) transparently
-//! populate a read-through cache under `<home>/.cache/storage/attachments/<sha256>`.
+//! populate a read-through cache under `<home>/.cache/storage/attachments/<sha256>[.<ext>]`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,6 +43,128 @@ fn refused(text: String) -> ApiError {
 
 fn no_attachment(id: &str) -> ApiError {
     ApiError::new(BizCode::NotFound, t("server.attachment.noAttachment", &[("id", id.into())]))
+}
+
+fn sanitized_name_ext(name: &str) -> Option<String> {
+    let raw = Path::new(name.trim()).extension()?.to_str()?.to_ascii_lowercase();
+    let normalized = match raw.as_str() {
+        "jpeg" => "jpg",
+        "htm" => "html",
+        "tif" => "tiff",
+        other => other,
+    };
+    ((1..=12).contains(&normalized.len()) && normalized.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())).then(|| normalized.to_owned())
+}
+
+fn sniff_magic_ext(header: &[u8], name: &str) -> Option<&'static str> {
+    if header.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("png");
+    }
+    if header.starts_with(b"\xff\xd8\xff") {
+        return Some("jpg");
+    }
+    if header.starts_with(b"GIF87a") || header.starts_with(b"GIF89a") {
+        return Some("gif");
+    }
+    if header.len() >= 12 && &header[..4] == b"RIFF" && &header[8..12] == b"WEBP" {
+        return Some("webp");
+    }
+    if header.len() >= 12 && &header[..4] == b"RIFF" && &header[8..12] == b"WAVE" {
+        return Some("wav");
+    }
+    if header.starts_with(b"%PDF-") {
+        return Some("pdf");
+    }
+    if header.starts_with(b"OggS") {
+        return Some("ogg");
+    }
+    if header.starts_with(b"fLaC") {
+        return Some("flac");
+    }
+    if header.starts_with(b"\x1a\x45\xdf\xa3") {
+        return if sanitized_name_ext(name).as_deref() == Some("mkv") {
+            Some("mkv")
+        } else {
+            Some("webm")
+        };
+    }
+    if header.len() >= 12 && &header[4..8] == b"ftyp" {
+        return Some(match &header[8..12] {
+            b"avif" | b"avis" => "avif",
+            b"heic" | b"heix" | b"hevc" | b"hevx" => "heic",
+            b"M4A " => "m4a",
+            b"qt  " => "mov",
+            _ => "mp4",
+        });
+    }
+    None
+}
+
+fn mime_ext(mime: &str) -> Option<&'static str> {
+    let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match base.as_str() {
+        "image/png" => Some("png"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        "image/svg+xml" => Some("svg"),
+        "image/bmp" | "image/x-ms-bmp" => Some("bmp"),
+        "image/tiff" => Some("tiff"),
+        "image/avif" => Some("avif"),
+        "image/heic" => Some("heic"),
+        "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
+        "application/pdf" => Some("pdf"),
+        "audio/mpeg" | "audio/mp3" => Some("mp3"),
+        "audio/wav" | "audio/x-wav" | "audio/wave" => Some("wav"),
+        "audio/ogg" => Some("ogg"),
+        "audio/webm" => Some("webm"),
+        "audio/mp4" | "audio/x-m4a" | "audio/aac" => Some("m4a"),
+        "audio/flac" => Some("flac"),
+        "video/mp4" => Some("mp4"),
+        "video/webm" => Some("webm"),
+        "video/quicktime" => Some("mov"),
+        "application/json" => Some("json"),
+        "text/markdown" => Some("md"),
+        "text/html" => Some("html"),
+        "text/csv" => Some("csv"),
+        "application/zip" => Some("zip"),
+        _ => None,
+    }
+}
+
+/// Formats `<sha256>[.<ext>]` deterministically from file header magic bytes, declared MIME, or filename.
+pub(crate) fn format_cas_id(sha256: &str, header: &[u8], mime: &str, name: &str) -> String {
+    let ext = sniff_magic_ext(header, name)
+        .map(str::to_owned)
+        .or_else(|| mime_ext(mime).map(str::to_owned))
+        .or_else(|| sanitized_name_ext(name))
+        .or_else(|| {
+            mime.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("text/plain")
+                .then(|| "txt".to_owned())
+        });
+    match ext {
+        Some(ext) => format!("{sha256}.{ext}"),
+        None => sha256.to_owned(),
+    }
+}
+
+async fn read_header_prefix(path: &Path, buf: &mut [u8; 16]) -> Result<usize, ApiError> {
+    let mut file = tokio::fs::File::open(path).await.map_err(|e| refused(e.to_string()))?;
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        let n = tokio::io::AsyncReadExt::read(&mut file, &mut buf[filled..])
+            .await
+            .map_err(|e| refused(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    Ok(filled)
 }
 
 impl AttachmentStorage {
@@ -120,7 +242,7 @@ impl AttachmentStorage {
     /// Decodes a base64 upload, writes it to CAS, and records metadata.
     pub async fn attach(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
         let data = upload.data;
-        let (id, bytes) = try_blocking(
+        let (sha256, bytes) = try_blocking(
             move || -> Result<(String, Vec<u8>), ApiError> {
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(data.trim())
@@ -131,8 +253,8 @@ impl AttachmentStorage {
                 if bytes.is_empty() {
                     return Err(refused(t("server.attachment.emptyFile", &[])));
                 }
-                let id = sha256_hex(&bytes);
-                Ok((id, bytes))
+                let sha256 = sha256_hex(&bytes);
+                Ok((sha256, bytes))
             },
             || internal("attachment decode worker cancelled"),
         )
@@ -143,6 +265,7 @@ impl AttachmentStorage {
         } else {
             upload.r#type.trim()
         };
+        let id = format_cas_id(&sha256, &bytes, kind, &upload.name);
         self.put_blob_once(&id, bytes, kind).await?;
         self.record(&id, &upload.name, kind, size).await
     }
@@ -168,23 +291,32 @@ impl AttachmentStorage {
             return Err(refused(t("server.attachment.emptyFile", &[])));
         }
         let bytes_for_hash = bytes.clone();
-        let (id, size) = blocking(move || {
-            let id = sha256_hex(&bytes_for_hash);
-            (id, bytes_for_hash.len() as i64)
+        let (sha256, size) = blocking(move || {
+            let sha256 = sha256_hex(&bytes_for_hash);
+            (sha256, bytes_for_hash.len() as i64)
         })
         .await;
         let content_type = if kind.trim().is_empty() { "application/octet-stream" } else { kind.trim() };
+        let id = format_cas_id(&sha256, &bytes, content_type, &name);
         self.put_blob_once(&id, bytes, content_type).await?;
         self.record(&id, &name, content_type, size).await
+    }
+
+    /// Computes the canonical `<sha256>[.<ext>]` CAS ID for a verified staged file on disk.
+    pub(crate) async fn staged_cas_id(path: &Path, hash: &str, name: &str, kind: &str) -> Result<String, ApiError> {
+        if !is_sha256_hex(hash) {
+            return Err(refused("invalid content hash".into()));
+        }
+        let mut header = [0u8; 16];
+        let n = read_header_prefix(path, &mut header).await?;
+        Ok(format_cas_id(hash, &header[..n], kind, name))
     }
 
     /// Promotes a verified private staging file into CAS (atomic rename on `LocalFsBackend`,
     /// backend upload on remote/memory backends).
     pub(crate) async fn keep_staged(&self, path: PathBuf, hash: String, size: i64, name: String, kind: String) -> Result<Attachment, ApiError> {
-        if !is_sha256_hex(&hash) {
-            return Err(refused("invalid content hash".into()));
-        }
-        let key = attachment_key(&hash);
+        let id = Self::staged_cas_id(&path, &hash, &name, &kind).await?;
+        let key = attachment_key(&id);
         if let Some(target) = self.backend.local_path(&key) {
             if let Some(parent) = target.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(|e| refused(e.to_string()))?;
@@ -193,10 +325,10 @@ impl AttachmentStorage {
         } else {
             let bytes = tokio::fs::read(&path).await.map_err(|e| refused(e.to_string()))?;
             let content_type = if kind.trim().is_empty() { "application/octet-stream" } else { kind.trim() };
-            self.put_blob_once(&hash, bytes, content_type).await?;
+            self.put_blob_once(&id, bytes, content_type).await?;
             let _ = tokio::fs::remove_file(&path).await;
         }
-        self.record(&hash, &name, &kind, size).await
+        self.record(&id, &name, &kind, size).await
     }
 
     async fn record(&self, id: &str, given: &str, given_type: &str, size: i64) -> Result<Attachment, ApiError> {
@@ -329,7 +461,7 @@ async fn stream_import_to_staging(root: &Path, input: &AttachmentImportPathInput
             StageError::Empty => refused(t("server.attachment.emptyFile", &[])),
             other => refused(other.to_string()),
         })?;
-    let (id, size, staging) = (staged.sha256, staged.size as i64, staged.path);
+    let (sha256, size, staging) = (staged.sha256, staged.size as i64, staged.path);
 
     let fallback_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let name = input
@@ -346,6 +478,15 @@ async fn stream_import_to_staging(root: &Path, input: &AttachmentImportPathInput
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| vibevalley_note::infer_mime(&path.to_string_lossy()))
         .to_owned();
+    let mut header = [0u8; 16];
+    let n = match read_header_prefix(&staging, &mut header).await {
+        Ok(n) => n,
+        Err(err) => {
+            let _ = tokio::fs::remove_file(&staging).await;
+            return Err(err);
+        }
+    };
+    let id = format_cas_id(&sha256, &header[..n], &mime, &name);
     Ok((id, name, mime, size, staging))
 }
 
@@ -397,6 +538,8 @@ mod tests {
         assert_eq!(att.name, "diagram.png");
         assert_eq!(att.r#type, "image/png");
         assert_eq!(att.size, payload.len() as i64);
+        assert!(att.id.ends_with(".png"), "expected .png extension on CAS id, got {}", att.id);
+        assert_eq!(files.path_of(&att.id).extension().and_then(|e| e.to_str()), Some("png"));
         assert_eq!(std::fs::read(files.path_of(&att.id)).expect("cas bytes"), payload);
 
         let b64 = base64::engine::general_purpose::STANDARD.encode(payload);
@@ -477,6 +620,7 @@ mod tests {
         assert_eq!(att.name, "notes.md");
         assert_eq!(att.r#type, "text/markdown");
         assert_eq!(att.size, 11);
+        assert!(att.id.ends_with(".md"), "expected .md extension on CAS id, got {}", att.id);
 
         ctx.service.close().await;
     }

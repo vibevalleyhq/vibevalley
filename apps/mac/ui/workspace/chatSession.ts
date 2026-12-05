@@ -275,7 +275,7 @@ async function outcome<T extends object>(pending: Promise<T>): Promise<Outcome<T
 
 const done = (pending: Promise<unknown>): Promise<Outcome> => outcome(pending.then(() => ({})));
 
-export { formatDurationMs } from "../infra/base/format";
+export { formatDurationMs, formatHumanDuration } from "../infra/base/format";
 
 /** Single-line collapsed preview for thinking traces. */
 export function thinkingPreview(text: string, maxChars = 96): string {

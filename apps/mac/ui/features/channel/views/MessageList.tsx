@@ -198,7 +198,7 @@ export function MessageList(props: {
   const toLatest = () => log?.scrollToEnd({ animated: true });
 
   const header = () => (
-    <View class="mx-auto w-full max-w-3xl px-4 pt-3">
+    <View class="w-full px-4 pt-3">
       <If when={items().length > 0 || searching()}>
         <View class="items-center pb-2">
           <If
@@ -243,7 +243,7 @@ export function MessageList(props: {
           </Text>
         )}
       </If>
-      <If when={items().length === 0 && (searching() ? hits() !== undefined : !said().error)}>
+      <If when={items().length === 0 && (searching() ? hits() !== undefined : said().ready && !said().error)}>
         <Text testID="messages-empty" class="py-8 text-center text-sm text-muted">
           {searching() ? t("web.channel.messages.notFound") : props.emptyText}
         </Text>
@@ -253,7 +253,7 @@ export function MessageList(props: {
   );
 
   const footer = () => (
-    <View class="mx-auto w-full max-w-3xl px-4 pb-4">
+    <View class="w-full px-4 pb-4">
       <If when={!searching()}>
         <PendingLines channel={id()} messages={said().messages} />
       </If>
@@ -291,7 +291,7 @@ export function MessageList(props: {
         footer={footer()}
       >
         {(item) => (
-          <View class="mx-auto w-full max-w-3xl px-4">
+          <View class="w-full px-4">
             <FeedRow
               item={item()}
               here={id()}

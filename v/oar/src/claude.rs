@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use v_core::sync::{Mutex, PendingRpcGuard};
 
 use crate::BoxFuture;
-use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, rejected, rejection};
+use crate::core::{CoreSession, Driver, SessionCore, file_as_text, read_image_bytes, rejected};
 use crate::process::{LineChild, LoginCheck, LoginStatus, Spawn, probe_installation_with, require_binary};
 use crate::provider::{ChildProcess, PendingRpcCalls, PendingTable, format_exit_message, open_session_core, parse_stdout_json, ratio_from_percent};
 use crate::{
@@ -1226,16 +1226,6 @@ impl Shared {
     }
 }
 
-fn image_media_type(path: &Path) -> Option<&'static str> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        _ => None,
-    }
-}
-
 fn user_content(cwd: &Path, content: &[ContentBlock]) -> Result<Vec<Value>> {
     content
         .iter()
@@ -1243,14 +1233,7 @@ fn user_content(cwd: &Path, content: &[ContentBlock]) -> Result<Vec<Value>> {
             ContentBlock::Text(text) => Ok(json!({ "type": "text", "text": text })),
             ContentBlock::File { path, lines } => Ok(json!({ "type": "text", "text": file_as_text(cwd, path, *lines)? })),
             ContentBlock::Image { path } => {
-                let full = absolute(cwd, path);
-                let media_type = image_media_type(&full).ok_or_else(|| {
-                    rejected(
-                        rejection::UNSUPPORTED,
-                        format!("{}: claude reads png, jpeg, gif and webp images", full.display()),
-                    )
-                })?;
-                let bytes = std::fs::read(&full).map_err(|e| rejected(rejection::UNSUPPORTED, format!("cannot read {}: {e}", full.display())))?;
+                let (media_type, bytes) = read_image_bytes(cwd, path, |full| format!("{}: claude reads png, jpeg, gif and webp images", full.display()))?;
                 Ok(json!({
                     "type": "image",
                     "source": {
@@ -1989,4 +1972,24 @@ pub(crate) async fn read_account_usage(binary: &Path) -> Result<AccountUsage> {
     .await;
     child.kill().await;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // regression: extensionless CAS image attachments failed Claude user_content encoding
+    #[test]
+    fn regression_user_content_sniffs_extensionless_cas_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let cas_jpeg = dir.path().join("8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b");
+        let jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF";
+        std::fs::write(&cas_jpeg, jpeg_bytes).unwrap();
+
+        let blocks = user_content(dir.path(), &[ContentBlock::Image { path: cas_jpeg }]).unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["type"], "image");
+        assert_eq!(blocks[0]["source"]["media_type"], "image/jpeg");
+        assert_eq!(blocks[0]["source"]["data"], base64::engine::general_purpose::STANDARD.encode(jpeg_bytes));
+    }
 }

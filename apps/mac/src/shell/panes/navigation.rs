@@ -73,6 +73,28 @@ impl Shell {
         });
     }
 
+    pub fn open_detail_tab(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(canonical) = crate::detail_pane::canonical_detail_route(route) else {
+            self.navigate_workbench(route, cx);
+            return;
+        };
+        self.show_workspace(cx);
+        let kind = PaneKind::Hosted {
+            module: "detail".into(),
+            props: serde_json::json!({ "route": canonical }),
+        };
+        self.with_workspace_project(window, cx, move |s, id, window, cx| {
+            let Ok(pid) = id else { return };
+            let Some(project) = s.workspace.ws.project_mut(pid) else { return };
+            if let Some(existing) = project.layout.find(&kind) {
+                project.layout.activate(existing);
+            } else {
+                project.layout.open_adjacent(kind);
+            }
+            s.layout_changed(window, cx);
+        });
+    }
+
     pub fn open_file(&mut self, path: PathBuf, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
         self.show_workspace(cx);
         self.with_workspace_project(window, cx, move |s, id, window, cx| {

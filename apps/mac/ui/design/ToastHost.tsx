@@ -2,7 +2,8 @@ import { computed, effect, keymap, Overlay, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
-import { latestUndo, runToastAction, toasts } from "./toasts";
+import { Icon } from "./Icon";
+import { dismissToast, latestUndo, pauseToast, resumeToast, runToastAction, toasts } from "./toasts";
 import { mix } from "./tone";
 
 export function ToastHost() {
@@ -28,7 +29,9 @@ export function ToastHost() {
             {(toast) => (
               <View
                 testID="toast"
-                class={`max-w-md flex-row items-center gap-3 rounded-lg border py-2 pl-3.5 shadow-float ${toast().action ? "pr-1.5" : "pr-3.5"} ${toast().tone === "bad" ? "bg-berry" : "bg-ink"}`}
+                onMouseEnter={() => pauseToast(toast().id)}
+                onMouseLeave={() => resumeToast(toast().id)}
+                class={`max-w-md flex-row items-center gap-2.5 rounded-lg border py-2 pr-2 pl-3.5 shadow-float ${toast().tone === "bad" ? "bg-berry" : "bg-ink"}`}
                 style={{ borderColor: mix("page", 0.14) }}
               >
                 <Text class="min-w-0 shrink text-sm font-medium text-page">{toast().text}</Text>
@@ -50,6 +53,16 @@ export function ToastHost() {
                     </View>
                   )}
                 </If>
+                <View
+                  role="button"
+                  testID="toast-dismiss"
+                  accessibilityLabel={t("web.base.lightbox.close")}
+                  onPress={() => dismissToast(toast().id)}
+                  class="size-5 shrink-0 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
+                  hoverStyle={{ backgroundColor: mix("page", 0.14) }}
+                >
+                  <Icon name="close" size={11} tone="page" />
+                </View>
               </View>
             )}
           </Each>

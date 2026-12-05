@@ -1,4 +1,4 @@
-import { effect, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { effect, ErrorBoundary, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
@@ -220,7 +220,18 @@ function WorkbenchSurface() {
         }
         class={transparentOverlay() ? "flex-1 bg-transparent" : "flex-1 bg-page"}
       >
-        <Routes routes={routes} fallback={() => <MissingPage />} invalid={() => <MissingPage invalid />} />
+        <ErrorBoundary
+          fallback={(err, reset) => (
+            <View testID="workbench-error-boundary" class="flex-1 items-center justify-center gap-3 bg-page px-6">
+              <Text class="text-sm font-semibold text-ink">{err instanceof Error ? err.message : String(err)}</Text>
+              <View role="button" testID="workbench-error-reset" onPress={reset} class="rounded-md border border-line bg-side px-3 py-1.5 hover:bg-hover">
+                <Text class="text-xs font-medium text-ink">{t("web.base.dashboard.retro.retry")}</Text>
+              </View>
+            </View>
+          )}
+        >
+          <Routes routes={routes} fallback={() => <MissingPage />} invalid={() => <MissingPage invalid />} />
+        </ErrorBoundary>
         <GlobalVoiceTrajectory />
         <ToastHost />
       </View>

@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 use v_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
 use v_core::app::service;
-use v_core::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
+use v_core::storage::{OrphanSweeper, extract_sha256_tokens, is_cas_blob_id};
 use v_core::sync::{CancellationToken, Mutex as SyncMutex};
 use vibevalley_env::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
 use vibevalley_protocol::ApiError;
@@ -658,7 +658,7 @@ impl Housekeeper {
         let unindexed_scan = OrphanSweeper::sweep_prefix(self.backend.as_ref(), "attachments/", &active_blob_keys, cutoff, true, |meta| {
             meta.key
                 .strip_prefix("attachments/")
-                .is_some_and(|name| !name.contains('/') && is_sha256_hex(name))
+                .is_some_and(|name| !name.contains('/') && is_cas_blob_id(name))
         })
         .await
         .map_internal()?;

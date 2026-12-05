@@ -4674,7 +4674,6 @@ export const catalogs = {
         sendDisabledSending: "正在发送…",
         sendDisabledEmpty: "输入内容或添加文件后发送",
         composerHints: "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · ↑ 编辑上一条",
-        steerHints: "Enter 插入引导 · Esc 停止",
         branchLines: "未提交改动 +{added} −{removed}",
         branchClean: "没有未提交的改动",
         branchLastCommit: "上次提交 {ago}",
@@ -4683,8 +4682,6 @@ export const catalogs = {
         emptyExample3: "为最近的改动补充单元测试",
         runtimeReady: "可用",
         runtimeUnavailable: "不可用",
-        renameTab: "重命名标签",
-        tabTitlePlaceholder: "会话标题…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -9645,7 +9642,6 @@ export const catalogs = {
         sendDisabledSending: "Sending…",
         sendDisabledEmpty: "Type a message or attach a file to send",
         composerHints: "Enter send · Shift+Enter newline · / commands · @ files · ↑ edit last",
-        steerHints: "Enter steer · Esc stop",
         branchLines: "Uncommitted +{added} −{removed}",
         branchClean: "No uncommitted changes",
         branchLastCommit: "Last commit {ago}",
@@ -9654,8 +9650,6 @@ export const catalogs = {
         emptyExample3: "Write unit tests for recent changes",
         runtimeReady: "Ready",
         runtimeUnavailable: "Unavailable",
-        renameTab: "Rename tab",
-        tabTitlePlaceholder: "Session title…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -14368,7 +14362,6 @@ export interface Messages {
   "web.shell.chat.planWaiting": undefined;
   "web.shell.chat.refreshModels": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
-  "web.shell.chat.renameTab": undefined;
   "web.shell.chat.respondFailed": { readonly why: string | number };
   "web.shell.chat.retryCountdown": { readonly s: string | number };
   "web.shell.chat.retryMessage": undefined;
@@ -14388,14 +14381,12 @@ export interface Messages {
   "web.shell.chat.startingSession": undefined;
   "web.shell.chat.statusWaiting": undefined;
   "web.shell.chat.steer": undefined;
-  "web.shell.chat.steerHints": undefined;
   "web.shell.chat.steerPlaceholder": undefined;
   "web.shell.chat.steerTag": undefined;
   "web.shell.chat.stop": undefined;
   "web.shell.chat.stopFailed": { readonly why: string | number };
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;
-  "web.shell.chat.tabTitlePlaceholder": undefined;
   "web.shell.chat.telemetryCache": { readonly pct: string | number };
   "web.shell.chat.telemetryCacheTitle": undefined;
   "web.shell.chat.telemetryCached": undefined;

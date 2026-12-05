@@ -100,7 +100,7 @@ impl AsRef<Path> for RelPath {
     }
 }
 
-/// Validates a storage identifier segment (`[A-Za-z0-9_-]{1,128}`).
+/// Validates a single directory-safe storage identifier (`[A-Za-z0-9_-]{1,128}`).
 fn validate_storage_id(raw: &str) -> Result<String, RootedPathError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 128 {
@@ -112,15 +112,37 @@ fn validate_storage_id(raw: &str) -> Result<String, RootedPathError> {
     Ok(trimmed.to_owned())
 }
 
+/// Validates an attachment filename identifier (`<stem>` or `<stem>.<ext>`, where `<stem>` is
+/// `[A-Za-z0-9_-]+` and `<ext>` is `[a-z0-9]{1,16}`).
+fn validate_attachment_id(raw: &str) -> Result<String, RootedPathError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return Err(RootedPathError::InvalidSegment(trimmed.to_owned()));
+    }
+    let (stem, ext) = match trimmed.split_once('.') {
+        Some((s, e)) => (s, Some(e)),
+        None => (trimmed, None),
+    };
+    if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err(RootedPathError::InvalidSegment(trimmed.to_owned()));
+    }
+    if let Some(ext) = ext
+        && (!(1..=16).contains(&ext.len()) || !ext.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    {
+        return Err(RootedPathError::InvalidSegment(trimmed.to_owned()));
+    }
+    Ok(trimmed.to_owned())
+}
+
 macro_rules! define_storage_id {
-    ($name:ident, $doc:literal) => {
+    ($name:ident, $validator:ident, $doc:literal) => {
         #[doc = $doc]
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub struct $name(String);
 
         impl $name {
             pub fn parse(raw: &str) -> Result<Self, RootedPathError> {
-                validate_storage_id(raw).map(Self)
+                $validator(raw).map(Self)
             }
 
             pub fn as_str(&self) -> &str {
@@ -146,8 +168,12 @@ macro_rules! define_storage_id {
     };
 }
 
-define_storage_id!(NoteId, "Validated note identifier safe for use as a directory segment.");
-define_storage_id!(AttachmentId, "Validated attachment identifier safe for use as a filename segment.");
+define_storage_id!(NoteId, validate_storage_id, "Validated note identifier safe for use as a directory segment.");
+define_storage_id!(
+    AttachmentId,
+    validate_attachment_id,
+    "Validated attachment identifier safe for use as a filename segment (`<stem>` or `<stem>.<ext>`)."
+);
 
 /// Resolves a path by canonicalizing its deepest existing ancestor and appending the remaining tail.
 fn canonicalize_with_tail(path: &Path) -> Result<PathBuf, RootedPathError> {
@@ -261,9 +287,16 @@ mod tests {
     fn storage_ids_enforce_safe_charset() {
         assert_eq!(NoteId::parse("note_01a2-bc").unwrap().as_str(), "note_01a2-bc");
         assert_eq!(AttachmentId::parse("deadbeef0123").unwrap().as_str(), "deadbeef0123");
+        assert_eq!(AttachmentId::parse("deadbeef0123.png").unwrap().as_str(), "deadbeef0123.png");
         assert!(NoteId::parse("../escape").is_err());
         assert!(NoteId::parse("a/b").is_err());
-        assert!(AttachmentId::parse("a.b").is_err());
+        assert!(NoteId::parse("a.b").is_err());
+        assert!(AttachmentId::parse("../escape").is_err());
+        assert!(AttachmentId::parse(".hidden").is_err());
+        assert!(AttachmentId::parse("stem.").is_err());
+        assert!(AttachmentId::parse("a..b").is_err());
+        assert!(AttachmentId::parse("a.b.c").is_err());
+        assert!(AttachmentId::parse("a.PNG").is_err());
         assert!(AttachmentId::parse("").is_err());
     }
 

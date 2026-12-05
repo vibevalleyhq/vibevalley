@@ -419,11 +419,11 @@ pub(crate) fn build_vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewPa
         .part(TextViewPart::Code, move |s| {
             s.rounded(px(4.0))
                 .bg(AdaptiveUi::INLINE_CODE_BG)
-                .px(move || px(if size.get().is_doc() { 6.0 } else { 5.0 }))
-                .py(move || px(if size.get().is_doc() { 1.5 } else { 1.0 }))
+                .px(move || px(if size.get().is_doc() { 5.5 } else { 4.5 }))
+                .py(px(0.5))
                 .mx(px(1.5))
                 .font_family(CODE_FONT_MONO)
-                .text_size(move || Length::from(px(if size.get().is_doc() { 12.5 } else { 12.0 })))
+                .text_size(move || Length::from(px(size.get().body_pt() - 1.0)))
                 .text_color(AdaptiveUi::INK)
         })
         .part(TextViewPart::List, move |s| {
@@ -435,7 +435,13 @@ pub(crate) fn build_vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewPa
         .part(TextViewPart::ListItemContent, move |s| {
             s.my(move || px(if size.get().is_doc() { 0.0 } else { -size.get().paragraph_my_pt() }))
         })
-        .part(TextViewPart::ListMarker, |s| s.text_color(AdaptiveUi::MUTED))
+        // `ListMarker` is absolutely positioned at `top: 0` inside `ListItemContent`, while the item's
+        // first `Paragraph` starts at `y = paragraph_my_pt()`. Match its top offset so `1.` / `•` align
+        // on the exact same horizontal baseline as the item text; keep `TaskMarker` (in-flow checkbox) at 0.
+        .part(TextViewPart::ListMarker, move |s| {
+            s.text_color(AdaptiveUi::MUTED).top(move || px(size.get().paragraph_my_pt()))
+        })
+        .part(TextViewPart::TaskMarker, |s| s.top(px(0.0)))
         .part(TextViewPart::Table, move |s| {
             s.my(move || px(if size.get().is_doc() { 10.0 } else { 7.0 }))
                 .text_size(move || Length::from(px(if size.get().is_doc() { 13.5 } else { 13.0 })))

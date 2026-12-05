@@ -135,22 +135,73 @@ impl Render for Shell {
                     .flex()
                     .flex_row()
                     .bg(colors.bg)
-                    .children(sidebar_view.as_ref().map(|view| div().w(sidebar_w).h_full().flex_none().child(view.clone())))
+                    .children(sidebar_view.as_ref().map(|view| {
+                        let revealed = view.read(cx).has_content();
+                        div()
+                            .relative()
+                            .w(sidebar_w)
+                            .h_full()
+                            .flex_none()
+                            .bg(colors.surface)
+                            .child(view.clone())
+                            .children((!revealed).then(|| {
+                                div()
+                                    .id("sidebar-placeholder")
+                                    .absolute()
+                                    .inset_0()
+                                    .occlude()
+                                    .bg(colors.surface)
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().h(px(INSPECTOR_TAB_BAR_HEIGHT)).border_b_1().border_color(colors.border))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .p(px(12.0))
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(10.0))
+                                            .child(div().h(px(10.0)).w(px(110.0)).rounded(px(4.0)).bg(colors.hover))
+                                            .child(div().h(px(10.0)).w(px(150.0)).rounded(px(4.0)).bg(colors.hover))
+                                            .child(div().h(px(10.0)).w(px(96.0)).rounded(px(4.0)).bg(colors.hover)),
+                                    )
+                            }))
+                    }))
                     .children(sidebar_view.is_some().then(|| divider("sidebar-divider", true, cx)))
                     .child(div().flex_1().h_full().min_w_0().child(main))
                     .children(inspector_view.is_some().then(|| divider("inspector-divider", false, cx)))
                     .children(inspector_view.map(|(view, revealed)| {
                         // Until a new view draws its first pushed frame, a panel-coloured placeholder with the tab bar's rule
                         // covers it: the view still lays out at its width underneath, and no empty or page-coloured panel shows.
-                        div().relative().w(inspector_w).h_full().flex_none().child(view).children((!revealed).then(|| {
-                            div()
-                                .id("inspector-placeholder")
-                                .absolute()
-                                .inset_0()
-                                .occlude()
-                                .bg(colors.surface)
-                                .child(div().h(px(INSPECTOR_TAB_BAR_HEIGHT)).border_b_1().border_color(colors.border))
-                        }))
+                        div()
+                            .relative()
+                            .w(inspector_w)
+                            .h_full()
+                            .flex_none()
+                            .bg(colors.surface)
+                            .child(view)
+                            .children((!revealed).then(|| {
+                                div()
+                                    .id("inspector-placeholder")
+                                    .absolute()
+                                    .inset_0()
+                                    .occlude()
+                                    .bg(colors.surface)
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().h(px(INSPECTOR_TAB_BAR_HEIGHT)).border_b_1().border_color(colors.border))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .p(px(12.0))
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(10.0))
+                                            .child(div().h(px(10.0)).w(px(130.0)).rounded(px(4.0)).bg(colors.hover))
+                                            .child(div().h(px(10.0)).w(px(170.0)).rounded(px(4.0)).bg(colors.hover))
+                                            .child(div().h(px(10.0)).w(px(104.0)).rounded(px(4.0)).bg(colors.hover)),
+                                    )
+                            }))
                     }))
                     .into_any_element()
             }),
@@ -243,6 +294,9 @@ impl Render for Shell {
                         }
                         let _ = down_shell.update(cx, |s, cx| {
                             let mut dismissed = s.workspace.chat_menu_group.take().is_some();
+                            if s.workspace.tab_list_menu_group.take().is_some() {
+                                dismissed = true;
+                            }
                             if s.workspace.terminal_hooks_menu_group.take().is_some() {
                                 dismissed = true;
                             }
@@ -311,11 +365,16 @@ impl Render for Shell {
                     cx.stop_propagation();
                     return;
                 }
-                if (s.workspace.chat_menu_group.is_some() || s.workspace.terminal_hooks_menu_group.is_some())
+                if (s.workspace.chat_menu_group.is_some()
+                    || s.workspace.tab_list_menu_group.is_some()
+                    || s.workspace.tab_context_menu.is_some()
+                    || s.workspace.terminal_hooks_menu_group.is_some())
                     && e.keystroke.key == "escape"
                     && !e.keystroke.modifiers.modified()
                 {
                     s.workspace.chat_menu_group = None;
+                    s.workspace.tab_list_menu_group = None;
+                    s.workspace.tab_context_menu = None;
                     s.workspace.terminal_hooks_menu_group = None;
                     cx.stop_propagation();
                     cx.notify();

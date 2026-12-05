@@ -7,7 +7,7 @@ import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { mix } from "../../design/tone";
 import type { SessionPermissionRequest } from "../chatSession";
-import { ChatMarkdown } from "./ActivityWidgets";
+import { ChatMarkdown } from "./ChatPrimitives";
 
 /** A plan the agent proposes in plan mode: approving it leaves plan mode, "keep planning" sends the words back. */
 export function PlanCard(props: {
@@ -23,7 +23,7 @@ export function PlanCard(props: {
     <View
       testID={`chat-plan-${props.permission.requestId}`}
       class="gap-2.5 rounded-lg border border-line bg-elevated p-3 shadow-raise"
-      style={{ borderLeftColor: mix("wheat", 0.95) }}
+      style={{ borderColor: mix("wheat", 0.55) }}
     >
       <View class="flex-row items-center gap-2">
         <View class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-2">

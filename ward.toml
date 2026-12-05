@@ -78,27 +78,35 @@ fix = "Keep `crates/store-sql` strictly below L3 `crates/server` and isolated fr
 
 [[guard.crate_layer_bans]]
 manifest = "crates/workspace/Cargo.toml"
-forbid = ["vibevalley-server", "vibevalley-store-sql", "postgres"]
-fix = "Keep desktop workspace store (`state.db`) on local `v-db` SQLite only, decoupled from `vibevalley-server`, `vibevalley-store-sql`, and PostgreSQL."
+forbid = ["vibevalley-server", "vibevalley-store-sql", "postgres", "team"]
+fix = "Keep desktop workspace store (`state.db`) on solo `v-db` SQLite only, decoupled from `vibevalley-server`, `vibevalley-store-sql`, and `team`/PostgreSQL."
 
 [[guard.crate_layer_bans]]
 manifest = "crates/cli/Cargo.toml"
-forbid = ["vibevalley-store-sql", "postgres"]
-fix = "Keep `crates/cli` (and remote machine node tools) on local `v-db` SQLite only; never pull in server `store-sql` or PostgreSQL."
+forbid = ["vibevalley-store-sql", "postgres", "team"]
+fix = "Keep `crates/cli` (and remote machine node tools) on solo `v-db` SQLite only; never pull in server `store-sql` or `team`/PostgreSQL."
 
 [[guard.crate_layer_bans]]
 manifest = "apps/mac/Cargo.toml"
-forbid = ["vibevalley-store-sql", "postgres"]
-fix = "Keep `apps/mac` desktop host on embedded SQLite only; PostgreSQL is strictly a standalone enterprise `vibevalley-server` feature."
+forbid = ["vibevalley-store-sql", "postgres", "team"]
+fix = "Keep `apps/mac` desktop host on solo embedded SQLite only; `team` (PostgreSQL / decoupled multi-user server) is strictly a standalone `vibevalley-server` feature."
 
 [[guard.rules]]
-id = "postgres-server-only"
+id = "team-server-only"
 in = ["v/**/Cargo.toml", "crates/**/Cargo.toml", "apps/**/Cargo.toml"]
 exclude = ["v/db/Cargo.toml", "v/agent/Cargo.toml", "crates/store-sql/Cargo.toml", "crates/server/Cargo.toml"]
 surface = "raw"
-patterns = ["sqlx/postgres", "v-db/postgres", "v-agent/postgres", "vibevalley-store-sql/postgres", "vibevalley-server/postgres"]
-message = "PostgreSQL driver/feature enabled outside the server persistence stack"
-fix = "Keep SQLite (`v-db` default) as the universal local baseline for CLI, machine nodes, and desktop shell; restrict `postgres` strictly to enterprise `vibevalley-server`."
+patterns = [
+  "sqlx/postgres",
+  "v-db/postgres",
+  "v-agent/postgres",
+  "vibevalley-store-sql/postgres",
+  "vibevalley-server/postgres",
+  "vibevalley-store-sql/team",
+  "vibevalley-server/team",
+]
+message = "Team/PostgreSQL server feature enabled outside the server persistence stack"
+fix = "Keep solo SQLite (`v-db` default) as the universal local baseline for CLI, machine nodes, and desktop shell; restrict `team` (and underlying `postgres`) strictly to standalone `vibevalley-server`."
 
 [[guard.module_dags]]
 id = "server-dag"

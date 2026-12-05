@@ -96,7 +96,13 @@ export function GlobalVoiceTrajectory() {
                   ring={false}
                 />
                 <Text class="text-xs font-semibold text-ink">MOSS Live</Text>
-                <If when={snap().phase === "live"}>
+                <If when={snap().phase === "connecting"}>
+                  <Text class="text-2xs font-medium text-warn-ink">{t("web.voice.moss.connecting")}</Text>
+                </If>
+                <If when={snap().phase === "live" && snap().muted}>
+                  <Text class="text-2xs font-medium text-berry">{t("web.note.whiteboard.meeting.statusMuted")}</Text>
+                </If>
+                <If when={snap().phase === "live" && !snap().muted}>
                   <View class="h-2 w-10 overflow-hidden rounded-full bg-page">
                     <View class="h-full rounded-full bg-ok-ink" style={{ width: `${Math.min(100, Math.round(snap().micLevel * 400))}%` }} />
                   </View>
@@ -115,18 +121,18 @@ export function GlobalVoiceTrajectory() {
                   />
                 </If>
                 <If when={active()}>
-                  <IconButton
-                    icon="stop"
-                    size={14}
-                    label={t("web.note.whiteboard.meeting.exit")}
-                    testid="global-voice-stop"
-                    disabled={busy()}
-                    onClick={stopCall}
-                  />
+                  <IconButton icon="stop" size={14} label={t("web.farm.phone.hangUp")} testid="global-voice-stop" disabled={busy()} onClick={stopCall} />
                 </If>
-                <IconButton icon="close" size={14} label={t("web.note.whiteboard.meeting.exit")} testid="global-voice-close" onClick={closeVoiceHud} />
+                <IconButton icon="close" size={14} label={t("web.base.lightbox.close")} testid="global-voice-close" onClick={closeVoiceHud} />
               </View>
             </View>
+            <If when={snap().problem}>
+              {(problem) => (
+                <View testID="global-voice-problem" class="shrink-0 border-b border-line bg-bad-soft px-3 py-1.5">
+                  <Text class="text-2xs text-berry">{problem()}</Text>
+                </View>
+              )}
+            </If>
 
             <View class="min-h-0 flex-1 px-3 pt-2.5 pb-2">
               <If

@@ -4,6 +4,7 @@ use gpui::{AppContext as _, Context, Window};
 use serde_json::json;
 use vibevalley_workspace::{PaneKind, ProjectId, TabId};
 
+use crate::detail_pane::{DetailPaneEvent, DetailView};
 use crate::diff::DiffView;
 use crate::hosted::HostedView;
 use crate::markdown_pane::{MarkdownPaneEvent, MarkdownView};
@@ -73,7 +74,12 @@ impl Shell {
             .workspace
             .panes
             .values()
-            .filter(|slot| matches!(slot.entity, PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Diff(_)))
+            .filter(|slot| {
+                matches!(
+                    slot.entity,
+                    PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_)
+                )
+            })
             .count();
         if doc_pane_count > MAX_CACHED_DOCUMENT_PANES {
             let mut to_evict = doc_pane_count - MAX_CACHED_DOCUMENT_PANES;
@@ -81,7 +87,13 @@ impl Shell {
                 .workspace
                 .panes
                 .iter()
-                .filter(|(key, slot)| !visible_keys.contains(key) && matches!(slot.entity, PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Diff(_)))
+                .filter(|(key, slot)| {
+                    !visible_keys.contains(key)
+                        && matches!(
+                            slot.entity,
+                            PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_)
+                        )
+                })
                 .map(|(key, _)| *key)
                 .collect();
             for key in candidates {
@@ -187,6 +199,30 @@ impl Shell {
                 });
                 PaneSlot {
                     entity: PaneEntity::Markdown(view),
+                    _sub: sub,
+                }
+            }
+            PaneKind::Hosted { module, props } if module == "detail" => {
+                let route = props.get("route").and_then(|r| r.as_str()).unwrap_or("/issues").to_owned();
+                let view = cx.new(|cx| DetailView::new(route, window, cx));
+                let sub = cx.subscribe_in(&view, window, |this, _, event: &DetailPaneEvent, window, cx| match event {
+                    DetailPaneEvent::OpenRoute(route) => {
+                        if crate::detail_pane::canonical_detail_route(route).is_some() {
+                            this.open_detail_tab(route, window, cx);
+                        } else {
+                            this.navigate_workbench(route, cx);
+                        }
+                    }
+                    DetailPaneEvent::OpenInHub(route) => this.navigate_workbench(route, cx),
+                    DetailPaneEvent::OpenUrl(url) => {
+                        if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
+                            cx.open_url(url);
+                        }
+                    }
+                    DetailPaneEvent::TitleChanged => cx.notify(),
+                });
+                PaneSlot {
+                    entity: PaneEntity::Detail(view),
                     _sub: sub,
                 }
             }

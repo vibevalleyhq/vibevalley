@@ -53,9 +53,12 @@ export function applyMention(draft: string, path: string): string {
   return draft.replace(/(^|\s)@([^\s@]*)$/u, `$1@${path} `);
 }
 
+export type MentionFileBadge = "active" | "open" | "modified";
+
 export interface MentionFileItem {
   readonly path: string;
   readonly name: string;
+  readonly badge?: MentionFileBadge | undefined;
 }
 
 export function flattenTreeFiles(items: readonly HostTreeItem[], out: MentionFileItem[] = []): MentionFileItem[] {
@@ -69,10 +72,152 @@ export function flattenTreeFiles(items: readonly HostTreeItem[], out: MentionFil
   return out;
 }
 
+const BADGE_RANK: Record<MentionFileBadge, number> = {
+  active: 0,
+  open: 1,
+  modified: 2,
+};
+
+/**
+ * Ranks workspace files for `@` mentions so files open in the adjacent/active split tabs appear first,
+ * followed by other open tabs, then git-modified files, then the rest of the workspace tree.
+ */
+export function prioritizeMentionFiles(
+  treeFiles: readonly MentionFileItem[],
+  opts: {
+    readonly openTabs?: readonly { readonly title: string; readonly active: boolean; readonly kind: string }[] | undefined;
+    readonly gitFiles?: readonly string[] | undefined;
+  },
+): readonly MentionFileItem[] {
+  const activeTitles = new Set<string>();
+  const openTitles = new Set<string>();
+  for (const tab of opts.openTabs ?? []) {
+    const k = tab.kind.toLowerCase();
+    if (k === "chat" || k === "terminal") continue;
+    const title = tab.title.trim();
+    if (!title) continue;
+    if (tab.active) activeTitles.add(title);
+    else openTitles.add(title);
+  }
+  const modifiedPaths = new Set<string>(opts.gitFiles ?? []);
+
+  const byPath = new Map<string, MentionFileItem>();
+  for (const f of treeFiles) {
+    let badge: MentionFileBadge | undefined;
+    if (activeTitles.has(f.name) || activeTitles.has(f.path)) badge = "active";
+    else if (openTitles.has(f.name) || openTitles.has(f.path)) badge = "open";
+    else if (modifiedPaths.has(f.path)) badge = "modified";
+    byPath.set(f.path, badge !== undefined ? { ...f, badge } : f);
+  }
+  // Ensure modified files not yet in the flattened tree (e.g. collapsed folders) still appear in `@`.
+  for (const path of modifiedPaths) {
+    if (byPath.has(path)) continue;
+    const name = path.split("/").at(-1) ?? path;
+    const badge: MentionFileBadge =
+      activeTitles.has(name) || activeTitles.has(path) ? "active" : openTitles.has(name) || openTitles.has(path) ? "open" : "modified";
+    byPath.set(path, { path, name, badge });
+  }
+  return [...byPath.values()].toSorted((a, b) => {
+    const ra = a.badge !== undefined ? BADGE_RANK[a.badge] : 3;
+    const rb = b.badge !== undefined ? BADGE_RANK[b.badge] : 3;
+    return ra - rb;
+  });
+}
+
 export function filterMentionFiles(files: readonly MentionFileItem[], query: string, limit = 8): readonly MentionFileItem[] {
   const q = query.trim().toLowerCase();
   const matched = q.length === 0 ? files : files.filter((f) => f.path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q));
   return matched.slice(0, limit);
+}
+
+/** Returns the active `#query` token at the end of the draft, or undefined if not typing an issue/note reference. */
+export function hashQuery(draft: string): string | undefined {
+  const match = /(?:^|\s)#([^\s#]*)$/u.exec(draft);
+  return match ? match[1] : undefined;
+}
+
+export function applyHashReference(draft: string, token: string): string {
+  return draft.replace(/(^|\s)#([^\s#]*)$/u, `$1${token} `);
+}
+
+export interface HashRefItem {
+  readonly key: string;
+  readonly kind: "issue" | "note";
+  readonly token: string;
+  readonly title: string;
+  readonly subtitle?: string | undefined;
+}
+
+export function filterHashRefs(items: readonly HashRefItem[], query: string, limit = 8): readonly HashRefItem[] {
+  const q = query.trim().toLowerCase();
+  const matched =
+    q.length === 0
+      ? items
+      : items.filter(
+          (item) => item.token.toLowerCase().includes(q) || item.title.toLowerCase().includes(q) || (item.subtitle?.toLowerCase().includes(q) ?? false),
+        );
+  return matched.slice(0, limit);
+}
+
+export type DraftInlinePart =
+  | { readonly key: string; readonly kind: "skill"; readonly token: string; readonly label: string }
+  | { readonly key: string; readonly kind: "file"; readonly token: string; readonly label: string; readonly path: string; readonly isImage: boolean }
+  | { readonly key: string; readonly kind: "issue"; readonly token: string; readonly label: string }
+  | { readonly key: string; readonly kind: "note"; readonly token: string; readonly label: string };
+
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/iu;
+
+/**
+ * Extracts structured inline tokens from the composer draft (`/skill`, `@file`, `#123`, `[[note]]`)
+ * so the composer and feed can render them as rich color-coded Part pills.
+ */
+export function extractDraftParts(draft: string): readonly DraftInlinePart[] {
+  const parts: DraftInlinePart[] = [];
+  const seen = new Set<string>();
+  const skillMatch = /^\/([a-zA-Z0-9._:-]+)(?=\s|$)/u.exec(draft);
+  if (skillMatch?.[1]) {
+    const token = `/${skillMatch[1]}`;
+    seen.add(`skill:${token}`);
+    parts.push({ key: `skill:${token}`, kind: "skill", token, label: token });
+  }
+  const mentionRe = /(?:^|\s)@([^\s@]+)(?=\s|$)/gu;
+  for (const m of draft.matchAll(mentionRe)) {
+    const path = m[1];
+    if (!path) continue;
+    const key = `file:${path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = path.split("/").at(-1) ?? path;
+    parts.push({ key, kind: "file", token: `@${path}`, label, path, isImage: IMAGE_EXT_RE.test(label) });
+  }
+  const issueRe = /(?:^|\s)(#\d+)(?=\s|$)/gu;
+  for (const m of draft.matchAll(issueRe)) {
+    const tag = m[1];
+    if (!tag) continue;
+    const key = `issue:${tag}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push({ key, kind: "issue", token: tag, label: tag });
+  }
+  const noteRe = /\[\[([^[\]]+)\]\]/gu;
+  for (const m of draft.matchAll(noteRe)) {
+    const title = m[1]?.trim();
+    if (!title) continue;
+    const token = `[[${m[1]}]]`;
+    const key = `note:${title}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push({ key, kind: "note", token, label: title });
+  }
+  return parts;
+}
+
+export function removeDraftPart(draft: string, token: string): string {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return draft
+    .replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "u"), "$1")
+    .replace(/\s{2,}/gu, " ")
+    .trimStart();
 }
 
 const DRAFT_PREFIX = "vv.chat.draft:";

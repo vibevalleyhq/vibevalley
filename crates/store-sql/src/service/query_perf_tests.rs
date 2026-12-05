@@ -533,7 +533,7 @@ async fn sqlite_10k_scale_queries_and_fts5_search_stay_fast() {
     svc.close().await;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(feature = "team")]
 #[tokio::test]
 async fn postgres_scale_queries_and_trigram_search_stay_fast() {
     use super::DatabaseConfig;

@@ -4,6 +4,7 @@ import { t } from "@vibevalley/i18n";
 import { type Agent, isHumanParticipant, type Note, type NoteHistoryEntry, type NoteHistoryPreviewResult, type NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { hexColor, swatches } from "../../design/domain/cast";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
@@ -49,6 +50,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
   const entries = signal<readonly NoteHistoryEntry[]>([]);
   const previewResult = signal<NoteHistoryPreviewResult | undefined>(undefined);
   const selectedIndex = signal<number | undefined>(undefined);
+  const compactConfirmOpen = signal(false);
   const previewAct = createAction({ concurrency: "restart", toastError: true });
   const mutateAct = createAction({ toastError: true });
   const loadHistoryAct = createAction(
@@ -223,7 +225,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
                 label={t("web.note.timeline.compact")}
                 testid="history-compact"
                 disabled={busy()}
-                onClick={compactHistory}
+                onClick={() => compactConfirmOpen.set(true)}
               />
             </If>
             <IconButton
@@ -310,9 +312,16 @@ export function HistoryPanel(props: HistoryPanelProps) {
             <If
               when={!loadHistoryAct.pending() && loadHistoryAct.error() === undefined && entries().length > 0}
               else={
-                <Text class="px-1 py-2 text-xs text-muted">
-                  {loadHistoryAct.error() ?? (loadHistoryAct.pending() ? t("web.note.timeline.loading") : t("web.note.timeline.empty"))}
-                </Text>
+                <View class="gap-2 px-1 py-2">
+                  <Text class={`text-xs ${loadHistoryAct.error() !== undefined ? "text-berry" : "text-muted"}`}>
+                    {loadHistoryAct.error() ?? (loadHistoryAct.pending() ? t("web.note.timeline.loading") : t("web.note.timeline.empty"))}
+                  </Text>
+                  <If when={loadHistoryAct.error() !== undefined}>
+                    <Button size="compact" icon="retry" testID="history-retry" class="self-start" onPress={() => void loadHistoryAct.run()}>
+                      {t("web.base.dashboard.retro.retry")}
+                    </Button>
+                  </If>
+                </View>
               }
             >
               <View class="gap-1">
@@ -394,6 +403,15 @@ export function HistoryPanel(props: HistoryPanelProps) {
             </View>
           )}
         </If>
+        <ConfirmDialog
+          open={compactConfirmOpen()}
+          onClose={() => compactConfirmOpen.set(false)}
+          question={t("web.note.timeline.compact")}
+          confirm={t("web.note.timeline.compact")}
+          busy={busy()}
+          testid="history-compact-confirm"
+          onConfirm={compactHistory}
+        />
       </View>
     </If>
   );

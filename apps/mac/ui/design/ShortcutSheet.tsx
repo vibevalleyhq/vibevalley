@@ -19,7 +19,18 @@ export function openShortcutSheet(place?: ShortcutPlace) {
 }
 
 export function ShortcutSheet() {
-  keymap.bind("shift+/", () => openShortcutSheet(), { when: "notEditing" });
+  keymap.bind(
+    "shift+/",
+    () => {
+      if (open()) {
+        open.set(false);
+        focusPlace.set(undefined);
+      } else {
+        openShortcutSheet();
+      }
+    },
+    { when: "notEditing" },
+  );
   return (
     <Dialog
       open={open()}

@@ -25,14 +25,16 @@ path = "tests/whiteboard_meeting_e2e.rs"
 [[test]]
 name = "dual_db"
 path = "tests/dual_db.rs"
-required-features = ["postgres"]
+required-features = ["team"]
 
 [features]
+# Default build is `solo` (server + desktop client bundled together, SQLite, cross-machine CLI agents supported).
 default = []
 # Test & offline verification fakes (`crate::fake::*`); never enabled in release binaries.
 fake = ["vibevalley-store-sql/fake"]
-postgres = [
-  "vibevalley-store-sql/postgres",
+# Additive `team` edition for decoupled server / client / cli deployment (PostgreSQL + shared team capabilities).
+team = [
+  "vibevalley-store-sql/team",
   "v-db/postgres",
   "v-agent/postgres",
 ]

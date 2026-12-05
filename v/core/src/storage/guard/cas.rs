@@ -29,6 +29,25 @@ pub fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(is_lower_hex)
 }
 
+/// Extracts the 64-character lowercase SHA-256 hex stem from a CAS blob identifier
+/// (`<sha256>` or `<sha256>.<ext>` where `<ext>` is `[a-z0-9]{1,16}`).
+pub fn cas_sha256_stem(s: &str) -> Option<&str> {
+    if is_sha256_hex(s) {
+        return Some(s);
+    }
+    let (hash, ext) = s.split_once('.')?;
+    if is_sha256_hex(hash) && (1..=16).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+        Some(hash)
+    } else {
+        None
+    }
+}
+
+/// Returns `true` when `s` is a valid CAS blob identifier (`<sha256>` or `<sha256>.<ext>`).
+pub fn is_cas_blob_id(s: &str) -> bool {
+    cas_sha256_stem(s).is_some()
+}
+
 /// Verifies that `bytes` has SHA-256 hex equal to `expected_hash`, returning the actual hash on success.
 pub fn verify_expected_hash(bytes: &[u8], expected_hash: &str) -> Result<String, CasError> {
     let actual = sha256_hex(bytes);
@@ -78,7 +97,8 @@ pub async fn verify_file_cas(path: &Path, expected_size: u64, expected_hash: &st
 }
 
 /// Scans `text` for 64-character lowercase hexadecimal tokens (SHA-256 content hashes)
-/// delimited by non-hex characters.
+/// delimited by non-hex characters, also recording `<sha256>.<ext>` when immediately followed
+/// by a canonical lowercase `[a-z0-9]{1,16}` extension.
 pub fn extract_sha256_tokens(text: &str, out: &mut HashSet<String>) {
     let bytes = text.as_bytes();
     let mut i = 0usize;
@@ -90,6 +110,17 @@ pub fn extract_sha256_tokens(text: &str, out: &mut HashSet<String>) {
             }
             if i - start == 64 && !bytes.get(i).is_some_and(u8::is_ascii_hexdigit) {
                 out.insert(text[start..i].to_owned());
+                if bytes.get(i) == Some(&b'.') {
+                    let ext_start = i + 1;
+                    let mut j = ext_start;
+                    while j < bytes.len() && (bytes[j].is_ascii_lowercase() || bytes[j].is_ascii_digit()) {
+                        j += 1;
+                    }
+                    if (1..=16).contains(&(j - ext_start)) && !bytes.get(j).is_some_and(u8::is_ascii_alphanumeric) {
+                        out.insert(text[start..j].to_owned());
+                        i = j;
+                    }
+                }
             }
         } else {
             i += 1;
@@ -108,6 +139,12 @@ mod tests {
         assert!(is_sha256_hex(&hash));
         assert!(!is_sha256_hex(&hash.to_uppercase()));
         assert!(!is_sha256_hex("abc"));
+        assert_eq!(cas_sha256_stem(&hash), Some(hash.as_str()));
+        let with_ext = format!("{hash}.png");
+        assert!(is_cas_blob_id(&with_ext));
+        assert_eq!(cas_sha256_stem(&with_ext), Some(hash.as_str()));
+        assert!(!is_cas_blob_id(&format!("{hash}.PNG")));
+        assert!(!is_cas_blob_id(&format!("{hash}..png")));
 
         assert_eq!(verify_expected_hash(payload, &hash).unwrap(), hash);
         assert!(matches!(verify_expected_hash(b"tampered", &hash), Err(CasError::HashMismatch { .. })));
@@ -115,7 +152,13 @@ mod tests {
         let text = format!("ref=/{hash} short={} long={} upper={}", "a".repeat(63), "b".repeat(65), "C".repeat(64));
         let mut found = HashSet::new();
         extract_sha256_tokens(&text, &mut found);
-        assert_eq!(found, HashSet::from([hash]));
+        assert_eq!(found, HashSet::from([hash.clone()]));
+
+        let img_md = format!("![shot](/api/v1/attachment/{with_ext})");
+        let mut img_found = HashSet::new();
+        extract_sha256_tokens(&img_md, &mut img_found);
+        assert!(img_found.contains(&with_ext));
+        assert!(img_found.contains(&hash));
     }
 
     #[tokio::test]

@@ -2,17 +2,23 @@ import "../../infra/polyfill";
 import { describe, expect, test } from "nsh/test";
 
 import {
+  applyHashReference,
   applyMention,
   classifyChatError,
   clearChatDraft,
   computeDeniedToolSeqs,
   computeTurnDurations,
   draftStorageKey,
+  extractDraftParts,
+  filterHashRefs,
   filterMentionFiles,
   flattenTreeFiles,
+  hashQuery,
   loadChatDraft,
   mentionQuery,
   parseRetryAfterSeconds,
+  prioritizeMentionFiles,
+  removeDraftPart,
   saveChatDraft,
 } from "./chatHelpers";
 
@@ -98,5 +104,60 @@ describe("computeDeniedToolSeqs & computeTurnDurations", () => {
       { seq: 2, revision: 1, time: 4_500, type: "llm/usage", text: "" },
     ]);
     expect(durations.get(2)).toBe(3_500);
+  });
+});
+
+describe("prioritizeMentionFiles & draft inline parts", () => {
+  test("pins active tab files first, then open tabs, then git-modified files", () => {
+    const tree = [
+      { path: "src/a.ts", name: "a.ts" },
+      { path: "src/b.ts", name: "b.ts" },
+      { path: "src/c.ts", name: "c.ts" },
+      { path: "src/d.ts", name: "d.ts" },
+    ];
+    const ranked = prioritizeMentionFiles(tree, {
+      openTabs: [
+        { title: "d.ts", active: true, kind: "file" },
+        { title: "c.ts", active: false, kind: "file" },
+        { title: "zsh", active: true, kind: "terminal" },
+      ],
+      gitFiles: ["src/b.ts", "src/extra.ts"],
+    });
+    expect(ranked.map((f) => `${f.path}:${f.badge ?? "none"}`)).toEqual([
+      "src/d.ts:active",
+      "src/c.ts:open",
+      "src/b.ts:modified",
+      "src/extra.ts:modified",
+      "src/a.ts:none",
+    ]);
+  });
+
+  test("extracts and removes /skill, @file, #issue, and [[note]] inline parts", () => {
+    const draft = "/vv-pr review @apps/mac/src/main.rs @shot.png #411 and [[Audit]] please";
+    const parts = extractDraftParts(draft);
+    expect(parts.map((p) => `${p.kind}:${p.label}${p.kind === "file" && p.isImage ? ":img" : ""}`)).toEqual([
+      "skill:/vv-pr",
+      "file:main.rs",
+      "file:shot.png:img",
+      "issue:#411",
+      "note:Audit",
+    ]);
+    expect(removeDraftPart(draft, "/vv-pr")).toBe("review @apps/mac/src/main.rs @shot.png #411 and [[Audit]] please");
+    expect(removeDraftPart(draft, "@apps/mac/src/main.rs")).toBe("/vv-pr review @shot.png #411 and [[Audit]] please");
+    expect(removeDraftPart(draft, "#411")).toBe("/vv-pr review @apps/mac/src/main.rs @shot.png and [[Audit]] please");
+    expect(removeDraftPart(draft, "[[Audit]]")).toBe("/vv-pr review @apps/mac/src/main.rs @shot.png #411 and please");
+  });
+
+  test("parses, filters, and applies # issue and note references", () => {
+    expect(hashQuery("fix #41")).toBe("41");
+    expect(hashQuery("#")).toBe("");
+    expect(hashQuery("no hash here")).toBeUndefined();
+    expect(applyHashReference("check #41", "#411")).toBe("check #411 ");
+    const items = [
+      { key: "issue:1", kind: "issue" as const, token: "#411", title: "Rich multi-part composer", subtitle: "backlog" },
+      { key: "note:1", kind: "note" as const, token: "[[Audit]]", title: "Audit", subtitle: "doc" },
+    ];
+    expect(filterHashRefs(items, "composer").map((i) => i.token)).toEqual(["#411"]);
+    expect(filterHashRefs(items, "audit").map((i) => i.token)).toEqual(["[[Audit]]"]);
   });
 });

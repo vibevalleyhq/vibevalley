@@ -89,6 +89,7 @@
 | `ago` | `base/format.ts` |  |
 | `since` | `base/format.ts` |  |
 | `formatDurationMs` | `base/format.ts` |  |
+| `formatHumanDuration` | `base/format.ts` | Human-readable duration for conversational UI: hides sub-second timings that people |
 | `tookText` | `base/format.ts` |  |
 | `durationText` | `base/format.ts` | Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). |
 | `clockText` | `base/format.ts` | A moment's hour and minute, 24-hour (`09:05`). |

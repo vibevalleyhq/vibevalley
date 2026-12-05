@@ -12,6 +12,7 @@ import {
   defaultThoughtLevelFor,
   fetchWorkspaceRuntimes,
   formatDurationMs,
+  formatHumanDuration,
   formatTokens,
   parseBoardTokens,
   preferredModelFor,
@@ -37,6 +38,12 @@ test("thin chatSession bindings forward to Rust VvCore bridge cleanly", () => {
   expect(formatDurationMs(4_240)).toBe("4.2s");
   expect(formatDurationMs(72_000)).toBe("1m 12s");
   expect(formatDurationMs(undefined)).toBeUndefined();
+  expect(formatHumanDuration(420)).toBeUndefined();
+  expect(formatHumanDuration(999)).toBeUndefined();
+  expect(formatHumanDuration(4_240)).toBe("4s");
+  expect(formatHumanDuration(60_000)).toBe("1m");
+  expect(formatHumanDuration(72_000)).toBe("1m 12s");
+  expect(formatHumanDuration(undefined)).toBeUndefined();
   expect(thinkingPreview("  Line one\n\n  Line two  ")).toBe("Line one Line two");
   expect(thinkingPreview("a".repeat(20), 10)).toBe("aaaaaaaaa…");
 

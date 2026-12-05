@@ -156,7 +156,11 @@ export function createIssueActs(issue: () => Issue, ways: ActWays) {
           ? t("web.issue.acts.carry")
           : (ways.words?.[a] ?? t(`shared.act.${a}`)),
     /** Pressing it now would send nothing. */
-    disabled: (a: IssueAct) => busy() || (a === "answer" && !text().trim()) || (a === "reject" && box() === "reject" && !text().trim()),
+    disabled: (a: IssueAct) =>
+      busy() ||
+      (a === "answer" && !text().trim()) ||
+      (a === "reject" && box() === "reject" && !text().trim()) ||
+      (a === "tell" && box() === "tell" && !text().trim()),
     /** reject with its box open is the red one. */
     rejecting: (a: IssueAct) => a === "reject" && box() === "reject",
   };

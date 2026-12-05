@@ -431,6 +431,7 @@ pub struct DiffView {
     word_wrap: bool,
     focus: FocusHandle,
     busy: bool,
+    armed_discard: Option<(usize, usize)>,
     error: Option<String>,
     load_gen: u64,
     show_skeleton: bool,
@@ -452,6 +453,7 @@ impl DiffView {
             word_wrap: false,
             focus: cx.focus_handle(),
             busy: false,
+            armed_discard: None,
             error: None,
             load_gen: 0,
             show_skeleton: false,
@@ -628,7 +630,19 @@ impl DiffView {
         cx.notify();
     }
 
+    fn arm_discard(&mut self, file: usize, hunk: usize, cx: &mut Context<Self>) {
+        self.armed_discard = Some((file, hunk));
+        cx.notify();
+    }
+
+    fn cancel_discard(&mut self, cx: &mut Context<Self>) {
+        if self.armed_discard.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn hunk_op(&mut self, file: usize, hunk: usize, op: HunkOp, cx: &mut Context<Self>) {
+        self.armed_discard = None;
         let Some(Ok(files)) = &self.files else { return };
         let (Some(f), root) = (files.get(file).cloned(), self.repo_root.clone()) else {
             return;
@@ -1135,6 +1149,7 @@ impl Render for DiffView {
                 let (can_stage, can_unstage, can_discard) = hunk_actions(&self.spec);
                 let entity = cx.entity();
                 let busy = self.busy;
+                let armed_discard = self.armed_discard;
                 let digits = max_line_number(files).max(1).to_string().len().max(3);
                 let num_w = (digits as f32 * font_size * 0.64 + 16.0).ceil().max(40.0);
                 let any_expandable = files.iter().any(|f| !f.hunks.is_empty());
@@ -1288,6 +1303,7 @@ impl Render for DiffView {
                                     if hunk > 0 {
                                         row = row.border_t_1();
                                     }
+                                    let is_armed_discard = armed_discard == Some((file, hunk));
                                     row.children((*can_expand_up).then(|| {
                                         let entity = entity.clone();
                                         compact_icon_button(("expand-up", i), "moveUp", "Expand up 20 lines", CompactIconTone::Default, &c).on_click(
@@ -1341,9 +1357,69 @@ impl Render for DiffView {
                                                     .child(context_part.to_string())
                                             })),
                                     )
-                                    .children(can_stage.then(|| action("stage", "add", "Stage hunk", HunkOp::Stage)))
-                                    .children(can_unstage.then(|| action("unstage", "minus", "Unstage hunk", HunkOp::Unstage)))
-                                    .children(can_discard.then(|| action("discard", "undo", "Discard hunk", HunkOp::Discard)))
+                                    .children((!is_armed_discard && can_stage).then(|| action("stage", "add", "Stage hunk", HunkOp::Stage)))
+                                    .children((!is_armed_discard && can_unstage).then(|| action("unstage", "minus", "Unstage hunk", HunkOp::Unstage)))
+                                    .children((!is_armed_discard && can_discard).then(|| {
+                                        let entity = entity.clone();
+                                        let tone = if busy { CompactIconTone::Disabled } else { CompactIconTone::Danger };
+                                        compact_icon_button(("discard", i), "undo", "Discard hunk", tone, &c).on_click(move |_, _, cx| {
+                                            if !busy {
+                                                entity.update(cx, |v, cx| v.arm_discard(file, hunk, cx));
+                                            }
+                                        })
+                                    }))
+                                    .children(is_armed_discard.then(|| {
+                                        let confirm_entity = entity.clone();
+                                        let cancel_entity = entity.clone();
+                                        let hover = c.hover;
+                                        div()
+                                            .flex_none()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(4.0))
+                                            .child(
+                                                div()
+                                                    .id(("discard-confirm", i))
+                                                    .h(px(20.0))
+                                                    .px(px(7.0))
+                                                    .rounded(px(4.0))
+                                                    .bg(c.danger)
+                                                    .text_color(c.bg)
+                                                    .text_size(px(11.0))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .flex()
+                                                    .items_center()
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.opacity(0.9))
+                                                    .child("Discard")
+                                                    .on_click(move |_, _, cx| {
+                                                        if !busy {
+                                                            confirm_entity.update(cx, |v, cx| v.hunk_op(file, hunk, HunkOp::Discard, cx));
+                                                        }
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(("discard-cancel", i))
+                                                    .h(px(20.0))
+                                                    .px(px(7.0))
+                                                    .rounded(px(4.0))
+                                                    .border_1()
+                                                    .border_color(c.border)
+                                                    .bg(c.bg)
+                                                    .text_color(c.text)
+                                                    .text_size(px(11.0))
+                                                    .flex()
+                                                    .items_center()
+                                                    .cursor_pointer()
+                                                    .hover(move |s| s.bg(hover))
+                                                    .child("Cancel")
+                                                    .on_click(move |_, _, cx| {
+                                                        cancel_entity.update(cx, |v, cx| v.cancel_discard(cx));
+                                                    }),
+                                            )
+                                    }))
                                     .into_any_element()
                                 }
                                 Row::ExpandTail {

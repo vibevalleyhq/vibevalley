@@ -1,8 +1,8 @@
 import { t } from "@vibevalley/i18n";
-import { type ActorRef, type Changes, type DeliveryReceipt, type Issue, type IssueAct, type IssueAction, VibeValleyApiError } from "@vibevalley/protocol";
+import { type ActorRef, type Changes, type DeliveryReceipt, type Issue, type IssueAct, type IssueAction } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
-import { api, newSendKey } from "./api";
+import { api, newSendKey, reasonOf } from "./api";
 import { omitUndefined } from "./base/omit";
 import { defineEndpointQuery, retryRead, useQuery } from "./query";
 
@@ -101,7 +101,6 @@ export async function writeIssue(
   try {
     return { issue: await api.issue.refine({ id: made.id, text: words }), refused: "" };
   } catch (e) {
-    if (e instanceof VibeValleyApiError) return { issue: made, refused: e.reason };
-    throw e;
+    return { issue: made, refused: reasonOf(e) };
   }
 }

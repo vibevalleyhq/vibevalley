@@ -115,7 +115,9 @@ export function Button(props: {
       accessibilityLabel={props.accessibilityLabel}
       tooltip={props.tooltip}
       disabled={props.disabled}
-      onPress={() => props.onPress?.()}
+      onPress={() => {
+        if (!disabled()) props.onPress?.();
+      }}
       class={buttonClass(tone(), compact(), disabled(), props.class)}
       style={tone() === "danger" && !disabled() ? { borderColor: mix("berry", 0.35) } : undefined}
       hoverStyle={!disabled() && tone() === "danger" ? { borderColor: toneColor("berry"), backgroundColor: toneColor("bad-soft") } : undefined}

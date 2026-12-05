@@ -6,6 +6,7 @@ import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
 import { Icon } from "../../../design/Icon";
 import { Empty } from "../../../design/layout";
+import { SkeletonLines } from "../../../design/Skeleton";
 import { mix } from "../../../design/tone";
 import { createSelector } from "../../../infra/base/selector";
 import { type BoardCard, type Lane, laneCountOf, laneLabel, lanes } from "../model/cards";
@@ -257,7 +258,7 @@ export function IssueBoard(props: BoardProps) {
               </View>
             </If>
             <Scroll testID="board-grouped-scroll" class="min-h-0 flex-1" contentClass="gap-2.5 pb-2">
-              <If when={!props.loading} else={<Text class="px-1 text-xs text-faint">{t("web.issue.reading")}</Text>}>
+              <If when={!props.loading} else={<SkeletonLines rows={4} class="px-1 py-2" />}>
                 <If
                   when={groups().length > 0}
                   else={
