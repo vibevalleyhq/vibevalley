@@ -1,12 +1,11 @@
 import { computed, List, Scroll, Text, View } from "nsh";
-import { Input, Tree } from "nsh/base";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { HostFileTreeFrame, HostGitCommit, HostGitFileRow, HostGitPanelFrame, HostPaletteFileMatch, HostTreeItem } from "@vibevalley/protocol";
+import type { HostGitCommit, HostGitFileRow, HostGitPanelFrame } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
 import { Splitter } from "../../design/Splitter";
-import { act } from "../../infra/bridge";
 import {
   changeBadgeToneClass,
   type ChangeStatusFilter,
@@ -43,27 +42,11 @@ function StatusBadge(props: { readonly code: string; readonly tone: string }) {
   );
 }
 
-function flattenTreeMatches(items: readonly HostTreeItem[], query: string, out: HostPaletteFileMatch[] = []): HostPaletteFileMatch[] {
-  const q = query.trim().toLowerCase();
-  for (const item of items) {
-    if (item.disabled === true) continue;
-    if (item.children) {
-      flattenTreeMatches(item.children, query, out);
-    } else if (!q || item.id.toLowerCase().includes(q) || item.label.toLowerCase().includes(q)) {
-      const { dir, name } = splitFilePath(item.id);
-      out.push({ id: item.id, label: name || item.label, detail: dir, indices: [] });
-      if (out.length >= 100) break;
-    }
-  }
-  return out;
-}
-
 export function CodeLeftPane(props: {
   readonly width: number;
   readonly tab: CodeTab;
   readonly onTabChange: (tab: CodeTab) => void;
   readonly gitFrame: HostGitPanelFrame | null;
-  readonly filesFrame: HostFileTreeFrame | null;
   readonly changeItems: readonly CodeChangeItem[];
   readonly changesQuery: string;
   readonly onChangesQueryChange: (q: string) => void;
@@ -80,21 +63,9 @@ export function CodeLeftPane(props: {
   readonly commitFilesLoading: boolean;
   readonly selectedCommitFile: string | null;
   readonly onSelectCommitFile: (path: string) => void;
-  readonly filesQuery: string;
-  readonly onFilesQueryChange: (q: string) => void;
-  readonly fileMatches: readonly HostPaletteFileMatch[] | null;
-  readonly fileSearchLoading: boolean;
-  readonly selectedFilePath: string | null;
-  readonly onSelectFile: (path: string) => void;
   readonly nowMs: number;
 }) {
   const totalChanges = computed(() => totalChangedCount(props.gitFrame));
-  const fallbackFileMatches = computed(() => {
-    const q = props.filesQuery.trim();
-    if (!q) return [];
-    if (props.fileMatches !== null) return props.fileMatches;
-    return flattenTreeMatches(props.filesFrame?.items ?? [], q);
-  });
 
   const tabButton = (id: CodeTab, label: string, count?: number) => {
     const active = () => props.tab === id;
@@ -126,7 +97,6 @@ export function CodeLeftPane(props: {
       <View role="tablist" class="shrink-0 flex-row border-b border-line bg-side">
         {tabButton("changes", t("web.code.tab.changes"), totalChanges())}
         {tabButton("history", t("web.code.tab.history"))}
-        {tabButton("files", t("web.code.tab.files"))}
       </View>
 
       {/* Changes Tab */}
@@ -297,89 +267,6 @@ export function CodeLeftPane(props: {
                 }}
               </Each>
             </Scroll>
-          </If>
-        </View>
-      </If>
-
-      {/* Files Tab */}
-      <If when={props.tab === "files"}>
-        <View class="min-h-0 flex-1">
-          <View class="shrink-0 border-b border-line p-2">
-            <Input
-              testID="code-files-search"
-              value={props.filesQuery}
-              onChange={({ value }) => props.onFilesQueryChange(value)}
-              placeholder={t("web.code.filter.filesPlaceholder")}
-              class="h-7.5 rounded-md border border-line bg-elevated px-2.5 text-xs text-ink placeholder:text-faint focus:border-focus"
-            />
-          </View>
-          <If
-            when={props.filesQuery.trim().length > 0}
-            else={
-              <If
-                when={(props.filesFrame?.items.length ?? 0) > 0}
-                else={
-                  <View testID="code-files-empty" class="flex-1 items-center justify-center gap-1.5 p-6">
-                    <Icon name="folder" size={20} tone="muted" />
-                    <Text class="text-xs text-muted">{t("web.code.list.noFiles")}</Text>
-                  </View>
-                }
-              >
-                <Scroll class="min-h-0 flex-1" contentClass="py-1">
-                  <Tree
-                    items={props.filesFrame?.items ?? []}
-                    expanded={props.filesFrame?.expanded ?? []}
-                    selected={props.selectedFilePath ?? null}
-                    onExpand={({ id }) => act({ type: "expand_dir", path: id })}
-                    onCollapse={({ id }) => act({ type: "collapse_dir", path: id })}
-                    onAction={({ id }) => {
-                      if (!id.includes("\u0000")) props.onSelectFile(id);
-                    }}
-                    renderItem={(entry) => (
-                      <View testID={`code-tree-${entry.id}`} class="flex-row items-center gap-1.5 rounded px-1.5 py-1 hover:bg-hover">
-                        <Icon
-                          name={entry.folder ? "folder" : "file"}
-                          size={13}
-                          tone={entry.folder ? "muted" : props.selectedFilePath === entry.id ? "accent" : "muted"}
-                        />
-                        <Text class={`min-w-0 flex-1 truncate text-xs ${props.selectedFilePath === entry.id ? "text-accent" : "text-ink"}`}>{entry.label}</Text>
-                      </View>
-                    )}
-                  />
-                </Scroll>
-              </If>
-            }
-          >
-            <View class="min-h-0 flex-1">
-              <View class="shrink-0 border-b border-line px-3 py-1">
-                <Text class="text-2xs text-faint">
-                  {props.fileSearchLoading ? t("web.code.list.searchingFiles") : t("web.code.list.searchResults", { n: fallbackFileMatches().length })}
-                </Text>
-              </View>
-              <List viewport="parent" each={fallbackFileMatches()} keyExtractor={(m) => m.id} estimatedItemSize={40} contentClass="py-1">
-                {(match) => {
-                  const selected = () => props.selectedFilePath === match().id;
-                  return (
-                    <View
-                      role="button"
-                      testID={`code-search-file-${match().id}`}
-                      onPress={() => props.onSelectFile(match().id)}
-                      class={`cursor-pointer flex-row items-center gap-2 border-l-2 px-2.5 py-1.5 ${
-                        selected() ? "border-accent bg-hover" : "border-transparent hover:bg-hover"
-                      }`}
-                    >
-                      <Icon name="file" size={13} tone={selected() ? "accent" : "muted"} />
-                      <View class="min-w-0 flex-1">
-                        <Text class="truncate text-xs font-medium text-ink">{match().label}</Text>
-                        <If when={match().detail}>
-                          <Text class="truncate text-2xs text-faint">{match().detail}</Text>
-                        </If>
-                      </View>
-                    </View>
-                  );
-                }}
-              </List>
-            </View>
           </If>
         </View>
       </If>

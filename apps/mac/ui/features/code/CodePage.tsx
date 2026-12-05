@@ -32,7 +32,6 @@ import {
 const TOP_BAR_HEIGHT = 48;
 const VIEWER_HEADER_HEIGHT = 40;
 const codeCommitFilesQuery = defineEndpointQuery("host.codeCommitFiles");
-const codeSearchFilesQuery = defineEndpointQuery("host.codeSearchFiles");
 
 export function CodePage(_props: { readonly rest: string }) {
   useVdpNode({ testId: "code-page", role: "region" });
@@ -41,7 +40,6 @@ export function CodePage(_props: { readonly rest: string }) {
   const leftWidth = usePaneWidth("code.left", 288, 240, 420);
   const railFrame = frame("rail");
   const gitFrame = frame("git");
-  const filesFrame = frame("files");
   const reposQuery = useRepos();
   const board = useBoardSlice();
   const sessionsSlice = useSessionsSlice();
@@ -50,23 +48,16 @@ export function CodePage(_props: { readonly rest: string }) {
   const changesQuery = signal("");
   const statusFilter = signal<ChangeStatusFilter>("all");
   const historyQuery = signal("");
-  const filesQuery = signal("");
 
   const selectedChangeId = signal<string | null>(null);
   const selectedCommitId = signal<string | null>(null);
   const selectedCommitFile = signal<string | null>(null);
-  const selectedFilePath = signal<string | null>(null);
 
   const commitFilesQuery = useQuery(() => codeCommitFilesQuery({ commitId: selectedCommitId() ?? "" }), {
     enabled: () => Boolean(selectedCommitId()),
   });
-  const fileSearchQuery = useQuery(() => codeSearchFilesQuery({ query: filesQuery().trim() }), {
-    enabled: () => filesQuery().trim().length > 0,
-  });
   const commitFiles = () => (selectedCommitId() ? ready(commitFilesQuery, []) : []);
   const commitFilesLoading = () => Boolean(selectedCommitId()) && commitFilesQuery.status() === "pending";
-  const fileMatches = () => (filesQuery().trim() ? (fileSearchQuery.data() ?? null) : null);
-  const fileSearchLoading = () => Boolean(filesQuery().trim()) && fileSearchQuery.status() === "pending";
 
   const diffMode = signal<DiffDisplayMode>("unified");
   const ignoreWhitespace = signal(false);
@@ -145,9 +136,7 @@ export function CodePage(_props: { readonly rest: string }) {
       }
       return { kind: "diff", path: cf, staged: false, commitId: c.id };
     }
-    const fp = selectedFilePath();
-    if (!fp) return { kind: "empty", path: null, staged: false, commitId: null };
-    return { kind: "file", path: fp, staged: false, commitId: null };
+    return { kind: "empty", path: null, staged: false, commitId: null };
   });
 
   const isGlobalShell = () => readHostParams().globalShell;
@@ -186,7 +175,7 @@ export function CodePage(_props: { readonly rest: string }) {
     });
   });
 
-  // Keyboard navigation: Up/Down step changed files, S toggles Split/Unified, Cmd+P jumps to Files search.
+  // Keyboard navigation: Up/Down step changed files, S toggles Split/Unified.
   const stepChange = (delta: number) => {
     if (tab() !== "changes") return false;
     const items = changeItems();
@@ -207,10 +196,6 @@ export function CodePage(_props: { readonly rest: string }) {
         diffMode.set(diffMode() === "unified" ? "split" : "unified");
         return true;
       },
-      "cmd+p": () => {
-        tab.set("files");
-        return true;
-      },
     },
     { passThrough: true },
   );
@@ -219,7 +204,6 @@ export function CodePage(_props: { readonly rest: string }) {
     selectedChangeId.set(null);
     selectedCommitId.set(null);
     selectedCommitFile.set(null);
-    selectedFilePath.set(null);
     viewAsSource.set(false);
     act({ type: "code_select_path", path });
   };
@@ -249,7 +233,6 @@ export function CodePage(_props: { readonly rest: string }) {
           tab={tab()}
           onTabChange={(next) => tab.set(next)}
           gitFrame={gitFrame()}
-          filesFrame={filesFrame()}
           changeItems={changeItems()}
           changesQuery={changesQuery()}
           onChangesQueryChange={(q) => changesQuery.set(q)}
@@ -276,12 +259,6 @@ export function CodePage(_props: { readonly rest: string }) {
             selectedCommitFile.set(path);
             viewAsSource.set(false);
           }}
-          filesQuery={filesQuery()}
-          onFilesQueryChange={(q) => filesQuery.set(q)}
-          fileMatches={fileMatches()}
-          fileSearchLoading={fileSearchLoading()}
-          selectedFilePath={selectedFilePath()}
-          onSelectFile={(path) => selectedFilePath.set(path)}
           nowMs={now()}
         />
 

@@ -22,13 +22,11 @@
   },
   "tab": {
     "changes": "Changes",
-    "history": "History",
-    "files": "Files"
+    "history": "History"
   },
   "filter": {
     "changesPlaceholder": "Filter changed files…",
     "historyPlaceholder": "Filter commits…",
-    "filesPlaceholder": "Search files by path…",
     "all": "All",
     "modified": "Modified",
     "added": "Added",
@@ -43,10 +41,7 @@
     "noFilterMatches": "No matching files",
     "noCommits": "No commits yet",
     "noCommitMatches": "No matching commits",
-    "loadingCommitFiles": "Loading commit files…",
-    "noFiles": "No files in this directory",
-    "searchResults": "{n} matches",
-    "searchingFiles": "Searching files…"
+    "loadingCommitFiles": "Loading commit files…"
   },
   "viewer": {
     "unified": "Unified",
@@ -58,7 +53,7 @@
     "copiedPath": "Path copied",
     "viewOptions": "Diff view options",
     "emptyTitle": "Select a file to inspect",
-    "emptyHint": "Choose a changed file, commit, or source file from the left panel.",
+    "emptyHint": "Choose a changed file or commit from the left panel.",
     "noRepoTitle": "No repository loaded",
     "noRepoHint": "Add a repository in Projects or choose one from the top bar.",
     "nativeDiffHint": "Showing native GPUI DiffView for {path}",
