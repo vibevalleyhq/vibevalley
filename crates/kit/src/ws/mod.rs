@@ -1,4 +1,4 @@
-//! Unified bidirectional WebSocket primitive (`net-ws`) encapsulating `tokio-tungstenite`
+//! Unified bidirectional WebSocket primitive (`net`) encapsulating `tokio-tungstenite`
 //! and `futures-util` behind concrete, non-generic [`WsStream`], [`WsSender`], and [`WsReceiver`].
 
 mod client;

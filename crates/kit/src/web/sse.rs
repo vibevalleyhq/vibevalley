@@ -1,4 +1,4 @@
-//! Channel-to-stream SSE adapters (`net-web`) encapsulating `tokio-stream`.
+//! Channel-to-stream SSE adapters (`net`) encapsulating `tokio-stream`.
 
 pub use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 pub use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};

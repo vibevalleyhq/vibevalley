@@ -223,7 +223,7 @@ gen-goldens:
 # The multi-density scenario fixtures and trajectories the pages run on; checked by the core tests.
 [group('gen')]
 gen-scenarios:
-    cargo run -q -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures
+    cargo run -q -p vibevalley-core --example export_scenarios -- apps/mac/ui/fixtures
 
 # The workbench fixtures the app serves with VIBEVALLEY_FAKE_SERVER, from apps/mac/ui/fixtures/workbench.ts.
 [group('gen')]

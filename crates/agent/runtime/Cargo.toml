@@ -8,50 +8,29 @@ description = "VibeValley's L1 agent execution domain crate: agent profiles & sk
 [features]
 default = []
 loom = ["dep:loom", "vibevalley-kit/loom"]
-service = [
-    "dep:base64",
-    "dep:flate2",
-    "dep:futures-util",
-    "dep:include_dir",
-    "dep:jiff",
-    "dep:regex",
-    "dep:serde_json",
-    "dep:thiserror",
-    "dep:tokio",
-    "dep:tracing",
-    "dep:uuid",
-    "dep:vibevalley-agent",
-    "dep:vibevalley-core",
-    "dep:vibevalley-git",
-    "dep:vibevalley-i18n",
-    "dep:vibevalley-kit",
-    "dep:vibevalley-machine",
-    "dep:vibevalley-mcp",
-    "dep:vibevalley-oar",
-]
 
 [dependencies]
-base64 = { workspace = true, optional = true }
-flate2 = { version = "1.1.11", optional = true }
-futures-util = { workspace = true, optional = true }
-include_dir = { version = "0.7.4", optional = true }
-jiff = { workspace = true, optional = true }
+base64 = { workspace = true }
+flate2 = "1.1.11"
+futures-util = { workspace = true }
+include_dir = "0.7.4"
+jiff = { workspace = true }
 loom = { workspace = true, optional = true }
-regex = { workspace = true, optional = true }
+regex = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true, optional = true }
-thiserror = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true }
-tracing = { workspace = true, optional = true }
-uuid = { workspace = true, optional = true }
-vibevalley-agent = { workspace = true, optional = true }
-vibevalley-core = { workspace = true, optional = true }
-vibevalley-git = { workspace = true, optional = true }
-vibevalley-i18n = { workspace = true, optional = true }
-vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
-vibevalley-machine = { workspace = true, optional = true }
-vibevalley-mcp = { workspace = true, optional = true }
-vibevalley-oar = { workspace = true, optional = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+vibevalley-agent = { workspace = true }
+vibevalley-core = { workspace = true }
+vibevalley-git = { workspace = true }
+vibevalley-i18n = { workspace = true }
+vibevalley-kit = { workspace = true, features = ["net"] }
+vibevalley-machine = { workspace = true }
+vibevalley-mcp = { workspace = true }
+vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
 [dev-dependencies]

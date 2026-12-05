@@ -24,7 +24,7 @@ pub mod starter;
 #[cfg(feature = "manager")]
 pub mod storage;
 pub mod store_types;
-#[cfg(feature = "unfurl")]
+#[cfg(feature = "manager")]
 pub mod unfurl;
 
 pub use annotation::{

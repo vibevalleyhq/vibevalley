@@ -33,7 +33,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true, optional = true }
 vibevalley-core = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-ws"] }
+vibevalley-kit = { workspace = true, features = ["net"] }
 vibevalley-note = { workspace = true }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true, features = ["clap"] }

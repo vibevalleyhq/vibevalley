@@ -1,4 +1,4 @@
-//! Server-side WebSocket adapter (`net-web`) wrapping `axum::extract::ws::WebSocket`
+//! Server-side WebSocket adapter (`net`) wrapping `axum::extract::ws::WebSocket`
 //! with concrete `ServerWs` / `ServerWsSender` / `ServerWsReceiver` methods so callers
 //! never import `futures_util::{SinkExt, StreamExt}`.
 
