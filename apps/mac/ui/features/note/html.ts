@@ -11,18 +11,9 @@ interface DocDocumentPayload {
   readonly blocks: readonly DocBlock[];
 }
 
-/** Converts Markdown text into a canonical `structure/doc.json` payload via Rust `VvCore` (with a minimal prose fallback for headless `nsh test`). */
+/** Converts Markdown text into a canonical `structure/doc.json` payload via Rust `VvCore`. */
 export function buildDocFromMarkdown(title: string, markdown: string, opts?: { readonly fallbackTitle?: boolean }): DocDocumentPayload {
-  const native = coreBridge()?.markdownToBlocks?.(markdown);
-  let blocks: DocBlock[] = [];
-  if (native !== undefined) {
-    blocks = native;
-  } else {
-    const trimmed = markdown.trim();
-    if (trimmed.length > 0) {
-      blocks = [{ id: "b1", type: "prose", text: trimmed }];
-    }
-  }
+  let blocks: DocBlock[] = coreBridge()?.markdownToBlocks?.(markdown) ?? [];
 
   if (blocks.length === 0 && opts?.fallbackTitle !== false) {
     blocks = [

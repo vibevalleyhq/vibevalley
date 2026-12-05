@@ -247,7 +247,7 @@ test("issue body table spans its frame with centered headers, and bullet and tas
   await fake.pumpUntil(app, () => app.count("id:doc-table-t1") === 1 && app.count("id:doc-todo-c1") === 1);
 
   const table = app.layout("id:doc-table-t1")!;
-  const headers = [0, 1, 2].map((i) => app.layout(`id:doc-table-header-t1-${i}`)!);
+  const headers = [0, 1, 2].map((i) => app.layout(`id:doc-table-t1 >> id:vv-doc-table-header-${i}`)!);
   const lastHeader = headers[2];
   // The last column reaches the frame's right edge (cell padding aside), so the header fill is not cut short.
   expect(table.x + table.width - (lastHeader.x + lastHeader.width)).toBeLessThanOrEqual(16);

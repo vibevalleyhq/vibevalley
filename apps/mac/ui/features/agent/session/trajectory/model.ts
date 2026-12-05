@@ -1,7 +1,6 @@
 import { t } from "@vibevalley/i18n";
 import type { SessionEval, SessionEvent } from "@vibevalley/protocol";
 
-import { mix } from "../../../../design/tone";
 import { cacheHit, type Lane, secondsText, tokensText, type TrajectorySummary } from "../runs";
 
 /** Saves the model turn its user/message `step` began as a case of the orchestrator's evals; `want` is what it should have done. */
@@ -40,61 +39,6 @@ export function matchesStepFilter(step: SessionEvent, filter: StepFilter): boole
       return step.type === "tool/call";
     case "errors":
       return isErrorStep(step);
-  }
-}
-
-interface TagTone {
-  readonly bgClass: string;
-  readonly bgStyle?: () => string;
-  readonly text: string;
-}
-
-/** Semantic pill colors for trajectory step tags: guaranteed contrast in both light and dark modes. */
-export function tagToneOf(step: SessionEvent): TagTone {
-  switch (step.type) {
-    case "user/message":
-      return { bgClass: "bg-warn-soft", text: "text-warn-ink" };
-    case "memory/recalled":
-    case "assistant/message":
-      return { bgClass: "bg-ok-soft", text: "text-ok-ink" };
-    case "assistant/thinking":
-      return { bgClass: "bg-hover", text: "text-muted" };
-    case "llm/retry":
-    case "permission/request":
-    case "interaction/request":
-      return { bgClass: "bg-warn-soft", text: "text-warn-ink" };
-    case "permission/resolved":
-    case "interaction/resolved":
-      return { bgClass: "bg-ok-soft", text: "text-ok-ink" };
-    case "llm/usage":
-      return { bgClass: "bg-hover", text: "text-faint" };
-    case "run/error":
-      return { bgClass: "bg-bad-soft", text: "text-berry" };
-    case "tool/call":
-      if (step.ok === false) return { bgClass: "bg-bad-soft", text: "text-berry" };
-      if (step.ok === undefined) return { bgClass: "", bgStyle: () => mix("water", 0.14), text: "text-water" };
-      switch (step.action ?? "other") {
-        case "read_file":
-        case "search":
-        case "web":
-          return { bgClass: "", bgStyle: () => mix("water", 0.14), text: "text-water" };
-        case "edit_file":
-          return { bgClass: "bg-ok-soft", text: "text-ok-ink" };
-        case "wait":
-          return { bgClass: "bg-warn-soft", text: "text-warn-ink" };
-        case "run_command":
-        case "mcp":
-        case "other":
-          return { bgClass: "bg-hover", text: "text-ink" };
-      }
-      break;
-    case "run/start":
-    case "run/end":
-    case "tool/result":
-    case "context/compacted":
-      return { bgClass: "bg-hover", text: "text-muted" };
-    case "hook/notice":
-      return { bgClass: "bg-warn-soft", text: "text-warn-ink" };
   }
 }
 

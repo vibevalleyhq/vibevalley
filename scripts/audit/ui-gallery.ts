@@ -303,7 +303,10 @@ async function runGallery(): Promise<void> {
 
   runChecked("vpx", ["scripts/audit/mac-tests.ts", "--report", resolve(options.outDir, "all-ui.json")], { cwd: root });
 
-  const matrixOut = runChecked(nshBin, ["test", "app/scenarios.test.tsx"], { cwd: resolve(root, "apps/mac/ui"), capture: true });
+  const matrixOut = runChecked(resolve(targetDir, "debug/vv-nsh-test"), ["test", "app/scenarios.test.tsx"], {
+    cwd: resolve(root, "apps/mac/ui"),
+    capture: true,
+  });
   const matrixJson = parseScenarioMatrixStdout(matrixOut);
   if (matrixJson !== null) {
     writeFileSync(resolve(options.outDir, "scenario-matrix.json"), `${matrixJson}\n`, "utf8");

@@ -1,4 +1,4 @@
-import { computed, ErrorBoundary, Image, signal, Text, untracked, View } from "nsh";
+import { computed, ErrorBoundary, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -151,40 +151,9 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
   };
 
   const renderStage = () => {
-    if (native?.VvSvgStage) {
-      const VvSvgStage = native.VvSvgStage;
-      return <VvSvgStage svgMarkup={props.block.svgMarkup} state={widgetState()} activeStep={activeStep()} onNodeSelect={handleNativeNodeSelect} />;
-    }
-    const svgUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(props.block.svgMarkup)}`;
-    return (
-      <View class="min-w-0 gap-2">
-        <Image
-          testID={`doc-svg-stage-fallback-${props.block.id}`}
-          src={svgUri}
-          accessibilityLabel={props.block.title || t("web.note.svgStage.svgLabel")}
-          class="max-h-96 w-full object-contain"
-        />
-        <If when={annotations().length > 0}>
-          <View class="flex-row flex-wrap items-center gap-1.5 pt-1">
-            <Each of={annotations()} key={(ann) => ann.nodeId}>
-              {(ann) => {
-                const selected = () => activeNodeId() === ann().nodeId;
-                return (
-                  <View
-                    role="button"
-                    testID={`doc-svg-node-chip-${props.block.id}-${ann().nodeId}`}
-                    onPress={() => applyNodeSelection(ann().nodeId)}
-                    class={`rounded-sm border px-2 py-0.5 ${selected() ? "border-accent bg-selected" : "border-line bg-side hover:bg-hover"}`}
-                  >
-                    <Text class={`text-2xs font-medium ${selected() ? "text-ink" : "text-muted"}`}>{ann().title}</Text>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-        </If>
-      </View>
-    );
+    if (!native?.VvSvgStage) return null;
+    const VvSvgStage = native.VvSvgStage;
+    return <VvSvgStage svgMarkup={props.block.svgMarkup} state={widgetState()} activeStep={activeStep()} onNodeSelect={handleNativeNodeSelect} />;
   };
 
   const renderLinkedWidget = () => {

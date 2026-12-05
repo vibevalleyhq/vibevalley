@@ -139,10 +139,18 @@ describe("richInlineCodec", () => {
       const src = "**未闭合的粗体、*斜体里有 **粗体** 嵌套*";
       const spans = parseDocInlineSpans(src);
       expect(spans).toEqual([
-        { kind: "text", text: "**未闭合的粗体、", marks: [] },
-        { kind: "text", text: "斜体里有 ", marks: [{ kind: "italic" }] },
-        { kind: "text", text: "粗体", marks: [{ kind: "bold" }, { kind: "italic" }] },
-        { kind: "text", text: " 嵌套", marks: [{ kind: "italic" }] },
+        { kind: "text", text: "**未闭合的粗体、", target: null, marks: [] },
+        { kind: "text", text: "斜体里有 ", target: null, marks: [{ kind: "italic", href: null }] },
+        {
+          kind: "text",
+          text: "粗体",
+          target: null,
+          marks: [
+            { kind: "bold", href: null },
+            { kind: "italic", href: null },
+          ],
+        },
+        { kind: "text", text: " 嵌套", target: null, marks: [{ kind: "italic", href: null }] },
       ]);
 
       const readSegs = richInlineReadSegments(src, () => "");
@@ -153,10 +161,28 @@ describe("richInlineCodec", () => {
         { text: " 嵌套", class: RICH_INLINE_MARK_CLASSES.italic },
       ]);
 
-      expect(parseDocInlineSpans("***粗斜体***")).toEqual([{ kind: "text", text: "粗斜体", marks: [{ kind: "bold" }, { kind: "italic" }] }]);
+      expect(parseDocInlineSpans("***粗斜体***")).toEqual([
+        {
+          kind: "text",
+          text: "粗斜体",
+          target: null,
+          marks: [
+            { kind: "bold", href: null },
+            { kind: "italic", href: null },
+          ],
+        },
+      ]);
       expect(parseDocInlineSpans("***bold** and italic*")).toEqual([
-        { kind: "text", text: "bold", marks: [{ kind: "bold" }, { kind: "italic" }] },
-        { kind: "text", text: " and italic", marks: [{ kind: "italic" }] },
+        {
+          kind: "text",
+          text: "bold",
+          target: null,
+          marks: [
+            { kind: "bold", href: null },
+            { kind: "italic", href: null },
+          ],
+        },
+        { kind: "text", text: " and italic", target: null, marks: [{ kind: "italic", href: null }] },
       ]);
     });
 
@@ -164,7 +190,7 @@ describe("richInlineCodec", () => {
       const spans = parseDocInlineSpans("中文后紧跟#1、(#1)、#166/#169、**#42** 与 [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))");
       const refs = spans.filter((s) => s.kind === "ref").map((s) => s.target?.id);
       expect(refs).toEqual(["1", "166", "169", "42"]);
-      expect(spans.find((s) => s.kind === "ref" && s.target?.id === "42")?.marks).toEqual([{ kind: "bold" }]);
+      expect(spans.find((s) => s.kind === "ref" && s.target?.id === "42")?.marks).toEqual([{ kind: "bold", href: null }]);
       expect(spans.find((s) => s.kind === "text" && s.text === "Rust")?.marks).toEqual([
         { kind: "link", href: "https://en.wikipedia.org/wiki/Rust_(programming_language)" },
       ]);

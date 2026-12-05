@@ -3982,26 +3982,13 @@ export const catalogs = {
         search: "搜索轨迹",
         searchHint: "搜索步骤、工具、参数...",
         noMatch: "没有对得上的一步。",
-        pending: "还没返回",
-        noOutput: "没有输出",
-        tool: "工具 {name}",
-        running: "进行中",
-        ok: "成功",
-        failed: "失败",
         input: "输入",
         output: "输出",
-        wrong: "这一轮做错了",
-        marked: "标成了做错的一轮，存成了一条评测",
-        want: "这一轮应该怎样",
-        wantHint: "它应该怎样：比如「先问我是哪个仓库，别直接派活」",
         hired: "{ago}接活",
         hiredAndLeft: "{hired}接活 · {left}走的",
         contextUpdate: "状态上下文更新",
         expandAll: "全部展开",
         collapseAll: "全部收起",
-        hideDetail: "收起详情",
-        copyRawError: "复制原始错误",
-        openSettings: "前往设置",
       },
       hub: {
         more: "更多操作",
@@ -8947,26 +8934,13 @@ export const catalogs = {
         search: "Search the trajectory",
         searchHint: "Filter steps, tools, args...",
         noMatch: "No step matches.",
-        pending: "Not returned yet",
-        noOutput: "No output",
-        tool: "tool {name}",
-        running: "running",
-        ok: "succeeded",
-        failed: "failed",
         input: "Input",
         output: "Output",
-        wrong: "This round went wrong",
-        marked: "Marked as a wrong round and kept as an eval",
-        want: "What this round should have done",
-        wantHint: 'What it should do: such as "ask me which repo first, do not send work right away"',
         hired: "took the ticket {ago}",
         hiredAndLeft: "took the ticket {hired} · left {left}",
         contextUpdate: "Context snapshot",
         expandAll: "Expand all",
         collapseAll: "Collapse all",
-        hideDetail: "Collapse",
-        copyRawError: "Copy raw error",
-        openSettings: "Open settings",
       },
       hub: {
         more: "More actions",
@@ -13951,11 +13925,8 @@ export interface Messages {
   "web.session.trajectory.cacheHit": { readonly pct: string | number };
   "web.session.trajectory.collapseAll": undefined;
   "web.session.trajectory.contextUpdate": undefined;
-  "web.session.trajectory.copyRawError": undefined;
   "web.session.trajectory.earlier": undefined;
   "web.session.trajectory.expandAll": undefined;
-  "web.session.trajectory.failed": undefined;
-  "web.session.trajectory.hideDetail": undefined;
   "web.session.trajectory.hired": { readonly ago: string | number };
   "web.session.trajectory.hiredAndLeft": { readonly hired: string | number; readonly left: string | number };
   "web.session.trajectory.input": undefined;
@@ -13964,27 +13935,17 @@ export interface Messages {
   "web.session.trajectory.lane.tool": undefined;
   "web.session.trajectory.laneNoModel": undefined;
   "web.session.trajectory.laneNoTool": undefined;
-  "web.session.trajectory.marked": undefined;
   "web.session.trajectory.modelTime": { readonly took: string | number };
   "web.session.trajectory.noMatch": undefined;
-  "web.session.trajectory.noOutput": undefined;
-  "web.session.trajectory.ok": undefined;
-  "web.session.trajectory.openSettings": undefined;
   "web.session.trajectory.output": undefined;
-  "web.session.trajectory.pending": undefined;
   "web.session.trajectory.quiet": undefined;
   "web.session.trajectory.run": { readonly n: string | number };
-  "web.session.trajectory.running": undefined;
   "web.session.trajectory.runs": { readonly n: number };
   "web.session.trajectory.search": undefined;
   "web.session.trajectory.searchHint": undefined;
   "web.session.trajectory.steps": { readonly n: number };
   "web.session.trajectory.tokens": { readonly input: string | number; readonly output: string | number };
-  "web.session.trajectory.tool": { readonly name: string | number };
   "web.session.trajectory.toolTime": { readonly took: string | number };
-  "web.session.trajectory.want": undefined;
-  "web.session.trajectory.wantHint": undefined;
-  "web.session.trajectory.wrong": undefined;
   "web.setting.about.check": undefined;
   "web.setting.about.checking": undefined;
   "web.setting.about.cli": undefined;

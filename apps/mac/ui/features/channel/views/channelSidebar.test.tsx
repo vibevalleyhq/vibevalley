@@ -304,7 +304,7 @@ test("feedOf hands Rust each message's fold facts and keeps its rows; without Vv
   };
   const second = { ...first, id: "m2" as MessageId, number: 2, text: "第二段", at: SCENARIO_NOW - min, reactions: [] };
   const third = { ...second, id: "m3" as MessageId, number: 3, text: "第三段", at: SCENARIO_NOW - 30_000 };
-  expect(feedOf(undefined, [first, second, third], "", new Date(SCENARIO_NOW)).map((i) => i.continues)).toEqual([false, false, false]);
+  expect(feedOf(undefined, [first, second, third], "", new Date(SCENARIO_NOW)).map((i) => i.continues)).toEqual([false, false, true]);
   let seen: readonly FeedFoldEntry[] = [];
   const restore = setCoreBridgeForTest({
     foldChannelFeed: (entries) => {

@@ -239,7 +239,7 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, the embedded 
 
   // Collaborative BlockDoc body + Compare block, the body's acceptance table drawn in full with its tally, and a calm action bar.
   await fake.pumpUntil(app, () => app.count("id:note-block-doc-view") === 1 && app.count("id:doc-compare-cmp1") === 1);
-  await fake.pumpUntil(app, () => app.count("id:issue-acceptance") === 1 && app.count("id:base-row-open-r2") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-acceptance") === 1 && app.count("id:vv-base-grid-row-r2") === 1);
   expect(app.count("id:issue-acceptance-table")).toBe(1);
   expect(app.count("id:doc-base-embed-b_acc2")).toBe(0);
   expect(app.texts()).toContain(`${t("web.issue.acceptance.passed", { passed: 1, total: 2 })} · ${t("web.issue.acceptance.pending", { n: 1 })}`);

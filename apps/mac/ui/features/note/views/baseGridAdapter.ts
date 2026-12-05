@@ -18,37 +18,10 @@ function clampGridColumnWidth(width: number | undefined): number {
   return Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, width));
 }
 
-function fallbackCellText(cell: BaseCellValue): string {
-  switch (cell._tag) {
-    case "text":
-      return cell.value;
-    case "number":
-      return String(cell.value);
-    case "bool":
-      return cell.value ? "true" : "false";
-    case "strings":
-      return cell.items.join(", ");
-    case "progress":
-      return cell.total !== undefined ? `${cell.current}/${cell.total}` : `${cell.current}%`;
-    case "dateRange":
-      return cell.end !== undefined ? `${cell.start} – ${cell.end}` : cell.start;
-    case "issueRef":
-      return cell.issueId;
-    case "noteRef":
-      return cell.noteId;
-    case "agentRef":
-      return cell.agentId;
-    case "agentRun":
-      return cell.summary ?? cell.status;
-    case "compare":
-      return `${cell.shots.length}`;
-  }
-}
-
-/** Formats a Base cell for native `VvBaseGrid`, delegating to Rust `VvCore.baseCellText` when available. */
+/** Formats a Base cell for native `VvBaseGrid`, delegating to Rust `VvCore.baseCellText`. */
 function formatBaseGridCellText(cell: BaseCellValue | undefined): string {
   if (cell === undefined) return "";
-  return coreBridge()?.baseCellText?.(cell) ?? fallbackCellText(cell);
+  return coreBridge()?.baseCellText?.(cell) ?? "";
 }
 
 /** Counts contiguous leading frozen or primary columns so `VvBaseGrid` draws its freeze divider accurately. */

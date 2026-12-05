@@ -17,7 +17,9 @@ const anyIssue = () => {
 test("regression: two folders named alike keep their own sessions and issues, matched by the registered path", () => {
   const registered = "/Users/me/code/vibevalley";
   const copy = "/Users/me/other/vibevalley";
-  const vvRepos = [{ name: "vibevalley", path: registered }] as unknown as VvRepo[];
+  const vvRepos = [
+    { name: "vibevalley", path: registered, git: true, external: false, maxSessions: 4, pullRequest: { available: false, reason: "" } },
+  ] as unknown as VvRepo[];
   const projects = [
     { id: 1, name: "vibevalley", path: registered, initials: "V", active: false, attention: false, terminals: 0 },
     { id: 2, name: "vibevalley", path: copy, initials: "V", active: true, attention: false, terminals: 0 },
@@ -29,7 +31,7 @@ test("regression: two folders named alike keep their own sessions and issues, ma
     cwd: registered,
     freeUser: false,
     orchestrator: false,
-    phase: { _tag: "working" },
+    phase: { _tag: "working", since: 1_700_000_000_000, doing: { action: "thinking", label: "Working", actionText: "Working" } },
   } as unknown as ReturnType<typeof anySession>;
   const issue = { ...anyIssue(), id: "i-registered", repo: "vibevalley", status: "in_progress" } as unknown as ReturnType<typeof anyIssue>;
 
@@ -52,8 +54,8 @@ test("regression: workspace session with stale repo basename stays under its cwd
   const mounted = "/Users/me/projects/vibevalley";
   const mountedWt = "/Users/me/projects/vibevalley-alpha";
   const vvRepos = [
-    { name: "vibevalley", path: registered },
-    { name: "vibevalley-2", path: mounted },
+    { name: "vibevalley", path: registered, git: true, external: false, maxSessions: 4, pullRequest: { available: false, reason: "" } },
+    { name: "vibevalley-2", path: mounted, git: true, external: false, maxSessions: 4, pullRequest: { available: false, reason: "" } },
   ] as unknown as VvRepo[];
   const projects = [
     {
@@ -91,7 +93,7 @@ test("regression: workspace session with stale repo basename stays under its cwd
     cwd: mounted,
     freeUser: false,
     orchestrator: false,
-    phase: { _tag: "working" },
+    phase: { _tag: "working", since: 1_700_000_000_000, doing: { action: "thinking", label: "Working", actionText: "Working" } },
   } as unknown as ReturnType<typeof anySession>;
   const sessionAtWt = {
     ...anySession(),

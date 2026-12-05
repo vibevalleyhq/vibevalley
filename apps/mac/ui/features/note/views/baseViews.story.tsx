@@ -1,5 +1,4 @@
 import "../../../infra/polyfill";
-import "./withBaseCellBridgeStub";
 import { mount, signal, Text, View } from "nsh";
 
 import { setLocale } from "@vibevalley/i18n";
@@ -682,6 +681,8 @@ function BaseViewsBench() {
                     onMutateView={handleMutateView}
                     onMutateRow={handleMutateRow}
                     onRunAgentColumn={handleRunAgent}
+                    gridComponent={null}
+                    timelineComponent={null}
                     onOpenNote={(id) => lastEvent.set(`openNote:${id}`)}
                     onOpenIssue={(id) => lastEvent.set(`openIssue:${id}`)}
                     onCreatePageForRow={async (row) => {

@@ -49,12 +49,12 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
   expect(app.count("id:toast")).toBe(0);
 
   // 2. Step outcome filters narrow rows and empty filter offers one-click recovery CTA.
-  expect(app.count("id:step-toggle-2")).toBe(1);
-  expect(app.count("id:step-toggle-4")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-2")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-4")).toBe(1);
 
   await app.press("id:trajectory-filter-tools");
-  expect(app.count("id:step-toggle-2")).toBe(0);
-  expect(app.count("id:step-toggle-4")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-2")).toBe(0);
+  expect(app.count("id:vv-trajectory-step-4")).toBe(1);
 
   await app.press("id:trajectory-filter-errors");
   expect(app.count("id:steps-empty")).toBe(1);
@@ -62,8 +62,8 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
 
   await app.press("id:trajectory-clear-filters");
   expect(app.count("id:steps-empty")).toBe(0);
-  expect(app.count("id:step-toggle-2")).toBe(1);
-  expect(app.count("id:step-toggle-4")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-2")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-4")).toBe(1);
 
   // 3. Search empty state also offers recovery CTA and clears query.
   await app.type("id:trajectory-search", "no-such-step");
@@ -71,19 +71,14 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
   expect(app.count("id:trajectory-clear-filters")).toBe(1);
   await app.press("id:trajectory-clear-filters");
   expect(app.value("id:trajectory-search")).toBe("");
-  expect(app.count("id:step-toggle-4")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-4")).toBe(1);
 
-  // 4. Expanding a tool call reveals one-click copy for input and output.
-  await app.press("id:step-toggle-4");
-  expect(app.count("id:tool-copy-input")).toBe(1);
-  expect(app.count("id:tool-copy-output")).toBe(1);
-
-  await app.press("id:tool-copy-input");
-  await app.waitUntil(() => app.clipboard() === "session.ts");
-  expect(app.count("id:toast")).toBe(1);
-
-  await app.press("id:tool-copy-output");
-  await app.waitUntil(() => app.clipboard() === "export function isExpired() {}");
+  // 4. Selecting a tool call reveals its native detail drawer with input and output.
+  await app.press("id:vv-trajectory-step-4");
+  expect(app.count("id:vv-trajectory-detail-4")).toBe(1);
+  const detailText = app.texts().join("\n");
+  expect(detailText).toContain("session.ts");
+  expect(detailText).toContain("export function isExpired() {}");
 });
 
 test("WorkLog expanded tool step copies tool input with toast feedback", async () => {
@@ -157,27 +152,23 @@ test("RunsPage shows active rail bar, strips collapsed prompt scaffolding while 
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1);
+  await fake.pumpUntil(app, () => app.count("id:vv-trajectory-step-1") === 1);
 
   expect(app.count("id:dashboard-page")).toBe(1);
   expect(app.count("id:dashboard-header")).toBe(1);
 
   // Collapsed row shows the clean human summary without raw internal prompt scaffolding.
-  expect(app.shows("id:step-toggle-1 >> text:检查发布脚本")).toBe(true);
+  expect(app.shows("id:vv-trajectory-step-1 >> text:检查发布脚本")).toBe(true);
   expect(app.texts().some((line) => line.includes("【现状】") || line.includes("/var/folders/"))).toBe(false);
 
   // Expanding reveals the full raw prompt.
-  await app.press("id:step-toggle-1");
+  await app.press("id:vv-trajectory-step-1");
+  expect(app.count("id:vv-trajectory-detail-1")).toBe(1);
   expect(app.texts().some((line) => line.includes("【现状】") && line.includes("/var/folders/tmp/work"))).toBe(true);
 
   // 0ms timeline spans keep a visible minimum pill width (>= 6px).
   expect(app.count("id:waterfall-bar-1")).toBe(1);
   expect(app.layout("id:waterfall-bar-1")?.width).toBeGreaterThanOrEqual(6);
-
-  // Relative time column never wraps onto two lines.
-  const stepWhenBox = app.layout("id:step-when-1");
-  expect(stepWhenBox).not.toBeNull();
-  expect(stepWhenBox!.height).toBeLessThanOrEqual(20);
 
   // Leaving /runs leaves the Dashboard host shell.
   await app.press("id:place-issues");
@@ -228,19 +219,15 @@ test("RunsPage renders server-localized API-key errors with typed settings link 
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1 && app.count("id:step-toggle-2") === 1);
+  await fake.pumpUntil(app, () => app.count("id:vv-trajectory-step-1") === 1 && app.count("id:vv-trajectory-step-2") === 1);
 
-  expect(app.shows(`id:step-toggle-1 >> text:#general:1 · w1 Ada #4: ${localized}`)).toBe(true);
-  expect(app.shows(`id:step-toggle-2 >> text:${localized}`)).toBe(true);
+  expect(app.shows(`id:vv-trajectory-step-1 >> text:#general:1 · w1 Ada #4: ${localized}`)).toBe(true);
+  expect(app.shows(`id:vv-trajectory-step-2 >> text:${localized}`)).toBe(true);
 
-  // Expanding run/error opens berry callout with settings link (from typed `fix`) and copy button.
-  await app.press("id:step-toggle-2");
-  expect(app.count("id:step-drawer-2")).toBe(1);
-  expect(app.count("id:step-drawer-2 >> id:error-callout")).toBe(1);
-  expect(app.count("id:step-drawer-2 >> id:error-open-settings")).toBe(1);
-  expect(app.count("id:step-drawer-2 >> id:error-copy-raw")).toBe(1);
-  await app.press("id:step-drawer-2 >> id:error-copy-raw");
-  await app.waitUntil(() => app.clipboard() === localized);
+  // Expanding run/error reveals the native error detail drawer with localized message.
+  await app.press("id:vv-trajectory-step-2");
+  expect(app.count("id:vv-trajectory-detail-2")).toBe(1);
+  expect(app.shows(`id:vv-trajectory-detail-2 >> text:${localized}`)).toBe(true);
 });
 
 test("Trajectory supports click-to-inspect structured drawers, waterfall click-to-expand, round folding, and expand/collapse all", async () => {
@@ -326,51 +313,48 @@ test("Trajectory supports click-to-inspect structured drawers, waterfall click-t
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:run-group-r1") === 1 && app.count("id:run-group-r2") === 1);
+  await fake.pumpUntil(app, () => app.count("id:vv-trajectory-step-1") === 1 && app.count("id:vv-trajectory-step-6") === 1);
 
   // Initially all step drawers are closed.
-  expect(app.count("id:step-drawer-2")).toBe(0);
-  expect(app.count("id:step-drawer-3")).toBe(0);
-  expect(app.count("id:step-drawer-5")).toBe(0);
+  expect(app.count("id:vv-trajectory-detail-2")).toBe(0);
+  expect(app.count("id:vv-trajectory-detail-3")).toBe(0);
+  expect(app.count("id:vv-trajectory-detail-5")).toBe(0);
 
-  // Clicking a thinking step opens its inline drawer and copies full text.
-  await app.press("id:step-toggle-2");
-  expect(app.count("id:step-drawer-2")).toBe(1);
-  await app.press("id:step-drawer-2 >> id:step-copy-body");
-  await app.waitUntil(() => app.clipboard() === "Let me inspect package scripts first.");
+  // Clicking a thinking step opens its inline detail drawer.
+  await app.press("id:vv-trajectory-step-2");
+  expect(app.count("id:vv-trajectory-detail-2")).toBe(1);
+  expect(app.texts()).toContain("Let me inspect package scripts first.");
 
-  // Clicking a tool call opens its structured drawer with status badge, duration, and copy buttons.
-  await app.press("id:step-toggle-3");
-  expect(app.count("id:step-drawer-3")).toBe(1);
-  expect(app.count("id:step-drawer-3 >> id:tool-status-badge")).toBe(1);
-  expect(app.count("id:step-drawer-3 >> id:tool-duration")).toBe(1);
-  expect(app.count("id:step-drawer-3 >> id:tool-copy-input")).toBe(1);
-  expect(app.count("id:step-drawer-3 >> id:tool-copy-output")).toBe(1);
+  // Clicking a tool call opens its detail drawer with input and output.
+  await app.press("id:vv-trajectory-step-3");
+  expect(app.count("id:vv-trajectory-detail-3")).toBe(1);
+  expect(app.texts().join("\n")).toContain("$ vp check");
+  expect(app.texts().join("\n")).toContain("0 warnings");
 
-  // Folding round r2 hides its rows; clicking Expand all opens all rounds and every step drawer.
-  await app.press("id:run-header-r2");
-  expect(app.count("id:step-toggle-6")).toBe(0);
+  // Folding round r2 hides its extra rows; clicking Expand all opens all rounds and every step drawer.
+  await app.press("id:vv-trajectory-group-r2 >> nth=0");
+  expect(app.count("id:vv-trajectory-step-7")).toBe(0);
   expect(app.count("id:trajectory-toggle-all")).toBe(1);
 
   await app.press("id:trajectory-toggle-all");
-  expect(app.count("id:step-toggle-6")).toBe(1);
-  expect(app.count("id:step-drawer-1")).toBe(1);
-  expect(app.count("id:step-drawer-2")).toBe(1);
-  expect(app.count("id:step-drawer-3")).toBe(1);
-  expect(app.count("id:step-drawer-5")).toBe(1);
-  expect(app.count("id:step-drawer-6")).toBe(1);
-  expect(app.count("id:step-drawer-7")).toBe(1);
+  expect(app.count("id:vv-trajectory-step-7")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-1")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-2")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-3")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-5")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-6")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-7")).toBe(1);
 
   // Clicking Collapse all collapses every step drawer back to compact single-line rows.
   await app.press("id:trajectory-toggle-all");
-  expect(app.count("id:step-drawer-1")).toBe(0);
-  expect(app.count("id:step-drawer-3")).toBe(0);
-  expect(app.count("id:step-drawer-7")).toBe(0);
+  expect(app.count("id:vv-trajectory-detail-1")).toBe(0);
+  expect(app.count("id:vv-trajectory-detail-3")).toBe(0);
+  expect(app.count("id:vv-trajectory-detail-7")).toBe(0);
 
   // Clicking a waterfall bar jumps to and expands that step's drawer.
   expect(app.count("id:waterfall-bar-3")).toBe(1);
   await app.press("id:waterfall-bar-3");
-  expect(app.count("id:step-drawer-3")).toBe(1);
+  expect(app.count("id:vv-trajectory-detail-3")).toBe(1);
 });
 
 test("RunsPage displays telemetry rollup badges, spent cost, and context meter on RunListRow and RunDetail", async () => {
@@ -706,25 +690,14 @@ test("Trajectory folds empty waterfall lanes into a note and the hover-only mark
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1 && app.count("id:waterfall") === 1);
+  await fake.pumpUntil(app, () => app.count("id:vv-trajectory-step-1") === 1 && app.count("id:waterfall") === 1);
 
   expect(app.count("id:waterfall-lane-asked")).toBe(1);
   expect(app.count("id:waterfall-lane-model")).toBe(0);
   expect(app.count("id:waterfall-lane-tool")).toBe(0);
   expect(app.shows("id:waterfall-missing")).toBe(true);
   expect(app.texts()).toContain("No model calls this time · No tool calls this time");
-  expect(app.count("id:step-user-icon-1")).toBe(1);
-
-  const summary = `id:step-toggle-1 >> text:${longAsk.trim()}`;
-  const before = app.layout(summary)!;
-  await app.hover("id:round");
-  await app.waitUntil(() => (app.layout(summary)?.width ?? 0) < before.width);
-  const button = app.layout("id:mark-wrong")!;
-  const when = app.layout("id:step-when-1")!;
-  const after = app.layout(summary)!;
-  expect(button.x + button.width).toBeLessThanOrEqual(when.x);
-  expect(after.x + after.width).toBeLessThanOrEqual(button.x);
-  expect(app.shows("id:step-when-1")).toBe(true);
+  expect(app.count("id:vv-trajectory-step-2")).toBe(1);
 });
 
 test("Trajectory collapses single-step round into one row without nested round header", async () => {
@@ -754,7 +727,6 @@ test("Trajectory collapses single-step round into one row without nested round h
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1);
-  expect(app.count("id:run-header-r1")).toBe(0);
-  expect(app.count("id:step-user-icon-1")).toBe(1);
+  await fake.pumpUntil(app, () => app.count("id:vv-trajectory-step-1") === 1);
+  expect(app.count("id:vv-trajectory-group-r1")).toBe(0);
 });
