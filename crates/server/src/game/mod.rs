@@ -1,5 +1,5 @@
 //! Papertrails farm domain (`game/`): ledger folding, daily tasks, shop catalog,
-//! plot state rules, [`Game`] service, and [`Context`](crate::context::Context) adapter.
+//! plot state rules, and the [`Game`] service.
 
 mod service;
 
@@ -7,60 +7,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use service::*;
-use v_core::task::TaskGroup;
-use vibevalley_core::SliceMask;
-use vibevalley_protocol::{CommitCount, GameEffect, Issue, Millis, Progress, Repo as RepoContribution};
 
 use crate::context::Context;
 use crate::repo::Repo;
 
-struct ServerFarmHost {
-    ctx: Arc<Context>,
-    repo: Arc<Repo>,
-}
-
-impl FarmHost for ServerFarmHost {
-    fn now(&self) -> Millis {
-        self.ctx.now()
-    }
-
-    fn task_group(&self) -> &TaskGroup {
-        &self.ctx.task
-    }
-
-    fn commits_snapshot(&self) -> Option<CommitCount> {
-        self.ctx.live.commits_snapshot()
-    }
-
-    fn set_commits(&self, commits: Option<CommitCount>) {
-        self.ctx.live.set_commits(commits);
-    }
-
-    fn set_progress(&self, progress: Option<Progress>) {
-        self.ctx.live.set_progress(progress);
-    }
-
-    fn push_farm_effects(&self, effects: Vec<GameEffect>) {
-        self.ctx.live.push_farm_effects(effects);
-    }
-
-    fn mark_dirty(&self, mask: SliceMask) {
-        self.ctx.mark_dirty(mask);
-    }
-
-    fn count_repo_contributions(&self, git_emails: Vec<String>) -> FarmBoxFuture<'_, Vec<RepoContribution>> {
-        Box::pin(async move { self.repo.contributions(git_emails).await })
-    }
-
-    fn all_issues(&self) -> FarmBoxFuture<'_, Vec<Issue>> {
-        Box::pin(async move { self.ctx.service.issue.all().await.unwrap_or_default() })
-    }
-
-    fn issue_for_session(&self, session_id: String) -> FarmBoxFuture<'_, Option<Issue>> {
-        Box::pin(async move { self.ctx.service.issue_for_session(&session_id).await.ok().flatten() })
-    }
-}
-
 pub async fn open_game(home: &Path, ctx: Arc<Context>, repo: Arc<Repo>) -> Arc<Game> {
-    Game::open_with_host(home, Arc::new(ServerFarmHost { ctx, repo })).await
+    Game::open(home, ctx, Some(repo)).await
 }

@@ -13,9 +13,7 @@ use std::sync::Arc;
 use crate::machine::MachineRegistry;
 use v_oar::Registry;
 use vibevalley_core::error::{LookIn, missing};
-use vibevalley_protocol::{
-    Agent, AgentRegisterInput, AgentRole, AgentTemplate, AgentValidation, ApiError, Installation, PersonaMode, Preview, RuntimeInfo, RuntimeSettings, Skill,
-};
+use vibevalley_protocol::{Agent, AgentRegisterInput, AgentTemplate, AgentValidation, ApiError, Preview, RuntimeInfo, RuntimeSettings, Skill};
 
 pub use profile::ProfileStore;
 pub use runtime::{ProfileHost, RuntimeFleet};
@@ -160,6 +158,17 @@ impl Profile {
     /// Maps a local terminal/MCP caller hint (profile id, runtime id, CLI alias like `agy`, or User-Agent)
     /// to the corresponding [`Agent`] profile.
     pub fn resolve_external_caller(&self, hint: Option<&str>) -> Option<Agent> {
+        const ALIASES: &[(&str, &str)] = &[
+            ("antigravity", "antigravity"),
+            ("claude", "claude"),
+            ("codex", "codex"),
+            ("opencode", "opencode"),
+            ("qwen", "qwen"),
+            ("qoder", "qoder"),
+            ("codebuddy", "codebuddy"),
+            ("grok", "grok"),
+            ("kimi", "kimi"),
+        ];
         let raw = hint?.trim();
         if raw.is_empty() {
             return None;
@@ -168,26 +177,10 @@ impl Profile {
             return Some(exact);
         }
         let lower = raw.to_ascii_lowercase();
-        let runtime = if lower == "agy" || lower.contains("antigravity") {
+        let runtime = if lower == "agy" {
             Some("antigravity")
-        } else if lower.contains("claude") {
-            Some("claude")
-        } else if lower.contains("codex") {
-            Some("codex")
-        } else if lower.contains("opencode") {
-            Some("opencode")
-        } else if lower.contains("qwen") {
-            Some("qwen")
-        } else if lower.contains("qoder") {
-            Some("qoder")
-        } else if lower.contains("codebuddy") {
-            Some("codebuddy")
-        } else if lower.contains("grok") {
-            Some("grok")
-        } else if lower.contains("kimi") {
-            Some("kimi")
         } else {
-            None
+            ALIASES.iter().find_map(|(needle, rt)| lower.contains(needle).then_some(*rt))
         };
         runtime.and_then(|rt| self.store.default_profile_for_runtime(rt))
     }
@@ -197,7 +190,7 @@ impl Profile {
             .store
             .template_of(id)
             .await
-            .and_then(|item| resolve_install_runtime(&self.fleet, &item, runtime));
+            .and_then(|item| runtime::resolve_install_runtime(&self.fleet, &item, runtime));
         self.store.install_template_with_runtime(id, override_cfg).await
     }
 
@@ -247,42 +240,4 @@ impl Profile {
 
 fn no_runtime(id: &str) -> ApiError {
     missing(format!("runtime {id}"), LookIn::Runtime)
-}
-
-/// Resolves which runtime and persona mode a template install should use:
-/// honors an explicit runtime override when given, otherwise keeps the
-/// template's runtime when available & enabled, else picks the first
-/// available & enabled runtime in the fleet and adjusts `persona_mode` if that
-/// runtime refuses system prompts.
-fn resolve_install_runtime(fleet: &Arc<RuntimeFleet>, template: &AgentTemplate, requested: Option<&str>) -> Option<(String, PersonaMode)> {
-    if template.role == AgentRole::Orchestrator {
-        return None;
-    }
-    let runtimes = fleet.runtimes();
-    let is_usable = |r: &RuntimeInfo| r.settings.enabled && matches!(r.installation, Installation::Available(_));
-    let runtime = requested.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| {
-        if runtimes.iter().any(|r| r.id == template.runtime && is_usable(r)) {
-            template.runtime.clone()
-        } else {
-            runtimes
-                .iter()
-                .find(|r| is_usable(r))
-                .map(|r| r.id.clone())
-                .unwrap_or_else(|| template.runtime.clone())
-        }
-    });
-    let refused = runtimes
-        .iter()
-        .find(|r| r.id == runtime)
-        .map(|r| r.support.refused.clone())
-        .unwrap_or_else(|| preset::support_of(&runtime).refused);
-    let persona_mode = if template.persona_mode != PersonaMode::Prompt
-        && (refused.contains_key(&vibevalley_protocol::SessionOption::AppendSystemPrompt)
-            || refused.contains_key(&vibevalley_protocol::SessionOption::SystemPrompt))
-    {
-        PersonaMode::Prompt
-    } else {
-        template.persona_mode
-    };
-    Some((runtime, persona_mode))
 }

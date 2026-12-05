@@ -300,7 +300,7 @@ impl IssueChat {
 
     /// Parses `@<agent>` mentions in a standalone issue comment:
     /// - When the issue has NO actively working primary worker, the first mentioned `@<agent>`
-    ///   is dispatched as the primary worker via [`Board::dispatch_to_agent_async`], and any
+    ///   is dispatched as the primary worker via [`Board::dispatch_to_agent`], and any
     ///   additional `@<other_agent>` joins as a readonly collaborator.
     /// - When the issue ALREADY has an actively working primary worker, `@<same_agent>` wakes/steers
     ///   the primary worker while `@<other_agent>` joins as a readonly collaborator (preventing
@@ -357,7 +357,7 @@ impl IssueChat {
         }
         let mut primary_dispatched = false;
         if let Some(agent_id) = primary_dispatch_agent {
-            match self.board.dispatch_to_agent_async(issue_id, &agent_id, body).await {
+            match self.board.dispatch_to_agent(issue_id, &agent_id, body).await {
                 Ok(_) => primary_dispatched = true,
                 Err(e) => {
                     self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());

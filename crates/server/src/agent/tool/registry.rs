@@ -6,7 +6,7 @@ use serde_json::Value;
 use vibevalley_protocol::{Issue, Session};
 
 use super::replies::replies;
-use crate::agent::mcp::Resource;
+use super::resource::Resource;
 use crate::agent::memory::Memory;
 use crate::agent::profile::{Profile, text};
 use crate::agent::runtime::Runtime;
@@ -144,7 +144,7 @@ impl ToolRegistry {
         text::session_line(h, self.ctx.now(), self.number_of(h).await)
     }
 
-    pub(super) async fn session_for_token(&self, token: &str) -> Option<Session> {
+    pub async fn session_for_token(&self, token: &str) -> Option<Session> {
         let id = self.runtime.who(token)?;
         if let Some(saved) = self.ctx.service.session.get(&id).await.ok().flatten() {
             return Some(saved);

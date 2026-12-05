@@ -7,9 +7,10 @@ use vibevalley_core::error::refused;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, ConnectorID, ConnectorLogin, ConnectorStatus, Op, ops};
 
-use super::adapter::{App, ConnectorHost, ConnectorStore};
+use super::adapter::{App, ConnectorHost};
 use super::bridge::{Bridge, Env, OUTBOX_IDLE_POLL};
 use super::{feishu, qq, weixin};
+use crate::context::Context;
 
 /// How long a message in or out is kept after it went through, for a reply to point at.
 const KEPT_MS: i64 = 30 * 24 * 60 * 60_000;
@@ -92,9 +93,9 @@ pub struct Connector {
 }
 
 impl Connector {
-    pub async fn open(store: Arc<dyn ConnectorStore>, options: Options, host: Arc<dyn ConnectorHost>) -> Result<Arc<Connector>, ApiError> {
+    pub async fn open(ctx: Arc<Context>, options: Options, host: Arc<dyn ConnectorHost>) -> Result<Arc<Connector>, ApiError> {
         let env = Arc::new(Env {
-            store,
+            ctx,
             host,
             outbox: OutboxDispatcherConfig {
                 retry_policy: OutboxRetryPolicy::new(i64::MAX, options.retry_first, options.retry_most),
@@ -223,9 +224,9 @@ impl Connector {
 
     /// Prunes delivered connector history older than the retention window.
     pub async fn prune_history(&self) {
-        let cutoff = self.env.store.now() - KEPT_MS;
-        if let Err(e) = self.env.store.prune_async(cutoff).await {
-            tracing::warn!(error = %e.message, "connector history was not pruned");
+        let cutoff = self.env.ctx.now() - KEPT_MS;
+        if let Err(e) = self.env.ctx.service.connector.prune(cutoff).await {
+            tracing::warn!(error = %e, "connector history was not pruned");
         }
     }
 

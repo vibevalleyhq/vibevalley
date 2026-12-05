@@ -5,16 +5,16 @@
 cjk_literals = 50
 duplicate_crate_versions = 54
 mac_os_threads = 1
-mirror_enum_branches = 7
-raw_git_commands = 1
-raw_path_joins = 54
-redundant_async_suffix = 1
+mirror_enum_branches = 2
+raw_git_commands = 0
+raw_path_joins = 53
+redundant_async_suffix = 0
 third_party_crates_mac = 707
 
 [battlefields]
-domain_crates = { prod_loc = 96535, prod_tokens = 802870 }
+domain_crates = { prod_loc = 96447, prod_tokens = 802085 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
-server_store = { prod_loc = 85802, prod_tokens = 725601 }
+server_store = { prod_loc = 85518, prod_tokens = 721371 }
 ui_ts = { prod_loc = 131702, prod_tokens = 1138994 }
 v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 
@@ -31,13 +31,11 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "apps/mac/ui/features/note/doc/StructuredBlocks.tsx" = 1421
 "apps/mac/ui/features/note/views/BaseCell.tsx" = 1108
 "apps/mac/ui/features/note/views/BaseView.tsx" = 1261
-"crates/agent/src/profile/mod.rs" = 233
-"crates/agent/src/profile/profile.rs" = 1219
-"crates/agent/src/profile/runtime.rs" = 1013
+"crates/agent/src/profile/profile.rs" = 1197
 "crates/agent/src/runtime/session/engine.rs" = 1777
-"crates/agent/src/runtime/session/workspace.rs" = 1125
+"crates/agent/src/runtime/session/workspace.rs" = 1111
 "crates/core/src/scenario.rs" = 1670
-"crates/core/src/trajectory.rs" = 1145
+"crates/core/src/trajectory.rs" = 1142
 "crates/media/src/job.rs" = 1210
 "crates/media/src/vendor.rs" = 1382
 "crates/note/src/base.rs" = 1709
@@ -51,7 +49,7 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "crates/protocol/src/contract/note.rs" = 2474
 "crates/protocol/src/contract/session.rs" = 1816
 "crates/protocol/src/vdp.rs" = 1181
-"crates/server/src/debug/trajectory.rs" = 1422
+"crates/server/src/debug/trajectory.rs" = 1409
 "packages/vdp/src/dsl.ts" = 912
 "v/agent/src/core/engine.rs" = 1619
 "v/agent/src/durable/storage/memory.rs" = 1078
@@ -60,7 +58,7 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "v/gfx/src/motion/dolly.rs" = 1655
 "v/oar/src/acp/antigravity.rs" = 1087
 "v/oar/src/acp/session.rs" = 1134
-"v/oar/src/claude.rs" = 1829
+"v/oar/src/claude.rs" = 1813
 "v/oar/src/codex.rs" = 1275
 "v/oar/src/core.rs" = 1322
 "v/oar/src/mcp_install.rs" = 1114

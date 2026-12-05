@@ -18,8 +18,10 @@ use vibevalley_core::SliceMask;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
-use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
+use super::adapter::{App, AppFailed, ConnectorHost, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
 use super::render::{DIGEST_OVER, DigestEntry, adapt_notification, is_pairing, parse_digest_entry, render_digest, short_id, split_text};
+use crate::context::Context;
+use crate::service::internal_db;
 use vibevalley_store_sql::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
 
 /// WeChat's official client rests this long too.
@@ -78,7 +80,7 @@ fn inbound_from_row(r: ConnectorInboundRow) -> Inbound {
 
 /// What every bridge works with.
 pub struct Env {
-    pub store: Arc<dyn ConnectorStore>,
+    pub ctx: Arc<Context>,
     pub host: Arc<dyn ConnectorHost>,
     /// Outbox retry backoff, idle poll interval, and crash-recovery lease configuration.
     pub outbox: OutboxDispatcherConfig,
@@ -96,6 +98,12 @@ struct Held(String);
 impl From<ApiError> for Held {
     fn from(e: ApiError) -> Held {
         Held(e.message)
+    }
+}
+
+impl From<crate::db::DbError> for Held {
+    fn from(e: crate::db::DbError) -> Held {
+        Held(internal_db(e).message)
     }
 }
 
@@ -268,7 +276,7 @@ impl Bridge {
             status.pair_code = a.pair_code;
             return status;
         }
-        let resting = paused(&a, self.env.store.now());
+        let resting = paused(&a, self.env.ctx.now());
         status.state = if resting { ConnectorState::Paused } else { ConnectorState::Connected };
         status.paused_until = resting.then_some(a.paused_until);
         status.user = Some(short_id(&a.user));
@@ -277,7 +285,7 @@ impl Bridge {
     }
 
     pub async fn status(&self) -> ConnectorStatus {
-        let pending = self.env.store.count_pending_async(self.id()).await.unwrap_or(0);
+        let pending = self.env.ctx.service.connector.count_pending(self.id()).await.unwrap_or(0);
         self.status_core(pending)
     }
 
@@ -291,8 +299,8 @@ impl Bridge {
         }
         *told = Some(status.clone());
         drop(told);
-        if self.env.store.upsert_live_connector(status) {
-            self.env.store.mark_dirty(SliceMask::COLLAB);
+        if self.env.ctx.live.upsert_connector(status) {
+            self.env.ctx.mark_dirty(SliceMask::COLLAB);
         }
     }
 
@@ -321,7 +329,7 @@ impl Bridge {
     }
 
     async fn clear_transient_err(&self) {
-        let now_ms = self.env.store.now();
+        let now_ms = self.env.ctx.now();
         let changed = {
             let mut s = self.shown.lock();
             if s.account.as_ref().is_some_and(|a| paused(a, now_ms)) || s.error.is_empty() {
@@ -363,15 +371,15 @@ impl Bridge {
 
     /// Updates account and error under one lock so observers never see a torn status (e.g. `paused` with empty `error`).
     async fn reload_with_err(&self, err: Option<String>) -> Result<(), ApiError> {
-        let account = self.env.store.account_async(self.id()).await?.map(Account::from);
+        let account = self.env.ctx.service.connector.account(self.id()).await.map_err(internal_db)?.map(Account::from);
         self.apply_loaded(account, err).await;
         Ok(())
     }
 
     /// Whether the pause was kept.
     async fn pause(&self) -> bool {
-        let until = self.env.store.now() + STALE_PAUSE_MS;
-        match self.env.store.pause_async(self.id(), Some(until)).await {
+        let until = self.env.ctx.now() + STALE_PAUSE_MS;
+        match self.env.ctx.service.connector.pause(self.id(), Some(until)).await.map_err(internal_db) {
             Ok(()) => match self.reload_with_err(Some(t("server.connector.expired", &[]))).await {
                 Ok(()) => true,
                 Err(e) => {
@@ -402,8 +410,16 @@ impl Bridge {
             return;
         }
         let pieces = split_text(text, self.app.max_chars());
-        let at = self.env.store.now();
-        match self.env.store.add_outgoing_async(self.id(), message_id, &pieces, at).await {
+        let at = self.env.ctx.now();
+        match self
+            .env
+            .ctx
+            .service
+            .connector
+            .add_outgoing(self.id(), message_id, &pieces, at)
+            .await
+            .map_err(internal_db)
+        {
             Ok(()) if !pieces.is_empty() => self.changed().await,
             Ok(()) => {}
             Err(e) => self.set_err(e.message).await,
@@ -416,7 +432,15 @@ impl Bridge {
             return;
         }
         let pieces = split_text(body, self.app.max_chars());
-        match self.env.store.add_outgoing_once_async(self.id(), message_id, &pieces, at).await {
+        match self
+            .env
+            .ctx
+            .service
+            .connector
+            .add_outgoing_once(self.id(), message_id, &pieces, at)
+            .await
+            .map_err(internal_db)
+        {
             Ok(true) => self.changed().await,
             Ok(false) => {}
             Err(e) => self.set_err(e.message).await,
@@ -425,20 +449,20 @@ impl Bridge {
 
     /// Withdraws one specific pending push message by exact `message_id`.
     pub async fn withdraw_push_message(self: &Arc<Self>, message_id: &str) {
-        if self.env.store.withdraw_async(message_id).await.is_ok() {
+        if self.env.ctx.service.connector.withdraw(message_id).await.is_ok() {
             self.tell().await;
         }
     }
 
     /// Withdraws all pending outgoing rows whose `message_id` starts with `prefix`.
     pub async fn withdraw_prefix(self: &Arc<Self>, prefix: &str) {
-        let store = &self.env.store;
-        let Ok(listed) = store.pending_outgoing_async(self.id()).await else {
+        let store = &self.env.ctx.service.connector;
+        let Ok(listed) = store.pending_outgoing(self.id()).await else {
             return;
         };
         let mut withdrew = false;
         for row in listed {
-            if row.message.starts_with(prefix) && store.withdraw_async(&row.message).await.is_ok() {
+            if row.message.starts_with(prefix) && store.withdraw(&row.message).await.is_ok() {
                 withdrew = true;
             }
         }
@@ -458,14 +482,14 @@ impl Bridge {
             return Ok(None);
         };
         let id = self.id();
-        let store = &self.env.store;
-        if let Err(e) = store.reclaim_expired_outbox_async(store.now()).await {
-            tracing::warn!(connector = %id.as_str(), error = %e.message, "outbox lease reclaim failed");
+        let store = &self.env.ctx.service.connector;
+        if let Err(e) = store.reclaim_expired_outbox(self.env.ctx.now()).await {
+            tracing::warn!(connector = %id.as_str(), error = %e, "outbox lease reclaim failed");
         }
-        let listed = match store.pending_outgoing_async(id).await {
+        let listed = match store.pending_outgoing(id).await {
             Ok(l) => l,
             Err(e) => {
-                tracing::warn!(connector = %id.as_str(), error = %e.message, "outbox could not be read");
+                tracing::warn!(connector = %id.as_str(), error = %e, "outbox could not be read");
                 return Err(());
             }
         };
@@ -478,7 +502,7 @@ impl Bridge {
             match self.env.host.is_outgoing_unseen(&row.message).await {
                 Ok(true) => unseen.push(row.message.clone()),
                 Ok(false) => {
-                    if let Err(e) = store.withdraw_async(&row.message).await {
+                    if let Err(e) = store.withdraw(&row.message).await.map_err(internal_db) {
                         self.set_err(e.message).await;
                         return Err(());
                     }
@@ -494,7 +518,7 @@ impl Bridge {
         if !settled.is_empty() {
             self.tell().await;
         }
-        if paused(&a, store.now()) || pending.is_empty() {
+        if paused(&a, self.env.ctx.now()) || pending.is_empty() {
             return Ok(None);
         }
         let (digests, regular): (Vec<_>, Vec<_>) = pending.into_iter().partition(|r| r.message.starts_with("digest:"));
@@ -530,9 +554,9 @@ impl Bridge {
         };
         let lease_ms = self.env.outbox.lease_ms.unwrap_or(DEFAULT_OUTBOX_LEASE_MS);
         let id = self.id();
-        let store = &self.env.store;
+        let store = &self.env.ctx.service.connector;
         for batch in batches {
-            match store.claim_outgoing_async(&batch.seqs, store.now(), lease_ms).await {
+            match store.claim_outgoing(&batch.seqs, self.env.ctx.now(), lease_ms).await.map_err(internal_db) {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => {
@@ -543,14 +567,14 @@ impl Bridge {
             let mut last_ext = String::new();
             for piece in batch.pieces {
                 if cancel.is_cancelled() {
-                    let _ = store.not_sent_async(&batch.seqs, "").await;
+                    let _ = store.not_sent(&batch.seqs, "").await;
                     return false;
                 }
                 match self.app.send(&a.keys, &a.user, &piece, &a.reply_context).await {
                     Ok(ext) => last_ext = ext,
                     Err(refused) => {
-                        if let Err(e) = store.not_sent_async(&batch.seqs, &refused.message).await {
-                            tracing::warn!(connector = %id.as_str(), error = %e.message, "failed to record unsent outbox batch");
+                        if let Err(e) = store.not_sent(&batch.seqs, &refused.message).await {
+                            tracing::warn!(connector = %id.as_str(), error = %e, "failed to record unsent outbox batch");
                         }
                         match refused.kind {
                             FailedKind::Stale => {
@@ -564,7 +588,7 @@ impl Bridge {
                     }
                 }
             }
-            match store.sent_async(&batch.seqs, store.now(), &last_ext).await {
+            match store.sent(&batch.seqs, self.env.ctx.now(), &last_ext).await.map_err(internal_db) {
                 Ok(()) => {
                     self.clear_transient_err().await;
                     self.tell().await;
@@ -582,7 +606,7 @@ impl Bridge {
         if ext.is_empty() {
             return Ok(None);
         }
-        Ok(self.env.store.message_of_ext_async(self.id(), ext).await?)
+        Ok(self.env.ctx.service.connector.message_of_ext(self.id(), ext).await?)
     }
 
     async fn send_reply_receipt(self: &Arc<Self>, inbound_id: &str, receipt: &str, cancel: &CancellationToken) -> Result<(), Held> {
@@ -590,8 +614,10 @@ impl Bridge {
         let receipt_msg_id = format!("push:receipt:{inbound_id}");
         if self
             .env
-            .store
-            .add_outgoing_once_async(self.id(), &receipt_msg_id, &pieces, self.env.store.now())
+            .ctx
+            .service
+            .connector
+            .add_outgoing_once(self.id(), &receipt_msg_id, &pieces, self.env.ctx.now())
             .await?
         {
             self.tell().await;
@@ -610,19 +636,19 @@ impl Bridge {
         let step = {
             let Some(a) = self.snapshot() else { return Ok(None) };
             let id = self.id();
-            let store = &self.env.store;
+            let store = &self.env.ctx.service.connector;
             if a.user.is_empty() {
                 if a.pair_code.is_empty() || !is_pairing(&m.text, &a.pair_code) {
                     Step::Ignore
                 } else {
-                    store.paired_async(id, &m.from, &m.id, &m.reply, store.now()).await?;
-                    self.shown.lock().account = store.account_async(id).await?.map(Account::from);
+                    store.paired(id, &m.from, &m.id, &m.reply, self.env.ctx.now()).await?;
+                    self.shown.lock().account = store.account(id).await?.map(Account::from);
                     Step::Paired(a)
                 }
             } else if m.from != a.user {
                 Step::Ignore
             } else {
-                store.replied_async(id, &m.reply, store.now()).await?;
+                store.replied(id, &m.reply, self.env.ctx.now()).await?;
                 self.reload().await?;
                 let key = if m.text.is_empty() {
                     String::new()
@@ -681,14 +707,14 @@ impl Bridge {
 
     async fn drain_inbox(self: &Arc<Self>, cancel: &CancellationToken) -> Result<(), Held> {
         let id = self.id();
-        let store = &self.env.store;
-        let pending: Vec<Inbound> = store.pending_inbound_async(id).await?.into_iter().map(inbound_from_row).collect();
+        let store = &self.env.ctx.service.connector;
+        let pending: Vec<Inbound> = store.pending_inbound(id).await?.into_iter().map(inbound_from_row).collect();
         for m in pending {
             if cancel.is_cancelled() {
                 break;
             }
             let said = self.got(&m, cancel).await?;
-            store.delivered_async(id, &m.id, said.as_deref()).await?;
+            store.delivered(id, &m.id, said.as_deref()).await?;
         }
         Ok(())
     }
@@ -750,8 +776,8 @@ impl Bridge {
                 inbound_to_row(&m)
             })
             .collect();
-        let at = self.env.store.now();
-        match self.env.store.accept_async(self.id(), &named, &cursor, at).await {
+        let at = self.env.ctx.now();
+        match self.env.ctx.service.connector.accept(self.id(), &named, &cursor, at).await.map_err(internal_db) {
             Ok(true) => {
                 self.wake();
                 Ok(())
@@ -775,12 +801,12 @@ impl Bridge {
             let mut failures = 0;
             loop {
                 let Some(a) = self.snapshot() else { return };
-                let now_ms = self.env.store.now();
+                let now_ms = self.env.ctx.now();
                 if paused(&a, now_ms) {
                     if !sleep_cancelable(Duration::from_millis((a.paused_until - now_ms).max(0) as u64), &cancel).await {
                         return;
                     }
-                    let resumed = match self.env.store.pause_async(id, None).await {
+                    let resumed = match self.env.ctx.service.connector.pause(id, None).await.map_err(internal_db) {
                         Ok(()) => self.reload().await,
                         Err(e) => Err(e),
                     };
@@ -792,7 +818,7 @@ impl Bridge {
                     }
                     continue;
                 }
-                let cursor = match self.env.store.account_async(id).await {
+                let cursor = match self.env.ctx.service.connector.account(id).await.map_err(internal_db) {
                     Ok(row) => row.map(|r| r.cursor).unwrap_or_default(),
                     Err(e) => {
                         self.set_err(e.message).await;
@@ -914,16 +940,19 @@ impl Bridge {
                 let pair = linked.user.is_empty().then(pair_code);
                 let kept = self
                     .env
-                    .store
-                    .connect_async(
+                    .ctx
+                    .service
+                    .connector
+                    .connect(
                         self.id(),
                         linked.keys.expose(),
                         &linked.user,
                         pair.as_deref(),
-                        self.env.store.now(),
+                        self.env.ctx.now(),
                         &t("server.connector.switched", &[]),
                     )
-                    .await;
+                    .await
+                    .map_err(internal_db);
                 match kept {
                     Ok(()) => match self.reload().await {
                         Ok(()) => None,
@@ -1025,7 +1054,14 @@ impl Bridge {
         {
             let mut current = self.commands.lock().await;
             Self::stop_generation(&mut current).await;
-            let gone = self.env.store.disconnect_async(self.id(), &t("server.connector.disconnected", &[])).await;
+            let gone = self
+                .env
+                .ctx
+                .service
+                .connector
+                .disconnect(self.id(), &t("server.connector.disconnected", &[]))
+                .await
+                .map_err(internal_db);
             {
                 let mut shown = self.shown.lock();
                 shown.signing_in = None;
@@ -1048,7 +1084,7 @@ impl Bridge {
     }
 
     pub async fn set_channel(&self, channel: Option<&str>) -> Result<ConnectorStatus, ApiError> {
-        self.env.store.set_channel_async(self.id(), channel).await?;
+        self.env.ctx.service.connector.set_channel(self.id(), channel).await.map_err(internal_db)?;
         self.reload().await?;
         Ok(self.status().await)
     }
@@ -1069,21 +1105,17 @@ impl Bridge {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
-    use v_core::core::Clock as _;
     use v_core::core::time::ManualClock;
     use v_core::sync::CancellationToken;
     use v_core::sync::Mutex;
-    use v_core::task::TaskGroup;
-    use vibevalley_core::SliceMask;
-    use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorStatus};
+    use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin};
 
     use super::*;
-    use crate::connector::adapter::{AppFailed, BoxFuture, ConnectorHost, ConnectorStore, InboundDispatch, InboundHandled, Linked, LoginIo, Receiving};
+    use crate::connector::adapter::{AppFailed, BoxFuture, ConnectorHost, InboundDispatch, InboundHandled, Linked, LoginIo, Receiving};
 
     struct AlwaysUnseenHost;
 
@@ -1101,225 +1133,9 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct FakeState {
-        accounts: HashMap<ConnectorID, ConnectorAccountRow>,
-        outbox: Vec<(ConnectorID, ConnectorOutgoingRow, bool)>,
-        next_seq: i64,
-    }
-
-    struct FakeConnectorStore {
-        clock: Arc<ManualClock>,
-        task: TaskGroup,
-        state: Mutex<FakeState>,
-    }
-
-    impl FakeConnectorStore {
-        fn new() -> Arc<Self> {
-            Arc::new(Self {
-                clock: Arc::new(ManualClock::new(1_700_000_000_000)),
-                task: TaskGroup::new(),
-                state: Mutex::new(FakeState::default()),
-            })
-        }
-    }
-
-    impl ConnectorStore for FakeConnectorStore {
-        fn now(&self) -> i64 {
-            self.clock.now_ms()
-        }
-
-        fn task(&self) -> &TaskGroup {
-            &self.task
-        }
-
-        fn upsert_live_connector(&self, _status: ConnectorStatus) -> bool {
-            false
-        }
-
-        fn mark_dirty(&self, _mask: SliceMask) {}
-
-        fn account_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<Option<ConnectorAccountRow>, ApiError>> {
-            let out = self.state.lock().accounts.get(&id).cloned();
-            Box::pin(async move { Ok(out) })
-        }
-
-        fn connect_async<'a>(
-            &'a self,
-            id: ConnectorID,
-            secrets: &'a str,
-            user: &'a str,
-            pair_code: Option<&'a str>,
-            at: i64,
-            _retired: &'a str,
-        ) -> BoxFuture<'a, Result<(), ApiError>> {
-            let mut st = self.state.lock();
-            st.accounts.insert(
-                id,
-                ConnectorAccountRow {
-                    secrets: secrets.to_owned(),
-                    user: user.to_owned(),
-                    pair_code: pair_code.unwrap_or_default().to_owned(),
-                    cursor: String::new(),
-                    reply_context: String::new(),
-                    last_inbound: 0,
-                    paused_until: 0,
-                    connected_at: at,
-                    channel: None,
-                },
-            );
-            Box::pin(async { Ok(()) })
-        }
-
-        fn disconnect_async<'a>(&'a self, id: ConnectorID, _retired: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-            self.state.lock().accounts.remove(&id);
-            Box::pin(async { Ok(()) })
-        }
-
-        fn pause_async(&self, id: ConnectorID, until: Option<i64>) -> BoxFuture<'_, Result<(), ApiError>> {
-            if let Some(acc) = self.state.lock().accounts.get_mut(&id) {
-                acc.paused_until = until.unwrap_or(0);
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn paired_async<'a>(&'a self, id: ConnectorID, from: &'a str, _ext_id: &'a str, reply: &'a str, at: i64) -> BoxFuture<'a, Result<(), ApiError>> {
-            if let Some(acc) = self.state.lock().accounts.get_mut(&id) {
-                acc.user = from.to_owned();
-                acc.pair_code.clear();
-                acc.reply_context = reply.to_owned();
-                acc.last_inbound = at;
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn replied_async<'a>(&'a self, id: ConnectorID, reply: &'a str, at: i64) -> BoxFuture<'a, Result<(), ApiError>> {
-            if let Some(acc) = self.state.lock().accounts.get_mut(&id) {
-                acc.reply_context = reply.to_owned();
-                acc.last_inbound = at;
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn set_channel_async<'a>(&'a self, id: ConnectorID, channel: Option<&'a str>) -> BoxFuture<'a, Result<(), ApiError>> {
-            if let Some(acc) = self.state.lock().accounts.get_mut(&id) {
-                acc.channel = channel.map(str::to_owned);
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn accept_async<'a>(
-            &'a self,
-            _id: ConnectorID,
-            _messages: &'a [ConnectorInboundRow],
-            _cursor: &'a str,
-            _at: i64,
-        ) -> BoxFuture<'a, Result<bool, ApiError>> {
-            Box::pin(async { Ok(true) })
-        }
-
-        fn pending_inbound_async(&self, _id: ConnectorID) -> BoxFuture<'_, Result<Vec<ConnectorInboundRow>, ApiError>> {
-            Box::pin(async { Ok(Vec::new()) })
-        }
-
-        fn delivered_async<'a>(&'a self, _id: ConnectorID, _ext: &'a str, _message: Option<&'a str>) -> BoxFuture<'a, Result<(), ApiError>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn add_outgoing_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], _at: i64) -> BoxFuture<'a, Result<(), ApiError>> {
-            let mut st = self.state.lock();
-            for p in pieces {
-                st.next_seq += 1;
-                let seq = st.next_seq;
-                st.outbox.push((
-                    id,
-                    ConnectorOutgoingRow {
-                        seq,
-                        message: message.to_owned(),
-                        body: p.clone(),
-                    },
-                    true,
-                ));
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn add_outgoing_once_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], _at: i64) -> BoxFuture<'a, Result<bool, ApiError>> {
-            let mut st = self.state.lock();
-            if st.outbox.iter().any(|(cid, r, _)| *cid == id && r.message == message) {
-                return Box::pin(async { Ok(false) });
-            }
-            for p in pieces {
-                st.next_seq += 1;
-                let seq = st.next_seq;
-                st.outbox.push((
-                    id,
-                    ConnectorOutgoingRow {
-                        seq,
-                        message: message.to_owned(),
-                        body: p.clone(),
-                    },
-                    true,
-                ));
-            }
-            Box::pin(async { Ok(true) })
-        }
-
-        fn pending_outgoing_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<Vec<ConnectorOutgoingRow>, ApiError>> {
-            let out = self
-                .state
-                .lock()
-                .outbox
-                .iter()
-                .filter(|(cid, _, pending)| *cid == id && *pending)
-                .map(|(_, r, _)| r.clone())
-                .collect();
-            Box::pin(async move { Ok(out) })
-        }
-
-        fn count_pending_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<i64, ApiError>> {
-            let n = self.state.lock().outbox.iter().filter(|(cid, _, pending)| *cid == id && *pending).count() as i64;
-            Box::pin(async move { Ok(n) })
-        }
-
-        fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], _at: i64, _lease_ms: i64) -> BoxFuture<'a, Result<bool, ApiError>> {
-            let claimed = self.state.lock().outbox.iter().any(|(_, r, pending)| *pending && rows.contains(&r.seq));
-            Box::pin(async move { Ok(claimed) })
-        }
-
-        fn reclaim_expired_outbox_async(&self, _at: i64) -> BoxFuture<'_, Result<u64, ApiError>> {
-            Box::pin(async { Ok(0) })
-        }
-
-        fn withdraw_async<'a>(&'a self, message: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-            for (_, r, pending) in &mut self.state.lock().outbox {
-                if r.message == message {
-                    *pending = false;
-                }
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn sent_async<'a>(&'a self, rows: &'a [i64], _at: i64, _ext: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-            for (_, r, pending) in &mut self.state.lock().outbox {
-                if rows.contains(&r.seq) {
-                    *pending = false;
-                }
-            }
-            Box::pin(async { Ok(()) })
-        }
-
-        fn not_sent_async<'a>(&'a self, _rows: &'a [i64], _error: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn message_of_ext_async<'a>(&'a self, _id: ConnectorID, _ext: &'a str) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
-            Box::pin(async { Ok(None) })
-        }
-
-        fn prune_async(&self, _before: i64) -> BoxFuture<'_, Result<(), ApiError>> {
-            Box::pin(async { Ok(()) })
-        }
+    async fn test_connector_ctx(dir: &std::path::Path) -> Arc<Context> {
+        let service = crate::service::Service::open(dir).await.unwrap();
+        Context::test_with_clock(service, Arc::new(ManualClock::new(1_700_000_000_000)))
     }
 
     #[tokio::test]
@@ -1367,9 +1183,11 @@ mod tests {
 
         for (channel, max_chars) in [(ConnectorID::Weixin, 1800), (ConnectorID::Feishu, 4000), (ConnectorID::Qq, 2000)] {
             vibevalley_core::i18n::set_locale("zh");
-            let store = FakeConnectorStore::new();
+            let dir = tempfile::tempdir().unwrap();
+            let ctx = test_connector_ctx(dir.path()).await;
+            let store = &ctx.service.connector;
             let env = Arc::new(Env {
-                store: store.clone(),
+                ctx: ctx.clone(),
                 host: Arc::new(AlwaysUnseenHost),
                 outbox: OutboxDispatcherConfig {
                     retry_policy: v_core::queue::outbox::OutboxRetryPolicy::new(i64::MAX, Duration::from_millis(50), Duration::from_millis(200)),
@@ -1387,22 +1205,22 @@ mod tests {
                 sent: Mutex::new(Vec::new()),
             });
             let bridge = Bridge::new(app.clone(), env);
-            store.connect_async(channel, "{}", "peer-1", None, 1_000, "retired").await.unwrap();
+            store.connect(channel, "{}", "peer-1", None, 1_000, "retired").await.unwrap();
             bridge.load().await;
 
             // Queue 19 pending review notifications (simulating legacy repeated-title bodies + deduplicated bodies).
             for n in 83..102 {
                 let body = format!("【待你验收 · #{n} [UX/工作区] 工单标题 {n}】\n[UX/工作区] 工单标题 {n}\n\n请在工作台验收或回复意见。");
                 store
-                    .add_outgoing_once_async(channel, &format!("push:run:reviewing:r-{n}"), &[body], 2_000 + n)
+                    .add_outgoing_once(channel, &format!("push:run:reviewing:r-{n}"), &[body], 2_000 + n)
                     .await
                     .unwrap();
             }
-            assert_eq!(store.count_pending_async(channel).await.unwrap(), 19);
+            assert_eq!(store.count_pending(channel).await.unwrap(), 19);
 
             let cancel = CancellationToken::new();
             assert!(bridge.drain(true, &cancel).await);
-            assert_eq!(store.count_pending_async(channel).await.unwrap(), 0);
+            assert_eq!(store.count_pending(channel).await.unwrap(), 0);
 
             let sent = app.sent.lock().clone();
             assert_eq!(sent.len(), 1, "{channel:?} should coalesce 19 items into 1 digest message");
@@ -1473,9 +1291,11 @@ mod tests {
         }
 
         vibevalley_core::i18n::set_locale("zh");
-        let store = FakeConnectorStore::new();
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = test_connector_ctx(dir.path()).await;
+        let store = &ctx.service.connector;
         let env = Arc::new(Env {
-            store: store.clone(),
+            ctx: ctx.clone(),
             host: Arc::new(AlwaysUnseenHost),
             outbox: OutboxDispatcherConfig {
                 retry_policy: v_core::queue::outbox::OutboxRetryPolicy::new(i64::MAX, Duration::from_millis(50), Duration::from_millis(200)),
@@ -1495,24 +1315,24 @@ mod tests {
             sent: Mutex::new(Vec::new()),
         });
         let bridge = Bridge::new(app.clone(), env);
-        store.connect_async(ConnectorID::Weixin, "{}", "peer-1", None, 1_000, "ctx-1").await.unwrap();
+        store.connect(ConnectorID::Weixin, "{}", "peer-1", None, 1_000, "ctx-1").await.unwrap();
         bridge.load().await;
 
         for n in 1..=12 {
             let body = format!("【待你验收 · #{n} [UX/微信] 工单标题 {n}】\n[UX/微信] 工单标题 {n}\n\n请在工作台验收或回复意见。");
             store
-                .add_outgoing_once_async(ConnectorID::Weixin, &format!("push:run:reviewing:r-{n}"), &[body], 2_000 + n)
+                .add_outgoing_once(ConnectorID::Weixin, &format!("push:run:reviewing:r-{n}"), &[body], 2_000 + n)
                 .await
                 .unwrap();
         }
-        assert_eq!(store.count_pending_async(ConnectorID::Weixin).await.unwrap(), 12);
+        assert_eq!(store.count_pending(ConnectorID::Weixin).await.unwrap(), 12);
 
         let cancel = CancellationToken::new();
         // First drain sends chunks 1 and 2, then hits Restricted on chunk 3.
         assert!(!bridge.drain(true, &cancel).await);
         let sent_first = app.sent.lock().clone();
         assert_eq!(sent_first.len(), 2, "chunks 1 and 2 must be sent before chunk 3 fails");
-        let remaining_after_first = store.count_pending_async(ConnectorID::Weixin).await.unwrap();
+        let remaining_after_first = store.count_pending(ConnectorID::Weixin).await.unwrap();
         assert!(
             remaining_after_first > 0 && remaining_after_first < 12,
             "chunks 1 and 2 must already be acknowledged as sent (remaining={remaining_after_first})"
@@ -1521,7 +1341,7 @@ mod tests {
         // User reactivates WeChat: second drain sends only the remaining unsent items without resending #1.
         *app.fail_on_call.lock() = None;
         assert!(bridge.drain(true, &cancel).await);
-        assert_eq!(store.count_pending_async(ConnectorID::Weixin).await.unwrap(), 0);
+        assert_eq!(store.count_pending(ConnectorID::Weixin).await.unwrap(), 0);
         let all_sent = app.sent.lock().clone();
         let combined = all_sent.join("\n");
         for n in 1..=12 {

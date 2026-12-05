@@ -1,14 +1,10 @@
-//! Papertrails farm domain (`vibevalley-farm`): ledger folding, daily tasks,
-//! shop catalog, plot state rules, and the host-decoupled [`Game`] service.
-//!
-//! Zero `SeaORM`, zero `&Tx`, and zero `Context` God-Object imports: host I/O
-//! and live-state publication flow exclusively through the narrow [`FarmHost`] port.
+//! Papertrails farm domain (`game/`): ledger folding, daily tasks,
+//! shop catalog, plot state rules, and the [`Game`] service.
 
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::sync::Notify;
@@ -16,36 +12,21 @@ use tokio::task::JoinHandle as TaskHandle;
 use v_core::queue::{BoundedSink, OverflowPolicy, bounded_stream};
 use v_core::sync::CancellationToken;
 use v_core::sync::{Mutex, RwLock};
-use v_core::task::TaskGroup;
 use vibevalley_core::SliceMask;
 use vibevalley_core::game::progress::{Folded, family_entry, progress_fold, progress_step};
 pub use vibevalley_core::game::*;
 use vibevalley_core::i18n::t;
 use vibevalley_core::rules::farm_of;
 use vibevalley_protocol::{
-    AchievementList, Actor, AgentRole, ApiError, BizCode, ChooseTitleRequest, CommitCount, Doing, FarmShopView, GameEffect, Issue, IssueStatus, IssueTemplate,
-    LedgerEntry, LedgerEntryCalled, LedgerEntryCheckPassed, LedgerEntryConflicted, LedgerEntryDailySettled, LedgerEntryDelivered, LedgerEntryFailed,
-    LedgerEntryHandoff, LedgerEntryHarvested, LedgerEntryHired, LedgerEntryLevel, LedgerEntryMoment, LedgerEntryPurchased, LedgerEntryReviewCompleted,
-    LedgerEntryReviewed, LedgerEntryTitled, LedgerEntryTold, Millis, Outcome, Progress, ProjectCheckStatus, Repo, RepoStack, RepoTemplates, Session,
-    SessionClose, SessionId, SessionPlay, ShopPurchaseRequest, TemplateKind,
+    AchievementList, Actor, AgentRole, ApiError, BizCode, ChooseTitleRequest, CommitCount, Doing, FarmShopView, Issue, IssueStatus, IssueTemplate, LedgerEntry,
+    LedgerEntryCalled, LedgerEntryCheckPassed, LedgerEntryConflicted, LedgerEntryDailySettled, LedgerEntryDelivered, LedgerEntryFailed, LedgerEntryHandoff,
+    LedgerEntryHarvested, LedgerEntryHired, LedgerEntryLevel, LedgerEntryMoment, LedgerEntryPurchased, LedgerEntryReviewCompleted, LedgerEntryReviewed,
+    LedgerEntryTitled, LedgerEntryTold, Millis, Outcome, Progress, ProjectCheckStatus, Repo, RepoStack, RepoTemplates, Session, SessionClose, SessionId,
+    SessionPlay, ShopPurchaseRequest, TemplateKind,
 };
 
-pub type FarmBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// Narrow host port inverting runtime clock, live slice publication, git contribution
-/// counting, and read-only issue queries out of [`Game`].
-pub trait FarmHost: Send + Sync + 'static {
-    fn now(&self) -> Millis;
-    fn task_group(&self) -> &TaskGroup;
-    fn commits_snapshot(&self) -> Option<CommitCount>;
-    fn set_commits(&self, commits: Option<CommitCount>);
-    fn set_progress(&self, progress: Option<Progress>);
-    fn push_farm_effects(&self, effects: Vec<GameEffect>);
-    fn mark_dirty(&self, mask: SliceMask);
-    fn count_repo_contributions(&self, git_emails: Vec<String>) -> FarmBoxFuture<'_, Vec<Repo>>;
-    fn all_issues(&self) -> FarmBoxFuture<'_, Vec<Issue>>;
-    fn issue_for_session(&self, session_id: String) -> FarmBoxFuture<'_, Option<Issue>>;
-}
+use crate::context::Context;
+use crate::repo::Repo as RepoService;
 
 const COUNT_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 const COUNT_AFTER_RUN: std::time::Duration = std::time::Duration::from_secs(15);
@@ -55,7 +36,8 @@ const WANT_STATION_FOR_MS: i64 = 10_000;
 const LEDGER_QUEUE_CAP: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 pub struct Game {
-    host: Arc<dyn FarmHost>,
+    ctx: Arc<Context>,
+    repo: Option<Arc<RepoService>>,
     folded: Mutex<Folded>,
     plays: RwLock<BTreeMap<SessionId, SessionPlay>>,
     wanted: Mutex<Option<(i64, i64)>>,
@@ -106,12 +88,12 @@ where
 
 impl Game {
     /// Opens the farm ledger under `home`, folds existing entries into `progress`,
-    /// settles any completed today's daily tasks not yet settled, seeds host live state,
+    /// settles any completed today's daily tasks not yet settled, seeds live state,
     /// and marks `SliceMask::FARM` dirty.
-    pub async fn open_with_host(home: &Path, host: Arc<dyn FarmHost>) -> Arc<Self> {
+    pub async fn open(home: &Path, ctx: Arc<Context>, repo: Option<Arc<RepoService>>) -> Arc<Self> {
         let file = home.join("ledger.jsonl");
         let mut folded = progress_fold(&read_ledger(&file).await);
-        let at = host.now();
+        let at = ctx.now();
         let day = local_day(at);
         let mut pending_lines = Vec::new();
         for task in unsettled_daily_tasks(&folded.seen.daily, &day) {
@@ -128,13 +110,13 @@ impl Game {
             }
         }
         folded.progress.daily = Some(daily_board_for(&folded.seen.daily, &day));
-        host.set_progress(Some(folded.progress.clone()));
-        host.mark_dirty(SliceMask::FARM);
+        ctx.live.set_progress(Some(folded.progress.clone()));
+        ctx.mark_dirty(SliceMask::FARM);
         let (writer_tx, mut writer_rx) = bounded_stream::<String>(LEDGER_QUEUE_CAP, OverflowPolicy::DropNewest);
         for line in pending_lines {
             let _ = writer_tx.try_send(line);
         }
-        let writer_handle = host.task_group().spawn_named("game.ledger", async move {
+        let writer_handle = ctx.task.spawn_named("game.ledger", async move {
             use tokio::io::AsyncWriteExt;
             let mut opened: Option<tokio::fs::File> = None;
             while let Some(line) = writer_rx.recv().await {
@@ -154,7 +136,8 @@ impl Game {
             }
         });
         Arc::new(Self {
-            host,
+            ctx,
+            repo,
             folded: Mutex::new(folded),
             plays: RwLock::new(BTreeMap::new()),
             wanted: Mutex::new(None),
@@ -172,18 +155,21 @@ impl Game {
 
     /// Starts the background commit counter loop for the configured repositories.
     pub fn count_commits(self: &Arc<Self>, git_emails: Vec<String>) {
-        let cancel = self.host.task_group().child_token();
+        let cancel = self.ctx.task.child_token();
         let task_cancel = cancel.clone();
         let soon = self.soon.clone();
         let g = Arc::downgrade(self);
-        let handle = self.host.task_group().spawn_named(
+        let handle = self.ctx.task.spawn_named(
             "game.commit_counter",
             run_commit_counter_loop(soon, task_cancel, move || {
                 let g = g.clone();
                 let emails = git_emails.clone();
                 async move {
                     let Some(game) = g.upgrade() else { return false };
-                    let counted = game.host.count_repo_contributions(emails).await;
+                    let counted = match &game.repo {
+                        Some(repo) => repo.contributions(emails).await,
+                        None => Vec::new(),
+                    };
                     game.set_commits(&counted);
                     true
                 }
@@ -211,7 +197,7 @@ impl Game {
     pub fn set_commits(&self, repos: &[Repo]) {
         let total = repos.iter().map(|r| r.commits).sum();
         let next = CommitCount { total, repos: repos.to_vec() };
-        let prev = self.host.commits_snapshot();
+        let prev = self.ctx.live.commits_snapshot();
         let unchanged = match &prev {
             None => repos.is_empty(),
             Some(prev_commits) => prev_commits == &next,
@@ -220,7 +206,7 @@ impl Game {
             return;
         }
         let prev_total = prev.as_ref().map(|c| c.total);
-        self.host.set_commits(Some(next.clone()));
+        self.ctx.live.set_commits(Some(next.clone()));
         self.refresh_daily();
         let (level, _) = level_for_commits(next.total);
         let known = self.folded.lock().progress.counts.get("farm_level").copied().unwrap_or(1);
@@ -229,9 +215,9 @@ impl Game {
         }
         let effects = progress_effects(prev_total, None, None, Some(&next));
         if !effects.is_empty() {
-            self.host.push_farm_effects(effects);
+            self.ctx.live.push_farm_effects(effects);
         }
-        self.host.mark_dirty(SliceMask::BOARD | SliceMask::FARM);
+        self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::FARM);
     }
 
     /// How many runs' ends asked for a count.
@@ -248,7 +234,7 @@ impl Game {
     /// completed daily tasks for the current calendar day, updates host live state,
     /// pushes progress burst effects, and marks `SliceMask::FARM` dirty.
     pub fn record(&self, entry: LedgerEntry) {
-        let at = self.host.now();
+        let at = self.ctx.now();
         let entry = entry.with_at(at);
         let Ok(line) = serde_json::to_string(&entry) else { return };
         let day = local_day(at);
@@ -286,18 +272,18 @@ impl Game {
             *folded = next;
             (progress, news)
         };
-        self.host.set_progress(Some(progress.clone()));
+        self.ctx.live.set_progress(Some(progress.clone()));
         let told = news.coins.unwrap_or(0) != 0 || !news.unlocked.is_empty();
         let effects = progress_effects(None, told.then_some(&news), Some(&progress), None);
         if !effects.is_empty() {
-            self.host.push_farm_effects(effects);
+            self.ctx.live.push_farm_effects(effects);
         }
-        self.host.mark_dirty(SliceMask::FARM);
+        self.ctx.mark_dirty(SliceMask::FARM);
     }
 
     /// Ensures `progress.daily` reflects the current calendar day from `host.now()`.
     pub fn refresh_daily(&self) {
-        let day = local_day(self.host.now());
+        let day = local_day(self.ctx.now());
         let updated = {
             let mut folded = self.folded.lock();
             if folded.progress.daily.as_ref().map(|d| d.day.as_str()) == Some(day.as_str()) {
@@ -307,8 +293,8 @@ impl Game {
             folded.progress.daily = Some(board);
             folded.progress.clone()
         };
-        self.host.set_progress(Some(updated));
-        self.host.mark_dirty(SliceMask::FARM);
+        self.ctx.live.set_progress(Some(updated));
+        self.ctx.mark_dirty(SliceMask::FARM);
     }
 
     /// Returns a cloned snapshot of all farm plays for `SliceKind::Farm` projection.
@@ -326,7 +312,7 @@ impl Game {
             }
         }
         if changed {
-            self.host.mark_dirty(SliceMask::FARM);
+            self.ctx.mark_dirty(SliceMask::FARM);
         }
     }
 
@@ -361,7 +347,7 @@ impl Game {
     /// Removes farm play state when a session leaves.
     pub fn remove_play(&self, session_id: &str) {
         if self.plays.write().remove(session_id).is_some() {
-            self.host.mark_dirty(SliceMask::FARM);
+            self.ctx.mark_dirty(SliceMask::FARM);
         }
     }
 
@@ -372,7 +358,7 @@ impl Game {
             return;
         }
         let hired = vibevalley_core::status::is_hired(session);
-        let now_ms = self.host.now();
+        let now_ms = self.ctx.now();
         let prefer = if hired {
             self.wanted.lock().take().and_then(|(station, until)| (until > now_ms).then_some(station))
         } else {
@@ -380,7 +366,7 @@ impl Game {
         };
         self.ensure_play_station(session, other_sessions, prefer);
         if !hired {
-            self.host.mark_dirty(SliceMask::FARM);
+            self.ctx.mark_dirty(SliceMask::FARM);
             return;
         }
         self.record(LedgerEntry::Hired(LedgerEntryHired {
@@ -393,7 +379,7 @@ impl Game {
     /// Ensures an already-known session has a station if a later update made it a farm worker.
     pub fn on_session_changed(&self, session: &Session, other_sessions: &[&Session]) {
         if vibevalley_core::status::is_farm_worker(session) && self.ensure_play_station(session, other_sessions, None) {
-            self.host.mark_dirty(SliceMask::FARM);
+            self.ctx.mark_dirty(SliceMask::FARM);
         }
     }
 
@@ -402,8 +388,8 @@ impl Game {
         if !vibevalley_core::status::is_farm_worker(session) {
             return;
         }
-        self.record_play_working(&session.id, self.host.now(), was_working, doing);
-        self.host.mark_dirty(SliceMask::FARM);
+        self.record_play_working(&session.id, self.ctx.now(), was_working, doing);
+        self.ctx.mark_dirty(SliceMask::FARM);
     }
 
     /// Records one tool/action step for an active farm worker session at `at`.
@@ -412,7 +398,7 @@ impl Game {
             return;
         }
         self.record_play_working(&session.id, at, true, doing);
-        self.host.mark_dirty(SliceMask::FARM);
+        self.ctx.mark_dirty(SliceMask::FARM);
     }
 
     /// Reacts to a finished worker round: debounces commit counting, records
@@ -425,7 +411,7 @@ impl Game {
         self.count_soon();
         if vibevalley_core::status::is_hired(session) {
             if let Some(penalty) = session_failed_penalty(session, outcome) {
-                self.host.push_farm_effects(vec![penalty]);
+                self.ctx.live.push_farm_effects(vec![penalty]);
             }
             if outcome == Outcome::Failed {
                 self.record(LedgerEntry::Failed(LedgerEntryFailed {
@@ -436,7 +422,7 @@ impl Game {
                 return;
             }
         }
-        self.host.mark_dirty(SliceMask::FARM);
+        self.ctx.mark_dirty(SliceMask::FARM);
     }
 
     /// Cleans up a departed session's station and records `LedgerEntry::Harvested`
@@ -462,7 +448,7 @@ impl Game {
             }));
             return;
         }
-        self.host.mark_dirty(SliceMask::FARM);
+        self.ctx.mark_dirty(SliceMask::FARM);
     }
 
     pub fn on_call_live(&self) {
@@ -530,7 +516,7 @@ impl Game {
 
     /// The next session hired within ten seconds goes to `station`.
     pub fn want(&self, station: i64) {
-        *self.wanted.lock() = Some((station, self.host.now() + WANT_STATION_FOR_MS));
+        *self.wanted.lock() = Some((station, self.ctx.now() + WANT_STATION_FOR_MS));
     }
 
     pub async fn achievements(&self) -> Result<AchievementList, ApiError> {
@@ -542,8 +528,8 @@ impl Game {
 
     pub async fn set_title(self: &Arc<Self>, req: ChooseTitleRequest) -> Result<(), ApiError> {
         let game = self.clone();
-        self.host
-            .task_group()
+        self.ctx
+            .task
             .spawn_blocking(move || game.choose_title(req.achievement, req.tier))
             .await
             .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
@@ -576,7 +562,7 @@ impl Game {
 
     pub async fn on_issue_status_updated(&self, issue_id: &str, status: IssueStatus) {
         if status == IssueStatus::Done {
-            let all = self.host.all_issues().await;
+            let all = self.ctx.service.issue.all().await.unwrap_or_default();
             if let Some(issue) = all.iter().find(|i| i.id == issue_id) {
                 self.on_issue_delivered(issue, &all);
             }
@@ -585,7 +571,7 @@ impl Game {
 
     pub async fn record_session_report(&self, session: &Session, outcome: Outcome) {
         let issue = if outcome == Outcome::Completed {
-            self.host.issue_for_session(session.id.clone()).await
+            self.ctx.service.issue_for_session(&session.id).await.ok().flatten()
         } else {
             None
         };
@@ -593,7 +579,7 @@ impl Game {
     }
 
     pub fn on_issue_check_passed(&self, key: &str) {
-        let day = local_day(self.host.now());
+        let day = local_day(self.ctx.now());
         {
             let folded = self.folded.lock();
             if folded.seen.daily.get(&day).is_some_and(|a| a.tests_passed.contains(key)) {
@@ -604,7 +590,7 @@ impl Game {
     }
 
     pub fn on_issue_reviewed(&self, issue: &Issue, passed: bool) {
-        let day = local_day(self.host.now());
+        let day = local_day(self.ctx.now());
         let review_key = format!("review:{}", issue.id);
         let already = {
             let folded = self.folded.lock();
@@ -632,7 +618,7 @@ impl Game {
         } else if issue.acceptance.is_some_and(all_passed) {
             self.on_issue_check_passed(&format!("{}:criteria", issue.id));
         }
-        let day = local_day(self.host.now());
+        let day = local_day(self.ctx.now());
         let delivered_key = format!("delivered:{}", issue.id);
         let already = {
             let folded = self.folded.lock();
@@ -668,7 +654,7 @@ impl Game {
 
     pub async fn shop_list(&self) -> Result<FarmShopView, ApiError> {
         self.refresh_daily();
-        let day = local_day(self.host.now());
+        let day = local_day(self.ctx.now());
         let folded = self.folded.lock();
         Ok(FarmShopView {
             coins: folded.progress.coins,
@@ -684,7 +670,7 @@ impl Game {
                 t("server.game.shop.notFound", &[("id", req.id.clone().into())]),
             ));
         };
-        let at = self.host.now();
+        let at = self.ctx.now();
         let day = local_day(at);
         let (progress, view) = {
             let mut folded = self.folded.lock();
@@ -726,8 +712,8 @@ impl Game {
             *folded = next;
             (progress, view)
         };
-        self.host.set_progress(Some(progress));
-        self.host.mark_dirty(SliceMask::FARM);
+        self.ctx.live.set_progress(Some(progress));
+        self.ctx.mark_dirty(SliceMask::FARM);
         Ok(view)
     }
 }
@@ -746,76 +732,17 @@ mod tests {
 
     use super::*;
 
-    struct FakeFarmHost {
-        clock: SharedClock,
-        tasks: TaskGroup,
-        commits: Mutex<Option<CommitCount>>,
-        progress: Mutex<Option<Progress>>,
-        effects: Mutex<Vec<GameEffect>>,
-        dirty: Mutex<SliceMask>,
+    async fn open_test_game(home: &Path, clock: SharedClock) -> (Arc<Context>, Arc<Game>) {
+        let service = crate::service::Service::open(home).await.unwrap();
+        let ctx = Context::test_with_clock(service, clock);
+        let game = Game::open(home, ctx.clone(), None).await;
+        (ctx, game)
     }
 
-    impl FakeFarmHost {
-        fn new(clock: SharedClock) -> Arc<Self> {
-            Arc::new(Self {
-                clock,
-                tasks: TaskGroup::new(),
-                commits: Mutex::new(None),
-                progress: Mutex::new(None),
-                effects: Mutex::new(Vec::new()),
-                dirty: Mutex::new(SliceMask::NONE),
-            })
-        }
-
-        fn effect_count(&self) -> usize {
-            self.effects.lock().len()
-        }
-
-        async fn shutdown(&self) {
-            self.tasks.shutdown(Duration::from_secs(2)).await;
-        }
-    }
-
-    impl FarmHost for FakeFarmHost {
-        fn now(&self) -> Millis {
-            self.clock.now_ms()
-        }
-
-        fn task_group(&self) -> &TaskGroup {
-            &self.tasks
-        }
-
-        fn commits_snapshot(&self) -> Option<CommitCount> {
-            self.commits.lock().clone()
-        }
-
-        fn set_commits(&self, commits: Option<CommitCount>) {
-            *self.commits.lock() = commits;
-        }
-
-        fn set_progress(&self, progress: Option<Progress>) {
-            *self.progress.lock() = progress;
-        }
-
-        fn push_farm_effects(&self, effects: Vec<GameEffect>) {
-            self.effects.lock().extend(effects);
-        }
-
-        fn mark_dirty(&self, mask: SliceMask) {
-            *self.dirty.lock() |= mask;
-        }
-
-        fn count_repo_contributions(&self, _git_emails: Vec<String>) -> FarmBoxFuture<'_, Vec<Repo>> {
-            Box::pin(async { Vec::new() })
-        }
-
-        fn all_issues(&self) -> FarmBoxFuture<'_, Vec<Issue>> {
-            Box::pin(async { Vec::new() })
-        }
-
-        fn issue_for_session(&self, _session_id: String) -> FarmBoxFuture<'_, Option<Issue>> {
-            Box::pin(async { None })
-        }
+    async fn close_test_game(ctx: &Context, game: &Game) {
+        game.close().await;
+        ctx.task.shutdown(Duration::from_secs(2)).await;
+        ctx.service.close().await;
     }
 
     fn working_phase(since: i64) -> Phase {
@@ -868,11 +795,10 @@ mod tests {
         s
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn workspace_sessions_are_filtered_from_station_agents_streak_and_full_house() {
         let home = tempfile::tempdir().unwrap();
-        let host = FakeFarmHost::new(system_clock());
-        let game = Game::open_with_host(home.path(), host.clone()).await;
+        let (ctx, game) = open_test_game(home.path(), system_clock()).await;
 
         game.record(LedgerEntry::Harvested(LedgerEntryHarvested {
             at: 0,
@@ -916,16 +842,15 @@ mod tests {
         assert_eq!(progress.counts.get("full_house"), None, "workspace sessions triggered FULL_HOUSE");
         assert_eq!(game.asked(), 0, "workspace report triggered commit count");
 
-        let effects_before = host.effect_count();
+        let effects_before = ctx.live.farm_effect_seq();
         game.on_session_reported(&real, Outcome::Failed);
         let progress = game.progress();
         assert_eq!(progress.streak, 0);
         assert_eq!(progress.agents.get("backend").map(|t| t.failed), Some(1));
         assert_eq!(game.asked(), 1);
-        assert!(host.effect_count() > effects_before);
+        assert!(ctx.live.farm_effect_seq() > effects_before);
 
-        game.close().await;
-        host.shutdown().await;
+        close_test_game(&ctx, &game).await;
     }
 
     #[tokio::test(start_paused = true)]
@@ -986,12 +911,11 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn want_station_window_uses_injected_clock_without_sleeping() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-        let host = FakeFarmHost::new(clock.clone());
-        let game = Game::open_with_host(home.path(), host.clone()).await;
+        let (ctx, game) = open_test_game(home.path(), clock.clone()).await;
 
         game.want(4);
         let at_inside = clock.advance(Duration::from_millis((WANT_STATION_FOR_MS - 1) as u64));
@@ -1010,16 +934,14 @@ mod tests {
             "expired station wish must not be applied"
         );
 
-        game.close().await;
-        host.shutdown().await;
+        close_test_game(&ctx, &game).await;
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn seed_doing_and_leave_manage_farm_plays_inside_game() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-        let host = FakeFarmHost::new(clock);
-        let game = Game::open_with_host(home.path(), host.clone()).await;
+        let (ctx, game) = open_test_game(home.path(), clock).await;
 
         let w1 = issue_worker("w1", "i1", true, 100);
         let w2 = issue_worker("w2", "i2", false, 101);
@@ -1056,16 +978,14 @@ mod tests {
         assert!(!game.plays_snapshot().contains_key("w1"));
         assert!(game.plays_snapshot().contains_key("w2"));
 
-        game.close().await;
-        host.shutdown().await;
+        close_test_game(&ctx, &game).await;
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn on_session_left_records_harvested_only_for_merged_hired_workers_with_commits() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-        let host = FakeFarmHost::new(clock);
-        let game = Game::open_with_host(home.path(), host.clone()).await;
+        let (ctx, game) = open_test_game(home.path(), clock).await;
 
         let w1 = issue_worker("w1", "i1", false, 100);
         let w2 = issue_worker("w2", "i2", false, 101);
@@ -1087,7 +1007,6 @@ mod tests {
         assert!(progress.coins >= progress::harvest_coins(2, 1));
         assert_eq!(progress.agents.get("backend").map(|t| t.harvested), Some(1));
 
-        game.close().await;
-        host.shutdown().await;
+        close_test_game(&ctx, &game).await;
     }
 }

@@ -63,39 +63,41 @@ fn to_protocol_items(projection: &InboxProjection) -> Vec<InboxItem> {
 }
 
 fn alert_to_item(alert: InboxAlert) -> InboxItem {
-    let kind = match alert.kind {
-        InboxAlertKind::BudgetReached => InboxKind::BudgetReached,
-        InboxAlertKind::Mention => InboxKind::Mention,
-    };
     let body_text = if !alert.message.is_empty() { alert.message } else { alert.title.clone() };
     let who = "runtime".to_string();
-    let words = match kind {
-        InboxKind::BudgetReached => {
+    let (kind, words) = match alert.kind {
+        InboxAlertKind::BudgetReached => {
             let title = if alert.title.is_empty() {
                 "Session budget reached".to_string()
             } else {
                 alert.title
             };
             let tray = if body_text.is_empty() { title.clone() } else { body_text.clone() };
-            InboxWords {
-                label: "budget_reached".to_string(),
-                title,
-                body: body_text.clone(),
-                tray,
-            }
+            (
+                InboxKind::BudgetReached,
+                InboxWords {
+                    label: "budget_reached".to_string(),
+                    title,
+                    body: body_text.clone(),
+                    tray,
+                },
+            )
         }
-        _ => {
+        InboxAlertKind::Mention => {
             let title = if alert.title.is_empty() {
                 t("server.inbox.item.mention.title", &[("who", who.clone().into())])
             } else {
                 alert.title
             };
-            InboxWords {
-                label: t("server.inbox.item.mention.label", &[]),
-                title,
-                body: body_text.clone(),
-                tray: String::new(),
-            }
+            (
+                InboxKind::Mention,
+                InboxWords {
+                    label: t("server.inbox.item.mention.label", &[]),
+                    title,
+                    body: body_text.clone(),
+                    tray: String::new(),
+                },
+            )
         }
     };
     InboxItem {

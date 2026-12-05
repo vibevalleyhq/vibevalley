@@ -67,15 +67,7 @@ pub(super) async fn tool_note_list(tools: &ToolRegistry, _home: Option<&Path>, _
     let issue = non_empty_trimmed(args.issue).map(|i| issue_ref(&i));
     let all_notes = list_notes(tools, args.channel, issue, args.note_type, args.parent_id).await.tool_api()?;
     let (notes, meta) = paginate_vec(all_notes, args.page, 50, 200);
-    ok_json(&json!({
-        "total": meta.total,
-        "count": meta.count,
-        "offset": meta.offset,
-        "limit": meta.limit,
-        "hasMore": meta.has_more,
-        "nextOffset": meta.next_offset,
-        "notes": notes,
-    }))
+    ok_json(&meta.to_envelope("notes", notes))
 }
 
 pub(super) async fn tool_note_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteGetInput) -> ToolResult {
@@ -166,17 +158,10 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
     if let Some(pfx) = prefix {
         let listed = tools.note.list_files(&NoteFileListRequest { id, prefix: Some(pfx) }).await.tool_api()?;
         let (files, meta) = paginate_vec(listed.files, args.page, 100, 500);
-        return ok_json(&json!({
-            "noteId": listed.note_id,
-            "seq": listed.seq,
-            "total": meta.total,
-            "count": meta.count,
-            "offset": meta.offset,
-            "limit": meta.limit,
-            "hasMore": meta.has_more,
-            "nextOffset": meta.next_offset,
-            "files": files,
-        }));
+        let mut body = meta.to_envelope("files", files);
+        body["noteId"] = json!(listed.note_id);
+        body["seq"] = json!(listed.seq);
+        return ok_json(&body);
     }
 
     let (target_path, note_meta) = match path {
@@ -225,18 +210,9 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
         export_root: home,
         export_to_path: args.export_to_path,
         base_meta: BinaryReadMeta {
-            id: file.note_id.clone(),
-            mime: file.mime.clone(),
-            size: file.size as u64,
-            name: None,
             path: Some(file.path.clone()),
             hash: Some(file.hash.clone()),
-            exported_path: None,
-            width: None,
-            height: None,
-            note_type: None,
-            seq: None,
-            version: None,
+            ..BinaryReadMeta::new(file.note_id.clone(), file.mime.clone(), file.size as u64)
         },
         image_extra_meta: extra_meta,
     })
@@ -413,16 +389,9 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
             let list = tools.note.suggestions(&id).await.tool_api()?;
             let open_count = list.iter().filter(|s| s.status == SuggestionStatus::Open).count();
             let (suggestions, meta) = paginate_vec(list, args.page, 50, 200);
-            ok_json(&json!({
-                "total": meta.total,
-                "count": meta.count,
-                "offset": meta.offset,
-                "limit": meta.limit,
-                "hasMore": meta.has_more,
-                "nextOffset": meta.next_offset,
-                "openCount": open_count,
-                "suggestions": suggestions,
-            }))
+            let mut body = meta.to_envelope("suggestions", suggestions);
+            body["openCount"] = json!(open_count);
+            ok_json(&body)
         }
         SuggestAction::Accept | SuggestAction::Reject => {
             let suggestion = non_empty_trimmed(args.suggestion_id).ok_or("vv_note_suggest accept/reject requires a non-empty suggestionId")?;
@@ -533,6 +502,7 @@ ext_shared_tool! {
     tool_base_upsert_row(BaseUpsertRowRequest) => base_upsert_row,
     tool_base_run_agent_column(BaseRunAgentColumnRequest) => base_run_agent_column,
     tool_note_asset_import(NoteAssetImportRequest) => import_note_asset,
+    tool_note_cover_set(NoteCoverSetRequest) => set_note_cover,
 }
 
 pub(super) async fn tool_canvas_presence(
@@ -553,11 +523,4 @@ pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>,
         None => None,
     };
     api_json(create_base_with_links(tools, &ToolCaller::external(None).maker(), req, issue).await)
-}
-
-pub(super) async fn tool_note_cover_set(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCoverSetRequest) -> ToolResult {
-    match set_note_cover(tools, &ToolCaller::external(None), tool_name, req).await? {
-        Some(cover) => ok_json(&cover),
-        None => ok_json(&json!({ "cleared": true, "cover": null })),
-    }
 }
