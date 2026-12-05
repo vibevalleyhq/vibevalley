@@ -10,14 +10,16 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
+use super::delegation_protocol::{InboundEvent, OutboundFrame, decode_inbound};
 use super::error::Limit;
-use super::frame;
+use super::frame::{self, VideoSource};
 use super::live::{
     Append, AppendStatus, Attach, Attached, AudioContext, BinaryProtocol, ChunkRef, ClientContext, ClientEvent, DecodeError, Delegation, EndStatus, Endpoint,
     ExecutionMode, ID_BYTES, INSTRUCTIONS_CHARS, InputAudio, InputFormat, ItemKind, LiveFrame, MediaConfig, MediaConfigured, MemoryScope, OutputAudio,
     OutputFormat, PERSONA_PROMPT_CHARS, Patch, Persona, PlaybackMode, ResponseCreate, ServerEvent, SessionPatch, Tool, ToolCall, ToolOutputItem, TurnRef,
     action_of, decode,
 };
+use super::modalities::{AudioProfile, VideoStreamConfig};
 use super::model::LiveModel;
 
 /// How long setup may take before the caller gives up.
@@ -66,6 +68,8 @@ impl Setup {
                 bitrate: None,
             }),
             playback: Some(PlaybackMode::Client),
+            profile: None,
+            video_stream: None,
         };
         setup
     }
@@ -82,6 +86,8 @@ impl Setup {
                 bitrate: None,
             }),
             playback: Some(PlaybackMode::Server),
+            profile: None,
+            video_stream: None,
         };
         setup
     }
@@ -106,13 +112,6 @@ impl Setup {
         Ok(self)
     }
 
-    pub fn with_async_tool(mut self, name: impl Into<String>, description: impl Into<String>, parameters: &impl serde::Serialize) -> Result<Self, Limit> {
-        let tool =
-            Tool::function(name, description, parameters, ExecutionMode::AsyncEffect).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;
-        self.session.tools.get_or_insert_with(Vec::new).push(tool);
-        Ok(self)
-    }
-
     pub fn with_voice(mut self, voice_name: impl Into<String>) -> Self {
         self.voice = Some(voice_name.into());
         self
@@ -130,6 +129,21 @@ impl Setup {
 
     pub fn with_client_delegation(mut self) -> Self {
         self.attach.delegation = Delegation::Client;
+        self
+    }
+
+    pub fn with_server_delegation(mut self) -> Self {
+        self.attach.delegation = Delegation::Server;
+        self
+    }
+
+    pub fn with_audio_profile(mut self, profile: AudioProfile) -> Self {
+        self.media.profile = Some(profile);
+        self
+    }
+
+    pub fn with_video_stream(mut self, video: VideoStreamConfig) -> Self {
+        self.media.video_stream = Some(video);
         self
     }
 
@@ -169,6 +183,8 @@ pub enum Effect {
         call_id: String,
         reason: Option<String>,
     },
+    /// Decoded client-delegation frame routed on the same live WebSocket for [`super::DelegationBridge`].
+    DelegationEvent(InboundEvent),
     InputTranscript {
         text: String,
         turn: Option<String>,
@@ -493,13 +509,25 @@ impl Session {
     pub fn on_text(&mut self, raw: &str) -> Result<Vec<Effect>, SessionError> {
         let event = decode(raw)?;
         if event == ServerEvent::Unknown {
+            if self.setup.attach.delegation == Delegation::Client && self.phase != Phase::Closed {
+                match decode_inbound(raw) {
+                    Ok(InboundEvent::Other) => {}
+                    Ok(ev) => return Ok(vec![Effect::DelegationEvent(ev)]),
+                    Err(e) => return Err(protocol(e.to_string())),
+                }
+            }
             tracing::debug!(
                 action = action_of(raw).as_deref().unwrap_or("?"),
                 "MOSS frame this client does not know; ignored"
             );
             return Ok(Vec::new());
         }
-        self.on_event(event)
+        let forward_live_error = self.setup.attach.delegation == Delegation::Client && self.phase == Phase::Live && matches!(event, ServerEvent::Error { .. });
+        let mut effects = self.on_event(event)?;
+        if forward_live_error && let Ok(ev @ InboundEvent::Error { .. }) = decode_inbound(raw) {
+            effects.push(Effect::DelegationEvent(ev));
+        }
+        Ok(effects)
     }
 
     pub(crate) fn on_event(&mut self, event: ServerEvent) -> Result<Vec<Effect>, SessionError> {
@@ -650,6 +678,81 @@ impl Session {
         Ok(LiveFrame(frame))
     }
 
+    /// Encodes a validated client-delegation frame from [`super::DelegationBridge`] onto this live session.
+    pub fn send_delegation_frame(&mut self, frame: OutboundFrame) -> Result<LiveFrame, SessionError> {
+        if self.phase != Phase::Live {
+            return Err(SessionError::NotLive);
+        }
+        let event = match frame {
+            OutboundFrame::ThinkingAppend {
+                event_id,
+                delegation_id,
+                content,
+                status,
+            } => ClientEvent::AppendThinking(Append {
+                content,
+                delegation_id: Some(delegation_id),
+                event_id: Some(event_id),
+                status: Some(status),
+            }),
+            OutboundFrame::CommentaryAppend {
+                event_id,
+                delegation_id,
+                content,
+                status,
+            } => ClientEvent::AppendCommentary(Append {
+                content,
+                delegation_id: Some(delegation_id),
+                event_id: Some(event_id),
+                status: Some(status),
+            }),
+            OutboundFrame::InstructionsAppend {
+                event_id,
+                delegation_id,
+                content,
+                status,
+            } => ClientEvent::AppendInstructions(Append {
+                content,
+                delegation_id,
+                event_id: Some(event_id),
+                status,
+            }),
+            OutboundFrame::DelegationCancel { delegation_id } => ClientEvent::DelegationCancel { delegation_id },
+            OutboundFrame::AttachSession { .. } => {
+                return Err(protocol("attach_session is managed by Session::new"));
+            }
+        };
+        event.check()?;
+        Ok(LiveFrame(event))
+    }
+
+    /// True once `media.configured` confirmed a realtime video stream configuration.
+    pub fn video_stream_negotiated(&self) -> bool {
+        self.media.video_stream.is_some()
+    }
+
+    /// Toggles camera or screen-share uplink; refuses enabling until `media.configured` confirms `video_stream`.
+    pub fn set_video_state(&mut self, source: VideoSource, enabled: bool) -> Result<LiveFrame, SessionError> {
+        if self.phase != Phase::Live {
+            return Err(SessionError::NotLive);
+        }
+        if enabled && self.media.video_stream.is_none() {
+            return Err(SessionError::Refused("video_stream was not negotiated in media.configured".to_owned()));
+        }
+        Ok(LiveFrame(ClientEvent::VideoState { source, enabled }))
+    }
+
+    /// Selects the active video stream focus; requires a negotiated `video_stream`.
+    pub fn set_video_stream_focus(&mut self, source: VideoSource) -> Result<LiveFrame, SessionError> {
+        if self.phase != Phase::Live {
+            return Err(SessionError::NotLive);
+        }
+        if self.media.video_stream.is_none() {
+            return Err(SessionError::Refused("video_stream was not negotiated in media.configured".to_owned()));
+        }
+        Ok(LiveFrame(ClientEvent::VideoStreamFocus { source }))
+    }
+
     /// The answer to a call from [`Effect::ToolCall`]; `None` when MOSS already cancelled it.
     /// `response.create` follows by itself once MOSS confirms the item.
     pub fn tool_output(&mut self, call_id: &str, output: impl Into<String>) -> Result<Option<LiveFrame>, SessionError> {
@@ -684,6 +787,19 @@ impl Session {
             )));
         }
         self.resumed = self.setup.attach.session_id.as_deref() == Some(data.session_id.as_str());
+        if self.setup.attach.delegation == Delegation::Client {
+            out.push(Effect::DelegationEvent(InboundEvent::SessionAttached {
+                session_id: data.session_id.clone(),
+                delegation: "client".to_owned(),
+                memory_scope: Some(
+                    match data.memory_scope {
+                        MemoryScope::Session => "session",
+                        MemoryScope::User => "user",
+                    }
+                    .to_owned(),
+                ),
+            }));
+        }
         self.session_id = Some(data.session_id);
         match &self.setup.voice {
             Some(voice) => {
@@ -831,7 +947,7 @@ mod tests {
         Setup::call(LiveModel::Live)
             .with_persona("小谷", "p")
             .with_instructions("i".repeat(100))
-            .with_async_tool("ask_orchestrator", "ask", &json!({ "type": "object" }))
+            .with_sync_tool("get_workspace_status", "status", &json!({ "type": "object" }))
             .unwrap()
     }
 
@@ -995,7 +1111,7 @@ mod tests {
     #[test]
     fn a_tool_call_runs_once_and_its_answer_is_confirmed_before_the_reply() {
         let mut s = live(setup(), json!({}));
-        let call = json!({ "call_id": "c1", "name": "ask_orchestrator", "arguments": "{\"question\":\"几张工单\"}" });
+        let call = json!({ "call_id": "c1", "name": "get_workspace_status", "arguments": "{\"question\":\"几张工单\"}" });
         let out = feed(&mut s, json!({ "action": "response.function_call_arguments.done", "data": call }));
         let [Effect::ToolCall(call_seen)] = &out[..] else { panic!("no tool call") };
         assert_eq!(call_seen.arguments::<Value>().unwrap()["question"], "几张工单");
@@ -1137,5 +1253,104 @@ mod tests {
         assert_eq!(wire(&first)["session_id"], "s1");
         feed(&mut again, json!({ "action": "session_attached", "data": { "session_id": "s1" } }));
         assert!(again.resumed());
+    }
+
+    #[test]
+    fn client_delegation_routes_events_and_outbound_frames_on_single_session() {
+        let setup = Setup::call(LiveModel::Live).with_client_delegation();
+        let (mut s, first) = Session::new(setup).unwrap();
+        assert_eq!(wire(&first)["delegation"]["type"], "client");
+
+        let attached_effects = feed(
+            &mut s,
+            json!({ "action": "session_attached", "data": { "session_id": "s-del", "memory_scope": "session", "delegation": "client" } }),
+        );
+        assert!(attached_effects.iter().any(|e| matches!(
+            e,
+            Effect::DelegationEvent(InboundEvent::SessionAttached { session_id, delegation, .. })
+                if session_id == "s-del" && delegation == "client"
+        )));
+        feed(&mut s, json!({ "action": "session.updated", "data": { "error": "" } }));
+        feed(&mut s, json!({ "action": "media.configured", "data": {} }));
+        assert!(s.is_live());
+
+        let created = feed(
+            &mut s,
+            json!({
+                "action": "session.delegation.created",
+                "data": {
+                    "delegation": { "id": "d-1", "target": "client" },
+                    "objective": "inspect repo status",
+                    "purpose": "task",
+                    "context": [{ "role": "user", "content": "check repo" }]
+                }
+            }),
+        );
+        assert!(matches!(
+            &created[..],
+            [Effect::DelegationEvent(InboundEvent::DelegationCreated(d))] if d.delegation_id == "d-1"
+        ));
+
+        let thinking = s
+            .send_delegation_frame(OutboundFrame::ThinkingAppend {
+                event_id: "ev-t1".into(),
+                delegation_id: "d-1".into(),
+                content: "running git status".into(),
+                status: AppendStatus::InProgress,
+            })
+            .unwrap();
+        assert_eq!(wire(&thinking)["action"], "session.thinking.append");
+        assert_eq!(wire(&thinking)["delegation_id"], "d-1");
+
+        let acked = feed(
+            &mut s,
+            json!({ "action": "session.thinking.appended", "data": { "client_event_id": "ev-t1", "delegation_id": "d-1" } }),
+        );
+        assert!(matches!(
+            &acked[..],
+            [Effect::DelegationEvent(InboundEvent::ThinkingAppended { client_event_id: Some(id), .. })] if id == "ev-t1"
+        ));
+
+        let cancelled = feed(
+            &mut s,
+            json!({ "action": "session.delegation.cancelled", "data": { "delegation_id": "d-1", "reason": "user_cancelled" } }),
+        );
+        assert!(matches!(
+            &cancelled[..],
+            [Effect::DelegationEvent(InboundEvent::DelegationCancelled { delegation_id, .. })] if delegation_id == "d-1"
+        ));
+    }
+
+    #[test]
+    fn video_state_refuses_enable_until_media_configured_confirms_video_stream() {
+        let mut s = live(setup(), json!({}));
+        assert!(!s.video_stream_negotiated());
+        assert!(matches!(s.set_video_state(VideoSource::Camera, true), Err(SessionError::Refused(_))));
+        assert!(matches!(s.set_video_stream_focus(VideoSource::Screen), Err(SessionError::Refused(_))));
+        // Turning video off is always allowed even without negotiated stream.
+        assert_eq!(
+            wire(&s.set_video_state(VideoSource::Camera, false).unwrap()),
+            json!({ "action": "video.state", "source": "camera", "enabled": false })
+        );
+
+        let mut with_video = live(
+            setup().with_video_stream(VideoStreamConfig {
+                codec: crate::moss::VideoCodec::H264,
+                width: Some(1280),
+                height: Some(720),
+                fps: Some(1),
+                bitrate: None,
+            }),
+            json!({ "video_stream": { "codec": "h264", "fps": 1, "width": 1280, "height": 720 } }),
+        );
+        assert!(with_video.video_stream_negotiated());
+        assert_eq!(
+            wire(&with_video.set_video_state(VideoSource::Screen, true).unwrap()),
+            json!({ "action": "video.state", "source": "screen", "enabled": true })
+        );
+        assert_eq!(
+            wire(&with_video.set_video_stream_focus(VideoSource::Screen).unwrap()),
+            json!({ "action": "video.stream_focus", "source": "screen" })
+        );
     }
 }

@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 
 use super::error::{Limit, codes};
+use super::frame::VideoSource;
+use super::modalities::{AudioProfile, VideoStreamConfig};
 use super::model::{LIVE_URL, LiveModel};
 
 /// Our cap on one inbound text frame; MOSS transcripts top out near 16 000 characters.
@@ -337,6 +339,10 @@ pub(crate) struct MediaConfig {
     pub input_audio: Option<InputAudio>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playback: Option<PlaybackMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<AudioProfile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video_stream: Option<VideoStreamConfig>,
 }
 
 impl MediaConfig {
@@ -346,6 +352,9 @@ impl MediaConfig {
         }
         if let Some(i) = &self.input_audio {
             i.check()?;
+        }
+        if let Some(v) = &self.video_stream {
+            v.check()?;
         }
         Ok(())
     }
@@ -477,8 +486,18 @@ pub(crate) enum ClientEvent {
     ToolOutput { item: ToolOutputItem },
     #[serde(rename = "response.create")]
     ResponseCreate { response: ResponseCreate },
+    #[serde(rename = "session.thinking.append")]
+    AppendThinking(Append),
     #[serde(rename = "session.commentary.append")]
     AppendCommentary(Append),
+    #[serde(rename = "session.instructions.append")]
+    AppendInstructions(Append),
+    #[serde(rename = "session.delegation.cancel")]
+    DelegationCancel { delegation_id: String },
+    #[serde(rename = "video.state")]
+    VideoState { source: VideoSource, enabled: bool },
+    #[serde(rename = "video.stream_focus")]
+    VideoStreamFocus { source: VideoSource },
 }
 
 impl ClientEvent {
@@ -493,7 +512,8 @@ impl ClientEvent {
             Self::SessionUpdate { session } => session.check(),
             Self::MediaConfigure(m) => m.check(),
             Self::ClientContext { context } => Limit::chars("time_zone", &context.time_zone, 1, 64),
-            Self::AppendCommentary(a) => a.check(),
+            Self::AppendThinking(a) | Self::AppendCommentary(a) | Self::AppendInstructions(a) => a.check(),
+            Self::DelegationCancel { delegation_id } => Limit::bytes("delegation_id", delegation_id.len(), ID_BYTES),
             Self::Attach(_)
             | Self::MediaMode { .. }
             | Self::MicState { .. }
@@ -501,7 +521,9 @@ impl ClientEvent {
             | Self::PlaybackCompleted(_)
             | Self::PlaybackStopped { .. }
             | Self::ToolOutput { .. }
-            | Self::ResponseCreate { .. } => Ok(()),
+            | Self::ResponseCreate { .. }
+            | Self::VideoState { .. }
+            | Self::VideoStreamFocus { .. } => Ok(()),
         }
     }
 }
@@ -585,6 +607,10 @@ pub(crate) struct MediaConfigured {
     pub input_audio: Option<InputAudio>,
     #[serde(default)]
     pub playback: Option<PlaybackMode>,
+    #[serde(default)]
+    pub profile: Option<AudioProfile>,
+    #[serde(default)]
+    pub video_stream: Option<VideoStreamConfig>,
     #[serde(default, deserialize_with = "problem")]
     pub error: Option<String>,
 }
@@ -972,7 +998,7 @@ mod tests {
 
     #[test]
     fn session_update_keeps_resets_or_sets_each_field() {
-        let tool = Tool::function("ask_orchestrator", "ask", &json!({ "type": "object" }), ExecutionMode::AsyncQuery)
+        let tool = Tool::function("lookup_status", "lookup", &json!({ "type": "object" }), ExecutionMode::AsyncQuery)
             .unwrap()
             .read_only();
         let set = SessionPatch {
@@ -989,7 +1015,7 @@ mod tests {
             json!({ "action": "session.update", "session": {
                 "persona": { "name": "小谷", "prompt": "p" },
                 "instructions": "i",
-                "tools": [{ "type": "function", "name": "ask_orchestrator", "description": "ask",
+                "tools": [{ "type": "function", "name": "lookup_status", "description": "lookup",
                     "parameters": { "type": "object" }, "execution_mode": "async_query", "read_only": true }],
             } })
         );
