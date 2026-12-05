@@ -2078,7 +2078,7 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
   // Advance clock while active and verify the group timer updates live.
   await clock.fastForward(5_000);
   await host.pump(app);
-  expect(app.texts()).toContain("4.0s");
+  expect(app.texts()).toContain("4s");
 
   // Finish running command, push updated steps, and mark session resting -> timer stops ticking.
   const liveStep4Done = { ...liveStep4, ok: true, output: "checks ok" };
@@ -2250,11 +2250,11 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
   await host.pump(app);
 
   expect(app.texts()).toContain("3/3");
-  expect(app.texts()).toContain("5.0s");
+  expect(app.texts()).toContain("5s");
   await clock.fastForward(5_000);
   await host.pump(app);
-  expect(app.texts()).toContain("5.0s");
-  expect(app.texts()).not.toContain("10.0s");
+  expect(app.texts()).toContain("5s");
+  expect(app.texts()).not.toContain("10s");
 
   // Expanding an update_steps tool call inside the activity cluster renders the checklist instead of raw JSON.
   await app.press("id:chat-activity-toggle-g:2");

@@ -11,7 +11,6 @@ import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
 import { ContextMenu } from "../../design/Menu";
-import { motionClass } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
 import { api, background } from "../../infra/api";
@@ -20,7 +19,7 @@ import { act } from "../../infra/bridge";
 import { coreBridge, richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
-  formatDurationMs,
+  formatHumanDuration,
   thinkingPreview,
   type ActivitySummary,
   type ChatFeedItem,
@@ -188,17 +187,25 @@ function useExpandState(
   return [read, write];
 }
 
-function DurationPill(props: { durationMs?: number | undefined }) {
-  const duration = computed(() => formatDurationMs(props.durationMs));
+function DisclosureChevron(props: { open: boolean }) {
   return (
-    <If when={duration()}>
-      {(dur) => (
-        <View class="shrink-0 rounded-full border border-line bg-page px-1.5 py-px">
-          <Text class="text-2xs text-muted tabular-nums">{dur()}</Text>
-        </View>
-      )}
-    </If>
+    <View class="size-3 shrink-0 items-center justify-center">
+      <Icon name={props.open ? "choose" : "expand"} size={10} tone="muted" />
+    </View>
   );
+}
+
+function normalizeThinkingText(raw: string): string {
+  return raw
+    .replace(/\r\n/gu, "\n")
+    .replace(/[ \t]+\n/gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
+}
+
+function DurationPill(props: { durationMs?: number | undefined }) {
+  const duration = computed(() => formatHumanDuration(props.durationMs));
+  return <If when={duration()}>{(dur) => <Text class="shrink-0 text-2xs text-faint tabular-nums">{dur()}</Text>}</If>;
 }
 
 export function LiveDurationPill(props: { startedAt: number }) {
@@ -277,12 +284,7 @@ export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; re
         onPress={() => toggled.set(!open())}
         class="min-h-7.5 flex-row items-center gap-1.5 px-2.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <View
-          class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-          style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}
-        >
-          <Icon name="expand" size={10} tone="muted" />
-        </View>
+        <DisclosureChevron open={open()} />
         <If
           when={active()}
           else={
@@ -340,6 +342,7 @@ export function ThinkingBlock(props: {
   const autoOpen = computed(() => props.running === true);
   const open = computed(() => toggled() ?? autoOpen());
   const preview = computed(() => thinkingPreview(props.step.text));
+  const bodyText = computed(() => normalizeThinkingText(props.step.text));
   const embedded = () => props.embedded === true;
   return (
     <View testID="chat-thinking" class="bg-transparent">
@@ -350,20 +353,15 @@ export function ThinkingBlock(props: {
         onPress={() => setToggled(!open())}
         class={
           embedded()
-            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-            : "min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            ? "min-h-6 flex-row items-center gap-1 rounded-sm py-0.5 pr-2 pl-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            : "min-h-7 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
-        <View
-          class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-          style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}
-        >
-          <Icon name="expand" size={10} tone="muted" />
-        </View>
+        <DisclosureChevron open={open()} />
         <Icon name="idea" size={embedded() ? 11 : 12} tone={props.running === true ? "water" : "muted"} />
         <Text class={`shrink-0 text-xs font-medium ${props.running === true ? "text-water" : "text-muted"}`}>{t("web.shell.chat.thinking")}</Text>
         <If when={!open() && preview().length > 0}>
-          <Text class="min-w-0 flex-1 truncate text-xs text-faint">{preview()}</Text>
+          <Text class="min-w-0 flex-1 truncate pl-1 text-xs text-faint">{preview()}</Text>
         </If>
         <If when={open() || preview().length === 0}>
           <View class="flex-1" />
@@ -372,10 +370,10 @@ export function ThinkingBlock(props: {
           <LiveDurationPill startedAt={props.step.time} />
         </If>
       </View>
-      <If when={open()}>
-        <View class={embedded() ? "mr-2 mb-1 ml-5 flex-row items-start gap-1.5" : "ml-2.5 flex-row items-start gap-1.5 border-l border-line py-1 pr-2 pl-2.5"}>
-          <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{props.step.text.trim()}</Text>
-          <CopyTextButton text={props.step.text.trim()} />
+      <If when={open() && bodyText().length > 0}>
+        <View class={embedded() ? "flex-row items-start gap-1 pr-1 pb-1 pl-5" : "ml-2 flex-row items-start gap-1 border-l border-line py-0.5 pr-1 pl-2.5"}>
+          <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{bodyText()}</Text>
+          <CopyTextButton text={bodyText()} />
         </View>
       </If>
     </View>
@@ -503,12 +501,7 @@ export function ToolCallCard(props: {
           onPress={() => setToggled(!open())}
           class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         >
-          <View
-            class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-            style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}
-          >
-            <Icon name="expand" size={10} tone="muted" />
-          </View>
+          <DisclosureChevron open={open()} />
           <Icon
             name={todo() !== undefined ? "ticked" : plan() !== undefined ? "log" : actionIconFor(props.step.action)}
             size={embedded() ? 12 : 14}
@@ -785,12 +778,7 @@ export function ActivityGroup(props: {
         onPress={() => setToggled(!open())}
         class="min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <View
-          class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-          style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}
-        >
-          <Icon name="expand" size={10} tone="muted" />
-        </View>
+        <DisclosureChevron open={open()} />
         <If
           when={running()}
           else={
@@ -983,12 +971,7 @@ export function SubagentGroup(props: {
         onPress={() => setToggled(!open())}
         class="min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <View
-          class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-          style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}
-        >
-          <Icon name="expand" size={10} tone="muted" />
-        </View>
+        <DisclosureChevron open={open()} />
         <Icon name="agents" size={14} tone={failed() ? "berry" : running() ? "water" : "faint"} />
         <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${failed() ? "text-berry" : running() ? "text-ink" : "text-muted"}`}>{title()}</Text>
         <View class="shrink-0 flex-row items-center gap-1.5">

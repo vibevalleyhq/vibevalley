@@ -102,8 +102,10 @@ impl TerminationHook {
 
 extern "C" fn reply_terminate_yes(_timer: *mut c_void, _info: *mut c_void) {
     let Some(mtm) = MainThreadMarker::new() else {
+        tracing::warn!("reply_terminate_yes fired off main thread");
         return;
     };
+    tracing::info!("desktop deferred termination replying YES to AppKit");
     let app = NSApplication::sharedApplication(mtm);
     // SAFETY: Called on the main `CFRunLoop` in response to `NSTerminateLater`.
     unsafe {
@@ -124,21 +126,31 @@ fn schedule_reply_terminate_yes() {
             CFRunLoopAddTimer(main_rl, timer, kCFRunLoopCommonModes);
             CFRunLoopWakeUp(main_rl);
             CFRelease(timer.cast_const());
+        } else {
+            tracing::error!(
+                main_rl_null = main_rl.is_null(),
+                timer_null = timer.is_null(),
+                "failed to schedule CFRunLoopTimer for deferred termination reply"
+            );
         }
     }
 }
 
 extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
     let Some(hook) = HOOK.get() else {
+        tracing::info!("applicationShouldTerminate called without hook; terminating immediately");
         return NS_TERMINATE_NOW;
     };
+    let prev_state = hook.state.load(Ordering::SeqCst);
     let decision = hook.decide(|budget, fut| {
         v_core::rt::current_or_global_handle().spawn(async move {
-            if v_core::task::timeout(budget, fut).await.is_err() {
-                tracing::warn!(
+            let started = std::time::Instant::now();
+            match v_core::task::timeout(budget, fut).await {
+                Ok(()) => tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "desktop server shutdown drained cleanly"),
+                Err(_) => tracing::warn!(
                     budget_secs = budget.as_secs(),
                     "desktop deferred termination timed out waiting for server shutdown"
-                );
+                ),
             }
             if let Some(hook) = HOOK.get() {
                 hook.state.store(STATE_DONE, Ordering::SeqCst);
@@ -146,6 +158,7 @@ extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, 
             schedule_reply_terminate_yes();
         });
     });
+    tracing::info!(prev_state, ?decision, "applicationShouldTerminate decided");
     match decision {
         Decision::TerminateNow => NS_TERMINATE_NOW,
         Decision::TerminateLater => {

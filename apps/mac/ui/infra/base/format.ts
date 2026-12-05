@@ -39,6 +39,19 @@ export function formatDurationMs(ms: number | undefined): string | undefined {
   return `${minutes}m ${seconds}s`;
 }
 
+/**
+ * Human-readable duration for conversational UI: hides sub-second timings that people
+ * cannot perceive and rounds to whole seconds (`4s`, `1m`, `1m 12s`) without decimals.
+ */
+export function formatHumanDuration(ms: number | undefined): string | undefined {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 1_000) return undefined;
+  const totalSeconds = Math.round(ms / 1_000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+}
+
 export function tookText(ms: number) {
   const s = Math.round(ms / 1000);
   if (s < 60) return t("web.base.time.seconds", { s });

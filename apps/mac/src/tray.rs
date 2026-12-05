@@ -78,10 +78,14 @@ pub fn install(cx: &mut App) {
         while let Some(event) = rx.recv().await {
             cx.update(|cx| match event {
                 TrayEvent::Open => {
+                    tracing::info!("tray menu: open requested");
                     crate::ensure_main_window(cx);
                     cx.activate(true);
                 }
-                TrayEvent::Quit => cx.quit(),
+                TrayEvent::Quit => {
+                    tracing::info!("tray menu: quit requested");
+                    cx.quit();
+                }
             });
         }
     })

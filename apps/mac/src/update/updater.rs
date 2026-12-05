@@ -662,14 +662,22 @@ pub fn host_call(op: UpdateOp, reply: crate::host_types::Replier, cx: &mut App) 
         }
         // Restarts into the new version.
         UpdateOp::Install => {
+            tracing::info!("update install requested");
             let handle = v_core::rt::current_or_global_handle().spawn(async move { updater.swap(true).await });
             cx.spawn(async move |cx| match handle.await {
                 Ok(Ok(())) => {
+                    tracing::info!("update swap succeeded; requesting app quit for relaunch");
                     reply.send(Envelope::answer::<host_ops::UpdateInstall>(()));
                     cx.update(|cx| cx.quit());
                 }
-                Ok(Err(why)) => reply.send(refusal(BizCode::Refused, why)),
-                Err(_) => reply.send(refusal(BizCode::Refused, "update install task failed")),
+                Ok(Err(why)) => {
+                    tracing::warn!(error = %why, "update swap refused");
+                    reply.send(refusal(BizCode::Refused, why));
+                }
+                Err(err) => {
+                    tracing::error!(error = %err, "update install task panicked or cancelled");
+                    reply.send(refusal(BizCode::Refused, "update install task failed"));
+                }
             })
             .detach();
         }

@@ -10,7 +10,7 @@ import { mix } from "../../design/tone";
 import { useNow, variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import {
-  formatDurationMs,
+  formatHumanDuration,
   formatTokens,
   formatUsd,
   type ChatPhase,
@@ -511,7 +511,7 @@ export function ChatFeed(props: {
                     <If when={variant(single().step, "type", "llm/usage")?.tokens?.costMicros}>
                       {(cost) => (
                         <View testID={`chat-turn-cost-${single().step.seq}`} class="flex-row items-center justify-end gap-2">
-                          <If when={formatDurationMs(props.turnDurations?.get(single().step.seq))}>
+                          <If when={formatHumanDuration(props.turnDurations?.get(single().step.seq))}>
                             {(dur) => (
                               <Text testID={`chat-turn-duration-${single().step.seq}`} class="text-2xs text-faint tabular-nums">
                                 {t("web.shell.chat.turnDuration", { duration: dur() })}
