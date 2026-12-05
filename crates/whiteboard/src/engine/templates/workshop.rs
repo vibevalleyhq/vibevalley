@@ -339,5 +339,6 @@ pub(super) fn build_workshop_doc(copy: &TemplateCopy) -> BoardDoc {
             },
         ],
         seq: 0,
+        ..BoardDoc::default()
     }
 }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::engine::model::{
+use super::super::model::{
     ArrowHead, BoardMeta, ElementId, ElementKind, ElementRecord, GridStyle, InkMode, MilestoneKind, Presence, PresenceKind, StrokeStyle, TextAlign,
 };
 

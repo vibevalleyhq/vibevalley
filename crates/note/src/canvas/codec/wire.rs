@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::engine::model::{
+use super::super::model::{
     AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, ElementId, Point2, PresenceViewport, Rect2, ShapeKind, StrokeStyle, TextAlign, TextVariant,
 };
 
@@ -109,6 +109,7 @@ pub struct WirePresence {
 pub(super) enum WireEndpoint {
     Bound { id: String, side: Option<String> },
     Free { x: f64, y: f64 },
+    BoundId(String),
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -192,7 +193,7 @@ pub(super) struct WireElement {
     pub(super) extra: BTreeMap<String, Value>,
 }
 
-pub(super) fn compact_json(value: Value) -> Value {
+pub(crate) fn compact_json(value: Value) -> Value {
     match value {
         Value::Object(map) => {
             let cleaned: serde_json::Map<String, Value> = map.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k, compact_json(v))).collect();
@@ -234,6 +235,11 @@ pub(super) fn decode_endpoint(ep: Option<WireEndpoint>) -> Option<ArrowEndpoint>
             side: side.as_deref().and_then(AnchorSide::parse),
         }),
         WireEndpoint::Free { x, y } => Some(ArrowEndpoint::Free(Point2::new(x, y))),
+        WireEndpoint::BoundId(id) if !id.trim().is_empty() => Some(ArrowEndpoint::Bound {
+            id: ElementId::new(id.trim()),
+            side: None,
+        }),
+        WireEndpoint::BoundId(_) => None,
     }
 }
 
@@ -253,14 +259,14 @@ macro_rules! codec_enum {
             $( $variant:ident => $wire:literal $(| $alias:literal)* ),+ $(,)?
         }
     ) => {
-        pub(super) fn $parse_fn(raw: Option<&str>) -> $ty {
+        pub(crate) fn $parse_fn(raw: Option<&str>) -> $ty {
             match raw.map(str::trim).unwrap_or("").to_ascii_lowercase().as_str() {
                 $( $wire $(| $alias)* => <$ty>::$variant, )+
                 _ => $default,
             }
         }
 
-        pub(super) fn $str_fn(v: $ty) -> &'static str {
+        pub(crate) fn $str_fn(v: $ty) -> &'static str {
             match v {
                 $( <$ty>::$variant => $wire, )+
             }
@@ -293,7 +299,7 @@ codec_enum!(parse_shape_kind_opt / shape_str : ShapeKind, default = ShapeKind::C
     Cylinder => "cylinder",
 });
 
-pub(super) fn parse_shape_kind(raw: &str) -> ShapeKind {
+pub(crate) fn parse_shape_kind(raw: &str) -> ShapeKind {
     parse_shape_kind_opt(Some(raw))
 }
 

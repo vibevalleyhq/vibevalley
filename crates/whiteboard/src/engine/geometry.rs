@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::engine::model::{AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, ElementId, Point2, Rect2, StrokePoint, Vec2};
+pub use crate::engine::model::{anchor_point, rotate_point, rotated_bbox, unrotate_point};
 
 pub const MIN_ZOOM: f64 = 0.1;
 pub const MAX_ZOOM: f64 = 4.0;
@@ -275,15 +276,6 @@ pub fn project_point_to_polyline(points: &[Point2], pt: Point2) -> f64 {
         acc += seg_lengths[idx];
     }
     best_t.clamp(0.0, 1.0)
-}
-
-pub fn anchor_point(rect: Rect2, side: AnchorSide) -> Point2 {
-    match side {
-        AnchorSide::N => Point2::new(rect.x + rect.w * 0.5, rect.y),
-        AnchorSide::E => Point2::new(rect.x + rect.w, rect.y + rect.h * 0.5),
-        AnchorSide::S => Point2::new(rect.x + rect.w * 0.5, rect.y + rect.h),
-        AnchorSide::W => Point2::new(rect.x, rect.y + rect.h * 0.5),
-    }
 }
 
 pub fn auto_anchor_sides(from: Rect2, to: Rect2) -> (AnchorSide, AnchorSide) {
@@ -681,45 +673,6 @@ pub fn arrowhead_geometry(tip: Point2, dir: Vec2, kind: ArrowHead, scale: f64) -
             Some(HeadShape::Circle { center, radius })
         }
     }
-}
-
-pub fn rotate_point(pt: Point2, origin: Point2, angle_deg: f64) -> Point2 {
-    if angle_deg.abs() <= 1e-6 {
-        return pt;
-    }
-    let rad = angle_deg.to_radians();
-    let (sin, cos) = rad.sin_cos();
-    let dx = pt.x - origin.x;
-    let dy = pt.y - origin.y;
-    Point2::new(origin.x + dx * cos - dy * sin, origin.y + dx * sin + dy * cos)
-}
-
-pub fn unrotate_point(pt: Point2, origin: Point2, angle_deg: f64) -> Point2 {
-    rotate_point(pt, origin, -angle_deg)
-}
-
-pub fn rotated_bbox(rect: Rect2, angle_deg: f64) -> Rect2 {
-    if angle_deg.abs() <= 1e-6 {
-        return rect;
-    }
-    let center = rect.center();
-    let corners = [
-        rotate_point(Point2::new(rect.x, rect.y), center, angle_deg),
-        rotate_point(Point2::new(rect.right(), rect.y), center, angle_deg),
-        rotate_point(Point2::new(rect.right(), rect.bottom()), center, angle_deg),
-        rotate_point(Point2::new(rect.x, rect.bottom()), center, angle_deg),
-    ];
-    let mut min_x = f64::INFINITY;
-    let mut min_y = f64::INFINITY;
-    let mut max_x = f64::NEG_INFINITY;
-    let mut max_y = f64::NEG_INFINITY;
-    for c in corners {
-        min_x = min_x.min(c.x);
-        min_y = min_y.min(c.y);
-        max_x = max_x.max(c.x);
-        max_y = max_y.max(c.y);
-    }
-    Rect2::new(min_x, min_y, max_x - min_x, max_y - min_y)
 }
 
 #[cfg(test)]

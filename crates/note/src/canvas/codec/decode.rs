@@ -1,4 +1,4 @@
-use crate::engine::model::{
+use super::super::model::{
     ArrowEndpoint, ArrowHead, BoardDoc, BoardMeta, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle, InkMode, MilestoneKind, Point2, Presence,
     PresenceColor, PresenceKind, PresenceViewport, ShapeKind, StrokePoint, TextAlign, TextVariant, TimelineMilestone, WbFill,
 };
@@ -186,6 +186,15 @@ pub fn merge_live_presences(doc: &mut BoardDoc, live: Vec<Presence>) {
 
 pub fn decode_element(fallback_id: &str, rev: i64, raw: &str) -> Result<ElementRecord, CodecError> {
     let wire: WireElement = serde_json::from_str(raw).map_err(|e| CodecError::Json(e.to_string()))?;
+    decode_wire_element(fallback_id, rev, wire)
+}
+
+pub fn decode_element_value(fallback_id: &str, rev: i64, val: &serde_json::Value) -> Result<ElementRecord, CodecError> {
+    let wire: WireElement = serde_json::from_value(val.clone()).map_err(|e| CodecError::Json(e.to_string()))?;
+    decode_wire_element(fallback_id, rev, wire)
+}
+
+fn decode_wire_element(fallback_id: &str, rev: i64, wire: WireElement) -> Result<ElementRecord, CodecError> {
     let id_str = wire.id.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| fallback_id.to_owned());
     if id_str.is_empty() {
         return Err(CodecError::MissingId(fallback_id.to_owned()));
@@ -255,7 +264,7 @@ pub fn decode_element(fallback_id: &str, rev: i64, raw: &str) -> Result<ElementR
                 })
                 .collect(),
         },
-        "arrow" | "connector" => {
+        "arrow" | "connector" | "edge" => {
             let from = decode_endpoint(wire.from).unwrap_or(ArrowEndpoint::Free(Point2::new(x, y)));
             let to = decode_endpoint(wire.to).unwrap_or(ArrowEndpoint::Free(Point2::new(x + 140.0, y)));
             let end_head = parse_arrow_head(wire.end_head.as_deref().or(wire.head.as_deref()), ArrowHead::Arrow);

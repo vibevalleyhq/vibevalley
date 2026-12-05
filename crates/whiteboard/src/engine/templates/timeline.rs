@@ -254,5 +254,6 @@ pub(super) fn build_timeline_doc(copy: &TemplateCopy) -> BoardDoc {
             },
         ],
         seq: 0,
+        ..BoardDoc::default()
     }
 }

@@ -37,11 +37,10 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "crates/agent/src/runtime/session/engine.rs" = 1777
 "crates/agent/src/runtime/session/workspace.rs" = 1125
 "crates/core/src/scenario.rs" = 1670
-"crates/core/src/trajectory.rs" = 1145
+"crates/core/src/trajectory.rs" = 1142
 "crates/media/src/job.rs" = 1210
 "crates/media/src/vendor.rs" = 1382
 "crates/note/src/base.rs" = 1709
-"crates/note/src/canvas.rs" = 1767
 "crates/note/src/collab/doc.rs" = 1225
 "crates/note/src/doc.rs" = 1256
 "crates/note/src/service/collab_ops.rs" = 1148
@@ -60,7 +59,7 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "v/gfx/src/motion/dolly.rs" = 1655
 "v/oar/src/acp/antigravity.rs" = 1087
 "v/oar/src/acp/session.rs" = 1134
-"v/oar/src/claude.rs" = 1829
+"v/oar/src/claude.rs" = 1813
 "v/oar/src/codex.rs" = 1275
 "v/oar/src/core.rs" = 1322
 "v/oar/src/mcp_install.rs" = 1114
