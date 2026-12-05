@@ -429,6 +429,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         allIssues={allIssues()}
         disabled={!open()}
         ownerLabel={ownerLabel}
+        ownerState={labeled().state("owner")}
         fieldState={(f) => labeled().state(f)}
         setLabel={setLabel}
         onOpen={props.onOpen}

@@ -212,7 +212,8 @@ export function LiveIssueMetaProperties(props: {
   readonly allIssues: readonly Issue[];
   readonly disabled: boolean;
   readonly ownerLabel: () => (owner: ActorRef | undefined) => string;
-  readonly fieldState: (field: "blockedBy" | "parent" | "relations" | "owner") => Parameters<typeof OwnerPicker>[0]["state"];
+  readonly ownerState?: Parameters<typeof OwnerPicker>[0]["state"] | undefined;
+  readonly fieldState: (field: "blockedBy" | "parent" | "relations") => Parameters<typeof OwnerPicker>[0]["state"];
   readonly setLabel: (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void;
   readonly onOpen: (id: string) => void;
 }) {
@@ -222,7 +223,7 @@ export function LiveIssueMetaProperties(props: {
         owner={props.live.owner}
         allIssues={props.allIssues}
         disabled={props.disabled}
-        state={props.fieldState?.("owner")}
+        state={props.ownerState}
         onChange={(owner) => {
           const before = props.live.owner ?? { kind: "user", id: "" };
           props.setLabel({ owner: owner ?? { kind: "user", id: "" } });
