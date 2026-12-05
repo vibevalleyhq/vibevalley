@@ -154,6 +154,25 @@ pub fn tab_title(shell: &Shell, tab: &Tab, cx: &App) -> String {
                 None => what,
             }
         }
+        PaneKind::Hosted { module, props } if module == "detail" => {
+            let pid = shell.workspace.ws.active_id().unwrap_or_default();
+            if let Some(crate::panes::PaneEntity::Detail(view)) = shell.workspace.panes.get(&(pid, tab.id)).map(|s| &s.entity) {
+                view.read(cx).title().to_owned()
+            } else {
+                props
+                    .get("route")
+                    .and_then(|r| r.as_str())
+                    .and_then(|r| r.rsplit('/').next())
+                    .map(|id| {
+                        if props["route"].as_str().is_some_and(|r| r.starts_with("/issues/")) {
+                            format!("#{id}")
+                        } else {
+                            id.to_owned()
+                        }
+                    })
+                    .unwrap_or_else(|| "Detail".into())
+            }
+        }
         PaneKind::Hosted { module, props } => match props.get("path").and_then(|p| p.as_str()) {
             Some(path) => format!("{} ({module})", path.rsplit('/').next().unwrap_or(path)),
             None => module.clone(),
@@ -312,6 +331,13 @@ fn tab_kind_icon(kind: &PaneKind) -> &'static str {
         PaneKind::Chat { .. } => "chat",
         PaneKind::File { .. } => "file",
         PaneKind::Diff { .. } => "open",
+        PaneKind::Hosted { module, props } if module == "detail" => {
+            if props.get("route").and_then(|r| r.as_str()).is_some_and(|r| r.starts_with("/issues/")) {
+                "issues"
+            } else {
+                "notes"
+            }
+        }
         PaneKind::Hosted { .. } => "open",
         PaneKind::Diorama { .. } => "open",
     }

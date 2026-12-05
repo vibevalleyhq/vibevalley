@@ -20,7 +20,13 @@ impl Shell {
             Action::GlobalRail { rail_width } => self.on_global_rail(rail_width, cx),
             Action::GlobalModal { active } => self.on_global_modal(active, window, cx),
             Action::GlobalRoute { path } => self.on_global_route(path, window, cx),
-            Action::OpenRoute { path } => self.navigate_workbench(&path, cx),
+            Action::OpenRoute { path } => {
+                if self.chrome.is_workspace() && crate::detail_pane::canonical_detail_route(&path).is_some() {
+                    self.open_detail_tab(&path, window, cx);
+                } else {
+                    self.navigate_workbench(&path, cx);
+                }
+            }
             Action::Applied { .. }
             | Action::Ready
             | Action::DismissFarmForm

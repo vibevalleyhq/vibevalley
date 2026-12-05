@@ -15,6 +15,7 @@ raw-window-handle = "0.6.2"
 base64 = { workspace = true }
 block2 = "0.6.2"
 vibevalley-core = { workspace = true }
+vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
 vibevalley-rich = { workspace = true }

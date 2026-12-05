@@ -438,7 +438,7 @@ export function ThinkingBlock(props: {
   const bodyText = computed(() => normalizeThinkingText(props.step.text));
   const embedded = () => props.embedded === true;
   return (
-    <View testID="chat-thinking" class="bg-transparent">
+    <View testID="chat-thinking" class={embedded() ? "bg-transparent" : "overflow-hidden rounded-lg border border-line bg-side/40"}>
       <View
         role="button"
         testID={`chat-thinking-toggle-${props.step.seq}`}
@@ -447,7 +447,7 @@ export function ThinkingBlock(props: {
         class={
           embedded()
             ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-            : "min-h-7 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            : "min-h-7.5 flex-row items-center gap-1.5 px-2.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
         <If when={!embedded()}>
@@ -472,7 +472,7 @@ export function ThinkingBlock(props: {
         </If>
       </View>
       <If when={open() && bodyText().length > 0}>
-        <View class={embedded() ? "flex-row items-start gap-1 pr-1 pb-1 pl-7" : "ml-2 flex-row items-start gap-1 border-l border-line py-0.5 pr-1 pl-2.5"}>
+        <View class={embedded() ? "flex-row items-start gap-1 pr-1 pb-1 pl-7" : "flex-row items-start gap-1.5 border-t border-line bg-page px-3 py-2"}>
           <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{bodyText()}</Text>
           <CopyTextButton text={bodyText()} />
         </View>

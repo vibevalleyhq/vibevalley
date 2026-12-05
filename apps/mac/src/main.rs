@@ -5,6 +5,7 @@ mod audio_session;
 mod capture;
 mod command_line;
 mod debug;
+mod detail_pane;
 mod diff;
 mod diorama;
 mod env;

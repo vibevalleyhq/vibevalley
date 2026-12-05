@@ -782,10 +782,9 @@ pub fn latest_session_todos(steps: &[SessionEvent]) -> Option<TodoChecklist> {
 }
 
 fn is_intermediate_step(step: &SessionEvent) -> bool {
-    matches!(
-        step.event_type(),
-        SessionEventType::AssistantThinking | SessionEventType::ToolCall | SessionEventType::MemoryRecalled
-    ) && !is_subagent_call(step)
+    // Each `AssistantThinking` step stays its own collapsible card; only consecutive tool calls
+    // and memory recalls fold into a shared `Activity` cluster.
+    matches!(step.event_type(), SessionEventType::ToolCall | SessionEventType::MemoryRecalled) && !is_subagent_call(step)
 }
 
 /// A call that runs a subagent (`Task`, newer `Agent`): the steps it runs carry its `seq` in `under`.
@@ -1687,20 +1686,21 @@ mod tests {
             s9,
             s10,
         ]);
-        assert_eq!(items.len(), 5);
-        match &items[4] {
+        assert_eq!(items.len(), 6);
+        assert!(matches!(&items[4], ChatFeedItem::Step { key, step, .. } if key == "s:5" && step.event_type() == SessionEventType::AssistantThinking));
+        match &items[5] {
             ChatFeedItem::Activity { key, summary, trailing, .. } => {
-                assert_eq!(key, "g:5");
+                assert_eq!(key, "g:6");
                 assert!(*trailing);
-                assert_eq!(summary.total_steps, 6);
-                assert_eq!(summary.thinking_count, 1);
+                assert_eq!(summary.total_steps, 5);
+                assert_eq!(summary.thinking_count, 0);
                 assert_eq!(summary.read_count, 1);
                 assert_eq!(summary.search_count, 1);
                 assert_eq!(summary.edit_count, 2);
                 assert_eq!(summary.command_count, 1);
                 assert_eq!(summary.total_tools, 5);
                 assert_eq!(summary.failed_count, 1);
-                assert_eq!(summary.duration_ms, 5_000);
+                assert_eq!(summary.duration_ms, 4_000);
                 assert_eq!(
                     summary.edited_files,
                     vec![ActivityEditedFile {
