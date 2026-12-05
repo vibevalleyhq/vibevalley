@@ -64,6 +64,8 @@ pub struct WorkspaceProjects {
     pub chat_statuses: HashMap<(ProjectId, TabId), ChatTabStatus>,
     pub(super) chat_watches: HashMap<String, (u64, gpui::Task<()>)>,
     pub chat_menu_group: Option<vibevalley_workspace::GroupId>,
+    pub tab_list_menu_group: Option<vibevalley_workspace::GroupId>,
+    pub tab_bar_scrolls: HashMap<vibevalley_workspace::GroupId, gpui::ScrollHandle>,
     pub terminal_hooks: v_term::TerminalHooksConfig,
     pub terminal_hooks_menu_group: Option<vibevalley_workspace::GroupId>,
     pub(super) save_pending: bool,

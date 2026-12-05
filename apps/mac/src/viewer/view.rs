@@ -35,6 +35,7 @@ pub struct FileViewer {
     pub(super) html_preview_error: Option<String>,
     /// The preview is a native web view that stays on screen even when GPUI stops drawing this pane (another tab, project or overlay is in front), so the shell tells it when it is hidden.
     occluded: bool,
+    pub(super) image_context_menu: Option<gpui::Point<gpui::Pixels>>,
 }
 
 impl FileViewer {
@@ -55,6 +56,7 @@ impl FileViewer {
             html_preview_dark: None,
             html_preview_error: None,
             occluded: false,
+            image_context_menu: None,
         };
         EditorToolbarState::refresh_editors(cx, |v: &mut Self| &mut v.toolbar);
         viewer.reload(cx);
@@ -74,6 +76,13 @@ impl FileViewer {
         if self.toolbar.editor_menu_open != open {
             self.toolbar.editor_menu_open = open;
             self.sync_html_covered(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_image_context_menu(&mut self, pos: Option<gpui::Point<gpui::Pixels>>, cx: &mut Context<Self>) {
+        if self.image_context_menu != pos {
+            self.image_context_menu = pos;
             cx.notify();
         }
     }

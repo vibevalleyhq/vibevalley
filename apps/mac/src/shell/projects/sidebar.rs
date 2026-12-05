@@ -152,15 +152,15 @@ impl Shell {
             Some(pv) => git_frame(pv),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
-        if let Some(r) = rail {
+        if let Some(r) = &rail {
             if sidebar_ready && let Some(view) = self.shown_sidebar() {
                 view.update(cx, |v, cx| {
-                    v.push::<host_frames::Rail>(&r, cx);
+                    v.push::<host_frames::Rail>(r, cx);
                 });
             }
             if workbench_ready {
                 self.chrome.workbench.update(cx, |v, cx| {
-                    v.push::<host_frames::Rail>(&r, cx);
+                    v.push::<host_frames::Rail>(r, cx);
                 });
             }
         }
@@ -190,22 +190,109 @@ impl Shell {
                 }
             });
         }
-        if topics.git {
-            self.push_git_to_chat_panes(cx);
+        if topics.git || topics.files || topics.rail {
+            self.push_chat_pane_context(topics, rail.as_ref(), cx);
         }
     }
 
-    /// Each workspace chat pane shows its own project's branch, uncommitted lines and last commit, whether or not
-    /// the inspector is open or that project is active.
+    /// Each workspace chat pane shows its own project's branch, uncommitted lines, file tree, and
+    /// open tabs (so `@` mentions can prioritize active/open split tabs), whether or not the
+    /// inspector is open or that project is active.
     pub(in crate::shell) fn push_git_to_chat_panes(&self, cx: &mut Context<Self>) {
+        self.push_chat_pane_context(
+            SidebarTopics {
+                rail: true,
+                files: true,
+                git: true,
+            },
+            None,
+            cx,
+        );
+    }
+
+    fn push_chat_pane_context(&self, topics: SidebarTopics, prebuilt_rail: Option<&vibevalley_protocol::HostRailFrame>, cx: &mut Context<Self>) {
+        let mut built_rail = None;
         for ((pid, _), slot) in &self.workspace.panes {
             let PaneEntity::Hosted(view) = &slot.entity else { continue };
             if view.read(cx).view_name() != CHAT_PANE_VIEW {
                 continue;
             }
             let Some(pv) = self.workspace.projects.get(pid) else { continue };
-            let frame = git_frame(pv);
-            view.update(cx, |v, cx| v.push::<host_frames::Git>(&frame, cx));
+            let git = topics.git.then(|| git_frame(pv));
+            let files = topics.files.then(|| frames::file_tree(&pv.tree, &pv.tones));
+            let rail_ref = if topics.rail {
+                if let Some(r) = prebuilt_rail {
+                    Some(r)
+                } else {
+                    if built_rail.is_none() {
+                        let app: &gpui::App = &*cx;
+                        let rail_items: Vec<RailProject<'_>> = self
+                            .workspace
+                            .ws
+                            .projects()
+                            .iter()
+                            .map(|p| {
+                                let tabs: Vec<vibevalley_protocol::HostRailTab> = p
+                                    .layout
+                                    .groups()
+                                    .into_iter()
+                                    .flat_map(|g| {
+                                        let active_tab = g.active_tab().map(|t| t.id);
+                                        g.tabs.iter().map(move |t| {
+                                            let (title, kind) = match &t.kind {
+                                                PaneKind::File { path, .. } => (path.to_string_lossy().into_owned(), "file"),
+                                                PaneKind::Diff { .. } => (super::super::tab_title(self, t, app), "diff"),
+                                                PaneKind::Chat { .. } => (super::super::tab_title(self, t, app), "chat"),
+                                                PaneKind::Terminal { .. } => (super::super::tab_title(self, t, app), "terminal"),
+                                                PaneKind::Hosted { .. } => (super::super::tab_title(self, t, app), "hosted"),
+                                                PaneKind::Diorama { .. } => (super::super::tab_title(self, t, app), "diorama"),
+                                            };
+                                            vibevalley_protocol::HostRailTab {
+                                                id: t.id,
+                                                title,
+                                                active: Some(t.id) == active_tab,
+                                                kind: kind.to_string(),
+                                                running: None,
+                                                running_state: None,
+                                                running_agent: None,
+                                                running_label: None,
+                                                attention: None,
+                                            }
+                                        })
+                                    })
+                                    .collect();
+                                RailProject {
+                                    id: p.id(),
+                                    name: &p.info.name,
+                                    path: p.root(),
+                                    active: Some(p.id()) == self.workspace.ws.active_id(),
+                                    attention: false,
+                                    terminals: p.live_terminals(),
+                                    branch: None,
+                                    main_root: None,
+                                    worktrees: None,
+                                    tabs: Some(tabs),
+                                }
+                            })
+                            .collect();
+                        built_rail = Some(frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open)));
+                    }
+                    built_rail.as_ref()
+                }
+            } else {
+                None
+            };
+            view.update(cx, |v, cx| {
+                if let Some(g) = &git {
+                    v.push::<host_frames::Git>(g, cx);
+                }
+                if let Some(f) = &files {
+                    v.push::<host_frames::Files>(f, cx);
+                }
+                if let Some(r) = rail_ref {
+                    v.push::<host_frames::Rail>(r, cx);
+                }
+            });
         }
     }
 }

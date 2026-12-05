@@ -39,10 +39,28 @@ struct TerminationHook {
 
 static HOOK: OnceLock<TerminationHook> = OnceLock::new();
 
-// SAFETY: libdispatch's main queue global symbol and `dispatch_async_f` are part of macOS libSystem.
+// SAFETY: CoreFoundation run loop timer APIs are thread-safe and part of macOS CoreFoundation.
+// Using `CFRunLoopGetMain()` + `kCFRunLoopCommonModes` instead of `_dispatch_main_q` is essential:
+// `gpui_macos::MacPlatform::quit()` dispatches `[NSApp terminate:nil]` onto `_dispatch_main_q`
+// (a serial queue), and when `applicationShouldTerminate:` returns `NSTerminateLater`, AppKit
+// spins a nested `CFRunLoop` inside `-[NSApplication _shouldTerminate]` while still holding
+// `_dispatch_main_q`. Posting the reply back to `_dispatch_main_q` would deadlock forever.
+#[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
-    static _dispatch_main_q: c_void;
-    fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    static kCFRunLoopCommonModes: *const c_void;
+    fn CFRunLoopGetMain() -> *mut c_void;
+    fn CFRunLoopTimerCreate(
+        allocator: *const c_void,
+        fire_date: f64,
+        interval: f64,
+        flags: usize,
+        order: isize,
+        callout: extern "C" fn(*mut c_void, *mut c_void),
+        context: *const c_void,
+    ) -> *mut c_void;
+    fn CFRunLoopAddTimer(rl: *mut c_void, timer: *mut c_void, mode: *const c_void);
+    fn CFRunLoopWakeUp(rl: *mut c_void);
+    fn CFRelease(cf: *const c_void);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,14 +100,31 @@ impl TerminationHook {
     }
 }
 
-extern "C" fn reply_terminate_yes(_: *mut c_void) {
+extern "C" fn reply_terminate_yes(_timer: *mut c_void, _info: *mut c_void) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     let app = NSApplication::sharedApplication(mtm);
-    // SAFETY: Called on `_dispatch_main_q` in response to `NSTerminateLater`.
+    // SAFETY: Called on the main `CFRunLoop` in response to `NSTerminateLater`.
     unsafe {
         let _: () = msg_send![&*app, replyToApplicationShouldTerminate: Bool::YES];
+    }
+}
+
+fn schedule_reply_terminate_yes() {
+    // SAFETY: `CFRunLoopGetMain`, `CFRunLoopTimerCreate`, `CFRunLoopAddTimer`, `CFRunLoopWakeUp`,
+    // and `CFRelease` are thread-safe CoreFoundation APIs. A one-shot timer with `fire_date = 0.0`
+    // and `interval = 0.0` fires immediately on the main run loop in any common mode (including
+    // `NSDefaultRunLoopMode` and `NSModalPanelRunLoopMode` used by `-[NSApplication _shouldTerminate]`)
+    // without blocking on the serial `_dispatch_main_q`.
+    unsafe {
+        let main_rl = CFRunLoopGetMain();
+        let timer = CFRunLoopTimerCreate(std::ptr::null(), 0.0, 0.0, 0, 0, reply_terminate_yes, std::ptr::null());
+        if !main_rl.is_null() && !timer.is_null() {
+            CFRunLoopAddTimer(main_rl, timer, kCFRunLoopCommonModes);
+            CFRunLoopWakeUp(main_rl);
+            CFRelease(timer.cast_const());
+        }
     }
 }
 
@@ -108,10 +143,7 @@ extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, 
             if let Some(hook) = HOOK.get() {
                 hook.state.store(STATE_DONE, Ordering::SeqCst);
             }
-            // SAFETY: `_dispatch_main_q` is Apple's static main dispatch queue; `reply_terminate_yes` takes no context.
-            unsafe {
-                dispatch_async_f((&raw const _dispatch_main_q).cast::<c_void>(), std::ptr::null_mut(), reply_terminate_yes);
-            }
+            schedule_reply_terminate_yes();
         });
     });
     match decision {
