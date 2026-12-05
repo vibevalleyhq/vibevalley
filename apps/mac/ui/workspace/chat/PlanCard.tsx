@@ -7,7 +7,7 @@ import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { mix } from "../../design/tone";
 import type { SessionPermissionRequest } from "../chatSession";
-import { ChatMarkdown } from "./ActivityWidgets";
+import { ChatMarkdown } from "./ChatPrimitives";
 
 /** A plan the agent proposes in plan mode: approving it leaves plan mode, "keep planning" sends the words back. */
 export function PlanCard(props: {

@@ -21,22 +21,12 @@ import {
   type SessionPermissionRequest,
 } from "../chatSession";
 import { ShellIconButton } from "../chrome";
-import {
-  ActivityGroup,
-  ChatMarkdown,
-  InteractionCard,
-  LiveDurationPill,
-  MemoryRecalledRow,
-  PermissionCard,
-  ShimmerText,
-  SubagentGroup,
-  ThinkingBlock,
-  ToolCallCard,
-  WorkingSpinner,
-} from "./ActivityWidgets";
+import { ActivityGroup, MemoryRecalledRow, SubagentGroup, ThinkingBlock, ToolCallCard } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
+import { ChatMarkdown, LiveDurationPill, ShimmerText, WorkingSpinner } from "./ChatPrimitives";
 import { PlanCard } from "./PlanCard";
+import { InteractionCard, PermissionCard } from "./PromptCards";
 import { skillIconFor } from "./slash";
 import { CopyTextButton } from "./ToolPreviews";
 

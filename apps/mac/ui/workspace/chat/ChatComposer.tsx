@@ -28,7 +28,6 @@ import {
   type WorkspaceRuntimeOption,
 } from "../chatSession";
 import { menuPopupClass, ShellIconButton } from "../chrome";
-import { thoughtLabel, TodoProgressPanel, WorkingSpinner } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { BranchChip, type ComposerBranch } from "./BranchChip";
 import {
@@ -45,6 +44,7 @@ import {
   type HashRefItem,
   type MentionFileItem,
 } from "./chatHelpers";
+import { thoughtLabel, TodoProgressPanel, WorkingSpinner } from "./ChatPrimitives";
 import { HashRefMenu } from "./HashRefMenu";
 import { MentionMenu } from "./MentionMenu";
 import { skillIconFor, type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";

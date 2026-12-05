@@ -12103,6 +12103,7 @@ dependencies = [
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-media",
+ "vibevalley-note",
  "vibevalley-protocol",
  "vibevalley-rich",
  "vibevalley-server",

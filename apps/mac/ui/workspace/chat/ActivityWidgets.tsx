@@ -1,40 +1,32 @@
-import { Canvas, Clipboard, colorScheme, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { MenuItem, MenuSeparator, TextView } from "nsh/base";
+import { Clipboard, computed, Scroll, Text, untracked, View } from "nsh";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatToolStepProjection, ToolAction, ToolPreview } from "@vibevalley/protocol";
 
-import { Button } from "../../design/Button";
 import { CodeBlock } from "../../design/code/CodeBlock";
-import { Diagram } from "../../design/code/Diagram";
-import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
 import { ContextMenu } from "../../design/Menu";
-import { motionClass, motionOff } from "../../design/motion";
-import { mix, tone } from "../../design/tone";
 import { api, background } from "../../infra/api";
-import { useNow, variant } from "../../infra/base/dom";
+import { variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
-import { coreBridge, richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
+import { coreBridge } from "../../infra/rich";
 import { useVdpNode } from "../../infra/vdpProbe";
-import {
-  formatHumanDuration,
-  thinkingPreview,
-  type ActivitySummary,
-  type ChatFeedItem,
-  type InteractionAnswer,
-  type SessionEvent,
-  type SessionInteractionRequest,
-  type SessionPermissionDecision,
-  type SessionPermissionRequest,
-  type ThoughtLevel,
-  type TodoChecklist,
-  type TodoStep,
-} from "../chatSession";
+import { thinkingPreview, type ActivitySummary, type ChatFeedItem, type SessionEvent } from "../chatSession";
 import { menuItemClass, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
-import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
+import {
+  ChatMarkdown,
+  DisclosureChevron,
+  DurationPill,
+  LiveDurationPill,
+  ShimmerText,
+  TodoChecklistRows,
+  useExpandState,
+  WorkingSpinner,
+} from "./ChatPrimitives";
+import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, TerminalBlock, WebBody } from "./ToolPreviews";
 
 function compactInputFields(raw: string): readonly { readonly key: string; readonly value: string }[] | undefined {
   const native = coreBridge()?.parseCompactInputFields;
@@ -64,23 +56,6 @@ function actionIconFor(action: ToolAction | undefined): IconName {
   return "bolt";
 }
 
-export function thoughtLabel(level: ThoughtLevel): string {
-  switch (level) {
-    case "minimal":
-      return t("web.shell.chat.thoughtMinimal");
-    case "low":
-      return t("web.shell.chat.thoughtLow");
-    case "medium":
-      return t("web.shell.chat.thoughtMedium");
-    case "high":
-      return t("web.shell.chat.thoughtHigh");
-    case "xhigh":
-      return t("web.shell.chat.thoughtXhigh");
-    case "max":
-      return t("web.shell.chat.thoughtMax");
-  }
-}
-
 function activitySummaryLabel(summary: ActivitySummary): string {
   const parts: string[] = [];
   if (summary.thinkingCount > 0) parts.push(t("web.shell.chat.activityThinking", { n: summary.thinkingCount }));
@@ -92,330 +67,12 @@ function activitySummaryLabel(summary: ActivitySummary): string {
   return parts.join(" · ") || t("web.shell.chat.activitySteps", { n: summary.totalSteps });
 }
 
-export function ChatMarkdown(props: {
-  text: string;
-  streaming?: boolean;
-  onGenUiAction?: (event: VvGenUiActionEvent) => void;
-  onDiagramPress?: (event: VvDiagramPressEvent) => void;
-}) {
-  const native = richNative();
-  const openLink = (url: string) => {
-    if (url.startsWith("/")) {
-      act({ type: "open_route", path: url });
-    } else if (url.startsWith("file://")) {
-      const raw = url.slice("file://".length);
-      let decoded = raw;
-      try {
-        decoded = decodeURI(raw);
-      } catch {
-        // Keep raw path when percent-encoding is malformed.
-      }
-      act({ type: "open_file_adjacent", path: decoded });
-    } else {
-      background(api.host.openUrl({ url: url }));
-    }
-  };
-  const handleGenUiAction = (event: VvGenUiActionEvent) => {
-    if (props.onGenUiAction) {
-      props.onGenUiAction(event);
-      return;
-    }
-    if (event.action.trim() === "navigate" && event.payload.trim().startsWith("/")) {
-      act({ type: "open_route", path: event.payload.trim() });
-    }
-  };
-  if (native) {
-    const VvMarkdown = native.VvMarkdown;
-    return (
-      <VvMarkdown
-        text={props.text}
-        size="sm"
-        streaming={props.streaming === true}
-        selectable
-        onLinkPress={(e) => openLink(e.url)}
-        onGenUiAction={handleGenUiAction}
-        onDiagramPress={props.onDiagramPress}
-      />
-    );
-  }
-  return (
-    <TextView
-      markdown={props.text}
-      selectable
-      onLinkPress={(e) => openLink(e.url)}
-      renderCodeBlock={(block) => {
-        switch (block.language) {
-          case "mermaid":
-            return <Diagram source={block.code} interactive onPress={props.onDiagramPress} />;
-          default:
-            return <CodeBlock code={block.code} language={block.language} />;
-        }
-      }}
-    />
-  );
-}
-
-/** Resets cell-local UI state when a recycled `<List>` row binds to another item. */
-function onKeyChange(key: () => string | number, reset: () => void) {
-  let prev = untracked(key);
-  effect(() => {
-    const next = key();
-    if (!Object.is(next, prev)) {
-      prev = next;
-      untracked(reset);
-    }
-  });
-}
-
-/** Uses panel-level expand state when provided so recycled `<List>` cells keep user toggles. */
-function useExpandState(
-  key: () => string,
-  expandedKeys: () => ReadonlyMap<string, boolean> | undefined,
-  onToggleExpand: () => ((key: string, next: boolean) => void) | undefined,
-): [() => boolean | undefined, (next: boolean) => void] {
-  const local = signal<boolean | undefined>(undefined);
-  onKeyChange(key, () => local.set(undefined));
-  const read = () => {
-    const map = expandedKeys();
-    return map !== undefined ? map.get(key()) : local();
-  };
-  const write = (next: boolean) => {
-    const cb = onToggleExpand();
-    if (cb !== undefined) cb(key(), next);
-    else local.set(next);
-  };
-  return [read, write];
-}
-
-function DisclosureChevron(props: { open: boolean }) {
-  return (
-    <View class="size-3 shrink-0 items-center justify-center">
-      <Icon name={props.open ? "choose" : "expand"} size={10} tone="muted" />
-    </View>
-  );
-}
-
-/** Crisp spinning arc ring for active agent/tool work (replaces static dots). */
-export function WorkingSpinner(props: { size?: number | undefined }) {
-  const s = () => props.size ?? 12;
-  return (
-    <View class={`shrink-0 items-center justify-center ${motionClass("animate-spin")}`} style={{ width: s(), height: s() }}>
-      <Canvas
-        class="shrink-0"
-        style={{ width: s(), height: s() }}
-        draw={(cx) => {
-          colorScheme();
-          const sz = s();
-          const c = sz / 2;
-          const r = c - 1.5;
-          cx.lineWidth = 1.6;
-          cx.lineCap = "round";
-          cx.strokeStyle = mix("water", 0.22);
-          cx.beginPath();
-          cx.arc(c, c, r, 0, Math.PI * 2);
-          cx.stroke();
-          cx.strokeStyle = tone("water");
-          cx.beginPath();
-          cx.arc(c, c, r, -Math.PI / 2, Math.PI * 0.75);
-          cx.stroke();
-        }}
-      />
-    </View>
-  );
-}
-
-const isRealDesktopRuntime = (): boolean => typeof process === "undefined";
-
-/**
- * DeepSeek Harness–style sweeping metallic glint over a single intact `<Text>` node.
- * Drives a 30fps `requestAnimationFrame` light-band sweep on the native GPUI runtime while
- * staying zero-timer/deterministic under reduced motion and headless tests.
- */
-export function ShimmerText(props: { text: string; active: boolean; class: string }) {
-  const phase = signal(0);
-  const canSweep = () => props.active && !motionOff() && isRealDesktopRuntime();
-  effect(() => {
-    if (!canSweep()) {
-      phase.set(0);
-      return;
-    }
-    let alive = true;
-    let rafId = 0;
-    let last = 0;
-    const periodMs = 1_650;
-    const tick = (now: number) => {
-      if (!alive) return;
-      if (last === 0 || now - last >= 33) {
-        last = now;
-        phase.set((now % periodMs) / periodMs);
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      alive = false;
-      cancelAnimationFrame(rafId);
-    };
-  });
-  return (
-    <View class={`relative min-w-0 flex-1 overflow-hidden ${props.active && !canSweep() ? motionClass("animate-pulse") : ""}`}>
-      <Text class={props.class}>{props.text}</Text>
-      <If when={canSweep()}>
-        <View class="pointer-events-none absolute inset-0">
-          <Canvas
-            class="h-full w-full"
-            draw={(cx) => {
-              colorScheme();
-              const w = cx.canvas.width;
-              const h = cx.canvas.height;
-              if (w <= 0 || h <= 0) return;
-              const band = Math.max(40, Math.min(84, w * 0.3));
-              const center = -band + phase() * (w + band * 2);
-              const steps = 11;
-              const stepW = (band * 2) / steps;
-              for (let i = 0; i < steps; i++) {
-                const norm = (i + 0.5) / steps - 0.5;
-                const alpha = Math.exp(-(norm * norm) * 14) * 0.62;
-                if (alpha < 0.03) continue;
-                cx.fillStyle = mix("page", alpha);
-                cx.fillRect(center - band + i * stepW, 0, stepW + 0.5, h);
-              }
-            }}
-          />
-        </View>
-      </If>
-    </View>
-  );
-}
-
 function normalizeThinkingText(raw: string): string {
   return raw
     .replace(/\r\n/gu, "\n")
     .replace(/[ \t]+\n/gu, "\n")
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
-}
-
-function DurationPill(props: { durationMs?: number | undefined }) {
-  const duration = computed(() => formatHumanDuration(props.durationMs));
-  return <If when={duration()}>{(dur) => <Text class="shrink-0 text-2xs text-faint tabular-nums">{dur()}</Text>}</If>;
-}
-
-export function LiveDurationPill(props: { startedAt: number }) {
-  const now = useNow(1_000);
-  const elapsed = computed(() => Math.max(0, now() - props.startedAt));
-  return <DurationPill durationMs={elapsed()} />;
-}
-
-type TodoStepGlyph = "done" | "active" | "pending" | "failed" | "skipped";
-
-interface TodoStepVisual {
-  readonly glyph: TodoStepGlyph;
-  readonly activeBg: boolean;
-  readonly textClass: string;
-}
-
-const TODO_STEP_VISUAL: Readonly<Record<TodoStep["status"], TodoStepVisual>> = {
-  done: { glyph: "done", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-muted" },
-  in_progress: { glyph: "active", activeBg: true, textClass: "min-w-0 flex-1 text-xs font-medium text-ink" },
-  pending: { glyph: "pending", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-muted" },
-  failed: { glyph: "failed", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-berry" },
-  skipped: { glyph: "skipped", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-faint line-through" },
-};
-
-function TodoChecklistRows(props: { readonly steps: readonly TodoStep[] }) {
-  return (
-    <Each of={props.steps} key={(_, idx) => String(idx)}>
-      {(entry) => {
-        const visual = () => TODO_STEP_VISUAL[entry().status];
-        return (
-          <View
-            class="min-h-6 flex-row items-center gap-2 rounded-sm px-2 py-0.5"
-            style={visual().activeBg ? { backgroundColor: mix("water", 0.08) } : undefined}
-          >
-            <If when={visual().glyph === "done"}>
-              <View class="size-3 shrink-0 items-center justify-center">
-                <Icon name="ticked" size={12} tone="ok-ink" />
-              </View>
-            </If>
-            <If when={visual().glyph === "active"}>
-              <View class="size-3 shrink-0 items-center justify-center">
-                <WorkingSpinner size={10} />
-              </View>
-            </If>
-            <If when={visual().glyph === "pending"}>
-              <View class="size-3 shrink-0 items-center justify-center">
-                <View class="size-2 rounded-full border border-faint" />
-              </View>
-            </If>
-            <If when={visual().glyph === "failed"}>
-              <Icon name="cross" size={12} tone="berry" />
-            </If>
-            <If when={visual().glyph === "skipped"}>
-              <Icon name="minus" size={12} tone="faint" />
-            </If>
-            <Text class={visual().textClass}>{entry().title}</Text>
-          </View>
-        );
-      }}
-    </Each>
-  );
-}
-
-export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; readonly working: boolean }) {
-  const toggled = signal<boolean>();
-  const active = computed(() => props.checklist.inProgressCount > 0 || (props.working && props.checklist.doneCount < props.checklist.totalCount));
-  const open = computed(() => toggled() ?? active());
-  const pct = computed(() => (props.checklist.totalCount > 0 ? Math.min(100, Math.round((props.checklist.doneCount / props.checklist.totalCount) * 100)) : 0));
-
-  return (
-    <View testID="chat-todo-panel" class="overflow-hidden rounded-xl border border-line bg-elevated shadow-float">
-      <View
-        role="button"
-        testID="chat-todo-toggle"
-        accessibilityState={{ expanded: open() }}
-        onPress={() => toggled.set(!open())}
-        class="min-h-7.5 flex-row items-center gap-1.5 px-2.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <DisclosureChevron open={open()} />
-        <If
-          when={active()}
-          else={
-            <If
-              when={props.checklist.failedCount > 0}
-              else={
-                <If when={props.checklist.doneCount === props.checklist.totalCount} else={<Icon name="partly" size={12} tone="muted" />}>
-                  <Icon name="ticked" size={12} tone="ok-ink" />
-                </If>
-              }
-            >
-              <Icon name="cross" size={12} tone="berry" />
-            </If>
-          }
-        >
-          <WorkingSpinner size={11} />
-        </If>
-        <Text class="shrink-0 text-xs font-medium text-ink">{t("web.shell.chat.todoTitle")}</Text>
-        <If when={!open() && props.checklist.activeStep !== undefined}>
-          <Text class="min-w-0 flex-1 truncate text-xs text-muted">{props.checklist.activeStep?.title ?? ""}</Text>
-        </If>
-        <If when={open() || props.checklist.activeStep === undefined}>
-          <View class="flex-1" />
-        </If>
-        <View class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-selected">
-          <View class="h-full bg-accent" style={{ width: `${pct()}%` }} />
-        </View>
-        <Text testID="chat-todo-fraction" class="shrink-0 text-2xs font-medium text-muted tabular-nums">
-          {`${props.checklist.doneCount}/${props.checklist.totalCount}`}
-        </Text>
-      </View>
-      <If when={open()}>
-        <Scroll testID="chat-todo-list" class="max-h-40 border-t border-line bg-page" contentClass="gap-0.5 px-1.5 py-1">
-          <TodoChecklistRows steps={props.checklist.steps} />
-        </Scroll>
-      </If>
-    </View>
-  );
 }
 
 export function ThinkingBlock(props: {
@@ -1170,180 +827,6 @@ export function SubagentGroup(props: {
           </If>
         </View>
       </If>
-    </View>
-  );
-}
-
-export function InteractionCard(props: { interaction: SessionInteractionRequest; busy: boolean; onRespond: (decision: InteractionAnswer) => void }) {
-  const multi = () => props.interaction.multiSelect === true;
-  const picked = signal<ReadonlySet<string>>(
-    untracked(() => (props.interaction.multiSelect === true ? new Set() : new Set(props.interaction.options.slice(0, 1).map((o) => o.id)))),
-  );
-  const custom = signal("");
-  const canConfirm = () => custom().trim().length > 0 || picked().size > 0;
-  const toggle = (id: string) => {
-    custom.set("");
-    if (!multi()) {
-      picked.set(new Set([id]));
-      return;
-    }
-    const next = new Set(picked());
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    picked.set(next);
-  };
-  const submit = () => {
-    const trimmed = custom().trim();
-    if (trimmed.length > 0) {
-      props.onRespond({ kind: "custom", text: trimmed });
-      return;
-    }
-    // In option order, as the question listed them.
-    const ids = props.interaction.options.map((o) => o.id).filter((id) => picked().has(id));
-    if (ids.length === 0) return;
-    if (multi()) props.onRespond({ kind: "selectMany", optionIds: ids });
-    else props.onRespond({ kind: "select", optionId: ids[0] ?? "" });
-  };
-
-  return (
-    <View
-      testID={`chat-interaction-${props.interaction.requestId}`}
-      class="gap-2.5 rounded-lg border border-line bg-elevated p-3 shadow-raise"
-      style={{ borderColor: mix("wheat", 0.55) }}
-    >
-      <View class="flex-row flex-wrap items-center gap-2">
-        <View class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-2">
-          <Icon name="warn" size={12} tone="warn-ink" />
-          <Text class="text-2xs font-semibold text-warn-ink">{props.interaction.header ?? t("web.shell.chat.interactionBadge")}</Text>
-        </View>
-        <If when={multi()}>
-          <Text class="text-2xs text-faint">{t("web.shell.chat.interactionMulti")}</Text>
-        </If>
-      </View>
-      <Text class="text-sm font-semibold text-ink">{props.interaction.question}</Text>
-      <If when={props.interaction.options.length > 0}>
-        <View class="gap-1.5">
-          <Each of={props.interaction.options} key={(o) => o.id}>
-            {(opt) => {
-              const chosen = () => custom().trim().length === 0 && picked().has(opt().id);
-              return (
-                <View
-                  role={multi() ? "checkbox" : "button"}
-                  testID={`chat-interaction-option-${opt().id}`}
-                  accessibilityState={multi() ? { checked: chosen() } : { selected: chosen() }}
-                  onPress={() => toggle(opt().id)}
-                  class={`gap-0.5 rounded-md border px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-focus ${
-                    chosen() ? "border-accent bg-ok-soft" : "border-line bg-page hover:bg-hover"
-                  }`}
-                >
-                  <View class="flex-row items-center gap-2">
-                    <Icon name={chosen() ? "ticked" : "choose"} size={12} tone={chosen() ? "accent" : "muted"} />
-                    <Text class="min-w-0 flex-1 text-sm font-medium text-ink">{opt().label}</Text>
-                  </View>
-                  <If when={opt().description}>{(desc) => <Text class="pl-5 text-xs text-muted">{desc()}</Text>}</If>
-                  <If when={opt().warning}>
-                    {(warn) => (
-                      <View class="mt-1 ml-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5 py-0.5">
-                        <Icon name="warn" size={12} tone="warn-ink" />
-                        <Text class="min-w-0 flex-1 text-2xs text-warn-ink">{warn()}</Text>
-                      </View>
-                    )}
-                  </If>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </If>
-      <View class="flex-row items-center gap-2">
-        <If when={props.interaction.allowCustom}>
-          <TextInput
-            testID={`chat-interaction-custom-${props.interaction.requestId}`}
-            value={custom()}
-            onInput={(v) => custom.set(v)}
-            onSubmit={submit}
-            placeholder={t("web.shell.chat.interactionCustomPlaceholder")}
-            accessibilityLabel={t("web.shell.chat.interactionCustomPlaceholder")}
-            class="min-w-0 flex-1"
-            wide={false}
-          />
-        </If>
-        <Button testID={`chat-interaction-decline-${props.interaction.requestId}`} disabled={props.busy} onPress={() => props.onRespond({ kind: "cancel" })}>
-          {t("web.shell.chat.interactionDecline")}
-        </Button>
-        <Button tone="primary" testID={`chat-interaction-confirm-${props.interaction.requestId}`} disabled={props.busy || !canConfirm()} onPress={submit}>
-          {t("web.shell.chat.interactionConfirm")}
-        </Button>
-      </View>
-    </View>
-  );
-}
-
-export function PermissionCard(props: {
-  permission: SessionPermissionRequest;
-  busy: boolean;
-  onRespond: (decision: SessionPermissionDecision, message?: string) => void;
-}) {
-  const reason = signal("");
-  onKeyChange(
-    () => props.permission.requestId,
-    () => reason.set(""),
-  );
-  // Rust reads the input (`permission_preview`); the card never shows the raw JSON.
-  const preview = computed(() => coreBridge()?.permissionPreview?.(props.permission.tool, props.permission.input ?? null) ?? undefined);
-  return (
-    <View
-      testID={`chat-permission-${props.permission.requestId}`}
-      class="gap-2 rounded-lg border border-line bg-elevated p-3 shadow-raise"
-      style={{ borderColor: mix("wheat", 0.55) }}
-    >
-      <View class="flex-row items-center gap-2">
-        <View class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-2">
-          <Icon name="lock" size={12} tone="warn-ink" />
-          <Text class="text-2xs font-semibold text-warn-ink">{t("web.shell.chat.permissionBadge")}</Text>
-        </View>
-        <Text class="font-mono text-xs font-semibold text-ink">{props.permission.tool}</Text>
-      </View>
-      <If when={props.permission.summary}>
-        <Text class="text-sm text-ink">{props.permission.summary}</Text>
-      </If>
-      <If when={preview()}>{(p) => <PermissionPreview preview={p()} />}</If>
-      <TextInput
-        testID={`chat-permission-reason-${props.permission.requestId}`}
-        value={reason()}
-        onInput={(v) => reason.set(v)}
-        placeholder={t("web.shell.chat.permissionDenyReasonPlaceholder")}
-        accessibilityLabel={t("web.shell.chat.permissionDenyReasonPlaceholder")}
-        wide={false}
-      />
-      <View class="flex-row items-center justify-end gap-1.5">
-        <Button
-          tone="danger"
-          size="compact"
-          testID={`chat-permission-deny-${props.permission.requestId}`}
-          disabled={props.busy}
-          onPress={() => props.onRespond("deny", reason().trim() || undefined)}
-        >
-          {t("web.shell.chat.permissionDeny")}
-        </Button>
-        <Button
-          size="compact"
-          testID={`chat-permission-session-${props.permission.requestId}`}
-          disabled={props.busy}
-          onPress={() => props.onRespond("allowAlways")}
-        >
-          {t("web.shell.chat.permissionAllowSession")}
-        </Button>
-        <Button
-          tone="primary"
-          size="compact"
-          testID={`chat-permission-once-${props.permission.requestId}`}
-          disabled={props.busy}
-          onPress={() => props.onRespond("allowOnce")}
-        >
-          {t("web.shell.chat.permissionAllowOnce")}
-        </Button>
-      </View>
     </View>
   );
 }
