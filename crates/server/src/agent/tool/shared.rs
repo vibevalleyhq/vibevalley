@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_name};
 use vibevalley_note::collab::CommitMeta;
 use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
@@ -14,8 +15,8 @@ use vibevalley_protocol::{
     EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
     NoteAssetImportRequest, NoteAssetImportResult, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
     NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCard,
-    NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest,
-    NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session, SuggestionChange,
+    NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput,
+    NoteType, Priority, RelationKind, RepoHealthStatus, Session, SuggestionChange,
 };
 
 use super::registry::{Route, ToolRegistry, Who};
@@ -356,6 +357,20 @@ pub(super) struct PageMeta {
     pub has_more: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_offset: Option<usize>,
+}
+
+impl PageMeta {
+    pub(super) fn to_envelope(&self, key: &str, items: impl Serialize) -> Value {
+        json!({
+            "total": self.total,
+            "count": self.count,
+            "offset": self.offset,
+            "limit": self.limit,
+            "hasMore": self.has_more,
+            "nextOffset": self.next_offset,
+            key: items,
+        })
+    }
 }
 
 /// Laravel-style length-aware slice pagination for MCP list tools.
@@ -791,14 +806,12 @@ pub(super) async fn base_run_agent_column(
     run_base_agent_column(tools, &maker, &req).await.for_caller(caller)
 }
 
-pub(super) async fn set_note_cover(
-    tools: &ToolRegistry,
-    caller: &ToolCaller<'_>,
-    tool_name: &str,
-    mut req: NoteCoverSetRequest,
-) -> Result<Option<NoteCover>, String> {
+pub(super) async fn set_note_cover(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: NoteCoverSetRequest) -> Result<Value, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
-    tools.note.set_cover(&req).await.for_caller(caller)
+    Ok(match tools.note.set_cover(&req).await.for_caller(caller)? {
+        Some(cover) => json!(cover),
+        None => json!({ "cleared": true, "cover": null }),
+    })
 }
 
 pub(super) async fn import_note_asset(

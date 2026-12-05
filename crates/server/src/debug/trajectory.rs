@@ -465,24 +465,22 @@ impl SilentErrorMatcher<'_> {
                 return;
             }
         }
-        if let Some(clean) = clean_raw {
-            if raw_may_contain_step_type(clean)
-                && let Ok(parsed) = serde_json::from_str::<Value>(clean)
+        let check_step_type_17 = |this: &mut Self, text: &str| {
+            if !this.is_done()
+                && raw_may_contain_step_type(text)
+                && let Ok(parsed) = serde_json::from_str::<Value>(text)
                 && value_has_step_type_17(&parsed)
             {
-                self.record_static("step_type=17 error frame detected");
+                this.record_static("step_type=17 error frame detected");
             }
+        };
+        if let Some(clean) = clean_raw {
+            check_step_type_17(self, clean);
             self.scan_text(clean, true);
         } else if !rec.raw.is_empty() {
             let raw_text = String::from_utf8_lossy(&rec.raw);
             self.scan_text(&raw_text, false);
-            if !self.is_done()
-                && raw_may_contain_step_type(&raw_text)
-                && let Ok(parsed) = serde_json::from_str::<Value>(&raw_text)
-                && value_has_step_type_17(&parsed)
-            {
-                self.record_static("step_type=17 error frame detected");
-            }
+            check_step_type_17(self, &raw_text);
         }
     }
 }
@@ -845,17 +843,11 @@ fn subagent_status_str(status: SubagentStatus) -> &'static str {
     }
 }
 
-fn oar_subagent_status_str(status: &v_oar::SubagentStatus) -> &'static str {
-    match status {
-        v_oar::SubagentStatus::PendingInit => "pending_init",
-        v_oar::SubagentStatus::Running => "running",
-        v_oar::SubagentStatus::Interrupted => "interrupted",
-        v_oar::SubagentStatus::Completed => "completed",
-        v_oar::SubagentStatus::Errored => "errored",
-        v_oar::SubagentStatus::Shutdown => "shutdown",
-        v_oar::SubagentStatus::NotFound => "not_found",
+v_core::mirror_enum!(
+    fn oar_to_protocol_subagent_status(v_oar::SubagentStatus) -> SubagentStatus {
+        PendingInit, Running, Interrupted, Completed, Errored, Shutdown, NotFound
     }
-}
+);
 
 #[derive(Default)]
 struct SubagentNodeAccum {
@@ -922,7 +914,7 @@ fn build_subagent_nodes(
     let ensure_path_chain = |nodes: &mut BTreeMap<String, SubagentNodeAccum>, segments: &[&str], count: &mut u32| -> Option<String> {
         let mut parent: Option<String> = None;
         let mut prefix = String::new();
-        for (idx, seg) in segments.iter().enumerate() {
+        for seg in segments {
             let clean_seg = redactor.redact_str(seg.trim(), count);
             if clean_seg.is_empty() {
                 continue;
@@ -931,8 +923,7 @@ fn build_subagent_nodes(
                 prefix.push('/');
             }
             prefix.push_str(&clean_seg);
-            let p = (idx > 0).then(|| parent.clone()).flatten().or_else(|| parent.clone());
-            upsert_subagent_node(nodes, &prefix, p, prefix.clone(), clean_seg, None, None);
+            upsert_subagent_node(nodes, &prefix, parent.clone(), prefix.clone(), clean_seg, None, None);
             parent = Some(prefix.clone());
         }
         parent
@@ -998,40 +989,38 @@ fn build_subagent_nodes(
                 ensure_path_chain(&mut nodes, &segs, count)
             };
             for native in &rec.native_events {
-                match &native.kind {
-                    OarEventKind::SubagentSpawned { thread_id, agent_name, .. } => {
-                        let id = redactor.redact_str(thread_id.trim(), count);
-                        if id.is_empty() {
-                            continue;
-                        }
-                        let agent_clean = agent_name.as_deref().map(|n| redactor.redact_str(n, count));
-                        let path = parent_from_rec.as_ref().map_or_else(|| id.clone(), |p| format!("{p}/{id}"));
-                        let label = agent_clean.clone().unwrap_or_else(|| id.clone());
-                        let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), path, label, agent_clean, Some("running"));
-                        touch_subagent_time(entry, rec.received_at as i64);
-                        if let Some(trace) = rec.trace_id.as_ref() {
-                            entry.trace_ids.insert(trace.clone());
-                        }
-                    }
-                    OarEventKind::SubagentStatusChanged { thread_id, status, .. } => {
-                        let id = redactor.redact_str(thread_id.trim(), count);
-                        if id.is_empty() {
-                            continue;
-                        }
-                        let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), id.clone(), id.clone(), None, None);
-                        entry.status = Some(oar_subagent_status_str(status).to_string());
-                        touch_subagent_time(entry, rec.received_at as i64);
-                    }
+                let (thread_id, agent_name, status, default_status, with_trace) = match &native.kind {
+                    OarEventKind::SubagentSpawned { thread_id, agent_name, .. } => (thread_id.as_str(), agent_name.as_deref(), None, Some("running"), true),
+                    OarEventKind::SubagentStatusChanged { thread_id, status, .. } => (
+                        thread_id.as_str(),
+                        None,
+                        Some(subagent_status_str(oar_to_protocol_subagent_status(*status))),
+                        None,
+                        false,
+                    ),
                     OarEventKind::SubagentWait { thread_id, .. }
                     | OarEventKind::SubagentMessage { thread_id, .. }
-                    | OarEventKind::SubagentPlanUpdated { thread_id, .. } => {
-                        let id = redactor.redact_str(thread_id.trim(), count);
-                        if !id.is_empty() {
-                            let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), id.clone(), id.clone(), None, None);
-                            touch_subagent_time(entry, rec.received_at as i64);
-                        }
-                    }
-                    _ => {}
+                    | OarEventKind::SubagentPlanUpdated { thread_id, .. } => (thread_id.as_str(), None, None, None, false),
+                    _ => continue,
+                };
+                let id = redactor.redact_str(thread_id.trim(), count);
+                if id.is_empty() {
+                    continue;
+                }
+                let agent_clean = agent_name.map(|n| redactor.redact_str(n, count));
+                let path = if with_trace {
+                    parent_from_rec.as_ref().map_or_else(|| id.clone(), |p| format!("{p}/{id}"))
+                } else {
+                    id.clone()
+                };
+                let label = agent_clean.clone().unwrap_or_else(|| id.clone());
+                let entry = upsert_subagent_node(&mut nodes, &id, parent_from_rec.clone(), path, label, agent_clean, default_status);
+                if let Some(st) = status {
+                    entry.status = Some(st.to_string());
+                }
+                touch_subagent_time(entry, rec.received_at as i64);
+                if with_trace && let Some(trace) = rec.trace_id.as_ref() {
+                    entry.trace_ids.insert(trace.clone());
                 }
             }
         }

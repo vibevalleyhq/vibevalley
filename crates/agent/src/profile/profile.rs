@@ -180,6 +180,13 @@ fn resolve_agent_code(raw: &str, role: AgentRole, beside: &[Agent], self_id: Opt
     Ok(normalized)
 }
 
+fn not_saved(path: &Path, err: impl std::fmt::Display) -> ApiError {
+    refused(t(
+        "server.agent.notSaved",
+        &[("file", path.to_string_lossy().into_owned().into()), ("why", err.to_string().into())],
+    ))
+}
+
 fn slug_ascii(raw: &str) -> String {
     let mut out = String::new();
     for ch in raw.chars() {
@@ -824,12 +831,7 @@ impl ProfileStore {
             .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
         let mut next = (**self.stored.load()).clone();
         let out = f(&mut next)?;
-        self.write(&next).await.map_err(|e| {
-            refused(t(
-                "server.agent.notSaved",
-                &[("file", self.file.to_string_lossy().into_owned().into()), ("why", e.to_string().into())],
-            ))
-        })?;
+        self.write(&next).await.map_err(|e| not_saved(&self.file, e))?;
         self.stored.set(next);
         Ok(out)
     }
@@ -1145,15 +1147,9 @@ impl ProfileStore {
             .await
             .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
         let kept = Skill { built_in: None, ..skill };
-        write_user_skill(&self.home, &kept).await.map_err(|e| {
-            refused(t(
-                "server.agent.notSaved",
-                &[
-                    ("file", skill_file(&self.home, &kept.id).to_string_lossy().into_owned().into()),
-                    ("why", e.to_string().into()),
-                ],
-            ))
-        })?;
+        write_user_skill(&self.home, &kept)
+            .await
+            .map_err(|e| not_saved(&skill_file(&self.home, &kept.id), e))?;
         let mut next = (**self.stored.load()).clone();
         next.user_skills = upsert(&next.user_skills, kept.clone(), |k| &k.id);
         self.stored.set(next);
@@ -1164,15 +1160,7 @@ impl ProfileStore {
         if !draft.id.is_empty() {
             return Err(refused(t("server.agent.newSkillId", &[])));
         }
-        let mut stem = String::new();
-        for c in draft.name.to_lowercase().chars() {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() {
-                stem.push(c);
-            } else if !stem.ends_with('-') {
-                stem.push('-');
-            }
-        }
-        let stem = stem.trim_matches('-').to_string();
+        let stem = slug_ascii(&draft.name);
         let stem = if stem.is_empty() { "skill".to_string() } else { stem };
         let own: BTreeSet<String> = built_in_skills().into_iter().map(|k| k.id).collect();
         let _permit = self
@@ -1188,15 +1176,9 @@ impl ProfileStore {
             n += 1;
         }
         let created = Skill { id, built_in: None, ..draft };
-        write_user_skill(&self.home, &created).await.map_err(|e| {
-            refused(t(
-                "server.agent.notSaved",
-                &[
-                    ("file", skill_file(&self.home, &created.id).to_string_lossy().into_owned().into()),
-                    ("why", e.to_string().into()),
-                ],
-            ))
-        })?;
+        write_user_skill(&self.home, &created)
+            .await
+            .map_err(|e| not_saved(&skill_file(&self.home, &created.id), e))?;
         let mut next = (**self.stored.load()).clone();
         next.user_skills.push(created.clone());
         self.stored.set(next);
@@ -1215,10 +1197,7 @@ impl ProfileStore {
         })
         .await?;
         match tokio::fs::remove_dir_all(&dir).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(refused(t(
-                "server.agent.notSaved",
-                &[("file", dir.to_string_lossy().into_owned().into()), ("why", e.to_string().into())],
-            ))),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(not_saved(&dir, e)),
             _ => Ok(()),
         }
     }

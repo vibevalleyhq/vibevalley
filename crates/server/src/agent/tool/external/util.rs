@@ -10,7 +10,7 @@ use vibevalley_protocol::ApiError;
 use super::{agent, issue, media, note_defs, vdp};
 use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, format_api_error, non_empty_trimmed};
+use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, non_empty_trimmed};
 
 pub(super) type ToolResult = Result<ToolCallResult, String>;
 
@@ -74,10 +74,6 @@ pub(super) fn decode_args<T: DeserializeOwned>(tool_name: &str, args: Value) -> 
 
 pub(super) fn ok_json<T: Serialize>(val: &T) -> ToolResult {
     Ok(ToolCallResult::json(val))
-}
-
-pub(super) fn api_err(err: ApiError) -> String {
-    format_api_error(&err)
 }
 
 pub(super) fn api_json<T: Serialize>(res: Result<T, ApiError>) -> ToolResult {
@@ -184,7 +180,7 @@ pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, 
     Ok(target)
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct BinaryReadMeta {
     pub id: String,
@@ -208,6 +204,17 @@ pub(super) struct BinaryReadMeta {
     pub seq: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<i64>,
+}
+
+impl BinaryReadMeta {
+    pub(super) fn new(id: String, mime: String, size: u64) -> Self {
+        Self {
+            id,
+            mime,
+            size,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -27,40 +27,13 @@ const TOOL_SUMMARY_CAP: usize = 200;
 const BOARD_READ_CAP: usize = 4 * 1024 * 1024;
 const WORKTREE_DIFF_TTL: Duration = Duration::from_secs(5);
 
-fn parse_git_numstat(raw: &str) -> (u64, u64) {
-    let mut added = 0u64;
-    let mut removed = 0u64;
-    for line in raw.lines() {
-        let mut parts = line.split('\t');
-        let (Some(a), Some(r)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if let Ok(n) = a.trim().parse::<u64>() {
-            added = added.saturating_add(n);
-        }
-        if let Ok(n) = r.trim().parse::<u64>() {
-            removed = removed.saturating_add(n);
-        }
-    }
-    (added, removed)
-}
-
 fn read_worktree_diff_stats(workspace: &str) -> Option<(u64, u64)> {
     let dir = Path::new(workspace);
     if !dir.is_dir() {
         return None;
     }
-    let output = std::process::Command::new("git")
-        .args(["-C", workspace, "diff", "--numstat", "HEAD"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Some(parse_git_numstat(&stdout))
+    let changes = v_core::git::Repo::discover_blocking(dir).ok()??.line_changes_blocking().ok()?;
+    Some((u64::from(changes.added), u64::from(changes.removed)))
 }
 
 type FileStamp = (Option<SystemTime>, u64);

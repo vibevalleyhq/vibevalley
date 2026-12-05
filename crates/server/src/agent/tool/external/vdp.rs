@@ -284,37 +284,26 @@ fn redact_vdp_result(mut result: ToolCallResult, secrets: &[&Secret]) -> ToolCal
     result
 }
 
-async fn with_vdp_ws<F, Fut>(tools: &ToolRegistry, server_home: Option<&Path>, override_args: &VdpOverrideArgs, f: F) -> ToolResult
+async fn with_vdp_ws<F>(tools: &ToolRegistry, server_home: Option<&Path>, override_args: &VdpOverrideArgs, f: F) -> ToolResult
 where
-    F: FnOnce(VdpWsClient) -> Fut,
-    Fut: std::future::Future<Output = Result<(ToolCallResult, VdpWsClient), (String, VdpWsClient)>>,
+    F: for<'a> FnOnce(&'a mut VdpWsClient) -> crate::BoxFuture<'a, ToolResult>,
 {
     let default_home = effective_home(tools, server_home);
     let endpoint = resolve_vdp_endpoint(&default_home, override_args)?;
     let secrets: Vec<&Secret> = endpoint.token.iter().collect();
-    let ws = match VdpWsClient::connect(&endpoint).await {
+    let mut ws = match VdpWsClient::connect(&endpoint).await {
         Ok(ws) => ws,
         Err(msg) => return Ok(redact_vdp_result(ToolCallResult::error(msg), &secrets)),
     };
-    let res = match f(ws).await {
-        Ok((res, ws)) => {
-            ws.close().await;
-            res
-        }
-        Err((msg, ws)) => {
-            ws.close().await;
-            ToolCallResult::error(msg)
-        }
-    };
+    let out = f(&mut ws).await;
+    ws.close().await;
+    let res = out.unwrap_or_else(ToolCallResult::error);
     Ok(redact_vdp_result(res, &secrets))
 }
 
 async fn run_vdp_command(tools: &ToolRegistry, server_home: Option<&Path>, target: &VdpOverrideArgs, cmd: VdpCommand) -> ToolResult {
-    with_vdp_ws(tools, server_home, target, |mut ws| async move {
-        match ws.call_command(&cmd, DEFAULT_RPC_TIMEOUT).await {
-            Ok(val) => Ok((ToolCallResult::json(&val), ws)),
-            Err(err) => Err((err, ws)),
-        }
+    with_vdp_ws(tools, server_home, target, move |ws| {
+        Box::pin(async move { Ok(ToolCallResult::json(&ws.call_command(&cmd, DEFAULT_RPC_TIMEOUT).await?)) })
     })
     .await
 }
@@ -325,11 +314,8 @@ async fn run_vdp_typed<T: DeserializeOwned + Serialize>(
     target: &VdpOverrideArgs,
     cmd: VdpCommand,
 ) -> ToolResult {
-    with_vdp_ws(tools, server_home, target, |mut ws| async move {
-        match ws.call_typed::<T>(&cmd, DEFAULT_RPC_TIMEOUT).await {
-            Ok(res) => Ok((ToolCallResult::json(&res), ws)),
-            Err(err) => Err((err, ws)),
-        }
+    with_vdp_ws(tools, server_home, target, move |ws| {
+        Box::pin(async move { Ok(ToolCallResult::json(&ws.call_typed::<T>(&cmd, DEFAULT_RPC_TIMEOUT).await?)) })
     })
     .await
 }
@@ -410,49 +396,43 @@ async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _
         width: args.width,
         height: args.height,
     });
-    with_vdp_ws(tools, server_home, &args.vdp, |mut ws| async move {
-        let shot = match ws.call_typed::<VdpScreenshotResult>(&cmd, DEFAULT_RPC_TIMEOUT).await {
-            Ok(s) => s,
-            Err(msg) => return Err((msg, ws)),
-        };
-        let raw_b64 = shot.data.trim().to_string();
-        let bytes = match base64::engine::general_purpose::STANDARD.decode(&raw_b64) {
-            Ok(b) => b,
-            Err(err) => return Err((format!("Decode: invalid screenshot base64 payload: {err}"), ws)),
-        };
-        if let Some(ref path) = out_path {
-            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
-                && let Err(err) = tokio::fs::create_dir_all(parent).await
-            {
-                return Err((format!("File: failed to create directory {}: {err}", parent.display()), ws));
+    let storage = tools.storage.clone();
+    with_vdp_ws(tools, server_home, &args.vdp, move |ws| {
+        Box::pin(async move {
+            let shot = ws.call_typed::<VdpScreenshotResult>(&cmd, DEFAULT_RPC_TIMEOUT).await?;
+            let raw_b64 = shot.data.trim().to_string();
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&raw_b64)
+                .map_err(|err| format!("Decode: invalid screenshot base64 payload: {err}"))?;
+            if let Some(ref path) = out_path {
+                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    tokio::fs::create_dir_all(parent)
+                        .await
+                        .map_err(|err| format!("File: failed to create directory {}: {err}", parent.display()))?;
+                }
+                tokio::fs::write(path, &bytes)
+                    .await
+                    .map_err(|err| format!("File: failed to write {}: {err}", path.display()))?;
             }
-            if let Err(err) = tokio::fs::write(path, &bytes).await {
-                return Err((format!("File: failed to write {}: {err}", path.display()), ws));
-            }
-        }
-        let mime = if shot.mime.trim().is_empty() { "image/png".to_string() } else { shot.mime };
-        let uploaded = if upload_attachment {
-            let req = AttachmentUpload {
-                name: attachment_name,
-                r#type: mime.clone(),
-                data: raw_b64.clone(),
+            let mime = if shot.mime.trim().is_empty() { "image/png".to_string() } else { shot.mime };
+            let uploaded = if upload_attachment {
+                let req = AttachmentUpload {
+                    name: attachment_name,
+                    r#type: mime.clone(),
+                    data: raw_b64.clone(),
+                };
+                Some(storage.attach(req).await.map_err(|err| format_api_error(&err))?)
+            } else {
+                None
             };
-            match tools.storage.attach(req).await {
-                Ok(att) => Some(att),
-                Err(err) => return Err((format_api_error(&err), ws)),
+            let mut summary = format!("Captured {}x{} screenshot ({mime}, {} bytes)", shot.width, shot.height, bytes.len());
+            if let Some(ref path) = out_path {
+                summary.push_str(&format!(" saved to {}", path.display()));
             }
-        } else {
-            None
-        };
-        let mut summary = format!("Captured {}x{} screenshot ({mime}, {} bytes)", shot.width, shot.height, bytes.len());
-        if let Some(ref path) = out_path {
-            summary.push_str(&format!(" saved to {}", path.display()));
-        }
-        if let Some(ref att) = uploaded {
-            summary.push_str(&format!(" attachmentId={}", att.id));
-        }
-        Ok((
-            ToolCallResult {
+            if let Some(ref att) = uploaded {
+                summary.push_str(&format!(" attachmentId={}", att.id));
+            }
+            Ok(ToolCallResult {
                 content: vec![
                     ContentBlock::Image {
                         data: raw_b64,
@@ -461,9 +441,8 @@ async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _
                     ContentBlock::Text { text: summary },
                 ],
                 is_error: false,
-            },
-            ws,
-        ))
+            })
+        })
     })
     .await
 }
@@ -502,11 +481,8 @@ async fn tool_vdp_call(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'s
     let method = require_non_empty(tool_name, "method", &args.method)?;
     let params = args.params.filter(|v| !v.is_null()).unwrap_or_else(|| json!({}));
     let session_id = non_empty_trimmed(args.session_id);
-    with_vdp_ws(tools, home, &args.target, |mut ws| async move {
-        match ws.call_raw(&method, params, session_id, DEFAULT_RPC_TIMEOUT).await {
-            Ok(val) => Ok((ToolCallResult::json(&val), ws)),
-            Err(err) => Err((err, ws)),
-        }
+    with_vdp_ws(tools, home, &args.target, move |ws| {
+        Box::pin(async move { Ok(ToolCallResult::json(&ws.call_raw(&method, params, session_id, DEFAULT_RPC_TIMEOUT).await?)) })
     })
     .await
 }

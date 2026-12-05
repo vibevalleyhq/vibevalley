@@ -10,8 +10,9 @@ use v_oar::mcp::{
     ToolDef, dispatch_json, error_code, scrub_resource_content, scrub_tool_result,
 };
 
-use super::{ToolDispatchPort, mode, skills};
+use super::skills;
 use crate::BoxFuture;
+use crate::agent::tool::{ToolRegistry, run_mode_label_zh, tool_allowed_in_mode};
 use crate::context::api::Mcp as McpGateway;
 
 fn unknown_caller() -> &'static str {
@@ -20,31 +21,53 @@ fn unknown_caller() -> &'static str {
 
 /// JSON-RPC MCP endpoint serving helper tools, `vv://` resources, and SEP-2640 skills over `POST /mcp`.
 pub struct Mcp {
-    dispatch: Arc<dyn ToolDispatchPort>,
+    dispatch: Arc<ToolRegistry>,
     tools: Vec<ToolDef>,
     version: String,
     home: Option<PathBuf>,
 }
 
 impl Mcp {
-    pub fn new(dispatch: Arc<dyn ToolDispatchPort>, version: String) -> Arc<Mcp> {
-        let tools = mode::to_tool_defs(dispatch.helper_tools());
-        Arc::new(Mcp {
-            dispatch,
-            tools,
-            version,
-            home: None,
-        })
-    }
-
-    pub fn with_home(dispatch: Arc<dyn ToolDispatchPort>, version: String, home: PathBuf) -> Arc<Mcp> {
-        let tools = mode::to_tool_defs(dispatch.helper_tools());
+    pub fn with_home(dispatch: Arc<ToolRegistry>, version: String, home: PathBuf) -> Arc<Mcp> {
+        let tools = dispatch.helper_tool_defs(None, None);
         Arc::new(Mcp {
             dispatch,
             tools,
             version,
             home: Some(home),
         })
+    }
+
+    async fn tools_for_token(&self, bearer_token: Option<&str>) -> Option<Vec<ToolDef>> {
+        let token = bearer_token.unwrap_or("");
+        if token.is_empty() {
+            let external = self.dispatch.external_tools();
+            return Some(if external.is_empty() { self.tools.clone() } else { external });
+        }
+        let me = self.dispatch.session_for_token(token).await?;
+        let mode = self.dispatch.session_mode(&me).await;
+        Some(self.dispatch.helper_tool_defs(Some(&me), Some(mode)))
+    }
+
+    async fn dispatch_tool_for_token(&self, bearer_token: Option<&str>, name: &str, args_json: &str) -> Result<String, String> {
+        let token = bearer_token.unwrap_or("");
+        if token.is_empty() {
+            if !matches!(name, "issue_list" | "issue_get") {
+                return Err(unknown_caller().to_string());
+            }
+            return self.dispatch.call_readonly_issue_tool(name, args_json).await;
+        }
+        let Some(me) = self.dispatch.session_for_token(token).await else {
+            return Err(unknown_caller().to_string());
+        };
+        let mode = self.dispatch.session_mode(&me).await;
+        if !tool_allowed_in_mode(name, mode) {
+            return Err(crate::agent::profile::prompts::render(
+                &crate::agent::profile::prompts::runtime_prompts().mcp.mode_read_only_err,
+                &[("mode", run_mode_label_zh(mode)), ("name", name)],
+            ));
+        }
+        self.dispatch.call_helper(me, name, args_json).await
     }
 }
 
@@ -77,7 +100,7 @@ impl McpHandler for Mcp {
 
     fn list_tools<'a>(&'a self, ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
         Box::pin(async move {
-            mode::tools_for_token(self.dispatch.as_ref(), &self.tools, ctx.bearer_token.as_deref())
+            self.tools_for_token(ctx.bearer_token.as_deref())
                 .await
                 .ok_or_else(|| RpcError::unauthorized(unknown_caller()))
         })
@@ -89,10 +112,10 @@ impl McpHandler for Mcp {
             let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
             let mut result = if token.is_empty() && self.dispatch.is_external_tool(name) {
                 self.dispatch
-                    .call_external_async(self.home.as_deref(), name, &args_json, ctx.caller_hint.as_deref())
+                    .call_external(self.home.as_deref(), name, &args_json, ctx.caller_hint.as_deref())
                     .await
             } else {
-                let called = mode::dispatch_tool_for_token(self.dispatch.as_ref(), ctx.bearer_token.as_deref(), name, &args_json, unknown_caller()).await;
+                let called = self.dispatch_tool_for_token(ctx.bearer_token.as_deref(), name, &args_json).await;
                 let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
                 match called {
                     Ok(text) => ToolCallResult::text(text),
@@ -112,7 +135,7 @@ impl McpHandler for Mcp {
             self.authorize_read(ctx).await?;
             let resources = self
                 .dispatch
-                .list_resources_async()
+                .list_mcp_resources()
                 .await
                 .into_iter()
                 .map(|r| ResourceDef {
@@ -131,7 +154,7 @@ impl McpHandler for Mcp {
             self.authorize_read(ctx).await?;
             let templates = self
                 .dispatch
-                .list_resource_templates()
+                .list_mcp_resource_templates()
                 .into_iter()
                 .map(|t| ResourceTemplateDef {
                     uri_template: t.uri_template,
@@ -155,7 +178,7 @@ impl McpHandler for Mcp {
                 };
                 Some(me)
             };
-            let wire = self.dispatch.read_resource_async(session, uri).await.map_err(RpcError::resource_not_found)?;
+            let wire = self.dispatch.read_mcp_resource(session, uri).await.map_err(RpcError::resource_not_found)?;
             let mut content = ResourceContent::text(wire.uri, wire.mime_type, wire.text);
             if !token.is_empty() {
                 scrub_resource_content(&mut content, &[token]);
@@ -192,54 +215,13 @@ impl McpGateway for Mcp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::mcp::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ToolSpecWire};
     use v_oar::mcp::{EXT_SKILLS, HttpHeaders, PROTOCOL_STATELESS, dispatch_http, error_code};
-    use vibevalley_protocol::Session;
-
-    struct StubDispatch;
-
-    impl ToolDispatchPort for StubDispatch {
-        fn helper_tools(&self) -> Vec<ToolSpecWire> {
-            vec![ToolSpecWire {
-                name: "issue_list".into(),
-                description: "List issues".into(),
-                parameters_json: r#"{"properties":{}}"#.into(),
-            }]
-        }
-
-        fn session_for_token<'a>(&'a self, _token: &'a str) -> BoxFuture<'a, Option<Session>> {
-            Box::pin(async { None })
-        }
-
-        fn session_mode_async<'a>(&'a self, _session: &'a Session) -> BoxFuture<'a, crate::agent::mcp::HelperRunMode> {
-            Box::pin(async { crate::agent::mcp::HelperRunMode::Execution })
-        }
-
-        fn call_helper_async<'a>(&'a self, _session: Session, _name: &'a str, _args_json: &'a str) -> BoxFuture<'a, Result<String, String>> {
-            Box::pin(async { Ok("ok".into()) })
-        }
-
-        fn call_readonly_issue_tool_async<'a>(&'a self, _name: &'a str, _args_json: &'a str) -> BoxFuture<'a, Result<String, String>> {
-            Box::pin(async { Ok("[]".into()) })
-        }
-
-        fn list_resources_async<'a>(&'a self) -> BoxFuture<'a, Vec<McpResourceWire>> {
-            Box::pin(async { Vec::new() })
-        }
-
-        fn list_resource_templates(&self) -> Vec<McpResourceTemplateWire> {
-            Vec::new()
-        }
-
-        fn read_resource_async<'a>(&'a self, _session: Option<Session>, uri: &'a str) -> BoxFuture<'a, Result<McpResourceContentWire, String>> {
-            let msg = format!("missing: {uri}");
-            Box::pin(async move { Err(msg) })
-        }
-    }
 
     #[tokio::test]
     async fn server_mcp_exposes_discover_and_all_4_note_skills() {
-        let mcp = Mcp::new(Arc::new(StubDispatch), "0.1.0-test".into());
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app::create_app(crate::Config::for_test(dir.path())).await.unwrap();
+        let mcp = app.test_internals().agent.mcp.clone();
 
         // SEP-2575 server/discover without initialize.
         let discover_req = r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}"#;
@@ -255,7 +237,11 @@ mod tests {
         let list_reply = dispatch_http(mcp.as_ref(), &HttpHeaders::default(), None, list_req).await;
         let list_body: Value = serde_json::from_str(list_reply.body.as_deref().unwrap()).unwrap();
         let skills = list_body["result"]["skills"].as_array().unwrap();
-        assert_eq!(skills.len(), 5, "{skills:?}");
+        let note_skills: Vec<_> = skills
+            .iter()
+            .filter(|s| s["uri"].as_str().is_some_and(|u| u.starts_with("skill://note/")))
+            .collect();
+        assert_eq!(note_skills.len(), 5, "{skills:?}");
         for slug in ["doc", "base", "canvas", "media", "widget"] {
             let expected_uri = format!("skill://note/{slug}");
             assert!(skills.iter().any(|s| s["uri"] == expected_uri), "missing {expected_uri}");
@@ -286,5 +272,6 @@ mod tests {
         assert_eq!(mismatch.status, 400);
         let mismatch_body: Value = serde_json::from_str(mismatch.body.as_deref().unwrap()).unwrap();
         assert_eq!(mismatch_body["error"]["code"], error_code::HEADER_MISMATCH);
+        app.close().await;
     }
 }

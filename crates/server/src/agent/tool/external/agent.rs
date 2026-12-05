@@ -4,7 +4,6 @@ use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use vibevalley_protocol::{Agent, AgentExecutionMode, AgentRegisterInput, AgentRole};
 
 use super::util::{ExternalTool, ToolResult, api_json, ok_json};
@@ -65,15 +64,7 @@ async fn tool_agent_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         .map(AgentRosterItem::from)
         .collect();
     let (agents, meta) = paginate_vec(items, args.page, 50, 200);
-    ok_json(&json!({
-        "total": meta.total,
-        "count": meta.count,
-        "offset": meta.offset,
-        "limit": meta.limit,
-        "hasMore": meta.has_more,
-        "nextOffset": meta.next_offset,
-        "agents": agents,
-    }))
+    ok_json(&meta.to_envelope("agents", agents))
 }
 
 async fn tool_agent_register(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: AgentRegisterInput) -> ToolResult {

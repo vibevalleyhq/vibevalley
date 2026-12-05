@@ -109,6 +109,16 @@ async fn interrupt_on_reopen(
     Ok(Some((id, needs_reconciliation)))
 }
 
+macro_rules! delegate_session {
+    ($(fn $method:ident($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $target:ident;)*) => {
+        $(
+            fn $method<'a>(&'a self, $($arg: $ty),*) -> RuntimeBoxFuture<'a, std::result::Result<$ret, String>> {
+                Box::pin(async move { self.ctx.service.session.$target($($arg),*).await.map_err(|e| e.to_string()) })
+            }
+        )*
+    };
+}
+
 struct ServerRuntimeHost {
     ctx: Arc<Context>,
     storage: Option<Arc<Storage>>,
@@ -231,199 +241,38 @@ impl RuntimeHost for ServerRuntimeHost {
         })
     }
 
-    fn session_get<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<Session>, String>> {
-        Box::pin(async move { self.ctx.service.session.get(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_past<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<Session>, String>> {
-        Box::pin(async move { self.ctx.service.session.past(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_all<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<Vec<Session>, String>> {
-        Box::pin(async move { self.ctx.service.session.all().await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_telemetry_for_session<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<SessionTelemetry>, String>> {
-        Box::pin(async move { self.ctx.service.session.telemetry_for_session(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_telemetry_by_session<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<HashMap<String, SessionTelemetry>, String>> {
-        Box::pin(async move { self.ctx.service.session.telemetry_by_session().await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_extras<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<HashMap<String, SessionExtra>, String>> {
-        Box::pin(async move { self.ctx.service.session.extras().await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_put_extra<'a>(&'a self, id: &'a str, extra: &'a SessionExtra) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.put_extra(id, extra).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_remove_extra<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.remove_extra(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_helper_mode<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<String>, String>> {
-        Box::pin(async move { self.ctx.service.session.helper_mode(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_helper_modes<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<HashMap<String, String>, String>> {
-        Box::pin(async move { self.ctx.service.session.helper_modes().await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_config<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<SessionConfig>, String>> {
-        Box::pin(async move { self.ctx.service.session.config(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_put_config<'a>(&'a self, id: &'a str, cfg: &'a SessionConfig) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.put_config(id, cfg).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_configs<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<HashMap<String, SessionConfig>, String>> {
-        Box::pin(async move { self.ctx.service.session.configs().await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_run<'a>(&'a self, run_id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<Run>, String>> {
-        Box::pin(async move { self.ctx.service.session.run(run_id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_run_set_pgid<'a>(&'a self, run_id: &'a str, pgid: Option<u32>) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.set_run_pgid(run_id, pgid).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_run_active_pgids<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<Vec<(String, u32)>, String>> {
-        Box::pin(async move { self.ctx.service.session.active_run_pgids().await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_list_events_tail<'a>(
-        &'a self,
-        id: &'a str,
-        run_id: &'a str,
-        limit: i64,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<Vec<SessionEvent>, String>> {
-        Box::pin(async move { self.ctx.service.session.list_events_tail(id, run_id, limit).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_list_events_after<'a>(
-        &'a self,
-        id: &'a str,
-        run_id: &'a str,
-        after_seq: i64,
-        limit: i64,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<Vec<SessionEvent>, String>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .session
-                .list_events_after(id, run_id, after_seq, limit)
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn session_list_events_before<'a>(
-        &'a self,
-        id: &'a str,
-        run_id: &'a str,
-        before_seq: i64,
-        limit: i64,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<Vec<SessionEvent>, String>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .session
-                .list_events_before(id, run_id, before_seq, limit)
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn session_delete_events<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.delete_events(id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_enqueue_mailbox<'a>(
-        &'a self,
-        session_id: &'a str,
-        idempotency_key: &'a str,
-        source: MailboxSource,
-        source_message_id: Option<&'a str>,
-        payload_json: &'a str,
-        now: i64,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<MailboxEntry, String>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .session
-                .enqueue_mailbox(session_id, idempotency_key, source, source_message_id, payload_json, now)
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn session_withdraw_mailbox<'a>(&'a self, idempotency_key: &'a str, now: i64) -> RuntimeBoxFuture<'a, std::result::Result<bool, String>> {
-        Box::pin(async move { self.ctx.service.session.withdraw_mailbox(idempotency_key, now).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_withdraw_mailbox_by_message<'a>(&'a self, message_id: &'a str, now: i64) -> RuntimeBoxFuture<'a, std::result::Result<u64, String>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .session
-                .withdraw_mailbox_by_message(message_id, now)
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn session_claim_next_mailbox<'a>(&'a self, session_id: &'a str, now: i64) -> RuntimeBoxFuture<'a, std::result::Result<Option<MailboxEntry>, String>> {
-        Box::pin(async move { self.ctx.service.session.claim_next_mailbox(session_id, now).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_claim_mailbox_by_key<'a>(&'a self, idempotency_key: &'a str, now: i64) -> RuntimeBoxFuture<'a, std::result::Result<bool, String>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .session
-                .claim_mailbox_by_key(idempotency_key, now)
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn session_settle_mailbox<'a>(&'a self, id: i64, ok: bool, result: Option<&'a str>, now: i64) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.settle_mailbox(id, ok, result, now).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_list_mailbox<'a>(&'a self, session_id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Vec<MailboxEntry>, String>> {
-        Box::pin(async move { self.ctx.service.session.list_mailbox(session_id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_drain_passive_context<'a>(&'a self, session_id: &'a str, now: i64) -> RuntimeBoxFuture<'a, std::result::Result<Vec<MailboxEntry>, String>> {
-        Box::pin(async move { self.ctx.service.session.drain_passive_context(session_id, now).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_has_pending_issue_comments<'a>(&'a self, session_id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<bool, String>> {
-        Box::pin(async move { self.ctx.service.session.has_pending_issue_comments(session_id).await.map_err(|e| e.to_string()) })
-    }
-
-    fn session_claim_pending_issue_comments<'a>(
-        &'a self,
-        session_id: &'a str,
-        now: i64,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<Vec<MailboxEntry>, String>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .session
-                .claim_pending_issue_comments(session_id, now)
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-
-    fn session_requeue_claimed_mailboxes<'a>(&'a self, ids: &'a [i64], now: i64) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.ctx.service.session.requeue_claimed_mailboxes(ids, now).await.map_err(|e| e.to_string()) })
+    delegate_session! {
+        fn session_get(id: &'a str) -> Option<Session> => get;
+        fn session_past(id: &'a str) -> Option<Session> => past;
+        fn session_all() -> Vec<Session> => all;
+        fn session_telemetry_for_session(id: &'a str) -> Option<SessionTelemetry> => telemetry_for_session;
+        fn session_telemetry_by_session() -> HashMap<String, SessionTelemetry> => telemetry_by_session;
+        fn session_extras() -> HashMap<String, SessionExtra> => extras;
+        fn session_put_extra(id: &'a str, extra: &'a SessionExtra) -> () => put_extra;
+        fn session_remove_extra(id: &'a str) -> () => remove_extra;
+        fn session_helper_mode(id: &'a str) -> Option<String> => helper_mode;
+        fn session_helper_modes() -> HashMap<String, String> => helper_modes;
+        fn session_config(id: &'a str) -> Option<SessionConfig> => config;
+        fn session_put_config(id: &'a str, cfg: &'a SessionConfig) -> () => put_config;
+        fn session_configs() -> HashMap<String, SessionConfig> => configs;
+        fn session_run(run_id: &'a str) -> Option<Run> => run;
+        fn session_run_set_pgid(run_id: &'a str, pgid: Option<u32>) -> () => set_run_pgid;
+        fn session_run_active_pgids() -> Vec<(String, u32)> => active_run_pgids;
+        fn session_list_events_tail(id: &'a str, run_id: &'a str, limit: i64) -> Vec<SessionEvent> => list_events_tail;
+        fn session_list_events_after(id: &'a str, run_id: &'a str, after_seq: i64, limit: i64) -> Vec<SessionEvent> => list_events_after;
+        fn session_list_events_before(id: &'a str, run_id: &'a str, before_seq: i64, limit: i64) -> Vec<SessionEvent> => list_events_before;
+        fn session_delete_events(id: &'a str) -> () => delete_events;
+        fn session_enqueue_mailbox(session_id: &'a str, idempotency_key: &'a str, source: MailboxSource, source_message_id: Option<&'a str>, payload_json: &'a str, now: i64) -> MailboxEntry => enqueue_mailbox;
+        fn session_withdraw_mailbox(idempotency_key: &'a str, now: i64) -> bool => withdraw_mailbox;
+        fn session_withdraw_mailbox_by_message(message_id: &'a str, now: i64) -> u64 => withdraw_mailbox_by_message;
+        fn session_claim_next_mailbox(session_id: &'a str, now: i64) -> Option<MailboxEntry> => claim_next_mailbox;
+        fn session_claim_mailbox_by_key(idempotency_key: &'a str, now: i64) -> bool => claim_mailbox_by_key;
+        fn session_settle_mailbox(id: i64, ok: bool, result: Option<&'a str>, now: i64) -> () => settle_mailbox;
+        fn session_list_mailbox(session_id: &'a str) -> Vec<MailboxEntry> => list_mailbox;
+        fn session_drain_passive_context(session_id: &'a str, now: i64) -> Vec<MailboxEntry> => drain_passive_context;
+        fn session_has_pending_issue_comments(session_id: &'a str) -> bool => has_pending_issue_comments;
+        fn session_claim_pending_issue_comments(session_id: &'a str, now: i64) -> Vec<MailboxEntry> => claim_pending_issue_comments;
+        fn session_requeue_claimed_mailboxes(ids: &'a [i64], now: i64) -> () => requeue_claimed_mailboxes;
     }
 
     fn session_max_event_seq<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<i64>, String>> {

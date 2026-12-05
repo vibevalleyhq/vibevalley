@@ -10,52 +10,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use v_core::cache::Cache;
 use v_core::sync::CancellationToken;
-use v_core::task::{TaskGroup, Ticker};
+use v_core::task::Ticker;
 use v_core::time::DurationExt;
 use v_net::ws::WsFrame;
-use vibevalley_core::SliceMask;
 use vibevalley_core::i18n::t;
-use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
-
-use crate::service::connector::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
-
-/// Narrow persistence and live-state port decoupling `Connector` from SQL and `Context`.
-pub trait ConnectorStore: Send + Sync + 'static {
-    fn now(&self) -> i64;
-    fn task(&self) -> &TaskGroup;
-    fn upsert_live_connector(&self, status: ConnectorStatus) -> bool;
-    fn mark_dirty(&self, mask: SliceMask);
-
-    fn account_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<Option<ConnectorAccountRow>, ApiError>>;
-    fn connect_async<'a>(
-        &'a self,
-        id: ConnectorID,
-        secrets: &'a str,
-        user: &'a str,
-        pair_code: Option<&'a str>,
-        at: i64,
-        retired: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn disconnect_async<'a>(&'a self, id: ConnectorID, retired: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn pause_async(&self, id: ConnectorID, until: Option<i64>) -> BoxFuture<'_, Result<(), ApiError>>;
-    fn paired_async<'a>(&'a self, id: ConnectorID, from: &'a str, ext_id: &'a str, reply: &'a str, at: i64) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn replied_async<'a>(&'a self, id: ConnectorID, reply: &'a str, at: i64) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn set_channel_async<'a>(&'a self, id: ConnectorID, channel: Option<&'a str>) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn accept_async<'a>(&'a self, id: ConnectorID, messages: &'a [ConnectorInboundRow], cursor: &'a str, at: i64) -> BoxFuture<'a, Result<bool, ApiError>>;
-    fn pending_inbound_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<Vec<ConnectorInboundRow>, ApiError>>;
-    fn delivered_async<'a>(&'a self, id: ConnectorID, ext: &'a str, message: Option<&'a str>) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn add_outgoing_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], at: i64) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn add_outgoing_once_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], at: i64) -> BoxFuture<'a, Result<bool, ApiError>>;
-    fn pending_outgoing_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<Vec<ConnectorOutgoingRow>, ApiError>>;
-    fn count_pending_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<i64, ApiError>>;
-    fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], at: i64, lease_ms: i64) -> BoxFuture<'a, Result<bool, ApiError>>;
-    fn reclaim_expired_outbox_async(&self, at: i64) -> BoxFuture<'_, Result<u64, ApiError>>;
-    fn withdraw_async<'a>(&'a self, message: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn sent_async<'a>(&'a self, rows: &'a [i64], at: i64, ext: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn not_sent_async<'a>(&'a self, rows: &'a [i64], error: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
-    fn message_of_ext_async<'a>(&'a self, id: ConnectorID, ext: &'a str) -> BoxFuture<'a, Result<Option<String>, ApiError>>;
-    fn prune_async(&self, before: i64) -> BoxFuture<'_, Result<(), ApiError>>;
-}
+use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, Secret};
 
 /// Authenticated inbound message delivered by a paired IM peer to the host.
 #[derive(Debug, Clone)]

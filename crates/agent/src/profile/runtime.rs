@@ -18,9 +18,9 @@ use v_oar::mcp_install::HostMcpTransport;
 use v_oar::{HostMcpServer, Registry, Runtime};
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
-    Agent, AgentProblem, AgentProblemLevel, ApiError, BizCode, Installation, InstallationAvailable, InstallationChecking, InstallationNotFound,
-    InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpServerTransportKind, Missing, ModelEntry, NoticeLevel,
-    RuntimeInfo, RuntimeRef, RuntimeSettings, Via,
+    Agent, AgentProblem, AgentProblemLevel, AgentRole, AgentTemplate, ApiError, BizCode, Installation, InstallationAvailable, InstallationChecking,
+    InstallationNotFound, InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpServerTransportKind, Missing,
+    ModelEntry, NoticeLevel, PersonaMode, RuntimeInfo, RuntimeRef, RuntimeSettings, Via,
 };
 
 use super::preset::{
@@ -424,6 +424,23 @@ impl RuntimeFleet {
             .map(usage_from_oar)
     }
 
+    fn update_held_and_publish(&self, id: &str, update: impl FnOnce(&mut Observation) -> bool) {
+        let info = {
+            let mut state = self.state.lock();
+            let Some(obs) = state.held.get_mut(id) else {
+                return;
+            };
+            if !update(obs) {
+                return;
+            }
+            obs.info.checked_at = self.host.now();
+            let raw = obs.info.clone();
+            let spent_today = state.spend.get(&raw.id);
+            Self::shown_with_spend(raw, spent_today)
+        };
+        self.host.publish_runtime(self.host.now(), info);
+    }
+
     pub async fn refresh_usage(&self, id: &str) {
         let Some(before) = self.held(id) else { return };
         if !matches!(before.info.installation, Installation::Available(_)) || self.cancel.is_cancelled() {
@@ -433,19 +450,13 @@ impl RuntimeFleet {
         let Some(usage) = self.probe_usage_guarded(id, runtime.as_ref()).await else {
             return;
         };
-        let info = {
-            let mut state = self.state.lock();
-            let Some(now_held) = state.held.get_mut(id) else { return };
-            if now_held.read != before.read || now_held.info.usage.as_ref() == Some(&usage) {
-                return;
+        self.update_held_and_publish(id, |obs| {
+            if obs.read != before.read || obs.info.usage.as_ref() == Some(&usage) {
+                return false;
             }
-            now_held.info.usage = Some(usage);
-            now_held.info.checked_at = self.host.now();
-            let raw = now_held.info.clone();
-            let spent_today = state.spend.get(&raw.id);
-            Self::shown_with_spend(raw, spent_today)
-        };
-        self.host.publish_runtime(self.host.now(), info);
+            obs.info.usage = Some(usage);
+            true
+        });
     }
 
     /// Refreshes usage across all available runtimes in parallel with bounded concurrency.
@@ -565,40 +576,7 @@ impl RuntimeFleet {
             .unwrap_or_else(|| v_oar::Installation::Unusable {
                 reason: t("server.runtime.probeTimeout", &[]),
             });
-        info.installation = match installation {
-            v_oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
-                reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
-                sign_in_command: Some(path.to_string_lossy().into_owned()),
-                fix: None,
-            }),
-            v_oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
-                reason: t("server.runtime.missingDeepseekKey", &[]),
-                sign_in_command: None,
-                fix: Some(Missing::DeepseekKey),
-            }),
-            v_oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
-            v_oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
-                reason,
-                sign_in_command: None,
-                fix: None,
-            }),
-            v_oar::Installation::Available { version, path } => {
-                if info.support.in_process || path.as_os_str() == "(built in)" {
-                    Installation::Available(InstallationAvailable {
-                        via: Via::Bundled,
-                        command: id.into(),
-                        // A built-in engine ships with this binary, so its version is the app's.
-                        version: Some(env!("CARGO_PKG_VERSION").into()),
-                    })
-                } else {
-                    Installation::Available(InstallationAvailable {
-                        via: Via::Executable,
-                        command: path.to_string_lossy().into_owned(),
-                        version: version.filter(|v| !v.is_empty()),
-                    })
-                }
-            }
-        };
+        info.installation = map_oar_installation(id, &info, installation);
         if !matches!(info.installation, Installation::Available(_)) {
             return info;
         }
@@ -652,18 +630,10 @@ impl RuntimeFleet {
             McpHostId::Cursor => "cursor",
         };
         let entries: Vec<InventoryEntry> = servers.iter().map(inventory_entry_from_mcp_entry).collect();
-        let info = {
-            let mut state = self.state.lock();
-            let Some(obs) = state.held.get_mut(runtime_id) else {
-                return;
-            };
+        self.update_held_and_publish(runtime_id, |obs| {
             obs.info.mcp_servers = Some(entries);
-            obs.info.checked_at = self.host.now();
-            let raw = obs.info.clone();
-            let spent_today = state.spend.get(&raw.id);
-            Self::shown_with_spend(raw, spent_today)
-        };
-        self.host.publish_runtime(self.host.now(), info);
+            true
+        });
     }
 
     /// A new lookup, kept and told on the live stream.
@@ -714,9 +684,7 @@ impl RuntimeFleet {
         }
     }
 
-    /// `runtimes`: at once, with `checking` for the ones not probed yet
-    /// while they are probed in the background.
-    pub fn runtimes(self: &Arc<Self>) -> Vec<RuntimeInfo> {
+    fn collect_runtimes(&self, on_stale: impl Fn(&str)) -> Vec<RuntimeInfo> {
         let locale = vibevalley_core::i18n::locale();
         let mut out: Vec<RuntimeInfo> = self
             .ids()
@@ -724,13 +692,13 @@ impl RuntimeFleet {
             .map(|id| match self.held(&id) {
                 Some(hit) => {
                     if hit.locale != locale {
-                        self.probe_later(&id);
+                        on_stale(&id);
                     }
                     let settings = self.profiles.settings(&id);
                     self.shown(RuntimeInfo { settings, ..hit.info })
                 }
                 None => {
-                    self.probe_later(&id);
+                    on_stale(&id);
                     self.placeholder(&id, 0)
                 }
             })
@@ -739,21 +707,15 @@ impl RuntimeFleet {
         out
     }
 
+    /// `runtimes`: at once, with `checking` for the ones not probed yet
+    /// while they are probed in the background.
+    pub fn runtimes(self: &Arc<Self>) -> Vec<RuntimeInfo> {
+        self.collect_runtimes(|id| self.probe_later(id))
+    }
+
     /// Pure read-only view of cached runtime probes without spawning background probes.
     pub fn cached_runtimes(&self) -> Vec<RuntimeInfo> {
-        let mut out: Vec<RuntimeInfo> = self
-            .ids()
-            .into_iter()
-            .map(|id| match self.held(&id) {
-                Some(hit) => {
-                    let settings = self.profiles.settings(&id);
-                    self.shown(RuntimeInfo { settings, ..hit.info })
-                }
-                None => self.placeholder(&id, 0),
-            })
-            .collect();
-        out.sort_by_key(Self::runtime_order);
-        out
+        self.collect_runtimes(|_| {})
     }
 
     pub async fn refresh(&self, id: &str) -> Option<RuntimeInfo> {
@@ -788,22 +750,22 @@ impl RuntimeFleet {
         Ok(self.refresh(id).await)
     }
 
-    /// The probe with the settings saved now laid over it.
-    async fn configuration(&self, id: &str) -> (RuntimeSettings, Option<RuntimeInfo>) {
-        let observed = self.info(id).await;
+    fn overlay_settings(&self, id: &str, observed: Option<RuntimeInfo>) -> (RuntimeSettings, Option<RuntimeInfo>) {
         let settings = self.profiles.settings(id);
         (settings.clone(), observed.map(|i| self.shown(RuntimeInfo { settings, ..i })))
+    }
+
+    /// The probe with the settings saved now laid over it.
+    async fn configuration(&self, id: &str) -> (RuntimeSettings, Option<RuntimeInfo>) {
+        self.overlay_settings(id, self.info(id).await)
     }
 
     /// Cached probe with current settings overlaid, without blocking on I/O.
     fn configuration_cached(&self, id: &str) -> (RuntimeSettings, Option<RuntimeInfo>) {
-        let observed = self.cached_info(id);
-        let settings = self.profiles.settings(id);
-        (settings.clone(), observed.map(|i| self.shown(RuntimeInfo { settings, ..i })))
+        self.overlay_settings(id, self.cached_info(id))
     }
 
-    pub async fn assess(&self, agent: &Agent) -> Assessment {
-        let (_, info) = self.configuration(&agent.runtime).await;
+    fn build_assessment(agent: &Agent, info: Option<RuntimeInfo>) -> Assessment {
         let problems = agent_problems(agent, info.as_ref());
         let blocking = problems.iter().filter(|p| p.level == AgentProblemLevel::Error).cloned().collect();
         Assessment {
@@ -812,6 +774,11 @@ impl RuntimeFleet {
             problems,
             blocking,
         }
+    }
+
+    pub async fn assess(&self, agent: &Agent) -> Assessment {
+        let (_, info) = self.configuration(&agent.runtime).await;
+        Self::build_assessment(agent, info)
     }
 
     pub async fn assess_from_cache(&self, agent: &Agent) -> Assessment {
@@ -823,79 +790,46 @@ impl RuntimeFleet {
                 Some(runtime) => {
                     let mut info = self.placeholder(&agent.runtime, 0);
                     info.settings = settings;
-                    info.installation = match runtime.installation().await {
-                        v_oar::Installation::Available { version, path } => Installation::Available(InstallationAvailable {
-                            via: if info.support.in_process || path.as_os_str() == "(built in)" {
-                                Via::Bundled
-                            } else {
-                                Via::Executable
-                            },
-                            command: path.to_string_lossy().into_owned(),
-                            version: version.filter(|v| !v.is_empty()),
-                        }),
-                        v_oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
-                        v_oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
-                            reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
-                            sign_in_command: Some(path.to_string_lossy().into_owned()),
-                            fix: None,
-                        }),
-                        v_oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
-                            reason: t("server.runtime.missingDeepseekKey", &[]),
-                            sign_in_command: None,
-                            fix: Some(Missing::DeepseekKey),
-                        }),
-                        v_oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
-                            reason,
-                            sign_in_command: None,
-                            fix: None,
-                        }),
-                    };
+                    info.installation = map_oar_installation(&agent.runtime, &info, runtime.installation().await);
                     Some(self.shown(info))
                 }
             },
         };
-        let problems = agent_problems(agent, info.as_ref());
-        let blocking = problems.iter().filter(|p| p.level == AgentProblemLevel::Error).cloned().collect();
-        Assessment {
-            agent: agent.clone(),
-            info,
-            problems,
-            blocking,
-        }
+        Self::build_assessment(agent, info)
     }
 
     pub async fn problems_of(&self, agent: &Agent) -> Vec<AgentProblem> {
         self.assess(agent).await.problems
     }
 
-    pub async fn candidates(&self) -> Vec<Candidate> {
+    async fn candidates_inner(&self, use_cache: bool) -> Vec<Candidate> {
         let agents = self.profiles.managed_workers();
         let mut out = Vec::with_capacity(agents.len());
         for agent in agents {
-            let usable = self.assess(&agent).await.usable();
+            let usable = if use_cache {
+                self.assess_from_cache(&agent).await.usable()
+            } else {
+                self.assess(&agent).await.usable()
+            };
             out.push(Candidate { agent, usable });
         }
         out
+    }
+
+    pub async fn candidates(&self) -> Vec<Candidate> {
+        self.candidates_inner(false).await
     }
 
     pub async fn candidates_from_cache(&self) -> Vec<Candidate> {
-        let agents = self.profiles.managed_workers();
-        let mut out = Vec::with_capacity(agents.len());
-        for agent in agents {
-            let usable = self.assess_from_cache(&agent).await.usable();
-            out.push(Candidate { agent, usable });
-        }
-        out
+        self.candidates_inner(true).await
     }
 
     pub async fn choose(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
-        let candidates = self.candidates().await;
-        choose_agent(&candidates, brief, named, picked)
+        choose_agent(&self.candidates().await, brief, named, picked)
     }
 
     pub async fn choose_from_cache(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
-        let candidates = self.candidates_from_cache().await;
-        choose_agent(&candidates, brief, named, picked)
+        choose_agent(&self.candidates_from_cache().await, brief, named, picked)
     }
 
     /// Shared execution-layer `MachineRegistry` for resolving local and remote runtimes.
@@ -925,14 +859,7 @@ impl RuntimeFleet {
         }
     }
 
-    /// What a session on `agent` opens with (async probe if uncached); refused
-    /// when its options cannot be honoured.
-    pub async fn resolve(&self, agent: &Agent) -> Result<Resolved, ApiError> {
-        self.resolve_on_machine(agent, None).await
-    }
-
-    /// Async resolution of `agent` against an explicit `machine_override`.
-    pub async fn resolve_on_machine(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
+    async fn resolve_on_machine_inner(&self, agent: &Agent, machine_override: Option<&str>, use_cache: bool) -> Result<Resolved, ApiError> {
         let (ref_machine, bare_runtime) = match RuntimeRef::parse(agent.runtime.trim()) {
             Ok(parsed) => (Some(parsed.machine_id), parsed.runtime_id),
             Err(_) => (None, agent.runtime.trim().to_string()),
@@ -948,51 +875,46 @@ impl RuntimeFleet {
             return self.resolve_remote_agent(agent, target_machine, &bare_runtime).await;
         }
 
-        let (settings, info) = self.configuration(&bare_runtime).await;
+        let (settings, info) = if use_cache {
+            self.configuration_cached(&bare_runtime)
+        } else {
+            self.configuration(&bare_runtime).await
+        };
         self.resolve_local_agent(agent, &bare_runtime, settings, info)
+    }
+
+    /// What a session on `agent` opens with (async probe if uncached); refused
+    /// when its options cannot be honoured.
+    pub async fn resolve(&self, agent: &Agent) -> Result<Resolved, ApiError> {
+        self.resolve_on_machine_inner(agent, None, false).await
+    }
+
+    /// Async resolution of `agent` against an explicit `machine_override`.
+    pub async fn resolve_on_machine(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
+        self.resolve_on_machine_inner(agent, machine_override, false).await
     }
 
     /// Non-blocking resolution of `agent` using cached runtime metadata.
     pub async fn resolve_from_cache(&self, agent: &Agent) -> Result<Resolved, ApiError> {
-        self.resolve_on_machine_from_cache(agent, None).await
+        self.resolve_on_machine_inner(agent, None, true).await
     }
 
     /// Non-blocking resolution of `agent` against an explicit `machine_override`
     /// (`Issue.machine_id`), falling back to `agent.machine_id`, any `RuntimeRef`
     /// machine prefix on `agent.runtime`, and finally `"local"`.
     pub async fn resolve_on_machine_from_cache(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
-        let (ref_machine, bare_runtime) = match RuntimeRef::parse(agent.runtime.trim()) {
-            Ok(parsed) => (Some(parsed.machine_id), parsed.runtime_id),
-            Err(_) => (None, agent.runtime.trim().to_string()),
-        };
-        let target_machine = machine_override
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .or_else(|| agent.machine_id.as_deref().map(str::trim).filter(|m| !m.is_empty()))
-            .or(ref_machine.as_deref())
-            .unwrap_or(LOCAL_MACHINE_ID);
-
-        if target_machine != LOCAL_MACHINE_ID {
-            return self.resolve_remote_agent(agent, target_machine, &bare_runtime).await;
-        }
-
-        let (settings, info) = self.configuration_cached(&bare_runtime);
-        self.resolve_local_agent(agent, &bare_runtime, settings, info)
+        self.resolve_on_machine_inner(agent, machine_override, true).await
     }
 
     async fn resolve_remote_agent(&self, agent: &Agent, target_machine: &str, bare_runtime: &str) -> Result<Resolved, ApiError> {
         let (runtime, is_local) = self.resolve_remote_target(target_machine, bare_runtime).await?;
         let settings = self.profiles.settings(bare_runtime);
-        let model = if !agent.model.trim().is_empty() {
-            agent.model.trim().to_string()
-        } else {
-            settings.default_model
+        let pick = |val: &str, fallback: String| {
+            let trimmed = val.trim();
+            if trimmed.is_empty() { fallback } else { trimmed.to_string() }
         };
-        let effort = if !agent.effort.trim().is_empty() {
-            agent.effort.trim().to_string()
-        } else {
-            settings.default_effort
-        };
+        let model = pick(&agent.model, settings.default_model);
+        let effort = pick(&agent.effort, settings.default_effort);
         let mut env = settings.env;
         env.extend(agent.env.clone());
         Ok(Resolved {
@@ -1154,6 +1076,76 @@ impl RuntimeFleet {
             env: settings.env,
         })
     }
+}
+
+fn map_oar_installation(id: &str, info: &RuntimeInfo, installation: v_oar::Installation) -> Installation {
+    match installation {
+        v_oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
+            reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
+            sign_in_command: Some(path.to_string_lossy().into_owned()),
+            fix: None,
+        }),
+        v_oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
+            reason: t("server.runtime.missingDeepseekKey", &[]),
+            sign_in_command: None,
+            fix: Some(Missing::DeepseekKey),
+        }),
+        v_oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
+        v_oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
+            reason,
+            sign_in_command: None,
+            fix: None,
+        }),
+        v_oar::Installation::Available { version, path } => {
+            if info.support.in_process || path.as_os_str() == "(built in)" {
+                Installation::Available(InstallationAvailable {
+                    via: Via::Bundled,
+                    command: id.into(),
+                    // A built-in engine ships with this binary, so its version is the app's.
+                    version: Some(env!("CARGO_PKG_VERSION").into()),
+                })
+            } else {
+                Installation::Available(InstallationAvailable {
+                    via: Via::Executable,
+                    command: path.to_string_lossy().into_owned(),
+                    version: version.filter(|v| !v.is_empty()),
+                })
+            }
+        }
+    }
+}
+
+pub(super) fn resolve_install_runtime(fleet: &Arc<RuntimeFleet>, template: &AgentTemplate, requested: Option<&str>) -> Option<(String, PersonaMode)> {
+    if template.role == AgentRole::Orchestrator {
+        return None;
+    }
+    let runtimes = fleet.runtimes();
+    let is_usable = |r: &RuntimeInfo| r.settings.enabled && matches!(r.installation, Installation::Available(_));
+    let runtime = requested.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| {
+        if runtimes.iter().any(|r| r.id == template.runtime && is_usable(r)) {
+            template.runtime.clone()
+        } else {
+            runtimes
+                .iter()
+                .find(|r| is_usable(r))
+                .map(|r| r.id.clone())
+                .unwrap_or_else(|| template.runtime.clone())
+        }
+    });
+    let refused = runtimes
+        .iter()
+        .find(|r| r.id == runtime)
+        .map(|r| r.support.refused.clone())
+        .unwrap_or_else(|| support_of(&runtime).refused);
+    let persona_mode = if template.persona_mode != PersonaMode::Prompt
+        && (refused.contains_key(&vibevalley_protocol::SessionOption::AppendSystemPrompt)
+            || refused.contains_key(&vibevalley_protocol::SessionOption::SystemPrompt))
+    {
+        PersonaMode::Prompt
+    } else {
+        template.persona_mode
+    };
+    Some((runtime, persona_mode))
 }
 
 #[cfg(test)]

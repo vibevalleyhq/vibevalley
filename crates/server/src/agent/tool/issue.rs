@@ -174,7 +174,7 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
         Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update).await?,
         Who::Helper(h) => {
             let helper_issue = f.ctx.service.issue_for_session(&h.id).await.ok().flatten();
-            if f.session_mode(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview
+            if f.session_mode(h).await != crate::agent::runtime::RunMode::ReadOnlyReview
                 || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str())
             {
                 return Err(rep.review_only_reviewer.clone());
