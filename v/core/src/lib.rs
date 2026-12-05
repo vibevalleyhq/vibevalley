@@ -26,6 +26,7 @@ pub mod core;
 pub mod crypt;
 pub mod events;
 pub mod fs;
+pub mod geom;
 pub mod git;
 pub mod id;
 pub mod prelude;

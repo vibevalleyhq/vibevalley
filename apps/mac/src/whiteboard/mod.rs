@@ -19,9 +19,9 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, Styled as _, Window, canvas, div, px,
 };
 use vibevalley_whiteboard::engine::{
-    BoardAction, ControllerEffect, ElementId, FramePaintInput, GridStyle, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform,
-    Modifiers as WbModifiers, Point2, PointerButton as WbPointerButton, PointerInput, Tool, WhiteboardController, board_file_entries, decode_board_entries,
-    encode_element_json, paint_board_frame, split_text_runs,
+    BoardAction, BoardViewport, ControllerEffect, ElementId, FramePaintInput, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform,
+    Modifiers as WbModifiers, Point2, PointerButton as WbPointerButton, PointerInput, Tool, WhiteboardController, decode_board_json, encode_board_json,
+    paint_board_frame, split_text_runs,
 };
 
 use surface::WhiteboardMetalSurface;
@@ -87,8 +87,7 @@ impl Focusable for WhiteboardView {
 
 impl WhiteboardView {
     pub fn new(note_id: String, title: &str, board_json: &str, seq: i64, read_only: bool, cx: &mut Context<Self>) -> Self {
-        let entries = board_file_entries(board_json, title, seq);
-        let doc = decode_board_entries(&entries, seq);
+        let doc = decode_board_json(board_json, title, seq);
         let mut controller = WhiteboardController::new(doc);
         let _ = controller.run_action(BoardAction::FitToContent);
         Self {
@@ -125,8 +124,7 @@ impl WhiteboardView {
         if same_note && seq <= self.last_seq && board_json == self.last_board_json {
             return;
         }
-        let entries = board_file_entries(board_json, title, seq);
-        let doc = decode_board_entries(&entries, seq);
+        let doc = decode_board_json(board_json, title, seq);
         if same_note {
             let _ = self.controller.apply_remote_snapshot(doc);
         } else {
@@ -372,29 +370,14 @@ impl WhiteboardView {
     }
 }
 
-fn encode_board_file_json(ctrl: &WhiteboardController) -> Result<String, serde_json::Error> {
-    let mut elements = serde_json::Map::new();
-    for el in &ctrl.doc.elements {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&encode_element_json(el)) {
-            elements.insert(el.id.as_str().to_owned(), val);
-        }
-    }
-    let grid = match ctrl.doc.meta.grid {
-        GridStyle::Architectural => "architectural",
-        GridStyle::Dots => "dots",
-        GridStyle::None => "none",
+fn encode_board_file_json(ctrl: &WhiteboardController) -> Result<String, String> {
+    let mut doc = ctrl.doc.clone();
+    doc.viewport = BoardViewport {
+        x: ctrl.camera.pan_x,
+        y: ctrl.camera.pan_y,
+        zoom: ctrl.camera.zoom,
     };
-    let payload = serde_json::json!({
-        "version": 1,
-        "grid": grid,
-        "viewport": {
-            "x": ctrl.camera.pan_x,
-            "y": ctrl.camera.pan_y,
-            "zoom": ctrl.camera.zoom,
-        },
-        "elements": elements,
-    });
-    serde_json::to_string_pretty(&payload)
+    encode_board_json(&doc)
 }
 
 fn map_gpui_mods(mods: gpui::Modifiers, space: bool) -> WbModifiers {

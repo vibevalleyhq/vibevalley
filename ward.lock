@@ -44,7 +44,6 @@ v_framework = { prod_loc = 175346, prod_tokens = 1426239 }
 "crates/media/src/job.rs" = 1210
 "crates/media/src/vendor.rs" = 1382
 "crates/note/src/base.rs" = 1709
-"crates/note/src/canvas.rs" = 1767
 "crates/note/src/collab/doc.rs" = 1225
 "crates/note/src/doc.rs" = 1256
 "crates/note/src/service/collab_ops.rs" = 1148

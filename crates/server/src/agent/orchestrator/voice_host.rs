@@ -189,23 +189,6 @@ fn tool_schema<T: JsonSchema>() -> serde_json::Value {
     value
 }
 
-fn match_elements_by_query(doc: &vibevalley_note::canvas::CanvasDocument, query: &str) -> Vec<String> {
-    let needle = query.trim().to_ascii_lowercase();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    doc.elements
-        .iter()
-        .filter_map(|(id, raw)| {
-            let text_hit = ["title", "body", "label", "text", "name"]
-                .iter()
-                .filter_map(|k| raw.get(*k).and_then(|v| v.as_str()))
-                .any(|s| s.to_ascii_lowercase().contains(&needle));
-            (id.to_ascii_lowercase().contains(&needle) || text_hit).then(|| id.clone())
-        })
-        .collect()
-}
-
 /// Server-side [`VoiceToolHost`] connecting MOSS Live voice calls to [`Orchestrator`], `Board`, `Whiteboard`, and `Runtime`.
 pub struct VoiceAgentHost {
     orchestrator: Arc<Orchestrator>,
@@ -470,7 +453,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         && let Some(query) = args.query.as_deref()
                         && let Ok((_, doc)) = self.orchestrator.note.canvas_read_document(&note_id).await
                     {
-                        target_ids = match_elements_by_query(&doc, query);
+                        target_ids = doc.match_element_ids(query);
                     }
                     let fit_all = args.fit_all || target_ids.is_empty();
                     let _ = self.canvas_tx.send(WhiteboardVoiceCommand::Focus {
@@ -507,7 +490,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         && let Some(query) = args.query.as_deref()
                         && let Ok((_, doc)) = self.orchestrator.note.canvas_read_document(&note_id).await
                     {
-                        target_ids = match_elements_by_query(&doc, query);
+                        target_ids = doc.match_element_ids(query);
                     }
                     let clear = args.clear || target_ids.is_empty();
                     let _ = self.canvas_tx.send(WhiteboardVoiceCommand::Highlight {
@@ -543,7 +526,7 @@ impl VoiceToolHost for VoiceAgentHost {
                         && let Some(query) = args.query.as_deref()
                         && let Ok((_, doc)) = self.orchestrator.note.canvas_read_document(&note_id).await
                     {
-                        anchor_id = match_elements_by_query(&doc, query).into_iter().next();
+                        anchor_id = doc.match_element_ids(query).into_iter().next();
                     }
                     let req = NoteCanvasAddStickyRequest {
                         id: note_id.clone(),

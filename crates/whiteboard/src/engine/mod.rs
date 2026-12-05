@@ -17,8 +17,9 @@ pub mod templates;
 
 pub use codec::{
     CodecError, WhiteboardEntry, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput, WirePresence, board_file_entries, decode_board_entries,
-    decode_element, decode_meta, decode_presence, decode_presences_json, decode_presences_wire, encode_element_delete, encode_element_json,
-    encode_element_patch, encode_element_write, encode_meta_write, encode_presence_write, import_json_canvas, merge_live_presences,
+    decode_board_json, decode_element, decode_meta, decode_presence, decode_presences_json, decode_presences_wire, encode_board_json, encode_element_delete,
+    encode_element_json, encode_element_patch, encode_element_value, encode_element_write, encode_meta_write, encode_presence_write, import_json_canvas,
+    merge_live_presences, parse_board_json,
 };
 pub use export::{build_export_painter, export_json, export_json_canvas, export_svg};
 pub use geometry::{
@@ -39,9 +40,9 @@ pub use layout::{
     CardTextLayout, HighlightSpan, TableLayout, layout_card, layout_table, locate_highlight_span, measure_text_span, resolve_arrow_label_positions, wrap_text,
 };
 pub use model::{
-    AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardDoc, BoardMeta, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle, InkMode,
-    MilestoneKind, Point2, Presence, PresenceColor, PresenceKind, PresenceViewport, Rect2, ShapeKind, StrokePoint, StrokeStyle, TextAlign, TextVariant,
-    TimelineMilestone, Vec2, WbFill,
+    AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardDoc, BoardMeta, BoardViewport, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle,
+    InkMode, MilestoneKind, Point2, Presence, PresenceColor, PresenceKind, PresenceViewport, Rect2, ShapeKind, StrokePoint, StrokeStyle, TextAlign,
+    TextVariant, TimelineMilestone, Vec2, WbFill,
 };
 pub use ops::{
     ApplyResult, BoardCommand, DEFAULT_HISTORY_LIMIT, ElementDelta, HistoryEntry, UndoHistory, ZOrderDir, apply_command, apply_history_step,
