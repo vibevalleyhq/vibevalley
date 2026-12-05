@@ -11,7 +11,7 @@ import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
 import { ContextMenu } from "../../design/Menu";
-import { motionClass } from "../../design/motion";
+import { motionClass, motionOff } from "../../design/motion";
 import { mix, tone } from "../../design/tone";
 import { api, background } from "../../infra/api";
 import { useNow, variant } from "../../infra/base/dom";
@@ -224,15 +224,66 @@ export function WorkingSpinner(props: { size?: number | undefined }) {
   );
 }
 
+const isRealDesktopRuntime = (): boolean => typeof process === "undefined";
+
 /**
- * Single-node text with a soft breathing sheen while active.
- * Uses native `animate-pulse` (zero JS timers) and keeps `<Text>` as one intact node
- * so truncation, accessibility, and tests stay fast and deterministic.
+ * DeepSeek Harness–style sweeping metallic glint over a single intact `<Text>` node.
+ * Drives a 30fps `requestAnimationFrame` light-band sweep on the native GPUI runtime while
+ * staying zero-timer/deterministic under reduced motion and headless tests.
  */
 export function ShimmerText(props: { text: string; active: boolean; class: string }) {
+  const phase = signal(0);
+  const canSweep = () => props.active && !motionOff() && isRealDesktopRuntime();
+  effect(() => {
+    if (!canSweep()) {
+      phase.set(0);
+      return;
+    }
+    let alive = true;
+    let rafId = 0;
+    let last = 0;
+    const periodMs = 1_650;
+    const tick = (now: number) => {
+      if (!alive) return;
+      if (last === 0 || now - last >= 33) {
+        last = now;
+        phase.set((now % periodMs) / periodMs);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      alive = false;
+      cancelAnimationFrame(rafId);
+    };
+  });
   return (
-    <View class={`min-w-0 flex-1 ${props.active ? motionClass("animate-pulse") : ""}`}>
+    <View class={`relative min-w-0 flex-1 overflow-hidden ${props.active && !canSweep() ? motionClass("animate-pulse") : ""}`}>
       <Text class={props.class}>{props.text}</Text>
+      <If when={canSweep()}>
+        <View class="pointer-events-none absolute inset-0">
+          <Canvas
+            class="h-full w-full"
+            draw={(cx) => {
+              colorScheme();
+              const w = cx.canvas.width;
+              const h = cx.canvas.height;
+              if (w <= 0 || h <= 0) return;
+              const band = Math.max(40, Math.min(84, w * 0.3));
+              const center = -band + phase() * (w + band * 2);
+              const steps = 11;
+              const stepW = (band * 2) / steps;
+              for (let i = 0; i < steps; i++) {
+                const norm = (i + 0.5) / steps - 0.5;
+                const alpha = Math.exp(-(norm * norm) * 14) * 0.62;
+                if (alpha < 0.03) continue;
+                cx.fillStyle = mix("page", alpha);
+                cx.fillRect(center - band + i * stepW, 0, stepW + 0.5, h);
+              }
+            }}
+          />
+        </View>
+      </If>
     </View>
   );
 }
@@ -403,13 +454,17 @@ export function ThinkingBlock(props: {
           <DisclosureChevron open={open()} />
         </If>
         <View class="size-3.5 shrink-0 items-center justify-center">
-          <Icon name="idea" size={12} tone={props.running === true ? "water" : "muted"} />
+          <If when={props.running === true} else={<Icon name="idea" size={12} tone="muted" />}>
+            <WorkingSpinner size={11} />
+          </If>
         </View>
-        <Text class={`shrink-0 text-xs font-medium ${props.running === true ? "text-water" : "text-muted"}`}>{t("web.shell.chat.thinking")}</Text>
+        <If when={props.running === true} else={<Text class="shrink-0 text-xs font-medium text-muted">{t("web.shell.chat.thinking")}</Text>}>
+          <ShimmerText text={t("web.shell.chat.thinking")} active class="truncate text-xs font-medium text-water" />
+        </If>
         <If when={!open() && preview().length > 0}>
           <Text class="min-w-0 flex-1 truncate pl-0.5 text-xs text-faint">{preview()}</Text>
         </If>
-        <If when={open() || preview().length === 0}>
+        <If when={props.running !== true && (open() || preview().length === 0)}>
           <View class="flex-1" />
         </If>
         <If when={props.running === true} else={<DurationPill durationMs={props.durationMs} />}>

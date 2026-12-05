@@ -10,7 +10,7 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { layers } from "../../design/layerStack";
 import { Menu } from "../../design/Menu";
-import { motionClass, popupTransition } from "../../design/motion";
+import { motionClass, motionEnter, popupTransition } from "../../design/motion";
 import { Popover } from "../../design/Popover";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
@@ -357,7 +357,7 @@ export function ChatComposer(props: {
 
       <View testID="chat-composer-card" class={`relative rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
         <If when={props.latestTodos !== undefined || hasComposerParts()}>
-          <View class="pointer-events-box-none absolute right-0 bottom-full left-0 z-10 gap-1.5 pb-1.5">
+          <View class={`pointer-events-box-none absolute right-0 bottom-full left-0 z-10 gap-1.5 pb-1.5 ${motionEnter("fast")}`}>
             <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
             <If when={hasComposerParts()}>
               <View

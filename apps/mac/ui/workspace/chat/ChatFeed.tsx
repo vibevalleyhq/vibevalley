@@ -323,12 +323,12 @@ export function ChatFeed(props: {
     <If when={waitingForFirstToken() || props.pendingPermissions.length > 0 || props.pendingInteractions.length > 0}>
       <View class="gap-3">
         <If when={waitingForFirstToken()}>
-          <View testID="chat-working-indicator" class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3 py-2">
+          <View testID="chat-working-indicator" class="flex-row items-center gap-2 px-1.5 py-1">
             <WorkingSpinner size={12} />
             <ShimmerText
               text={props.effectivePhase === "starting" ? t("web.shell.chat.startingSession") : t("web.shell.chat.thinkingBeforeReply")}
               active
-              class="truncate text-xs font-medium text-water"
+              class="truncate text-xs font-medium text-muted"
             />
             <LiveDurationPill startedAt={workingStartedAt()} />
           </View>
