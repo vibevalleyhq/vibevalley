@@ -115,16 +115,9 @@ export function GlobalVoiceTrajectory() {
                   />
                 </If>
                 <If when={active()}>
-                  <IconButton
-                    icon="stop"
-                    size={14}
-                    label={t("web.note.whiteboard.meeting.exit")}
-                    testid="global-voice-stop"
-                    disabled={busy()}
-                    onClick={stopCall}
-                  />
+                  <IconButton icon="stop" size={14} label={t("web.farm.phone.hangUp")} testid="global-voice-stop" disabled={busy()} onClick={stopCall} />
                 </If>
-                <IconButton icon="close" size={14} label={t("web.note.whiteboard.meeting.exit")} testid="global-voice-close" onClick={closeVoiceHud} />
+                <IconButton icon="close" size={14} label={t("web.base.lightbox.close")} testid="global-voice-close" onClick={closeVoiceHud} />
               </View>
             </View>
 

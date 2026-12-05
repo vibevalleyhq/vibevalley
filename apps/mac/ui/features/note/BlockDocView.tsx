@@ -353,6 +353,16 @@ export function BlockDocView(props: BlockDocViewProps) {
     const incomingTitle = props.note.title;
     const incomingBlocks = props.docView?.blocks;
     if (incomingNoteId !== syncedNoteId) {
+      if (untracked(dirty)) {
+        const prevNoteId = syncedNoteId;
+        const prevSnapshot = untracked(blocks);
+        const prevOps = computeDocMutationOps(syncedSnapshot, prevSnapshot);
+        if (prevOps.length > 0 && host.available()) {
+          void api.note.doc.applyOps({ id: prevNoteId, ops: prevOps }).catch((err: unknown) => reportIgnored("blockDoc.flushOnSwitch", err));
+        } else {
+          void Promise.resolve(props.onSaveDoc({ version: 1, blocks: prevSnapshot })).catch((err: unknown) => reportIgnored("blockDoc.flushOnSwitch", err));
+        }
+      }
       syncedNoteId = incomingNoteId;
       syncedDocRef = incomingBlocks;
       syncedSnapshot = incomingBlocks ?? [];
@@ -446,7 +456,6 @@ export function BlockDocView(props: BlockDocViewProps) {
     if (!untracked(dirty)) return;
     const snapshot = untracked(blocks);
     const ops = computeDocMutationOps(syncedSnapshot, snapshot);
-    dirty.set(false);
     inFlightSaveCount += 1;
     saving.set(true);
     try {
@@ -465,6 +474,11 @@ export function BlockDocView(props: BlockDocViewProps) {
       syncedDocRef = snapshot;
       syncedSnapshot = snapshot;
       knownBlockIds = new Set(collectBlockIds(snapshot));
+      if (untracked(blocks) === snapshot) {
+        dirty.set(false);
+      }
+    } catch {
+      dirty.set(true);
     } finally {
       inFlightSaveCount -= 1;
       saving.set(false);

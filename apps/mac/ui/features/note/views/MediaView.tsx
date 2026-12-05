@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -614,6 +614,12 @@ export function MediaView(props: MediaViewProps) {
     }
   }, 50);
 
+  cleanup(() => {
+    if (untracked(activeAudioId) !== undefined) {
+      background(api.host.stopAudio());
+    }
+  });
+
   const togglePlayItem = (item: MediaItemModel) => {
     if (activeAudioId() === item.id) {
       activeAudioId.set(undefined);
@@ -631,7 +637,10 @@ export function MediaView(props: MediaViewProps) {
   const annotationsForItem = (item: MediaItemModel): readonly MediaAnnotation[] => localAnnotationsByItem()[item.id] ?? item.annotations;
 
   const saveItemAnnotations = (itemId: string, nextAnnotations: readonly MediaAnnotation[]) => {
-    localAnnotationsByItem.set({ ...untracked(localAnnotationsByItem), [itemId]: nextAnnotations });
+    const prevMap = untracked(localAnnotationsByItem);
+    const hadPrev = Object.prototype.hasOwnProperty.call(prevMap, itemId);
+    const prevValue = prevMap[itemId];
+    localAnnotationsByItem.set({ ...prevMap, [itemId]: nextAnnotations });
     const raw = untracked(snapshot).contents.get("structure/media.json")?.content;
     if (!raw) return;
     const parsedDoc = parseJsonObject(raw);
@@ -650,7 +659,18 @@ export function MediaView(props: MediaViewProps) {
         files: [{ path: "structure/media.json", content, mime: "application/json" }],
         summary: "Update media annotations",
       })
-      .catch((e) => toast(reasonOf(e), "bad"));
+      .catch((e) => {
+        const cur = untracked(localAnnotationsByItem);
+        if (cur[itemId] === nextAnnotations) {
+          if (hadPrev && prevValue !== undefined) {
+            localAnnotationsByItem.set({ ...cur, [itemId]: prevValue });
+          } else {
+            const { [itemId]: _removed, ...rest } = cur;
+            localAnnotationsByItem.set(rest);
+          }
+        }
+        toast(reasonOf(e), "bad");
+      });
   };
 
   const lightboxPictures = computed((): readonly Picture[] => {

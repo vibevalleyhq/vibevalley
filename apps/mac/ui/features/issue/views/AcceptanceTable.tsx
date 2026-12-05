@@ -9,8 +9,9 @@ import { AcceptanceReviewer, EmbeddedBaseView, type HostedBase } from "../../not
 
 /** The tally of an acceptance table: passed over all, then what failed and what still waits. */
 export function AcceptanceProgressMark(props: { readonly progress: AcceptanceProgress }) {
-  const settled = computed(() => props.progress.passed + props.progress.notApplicable);
-  const width = computed(() => (props.progress.total === 0 ? 0 : Math.round((settled() / props.progress.total) * 96)));
+  const passedW = computed(() => (props.progress.total === 0 ? 0 : Math.round((props.progress.passed / props.progress.total) * 96)));
+  const naW = computed(() => (props.progress.total === 0 ? 0 : Math.round((props.progress.notApplicable / props.progress.total) * 96)));
+  const failedW = computed(() => (props.progress.total === 0 ? 0 : Math.round((props.progress.failed / props.progress.total) * 96)));
   const parts = computed(() =>
     [
       t("web.issue.acceptance.passed", { passed: props.progress.passed, total: props.progress.total }),
@@ -21,8 +22,16 @@ export function AcceptanceProgressMark(props: { readonly progress: AcceptancePro
   return (
     <View testID="acceptance-progress" class="flex-row items-center gap-2">
       <Text class={`text-xs tabular-nums ${props.progress.failed > 0 ? "text-berry" : "text-muted"}`}>{parts()}</Text>
-      <View testID="acceptance-progress-bar" class="h-1.5 w-24 overflow-hidden rounded-full bg-line">
-        <View class="h-full rounded-full bg-leaf" style={{ width: width() }} />
+      <View testID="acceptance-progress-bar" class="h-1.5 w-24 flex-row overflow-hidden rounded-full bg-line">
+        <If when={passedW() > 0}>
+          <View class="h-full bg-leaf" style={{ width: passedW() }} />
+        </If>
+        <If when={naW() > 0}>
+          <View class="h-full bg-faint" style={{ width: naW() }} />
+        </If>
+        <If when={failedW() > 0}>
+          <View class="h-full bg-berry" style={{ width: failedW() }} />
+        </If>
       </View>
     </View>
   );
@@ -37,7 +46,14 @@ function AcceptanceTable(props: { readonly issue: Issue }) {
         <Text class="text-xs font-semibold text-muted">{t("web.issue.acceptance.title")}</Text>
         <View class="flex-row items-center gap-2">
           <If when={props.issue.acceptance}>{(p) => <AcceptanceProgressMark progress={p()} />}</If>
-          <Button size="compact" tone="quiet" icon="diff" testID="issue-acceptance-review" onPress={() => reviewing.set(true)}>
+          <Button
+            size="compact"
+            tone="quiet"
+            icon="diff"
+            disabled={(props.issue.acceptance?.total ?? 0) === 0}
+            testID="issue-acceptance-review"
+            onPress={() => reviewing.set(true)}
+          >
             {t("web.note.compareReview.start")}
           </Button>
         </View>

@@ -1,6 +1,6 @@
 // The file tree: nsh's Tree over the frame Rust keeps (directories load as
 // they expand), with git status colors.
-import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
+import { Clipboard, computed, effect, keymap, signal, Text, View } from "nsh";
 import { Button, MenuItem, MenuSeparator, Tree } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -122,13 +122,10 @@ export function FileTree(props: { frame: FilesFrame | null }) {
   const isLoadingTree = computed(() => !props.frame || (props.frame.items.length === 0 && props.frame.loading === true));
   const showLoading = useDelayedBusy(isLoadingTree);
   const unsupportedChoice = signal<{ readonly path: string; readonly label: string } | null>(null);
-  keymap.bind(
-    "escape",
-    () => {
-      if (unsupportedChoice() !== null) unsupportedChoice.set(null);
-    },
-    { when: "always" },
-  );
+  effect(() => {
+    if (unsupportedChoice() === null) return;
+    return keymap.bind("escape", () => unsupportedChoice.set(null), { when: "always" });
+  });
   const relPath = (abs: string) => {
     const root = props.frame?.root?.replace(/\/+$/u, "");
     return root && abs.startsWith(`${root}/`) ? abs.slice(root.length + 1) : abs;
@@ -264,6 +261,13 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                     <MenuSeparator class={menuSeparatorClass} />
                     <MenuItem onSelect={() => background(api.host.reveal(entry.id))} class={menuItemClass}>
                       <Text class="text-xs text-ink">{t("web.shell.fileTree.revealInFinder")}</Text>
+                    </MenuItem>
+                    <MenuItem
+                      testID="file-menu-new-chat"
+                      onSelect={() => act({ type: "new_chat_at", path: dirOf(entry.id, entry.folder) })}
+                      class={menuItemClass}
+                    >
+                      <Text class="text-xs text-ink">{t("web.shell.sidebar.newChatHere")}</Text>
                     </MenuItem>
                     <MenuItem onSelect={() => act({ type: "new_terminal_at", path: dirOf(entry.id, entry.folder) })} class={menuItemClass}>
                       <Text class="text-xs text-ink">{t("web.shell.fileTree.newTerminalInDir")}</Text>

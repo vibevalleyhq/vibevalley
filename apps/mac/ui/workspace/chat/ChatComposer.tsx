@@ -5,8 +5,10 @@ import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { hasOpenModal } from "../../design/Dialog";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import { layers } from "../../design/layerStack";
 import { Menu } from "../../design/Menu";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Popover } from "../../design/Popover";
@@ -29,7 +31,21 @@ import { menuPopupClass, ShellIconButton } from "../chrome";
 import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { BranchChip, type ComposerBranch } from "./BranchChip";
-import { applyMention, classifyChatError, errorCategoryLabel, filterMentionFiles, mentionQuery, type MentionFileItem } from "./chatHelpers";
+import {
+  applyHashReference,
+  applyMention,
+  classifyChatError,
+  errorCategoryLabel,
+  extractDraftParts,
+  filterHashRefs,
+  filterMentionFiles,
+  hashQuery,
+  mentionQuery,
+  removeDraftPart,
+  type HashRefItem,
+  type MentionFileItem,
+} from "./chatHelpers";
+import { HashRefMenu } from "./HashRefMenu";
 import { MentionMenu } from "./MentionMenu";
 import { type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
 import { SlashMenu } from "./SlashMenu";
@@ -83,6 +99,8 @@ export function ChatComposer(props: {
   readonly onStop: () => void;
   readonly onRecallLastMessage?: (() => void) | undefined;
   readonly mentionFiles?: readonly MentionFileItem[] | undefined;
+  readonly hashRefs?: readonly HashRefItem[] | undefined;
+  readonly onHashOpen?: (() => void) | undefined;
   readonly sessionId: string;
   readonly runtime: string;
   readonly runtimes: readonly WorkspaceRuntimeOption[];
@@ -151,6 +169,21 @@ export function ChatComposer(props: {
     mentionActive.set(0);
   });
 
+  const hashText = computed(() => hashQuery(props.draft));
+  const hashDismissed = signal(false);
+  const hashOptions = computed((): readonly HashRefItem[] => {
+    const query = hashText();
+    return query === undefined ? [] : filterHashRefs(props.hashRefs ?? [], query);
+  });
+  const hashOpen = computed(() => props.composerFocused && !slashOpen() && !mentionOpen() && !hashDismissed() && hashText() !== undefined);
+  const hashActive = signal(0);
+  effect(() => {
+    const q = hashText();
+    hashDismissed.set(false);
+    hashActive.set(0);
+    if (q !== undefined) props.onHashOpen?.();
+  });
+
   const pickSlash = (item: SlashItem) => {
     if (item.action === undefined) {
       props.onDraftChange(`/${item.name} `);
@@ -160,11 +193,22 @@ export function ChatComposer(props: {
     if (item.action === "model") modelMenuOpen.set(true);
     else props.onSlashAction(item.action);
   };
+  const draftParts = computed(() => extractDraftParts(props.draft));
+  const hasComposerParts = computed(() => props.attachedFiles.length > 0 || draftParts().length > 0);
   const pickMention = (item: MentionFileItem) => {
     props.onDraftChange(
       applyMention(
         untracked(() => props.draft),
         item.path,
+      ),
+    );
+    queueMicrotask(() => inputRef?.focus());
+  };
+  const pickHash = (item: HashRefItem) => {
+    props.onDraftChange(
+      applyHashReference(
+        untracked(() => props.draft),
+        item.token,
       ),
     );
     queueMicrotask(() => inputRef?.focus());
@@ -178,6 +222,11 @@ export function ChatComposer(props: {
     const count = untracked(mentionOptions).length;
     if (count === 0) return;
     mentionActive.set((untracked(mentionActive) + step + count) % count);
+  };
+  const moveHash = (step: number) => {
+    const count = untracked(hashOptions).length;
+    if (count === 0) return;
+    hashActive.set((untracked(hashActive) + step + count) % count);
   };
   effect(() => {
     if (!slashOpen()) return;
@@ -209,13 +258,32 @@ export function ChatComposer(props: {
       { when: "always" },
     );
   });
+  effect(() => {
+    if (!hashOpen()) return;
+    return keymap.bind(
+      {
+        up: () => moveHash(-1),
+        down: () => moveHash(1),
+        tab: () => {
+          const item = untracked(hashOptions).at(untracked(hashActive));
+          if (item !== undefined) pickHash(item);
+        },
+        escape: () => hashDismissed.set(true),
+      },
+      { when: "always" },
+    );
+  });
   const isEmpty = computed(() => props.draft.length === 0);
-  const canRecallUp = computed(() => props.composerFocused && isEmpty() && !slashOpen() && !mentionOpen() && props.onRecallLastMessage !== undefined);
+  const canRecallUp = computed(
+    () => props.composerFocused && isEmpty() && !slashOpen() && !mentionOpen() && !hashOpen() && props.onRecallLastMessage !== undefined,
+  );
   effect(() => {
     if (!canRecallUp()) return;
     return keymap.bind("up", () => props.onRecallLastMessage?.(), { when: "always" });
   });
-  const canEscStop = computed(() => props.effectivePhase === "working" && !slashOpen() && !mentionOpen());
+  const canEscStop = computed(
+    () => props.effectivePhase === "working" && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
+  );
   effect(() => {
     if (!canEscStop()) return;
     return keymap.bind("escape", () => props.onStop(), { when: "always" });
@@ -241,6 +309,13 @@ export function ChatComposer(props: {
       const item = untracked(mentionOptions).at(untracked(mentionActive));
       if (item !== undefined) {
         pickMention(item);
+        return;
+      }
+    }
+    if (untracked(hashOpen)) {
+      const item = untracked(hashOptions).at(untracked(hashActive));
+      if (item !== undefined) {
+        pickHash(item);
         return;
       }
     }
@@ -288,8 +363,46 @@ export function ChatComposer(props: {
         <If when={mentionOpen()}>
           <MentionMenu items={mentionOptions()} active={mentionActive()} onPick={pickMention} />
         </If>
-        <If when={props.attachedFiles.length > 0}>
+        <If when={hashOpen()}>
+          <HashRefMenu items={hashOptions()} active={hashActive()} onPick={pickHash} />
+        </If>
+        <If when={hasComposerParts()}>
           <View testID="chat-composer-attachments" class="flex-row flex-wrap items-center gap-1.5 border-b border-line px-3 pt-2.5 pb-2">
+            <Each of={draftParts()} key={(p) => p.key}>
+              {(part) => {
+                const filePath = () => {
+                  const p = part();
+                  return p.kind === "file" ? p.path : undefined;
+                };
+                return (
+                  <View
+                    testID={`chat-part-${part().kind}-${part().label}`}
+                    tooltip={filePath() !== undefined ? <Bubble text={filePath() ?? ""} /> : undefined}
+                    class={`h-6 max-w-48 flex-row items-center gap-1.5 rounded-md border pr-1 pl-2 ${
+                      part().kind === "skill" ? "border-accent/40 bg-selected" : "border-line bg-side"
+                    }`}
+                  >
+                    <Icon
+                      name={part().kind === "skill" ? "idea" : part().kind === "issue" ? "issues" : "file"}
+                      size={12}
+                      tone={part().kind === "skill" ? "accent" : "muted"}
+                    />
+                    <Text class={`min-w-0 shrink truncate font-mono text-2xs ${part().kind === "skill" ? "font-medium text-accent" : "text-ink"}`}>
+                      {part().label}
+                    </Text>
+                    <View
+                      role="button"
+                      testID={`chat-part-remove-${part().label}`}
+                      accessibilityLabel={t("web.shell.chat.removeFile", { name: part().label })}
+                      onPress={() => props.onDraftChange(removeDraftPart(props.draft, part().token))}
+                      class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <Icon name="close" size={10} tone="muted" />
+                    </View>
+                  </View>
+                );
+              }}
+            </Each>
             <Each of={props.attachedFiles} key={(f) => f.path}>
               {(file) => (
                 <View

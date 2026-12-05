@@ -1,4 +1,4 @@
-import { computed, Scroll, Text, View, type ViewRef } from "nsh";
+import { computed, effect, Scroll, Text, View, type ScrollRef, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { ISSUE_STATUS_TONES, type Issue, type Note } from "@vibevalley/protocol";
@@ -79,6 +79,18 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
   };
 
   let anchor: ViewRef | undefined;
+  let listScroll: ScrollRef | undefined;
+  const itemOffsets = new Map<string, number>();
+
+  effect(() => {
+    if (!props.open) return;
+    const active = suggestions()[activeIndex()];
+    if (active === undefined || listScroll === undefined) return;
+    const y = itemOffsets.get(active.key);
+    if (y !== undefined) {
+      listScroll.scrollTo({ y: Math.max(0, y - 48), animated: false });
+    }
+  });
   return (
     <>
       {/* Where the panel hangs: under the block, or over it near the window's bottom. */}
@@ -104,12 +116,18 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
               <Text class="font-mono text-2xs text-accent">{props.query}</Text>
             </If>
           </View>
-          <Scroll class="max-h-64" contentClass="gap-0.5 p-1.5">
+          <Scroll
+            ref={(el) => {
+              listScroll = el;
+            }}
+            class="max-h-64"
+            contentClass="gap-0.5 p-1.5"
+          >
             <If
               when={suggestions().length > 0}
               else={
                 <View class="items-center px-3 py-4">
-                  <Text class="text-xs text-faint">{t("web.base.table.empty")}</Text>
+                  <Text class="text-xs text-faint">{t("web.runtime.library.noMatch")}</Text>
                 </View>
               }
             >
@@ -122,6 +140,9 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
                       focusable={false}
                       testID={`doc-wikilink-item-${item().key}`}
                       accessibilityState={{ selected: isActive() }}
+                      onLayout={(e) => {
+                        itemOffsets.set(item().key, e.bounds.origin.y);
+                      }}
                       onPress={() => props.onSelect(item())}
                       class={`flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover ${isActive() ? "bg-selected" : ""}`}
                     >

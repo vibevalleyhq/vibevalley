@@ -308,11 +308,34 @@ export function BaseView(props: BaseViewProps) {
     cellErrors.set(next);
   };
 
+  let optimisticSeq = 0;
+  const optimisticCellSeq = new Map<string, number>();
+
+  const clearOptimisticCell = (rowId: string, colId: string, seq: number) => {
+    const key = `${rowId}:${colId}`;
+    if (optimisticCellSeq.get(key) !== seq) return;
+    optimisticCellSeq.delete(key);
+    const cur = untracked(optimisticCells);
+    const rowCells = cur.get(rowId);
+    if (!rowCells || !(colId in rowCells)) return;
+    const nextRow = { ...rowCells };
+    delete nextRow[colId];
+    const nextMap = new Map(cur);
+    if (Object.keys(nextRow).length === 0) {
+      nextMap.delete(rowId);
+    } else {
+      nextMap.set(rowId, nextRow);
+    }
+    optimisticCells.set(nextMap);
+  };
+
   /** Writes `nextValue` into the cell, or clears it when undefined. */
   const commitCell = (row: BaseRow, colId: string, nextValue: BaseCellValue | undefined) => {
     const errKey = `${row.id}:${colId}`;
     clearCellError(errKey);
 
+    const seq = ++optimisticSeq;
+    optimisticCellSeq.set(errKey, seq);
     const prevMap = untracked(optimisticCells);
     const nextMap = new Map(prevMap);
     nextMap.set(row.id, { ...prevMap.get(row.id), [colId]: nextValue });
@@ -329,20 +352,10 @@ export function BaseView(props: BaseViewProps) {
       }),
     )
       .then(() => {
-        const cur = untracked(optimisticCells);
-        if (cur.has(row.id)) {
-          const cleared = new Map(cur);
-          cleared.delete(row.id);
-          optimisticCells.set(cleared);
-        }
+        clearOptimisticCell(row.id, colId, seq);
       })
       .catch((err) => {
-        const cur = untracked(optimisticCells);
-        if (cur.has(row.id)) {
-          const reverted = new Map(cur);
-          reverted.delete(row.id);
-          optimisticCells.set(reverted);
-        }
+        clearOptimisticCell(row.id, colId, seq);
         const msg = reasonOf(err);
         setCellError(errKey, msg);
         toast(msg, "bad");

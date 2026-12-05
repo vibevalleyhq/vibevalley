@@ -424,7 +424,13 @@ function Handset(props: { calls: () => Calls }) {
                           <OrchestratorFace size={60} />
                           <Label size={18}>{t("web.farm.phone.manager")}</Label>
                           <Label tone={error() || activeCall().problem ? "error" : "muted"} class="text-center">
-                            {error() || activeCall().problem || t(active() ? "web.farm.phone.phase.live" : "web.farm.phone.phase.idle")}
+                            {error() ||
+                              activeCall().problem ||
+                              (activeCall().phase === "connecting"
+                                ? t("web.voice.moss.connecting")
+                                : activeCall().phase === "live"
+                                  ? t("web.farm.phone.phase.live")
+                                  : t("web.farm.phone.phase.idle"))}
                           </Label>
                           <Press selected={!active()} run={() => (active() ? void voice.stop() : void dial())}>
                             {t(active() ? "web.farm.phone.hangUp" : "web.farm.phone.callOrchestrator")}

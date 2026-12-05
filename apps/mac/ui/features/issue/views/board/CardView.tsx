@@ -1,14 +1,18 @@
-import { computed, effect, Image, PanResponder, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { Clipboard, computed, effect, Image, PanResponder, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { BoardCardPreview, Issue } from "@vibevalley/protocol";
 
 import { Icon } from "../../../../design/Icon";
 import type { IconName } from "../../../../design/icons";
+import { ContextMenu } from "../../../../design/Menu";
 import { motionClass, motionDuration, motionOff } from "../../../../design/motion";
 import { Bubble } from "../../../../design/Tip";
+import { toast } from "../../../../design/toasts";
 import { mix, tone } from "../../../../design/tone";
 import { fileUrl, useAttachmentFile } from "../../../../infra/attachmentFile";
+import { useRouter } from "../../../../infra/router";
 import { createEffect } from "../../../../infra/solid";
 import { useVdpNode } from "../../../../infra/vdpProbe";
 import { type BoardCard, cardAgent, type CardLook, cardLook, cardRepo, cardUrgencyTone, type Lane, laneLabel, laneStatus, ownStatus } from "../../model/cards";
@@ -307,6 +311,7 @@ export function CardView(props: {
   drag: Drag;
   placeable: boolean;
 }) {
+  const router = useRouter();
   const nameOf = useNameOf();
   const issues = useIssues();
   const look = computed(() => cardLook(props.card, nameOf(), props.issueIndex?.byId ?? props.allIssues ?? issues(), Date.now()));
@@ -340,8 +345,8 @@ export function CardView(props: {
     { defer: true },
   );
   const pan = PanResponder.create({
-    // A press opens the card; only a move of a few points starts a drag.
-    onMoveShouldSetPanResponder: (_, g) => draggable() && Math.abs(g.dx) + Math.abs(g.dy) > 4,
+    // A press opens the card; require Euclidean drag slop (>=8px) to prevent accidental drags on click.
+    onMoveShouldSetPanResponder: (_, g) => draggable() && Math.hypot(g.dx, g.dy) >= 8,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (_, g) => {
       suppressPressUntil = Number.POSITIVE_INFINITY;
@@ -378,50 +383,104 @@ export function CardView(props: {
     <View class={isCollapsed() ? "mb-0 overflow-hidden" : ""} style={isCollapsed() ? { height: 0, opacity: 0 } : undefined}>
       <If when={beforeGhost()}>{(g) => <DropPlaceholder lane={props.lane} number={g().number} title={g().title} height={g().h} compact={compact()} />}</If>
       <View ref={(r) => dragEl.set(r)} class={isCollapsed() ? "mb-0" : compact() ? "mb-1.5" : "mb-2"}>
-        <View
-          {...pan.panHandlers}
-          ref={(el) => {
-            cardEl = el;
-            if (props.selected)
-              requestAnimationFrame(() => {
-                el.reveal({ vertical: "nearest" });
-                el.focus();
-              });
-          }}
-          onPress={() => {
-            if (props.drag.dragging() !== undefined || Date.now() < suppressPressUntil) return;
-            props.onOpen(props.card.id);
-          }}
-          role="button"
-          testID="issue-card"
-          accessibilityLabel={look().title}
-          accessibilityState={{ selected: props.selected, busy: props.card.move?.state === "moving" }}
-          class={[
-            "group relative overflow-hidden rounded-lg border",
-            compact() ? "px-2.5 py-1.5" : "px-3 py-2.5",
-            // Selected already draws the accent border; a focus outline or hover shadow on top makes one edge look thicker.
-            props.selected
-              ? "border-accent bg-selected"
-              : "border-line bg-elevated hover:border-line-strong hover:shadow-raise focus-visible:outline-2 focus-visible:outline-focus",
-            props.card.move?.state === "moving" ? "opacity-70" : "",
-          ].join(" ")}
-          style={cardStyle()}
+        <ContextMenu
+          popupClass="min-w-40 rounded-lg border border-line bg-elevated p-1 shadow-float"
+          trigger={
+            <View
+              {...pan.panHandlers}
+              ref={(el) => {
+                cardEl = el;
+                if (props.selected)
+                  requestAnimationFrame(() => {
+                    el.reveal({ vertical: "nearest" });
+                    el.focus();
+                  });
+              }}
+              onPress={() => {
+                if (props.drag.dragging() !== undefined || Date.now() < suppressPressUntil) return;
+                props.onOpen(props.card.id);
+              }}
+              role="button"
+              testID="issue-card"
+              accessibilityLabel={look().title}
+              accessibilityState={{ selected: props.selected, busy: props.card.move?.state === "moving" }}
+              class={[
+                "group relative overflow-hidden rounded-lg border",
+                compact() ? "px-2.5 py-1.5" : "px-3 py-2.5",
+                // Selected already draws the accent border; a focus outline or hover shadow on top makes one edge look thicker.
+                props.selected
+                  ? "border-accent bg-selected"
+                  : "border-line bg-elevated hover:border-line-strong hover:shadow-raise focus-visible:outline-2 focus-visible:outline-focus",
+                props.card.move?.state === "moving" ? "opacity-70" : "",
+              ].join(" ")}
+              style={cardStyle()}
+            >
+              <CardSurface
+                card={props.card}
+                hierarchy={props.hierarchy}
+                density={props.density}
+                fields={props.fields}
+                allIssues={props.allIssues}
+                issueIndex={props.issueIndex}
+                look={look()}
+                interactive
+                onOpen={props.onOpen}
+                onBeforeNestedPress={() => {
+                  suppressPressUntil = Date.now() + 250;
+                }}
+              />
+            </View>
+          }
         >
-          <CardSurface
-            card={props.card}
-            hierarchy={props.hierarchy}
-            density={props.density}
-            fields={props.fields}
-            allIssues={props.allIssues}
-            issueIndex={props.issueIndex}
-            look={look()}
-            interactive
-            onOpen={props.onOpen}
-            onBeforeNestedPress={() => {
-              suppressPressUntil = Date.now() + 250;
+          <MenuItem
+            testID="issue-card-menu-open"
+            onSelect={() => props.onOpen(props.card.id)}
+            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
+          >
+            <Icon name="open" size={12} tone="muted" />
+            <Text class="text-xs text-ink">{t("web.issue.family.openInFull")}</Text>
+          </MenuItem>
+          <MenuItem
+            testID="issue-card-menu-chat"
+            onSelect={() => {
+              const refText = look().number ? `${look().number} ${look().title}` : look().title;
+              void Clipboard.writeText(refText);
+              router.navigate("/chat");
             }}
-          />
-        </View>
+            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
+          >
+            <Icon name="chat" size={12} tone="muted" />
+            <Text class="text-xs text-ink">{t("web.farm.helper.openChat")}</Text>
+          </MenuItem>
+          <MenuSeparator class="my-1 h-px bg-line" />
+          <If when={look().number}>
+            {(num) => (
+              <MenuItem
+                testID="issue-card-menu-copy-id"
+                onSelect={() => {
+                  void Clipboard.writeText(num());
+                  toast(num());
+                }}
+                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
+              >
+                <Icon name="copy" size={12} tone="muted" />
+                <Text class="text-xs text-ink">{`${t("web.base.rich.copy")} ${num()}`}</Text>
+              </MenuItem>
+            )}
+          </If>
+          <MenuItem
+            testID="issue-card-menu-copy-title"
+            onSelect={() => {
+              const title = look().title;
+              void Clipboard.writeText(title);
+              toast(title);
+            }}
+            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
+          >
+            <Icon name="copy" size={12} tone="muted" />
+            <Text class="text-xs text-ink">{t("web.base.rich.copy")}</Text>
+          </MenuItem>
+        </ContextMenu>
         <If when={props.card.move?.state === "failed" ? props.card.move : undefined}>
           {(m) => (
             <View testID="move-failed" class="mt-1 flex-row items-center gap-1 px-1">

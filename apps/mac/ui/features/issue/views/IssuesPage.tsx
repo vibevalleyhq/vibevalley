@@ -2,7 +2,9 @@ import { cleanup, effect, keymap, signal, Text, untracked, View, type ViewRef } 
 
 import { t } from "@vibevalley/i18n";
 
+import { hasOpenModal } from "../../../design/Dialog";
 import { SelectionLayer } from "../../../design/Layer";
+import { layers } from "../../../design/layerStack";
 import { motionDuration } from "../../../design/motion";
 import { isShortcutSheetOpen, openShortcutSheet } from "../../../design/ShortcutSheet";
 import { toast } from "../../../design/toasts";
@@ -343,8 +345,9 @@ export function IssuesPage(props: { rest: string }) {
     const cur = activeOverlay();
     return cur.kind === "peeking" ? peekCard() !== undefined : isIssueOverlayBlocking(cur);
   };
-  // Board navigation shortcuts: active only when on the board surface with no modal or detail open.
-  const canNavigateBoard = () => id() === undefined && !dialogUp() && !isShortcutSheetOpen();
+  // Board navigation shortcuts: active only when on the board surface with no modal, popover, or detail open.
+  const canNavigateBoard = () =>
+    id() === undefined && !dialogUp() && !isShortcutSheetOpen() && !hasOpenModal() && layers.entries().every((l) => l.kind === "selection");
   createEffect(() => {
     if (!canNavigateBoard()) return;
     return keymap.bind(

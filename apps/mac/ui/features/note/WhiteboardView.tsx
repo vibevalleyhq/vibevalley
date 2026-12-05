@@ -340,6 +340,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
 
   if (readHostParams().globalShell) {
     const boardReady = computed(() => !snapshot().loading || boardRaw() !== undefined);
+    const starterDismissed = signal(false);
     const stageSize = signal({ w: 1180, h: 740 });
     const stageBounds = signal({ left: 0, top: 0, width: 0, height: 0 });
     let stageRef: ViewRef | undefined;
@@ -365,6 +366,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     effect(() => {
       void windowSize();
       void props.note.id;
+      starterDismissed.set(false);
       if (pageActive()) refreshStageBounds();
     });
 
@@ -447,8 +449,20 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
           }}
           class="relative min-h-0 min-w-0 flex-1 overflow-hidden"
         >
-          <If when={boardReady()} else={<View testID="wb-loading" class="min-h-0 min-w-0 flex-1 bg-side" />}>
-            <View testID="wb-metal-slot" class="min-h-0 min-w-0 flex-1" />
+          <If
+            when={snapshot().error !== undefined && boardRaw() === undefined}
+            else={
+              <If when={boardReady()} else={<View testID="wb-loading" class="min-h-0 min-w-0 flex-1 bg-side" />}>
+                <View testID="wb-metal-slot" class="min-h-0 min-w-0 flex-1" />
+              </If>
+            }
+          >
+            <View testID="wb-load-error" class="min-h-0 min-w-0 flex-1 items-center justify-center gap-3 bg-side p-6">
+              <Text class="max-w-md text-center text-xs text-berry">{snapshot().error}</Text>
+              <Button size="compact" icon="retry" testID="wb-retry" onPress={() => reloadKey.set(untracked(reloadKey) + 1)}>
+                {t("web.base.dashboard.retro.retry")}
+              </Button>
+            </View>
           </If>
         </View>
         <If when={badgePeers().length > 0}>
@@ -467,7 +481,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             }}
           </Each>
         </If>
-        <If when={boardReady() && props.version === undefined && isBlankBoard()}>
+        <If when={boardReady() && snapshot().error === undefined && props.version === undefined && isBlankBoard() && !starterDismissed()}>
           <View class="pointer-events-none absolute right-4 bottom-18 left-4 z-20 items-center">
             <View
               ref={(el) => {
@@ -478,7 +492,16 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             >
               <View class="flex-row items-center justify-between gap-3">
                 <Text class="text-xs font-semibold text-ink">{t("web.note.whiteboard.meeting.templates.emptyStarterTitle")}</Text>
-                <Text class="text-2xs text-muted">{t("web.note.whiteboard.meeting.templates.emptyStarterHint")}</Text>
+                <View class="flex-row items-center gap-2">
+                  <Text class="text-2xs text-muted">{t("web.note.whiteboard.meeting.templates.emptyStarterHint")}</Text>
+                  <IconButton
+                    icon="close"
+                    size={12}
+                    label={t("web.note.canvas.close")}
+                    testid="wb-empty-starter-dismiss"
+                    onClick={() => starterDismissed.set(true)}
+                  />
+                </View>
               </View>
               <View class="flex-row flex-wrap items-center gap-1.5">
                 <Each of={MEETING_TEMPLATES} key={(item) => item.id}>

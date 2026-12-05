@@ -1,4 +1,4 @@
-import { effect, keymap, signal, Text, View, type JSX } from "nsh";
+import { effect, keymap, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -100,22 +100,36 @@ export function ConfirmDialog(props: {
   testid?: string | undefined;
   onConfirm: () => unknown;
 }) {
+  const running = signal(false);
+  const isBusy = () => props.busy === true || running();
   return (
     <Dialog
       open={props.open}
-      onClose={() => props.onClose()}
+      onClose={() => {
+        if (!running()) props.onClose();
+      }}
       title={props.question}
       testid={props.testid && `${props.testid}-dialog`}
       footer={
         <View class="flex-row items-center justify-end gap-2">
-          <Button onPress={() => props.onClose()}>{verb("cancel")}</Button>
+          <Button disabled={isBusy()} onPress={() => props.onClose()}>
+            {verb("cancel")}
+          </Button>
           <Button
             tone="destructive"
-            disabled={props.busy}
+            disabled={isBusy()}
             testID={props.testid && `${props.testid}-sure`}
             onPress={() => {
-              props.onClose();
-              void props.onConfirm();
+              if (untracked(running)) return;
+              running.set(true);
+              void Promise.resolve(props.onConfirm())
+                .then(() => {
+                  running.set(false);
+                  props.onClose();
+                })
+                .catch(() => {
+                  running.set(false);
+                });
             }}
           >
             {props.confirm}

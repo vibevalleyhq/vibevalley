@@ -424,6 +424,7 @@ export function Shell(props: { children: JSX.Element }) {
     readHostParams().globalShell &&
     hasOpenModal() &&
     (inFarm() || nativeCanvasActive() || location().pathname === "/workspace" || location().pathname === "/code" || location().pathname.startsWith("/code/"));
+  const link = useLink();
   // Ctrl+J (⌘J on a Mac) opens the channel quick switcher without colliding with global ⌘K command palette.
   keymap.bind("mod+j", () => switcher.toggle(), { when: "always" });
   return (
@@ -432,6 +433,12 @@ export function Shell(props: { children: JSX.Element }) {
       <ShortcutSheet />
       <Rail here={here()} farm={inFarm()} />
       <View class="min-w-0 flex-1">
+        <If when={link() === "lost" && !transparentOverlay()}>
+          <View testID="shell-link-lost-banner" class="flex-row items-center justify-center gap-2 border-b border-berry/25 bg-bad-soft px-3 py-1.5">
+            <Icon name="warn" size={12} tone="berry" />
+            <Text class="text-xs font-medium text-berry">{linkWords.lost}</Text>
+          </View>
+        </If>
         {/* Dashboard, Issues, Chat, Content, Runtimes, Team, and Settings draw their own layouts; native workspace fills its own pane. */}
         <If
           when={

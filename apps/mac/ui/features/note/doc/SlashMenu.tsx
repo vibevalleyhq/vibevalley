@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -63,6 +63,18 @@ export function SlashMenu(props: SlashMenuProps) {
 
   let anchor: ViewRef | undefined;
   let surface: ViewRef | undefined;
+  let listScroll: ScrollRef | undefined;
+  const itemOffsets = new Map<string, number>();
+
+  effect(() => {
+    if (!props.open) return;
+    const active = flatItems()[activeIndex()];
+    if (active === undefined || listScroll === undefined) return;
+    const y = itemOffsets.get(active.key);
+    if (y !== undefined) {
+      listScroll.scrollTo({ y: Math.max(0, y - 48), animated: false });
+    }
+  });
   useVdpNode({ testId: untracked(() => props.testID ?? "doc-slash-menu"), role: "menu", getRef: () => surface });
   return (
     <>
@@ -95,12 +107,18 @@ export function SlashMenu(props: SlashMenuProps) {
               <Text class="font-mono text-2xs text-accent">{`/${props.query}`}</Text>
             </If>
           </View>
-          <Scroll class="max-h-72" contentClass="gap-1 p-1.5">
+          <Scroll
+            ref={(el) => {
+              listScroll = el;
+            }}
+            class="max-h-72"
+            contentClass="gap-1 p-1.5"
+          >
             <If
               when={grouped().length > 0}
               else={
                 <View class="items-center px-3 py-4">
-                  <Text class="text-xs text-faint">{t("web.base.table.empty")}</Text>
+                  <Text class="text-xs text-faint">{t("web.runtime.library.noMatch")}</Text>
                 </View>
               }
             >
@@ -117,6 +135,9 @@ export function SlashMenu(props: SlashMenuProps) {
                             focusable={false}
                             testID={`doc-slash-item-${item().key}`}
                             accessibilityState={{ selected: isActive() }}
+                            onLayout={(e) => {
+                              itemOffsets.set(item().key, e.bounds.origin.y);
+                            }}
                             onPress={() => {
                               setPendingSlashColumnCount(item().columnCount);
                               props.onSelect(item());

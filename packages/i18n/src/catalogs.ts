@@ -4683,8 +4683,6 @@ export const catalogs = {
         emptyExample3: "为最近的改动补充单元测试",
         runtimeReady: "可用",
         runtimeUnavailable: "不可用",
-        renameTab: "重命名标签",
-        tabTitlePlaceholder: "会话标题…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -9654,8 +9652,6 @@ export const catalogs = {
         emptyExample3: "Write unit tests for recent changes",
         runtimeReady: "Ready",
         runtimeUnavailable: "Unavailable",
-        renameTab: "Rename tab",
-        tabTitlePlaceholder: "Session title…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -14368,7 +14364,6 @@ export interface Messages {
   "web.shell.chat.planWaiting": undefined;
   "web.shell.chat.refreshModels": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
-  "web.shell.chat.renameTab": undefined;
   "web.shell.chat.respondFailed": { readonly why: string | number };
   "web.shell.chat.retryCountdown": { readonly s: string | number };
   "web.shell.chat.retryMessage": undefined;
@@ -14395,7 +14390,6 @@ export interface Messages {
   "web.shell.chat.stopFailed": { readonly why: string | number };
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;
-  "web.shell.chat.tabTitlePlaceholder": undefined;
   "web.shell.chat.telemetryCache": { readonly pct: string | number };
   "web.shell.chat.telemetryCacheTitle": undefined;
   "web.shell.chat.telemetryCached": undefined;

@@ -301,9 +301,7 @@
     "emptyExample2": "排查并修复潜在的边界问题",
     "emptyExample3": "为最近的改动补充单元测试",
     "runtimeReady": "可用",
-    "runtimeUnavailable": "不可用",
-    "renameTab": "重命名标签",
-    "tabTitlePlaceholder": "会话标题…"
+    "runtimeUnavailable": "不可用"
   },
   "swarm": {
     "pill": "Swarm · {working}/{active}",

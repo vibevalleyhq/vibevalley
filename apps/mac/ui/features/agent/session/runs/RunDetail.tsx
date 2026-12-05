@@ -4,6 +4,7 @@ import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type Look } from "@vibevalley/protocol";
 
 import { Button, ButtonLink } from "../../../../design/Button";
+import { ConfirmButton } from "../../../../design/ConfirmButton";
 import { useCopy } from "../../../../design/copy";
 import { AgentFace, OrchestratorFace } from "../../../../design/domain/Face";
 import { Icon } from "../../../../design/Icon";
@@ -37,6 +38,14 @@ export function RunDetail(props: {
   const codeModeOpen = signal(false);
   const resumeAct = createAct((msg) => toast(msg));
   const compactAct = createAct((msg) => toast(msg));
+  const stopAct = createAct((msg) => toast(msg));
+  const stopRun = () => {
+    if (stopAct.busy()) return;
+    return stopAct.run(async () => {
+      await mutateEndpoint(client, "session.stop", { id: props.entry.id });
+      await client.invalidateTags([resourceTag.sessions()]);
+    });
+  };
   const proj = createSessionProjection(
     () => props.entry.id,
     () => true,
@@ -180,6 +189,9 @@ export function RunDetail(props: {
             </If>
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">
+            <If when={runStatus() === "working"}>
+              <ConfirmButton tone="danger" icon="stop" label={t("web.base.stop")} testid="run-stop" disabled={stopAct.busy()} onConfirm={stopRun} />
+            </If>
             <If when={workerIssueId()}>
               {(issueId) => (
                 <ButtonLink size="compact" href={`/issues/${encodeURIComponent(issueId())}`} icon="issues" testID="run-open-issue">

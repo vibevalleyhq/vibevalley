@@ -3,9 +3,10 @@ import { computed, effect, keymap, signal, Text, untracked, View, windowSize } f
 import { t } from "@vibevalley/i18n";
 import { type Channel } from "@vibevalley/protocol";
 
-import { Dialog } from "../../../design/Dialog";
+import { Dialog, hasOpenModal } from "../../../design/Dialog";
 import { TextInput } from "../../../design/Field";
 import type { IconName } from "../../../design/icons";
+import { layers } from "../../../design/layerStack";
 import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { Splitter, usePaneWidth } from "../../../design/Splitter";
 import { Tabs } from "../../../design/Tabs";
@@ -179,7 +180,14 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
   });
   effect(() => {
     if (!paneActive() || !searchOpen()) return;
-    return keymap.bind("escape", () => search.set(undefined), { when: "always" });
+    return keymap.bind(
+      "escape",
+      () => {
+        if (hasOpenModal() || layers.entries().length > 0) return;
+        search.set(undefined);
+      },
+      { when: "always" },
+    );
   });
   const membersOpen = signal(false);
   const mainWidth = signal(0);

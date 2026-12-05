@@ -8,6 +8,7 @@ import { Icon } from "../../design/Icon";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
 import { useNow, variant } from "../../infra/base/dom";
+import { act } from "../../infra/bridge";
 import {
   formatDurationMs,
   formatTokens,
@@ -32,11 +33,59 @@ import {
   ToolCallCard,
 } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
-import { classifyChatError, errorCategoryLabel, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
+import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
 import { PlanCard } from "./PlanCard";
 import { CopyTextButton } from "./ToolPreviews";
 
 const AWAY_THRESHOLD_PX = 48;
+
+function UserMessageParts(props: { readonly text: string; readonly cwd?: string | undefined }) {
+  const parts = computed(() => extractDraftParts(props.text));
+  const resolvePath = (raw: string) => {
+    if (raw.startsWith("/") || !props.cwd) return raw;
+    return `${props.cwd.replace(/\/+$/u, "")}/${raw}`;
+  };
+  return (
+    <If when={parts().length > 0}>
+      <View testID="chat-user-parts" class="flex-row flex-wrap items-center gap-1.5 pb-0.5">
+        <Each of={parts()} key={(p) => p.key}>
+          {(part) => {
+            const openablePath = () => {
+              const p = part();
+              return p.kind === "file" ? resolvePath(p.path) : undefined;
+            };
+            return (
+              <View
+                role={openablePath() !== undefined ? "button" : undefined}
+                testID={`chat-user-part-${part().kind}-${part().label}`}
+                onPress={() => {
+                  const target = openablePath();
+                  if (target !== undefined) act({ type: "open_file", path: target });
+                }}
+                class={`h-5.5 max-w-48 flex-row items-center gap-1 rounded-md border px-1.5 ${
+                  part().kind === "skill"
+                    ? "border-accent/40 bg-selected"
+                    : openablePath() !== undefined
+                      ? "border-line bg-page hover:bg-hover"
+                      : "border-line bg-page"
+                }`}
+              >
+                <Icon
+                  name={part().kind === "skill" ? "idea" : part().kind === "issue" ? "issues" : "file"}
+                  size={11}
+                  tone={part().kind === "skill" ? "accent" : "muted"}
+                />
+                <Text class={`min-w-0 shrink truncate font-mono text-2xs ${part().kind === "skill" ? "font-medium text-accent" : "text-ink"}`}>
+                  {part().label}
+                </Text>
+              </View>
+            );
+          }}
+        </Each>
+      </View>
+    </If>
+  );
+}
 
 /** Where the conversation was summarized: a quiet rule across the feed, with what is left. */
 function CompactedMarker(props: { step: Extract<SessionEvent, { type: "context/compacted" }> }) {
@@ -364,6 +413,7 @@ export function ChatFeed(props: {
                               </View>
                             </View>
                           </If>
+                          <UserMessageParts text={step().text} cwd={props.cwd} />
                           <Text class="text-sm text-ink select-text">{step().text}</Text>
                           <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
                           <MessageActionBar

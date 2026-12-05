@@ -243,7 +243,7 @@ export function MessageList(props: {
           </Text>
         )}
       </If>
-      <If when={items().length === 0 && (searching() ? hits() !== undefined : !said().error)}>
+      <If when={items().length === 0 && (searching() ? hits() !== undefined : said().ready && !said().error)}>
         <Text testID="messages-empty" class="py-8 text-center text-sm text-muted">
           {searching() ? t("web.channel.messages.notFound") : props.emptyText}
         </Text>

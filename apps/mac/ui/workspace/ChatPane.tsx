@@ -1,14 +1,14 @@
-import { cleanup, computed, effect, host, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
 import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
-import { TextInput } from "../design/Field";
+import { ConfirmDialog } from "../design/ConfirmButton";
 import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
-import { newSendKey } from "../infra/api";
+import { api, newSendKey } from "../infra/api";
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
@@ -23,7 +23,9 @@ import {
   draftStorageKey,
   flattenTreeFiles,
   loadChatDraft,
+  prioritizeMentionFiles,
   saveChatDraft,
+  type HashRefItem,
 } from "./chat/chatHelpers";
 import type { SlashAction } from "./chat/slash";
 import {
@@ -60,7 +62,6 @@ import {
   type WorkspaceAgentOption,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
-import { ShellIconButton } from "./chrome";
 import { SwarmPanel } from "./SwarmPanel";
 
 function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
@@ -81,9 +82,10 @@ const WATCH_RETRY_MAX_MS = 15_000;
 const RUNTIMES_RETRY_MS = 5_000;
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
-  const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime, title: initialTitle } = readChatPaneParams();
+  const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime } = readChatPaneParams();
   const filesFrame = frame("files");
   const gitFrame = frame("git");
+  const railFrame = frame("rail");
 
   const runtimes = signal<readonly WorkspaceRuntimeOption[]>([]);
   const agents = signal<readonly WorkspaceAgentOption[]>([]);
@@ -107,9 +109,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const attachedFiles = signal<readonly ComposerFile[]>([]);
   const composerFocused = signal(false);
   const focusSeq = signal(0);
-  const tabTitle = signal(initialTitle ?? "");
-  const editingTitle = signal(false);
-  const titleDraft = signal("");
   const expandedKeys = signal<ReadonlyMap<string, boolean>>(new Map());
   const swarm = signal<SessionSwarmState | undefined>(undefined);
   const swarmOpen = signal(false);
@@ -121,6 +120,45 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
   const refreshingRuntime = signal<string | undefined>(undefined);
   const attemptedRuntimeRefresh = new Set<string>();
+  const hashRefs = signal<readonly HashRefItem[]>([]);
+  let hashRefsLoadedAt = 0;
+  let hashRefsLoading = false;
+  const loadHashRefs = () => {
+    if (!host.available() || hashRefsLoading) return;
+    if (Date.now() - hashRefsLoadedAt < 30_000 && untracked(hashRefs).length > 0) return;
+    hashRefsLoading = true;
+    void Promise.allSettled([api.issue.list({ ...(repo ? { repo } : {}), limit: 30 }), api.note.list({})])
+      .then(([issuesRes, notesRes]) => {
+        const items: HashRefItem[] = [];
+        if (issuesRes.status === "fulfilled") {
+          for (const issue of issuesRes.value) {
+            items.push({
+              key: `issue:${issue.id}`,
+              kind: "issue",
+              token: `#${issue.number}`,
+              title: issue.title,
+              subtitle: issue.status,
+            });
+          }
+        }
+        if (notesRes.status === "fulfilled") {
+          for (const note of notesRes.value) {
+            items.push({
+              key: `note:${note.id}`,
+              kind: "note",
+              token: `[[${note.title}]]`,
+              title: note.title,
+              subtitle: note.noteType,
+            });
+          }
+        }
+        hashRefs.set(items);
+        hashRefsLoadedAt = Date.now();
+      })
+      .finally(() => {
+        hashRefsLoading = false;
+      });
+  };
   let localSeq = 0;
   let lastSentText = "";
   /** Placeholders whose send has not returned yet, by local seq. */
@@ -176,7 +214,16 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const shownSteps = computed(() => chat().visibleSteps);
   const deniedToolSeqs = computed(() => computeDeniedToolSeqs(shownSteps()));
   const turnDurations = computed(() => computeTurnDurations(shownSteps()));
-  const mentionFiles = computed(() => flattenTreeFiles(filesFrame()?.items ?? []));
+  const mentionFiles = computed(() => {
+    const projects = railFrame()?.projects ?? [];
+    const currentProject = projects.find((p) => (cwd ? p.path === cwd : p.active)) ?? projects.find((p) => p.active);
+    const git = gitFrame();
+    const gitFiles = [...(git?.conflicts ?? []), ...(git?.staged ?? []), ...(git?.changes ?? [])].map((f) => f.path);
+    return prioritizeMentionFiles(flattenTreeFiles(filesFrame()?.items ?? []), {
+      openTabs: currentProject?.tabs,
+      gitFiles,
+    });
+  });
   const currentBranch = computed(() => gitFrame()?.branch);
   const composerBranch = computed((): ComposerBranch | undefined => {
     const git = gitFrame();
@@ -200,7 +247,21 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       ...local.map((step, idx): ChatFeedItem => ({ kind: "step", key: `s:${step.seq}`, step, trailing: idx === local.length - 1 })),
     ];
   });
-  const latestTodos = computed(() => chat().latestTodos);
+  const latestTodos = computed(() => {
+    const todos = chat().latestTodos;
+    if (!todos) return undefined;
+    const steered = steeredSeqs();
+    // An optimistic non-steer user message in localSteps starts a fresh turn, so clear the previous turn's checklist immediately.
+    if (localSteps().some((s) => s.type === "user/message" && !steered.has(s.seq))) return undefined;
+    // Once a new non-steer user message lands with a higher seq than the last checklist, hide the stale checklist until the new turn emits update_steps.
+    let lastTurnUserSeq = -1;
+    for (const s of chat().visibleSteps) {
+      if (s.type === "user/message" && !steered.has(s.seq) && s.seq > lastTurnUserSeq) {
+        lastTurnUserSeq = s.seq;
+      }
+    }
+    return lastTurnUserSeq > todos.seq ? undefined : todos;
+  });
   const telemetry = computed(() => chat().telemetry);
   const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map((activeProjection()?.toolEntries ?? []).map((e) => [e.seq, e])));
 
@@ -564,19 +625,29 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
   };
 
+  const stopping = signal(false);
   const stop = async () => {
     const sid = untracked(sessionId);
-    if (!sid) return;
-    const res = await stopWorkspaceSession(sid);
-    if (!res.ok) errorText.set(t("web.shell.chat.stopFailed", { why: res.reason }));
-    else phase.set("ready");
+    if (!sid || untracked(stopping)) return;
+    stopping.set(true);
+    try {
+      const res = await stopWorkspaceSession(sid);
+      if (!res.ok) errorText.set(t("web.shell.chat.stopFailed", { why: res.reason }));
+      else phase.set("ready");
+    } finally {
+      stopping.set(false);
+    }
   };
 
-  const applyConfig = async (patch: { model?: string; effort?: ThoughtLevel }) => {
+  const applyConfig = async (patch: { model?: string; effort?: ThoughtLevel }): Promise<boolean> => {
     const sid = untracked(sessionId);
-    if (!sid) return;
+    if (!sid) return true;
     const res = await setWorkspaceConfig(sid, patch);
-    if (!res.ok) errorText.set(t("web.shell.chat.configFailed", { why: res.reason }));
+    if (!res.ok) {
+      errorText.set(t("web.shell.chat.configFailed", { why: res.reason }));
+      return false;
+    }
+    return true;
   };
 
   const answerInteraction = async (requestId: string, decision: InteractionAnswer) => {
@@ -661,15 +732,25 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   };
 
   const selectModel = (nextModel: string) => {
+    const prevModel = untracked(model);
+    const prevEffort = untracked(thoughtLevel);
     model.set(nextModel);
     const info = currentModels().find((m) => m.id === nextModel);
     thoughtLevel.set(defaultThoughtLevelFor(info));
-    void applyConfig({ model: nextModel });
+    void applyConfig({ model: nextModel }).then((ok) => {
+      if (!ok) {
+        model.set(prevModel);
+        thoughtLevel.set(prevEffort);
+      }
+    });
   };
 
   const selectEffort = (next: ThoughtLevel) => {
+    const prevEffort = untracked(thoughtLevel);
     thoughtLevel.set(next);
-    void applyConfig({ effort: next });
+    void applyConfig({ effort: next }).then((ok) => {
+      if (!ok) thoughtLevel.set(prevEffort);
+    });
   };
 
   /** Before a session the mode is what it opens with; after, the server's word (a refusal leaves it as it was). */
@@ -728,6 +809,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     if (prev) void send(prev);
   };
 
+  const confirmClearOpen = signal(false);
+
   /** A fresh conversation in this tab: the old session stays in history, the tab binds to none until the next send. */
   const startOver = () => {
     const previous = untracked(sessionId);
@@ -748,6 +831,14 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
   };
 
+  const requestStartOver = () => {
+    if (untracked(effectivePhase) === "working" || untracked(pendingPermissions).length > 0 || untracked(pendingInteractions).length > 0) {
+      confirmClearOpen.set(true);
+      return;
+    }
+    startOver();
+  };
+
   const runSlash = async (action: SlashAction) => {
     errorText.set(undefined);
     switch (action) {
@@ -759,7 +850,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         return;
       }
       case "clear":
-        startOver();
+        requestStartOver();
         return;
       case "plan":
         await selectPermissionMode("plan");
@@ -769,51 +860,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
   };
 
-  const startRename = () => {
-    titleDraft.set(untracked(tabTitle) || currentRuntimeLabel() || t("web.shell.chat.title"));
-    editingTitle.set(true);
-  };
-  const commitRename = () => {
-    const next = untracked(titleDraft).trim();
-    if (next.length > 0) tabTitle.set(next);
-    editingTitle.set(false);
-  };
-
   useVdpNode({ testId: "workspace-chat-pane", role: "region" });
 
   return (
     <View testID="workspace-chat-pane" class="min-h-0 flex-1 bg-page">
-      <View testID="chat-pane-header" class="h-8 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <If
-            when={editingTitle()}
-            else={
-              <View class="min-w-0 flex-row items-center gap-1">
-                <Text testID="chat-pane-title" class="truncate text-xs font-medium text-ink">
-                  {tabTitle() || t("web.shell.chat.title")}
-                </Text>
-                <ShellIconButton compact testID="chat-pane-rename" icon="edit" size={11} label={t("web.shell.chat.renameTab")} onPress={startRename} />
-              </View>
-            }
-          >
-            <TextInput
-              testID="chat-pane-title-input"
-              value={titleDraft()}
-              onInput={(v) => titleDraft.set(v)}
-              onSubmit={commitRename}
-              onCommit={commitRename}
-              onCancel={() => editingTitle.set(false)}
-              autoFocus
-              placeholder={t("web.shell.chat.tabTitlePlaceholder")}
-              accessibilityLabel={t("web.shell.chat.tabTitlePlaceholder")}
-              class="h-6 min-w-32 max-w-56"
-              wide={false}
-            />
-            <ShellIconButton compact testID="chat-pane-rename-save" icon="check" size={11} label={t("web.shell.chat.renameTab")} onPress={commitRename} />
-          </If>
-        </View>
-      </View>
-
       <PaneLayer active={swarmOpen() && swarm() !== undefined} name="swarm" onClose={() => swarmOpen.set(false)} />
       <If when={swarmOpen() && swarm() !== undefined}>
         <SwarmPanel sessionId={sessionId()} swarm={swarm()!} onClose={() => swarmOpen.set(false)} />
@@ -872,6 +922,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         onStop={() => void stop()}
         onRecallLastMessage={recallLastMessage}
         mentionFiles={mentionFiles()}
+        hashRefs={hashRefs()}
+        onHashOpen={loadHashRefs}
         sessionId={sessionId()}
         runtime={runtime()}
         runtimes={runtimes()}
@@ -904,6 +956,14 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       />
 
       <RichPreviewModal payload={richPreview()} onClose={() => richPreview.set(undefined)} />
+      <ConfirmDialog
+        open={confirmClearOpen()}
+        onClose={() => confirmClearOpen.set(false)}
+        question={t("web.shell.repoDetail.newChat")}
+        confirm={t("web.shell.repoDetail.newChat")}
+        testid="chat-clear-confirm"
+        onConfirm={startOver}
+      />
     </View>
   );
 }

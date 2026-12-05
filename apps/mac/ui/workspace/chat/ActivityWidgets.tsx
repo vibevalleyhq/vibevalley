@@ -1,5 +1,5 @@
-import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { Clipboard, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { MenuItem, MenuSeparator, TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatToolStepProjection, ToolAction, ToolPreview } from "@vibevalley/protocol";
@@ -10,6 +10,7 @@ import { Diagram } from "../../design/code/Diagram";
 import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
+import { ContextMenu } from "../../design/Menu";
 import { motionClass } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
@@ -32,7 +33,7 @@ import {
   type TodoChecklist,
   type TodoStep,
 } from "../chatSession";
-import { ShellIconButton } from "../chrome";
+import { menuItemClass, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
 
@@ -335,11 +336,13 @@ export function ThinkingBlock(props: {
     () => props.expandedKeys,
     () => props.onToggleExpand,
   );
-  const open = computed(() => toggled() ?? false);
+  // Auto-open while actively streaming thought text; auto-collapse to a 1-line preview once finished unless user toggled.
+  const autoOpen = computed(() => props.running === true);
+  const open = computed(() => toggled() ?? autoOpen());
   const preview = computed(() => thinkingPreview(props.step.text));
   const embedded = () => props.embedded === true;
   return (
-    <View testID="chat-thinking" class={embedded() ? "bg-transparent" : "rounded-lg border border-line bg-side"}>
+    <View testID="chat-thinking" class="bg-transparent">
       <View
         role="button"
         testID={`chat-thinking-toggle-${props.step.seq}`}
@@ -348,7 +351,7 @@ export function ThinkingBlock(props: {
         class={
           embedded()
             ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-            : "h-7 flex-row items-center gap-1.5 px-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            : "min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
         <View
@@ -357,8 +360,8 @@ export function ThinkingBlock(props: {
         >
           <Icon name="expand" size={10} tone="muted" />
         </View>
-        <Icon name="idea" size={embedded() ? 11 : 12} tone="muted" />
-        <Text class="shrink-0 text-xs font-medium text-muted">{t("web.shell.chat.thinking")}</Text>
+        <Icon name="idea" size={embedded() ? 11 : 12} tone={props.running === true ? "water" : "muted"} />
+        <Text class={`shrink-0 text-xs font-medium ${props.running === true ? "text-water" : "text-muted"}`}>{t("web.shell.chat.thinking")}</Text>
         <If when={!open() && preview().length > 0}>
           <Text class="min-w-0 flex-1 truncate text-xs text-faint">{preview()}</Text>
         </If>
@@ -370,22 +373,10 @@ export function ThinkingBlock(props: {
         </If>
       </View>
       <If when={open()}>
-        <If
-          when={embedded()}
-          else={
-            <View class="gap-1 border-t border-line bg-page px-2.5 py-1.5">
-              <View class="flex-row items-center justify-end">
-                <CopyTextButton text={props.step.text.trim()} />
-              </View>
-              <Text class="text-xs leading-4 text-muted select-text">{props.step.text.trim()}</Text>
-            </View>
-          }
-        >
-          <View class="mr-2 mb-1 ml-5 flex-row items-start gap-1.5">
-            <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{props.step.text.trim()}</Text>
-            <CopyTextButton text={props.step.text.trim()} />
-          </View>
-        </If>
+        <View class={embedded() ? "mr-2 mb-1 ml-5 flex-row items-start gap-1.5" : "ml-2.5 flex-row items-start gap-1.5 border-l border-line py-1 pr-2 pl-2.5"}>
+          <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{props.step.text.trim()}</Text>
+          <CopyTextButton text={props.step.text.trim()} />
+        </View>
       </If>
     </View>
   );
@@ -769,13 +760,8 @@ export function ActivityGroup(props: {
     () => props.expandedKeys,
     () => props.onToggleExpand,
   );
+  // Auto-open while running or when any step failed; auto-collapse cleanly on success unless user toggled.
   const autoOpen = computed(() => props.item.summary.runningCount > 0 || props.item.summary.failedCount > 0 || (props.item.trailing && props.working));
-  // Once an activity group opens while running, keep it open after completion unless the user collapses it.
-  effect(() => {
-    if (autoOpen() && untracked(toggled) === undefined) {
-      setToggled(true);
-    }
-  });
   const open = computed(() => toggled() ?? autoOpen());
   const running = () => props.item.summary.runningCount > 0 || (props.item.trailing && props.working);
   const failed = () => props.item.summary.failedCount > 0;
@@ -790,18 +776,14 @@ export function ActivityGroup(props: {
   return (
     <View
       testID={`chat-activity-${props.item.key}`}
-      class={open() ? "overflow-hidden rounded-lg bg-transparent" : "overflow-hidden rounded-lg border border-line bg-side"}
+      class={failed() && !open() ? "overflow-hidden rounded-lg border border-berry/30 bg-bad-soft/20" : "overflow-hidden rounded-lg bg-transparent"}
     >
       <View
         role="button"
         testID={`chat-activity-toggle-${props.item.key}`}
         accessibilityState={{ expanded: open() }}
         onPress={() => setToggled(!open())}
-        class={
-          open()
-            ? "min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-            : "min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-        }
+        class="min-h-7 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
         <View
           class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
@@ -837,7 +819,7 @@ export function ActivityGroup(props: {
       </View>
 
       <If when={!open() && props.item.summary.latestCommand !== undefined}>
-        <View testID={`chat-activity-latest-cmd-${props.item.key}`} class="flex-row items-center gap-1.5 border-t border-line bg-page px-2.5 py-1">
+        <View testID={`chat-activity-latest-cmd-${props.item.key}`} class="ml-2.5 flex-row items-center gap-1.5 border-l border-line py-0.5 pr-2 pl-2.5">
           <Icon
             name="terminal"
             size={11}
@@ -862,34 +844,69 @@ export function ActivityGroup(props: {
       </If>
 
       <If when={!open() && props.item.summary.editedFiles.length > 0}>
-        <View class="border-t border-line bg-page px-2.5 py-1">
+        <View class="ml-2.5 border-l border-line py-0.5 pr-2 pl-2.5">
           <Each of={props.item.summary.editedFiles} key={(f) => f.path}>
-            {(hit) => (
-              <View class="min-h-7 flex-row items-center gap-1.5">
-                <Icon name="edit" size={12} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{hit().path}</Text>
-                <View class="shrink-0 flex-row items-center gap-0.5">
-                  <ShellIconButton
-                    compact
-                    icon="file"
-                    label={t("web.shell.chat.toolOpenFile")}
-                    onPress={() =>
+            {(hit) => {
+              const dirOf = (p: string) => {
+                const i = p.lastIndexOf("/");
+                return i > 0 ? p.slice(0, i) : p;
+              };
+              const row = (
+                <View class="min-h-7 flex-row items-center gap-1.5 rounded-sm px-1 hover:bg-hover">
+                  <Icon name="edit" size={12} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{hit().path}</Text>
+                  <View class="shrink-0 flex-row items-center gap-0.5">
+                    <ShellIconButton
+                      compact
+                      icon="file"
+                      label={t("web.shell.chat.toolOpenFile")}
+                      onPress={() =>
+                        act({
+                          type: "open_file_adjacent",
+                          path: hit().path,
+                          ...(hit().line !== undefined ? { line: hit().line } : {}),
+                        })
+                      }
+                    />
+                    <ShellIconButton
+                      compact
+                      icon="diff"
+                      label={t("web.shell.chat.toolOpenDiff")}
+                      onPress={() => act({ type: "open_diff_adjacent", path: hit().path, staged: false })}
+                    />
+                  </View>
+                </View>
+              );
+              return (
+                <ContextMenu trigger={row} popupClass={menuPopupClass}>
+                  <MenuItem
+                    onSelect={() =>
                       act({
                         type: "open_file_adjacent",
                         path: hit().path,
                         ...(hit().line !== undefined ? { line: hit().line } : {}),
                       })
                     }
-                  />
-                  <ShellIconButton
-                    compact
-                    icon="diff"
-                    label={t("web.shell.chat.toolOpenDiff")}
-                    onPress={() => act({ type: "open_diff_adjacent", path: hit().path, staged: false })}
-                  />
-                </View>
-              </View>
-            )}
+                    class={menuItemClass}
+                  >
+                    <Text class="text-xs text-ink">{t("web.shell.chat.toolOpenFile")}</Text>
+                  </MenuItem>
+                  <MenuItem onSelect={() => act({ type: "open_diff_adjacent", path: hit().path, staged: false })} class={menuItemClass}>
+                    <Text class="text-xs text-ink">{t("web.shell.chat.toolOpenDiff")}</Text>
+                  </MenuItem>
+                  <MenuSeparator class={menuSeparatorClass} />
+                  <MenuItem onSelect={() => void Clipboard.writeText(hit().path)} class={menuItemClass}>
+                    <Text class="text-xs text-ink">{t("web.shell.fileTree.copyRelPath")}</Text>
+                  </MenuItem>
+                  <MenuItem onSelect={() => background(api.host.reveal(hit().path))} class={menuItemClass}>
+                    <Text class="text-xs text-ink">{t("web.shell.fileTree.revealInFinder")}</Text>
+                  </MenuItem>
+                  <MenuItem onSelect={() => act({ type: "new_terminal_at", path: dirOf(hit().path) })} class={menuItemClass}>
+                    <Text class="text-xs text-ink">{t("web.shell.fileTree.newTerminalInDir")}</Text>
+                  </MenuItem>
+                </ContextMenu>
+              );
+            }}
           </Each>
         </View>
       </If>
@@ -949,13 +966,13 @@ export function SubagentGroup(props: {
     () => props.onToggleExpand,
   );
   const taskCall = () => (props.item.task.type === "tool/call" ? props.item.task : undefined);
-  const open = computed(() => toggled() ?? taskCall()?.ok === false);
+  const running = () => taskCall()?.ok === undefined && props.working;
+  const failed = () => taskCall()?.ok === false;
+  const open = computed(() => toggled() ?? (running() || failed()));
   const brief = computed(() => {
     const p = props.toolEntries?.get(props.item.task.seq)?.preview;
     return p?.kind === "subagent" ? p : undefined;
   });
-  const running = () => taskCall()?.ok === undefined && props.working;
-  const failed = () => taskCall()?.ok === false;
   const title = computed(() => brief()?.description ?? taskCall()?.actionText ?? taskCall()?.tool ?? "");
   return (
     <View testID={`chat-subagent-${props.item.task.seq}`} class="overflow-hidden rounded-lg border border-line bg-side">
