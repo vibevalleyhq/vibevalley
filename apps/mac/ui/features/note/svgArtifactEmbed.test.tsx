@@ -96,7 +96,7 @@ test("SvgArtifactBlockView renders stepper, annotation card, linked GenUI widget
   expect(step2Texts).toContain("Outbox Node");
   expect(step2Texts).toContain("Writes DB and outbox atomically");
 
-  await app.press("id:doc-svg-node-chip-b_svg-gateway");
+  await app.press("id:doc-svg-step-b_svg-1");
   await fake.pump(app);
   const gwTexts = app.texts().join("\n");
   expect(gwTexts).toContain("Gateway Node");

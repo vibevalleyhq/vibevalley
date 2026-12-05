@@ -99,19 +99,7 @@ export function richInlineReadSegments(markdown: string, displayOf: (attrs: Part
 
 /** The character boundary of `line` nearest to `x` points from its start, delegated to Rust `VvCore`. */
 function boundaryAtX(line: string, x: number, xHeight: number): number {
-  const native = coreBridge()?.boundaryAtX;
-  if (native !== undefined) return native(line, x, xHeight);
-  if (x <= 0 || xHeight <= 0) return 0;
-  let walked = 0;
-  let index = 0;
-  for (const ch of line) {
-    const code = ch.codePointAt(0) ?? 0;
-    const width = (code >= 0x1100 ? 2 : 1) * xHeight;
-    if (walked + width / 2 >= x) return index;
-    walked += width;
-    index += ch.length;
-  }
-  return line.length;
+  return coreBridge()?.boundaryAtX?.(line, x, xHeight) ?? 0;
 }
 
 // A layout line marks the spans that are views of their own (a pressable reference) with this character.

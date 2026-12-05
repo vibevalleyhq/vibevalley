@@ -390,6 +390,50 @@ patterns = ["Command::new(\"git\")"]
 message = "raw `Command::new(\"git\")` sites exceeded ceiling"
 fix = "Route git commands through `v_core::git`."
 
+[[guard.ratchets]]
+id = "ts_manual_define_query"
+in = [
+  "apps/mac/ui/features/**/*.ts",
+  "apps/mac/ui/features/**/*.tsx",
+  "apps/mac/ui/app/**/*.ts",
+  "apps/mac/ui/app/**/*.tsx",
+  "apps/mobile/src/**/*.ts",
+  "apps/mobile/src/**/*.tsx",
+]
+exclude = ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx"]
+surface = "raw"
+detector = "pattern"
+patterns = ["defineQuery("]
+message = "hand-written `defineQuery(` sites in UI features exceeded ceiling"
+fix = "Use contract-generated `defineEndpointQuery(\"<op>\")` instead of hand-written `defineQuery`."
+
+[[guard.ratchets]]
+id = "ts_manual_stale_seq_guard"
+in = ["apps/mac/ui/features/**/*.ts", "apps/mac/ui/features/**/*.tsx", "apps/mobile/src/**/*.ts", "apps/mobile/src/**/*.tsx"]
+exclude = ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx"]
+surface = "raw"
+detector = "pattern"
+patterns = ["let commitReqSeq = 0", "let searchReqSeq = 0", "let loadSeq = 0", "let fetchSeq = 0", "let requestSeq = 0", "let reqSeq = 0"]
+message = "manual stale-request sequence guards in UI features exceeded ceiling"
+fix = "Use `useQuery` + `defineEndpointQuery` for automatic cancellation and caching."
+
+[[guard.ratchets]]
+id = "ts_page_zod_objects"
+in = [
+  "apps/mac/ui/features/**/*.ts",
+  "apps/mac/ui/features/**/*.tsx",
+  "apps/mac/ui/workspace/**/*.ts",
+  "apps/mac/ui/workspace/**/*.tsx",
+  "apps/mobile/src/**/*.ts",
+  "apps/mobile/src/**/*.tsx",
+]
+exclude = ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx"]
+surface = "raw"
+detector = "pattern"
+patterns = ["z.object("]
+message = "page-level hand-written `z.object(` schemas exceeded ceiling"
+fix = "Move shared DTOs to `crates/protocol` and generate TypeScript bindings via `just gen-protocol`."
+
 [guard.secret_fields]
 in = ["crates/server/src/**/*.rs", "crates/agent/src/**/*.rs", "crates/store-sql/src/**/*.rs", "apps/mac/src/**/*.rs"]
 suffixes = ["api_key", "secret_key", "private_key", "access_token", "refresh_token", "auth_token", "github_token", "api_token", "bearer_token", "bot_token"]
@@ -1176,14 +1220,21 @@ deps = ["mac-nsh-check"]
 needs_nsh = true
 inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/"]
 
+[tend.tasks.build-mac-test-runner]
+cmd = "cargo build -q -p vibevalley-rich --features test-runner --bin vv-nsh-test"
+stage = "lanes"
+lane = "mac"
+resource = "cargo"
+inputs = ["crates/rich/", "crates/core/", "crates/note/", "crates/protocol/", "v/core/", "v/pele/", "v/shiki/", "Cargo.toml", "Cargo.lock"]
+
 [tend.tasks.mac-tests]
 cmd = "vpx scripts/audit/mac-tests.ts"
 stage = "lanes"
 lane = "mac"
 resource = "heavy"
-deps = ["mac-nsh-check"]
+deps = ["mac-nsh-check", "build-mac-test-runner"]
 needs_nsh = true
-inputs = ["apps/mac/ui/", "packages/", "design/", "assets/", "crates/core/locales/"]
+inputs = ["apps/mac/ui/", "crates/rich/", "packages/", "design/", "assets/", "crates/core/locales/"]
 
 [tend.tasks.mac-lint]
 cmd = "vp lint --deny-warnings apps/mac/ui"

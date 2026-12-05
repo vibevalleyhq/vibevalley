@@ -5,10 +5,7 @@ import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { NoteId } from "@vibevalley/protocol";
 
-import { installBaseCellBridgeStub } from "../views/baseCellBridgeStub";
 import { aggregateBaseRowsToChart, parseChartCsvTsv } from "./ChartDiagramBlocks";
-
-installBaseCellBridgeStub();
 
 setLocale("en");
 const rowNote = (s: string) => s as NoteId;

@@ -9,7 +9,6 @@ import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { responses as noteResponses } from "../../../fixtures/notes";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
-import { installWikilinkBridgeStub } from "../../../fixtures/wikilinks";
 import { setCoreBridgeForTest } from "../../../infra/rich";
 import {
   addTableColumn,
@@ -75,8 +74,6 @@ import {
 } from "./docOps";
 import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
 import { caretOffsetAtPoint, richInlineReadSegments } from "./RichInlineRead";
-
-installWikilinkBridgeStub();
 
 const ALL_24_BLOCK_TYPES: readonly DocBlock["type"][] = [
   "prose",
@@ -492,11 +489,11 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-gutter-menu-b_table");
     await app.waitFor("id:doc-table-add-row-b_table");
     await app.press("id:doc-table-add-row-b_table");
-    await app.waitFor("id:doc-table-cell-b_table-1-0");
+    await app.waitFor("id:doc-table-b_table >> id:vv-doc-table-cell-1-0");
     await app.press("id:doc-gutter-menu-b_table");
     await app.waitFor("id:doc-table-add-col-b_table");
     await app.press("id:doc-table-add-col-b_table");
-    await app.waitFor("id:doc-table-header-b_table-2");
+    await app.waitFor("id:doc-table-b_table >> id:vv-doc-table-header-2");
 
     // 4. Math edit/render toggle.
     await app.press("id:doc-math-edit-b_math");
@@ -657,7 +654,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
     fake.respond("note.base.view", () => snapshot);
 
-    const app = await open("../notesApp.story.tsx", {
+    const app = await open("../../../app/main.tsx", {
       width: 1280,
       height: 920,
       colorScheme: "light",
@@ -915,6 +912,10 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(blockLayout).not.toBeNull();
     expect(tableLayout).not.toBeNull();
     expect(tableLayout!.width / blockLayout!.width).toBeGreaterThanOrEqual(0.9);
+
+    // Clicking a cell on native VvDocTable enters inline editing mode for resize, hover-edge add, and cell editing.
+    await app.press("id:doc-table-b_md_table >> id:vv-doc-table-cell-1-2");
+    await app.waitFor("id:doc-table-cell-input-b_md_table-1-2");
 
     const backtickCellLayout = app.layout("id:doc-table-cell-input-b_md_table-1-2");
     expect(backtickCellLayout).not.toBeNull();

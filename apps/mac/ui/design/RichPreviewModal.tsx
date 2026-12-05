@@ -10,7 +10,6 @@ import { Diagram } from "./code/Diagram";
 import { dialogDimensions, useModalOverlay } from "./Dialog";
 import { useDesignHost } from "./host";
 import { IconButton } from "./IconButton";
-import { asDesignJsonObject, designJsonArr, parseDesignJsonObject } from "./json";
 import { fadeAnimation } from "./motion";
 import { Segmented } from "./Segmented";
 import { Bubble } from "./Tip";
@@ -55,7 +54,7 @@ function formatChartCsv(labels: readonly string[], series: readonly ChartPreview
   return [header, ...rows].join("\n");
 }
 
-function parseChartTableFallback(
+function resolveChartTable(
   item: Extract<RichPreviewPayload, { kind: "chart" }>,
   nativeTableFn?: (spec: string) => { readonly labels: readonly string[]; readonly series: readonly ChartPreviewSeries[] } | null,
 ): {
@@ -66,29 +65,12 @@ function parseChartTableFallback(
     return { labels: item.labels, series: item.series };
   }
   const nativeTable = nativeTableFn?.(item.spec);
-  if (nativeTable) {
-    return { labels: nativeTable.labels, series: nativeTable.series };
-  }
-  const raw = parseDesignJsonObject(item.spec);
-  if (!raw) return { labels: [], series: [] };
-  const categories = designJsonArr(raw, "categories") ?? [];
-  const labels = categories.filter((v): v is string | number => typeof v === "string" || typeof v === "number").map(String);
-  const rawSeries = designJsonArr(raw, "series") ?? [];
-  const series: ChartPreviewSeries[] = rawSeries.flatMap((entry, idx) => {
-    const obj = asDesignJsonObject(entry);
-    if (!obj) return [];
-    const nameVal = obj.name;
-    const name = typeof nameVal === "string" || typeof nameVal === "number" ? String(nameVal) : `Series ${idx + 1}`;
-    const dataRaw = designJsonArr(obj, "data") ?? [];
-    const data = dataRaw.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0));
-    return [{ name, data }];
-  });
-  return { labels, series };
+  return nativeTable ? { labels: nativeTable.labels, series: nativeTable.series } : { labels: [], series: [] };
 }
 
 function ChartTableView(props: { readonly chart: Extract<RichPreviewPayload, { kind: "chart" }> }) {
   const host = useDesignHost();
-  const table = computed(() => parseChartTableFallback(props.chart, host.rich()?.chartTableData));
+  const table = computed(() => resolveChartTable(props.chart, host.rich()?.chartTableData));
   return (
     <View>
       <View class="flex-row border-b border-line bg-side px-3 py-2">
@@ -328,7 +310,7 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
                     onPress={() => {
                       const cur = item();
                       if (cur.kind !== "chart") return;
-                      const table = parseChartTableFallback(cur);
+                      const table = resolveChartTable(cur, designHost.rich()?.chartTableData);
                       writeClipboardWithFeedback(formatChartCsv(table.labels, table.series), t("web.note.doc.chartExportCsv"));
                     }}
                   >

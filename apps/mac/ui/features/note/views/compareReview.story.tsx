@@ -1,5 +1,4 @@
 import "../../../infra/polyfill";
-import "./withBaseCellBridgeStub";
 import { mount, signal, Text, View } from "nsh";
 
 import { setLocale } from "@vibevalley/i18n";

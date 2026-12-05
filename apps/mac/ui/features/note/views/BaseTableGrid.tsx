@@ -38,7 +38,7 @@ import { columnKindIcon, columnWidthPx, summaryOpLabel } from "./baseModel";
 import { AddColumnPopover, ColumnSchemaPopover, type ColumnQuickActions } from "./BaseSchemaPopover";
 
 interface BaseTableGridProps {
-  readonly gridComponent?: ((gridProps: VvBaseGridProps) => JSX.Element) | undefined;
+  readonly gridComponent?: ((gridProps: VvBaseGridProps) => JSX.Element) | null | undefined;
   readonly noteId: NoteId;
   readonly sheetId: string;
   readonly columns: readonly BaseColumn[];
@@ -651,7 +651,7 @@ function renderTableFallback(props: BaseTableGridProps) {
 export function BaseTableGrid(props: BaseTableGridProps) {
   const native = richNative();
   const nativeGridComp = () => {
-    if (props.gridComponent) return props.gridComponent;
+    if (props.gridComponent !== undefined) return props.gridComponent ?? undefined;
     return props.columns.some((c) => c.kind === "compare") ? undefined : native?.VvBaseGrid;
   };
 

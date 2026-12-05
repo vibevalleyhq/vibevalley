@@ -41,7 +41,7 @@ import { reasonOf } from "../../../infra/api";
 import { createSettled } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
 import { ready, useAgents } from "../../../infra/query";
-import { nativeTimelineComponent, type VvTimelineProps } from "../../../infra/rich";
+import { nativeTimelineComponent, type VvBaseGridProps, type VvTimelineProps } from "../../../infra/rich";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { NoteMediaProvider } from "../doc/resolveMediaSrc";
@@ -110,8 +110,10 @@ interface BaseViewProps {
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
   readonly onCreatePageForRow?: ((row: BaseRow) => Promise<NoteId | undefined>) | undefined;
-  /** Optional native `VvTimeline` component override for stories/tests; defaults to `vibevalley/rich` when present. */
-  readonly timelineComponent?: ((timelineProps: VvTimelineProps) => JSX.Element) | undefined;
+  /** Optional native `VvBaseGrid` component override for stories/tests (`null` exercises interactive TS grid). */
+  readonly gridComponent?: ((gridProps: VvBaseGridProps) => JSX.Element) | null | undefined;
+  /** Optional native `VvTimeline` component override for stories/tests (`null` exercises interactive TS timeline). */
+  readonly timelineComponent?: ((timelineProps: VvTimelineProps) => JSX.Element) | null | undefined;
 }
 
 function NativeTimelineHost(props: {
@@ -512,7 +514,7 @@ export function BaseView(props: BaseViewProps) {
     const pct = ((Date.now() - tl.minMs) / span) * 100;
     return pct >= 0 && pct <= 100 ? pct : undefined;
   });
-  const nativeTimeline = computed(() => props.timelineComponent ?? nativeTimelineComponent());
+  const nativeTimeline = computed(() => (props.timelineComponent !== undefined ? (props.timelineComponent ?? undefined) : nativeTimelineComponent()));
   const nativeTimelinePayload = computed(() =>
     toVvTimelineProps(timelineData(), {
       scale: timelineScale(),
@@ -851,6 +853,7 @@ export function BaseView(props: BaseViewProps) {
             <If when={props.snapshot !== undefined} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
               <If when={viewKind() === "table"}>
                 <BaseTableGrid
+                  gridComponent={props.gridComponent}
                   noteId={props.note.id}
                   sheetId={sheetId()}
                   columns={columns()}

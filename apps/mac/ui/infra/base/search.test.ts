@@ -5,15 +5,14 @@ import { expect, test } from "nsh/test";
 
 import { compareStrings, matches, or, spelled } from "./search";
 
-test("spelled matches ASCII and Hanzi substrings ignoring case and degrades cleanly without native pinyin", () => {
+test("spelled matches ASCII, Hanzi substrings, and native Rust Hanyu Pinyin initials", () => {
   expect(spelled("VibeValley 工单", "")).toBe(true);
   expect(spelled("VibeValley 工单", "vibe")).toBe(true);
   expect(spelled("VibeValley 工单", "VALLEY")).toBe(true);
   expect(spelled("VibeValley 工单", "工单")).toBe(true);
   expect(spelled("VibeValley 工单", "missing")).toBe(false);
-  // Stock `nsh test` loads only `nsh/base`, so `richNative()` returns undefined and `spelled`
-  // falls back synchronously to false without throwing.
-  expect(spelled("工单", "gd")).toBe(false);
+  // Native `vibevalley/rich` (`VvPinyin`) matches Hanyu Pinyin initials directly in headless tests.
+  expect(spelled("工单", "gd")).toBe(true);
 });
 
 test("matches requires every whitespace-separated word across the candidate texts", () => {
