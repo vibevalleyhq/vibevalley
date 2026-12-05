@@ -56,5 +56,5 @@ zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 nsh-core = { workspace = true, features = ["declarations"] }
-nsh-js = { version = "0.7.2", default-features = false }
+nsh-js = { version = "0.8.0", default-features = false }
 resvg = { workspace = true, features = ["text"] }
