@@ -276,7 +276,7 @@ export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; re
   const pct = computed(() => (props.checklist.totalCount > 0 ? Math.min(100, Math.round((props.checklist.doneCount / props.checklist.totalCount) * 100)) : 0));
 
   return (
-    <View testID="chat-todo-panel" class="overflow-hidden rounded-lg border border-line bg-side">
+    <View testID="chat-todo-panel" class="overflow-hidden rounded-xl border border-line bg-elevated shadow-float">
       <View
         role="button"
         testID="chat-todo-toggle"

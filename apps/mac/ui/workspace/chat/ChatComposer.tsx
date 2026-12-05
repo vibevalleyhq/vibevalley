@@ -329,7 +329,14 @@ export function ChatComposer(props: {
   const composerMenuClass = `${menuPopupClass} ${motionClass("transition-opacity duration-120 ease-out")}`;
 
   return (
-    <View class="shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
+    <View class="relative shrink-0 gap-1.5 border-t border-line bg-page px-3 pt-2 pb-2.5">
+      <If when={props.latestTodos}>
+        {(todo) => (
+          <View class="pointer-events-box-none absolute right-3 bottom-full left-3 z-10 pb-1.5">
+            <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />
+          </View>
+        )}
+      </If>
       <If when={props.errorText}>
         {(err) => (
           <View testID="chat-error" class="flex-row items-center gap-1.5 rounded-md bg-bad-soft px-2.5 py-1">
@@ -354,8 +361,6 @@ export function ChatComposer(props: {
           <Text class="text-2xs font-medium text-water">{t("web.shell.chat.startingSession")}</Text>
         </View>
       </If>
-
-      <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
 
       <View testID="chat-composer-card" class={`rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
         <If when={slashOpen()}>
