@@ -116,28 +116,37 @@ pub enum Expr {
 }
 
 impl Expr {
-    pub fn contains_g_anchor(&self) -> bool {
+    /// Invokes `f` on every direct child `Expr` of `self`.
+    pub fn for_each_child<'a>(&'a self, mut f: impl FnMut(&'a Expr)) {
         match self {
-            Self::Anchor(Anchor::BeginPosition) => true,
-            Self::Seq(items) | Self::Alt(items) => items.iter().any(Self::contains_g_anchor),
+            Self::Seq(items) | Self::Alt(items) => {
+                for item in items {
+                    f(item);
+                }
+            }
             Self::Repeat { expr, .. }
             | Self::Capture { expr, .. }
             | Self::Atomic(expr)
             | Self::Lookaround { expr, .. }
             | Self::AbsentRepeater(expr)
-            | Self::AbsentStopper(expr) => expr.contains_g_anchor(),
+            | Self::AbsentStopper(expr) => f(expr),
+            Self::AbsentExpression { absent, expr } => {
+                f(absent);
+                f(expr);
+            }
             Self::Condition {
                 cond,
                 then_branch,
                 else_branch,
             } => {
-                let cond_has = match cond {
-                    ConditionKind::Expr(e) => e.contains_g_anchor(),
-                    ConditionKind::BackrefValid { .. } => false,
-                };
-                cond_has || then_branch.contains_g_anchor() || else_branch.as_deref().is_some_and(Self::contains_g_anchor)
+                if let ConditionKind::Expr(e) = cond {
+                    f(e);
+                }
+                f(then_branch);
+                if let Some(e) = else_branch {
+                    f(e);
+                }
             }
-            Self::AbsentExpression { absent, expr } => absent.contains_g_anchor() || expr.contains_g_anchor(),
             Self::Empty
             | Self::Fail
             | Self::Literal { .. }
@@ -149,56 +158,54 @@ impl Expr {
             | Self::Keep
             | Self::Backref { .. }
             | Self::Call { .. }
-            | Self::RangeClear => false,
+            | Self::RangeClear => {}
         }
+    }
+
+    pub fn try_for_each_child<'a, E>(&'a self, mut f: impl FnMut(&'a Expr) -> Result<(), E>) -> Result<(), E> {
+        let mut err = None;
+        self.for_each_child(|child| {
+            if err.is_none()
+                && let Err(e) = f(child)
+            {
+                err = Some(e);
+            }
+        });
+        match err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    pub fn visit_preorder<'a>(&'a self, f: &mut impl FnMut(&'a Expr)) {
+        f(self);
+        self.for_each_child(|child| child.visit_preorder(f));
+    }
+
+    pub fn any_node(&self, pred: &impl Fn(&Expr) -> bool) -> bool {
+        if pred(self) {
+            return true;
+        }
+        let mut found = false;
+        self.for_each_child(|child| {
+            if !found && child.any_node(pred) {
+                found = true;
+            }
+        });
+        found
+    }
+
+    pub fn contains_g_anchor(&self) -> bool {
+        self.any_node(&|e| matches!(e, Self::Anchor(Anchor::BeginPosition)))
     }
 }
 
 pub fn collect_group_bodies<'a>(expr: &'a Expr, out: &mut [Option<&'a Expr>]) {
-    match expr {
-        Expr::Capture { index, expr } => {
+    expr.visit_preorder(&mut |e| {
+        if let Expr::Capture { index, expr } = e {
             out[*index] = Some(expr);
-            collect_group_bodies(expr, out);
         }
-        Expr::Seq(items) | Expr::Alt(items) => {
-            for item in items {
-                collect_group_bodies(item, out);
-            }
-        }
-        Expr::Repeat { expr, .. } | Expr::Atomic(expr) | Expr::Lookaround { expr, .. } | Expr::AbsentRepeater(expr) | Expr::AbsentStopper(expr) => {
-            collect_group_bodies(expr, out)
-        }
-        Expr::AbsentExpression { absent, expr } => {
-            collect_group_bodies(absent, out);
-            collect_group_bodies(expr, out);
-        }
-        Expr::Condition {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            match cond {
-                ConditionKind::Expr(e) => collect_group_bodies(e, out),
-                ConditionKind::BackrefValid { .. } => {}
-            }
-            collect_group_bodies(then_branch, out);
-            if let Some(e) = else_branch {
-                collect_group_bodies(e, out);
-            }
-        }
-        Expr::Empty
-        | Expr::Fail
-        | Expr::Literal { .. }
-        | Expr::AnyChar { .. }
-        | Expr::GeneralNewline
-        | Expr::TextSegment(_)
-        | Expr::CharClass(_)
-        | Expr::Anchor(_)
-        | Expr::Keep
-        | Expr::Backref { .. }
-        | Expr::Call { .. }
-        | Expr::RangeClear => {}
-    }
+    });
 }
 
 pub fn expr_can_match_empty(expr: &Expr, group_bodies: &[Option<&Expr>]) -> bool {

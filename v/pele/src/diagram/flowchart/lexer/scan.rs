@@ -6,7 +6,7 @@ pub(super) use crate::diagram::common::{
 };
 
 use super::super::tokens::FlowToken;
-use super::FlowTokens;
+use super::{AgentTokens, FlowDialect};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum State {
@@ -41,6 +41,10 @@ const NODE_CHAR: [bool; 128] = {
     t
 };
 
+fn utf16_len(s: &str) -> usize {
+    if s.is_ascii() { s.len() } else { s.chars().map(char::len_utf16).sum() }
+}
+
 pub(super) fn match_newline(src: &str, p: usize) -> Option<usize> {
     let bytes = src.as_bytes();
     let mut q = p;
@@ -56,76 +60,80 @@ pub(super) fn match_newline(src: &str, p: usize) -> Option<usize> {
     (q > p).then_some(q)
 }
 
-pub(super) fn match_direction_stmt(src: &str, p: usize, line_end: usize) -> Option<(FlowToken, usize)> {
-    const DIRS: [(&str, FlowToken); 5] = [
-        ("TB", FlowToken::DirectionTb),
-        ("BT", FlowToken::DirectionBt),
-        ("RL", FlowToken::DirectionRl),
-        ("LR", FlowToken::DirectionLr),
-        ("TD", FlowToken::DirectionTd),
-    ];
-    let slice = &src[p..line_end];
-    for (code, tok) in DIRS {
-        let mut search = 0;
-        while let Some(rel) = slice[search..].find("direction") {
-            let after_kw = p + search + rel + 9;
-            let after_ws = skip_spaces(src, after_kw);
-            if after_ws > after_kw && src[after_ws..].starts_with(code) {
-                let end = src[p..].find('\n').map_or(src.len(), |r| p + r);
-                return Some((tok, end));
-            }
-            search += rel + 9;
-        }
-    }
-    None
-}
-
 pub(super) struct Lexer<'a> {
+    pub(super) dialect: FlowDialect,
     pub(super) src: &'a str,
     pub(super) bytes: &'a [u8],
     pub(super) types: Vec<FlowToken>,
     pub(super) texts: Vec<String>,
     pub(super) starts: Vec<usize>,
+    pub(super) locs: Vec<usize>,
     pub(super) stack: Vec<State>,
     pub(super) state: State,
     pub(super) p: usize,
+    pub(super) line: usize,
+    pub(super) col: usize,
     pub(super) first_graph: bool,
     pub(super) dir_next: Option<usize>,
     pub(super) at_next: Option<usize>,
-    pub(super) line_end: usize,
-    pub(super) line_end_valid: bool,
+    pub(super) line_end: Option<usize>,
     pub(super) dir_failed: usize,
     pub(super) run_end: usize,
     pub(super) run_at: Option<usize>,
     pub(super) ws_from: usize,
     pub(super) ws_to: usize,
+    pub(super) blank_from: usize,
+    pub(super) blank_to: usize,
+    pub(super) no_link: Option<usize>,
+    pub(super) no_arrow: Option<usize>,
 }
 
 impl<'a> Lexer<'a> {
-    pub(super) fn new(src: &'a str) -> Self {
+    pub(super) fn new(src: &'a str, dialect: FlowDialect) -> Self {
         Self {
+            dialect,
             src,
             bytes: src.as_bytes(),
             types: Vec::new(),
             texts: Vec::new(),
             starts: Vec::new(),
+            locs: Vec::new(),
             stack: Vec::new(),
             state: State::Initial,
             p: 0,
+            line: 1,
+            col: 0,
             first_graph: true,
             dir_next: src.find("direction"),
             at_next: src.find('@'),
-            line_end: 0,
-            line_end_valid: false,
+            line_end: None,
             dir_failed: 0,
             run_end: 0,
             run_at: None,
             ws_from: usize::MAX,
             ws_to: 0,
+            blank_from: usize::MAX,
+            blank_to: 0,
+            no_link: None,
+            no_arrow: None,
         }
     }
 
-    pub(super) fn run(mut self) -> FlowTokens {
+    #[inline]
+    pub(super) fn is_agent(&self) -> bool {
+        self.dialect == FlowDialect::Agentflow
+    }
+
+    fn push_empty_token(&mut self, tok: FlowToken, at: usize) {
+        self.types.push(tok);
+        self.texts.push(String::new());
+        self.starts.push(at);
+        if self.is_agent() {
+            self.locs.extend_from_slice(&[self.line, self.col, self.line, self.col]);
+        }
+    }
+
+    pub(super) fn run(mut self) -> AgentTokens {
         let n = self.bytes.len();
         loop {
             if self.p >= n {
@@ -152,23 +160,22 @@ impl<'a> Lexer<'a> {
                 State::ShapeDataStr => self.step_shape_data_str(c),
             };
             if !ok {
-                self.types.push(FlowToken::Error);
-                self.texts.push(String::new());
-                self.starts.push(self.p);
-                return FlowTokens {
+                let at = self.p;
+                self.push_empty_token(FlowToken::Error, at);
+                return AgentTokens {
                     types: self.types,
                     texts: self.texts,
                     starts: self.starts,
+                    locs: self.locs,
                 };
             }
         }
-        self.types.push(FlowToken::End);
-        self.texts.push(String::new());
-        self.starts.push(n);
-        FlowTokens {
+        self.push_empty_token(FlowToken::End, n);
+        AgentTokens {
             types: self.types,
             texts: self.texts,
             starts: self.starts,
+            locs: self.locs,
         }
     }
 
@@ -193,19 +200,122 @@ impl<'a> Lexer<'a> {
             | State::ShapeData
             | State::ShapeDataStr => None,
         };
-        if let Some(t) = eof_tok {
-            self.types.push(t);
-            self.texts.push(String::new());
-            self.starts.push(self.bytes.len());
+        if let Some(tok) = eof_tok {
+            let n = self.bytes.len();
+            self.push_empty_token(tok, n);
+        }
+    }
+
+    pub(super) fn advance(&mut self, e: usize) {
+        if !self.is_agent() {
+            self.p = e;
+            return;
+        }
+        let start = self.p;
+        let mut brk: Option<usize> = None;
+        let mut k = start;
+        while k < e {
+            let b = self.bytes[k];
+            if b == b'\n' {
+                self.line += 1;
+                brk = Some(k);
+                k += 1;
+            } else if b == b'\r' {
+                if k + 1 < e && self.bytes[k + 1] == b'\n' {
+                    k += 1;
+                }
+                self.line += 1;
+                brk = Some(k);
+                k += 1;
+            } else {
+                k += 1;
+            }
+        }
+        match brk {
+            None => self.col += utf16_len(&self.src[start..e]),
+            Some(b_idx) => {
+                let mut units = 0usize;
+                for ch in self.src[b_idx + 1..e].chars() {
+                    if ch == '\u{2028}' || ch == '\u{2029}' {
+                        break;
+                    }
+                    units += ch.len_utf16();
+                }
+                self.col = units;
+            }
+        }
+        self.p = e;
+    }
+
+    #[inline]
+    pub(super) fn emit(&mut self, tok: FlowToken, end: usize) {
+        self.types.push(tok);
+        self.texts.push(self.src[self.p..end].to_string());
+        self.starts.push(self.p);
+        if self.is_agent() {
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+            self.advance(end);
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+        } else {
+            self.p = end;
         }
     }
 
     #[inline]
-    pub(super) fn emit(&mut self, t: FlowToken, s: usize, e: usize) {
-        self.types.push(t);
-        self.texts.push(self.src[s..e].to_string());
-        self.starts.push(s);
-        self.p = e;
+    pub(super) fn emit_flat(&mut self, tok: FlowToken, end: usize) {
+        self.types.push(tok);
+        self.texts.push(self.src[self.p..end].to_string());
+        self.starts.push(self.p);
+        if self.is_agent() {
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+            self.col += utf16_len(&self.src[self.p..end]);
+            self.p = end;
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+        } else {
+            self.p = end;
+        }
+    }
+
+    pub(super) fn emit_chars(&mut self, tok: FlowToken, end: usize) {
+        self.types.push(tok);
+        self.texts.push(self.src[self.p..end].to_string());
+        self.starts.push(self.p);
+        if self.is_agent() {
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+            for ch in self.src[self.p..end].chars() {
+                if ch == '\n' || ch == '\r' {
+                    self.line += 1;
+                    self.col = 0;
+                } else {
+                    self.col += ch.len_utf16();
+                }
+            }
+            self.p = end;
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+        } else {
+            self.p = end;
+        }
+    }
+
+    pub(super) fn emit_text(&mut self, tok: FlowToken, text: String, end: usize) {
+        self.types.push(tok);
+        self.texts.push(text);
+        self.starts.push(self.p);
+        if self.is_agent() {
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+            self.advance(end);
+            self.locs.push(self.line);
+            self.locs.push(self.col);
+        } else {
+            self.p = end;
+        }
     }
 
     #[inline]
@@ -221,20 +331,60 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    pub(super) fn ws_end(&mut self, q: usize) -> usize {
+        if q >= self.ws_from && q <= self.ws_to {
+            self.ws_to
+        } else {
+            let end = skip_spaces(self.src, q);
+            self.ws_from = q;
+            self.ws_to = end;
+            end
+        }
+    }
+
+    pub(super) fn blank_end(&mut self, q: usize) -> usize {
+        if q >= self.blank_from && q <= self.blank_to {
+            self.blank_to
+        } else {
+            let j = self.blanks(q);
+            self.blank_from = q;
+            self.blank_to = j;
+            j
+        }
+    }
+
+    pub(super) fn blanks(&self, from: usize) -> usize {
+        let n = self.bytes.len();
+        let mut e = from;
+        while e < n && matches!(self.bytes[e], b' ' | b'\t') {
+            e += 1;
+        }
+        e
+    }
+
     #[inline]
     pub(super) fn push_quote(&mut self, d: u8) {
         if d == b'`' {
             self.push_state(State::MdString);
-            self.p += 2;
+            let next = self.p + 2;
+            self.advance(next);
         } else {
             self.push_state(State::StringLit);
-            self.p += 1;
+            let next = self.p + 1;
+            self.advance(next);
         }
     }
 
     #[inline]
     pub(super) fn kw(&self, p: usize, word: &str) -> bool {
         self.src[p..].starts_with(word) && !self.bytes.get(p + word.len()).is_some_and(|&b| is_word(b as u32))
+    }
+
+    pub(super) fn comment_end(&self, q: usize) -> Option<usize> {
+        if self.bytes.get(q) != Some(&b'%') || self.bytes.get(q + 1) != Some(&b'%') || self.bytes.get(q + 2) == Some(&b'{') {
+            return None;
+        }
+        Some(self.src[q + 2..].find('\n').map_or(self.bytes.len(), |rel| q + 2 + rel))
     }
 
     pub(super) fn try_opener(&mut self, c: u8, d: u8) -> bool {
@@ -269,8 +419,64 @@ impl<'a> Lexer<'a> {
             _ => return false,
         };
         self.push_state(next_state);
-        self.emit(tok, p0, p0 + len);
+        self.emit_flat(tok, p0 + len);
         true
+    }
+
+    pub(super) fn arrow_end(&mut self, q: usize) -> Option<usize> {
+        let j = self.ws_end(q);
+        if self.no_arrow == Some(j) || self.bytes.get(j) != Some(&b'-') || self.bytes.get(j + 1) != Some(&b'-') {
+            None
+        } else {
+            let mut k = j + 2;
+            while self.bytes.get(k) == Some(&b'-') {
+                k += 1;
+            }
+            if matches!(self.bytes.get(k), Some(b'x' | b'>')) {
+                Some(self.ws_end(k + 1))
+            } else {
+                self.no_arrow = Some(j);
+                None
+            }
+        }
+    }
+
+    pub(super) fn try_agent_link(&mut self) -> bool {
+        let j = self.ws_end(self.p);
+        if self.no_link == Some(j) || self.bytes.get(j) != Some(&b'-') {
+            return false;
+        }
+        let d = self.bytes.get(j + 1).copied();
+        let mut k = j + 2;
+        if d == Some(b'-') {
+            while self.bytes.get(k) == Some(&b'-') {
+                k += 1;
+            }
+            if matches!(self.bytes.get(k), Some(b'x' | b'>')) {
+                let end = self.ws_end(k + 1);
+                self.emit(FlowToken::Link, end);
+            } else {
+                self.push_state(State::EdgeText);
+                let end = self.ws_end(j + 2);
+                self.emit(FlowToken::StartLink, end);
+            }
+            true
+        } else if d == Some(b'.') {
+            while self.bytes.get(k) == Some(&b'.') {
+                k += 1;
+            }
+            if self.bytes.get(k) == Some(&b'-') {
+                let end = self.ws_end(k + 1);
+                self.emit(FlowToken::Link, end);
+                true
+            } else {
+                self.no_link = Some(j);
+                false
+            }
+        } else {
+            self.no_link = Some(j);
+            false
+        }
     }
 
     pub(super) fn try_node_string(&mut self) -> bool {
@@ -294,7 +500,7 @@ impl<'a> Lexer<'a> {
         if q == p0 {
             return false;
         }
-        self.emit(FlowToken::NodeString, p0, q);
+        self.emit_flat(FlowToken::NodeString, q);
         true
     }
 }

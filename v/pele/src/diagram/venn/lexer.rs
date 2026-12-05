@@ -1,55 +1,29 @@
 use crate::util::chars::{is_digit, is_hex, is_space, is_space_char, is_word};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VennToken {
-    End,
-    Error,
-    Eof,
-    Newline,
-    Venn,
-    Title,
-    Set,
-    Union,
-    Text,
-    IndentText,
-    Style,
-    BracketLabel,
-    Numeric,
-    HexColor,
-    RgbColor,
-    RgbaColor,
-    Identifier,
-    String,
-    Comma,
-    Colon,
-}
+crate::diagram::common::define_named_token!(pub enum VennToken {
+    End => "$end",
+    Error => "INVALID",
+    Eof => "EOF",
+    Newline => "NEWLINE",
+    Venn => "VENN",
+    Title => "TITLE",
+    Set => "SET",
+    Union => "UNION",
+    Text => "TEXT",
+    IndentText => "INDENT_TEXT",
+    Style => "STYLE",
+    BracketLabel => "BRACKET_LABEL",
+    Numeric => "NUMERIC",
+    HexColor => "HEXCOLOR",
+    RgbColor => "RGBCOLOR",
+    RgbaColor => "RGBACOLOR",
+    Identifier => "IDENTIFIER",
+    String => "STRING",
+    Comma => "COMMA",
+    Colon => "COLON",
+});
 
 impl VennToken {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::End => "$end",
-            Self::Error => "INVALID",
-            Self::Eof => "EOF",
-            Self::Newline => "NEWLINE",
-            Self::Venn => "VENN",
-            Self::Title => "TITLE",
-            Self::Set => "SET",
-            Self::Union => "UNION",
-            Self::Text => "TEXT",
-            Self::IndentText => "INDENT_TEXT",
-            Self::Style => "STYLE",
-            Self::BracketLabel => "BRACKET_LABEL",
-            Self::Numeric => "NUMERIC",
-            Self::HexColor => "HEXCOLOR",
-            Self::RgbColor => "RGBCOLOR",
-            Self::RgbaColor => "RGBACOLOR",
-            Self::Identifier => "IDENTIFIER",
-            Self::String => "STRING",
-            Self::Comma => "COMMA",
-            Self::Colon => "COLON",
-        }
-    }
-
     pub const fn is_style_value_part(self) -> bool {
         matches!(self, Self::Identifier | Self::Numeric | Self::HexColor | Self::RgbColor | Self::RgbaColor)
     }
@@ -94,45 +68,15 @@ impl<'a> VennLexer<'a> {
     }
 
     fn word(&self, at: usize, word: &str) -> bool {
-        let bytes = self.src.as_bytes();
-        let wbytes = word.as_bytes();
-        if at + wbytes.len() > bytes.len() {
-            return false;
-        }
-        for k in 0..wbytes.len() {
-            let c = bytes[at + k];
-            let w = wbytes[k];
-            if c != w && !(c.is_ascii_uppercase() && c + 32 == w) {
-                return false;
-            }
-        }
-        true
+        crate::diagram::common::word_at(self.src, at, word)
     }
 
     fn keyword(&self, at: usize, word: &str) -> bool {
         self.word(at, word) && !is_word(self.byte_at(at + word.len()) as u32)
     }
 
-    fn run_spaces(&self, mut i: usize) -> usize {
-        let bytes = self.src.as_bytes();
-        while i < bytes.len() {
-            let b = bytes[i];
-            if b < 128 {
-                if is_space(b as u32) {
-                    i += 1;
-                } else {
-                    break;
-                }
-            } else {
-                let ch = self.src[i..].chars().next().unwrap();
-                if is_space(ch as u32) {
-                    i += ch.len_utf8();
-                } else {
-                    break;
-                }
-            }
-        }
-        i
+    fn run_spaces(&self, i: usize) -> usize {
+        crate::diagram::common::skip_spaces(self.src, i)
     }
 
     fn color(&self, at: usize, parts: usize) -> Option<usize> {

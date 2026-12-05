@@ -1,6 +1,7 @@
 pub mod builder;
 pub mod cluster;
 pub mod edges;
+pub mod graph_render;
 pub mod ink;
 pub mod palette;
 pub mod root;

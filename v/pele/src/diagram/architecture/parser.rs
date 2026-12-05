@@ -6,60 +6,30 @@ use crate::diagram::common::{
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::is_word;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ArchToken {
-    Header,
-    Junction,
-    Service,
-    Column,
-    Group,
-    Align,
-    Row,
-    Dashes,
-    In,
-    Colon,
-    Dash,
-    Direction,
-    ArrowGroup,
-    Into,
-    AccDescr,
-    AccTitle,
-    Title,
-    StringLit,
-    Id,
-    Newline,
-    Icon,
-    Label,
-}
-
-impl ArchToken {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Header => "architecture-beta",
-            Self::Junction => "junction",
-            Self::Service => "service",
-            Self::Column => "column",
-            Self::Group => "group",
-            Self::Align => "align",
-            Self::Row => "row",
-            Self::Dashes => "--",
-            Self::In => "in",
-            Self::Colon => ":",
-            Self::Dash => "-",
-            Self::Direction => "ARROW_DIRECTION",
-            Self::ArrowGroup => "ARROW_GROUP",
-            Self::Into => "ARROW_INTO",
-            Self::AccDescr => "ACC_DESCR",
-            Self::AccTitle => "ACC_TITLE",
-            Self::Title => "TITLE",
-            Self::StringLit => "STRING",
-            Self::Id => "ID",
-            Self::Newline => "NEWLINE",
-            Self::Icon => "ARCH_ICON",
-            Self::Label => "ARCH_TITLE",
-        }
-    }
-}
+crate::diagram::common::define_named_token!(pub enum ArchToken {
+    Header => "architecture-beta",
+    Junction => "junction",
+    Service => "service",
+    Column => "column",
+    Group => "group",
+    Align => "align",
+    Row => "row",
+    Dashes => "--",
+    In => "in",
+    Colon => ":",
+    Dash => "-",
+    Direction => "ARROW_DIRECTION",
+    ArrowGroup => "ARROW_GROUP",
+    Into => "ARROW_INTO",
+    AccDescr => "ACC_DESCR",
+    AccTitle => "ACC_TITLE",
+    Title => "TITLE",
+    StringLit => "STRING",
+    Id => "ID",
+    Newline => "NEWLINE",
+    Icon => "ARCH_ICON",
+    Label => "ARCH_TITLE",
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {

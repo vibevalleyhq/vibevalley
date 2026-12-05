@@ -4,106 +4,29 @@ use crate::onig::options::{CompileError, CompileErrorKind};
 pub(super) fn validate_expr(expr: &Expr, group_bodies: &[Option<&Expr>]) -> Result<(), CompileError> {
     match expr {
         Expr::Lookaround {
-            kind: LookaroundKind::PosLookbehind,
+            kind: kind @ (LookaroundKind::PosLookbehind | LookaroundKind::NegLookbehind),
             expr,
         } => {
             let mut visited = vec![false; group_bodies.len()];
-            validate_lookbehind_inner(expr, false, group_bodies, &mut visited)?;
+            validate_lookbehind_inner(expr, *kind == LookaroundKind::NegLookbehind, group_bodies, &mut visited)
         }
-        Expr::Lookaround {
-            kind: LookaroundKind::NegLookbehind,
-            expr,
-        } => {
-            let mut visited = vec![false; group_bodies.len()];
-            validate_lookbehind_inner(expr, true, group_bodies, &mut visited)?;
-        }
-        Expr::Seq(items) | Expr::Alt(items) => {
-            for item in items {
-                validate_expr(item, group_bodies)?;
-            }
-        }
-        Expr::Repeat { expr, .. }
-        | Expr::Capture { expr, .. }
-        | Expr::Atomic(expr)
-        | Expr::Lookaround {
-            kind: LookaroundKind::PosLookahead | LookaroundKind::NegLookahead,
-            expr,
-        }
-        | Expr::AbsentRepeater(expr)
-        | Expr::AbsentStopper(expr) => validate_expr(expr, group_bodies)?,
-        Expr::AbsentExpression { absent, expr } => {
-            validate_expr(absent, group_bodies)?;
-            validate_expr(expr, group_bodies)?;
-        }
-        Expr::Condition {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            match cond {
-                ConditionKind::Expr(e) => validate_expr(e, group_bodies)?,
-                ConditionKind::BackrefValid { .. } => {}
-            }
-            validate_expr(then_branch, group_bodies)?;
-            if let Some(e) = else_branch {
-                validate_expr(e, group_bodies)?;
-            }
-        }
-        Expr::Empty
-        | Expr::Fail
-        | Expr::Literal { .. }
-        | Expr::AnyChar { .. }
-        | Expr::GeneralNewline
-        | Expr::TextSegment(_)
-        | Expr::CharClass(_)
-        | Expr::Anchor(_)
-        | Expr::Keep
-        | Expr::Backref { .. }
-        | Expr::Call { .. }
-        | Expr::RangeClear => {}
+        _ => expr.try_for_each_child(|child| validate_expr(child, group_bodies)),
     }
-    Ok(())
 }
 
 fn validate_lookbehind_inner(expr: &Expr, is_negative: bool, group_bodies: &[Option<&Expr>], visited: &mut [bool]) -> Result<(), CompileError> {
+    let invalid = |msg: &str| Err(CompileError::new(CompileErrorKind::InvalidLookbehind, 0, msg));
     match expr {
-        Expr::AbsentStopper(_) | Expr::RangeClear => {
-            return Err(CompileError::new(
-                CompileErrorKind::InvalidLookbehind,
-                0,
-                "absent stopper or range clear not allowed in look-behind",
-            ));
-        }
+        Expr::AbsentStopper(_) | Expr::RangeClear => return invalid("absent stopper or range clear not allowed in look-behind"),
         Expr::Lookaround {
             kind: LookaroundKind::PosLookahead | LookaroundKind::NegLookahead,
             ..
-        } => {
-            return Err(CompileError::new(
-                CompileErrorKind::InvalidLookbehind,
-                0,
-                "look-ahead not allowed in look-behind",
-            ));
-        }
+        } => return invalid("look-ahead not allowed in look-behind"),
         Expr::Lookaround {
             kind: LookaroundKind::NegLookbehind,
             ..
-        } if !is_negative => {
-            return Err(CompileError::new(
-                CompileErrorKind::InvalidLookbehind,
-                0,
-                "negative look-behind not allowed in positive look-behind",
-            ));
-        }
-        Expr::Capture { expr, .. } => {
-            if is_negative {
-                return Err(CompileError::new(
-                    CompileErrorKind::InvalidLookbehind,
-                    0,
-                    "capturing group not allowed in negative look-behind",
-                ));
-            }
-            validate_lookbehind_inner(expr, is_negative, group_bodies, visited)?;
-        }
+        } if !is_negative => return invalid("negative look-behind not allowed in positive look-behind"),
+        Expr::Capture { .. } if is_negative => return invalid("capturing group not allowed in negative look-behind"),
         Expr::Call { target_group } => {
             if !visited[*target_group] {
                 visited[*target_group] = true;
@@ -111,56 +34,14 @@ fn validate_lookbehind_inner(expr: &Expr, is_negative: bool, group_bodies: &[Opt
                     validate_lookbehind_inner(body, is_negative, group_bodies, visited)?;
                 }
             }
+            return Ok(());
         }
-        Expr::Seq(items) | Expr::Alt(items) => {
-            for item in items {
-                validate_lookbehind_inner(item, is_negative, group_bodies, visited)?;
-            }
+        Expr::Repeat { expr, min, .. } if check_repeat_len_overflow(expr, u64::from(*min)) => {
+            return invalid("look-behind repeat length overflow");
         }
-        Expr::Repeat { expr, min, .. } => {
-            if check_repeat_len_overflow(expr, u64::from(*min)) {
-                return Err(CompileError::new(CompileErrorKind::InvalidLookbehind, 0, "look-behind repeat length overflow"));
-            }
-            validate_lookbehind_inner(expr, is_negative, group_bodies, visited)?;
-        }
-        Expr::Atomic(expr)
-        | Expr::Lookaround {
-            kind: LookaroundKind::PosLookbehind | LookaroundKind::NegLookbehind,
-            expr,
-        }
-        | Expr::AbsentRepeater(expr) => {
-            validate_lookbehind_inner(expr, is_negative, group_bodies, visited)?;
-        }
-        Expr::AbsentExpression { absent, expr } => {
-            validate_lookbehind_inner(absent, is_negative, group_bodies, visited)?;
-            validate_lookbehind_inner(expr, is_negative, group_bodies, visited)?;
-        }
-        Expr::Condition {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            match cond {
-                ConditionKind::Expr(e) => validate_lookbehind_inner(e, is_negative, group_bodies, visited)?,
-                ConditionKind::BackrefValid { .. } => {}
-            }
-            validate_lookbehind_inner(then_branch, is_negative, group_bodies, visited)?;
-            if let Some(e) = else_branch {
-                validate_lookbehind_inner(e, is_negative, group_bodies, visited)?;
-            }
-        }
-        Expr::Empty
-        | Expr::Fail
-        | Expr::Literal { .. }
-        | Expr::AnyChar { .. }
-        | Expr::GeneralNewline
-        | Expr::TextSegment(_)
-        | Expr::CharClass(_)
-        | Expr::Anchor(_)
-        | Expr::Keep
-        | Expr::Backref { .. } => {}
+        _ => {}
     }
-    Ok(())
+    expr.try_for_each_child(|child| validate_lookbehind_inner(child, is_negative, group_bodies, visited))
 }
 
 /// Detects left-most recursive subroutine calls (e.g. `(?<name>a|\g<name>b)` or `(()(?(2)\g<1>))`).

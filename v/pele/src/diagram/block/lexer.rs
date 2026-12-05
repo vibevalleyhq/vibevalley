@@ -3,11 +3,7 @@ use crate::util::chars::{is_space_char, is_word};
 
 use super::tokens::BlockToken;
 
-pub struct BlockTokens {
-    pub types: Vec<BlockToken>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type BlockTokens = crate::diagram::common::OwnedTokens<BlockToken>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {

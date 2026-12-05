@@ -2,19 +2,21 @@ use std::collections::HashMap;
 
 use crate::diagram::RenderContext;
 use crate::diagram::common::{runs_across, tighten, title_room, turn_to_fit};
-use crate::layout::compound::{CEdge, CNode, CompoundResult, Dir, cedge, cnode, compound_layout, direction, inherit_crossed_directions, shift_layout};
+use crate::layout::compound::{CEdge, CNode, CompoundResult, Dir, cedge, cnode, compound_layout, direction, inherit_crossed_directions};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
 use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr};
-use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings, struck_title, title_crossed};
+use crate::svg::cluster::{cluster_title_x, struck_title, title_crossed};
 use crate::svg::edges::{EdgePath, Fill, SideReach, append_edge_layers, edge_label_svg, loop_path, marker, marker_trim, resolve_edge_paint, route_path};
+use crate::svg::graph_render::{
+    NodeInteraction, clamp_positive_opt, collect_crossings, expand_self_loop, filter_flow_edge_classes, flows_sideways, frame_compound_layout, group_cnode,
+    push_cluster_fill, resolve_edge_style, strip_default_classes, wrap_node_interactive,
+};
 use crate::svg::ink::{ink_fill, paints};
 use crate::svg::shapes::{ShapeKind, draw_shape, end_side, inset_route, shape_filled, shape_has_label, shape_size, shape_span};
-use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, resolve_style, sets_fill};
-use crate::svg::title::title_label;
-use crate::text::entities::decode_entities;
+use crate::svg::theme::{ResolvedStyle, SvgTheme, resolve_combined_style, sets_fill};
 use crate::text::label::{Label, layout_label};
-use crate::util::url::{image_url, linked, linked_internal, safe_url};
+use crate::util::url::{image_url, safe_url};
 use crate::util::yaml::YamlValue;
 use crate::{IconResolver, LinkInfo, Rendered};
 
@@ -51,13 +53,6 @@ pub trait FlowVariant {
     }
     fn filled_box(&self, _c: &CNode, _dir: Dir) -> Option<[f64; 4]> {
         None
-    }
-}
-
-fn clamp_number_opt(value: Option<f64>, fallback: f64) -> f64 {
-    match value {
-        Some(v) if v > 0.0 => v.min(2000.0),
-        _ => fallback,
     }
 }
 
@@ -115,8 +110,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
 
     let size = ctx.options.font_size.unwrap_or(16.0);
     let edge_size = (size * 0.875).round();
-    let wrap_width = clamp_number_opt(wrapping_opt, 200.0).min(if variant.is_some() && tight { 100.0 } else { f64::INFINITY });
-    let pad = ctx.options.padding.unwrap_or(8.0);
+    let wrap_width = clamp_positive_opt(wrapping_opt, 200.0).min(if variant.is_some() && tight { 100.0 } else { f64::INFINITY });
     let shape_attrs = ctx.theme.shape_attrs();
     let line_attrs = ctx.theme.line_attrs();
 
@@ -141,13 +135,14 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
                 4000.0
             };
             let label = layout_label(node.label.as_deref(), markdown, ctx.measurer, font_size, max_w, text_style, ctx.icons, ctx.math);
-            let mut c = cnode(0.0, 0.0, -1);
-            c.is_group = true;
-            c.dir = node.dir.as_deref().map(|d| direction(Some(d)));
-            c.pad_x = group_pad;
-            c.pad_top = if label.height > 0.0 { label.height + 16.0 } else { GROUP_PAD };
-            c.pad_bottom = group_pad;
-            c.min_w = label.width + 2.0 * group_pad - 12.0;
+            let pad_top = if label.height > 0.0 { label.height + 16.0 } else { GROUP_PAD };
+            let c = group_cnode(
+                node.dir.as_deref().map(|d| direction(Some(d))),
+                group_pad,
+                pad_top,
+                group_pad,
+                label.width + 2.0 * group_pad - 12.0,
+            );
             let view = NodeView {
                 node,
                 style,
@@ -213,23 +208,12 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
     inherit_crossed_directions(&mut cnodes, edge_ends);
 
     let root_dir = if turned { Dir::TB } else { direction(db.direction.as_deref()) };
-    let flows_sideways = |cnodes: &[CNode], i: usize| -> bool {
-        let mut dir: Option<Dir> = None;
-        let mut p = cnodes[i].parent;
-        let mut hops = 0;
-        while p >= 0 && dir.is_none() && hops < 10_000 {
-            dir = cnodes[p as usize].dir;
-            p = cnodes[p as usize].parent;
-            hops += 1;
-        }
-        !dir.unwrap_or(root_dir).is_vertical()
-    };
 
     for (i, view) in views.iter().enumerate() {
         if view.node.is_group {
             cnodes[i].span = f64::INFINITY;
         } else if view.node.img.is_none() && view.node.icon.is_none() {
-            cnodes[i].span = shape_span(view.shape, view.w, view.h, flows_sideways(&cnodes, i));
+            cnodes[i].span = shape_span(view.shape, view.w, view.h, flows_sideways(&cnodes, i, root_dir));
         }
     }
 
@@ -252,11 +236,8 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
             ctx.math,
         );
         if src == dst {
-            if flows_sideways(&cnodes, src) {
-                cnodes[src].h += 2.0 * (LOOP + if label.height > 0.0 { label.height + 8.0 } else { 0.0 });
-            } else {
-                cnodes[src].w += 2.0 * (LOOP + if label.width > 0.0 { label.width + 12.0 } else { 0.0 });
-            }
+            let sideways = flows_sideways(&cnodes, src, root_dir);
+            expand_self_loop(&mut cnodes[src], sideways, LOOP, &label);
         }
         let lw = if label.width > 0.0 { label.width + 12.0 } else { 0.0 };
         let lh = if label.height > 0.0 { label.height + 4.0 } else { 0.0 };
@@ -267,9 +248,9 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
     }
 
     let layout_options = LayeredOptions {
-        node_sep: clamp_number_opt(node_spacing_opt, NODE_SEP) * if tight { 0.5 } else { 1.0 },
+        node_sep: clamp_positive_opt(node_spacing_opt, NODE_SEP) * if tight { 0.5 } else { 1.0 },
         edge_sep: EDGE_SEP,
-        rank_sep: clamp_number_opt(rank_spacing_opt, RANK_SEP) * if tight { 0.75 } else { 1.0 },
+        rank_sep: clamp_positive_opt(rank_spacing_opt, RANK_SEP) * if tight { 0.75 } else { 1.0 },
         port_sep: 20.0,
         tracks: curve_opt.is_some_and(|c| c.starts_with("step")),
         straight: curve_opt == Some("linear"),
@@ -284,22 +265,17 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
         None => compound_layout(&mut cnodes, &mut cedges, root_dir, &layout_options),
     };
 
-    let title = title_label(db.title.as_deref(), ctx.measurer, size, if tight { title_room(ctx.options) } else { 4000.0 });
-    let title_height = if title.height > 0.0 { title.height + 12.0 } else { 0.0 };
-    let inner = layout.width.max(title.width);
-    let ox = pad + (inner - layout.width) / 2.0;
-    let oy = pad + title_height;
-    shift_layout(&mut cnodes, &mut cedges, ox, oy);
-    let width = (inner + 2.0 * pad).ceil();
-    let height = (layout.height + title_height + 2.0 * pad).ceil();
+    let framed = frame_compound_layout(
+        &mut cnodes,
+        &mut cedges,
+        &layout,
+        db.title.as_deref(),
+        size,
+        if tight { title_room(ctx.options) } else { 4000.0 },
+        ctx,
+    );
     let mut links: Vec<LinkInfo> = Vec::new();
-
-    let mut crossings: Crossings = HashMap::new();
-    if cnodes.iter().any(|c| c.is_group) {
-        for e in &cedges {
-            mark_crossings(&mut crossings, &e.route);
-        }
-    }
+    let crossings = collect_crossings(&cnodes, &cedges);
 
     let mut clusters = String::new();
     let mut struck_titles = String::new();
@@ -311,12 +287,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
         let node = &view.node;
         let x = c.x;
         let y = c.y;
-        let trimmed_classes = node
-            .css_classes
-            .strip_prefix("default ")
-            .or_else(|| node.css_classes.strip_prefix("default"))
-            .unwrap_or(&node.css_classes);
-        let classes = class_names(trimmed_classes);
+        let classes = strip_default_classes(&node.css_classes);
         let id = esc_text(&node.id);
 
         if c.is_group
@@ -337,12 +308,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
         }
 
         if c.is_group {
-            if paints(&view.style.shape) {
-                fills.push(Fill {
-                    bounds: [x - c.w / 2.0, y - c.h / 2.0, x + c.w / 2.0, y + c.h / 2.0],
-                    shape: view.style.shape.clone(),
-                });
-            }
+            push_cluster_fill(&mut fills, c, &view.style.shape);
             let title_x = cluster_title_x(c, view.label.width, &crossings, group_pad);
             let title_y = y - c.h / 2.0 + 8.0 + view.label.height / 2.0;
             let struck = title_crossed(c, view.label.width, title_x, &crossings);
@@ -440,7 +406,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
             draw_shape(view.shape, w, h, &shape_full, &line_full, ctx.theme)
         };
 
-        let mut text = label_svg(
+        let text = label_svg(
             &view.label,
             0.0,
             view.dy,
@@ -448,27 +414,20 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
             ctx.theme,
             ctx.icons,
         );
-        let is_internal = classes.split_ascii_whitespace().any(|c| c == "internal-link");
-        if is_internal
-            && let Some(ref lbl) = node.label
-            && !lbl.is_empty()
-            && ctx.options.links
-        {
-            let name = decode_entities(lbl);
-            text = linked_internal(&text, &name, node.id.clone().as_str(), &mut links, ctx.options);
-        }
-        let mut body = format!("{inner}{text}");
-        if let Some(ref tip) = node.tooltip
-            && !tip.is_empty()
-        {
-            body = format!("<title>{}</title>{body}", esc_text(tip));
-        }
-        if let Some(ref url) = node.link
-            && !url.is_empty()
-        {
-            let target_attr = node.link_target.as_deref().map_or_else(String::new, |t| format!(r#" target="{}""#, esc(t)));
-            body = linked(&body, url, &node.id, &mut links, ctx.options, &target_attr);
-        }
+        let body = wrap_node_interactive(
+            &inner,
+            text,
+            NodeInteraction {
+                id: &node.id,
+                label: node.label.as_deref(),
+                classes: &classes,
+                tooltip: node.tooltip.as_deref(),
+                link: node.link.as_deref(),
+                link_target: node.link_target.as_deref(),
+            },
+            &mut links,
+            ctx.options,
+        );
         nodes_out.push_str(&format!(
             r#"<g class="pele-node pele-shape-{}{classes}" data-id="{id}" {}>{body}</g>"#,
             view.shape_name,
@@ -493,13 +452,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
     for (i, ce) in cedges.iter_mut().enumerate() {
         let edge = &drawn[i];
         let label = &edge_labels[i];
-        let style = if !edge.style.is_empty() || !edge.css_compiled_styles.is_empty() {
-            let mut combined = edge.css_compiled_styles.clone();
-            combined.extend(edge.style.iter().cloned());
-            Some(resolve_style(&combined))
-        } else {
-            None
-        };
+        let style = resolve_edge_style(&edge.css_compiled_styles, &edge.style);
         let line_style = style.as_ref().map_or("", |s| s.line.as_str());
         if edge.thickness.as_deref() != Some("invisible") {
             let start_type = edge.arrow_type_start.as_str();
@@ -514,7 +467,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
                     view.w,
                     view.h,
                     k,
-                    flows_sideways(&cnodes, ce.src),
+                    flows_sideways(&cnodes, ce.src, root_dir),
                     LOOP,
                     marker_trim(end_type),
                     ce.label_w,
@@ -555,13 +508,7 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
                 Some("dotted") => r#" stroke-dasharray="3 4""#,
                 _ => "",
             };
-            let filtered_cls: String = edge
-                .classes
-                .split_ascii_whitespace()
-                .filter(|c| !matches!(*c, "edge-thickness-normal" | "edge-pattern-solid" | "flowchart-link"))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let classes = class_names(&filtered_cls);
+            let classes = filter_flow_edge_classes(&edge.classes);
             let bg = ctx.theme.bg();
             edges_out.push_str(&format!(
                 r#"<g class="pele-edge{classes}" data-id="{}"{stroke_override}{line_style}><path d="{}"{path_attrs}/>{}{}</g>"#,
@@ -577,16 +524,14 @@ fn draw(db: &FlowDb, ctx: &RenderContext<'_>, variant: Option<&dyn FlowVariant>,
         }
     }
 
-    let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
-    let mut content = String::new();
-    content.push_str(&label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons));
+    let mut content = framed.title_svg(ctx);
     push_group(&mut content, "pele-clusters", &clusters);
     append_edge_layers(&mut content, &casings, &edges_out, &struck_titles, &labels_out, Some(edge_size), ctx.theme);
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
     ctx.finish(
         variant.map_or("flowchart", FlowVariant::diagram_type),
-        (width, height, size),
+        (framed.width, framed.height, size),
         (db.acc_title.as_deref(), db.acc_descr.as_deref()),
         &content,
         links,

@@ -1,34 +1,17 @@
 use crate::diagram::common::word_at;
 use crate::util::chars::is_word;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SankeyToken {
-    End,
-    Stuck,
-    Sankey,
-    Newline,
-    Comma,
-    Dquote,
-    NonEscapedText,
-    EscapedText,
-    Eof,
-}
-
-impl SankeyToken {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::End => "$end",
-            Self::Stuck => "STUCK",
-            Self::Sankey => "SANKEY",
-            Self::Newline => "NEWLINE",
-            Self::Comma => "COMMA",
-            Self::Dquote => "DQUOTE",
-            Self::NonEscapedText => "NON_ESCAPED_TEXT",
-            Self::EscapedText => "ESCAPED_TEXT",
-            Self::Eof => "EOF",
-        }
-    }
-}
+crate::diagram::common::define_named_token!(pub enum SankeyToken {
+    End => "$end",
+    Stuck => "STUCK",
+    Sankey => "SANKEY",
+    Newline => "NEWLINE",
+    Comma => "COMMA",
+    Dquote => "DQUOTE",
+    NonEscapedText => "NON_ESCAPED_TEXT",
+    EscapedText => "ESCAPED_TEXT",
+    Eof => "EOF",
+});
 
 pub struct SankeyTokens<'a> {
     pub types: Vec<SankeyToken>,

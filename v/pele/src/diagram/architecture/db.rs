@@ -205,26 +205,12 @@ impl ArchitectureDb {
     }
 }
 
-fn normalize_acc_descr(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        out.push(ch);
-        if ch == '\n' {
-            while chars.peek().is_some_and(|&c| is_space_char(c)) {
-                chars.next();
-            }
-        }
-    }
-    out
-}
-
 /// Mermaid's populateDb: every group, then services, junctions, edges, and alignments.
 pub fn populate(ast: ArchitectureAst, db: &mut ArchitectureDb) -> Result<(), PeleError> {
     if let Some(descr) = ast.acc_descr
         && !descr.is_empty()
     {
-        db.acc_descr = Some(normalize_acc_descr(&descr));
+        db.acc_descr = Some(crate::diagram::common::collapse_newline_ws(&descr));
     }
     if let Some(title) = ast.acc_title
         && !title.is_empty()

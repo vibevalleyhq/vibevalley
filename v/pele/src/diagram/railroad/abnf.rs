@@ -1,13 +1,10 @@
 use crate::detect::DiagramType;
-use crate::diagram::common::{TokenBuilder, TokenReader, TokenStream, acc_descr_value, acc_title_value, define_tok_enum, scan_keyword, title_value};
+use crate::diagram::common::{TokenBuilder, TokenReader, TokenStream, define_tok_enum};
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::is_hex;
 
-use super::common::{
-    ParsedGrammar, choice, nonterminal, optional, repetition, scan_rr_acc_descr, scan_rr_acc_title, scan_rr_hidden, scan_rr_title, sequence, terminal,
-    unquote_title,
-};
-use super::types::{RailroadNode, RailroadRule};
+use super::common::{AltFrame, GrammarToks, ParsedGrammar, RrLexState, nonterminal, optional, parse_grammar, repetition, terminal};
+use super::types::RailroadNode;
 
 define_tok_enum!(enum Tok, tok_name {
     Keyword => "railroad-abnf-beta",
@@ -92,10 +89,7 @@ fn scan_abnf_comment(src: &str, at: usize) -> Option<usize> {
 
 fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<TokenStream<'a, Tok>, PeleError> {
     let mut tb: TokenBuilder<'_, Tok> = TokenBuilder::new(src);
-
-    let mut unclosed_descr = usize::MAX;
-    let mut dead_yaml = false;
-    let mut dead_dir = false;
+    let mut st = RrLexState::default();
 
     let bytes = src.as_bytes();
     let n = bytes.len();
@@ -103,13 +97,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
 
     while p < n {
         let b = bytes[p];
-        if b == b'r'
-            && let Some(kw_end) = scan_keyword(src, p, "railroad-abnf-beta")
-        {
-            let name_end = scan_abnf_name(src, p).unwrap_or(0);
-            let (tok, end) = if name_end > kw_end { (Tok::Name, name_end) } else { (Tok::Keyword, kw_end) };
-            tb.push(tok, p, end);
-            p = end;
+        if b == b'r' && RrLexState::try_keyword(&mut tb, src, &mut p, "railroad-abnf-beta", (Tok::Keyword, Tok::Name), scan_abnf_name) {
             continue;
         }
         if b == b';' {
@@ -138,16 +126,8 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
             p += 1;
             continue;
         }
-        if b == b't' && tb.try_push(Tok::Title, scan_rr_title(src, p, false), &mut p) {
+        if st.try_meta(&mut tb, src, &mut p, false, (Tok::Title, Tok::AccTitle, Tok::AccDescr)) {
             continue;
-        }
-        if b == b'a' {
-            if tb.try_push(Tok::AccTitle, scan_rr_acc_title(src, p), &mut p) {
-                continue;
-            }
-            if tb.try_push(Tok::AccDescr, scan_rr_acc_descr(src, p, &mut unclosed_descr), &mut p) {
-                continue;
-            }
         }
         if b.is_ascii_alphabetic() && tb.try_push(Tok::Name, scan_abnf_name(src, p), &mut p) {
             continue;
@@ -178,8 +158,7 @@ fn tokenize<'a>(src: &'a str, origin: Option<&'a SourceMap<'a>>) -> Result<Token
                 continue;
             }
         }
-        if let Some(end) = scan_rr_hidden(src, p, &mut dead_yaml, &mut dead_dir) {
-            p = end;
+        if st.try_hidden(src, &mut p, false) {
             continue;
         }
         return Err(syntax_error(DiagramType::Railroad, src, p, "", true, origin));
@@ -217,41 +196,17 @@ fn apply_repeat(node: RailroadNode, repeat: Option<&str>) -> RailroadNode {
     }
 }
 
-struct Frame<'a> {
-    alternatives: Vec<RailroadNode>,
-    elements: Vec<RailroadNode>,
-    bracket: Option<(bool, Tok)>, // (is_optional, close_tok)
-    repeat: Option<&'a str>,
-}
+type Frame<'a> = AltFrame<(Option<(bool, Tok)>, Option<&'a str>)>;
 
-impl<'a> Frame<'a> {
-    fn new(bracket: Option<(bool, Tok)>, repeat: Option<&'a str>) -> Self {
-        Self {
-            alternatives: Vec::new(),
-            elements: Vec::new(),
-            bracket,
-            repeat,
-        }
-    }
-
-    fn flush_concat(&mut self) {
-        let seq = sequence(std::mem::take(&mut self.elements));
-        self.alternatives.push(seq);
-    }
-
-    fn finish(mut self) -> RailroadNode {
-        self.flush_concat();
-        let inner = choice(self.alternatives);
-        match self.bracket {
-            Some((true, _)) => optional(inner),
-            _ => inner,
-        }
-    }
+fn finish_frame(f: Frame<'_>) -> RailroadNode {
+    let is_opt = matches!(f.meta.0, Some((true, _)));
+    let inner = f.finish_choice();
+    if is_opt { optional(inner) } else { inner }
 }
 
 fn alternation(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
     let mut stack: Vec<Frame<'_>> = Vec::new();
-    let mut top = Frame::new(None, None);
+    let mut top = Frame::new((None, None));
 
     loop {
         let mut repeat = if matches!(r.kind(), Some(Tok::Repeat | Tok::Exact)) {
@@ -269,13 +224,13 @@ fn alternation(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> 
             Some(Tok::Group) => {
                 r.i += 1;
                 stack.push(top);
-                top = Frame::new(Some((false, Tok::GroupEnd)), repeat);
+                top = Frame::new((Some((false, Tok::GroupEnd)), repeat));
                 continue;
             }
             Some(Tok::Option) => {
                 r.i += 1;
                 stack.push(top);
-                top = Frame::new(Some((true, Tok::OptionEnd)), repeat);
+                top = Frame::new((Some((true, Tok::OptionEnd)), repeat));
                 continue;
             }
             _ => return Err(r.fail("a string, a number, a name, or an opening bracket")),
@@ -283,26 +238,26 @@ fn alternation(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> 
 
         loop {
             top.elements.push(apply_repeat(primary, repeat));
-            if let Some((_, close_tok)) = top.bracket
+            if let Some((_, close_tok)) = top.meta.0
                 && r.kind() == Some(close_tok)
             {
                 r.i += 1;
-                repeat = top.repeat;
-                primary = top.finish();
+                repeat = top.meta.1;
+                primary = finish_frame(top);
                 top = stack.pop().unwrap();
                 continue;
             }
             match r.kind() {
                 Some(Tok::Slash) => {
                     r.i += 1;
-                    top.flush_concat();
+                    top.flush_sequence();
                 }
                 Some(Tok::String | Tok::Number | Tok::Name | Tok::Group | Tok::Option | Tok::Repeat | Tok::Exact) => {}
                 _ => {
                     if stack.is_empty() {
-                        return Ok(top.finish());
+                        return Ok(finish_frame(top));
                     }
-                    let close_tok = top.bracket.unwrap().1;
+                    let close_tok = top.meta.0.unwrap().1;
                     return Err(r.fail(&format!("token of type '{}'", tok_name(close_tok))));
                 }
             }
@@ -312,28 +267,20 @@ fn alternation(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> 
 }
 
 pub fn parse_abnf(src: &str, origin: Option<&SourceMap<'_>>) -> Result<ParsedGrammar, PeleError> {
-    let tokens = tokenize(src, origin)?;
-    let mut r = TokenReader::new(tokens, DiagramType::Railroad, origin, tok_name);
-    let mut out = ParsedGrammar::default();
-
-    r.expect(Tok::Keyword)?;
-    loop {
-        match r.kind() {
-            Some(Tok::Title) => {
-                let raw = title_value(r.take());
-                out.title = Some(unquote_title(&raw, false));
-            }
-            Some(Tok::AccTitle) => out.acc_title = Some(acc_title_value(r.take())),
-            Some(Tok::AccDescr) => out.acc_descr = Some(acc_descr_value(r.take())),
-            _ => break,
-        }
-    }
-    while r.kind().is_some() {
-        let name = r.expect(Tok::Name)?.to_string();
-        r.expect(Tok::Equals)?;
-        let def = alternation(&mut r)?;
-        r.expect(Tok::Semicolon)?;
-        out.rules.push(RailroadRule { name, definition: def });
-    }
-    Ok(out)
+    parse_grammar(
+        tokenize(src, origin)?,
+        origin,
+        tok_name,
+        GrammarToks {
+            keyword: Tok::Keyword,
+            title: Tok::Title,
+            acc_title: Tok::AccTitle,
+            acc_descr: Tok::AccDescr,
+            name: Tok::Name,
+            semicolon: Tok::Semicolon,
+            unescape_title: false,
+        },
+        |r| r.expect(Tok::Equals).map(|_| ()),
+        alternation,
+    )
 }

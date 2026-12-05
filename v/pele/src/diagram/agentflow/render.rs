@@ -4,20 +4,21 @@ use crate::config::DiagramConfig;
 use crate::diagram::RenderContext;
 use crate::diagram::common::{runs_across, turn_to_fit};
 use crate::diagram::flowchart::canonical_shape;
-use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, inherit_crossed_directions, shift_layout};
+use crate::layout::compound::{CEdge, CNode, Dir, cedge, cnode, compound_layout, direction, inherit_crossed_directions};
 use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
-use crate::svg::builder::{esc, esc_text, label_svg, num, push_group, rect_box, translate_attr};
-use crate::svg::cluster::{Crossings, cluster_title_x, mark_crossings};
+use crate::svg::builder::{esc_text, label_svg, num, push_group, rect_box, translate_attr};
+use crate::svg::cluster::{cluster_title_x, mark_crossings};
 use crate::svg::edges::{EdgePath, Fill, append_edge_layers, edge_label_svg, loop_path, marker, marker_trim, resolve_edge_paint, route_path};
-use crate::svg::ink::{ink_fill, paints};
+use crate::svg::graph_render::{
+    NodeInteraction, collect_crossings, expand_self_loop, filter_flow_edge_classes, flow_dir_of, flows_sideways, frame_compound_layout, group_cnode,
+    push_cluster_fill, resolve_edge_style, strip_default_classes, wrap_node_interactive,
+};
+use crate::svg::ink::ink_fill;
 use crate::svg::palette::PaletteOverrides;
 use crate::svg::shapes::{PAD_X, PAD_Y, ShapeKind, draw_shape, inset_route, shape_filled, shape_size};
-use crate::svg::theme::{ResolvedStyle, SvgTheme, class_names, resolve_combined_style, resolve_style, sets_fill};
-use crate::svg::title::title_label;
-use crate::text::entities::decode_entities;
+use crate::svg::theme::{ResolvedStyle, SvgTheme, resolve_combined_style, sets_fill};
 use crate::text::label::{Label, layout_label};
-use crate::util::url::{linked, linked_internal};
 use crate::{LinkInfo, Rendered};
 
 use super::color_slots::{KIND_COUNT, kind_slot};
@@ -95,7 +96,6 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
     let edge_size = (size * 0.875).round();
     let wrap_width = number_option(ctx.config, "wrappingWidth", 120.0);
     let min_width = number_option(ctx.config, "minNodeWidth", 120.0);
-    let pad = ctx.options.padding.unwrap_or(8.0);
 
     let mut index: HashMap<&str, usize> = HashMap::with_capacity(graph.nodes.len());
     for (i, node) in graph.nodes.iter().enumerate() {
@@ -122,13 +122,14 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
                 ctx.icons,
                 ctx.math,
             );
-            let mut c = cnode(0.0, 0.0, -1);
-            c.is_group = true;
-            c.dir = node.dir.as_deref().map(|d| direction(Some(d)));
-            c.pad_x = GROUP_PAD;
-            c.pad_top = if label.height > 0.0 { label.height + 16.0 } else { GROUP_PAD };
-            c.pad_bottom = GROUP_PAD;
-            c.min_w = label.width + 2.0 * GROUP_PAD - 12.0;
+            let pad_top = if label.height > 0.0 { label.height + 16.0 } else { GROUP_PAD };
+            let c = group_cnode(
+                node.dir.as_deref().map(|d| direction(Some(d))),
+                GROUP_PAD,
+                pad_top,
+                GROUP_PAD,
+                label.width + 2.0 * GROUP_PAD - 12.0,
+            );
             let view = NodeView {
                 node,
                 style,
@@ -212,18 +213,6 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
     inherit_crossed_directions(&mut cnodes, edge_ends);
 
     let root_dir = if turned { Dir::TB } else { direction(db.direction.as_deref()) };
-    let flow_of = |cnodes: &[CNode], i: usize| -> Dir {
-        let mut dir: Option<Dir> = None;
-        let mut p = cnodes[i].parent;
-        let mut hops = 0;
-        while p >= 0 && dir.is_none() && hops < 10_000 {
-            dir = cnodes[p as usize].dir;
-            p = cnodes[p as usize].parent;
-            hops += 1;
-        }
-        dir.unwrap_or(root_dir)
-    };
-    let flows_sideways = |cnodes: &[CNode], i: usize| -> bool { !flow_of(cnodes, i).is_vertical() };
 
     let mut depth = vec![-1i32; cnodes.len()];
     for i in 0..cnodes.len() {
@@ -275,11 +264,8 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
             continue;
         }
         if src == dst {
-            if flows_sideways(&cnodes, src) {
-                cnodes[src].h += 2.0 * (LOOP + if label.height > 0.0 { label.height + 8.0 } else { 0.0 });
-            } else {
-                cnodes[src].w += 2.0 * (LOOP + if label.width > 0.0 { label.width + 12.0 } else { 0.0 });
-            }
+            let sideways = flows_sideways(&cnodes, src, root_dir);
+            expand_self_loop(&mut cnodes[src], sideways, LOOP, &label);
         }
         let lw = if label.width > 0.0 { label.width + 12.0 } else { 0.0 };
         let lh = if label.height > 0.0 { label.height + 4.0 } else { 0.0 };
@@ -303,14 +289,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
 
     let layout = compound_layout(&mut cnodes, &mut cedges, root_dir, &layout_options);
 
-    let title = title_label(db.title.as_deref(), ctx.measurer, size, 4000.0);
-    let title_height = if title.height > 0.0 { title.height + 12.0 } else { 0.0 };
-    let inner = layout.width.max(title.width);
-    let ox = pad + (inner - layout.width) / 2.0;
-    let oy = pad + title_height;
-    shift_layout(&mut cnodes, &mut cedges, ox, oy);
-    let width = (inner + 2.0 * pad).ceil();
-    let height = (layout.height + title_height + 2.0 * pad).ceil();
+    let framed = frame_compound_layout(&mut cnodes, &mut cedges, &layout, db.title.as_deref(), size, 4000.0, ctx);
     let mut links: Vec<LinkInfo> = Vec::new();
 
     let mut held_paths: Vec<EdgePath> = Vec::with_capacity(held.len());
@@ -324,7 +303,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         let i = if out { h.src } else { h.dst };
         let g = &cnodes[outer];
         let n = &cnodes[i];
-        let end = flow_end(g.dir.unwrap_or_else(|| flow_of(&cnodes, outer)));
+        let end = flow_end(g.dir.unwrap_or_else(|| flow_dir_of(&cnodes, outer, root_dir)));
         let first = if out { end } else { (end + 2) & 3 };
         let toward = |side: i32| -> [f64; 6] {
             let upright = (side & 1) == 0;
@@ -365,11 +344,8 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         held_paths.push(route_path(&drawn_route, Some("linear"), 0.0, marker_trim(&h.edge.arrow_type_end), None, None));
     }
 
-    let mut crossings: Crossings = HashMap::new();
+    let mut crossings = collect_crossings(&cnodes, &cedges);
     if cnodes.iter().any(|c| c.is_group) {
-        for e in &cedges {
-            mark_crossings(&mut crossings, &e.route);
-        }
         for route in &held_routes {
             mark_crossings(&mut crossings, route);
         }
@@ -384,21 +360,11 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         let node = view.node;
         let x = c.x;
         let y = c.y;
-        let trimmed_classes = node
-            .css_classes
-            .strip_prefix("default ")
-            .or_else(|| node.css_classes.strip_prefix("default"))
-            .unwrap_or(&node.css_classes);
-        let classes = class_names(trimmed_classes);
+        let classes = strip_default_classes(&node.css_classes);
         let id = esc_text(&node.id);
 
         if c.is_group {
-            if paints(&view.style.shape) {
-                fills.push(Fill {
-                    bounds: [x - c.w / 2.0, y - c.h / 2.0, x + c.w / 2.0, y + c.h / 2.0],
-                    shape: view.style.shape.clone(),
-                });
-            }
+            push_cluster_fill(&mut fills, c, &view.style.shape);
             let title_x = cluster_title_x(c, view.label.width, &crossings, GROUP_PAD);
             let slot = node.color_index.unwrap_or(KIND_COUNT);
             let rect_attrs = format!("{}{}", tint(slot, "0.06", &view.style, ctx.theme, ctx.palette), view.style.shape);
@@ -454,7 +420,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         } else {
             String::new()
         };
-        let mut text = label_svg(
+        let text = label_svg(
             &view.label,
             0.0,
             view.dy,
@@ -462,27 +428,20 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
             ctx.theme,
             ctx.icons,
         );
-        let is_internal = classes.split_ascii_whitespace().any(|c| c == "internal-link");
-        if is_internal
-            && let Some(ref lbl) = node.label
-            && !lbl.is_empty()
-            && ctx.options.links
-        {
-            let name = decode_entities(lbl);
-            text = linked_internal(&text, &name, node.id.clone().as_str(), &mut links, ctx.options);
-        }
-        let mut body = format!("{shape_svg}{text}");
-        if let Some(ref tip) = node.tooltip
-            && !tip.is_empty()
-        {
-            body = format!("<title>{}</title>{body}", esc_text(tip));
-        }
-        if let Some(ref url) = node.link
-            && !url.is_empty()
-        {
-            let target_attr = node.link_target.as_deref().map_or_else(String::new, |t| format!(r#" target="{}""#, esc(t)));
-            body = linked(&body, url, &node.id, &mut links, ctx.options, &target_attr);
-        }
+        let body = wrap_node_interactive(
+            &shape_svg,
+            text,
+            NodeInteraction {
+                id: &node.id,
+                label: node.label.as_deref(),
+                classes: &classes,
+                tooltip: node.tooltip.as_deref(),
+                link: node.link.as_deref(),
+                link_target: node.link_target.as_deref(),
+            },
+            &mut links,
+            ctx.options,
+        );
         nodes_out.push_str(&format!(
             r#"<g class="pele-node pele-shape-{}{kind_cls}{classes}" data-id="{id}" {}>{body}</g>"#,
             view.shape_name,
@@ -495,13 +454,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
     let mut labels_out = String::new();
 
     let mut put = |edge: &GraphEdge, label: &Label, path: &EdgePath, x: f64, y: f64| {
-        let style = if !edge.style.is_empty() || !edge.css_compiled_styles.is_empty() {
-            let mut combined = edge.css_compiled_styles.clone();
-            combined.extend(edge.style.iter().cloned());
-            Some(resolve_style(&combined))
-        } else {
-            None
-        };
+        let style = resolve_edge_style(&edge.css_compiled_styles, &edge.style);
         let line_style = style.as_ref().map_or("", |s| s.line.as_str());
         let end_type = edge.arrow_type_end.as_str();
         let (color, stroke_override) = resolve_edge_paint(
@@ -523,13 +476,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         } else {
             "sequence"
         };
-        let filtered_cls: String = edge
-            .classes
-            .split_ascii_whitespace()
-            .filter(|c| !matches!(*c, "edge-thickness-normal" | "edge-pattern-solid" | "flowchart-link"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let classes = class_names(&filtered_cls);
+        let classes = filter_flow_edge_classes(&edge.classes);
         let dash = if edge.thickness.as_deref() == Some("dotted") {
             r#" stroke-dasharray="3 4""#
         } else {
@@ -562,7 +509,7 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
                 view.w,
                 view.h,
                 k,
-                flows_sideways(&cnodes, ce.src),
+                flows_sideways(&cnodes, ce.src, root_dir),
                 LOOP,
                 marker_trim(end_type),
                 ce.label_w,
@@ -584,16 +531,14 @@ fn draw(db: &AgentflowDb, graph: &AgentGraph, ctx: &RenderContext<'_>, turned: b
         put(h.edge, &h.label, &held_paths[i], lx, ly);
     }
 
-    let title_attrs = format!(r#" class="pele-title" font-weight="{}""#, ctx.theme.title_weight());
-    let mut content = String::new();
-    content.push_str(&label_svg(&title, width / 2.0, pad + title.height / 2.0, &title_attrs, ctx.theme, ctx.icons));
+    let mut content = framed.title_svg(ctx);
     push_group(&mut content, "pele-clusters", &clusters);
     append_edge_layers(&mut content, &casings, &edges_out, "", &labels_out, Some(edge_size), ctx.theme);
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}</g>"#));
 
     ctx.finish(
         "agentflow",
-        (width, height, size),
+        (framed.width, framed.height, size),
         (db.acc_title.as_deref(), db.acc_descr.as_deref()),
         &content,
         links,

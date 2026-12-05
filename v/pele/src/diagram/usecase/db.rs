@@ -4,7 +4,6 @@ use indexmap::IndexMap;
 
 use crate::detect::DiagramType;
 use crate::error::{ErrorCode, PeleError, SourceLocation, SourceMap};
-use crate::util::chars::is_space_char;
 use crate::util::mirror::mirror_enum;
 
 use super::lexer::{line_column, location_text};
@@ -271,17 +270,7 @@ fn infer_kind(properties: &[DraftProperty]) -> Option<&'static str> {
 }
 
 fn normalize_acc_descr(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        out.push(ch);
-        if ch == '\n' {
-            while chars.peek().is_some_and(|&c| is_space_char(c)) {
-                chars.next();
-            }
-        }
-    }
-    out
+    crate::diagram::common::collapse_newline_ws(text)
 }
 
 /// Resolves what the parser read into a model, once the whole diagram is read: which ids are

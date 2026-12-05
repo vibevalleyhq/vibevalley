@@ -1,3 +1,4 @@
+use crate::IconResolver;
 use crate::measure::{TextMeasurer, TextStyle};
 use crate::svg::builder::{label_svg, translate_attr};
 use crate::svg::theme::SvgTheme;
@@ -6,6 +7,11 @@ use crate::text::label::{Label, layout_label};
 /// Mermaid renders diagram titles as plain text without math typesetting.
 pub fn title_label(title: Option<&str>, measurer: &dyn TextMeasurer, size: f64, max_width: f64) -> Label {
     layout_label(title, false, measurer, size, max_width, TextStyle::BOLD, None, None)
+}
+
+pub fn title_svg(label: &Label, x: f64, y: f64, theme: &SvgTheme, icons: Option<&IconResolver<'_>>) -> String {
+    let attrs = format!(r#" class="pele-title" font-weight="{}""#, theme.title_weight());
+    label_svg(label, x, y, &attrs, theme, icons)
 }
 
 pub struct Titled {

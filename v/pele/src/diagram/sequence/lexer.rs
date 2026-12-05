@@ -3,11 +3,7 @@ use crate::util::chars::{is_digit, is_word};
 
 use super::tokens::SeqToken;
 
-pub struct SeqTokens {
-    pub types: Vec<SeqToken>,
-    pub texts: Vec<String>,
-    pub starts: Vec<usize>,
-}
+pub type SeqTokens = crate::diagram::common::OwnedTokens<SeqToken>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {

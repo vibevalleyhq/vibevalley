@@ -1,29 +1,14 @@
 use crate::util::chars::{is_line_end, is_space_char, is_word};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tok {
-    End,
-    Eof,
-    Spaceline,
-    Nl,
-    Ishikawa,
-    Spacelist,
-    Text,
-}
-
-impl Tok {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::End => "$end",
-            Self::Eof => "EOF",
-            Self::Spaceline => "SPACELINE",
-            Self::Nl => "NL",
-            Self::Ishikawa => "ISHIKAWA",
-            Self::Spacelist => "SPACELIST",
-            Self::Text => "TEXT",
-        }
-    }
-}
+crate::diagram::common::define_named_token!(pub enum Tok {
+    End => "$end",
+    Eof => "EOF",
+    Spaceline => "SPACELINE",
+    Nl => "NL",
+    Ishikawa => "ISHIKAWA",
+    Spacelist => "SPACELIST",
+    Text => "TEXT",
+});
 
 pub struct Tokens {
     pub types: Vec<Tok>,

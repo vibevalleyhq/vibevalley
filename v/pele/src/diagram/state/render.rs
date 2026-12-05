@@ -9,7 +9,8 @@ use crate::layout::layered::LayeredOptions;
 use crate::measure::TextStyle;
 use crate::svg::builder::{esc, esc_text, label_svg, num, push_group};
 use crate::svg::cluster::Crossings;
-use crate::svg::edges::{EdgePath, Fill, OverFill, SideReach, casings_svg, edge_casing, edge_label_svg, marker, marker_trim, over_fills, route_path};
+use crate::svg::edges::{EdgePath, Fill, OverFill, SideReach, append_edge_layers, edge_casing, edge_label_svg, marker, marker_trim, over_fills, route_path};
+use crate::svg::graph_render::{group_cnode as make_group_cnode, sign_zero};
 use crate::svg::ink::{ink_fill, paints};
 use crate::svg::shapes::end_side;
 use crate::svg::theme::{ResolvedStyle, class_names, resolve_combined_style, sets_fill};
@@ -93,28 +94,12 @@ fn unquote(text: &str) -> &str {
     text.trim_matches('"')
 }
 
-fn sign_zero(v: f64) -> f64 {
-    if v > 0.0 {
-        1.0
-    } else if v < 0.0 {
-        -1.0
-    } else {
-        0.0
-    }
-}
-
 fn rect_svg(x: f64, y: f64, w: f64, h: f64, rest: &str) -> String {
     format!(r#"<rect x="{}" y="{}" width="{}" height="{}"{rest}/>"#, num(x), num(y), num(w), num(h))
 }
 
 fn group_cnode(dir: Dir, pad_x: f64, pad_top: f64, pad_bottom: f64) -> CNode {
-    let mut c = cnode(0.0, 0.0, -1);
-    c.is_group = true;
-    c.dir = Some(dir);
-    c.pad_x = pad_x;
-    c.pad_top = pad_top;
-    c.pad_bottom = pad_bottom;
-    c
+    make_group_cnode(Some(dir), pad_x, pad_top, pad_bottom, 0.0)
 }
 
 fn strip_mermaid_classes(raw: &str) -> String {
@@ -1008,16 +993,7 @@ fn draw(db: &StateDb, ctx: &RenderContext<'_>, turned: bool) -> Rendered {
     if !dividers.is_empty() {
         content.push_str(&format!(r#"<g class="pele-dividers" stroke-dasharray="4 4"{rule_attrs}>{dividers}</g>"#));
     }
-    content.push_str(&casings_svg(&casings, ctx.theme));
-    if !edges_out.is_empty() {
-        content.push_str(&format!(
-            r#"<g class="pele-edges" fill="none" stroke="{}" stroke-linecap="round">{edges_out}</g>"#,
-            ctx.theme.line(),
-        ));
-    }
-    if !labels_out.is_empty() {
-        content.push_str(&format!(r#"<g class="pele-edge-labels" font-size="{}">{labels_out}</g>"#, num(small)));
-    }
+    append_edge_layers(&mut content, &casings, &edges_out, "", &labels_out, Some(small), ctx.theme);
     content.push_str(&format!(r#"<g class="pele-nodes">{nodes_out}{notes_out}</g>"#));
 
     let titled = with_title(db.title.as_deref(), ctx.measurer, size, pad, width, height, content, ctx.theme);

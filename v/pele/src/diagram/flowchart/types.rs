@@ -2,7 +2,7 @@ use indexmap::IndexMap;
 
 use crate::util::yaml::YamlValue;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LabelType {
     Text,
     String,
@@ -15,6 +15,14 @@ impl LabelType {
             Some("text") => Self::Text,
             Some("string") => Self::String,
             _ => Self::Markdown,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::String => "string",
+            Self::Markdown => "markdown",
         }
     }
 }
@@ -64,7 +72,7 @@ pub struct FlowEdge {
     pub animation: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowClassDef {
     pub id: String,
     pub styles: Vec<String>,
