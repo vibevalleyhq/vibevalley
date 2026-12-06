@@ -132,7 +132,7 @@
     "openProfile": "Open profile",
     "orchestratorRole": "Assistant",
     "sectionActive": "Active",
-    "sectionAssistants": "Assistants",
+    "sectionOrchestrators": "Assistants",
     "sectionRecent": "Recent",
     "showOlder": "Show {n} older runs",
     "hideOlder": "Recent only",

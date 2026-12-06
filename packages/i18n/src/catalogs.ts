@@ -3936,7 +3936,7 @@ export const catalogs = {
         openProfile: "看角色",
         orchestratorRole: "主助手",
         sectionActive: "进行中",
-        sectionAssistants: "常驻主助手",
+        sectionOrchestrators: "常驻主助手",
         sectionRecent: "最近运行",
         showOlder: "展开更早 {n} 条",
         hideOlder: "仅看最近",
@@ -8853,7 +8853,7 @@ export const catalogs = {
         openProfile: "Open profile",
         orchestratorRole: "Assistant",
         sectionActive: "Active",
-        sectionAssistants: "Assistants",
+        sectionOrchestrators: "Assistants",
         sectionRecent: "Recent",
         showOlder: "Show {n} older runs",
         hideOlder: "Recent only",
@@ -13680,7 +13680,7 @@ export interface Messages {
   "web.session.hub.search": undefined;
   "web.session.hub.searchHint": undefined;
   "web.session.hub.sectionActive": undefined;
-  "web.session.hub.sectionAssistants": undefined;
+  "web.session.hub.sectionOrchestrators": undefined;
   "web.session.hub.sectionRecent": undefined;
   "web.session.hub.showOlder": { readonly n: string | number };
   "web.session.hub.status.closed": undefined;

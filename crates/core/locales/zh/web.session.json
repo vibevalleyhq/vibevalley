@@ -132,7 +132,7 @@
     "openProfile": "看角色",
     "orchestratorRole": "主助手",
     "sectionActive": "进行中",
-    "sectionAssistants": "常驻主助手",
+    "sectionOrchestrators": "常驻主助手",
     "sectionRecent": "最近运行",
     "showOlder": "展开更早 {n} 条",
     "hideOlder": "仅看最近",

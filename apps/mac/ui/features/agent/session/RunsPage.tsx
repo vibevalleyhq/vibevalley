@@ -95,7 +95,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
     }
 
     const active = entries.filter((e) => e.active);
-    const assistants = entries.filter((e) => !e.active && e.kind === "orchestrator");
+    const orchestrators = entries.filter((e) => !e.active && e.kind === "orchestrator");
     const inactiveWorkers = entries.filter((e) => !e.active && e.kind === "worker");
     const requestedId = sessionParam();
     const selectedBeyondCap = requestedId !== undefined && inactiveWorkers.findIndex((e) => e.id === requestedId) >= DEFAULT_RECENT_WORKERS;
@@ -108,9 +108,9 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       items.push({ kind: "header", key: "sec:active", label: t("web.session.hub.sectionActive"), count: active.length });
       for (const entry of active) items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
     }
-    if (assistants.length > 0) {
-      items.push({ kind: "header", key: "sec:assistants", label: t("web.session.hub.sectionAssistants"), count: assistants.length });
-      for (const entry of assistants) items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
+    if (orchestrators.length > 0) {
+      items.push({ kind: "header", key: "sec:orchestrators", label: t("web.session.hub.sectionOrchestrators"), count: orchestrators.length });
+      for (const entry of orchestrators) items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
     }
     if (shownWorkers.length > 0) {
       items.push({ kind: "header", key: "sec:recent", label: t("web.session.hub.sectionRecent"), count: inactiveWorkers.length });
@@ -120,7 +120,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       }
     }
 
-    return { items, selectable: [...active, ...assistants, ...shownWorkers] };
+    return { items, selectable: [...active, ...orchestrators, ...shownWorkers] };
   });
 
   const visibleEntries = () => listLayout().selectable;
