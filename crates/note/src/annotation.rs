@@ -308,25 +308,9 @@ pub fn mutate_doc_annotation_by_id(blocks: &mut [DocBlock], block_id: &str, anno
 
 /// Extracts all valid [`MediaAnnotation`] entries from `structure/media.json` (top-level + per-item).
 pub fn extract_media_doc_annotations(raw: &str) -> Vec<MediaAnnotation> {
-    let Ok(root) = serde_json::from_str::<Value>(raw) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    if let Some(arr) = root.get("annotations")
-        && let Ok(parsed) = serde_json::from_value::<Vec<MediaAnnotation>>(arr.clone())
-    {
-        out.extend(parsed);
-    }
-    if let Some(items) = root.get("items").and_then(Value::as_array) {
-        for item in items {
-            if let Some(arr) = item.get("annotations")
-                && let Ok(parsed) = serde_json::from_value::<Vec<MediaAnnotation>>(arr.clone())
-            {
-                out.extend(parsed);
-            }
-        }
-    }
-    out
+    crate::media::parse_media_document(raw)
+        .map(|doc| crate::media::collect_media_annotations(&doc))
+        .unwrap_or_default()
 }
 
 fn target_media_annotations_mut<'a>(root: &'a mut Value, item_id: Option<&str>) -> Result<&'a mut serde_json::Map<String, Value>, String> {

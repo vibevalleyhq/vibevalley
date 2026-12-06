@@ -3,12 +3,10 @@
 use std::collections::BTreeMap;
 
 use vibevalley_core::error::ApiResultExt as _;
-use vibevalley_protocol::{
-    ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteType,
-};
+use vibevalley_protocol::{ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileEncoding, NoteFileWriteItem, NoteType};
 
 use super::commit_tx::{NoteTxAction, NoteTxCommit};
-use super::{Maker, NOTE_USER_ORIGIN, NoteManager, is_user_actor, refused};
+use super::{Maker, NoteManager, is_user_actor, refused};
 use crate::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
 
 impl NoteManager {
@@ -27,46 +25,62 @@ impl NoteManager {
         Ok(project_doc_view(&row.id, &row.title, &raw_files))
     }
 
-    /// Appends or inserts a [`DocBlock`] into `structure/doc.json` through the collaborative write path.
+    /// Appends or inserts a [`DocBlock`] into `structure/doc.json` atomically inside `commit_note_tx`
+    /// (eliminating unlocked read-modify-write races and keeping Loro doc blocks in sync).
     pub async fn doc_append_block(&self, maker: &Maker, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
-        self.flush_pending_writes(&req.id).await;
-        let row = self.row(&req.id).await?;
-        let ty = row.note_type;
-        if ty != NoteType::Doc {
-            return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
-        }
+        let outcome = self
+            .commit_note_tx(&req.id, |mut ctx| async move {
+                let ty = ctx.row.note_type;
+                if ty != NoteType::Doc {
+                    return Err(refused(format!("note `{}` is `{}`, expected `doc`", ctx.row.id, ty.as_str())));
+                }
+                let mut doc = if let Some(bytes) = ctx.disk_files.get("structure/doc.json")
+                    && let Ok(text) = std::str::from_utf8(bytes)
+                {
+                    parse_doc_document(text).map_err(refused)?
+                } else {
+                    DocDocument::default()
+                };
 
-        let mut doc = if let Some(bytes) = self.storage.read_raw_entry(&row.id, "structure/doc.json").await?
-            && let Ok(text) = std::str::from_utf8(&bytes)
-        {
-            parse_doc_document(text).map_err(refused)?
-        } else {
-            DocDocument::default()
-        };
+                append_block(&mut doc, req.block.clone(), req.after_block_id.as_deref());
+                ctx.doc.sync_doc_blocks(&doc.blocks).internal_ctx("collab sync appended doc block")?;
+                let encoded = serialize_doc_document(&doc).map_err(refused)?;
+                super::collab_ops::write_doc_json_entry_only(&ctx.doc, &encoded)?;
 
-        append_block(&mut doc, req.block.clone(), req.after_block_id.as_deref());
-        let encoded = serialize_doc_document(&doc).map_err(refused)?;
-        let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Append block".to_owned()), self.host.now());
-        self.write_files_with_meta(
-            maker,
-            &NoteFileWriteRequest {
-                id: row.id.clone(),
-                files: vec![NoteFileWriteItem {
-                    path: "structure/doc.json".to_owned(),
-                    content: encoded,
-                    encoding: Some(NoteFileEncoding::Utf8),
-                    mime: Some("application/json".to_owned()),
-                    expected_hash: None,
-                }],
-                origin: req.origin.clone().or_else(|| Some(NOTE_USER_ORIGIN.to_owned())),
-                summary: Some("Append doc block".to_owned()),
-                announce: Some(false),
-            },
-            &meta,
-        )
-        .await?;
+                let written_metas = self
+                    .storage
+                    .write_files(
+                        &ctx.row.id,
+                        ty,
+                        &ctx.row.title,
+                        &[NoteFileWriteItem {
+                            path: "structure/doc.json".to_owned(),
+                            content: encoded.clone(),
+                            encoding: Some(NoteFileEncoding::Utf8),
+                            mime: Some("application/json".to_owned()),
+                            expected_hash: None,
+                        }],
+                    )
+                    .await?;
 
-        self.doc_view(&row.id).await
+                let mut meta = super::collab_ops::commit_meta_for_maker(maker, Some("Append doc block".to_owned()), ctx.at);
+                if let Some(origin_override) = req.origin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    meta.origin = origin_override.to_owned();
+                }
+                let record_human_touched = is_user_actor(&meta.author);
+
+                ctx.disk_files.insert("structure/doc.json".to_owned(), encoded.into_bytes());
+                let view = project_doc_view(&ctx.row.id, &ctx.row.title, &ctx.disk_files);
+
+                Ok(NoteTxAction::commit(
+                    NoteTxCommit::with_commit(ctx.doc, ctx.disk_files, meta)
+                        .written(written_metas)
+                        .human_touched(record_human_touched),
+                    view,
+                ))
+            })
+            .await?;
+        Ok(outcome.into_value())
     }
 
     /// Applies incremental [`DocMutationOp`] operations to a `doc` note cleanly via Loro CRDT.

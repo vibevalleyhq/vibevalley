@@ -853,12 +853,10 @@ impl super::Service {
         let rows = q.query_all(self.database.read_pool()).await?;
         for row in rows {
             let candidate_id: String = row.get_index(0)?;
-            if let Some(candidate) = self.issue.get(&candidate_id).await? {
-                if candidate.executions().any(|exec| exec.session() == session_id)
-                    || candidate.refining.as_ref().is_some_and(|r| r.session == session_id)
-                {
-                    return Ok(Some(candidate));
-                }
+            if let Some(candidate) = self.issue.get(&candidate_id).await?
+                && (candidate.executions().any(|exec| exec.session() == session_id) || candidate.refining.as_ref().is_some_and(|r| r.session == session_id))
+            {
+                return Ok(Some(candidate));
             }
         }
         if let Some(issue_id) = self

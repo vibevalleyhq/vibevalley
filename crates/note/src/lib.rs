@@ -14,6 +14,7 @@ pub mod embed;
 #[cfg(feature = "manager")]
 pub mod host;
 pub mod manifest;
+pub mod media;
 pub use vibevalley_core::links;
 pub mod path;
 pub mod preview;
@@ -36,6 +37,10 @@ pub use links::{dedup_links, extract_markdown_links, wikilink_segments};
 pub use manifest::{
     MANIFEST_SCHEMA_VERSION, NoteManifest, NoteTypeSpec, TITLE_MAX_LEN, all_type_specs, default_manifest, format_directory_summary, parse_manifest,
     serialize_manifest, title_problem, type_spec, validate_manifest,
+};
+pub use media::{
+    MEDIA_FILE_PATH, MEDIA_SCHEMA_VERSION, MediaDocument, MediaDocumentItem, collect_media_annotations, extract_media_links, parse_media_document,
+    serialize_media_document,
 };
 pub use path::{
     ASSET_DIR, ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, PATH_MAX_LEN, STRUCTURE_DIR, STRUCTURE_FILE_MAX_BYTES,

@@ -375,10 +375,11 @@ fn whole(parts: &mut HashMap<String, Vec<Option<Vec<u8>>>>, frame: &Frame) -> Op
     }
     let id = frame.header("message_id").to_string();
     let at: usize = frame.header("seq").parse().ok().filter(|at| *at < sum)?;
-    if !parts.contains_key(&id) && parts.len() >= MAX_PENDING_PART_MESSAGES {
-        if let Some(evict_key) = parts.keys().next().cloned() {
-            parts.remove(&evict_key);
-        }
+    if !parts.contains_key(&id)
+        && parts.len() >= MAX_PENDING_PART_MESSAGES
+        && let Some(evict_key) = parts.keys().next().cloned()
+    {
+        parts.remove(&evict_key);
     }
     let slots = parts.entry(id.clone()).or_insert_with(|| vec![None; sum]);
     if slots.len() != sum {

@@ -10,7 +10,6 @@ use vibevalley_protocol::{
 };
 
 use super::{NoteManager, asset_import};
-use crate::annotation::{extract_annotation_links, extract_media_doc_annotations};
 use crate::base::extract_base_links;
 use crate::doc::project_doc_view;
 use crate::links::{dedup_links, extract_markdown_links};
@@ -60,15 +59,27 @@ impl NoteManager {
                 }
                 dedup_links(acc)
             }
-            NoteType::Canvas | NoteType::Media => {
+            NoteType::Media => {
                 let mut acc = Vec::new();
-                if ty == NoteType::Media
-                    && let Some(bytes) = files.get("structure/media.json")
+                if let Some(bytes) = files.get(crate::media::MEDIA_FILE_PATH)
                     && let Ok(text) = std::str::from_utf8(bytes)
+                    && let Ok(doc) = crate::media::parse_media_document(text)
                 {
-                    let anns = extract_media_doc_annotations(text);
-                    acc.extend(extract_annotation_links(&anns));
+                    acc.extend(crate::media::extract_media_links(&doc));
                 }
+                for (path, bytes) in files {
+                    if path != crate::media::MEDIA_FILE_PATH
+                        && path.starts_with("structure/")
+                        && (path.ends_with(".md") || path.ends_with(".txt") || path.ends_with(".json"))
+                        && let Ok(text) = std::str::from_utf8(bytes)
+                    {
+                        acc.extend(extract_markdown_links(text));
+                    }
+                }
+                dedup_links(acc)
+            }
+            NoteType::Canvas => {
+                let mut acc = Vec::new();
                 for (path, bytes) in files {
                     if path.starts_with("structure/")
                         && (path.ends_with(".md") || path.ends_with(".txt") || path.ends_with(".json"))
