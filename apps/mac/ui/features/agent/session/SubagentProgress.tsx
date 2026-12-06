@@ -57,9 +57,33 @@ function StatusGlyph(props: { status: ThreadStatus }) {
 }
 
 export function SubagentProgress(props: { session: string; progress: SubagentSummary; now: number }) {
-  const picked = signal<{ session: string; run: string; thread: string }>();
-  const selected = (id: string) => picked()?.session === props.session && picked()?.run === props.progress.run && picked()?.thread === id;
+  const openedThreads = signal<ReadonlySet<string>>(new Set());
+  const selected = (id: string) => openedThreads().has(`${props.session}:${props.progress.run}:${id}`);
+  const toggleThread = (id: string) => {
+    const key = `${props.session}:${props.progress.run}:${id}`;
+    const cur = openedThreads();
+    const next = new Set(cur);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    openedThreads.set(next);
+  };
   const labels = createMemo(() => describeSubagents(props.progress));
+  const depthById = createMemo(() => {
+    const parentOf = new Map(props.progress.threads.map((th) => [th.threadId, th.parentThreadId]));
+    const depth = new Map<string, number>();
+    for (const th of props.progress.threads) {
+      let d = 0;
+      let cur = th.parentThreadId;
+      const seen = new Set<string>([th.threadId]);
+      while (cur !== undefined && !seen.has(cur) && d < 4) {
+        seen.add(cur);
+        d += 1;
+        cur = parentOf.get(cur);
+      }
+      depth.set(th.threadId, d);
+    }
+    return depth;
+  });
   return (
     <View testID="subagent-progress" class="my-2 gap-1.5">
       <View class="flex-row items-center gap-2">
@@ -100,7 +124,10 @@ export function SubagentProgress(props: { session: string; progress: SubagentSum
           return (
             <View
               class="overflow-hidden rounded-md border border-line bg-page"
-              style={status() === "errored" ? { borderColor: mix("berry", 0.35) } : undefined}
+              style={{
+                ...(status() === "errored" ? { borderColor: mix("berry", 0.35) } : {}),
+                marginLeft: (depthById().get(thread().threadId) ?? 0) * 14,
+              }}
             >
               <View
                 role="button"
@@ -108,7 +135,7 @@ export function SubagentProgress(props: { session: string; progress: SubagentSum
                 accessibilityLabel={t("web.session.subagents.openLog", { task: labels().name(thread().threadId) })}
                 accessibilityState={{ expanded: isOpen() }}
                 class={`gap-1 px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-focus ${isOpen() ? "bg-hover" : "hover:bg-hover"}`}
-                onPress={() => picked.set(isOpen() ? undefined : { session: props.session, run: props.progress.run, thread: thread().threadId })}
+                onPress={() => toggleThread(thread().threadId)}
               >
                 <View class="flex-row items-center gap-2">
                   <View
@@ -174,7 +201,7 @@ export function SubagentProgress(props: { session: string; progress: SubagentSum
                                 <Icon name="check" size={12} />
                               </If>
                             </View>
-                            <Text class={`w-12 shrink-0 text-xs font-medium ${stepStatusText[item().status]}`}>
+                            <Text class={`min-w-16 shrink-0 text-xs font-medium ${stepStatusText[item().status]}`}>
                               {t(`web.session.subagents.steps.${item().status}`)}
                             </Text>
                             <Text class={`min-w-0 flex-1 text-xs ${item().status === "completed" ? "text-muted" : "text-ink"}`}>{item().step}</Text>

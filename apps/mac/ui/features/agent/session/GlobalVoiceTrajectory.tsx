@@ -86,7 +86,7 @@ export function GlobalVoiceTrajectory() {
       .then((next) => {
         if (seq === mutationSeq) setVoiceHudState(next);
       })
-      .catch((err) => reportIgnored("global-voice-hud-stop", err))
+      .catch((err) => toast(reasonOf(err), "bad"))
       .finally(() => busy.set(false));
   };
 
@@ -142,6 +142,13 @@ export function GlobalVoiceTrajectory() {
               )}
             </If>
 
+            <If when={snap().heard || snap().said}>
+              <View testID="global-voice-captions" class="shrink-0 gap-0.5 border-b border-line bg-page px-3 py-2">
+                <If when={snap().heard}>{(heard) => <Text class="line-clamp-2 text-xs text-muted">{heard()}</Text>}</If>
+                <If when={snap().said}>{(said) => <Text class="line-clamp-2 text-xs font-medium text-ink">{said()}</Text>}</If>
+              </View>
+            </If>
+
             <View class="min-h-0 flex-1 px-3 pt-2.5 pb-2">
               <If
                 when={hasSteps()}
@@ -160,18 +167,32 @@ export function GlobalVoiceTrajectory() {
 
       <If when={!voiceHudOpen() && active()}>
         <Overlay style={{ right: 16, bottom: 16, pointerEvents: "box-none" }}>
-          <View
-            role="button"
-            testID="global-voice-pill"
-            onPress={openVoiceHud}
-            class="h-8 flex-row items-center gap-2 rounded-full border border-line bg-elevated px-3 shadow-float hover:bg-hover"
-          >
-            <Dot tone={snap().muted ? "berry" : "leaf"} size={7} ring={false} />
-            <Icon name="realtime" size={12} tone="accent" />
-            <Text class="text-xs font-semibold text-ink">{t("web.voice.moss.nativeCall")}</Text>
-            <If when={hasSteps()}>
-              <Text class="text-2xs text-faint tabular-nums">{voiceHudStepCount()}</Text>
+          <View class="flex-row items-center gap-1 rounded-full border border-line bg-elevated px-2 py-1 shadow-float">
+            <View
+              role="button"
+              testID="global-voice-pill"
+              onPress={openVoiceHud}
+              class="h-6 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <Dot tone={snap().phase === "connecting" ? "wheat" : snap().muted ? "berry" : "leaf"} size={7} ring={false} />
+              <Icon name="realtime" size={12} tone="accent" />
+              <Text class="text-xs font-semibold text-ink">{t("web.voice.moss.nativeCall")}</Text>
+              <If when={hasSteps()}>
+                <Text class="text-2xs text-faint tabular-nums">{voiceHudStepCount()}</Text>
+              </If>
+            </View>
+            <If when={snap().phase === "live"}>
+              <IconButton
+                icon={snap().muted ? "minus" : "realtime"}
+                size={12}
+                pressed={snap().muted}
+                label={snap().muted ? t("web.note.whiteboard.meeting.statusMuted") : t("web.note.whiteboard.meeting.statusListening")}
+                testid="global-voice-pill-mute"
+                disabled={busy()}
+                onClick={toggleMute}
+              />
             </If>
+            <IconButton icon="stop" size={12} label={t("web.farm.phone.hangUp")} testid="global-voice-pill-stop" disabled={busy()} onClick={stopCall} />
           </View>
         </Overlay>
       </If>

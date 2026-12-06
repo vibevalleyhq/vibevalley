@@ -3,9 +3,11 @@ import { computed, Text, View } from "nsh";
 import { t } from "@vibevalley/i18n";
 import type { SessionView } from "@vibevalley/protocol";
 
-import { SettingRow, SettingsGroup } from "../../../design/domain/settings";
+import { SettingsGroup } from "../../../design/domain/settings";
+import { Icon } from "../../../design/Icon";
 import { Quiet } from "../../../design/layout";
 import { yuan, formatTokens } from "../../../infra/base/format";
+import { Link as A } from "../../../infra/router";
 
 interface RuntimeSessionSummary {
   sessionsCount: number;
@@ -74,13 +76,25 @@ function summarizeRuntimeSessions(sessions: readonly SessionView[]): RuntimeSess
   };
 }
 
-export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[] }) {
+export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[]; runtimeId?: string | undefined }) {
   const summary = computed(() => summarizeRuntimeSessions(props.sessions));
   return (
     <SettingsGroup
       title={t("web.runtime.stats.title")}
       testid="runtime-run-stats"
       note={summary().sessionsCount > 0 ? t("web.runtime.stats.sessions", { n: summary().sessionsCount }) : undefined}
+      action={
+        props.runtimeId ? (
+          <A
+            href={`/dashboard/runs?runtime=${encodeURIComponent(props.runtimeId)}`}
+            testID="runtime-stats-open-runs"
+            class="group flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <Text class="text-xs font-medium text-muted group-hover:text-ink">{t("web.base.dashboard.pulse.openRuns")}</Text>
+            <Icon name="next" size={12} tone="muted" />
+          </A>
+        ) : undefined
+      }
     >
       <If
         when={summary().sessionsCount > 0}
@@ -90,46 +104,46 @@ export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[] })
           </View>
         }
       >
-        <SettingRow label={t("web.runtime.stats.runs")}>
-          <Text testID="runtime-stats-runs" class="tabular-nums text-xs font-medium text-ink">
-            {String(summary().recentRunsCount)}
-          </Text>
-        </SettingRow>
-        <SettingRow
-          label={t("web.runtime.stats.failureRate")}
-          hint={t("web.runtime.stats.failuresDetail", { failed: summary().failedCount, errors: summary().totalErrors })}
-        >
-          <Text
-            testID="runtime-stats-failure-rate"
-            class={summary().failedCount > 0 ? "tabular-nums text-xs font-medium text-berry" : "tabular-nums text-xs text-ink"}
-          >
-            {`${summary().failureRatePct}%`}
-          </Text>
-        </SettingRow>
-        <SettingRow
-          label={t("web.runtime.stats.retryRate")}
-          hint={t("web.runtime.stats.retriesDetail", { retried: summary().retriedCount, retries: summary().totalRetries })}
-        >
-          <Text
-            testID="runtime-stats-retry-rate"
-            class={summary().retriedCount > 0 ? "tabular-nums text-xs font-medium text-warn-ink" : "tabular-nums text-xs text-ink"}
-          >
-            {`${summary().retryRatePct}%`}
-          </Text>
-        </SettingRow>
-        <SettingRow label={t("web.runtime.stats.cumulativeSpend")} last>
-          <View testID="runtime-stats-usage" class="flex-row items-center gap-2">
-            <If when={summary().totalTokens > 0}>
-              <Text class="tabular-nums text-xs text-ink">{`${formatTokens(summary().totalTokens)} tok`}</Text>
-            </If>
-            <If when={summary().hasCost}>
-              <Text class="tabular-nums text-xs font-medium text-ink">{yuan(summary().totalCny)}</Text>
-            </If>
-            <If when={summary().totalTokens === 0 && !summary().hasCost}>
-              <Text class="tabular-nums text-xs text-muted">—</Text>
-            </If>
+        <View class="grid grid-cols-2 gap-2.5 p-3">
+          <View class="gap-0.5 rounded-lg border border-line bg-page px-3 py-2">
+            <Text class="text-2xs font-medium text-muted">{t("web.runtime.stats.runs")}</Text>
+            <Text testID="runtime-stats-runs" class="text-base font-semibold text-ink tabular-nums">
+              {String(summary().recentRunsCount)}
+            </Text>
           </View>
-        </SettingRow>
+          <View class="gap-0.5 rounded-lg border border-line bg-page px-3 py-2">
+            <Text class="text-2xs font-medium text-muted">{t("web.runtime.stats.failureRate")}</Text>
+            <Text testID="runtime-stats-failure-rate" class={`text-base font-semibold tabular-nums ${summary().failedCount > 0 ? "text-berry" : "text-ink"}`}>
+              {`${summary().failureRatePct}%`}
+            </Text>
+            <Text class="truncate text-2xs text-faint">
+              {t("web.runtime.stats.failuresDetail", { failed: summary().failedCount, errors: summary().totalErrors })}
+            </Text>
+          </View>
+          <View class="gap-0.5 rounded-lg border border-line bg-page px-3 py-2">
+            <Text class="text-2xs font-medium text-muted">{t("web.runtime.stats.retryRate")}</Text>
+            <Text testID="runtime-stats-retry-rate" class={`text-base font-semibold tabular-nums ${summary().retriedCount > 0 ? "text-warn-ink" : "text-ink"}`}>
+              {`${summary().retryRatePct}%`}
+            </Text>
+            <Text class="truncate text-2xs text-faint">
+              {t("web.runtime.stats.retriesDetail", { retried: summary().retriedCount, retries: summary().totalRetries })}
+            </Text>
+          </View>
+          <View class="gap-0.5 rounded-lg border border-line bg-page px-3 py-2">
+            <Text class="text-2xs font-medium text-muted">{t("web.runtime.stats.cumulativeSpend")}</Text>
+            <View testID="runtime-stats-usage" class="flex-row flex-wrap items-baseline gap-1.5">
+              <If when={summary().hasCost}>
+                <Text class="text-base font-semibold text-ink tabular-nums">{yuan(summary().totalCny)}</Text>
+              </If>
+              <If when={summary().totalTokens > 0}>
+                <Text class="text-xs text-muted tabular-nums">{`${formatTokens(summary().totalTokens)} tok`}</Text>
+              </If>
+              <If when={summary().totalTokens === 0 && !summary().hasCost}>
+                <Text class="text-base font-semibold text-muted tabular-nums">—</Text>
+              </If>
+            </View>
+          </View>
+        </View>
       </If>
     </SettingsGroup>
   );

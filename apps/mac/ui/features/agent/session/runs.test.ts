@@ -6,8 +6,14 @@ import "@vibevalley/i18n/catalogs";
 import type { SessionEvent } from "@vibevalley/protocol";
 
 import { setCoreBridgeForTest } from "../../../infra/rich";
+import { splitArgs } from "../runtime/RuntimeInventoryCard";
 import { collapsedStepSummary, collapsedSummaryText } from "./runs";
 import { filterRunEntries, parseRunsSearch, type RunEntry, runsHref } from "./runsView";
+
+test("splitArgs preserves quoted paths with spaces and escapes", () => {
+  expect(splitArgs(`-y "/Users/me/My Drive/mcp.js" --flag 'a b' foo\\ bar`)).toEqual(["-y", "/Users/me/My Drive/mcp.js", "--flag", "a b", "foo bar"]);
+  expect(splitArgs("   ")).toEqual([]);
+});
 
 test("parseRunsSearch and runsHref roundtrip runtime, sort and structured query", () => {
   const href = runsHref({ scope: "active", runtime: "claude", sort: "cost", q: "status:failed repo:app" }, "/dashboard/runs");

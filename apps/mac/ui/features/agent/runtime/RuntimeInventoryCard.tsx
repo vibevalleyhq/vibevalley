@@ -15,7 +15,7 @@ import { Segmented } from "../../../design/Segmented";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
+import { api, reasonOf } from "../../../infra/api";
 import { endpointQuery, useQuery, useQueryClient } from "../../../infra/query";
 import { untrack } from "../../../infra/solid";
 
@@ -40,9 +40,50 @@ export function mcpEntryDescription(entry: McpServerEntry): string {
   return `${entry.transport} · ${mcpEntryTarget(entry)}`;
 }
 
-function splitArgs(raw: string): string[] {
-  const trimmed = raw.trim();
-  return trimmed ? trimmed.split(/\s+/u) : [];
+/** Parses shell-style quoted arguments (`"a b"`, `'a b'`, backslash escapes) without splitting paths containing spaces. */
+export function splitArgs(raw: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  let hasToken = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (quote !== null) {
+      if (ch === "\\" && quote === '"' && i + 1 < raw.length) {
+        current += raw[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      hasToken = true;
+    } else if (ch === "\\" && i + 1 < raw.length) {
+      current += raw[i + 1];
+      i += 1;
+      hasToken = true;
+    } else if (/\s/u.test(ch)) {
+      if (hasToken) {
+        args.push(current);
+        current = "";
+        hasToken = false;
+      }
+    } else {
+      current += ch;
+      hasToken = true;
+    }
+  }
+  if (hasToken) args.push(current);
+  return args;
+}
+
+function formatArgs(args: readonly string[] | undefined): string {
+  if (!args || args.length === 0) return "";
+  return args.map((a) => (/[\s"'\\]/u.test(a) ? `"${a.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"` : a)).join(" ");
 }
 
 function McpServerForm(props: { host: McpHostId; initial?: McpServerEntry | undefined; onClose: () => void; onSaved: (result: McpServerListResult) => void }) {
@@ -50,7 +91,7 @@ function McpServerForm(props: { host: McpHostId; initial?: McpServerEntry | unde
   const name = signal(initial?.name ?? "");
   const transport = signal<McpServerTransportKind>(initial?.transport ?? "stdio");
   const command = signal(initial?.command ?? "");
-  const argsText = signal(initial?.args.join(" ") ?? "");
+  const argsText = signal(formatArgs(initial?.args));
   const env = signal<Record<string, string>>(initial?.env ?? {});
   const url = signal(initial?.url ?? "");
   const headers = signal<Record<string, string>>(initial?.headers ?? {});
@@ -115,7 +156,7 @@ function McpServerForm(props: { host: McpHostId; initial?: McpServerEntry | unde
           value={transport()}
           options={[
             { value: "stdio", label: "stdio" },
-            { value: "streamableHttp", label: "streamableHttp" },
+            { value: "streamableHttp", label: "HTTP (Streamable)" },
           ]}
           onChange={(next) => transport.set(next)}
         />
@@ -309,7 +350,7 @@ function McpInventoryCard(props: {
           />
         }
       >
-        <If when={error()}>
+        <If when={error() ?? (query.error() ? reasonOf(query.error()) : undefined)}>
           {(err) => (
             <Banner tone="bad" size="sm" role="alert" testID="mcp-server-error" edge>
               {err()}

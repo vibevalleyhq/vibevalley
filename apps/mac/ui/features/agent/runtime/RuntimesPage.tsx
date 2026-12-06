@@ -27,11 +27,12 @@ import { Bubble } from "../../../design/Tip";
 import { createAct } from "../../../infra/act";
 import { useWorkAgents } from "../../../infra/agents";
 import { api, reasonOf } from "../../../infra/api";
-import { Keyed, variant } from "../../../infra/base/dom";
-import { momentText, wallClockText } from "../../../infra/base/format";
+import { useActive } from "../../../infra/base/activity";
+import { Keyed, useNow, variant } from "../../../infra/base/dom";
+import { ago, momentText, wallClockText } from "../../../infra/base/format";
 import { useSessionsSlice } from "../../../infra/frame";
 import { ready, resourceTag, runtimesQuery, useQueryClient, useRuntimes, useSettings } from "../../../infra/query";
-import { Link as A } from "../../../infra/router";
+import { Link as A, useRouter } from "../../../infra/router";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import {
   buildMachineRuntimeGroups,
@@ -44,6 +45,7 @@ import {
   type SelectedMachineRuntime,
   useMergedMachines,
 } from "./machines";
+import { quotaOf } from "./quota";
 import {
   capabilityLabel,
   InventoryCard,
@@ -161,6 +163,8 @@ function matchesAgentForEntry(agent: Agent, machine: DisplayMachine, entry: Mach
 export function RuntimesPage(props: { rest: string }) {
   useVdpNode({ testId: "runtimes-page", role: "region" });
   const client = useQueryClient();
+  const router = useRouter();
+  const pageActive = useActive();
   const runtimes = useRuntimes();
   const agents = useWorkAgents();
   const sessions = useSessionsSlice();
@@ -172,12 +176,56 @@ export function RuntimesPage(props: { rest: string }) {
   const refreshingAll = createAct();
   const refreshingOne = createAct();
 
-  cleanup(keymap.bind("mod+\\", () => sidebarOpen.set(!sidebarOpen()), { when: "always" }));
-
   const groups = computed(() => buildMachineRuntimeGroups(machines(), ready(runtimes, []), t("web.runtime.machines.kind.local")));
+  const flatEntries = computed(() => groups().flatMap((g) => g.runtimes));
   const totalInstalled = computed(() => groups().reduce((sum, g) => sum + g.runtimes.length, 0));
   const selected = computed(() => resolveRuntimeSelection(groups(), props.rest));
   const loading = computed(() => runtimes.status() === "pending" && totalInstalled() === 0);
+
+  cleanup(
+    keymap.bind(
+      {
+        "mod+\\": () => {
+          if (!pageActive()) return false;
+          sidebarOpen.set(!sidebarOpen());
+          return true;
+        },
+        escape: () => {
+          if (!pageActive()) return false;
+          if (inspectorOpen()) {
+            inspectorOpen.set(false);
+            return true;
+          }
+          if (!md() && sidebarOpen()) {
+            sidebarOpen.set(false);
+            return true;
+          }
+          return false;
+        },
+        up: () => {
+          if (!pageActive()) return false;
+          const list = flatEntries();
+          if (list.length <= 1) return false;
+          const idx = list.findIndex((e) => e.key === selected()?.entry.key);
+          const next = list.at((idx <= 0 ? list.length - 1 : idx - 1) % list.length);
+          if (next === undefined) return false;
+          router.navigate(runtimeHref(next.machineId, next.runtimeId));
+          return true;
+        },
+        down: () => {
+          if (!pageActive()) return false;
+          const list = flatEntries();
+          if (list.length <= 1) return false;
+          const idx = list.findIndex((e) => e.key === selected()?.entry.key);
+          const next = list.at((idx < 0 ? 0 : idx + 1) % list.length);
+          if (next === undefined) return false;
+          router.navigate(runtimeHref(next.machineId, next.runtimeId));
+          return true;
+        },
+      },
+      { when: "always" },
+    ),
+  );
 
   const agentsByRuntimeKey = computed(() => {
     const map = new Map<string, Agent[]>();
@@ -509,6 +557,20 @@ function RuntimesSidebar(props: {
                               <Text class="max-w-16 truncate text-2xs tabular-nums text-faint">{versionOf(entry(), appVersion())}</Text>
                               <View class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(entry())}`} />
                             </View>
+                            <If when={entry().info?.quota?.left !== undefined}>
+                              {(() => {
+                                const q = quotaOf(entry().info);
+                                const barTone = q.level === "empty" ? "bg-berry" : q.level === "low" ? "bg-wheat" : "bg-leaf";
+                                return (
+                                  <View
+                                    testID={`runtime-row-quota-${entry().machineId}-${entry().runtimeId}`}
+                                    class="absolute right-2.5 bottom-0.5 left-2.5 h-0.5 overflow-hidden rounded-full bg-hover"
+                                  >
+                                    <View class={`h-full rounded-full ${barTone}`} style={{ width: `${Math.round(q.fill * 100)}%` }} />
+                                  </View>
+                                );
+                              })()}
+                            </If>
                           </A>
                         );
                       }}
@@ -546,6 +608,7 @@ function RuntimeWorkspace(props: {
   sessions: readonly SessionView[];
   onSaved: (got: RuntimeInfo) => void;
 }) {
+  const now = useNow();
   const info = () => props.selected.entry.info;
   const machine = () => props.selected.machine;
   const entry = () => props.selected.entry;
@@ -569,7 +632,7 @@ function RuntimeWorkspace(props: {
 
   const checkedAtHint = () => {
     const at = info()?.checkedAt;
-    return at !== undefined && at > 0 ? t("web.runtime.checkedAt", { clock: wallClockText(at) }) : undefined;
+    return at !== undefined && at > 0 ? `${t("web.runtime.checkedAt", { clock: wallClockText(at) })} · ${ago(at, now())}` : undefined;
   };
 
   return (
@@ -663,6 +726,7 @@ function RuntimeWorkspace(props: {
             <SettingsGroup title={t("web.runtime.account")}>
               <Usage info={localInfo()} terminalDirectory={terminalDirectory()} />
             </SettingsGroup>
+            <RuntimeRunStatsCard sessions={props.sessions} runtimeId={entry().runtimeId} />
             <SettingsCard info={localInfo()} onSaved={(got) => props.onSaved(got)} pathRef={() => {}} />
             <ModelsCard info={localInfo()} />
           </>
@@ -743,7 +807,9 @@ function RuntimeWorkspace(props: {
         </If>
       </SettingsGroup>
 
-      <RuntimeRunStatsCard sessions={props.sessions} />
+      <If when={!info()}>
+        <RuntimeRunStatsCard sessions={props.sessions} runtimeId={entry().runtimeId} />
+      </If>
 
       <SettingsGroup title={t("web.runtime.sessions")} note={props.sessions.length > 0 ? String(props.sessions.length) : undefined}>
         <If
