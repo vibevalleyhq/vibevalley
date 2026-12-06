@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { Canvas, colorScheme, computed, effect, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -12,7 +12,7 @@ import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import { richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
-import { formatHumanDuration, type ThoughtLevel, type TodoChecklist, type TodoStep } from "../chatSession";
+import { formatHumanDuration, type ThoughtLevel, type TodoStep } from "../chatSession";
 
 export function thoughtLabel(level: ThoughtLevel): string {
   switch (level) {
@@ -238,61 +238,5 @@ export function TodoChecklistRows(props: { readonly steps: readonly TodoStep[] }
         );
       }}
     </Each>
-  );
-}
-
-export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; readonly working: boolean }) {
-  const toggled = signal<boolean>();
-  const active = computed(() => props.checklist.inProgressCount > 0 || (props.working && props.checklist.doneCount < props.checklist.totalCount));
-  const open = computed(() => toggled() ?? active());
-  const pct = computed(() => (props.checklist.totalCount > 0 ? Math.min(100, Math.round((props.checklist.doneCount / props.checklist.totalCount) * 100)) : 0));
-
-  return (
-    <View testID="chat-todo-panel" class="overflow-hidden rounded-t-xl border-b border-line bg-side/60">
-      <View
-        role="button"
-        testID="chat-todo-toggle"
-        accessibilityState={{ expanded: open() }}
-        onPress={() => toggled.set(!open())}
-        class="min-h-7.5 flex-row items-center gap-1.5 px-2.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <DisclosureChevron open={open()} />
-        <If
-          when={active()}
-          else={
-            <If
-              when={props.checklist.failedCount > 0}
-              else={
-                <If when={props.checklist.doneCount === props.checklist.totalCount} else={<Icon name="partly" size={12} tone="muted" />}>
-                  <Icon name="ticked" size={12} tone="ok-ink" />
-                </If>
-              }
-            >
-              <Icon name="cross" size={12} tone="berry" />
-            </If>
-          }
-        >
-          <WorkingSpinner size={11} />
-        </If>
-        <Text class="shrink-0 text-xs font-medium text-ink">{t("web.shell.chat.todoTitle")}</Text>
-        <If when={!open() && props.checklist.activeStep !== undefined}>
-          <Text class="min-w-0 flex-1 truncate text-xs text-muted">{props.checklist.activeStep?.title ?? ""}</Text>
-        </If>
-        <If when={open() || props.checklist.activeStep === undefined}>
-          <View class="flex-1" />
-        </If>
-        <View class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-selected">
-          <View class="h-full bg-accent" style={{ width: `${pct()}%` }} />
-        </View>
-        <Text testID="chat-todo-fraction" class="shrink-0 text-2xs font-medium text-muted tabular-nums">
-          {`${props.checklist.doneCount}/${props.checklist.totalCount}`}
-        </Text>
-      </View>
-      <If when={open()}>
-        <Scroll testID="chat-todo-list" class="max-h-40 border-t border-line bg-page" contentClass="gap-0.5 px-1.5 py-1">
-          <TodoChecklistRows steps={props.checklist.steps} />
-        </Scroll>
-      </If>
-    </View>
   );
 }

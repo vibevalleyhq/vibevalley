@@ -321,6 +321,7 @@ function isolatedEnv(root: string, homeDir: string, workDir: string, storeDb: st
     VIBEVALLEY_NO_OPENING: "1",
     VIBEVALLEY_ASSETS: resolve(root, "assets"),
     VIBEVALLEY_DIORAMA_DIST: resolve(root, "assets/diorama"),
+    VIBEVALLEY_UI_BUNDLE: resolve(root, "apps/mac/ui/build"),
     VIBEVALLEY_VOICE_LINE_PORT: "0",
     VIBEVALLEY_PATROL_HEARTBEAT_MINUTES: "0",
   };

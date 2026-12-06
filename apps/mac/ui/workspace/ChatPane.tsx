@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection } from "@vibevalley/protocol";
+import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, Issue } from "@vibevalley/protocol";
 import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
@@ -15,7 +15,7 @@ import { readChatPaneParams } from "../infra/hostParams";
 import { useVdpNode } from "../infra/vdpProbe";
 import type { ComposerBranch } from "./chat/BranchChip";
 import { ChatComposer } from "./chat/ChatComposer";
-import { ChatFeed } from "./chat/ChatFeed";
+import { ChatFeed, type ChatFeedScrollRequest } from "./chat/ChatFeed";
 import {
   buildHashRefItems,
   clearChatDraft,
@@ -29,7 +29,9 @@ import {
   saveChatDraft,
   type HashRefItem,
 } from "./chat/chatHelpers";
+import { FloatingTaskHud } from "./chat/FloatingTaskHud";
 import type { SlashAction } from "./chat/slash";
+import { extractHudEditedFiles, extractHudSubagents, extractMentionedIssueNumbers, resolveHudIssues, summarizeTaskHud } from "./chat/taskHudModel";
 import {
   asThoughtLevel,
   clampThoughtLevel,
@@ -110,15 +112,23 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const refreshingRuntime = signal<string | undefined>(undefined);
   const attemptedRuntimeRefresh = new Set<string>();
   const hashRefs = signal<readonly HashRefItem[]>([]);
+  const repoIssues = signal<readonly Issue[]>([]);
+  const paneWidth = signal(0);
+  const hudExpanded = signal(false);
+  const scrollRequest = signal<ChatFeedScrollRequest | undefined>(undefined);
+  let scrollNonce = 0;
   let hashRefsLoadedAt = 0;
   let hashRefsLoading = false;
-  const loadHashRefs = () => {
+  let lastMissingIssueKey = "";
+  const loadHashRefs = (force = false) => {
     if (!host.available() || hashRefsLoading) return;
-    if (Date.now() - hashRefsLoadedAt < 30_000 && untracked(hashRefs).length > 0) return;
+    if (!force && Date.now() - hashRefsLoadedAt < 30_000 && untracked(hashRefs).length > 0) return;
     hashRefsLoading = true;
-    void Promise.allSettled([api.issue.list({ ...(repo ? { repo } : {}), limit: 30 }), api.note.list({})])
+    void Promise.allSettled([api.issue.list({ limit: 80 }), api.note.list({})])
       .then(([issuesRes, notesRes]) => {
-        hashRefs.set(buildHashRefItems(issuesRes.status === "fulfilled" ? issuesRes.value : [], notesRes.status === "fulfilled" ? notesRes.value : []));
+        const fetchedIssues = issuesRes.status === "fulfilled" ? issuesRes.value : [];
+        if (issuesRes.status === "fulfilled") repoIssues.set(fetchedIssues);
+        hashRefs.set(buildHashRefItems(fetchedIssues, notesRes.status === "fulfilled" ? notesRes.value : []));
         hashRefsLoadedAt = Date.now();
       })
       .finally(() => {
@@ -235,6 +245,57 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   });
   const telemetry = computed(() => chat().telemetry);
   const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map((activeProjection()?.toolEntries ?? []).map((e) => [e.seq, e])));
+
+  const mentionedIssueNumbers = computed(() => extractMentionedIssueNumbers(shownSteps(), draft()));
+  effect(() => {
+    if (!host.available()) return;
+    const sid = sessionId();
+    const refs = mentionedIssueNumbers();
+    if (!sid && refs.length === 0) return;
+    const loaded = untracked(repoIssues);
+    if (loaded.length === 0) {
+      loadHashRefs();
+      return;
+    }
+    const missing = refs.filter((n) => !loaded.some((issue) => issue.number === n));
+    if (missing.length > 0) {
+      const key = missing.join(",");
+      if (key !== lastMissingIssueKey) {
+        lastMissingIssueKey = key;
+        loadHashRefs(true);
+      }
+    }
+  });
+
+  const hudSubagents = computed(() => extractHudSubagents(feedItems(), toolEntriesBySeq(), effectivePhase() === "working"));
+  const hudEditedFiles = computed(() => extractHudEditedFiles(feedItems(), toolEntriesBySeq()));
+  const hudIssues = computed(() => resolveHudIssues(repoIssues(), sessionId(), mentionedIssueNumbers()));
+  const hudSummary = computed(() =>
+    summarizeTaskHud({
+      todos: latestTodos(),
+      subagents: hudSubagents(),
+      swarm: swarm(),
+      issues: hudIssues(),
+      editedFiles: hudEditedFiles(),
+      pendingCount: pendingPermissions().length + pendingInteractions().length,
+      working: effectivePhase() === "working",
+    }),
+  );
+  const hudNarrow = computed(() => paneWidth() > 0 && paneWidth() < 720);
+  const hudGutter = computed((): "none" | "pill" | "card" => {
+    if (!hudSummary().hasContent || hudNarrow()) return "none";
+    return hudExpanded() ? "card" : "pill";
+  });
+
+  const jumpToPending = () => {
+    scrollNonce += 1;
+    scrollRequest.set({ kind: "bottom", nonce: scrollNonce });
+  };
+  const focusSubagent = (seq: number) => {
+    toggleExpand(`subagent:${seq}`, true);
+    scrollNonce += 1;
+    scrollRequest.set({ kind: "seq", seq, nonce: scrollNonce });
+  };
 
   const toggleExpand = (key: string, next: boolean) => {
     const nextMap = new Map(untracked(expandedKeys));
@@ -841,43 +902,68 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         <SwarmPanel sessionId={sessionId()} swarm={swarm()!} onClose={() => swarmOpen.set(false)} />
       </If>
 
-      <ChatFeed
-        shownStepsCount={shownSteps().length}
-        feedItems={feedItems()}
-        steeredSeqs={steeredSeqs()}
-        effectivePhase={effectivePhase()}
-        toolEntriesBySeq={toolEntriesBySeq()}
-        deniedToolSeqs={deniedToolSeqs()}
-        turnDurations={turnDurations()}
-        expandedKeys={expandedKeys()}
-        onToggleExpand={toggleExpand}
-        pendingPermissions={pendingPermissions()}
-        pendingInteractions={pendingInteractions()}
-        responding={responding()}
-        repo={repo}
-        cwd={cwd || undefined}
-        branch={currentBranch()}
-        runtimeLabel={currentRuntimeLabel()}
-        runtimeAvailable={currentRuntime()?.available}
-        onPickExample={(text) => {
-          updateDraft(text);
-          focusSeq.set(untracked(focusSeq) + 1);
+      <View
+        class="relative min-h-0 flex-1"
+        onLayout={(e) => {
+          const w = Math.round(e.bounds.size.width);
+          if (w > 0 && w !== untracked(paneWidth)) paneWidth.set(w);
         }}
-        onRetryMessage={retryMessage}
-        onEditMessage={editMessage}
-        onRetryError={retryError}
-        onDiagramPress={(ev) => richPreview.set({ kind: "mermaid", source: ev.source })}
-        onGenUiAction={handleGenUiAction}
-        onRespondPermission={(requestId, decision, message) => void answerPermission(requestId, decision, message)}
-        onRespondInteraction={(requestId, decision) => void answerInteraction(requestId, decision)}
-      />
+      >
+        <ChatFeed
+          shownStepsCount={shownSteps().length}
+          feedItems={feedItems()}
+          steeredSeqs={steeredSeqs()}
+          effectivePhase={effectivePhase()}
+          toolEntriesBySeq={toolEntriesBySeq()}
+          deniedToolSeqs={deniedToolSeqs()}
+          turnDurations={turnDurations()}
+          expandedKeys={expandedKeys()}
+          onToggleExpand={toggleExpand}
+          pendingPermissions={pendingPermissions()}
+          pendingInteractions={pendingInteractions()}
+          responding={responding()}
+          hudGutter={hudGutter()}
+          scrollRequest={scrollRequest()}
+          repo={repo}
+          cwd={cwd || undefined}
+          branch={currentBranch()}
+          runtimeLabel={currentRuntimeLabel()}
+          runtimeAvailable={currentRuntime()?.available}
+          onPickExample={(text) => {
+            updateDraft(text);
+            focusSeq.set(untracked(focusSeq) + 1);
+          }}
+          onRetryMessage={retryMessage}
+          onEditMessage={editMessage}
+          onRetryError={retryError}
+          onDiagramPress={(ev) => richPreview.set({ kind: "mermaid", source: ev.source })}
+          onGenUiAction={handleGenUiAction}
+          onRespondPermission={(requestId, decision, message) => void answerPermission(requestId, decision, message)}
+          onRespondInteraction={(requestId, decision) => void answerInteraction(requestId, decision)}
+        />
+        <FloatingTaskHud
+          summary={hudSummary()}
+          todos={latestTodos()}
+          subagents={hudSubagents()}
+          swarm={swarm()}
+          issues={hudIssues()}
+          editedFiles={hudEditedFiles()}
+          telemetry={telemetry()}
+          working={effectivePhase() === "working"}
+          narrow={hudNarrow()}
+          onJumpToPending={jumpToPending}
+          onFocusSubagent={focusSubagent}
+          onOpenSwarm={() => swarmOpen.set(true)}
+          onCompact={sessionId() ? () => void runSlash("compact") : undefined}
+          onExpandedChange={(open) => hudExpanded.set(open)}
+        />
+      </View>
 
       <ChatComposer
         dictate={props.dictate}
         errorText={errorText()}
         onClearError={() => errorText.set(undefined)}
         onRetryError={retryError}
-        latestTodos={latestTodos()}
         effectivePhase={effectivePhase()}
         sending={sending()}
         composerFocused={composerFocused()}

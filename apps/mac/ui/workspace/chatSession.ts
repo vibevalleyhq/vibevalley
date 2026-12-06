@@ -21,7 +21,6 @@ import {
   type SessionSwarmThread,
   type SessionWatchEvent,
   type SessionWorkspace,
-  type TodoChecklist,
   type TodoStep,
   DEFAULT_EFFORT_LEVELS,
   type EffortLevel,
@@ -55,7 +54,6 @@ export {
   type SessionSwarmThread,
   type SessionWatchEvent,
   type SessionWorkspace,
-  type TodoChecklist,
   type TodoStep,
 };
 

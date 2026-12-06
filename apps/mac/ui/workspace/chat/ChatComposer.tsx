@@ -2,7 +2,7 @@ import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type I
 import { Input, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
+import type { ChatTelemetry } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { hasOpenModal } from "../../design/Dialog";
@@ -44,7 +44,7 @@ import {
   type HashRefItem,
   type MentionFileItem,
 } from "./chatHelpers";
-import { thoughtLabel, TodoProgressPanel, WorkingSpinner } from "./ChatPrimitives";
+import { thoughtLabel, WorkingSpinner } from "./ChatPrimitives";
 import { HashRefMenu } from "./HashRefMenu";
 import { MentionMenu } from "./MentionMenu";
 import { skillIconFor, type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
@@ -81,7 +81,6 @@ export function ChatComposer(props: {
   readonly errorText: string | undefined;
   readonly onClearError: () => void;
   readonly onRetryError?: (() => void) | undefined;
-  readonly latestTodos: TodoChecklist | undefined;
   readonly effectivePhase: ChatPhase;
   readonly sending?: boolean | undefined;
   readonly composerFocused: boolean;
@@ -355,7 +354,7 @@ export function ChatComposer(props: {
         </View>
       </If>
 
-      <View testID="chat-composer-card" class={`relative rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
+      <View testID="chat-composer-card" class={`relative overflow-hidden rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
         <If when={slashOpen()}>
           <SlashMenu items={slashOptions()} active={slashActive()} onPick={pickSlash} />
         </If>
@@ -366,12 +365,8 @@ export function ChatComposer(props: {
           <HashRefMenu items={hashOptions()} active={hashActive()} onPick={pickHash} />
         </If>
 
-        <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
         <If when={hasComposerParts()}>
-          <View
-            testID="chat-composer-attachments"
-            class={`flex-row flex-wrap items-center gap-1.5 border-b border-line bg-side/40 px-2.5 py-1.5 ${props.latestTodos === undefined ? "rounded-t-xl" : ""}`}
-          >
+          <View testID="chat-composer-attachments" class="flex-row flex-wrap items-center gap-1.5 border-b border-line bg-side/40 px-2.5 py-1.5">
             <Each of={draftParts()} key={(p) => p.key}>
               {(part) => {
                 const filePath = () => {

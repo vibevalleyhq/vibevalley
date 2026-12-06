@@ -1,4 +1,4 @@
-import { computed, List, signal, Text, untracked, View, type ListRef } from "nsh";
+import { computed, effect, List, signal, Text, untracked, View, type ListRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatToolStepProjection } from "@vibevalley/protocol";
@@ -191,6 +191,10 @@ function RunErrorRow(props: { readonly step: SessionEvent; readonly onRetry?: ((
   );
 }
 
+export type ChatFeedScrollRequest =
+  | { readonly kind: "bottom"; readonly nonce: number }
+  | { readonly kind: "seq"; readonly seq: number; readonly nonce: number };
+
 export function ChatFeed(props: {
   readonly shownStepsCount: number;
   readonly feedItems: readonly ChatFeedItem[];
@@ -205,6 +209,8 @@ export function ChatFeed(props: {
   readonly pendingInteractions: readonly SessionInteractionRequest[];
   /** Request ids whose answer is on its way. */
   readonly responding: ReadonlySet<string>;
+  readonly hudGutter?: "none" | "pill" | "card" | undefined;
+  readonly scrollRequest?: ChatFeedScrollRequest | undefined;
   readonly repo?: string | undefined;
   readonly cwd?: string | undefined;
   readonly branch?: string | undefined;
@@ -240,6 +246,35 @@ export function ChatFeed(props: {
     awayFromCount.set(undefined);
     listRef?.scrollToEnd({ animated: true });
   };
+
+  effect(() => {
+    const req = props.scrollRequest;
+    if (!req) return;
+    if (req.kind === "bottom") {
+      jumpToLatest();
+      return;
+    }
+    const items = untracked(() => props.feedItems);
+    const index = items.findIndex((it) => {
+      if (it.kind === "step") return it.step.seq === req.seq;
+      if (it.kind === "subagent") return it.task.seq === req.seq;
+      return it.steps.some((entry) => entry.step.seq === req.seq);
+    });
+    if (index >= 0) {
+      setTimeout(() => listRef?.scrollToIndex({ index, viewPosition: 0.35 }), 0);
+    }
+  });
+
+  const contentPaddingClass = computed(() => {
+    switch (props.hudGutter) {
+      case "card":
+        return "gap-3 py-4 pr-72 pl-4";
+      case "pill":
+        return "gap-3 py-4 pr-18 pl-4";
+      default:
+        return "gap-3 px-4 py-4";
+    }
+  });
 
   const waitingForFirstToken = computed(() => {
     if (props.effectivePhase !== "working" && props.effectivePhase !== "starting") return false;
@@ -374,7 +409,7 @@ export function ChatFeed(props: {
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AWAY_THRESHOLD_PX }}
         onScroll={onScroll}
         class="min-h-0 flex-1"
-        contentClass="gap-3 px-4 py-4"
+        contentClass={contentPaddingClass()}
         empty={empty}
         footer={footer}
       >
