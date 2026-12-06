@@ -28,7 +28,7 @@ pub fn run_mode_label_zh(mode: RunMode) -> &'static str {
 /// Authenticated MCP caller resolved once at the gateway boundary.
 pub enum ResolvedCaller {
     Anonymous { caller_hint: Option<String> },
-    Session { session: Session, mode: RunMode },
+    Session { session: Box<Session>, mode: RunMode },
 }
 
 /// Returns whether MCP tool `name` is a strictly read-only inspection tool.
@@ -157,7 +157,10 @@ impl ToolRegistry {
         }
         let session = self.session_for_token(token).await?;
         let mode = self.session_mode(&session).await;
-        Some(ResolvedCaller::Session { session, mode })
+        Some(ResolvedCaller::Session {
+            session: Box::new(session),
+            mode,
+        })
     }
 
     pub fn external_tools(&self) -> Vec<ToolDef> {

@@ -627,9 +627,9 @@ async fn entity_link_governance_and_parsed_preservation() {
 async fn local_readonly_principal_and_readonly_workspace_session_are_fail_closed() {
     use vibevalley_protocol::SessionPermissionMode;
 
-    // 1. Role::LocalReadOnly strictly permits only issue.list and issue.get.
-    assert!(can_role("issue.list", Role::LocalReadOnly));
-    assert!(can_role("issue.get", Role::LocalReadOnly));
+    // 1. Role::ReadOnly strictly permits only issue.list and issue.get.
+    assert!(can_role("issue.list", Role::ReadOnly));
+    assert!(can_role("issue.get", Role::ReadOnly));
     for forbidden in [
         "issue.create",
         "issue.update",
@@ -639,7 +639,7 @@ async fn local_readonly_principal_and_readonly_workspace_session_are_fail_closed
         "memory.create",
         "channel.message.send",
     ] {
-        assert!(!can_role(forbidden, Role::LocalReadOnly), "LocalReadOnly must deny {forbidden}");
+        assert!(!can_role(forbidden, Role::ReadOnly), "ReadOnly must deny {forbidden}");
     }
 
     let dir = tempfile::tempdir().unwrap();

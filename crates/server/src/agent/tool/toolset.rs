@@ -11,7 +11,7 @@ use super::replies::{render, replies};
 pub enum Role {
     Orchestrator,
     Helper,
-    LocalReadOnly,
+    ReadOnly,
 }
 
 impl Role {
@@ -19,7 +19,7 @@ impl Role {
         match who {
             Who::Orchestrator(_) => Self::Orchestrator,
             Who::Helper { .. } => Self::Helper,
-            Who::LocalReadOnly => Self::LocalReadOnly,
+            Who::LocalReadOnly => Self::ReadOnly,
         }
     }
 
@@ -45,7 +45,7 @@ impl ToolAccess {
         match role {
             Role::Orchestrator => self.orchestrator,
             Role::Helper => self.helper,
-            Role::LocalReadOnly => false,
+            Role::ReadOnly => false,
         }
     }
 }
@@ -118,7 +118,7 @@ pub fn toolset_of(op: &str) -> Option<Toolset> {
 /// Secondary protocol `can` narrowing: ensures a caller role can only invoke
 /// tools allowed both by the tool access table and the protocol `Endpoint.can` contract.
 pub fn can_role(op: &str, role: Role) -> bool {
-    if role == Role::LocalReadOnly {
+    if role == Role::ReadOnly {
         return matches!(op, "issue.list" | "issue.get");
     }
     let Some(access) = access_of(op) else {

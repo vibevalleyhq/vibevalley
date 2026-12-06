@@ -105,7 +105,7 @@ impl McpHandler for Mcp {
                 }
                 Some(ResolvedCaller::Anonymous { .. }) => Self::wrap_tool_result(self.dispatch.call_readonly_issue_tool(name, &arguments).await),
                 Some(ResolvedCaller::Session { session, mode }) => {
-                    Self::wrap_tool_result(self.dispatch.call_helper_with_mode(session, mode, name, &arguments).await)
+                    Self::wrap_tool_result(self.dispatch.call_helper_with_mode(*session, mode, name, &arguments).await)
                 }
                 None => ToolCallResult::error(unknown_caller()),
             };
