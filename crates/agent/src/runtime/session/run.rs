@@ -33,6 +33,16 @@ pub fn closed_phase(at: Millis, closed: SessionClose) -> Phase {
     Phase::Closed(PhaseClosed { at, closed })
 }
 
+/// Canonical resting phase constructor.
+pub fn resting_phase() -> Phase {
+    Phase::Resting(PhaseResting {})
+}
+
+/// Canonical failed phase constructor.
+pub fn failed_phase() -> Phase {
+    Phase::Failed(PhaseFailed {})
+}
+
 pub fn trigger_of(kind: RunTriggerKind, message: Option<String>) -> RunTrigger {
     let message = message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
     RunTrigger {
@@ -173,5 +183,7 @@ mod fsm_tests {
         assert!(!can_transition_phase(&closed, &failed));
         assert!(can_transition_phase(&closed, &working));
         assert!(can_transition_phase(&closed, &closed));
+        assert_eq!(resting_phase(), resting);
+        assert_eq!(failed_phase(), failed);
     }
 }

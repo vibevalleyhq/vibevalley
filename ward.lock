@@ -3,14 +3,14 @@
 
 [ratchets]
 cjk_literals = 49
-duplicate_crate_versions = 50
+duplicate_crate_versions = 47
 mac_os_threads = 1
 mirror_enum_branches = 2
 raw_git_commands = 0
 raw_path_joins = 53
 redundant_async_suffix = 0
 test_fragmented_block_on = 0
-third_party_crates_mac = 702
+third_party_crates_mac = 687
 ts_manual_define_query = 0
 ts_manual_stale_seq_guard = 0
 ts_page_zod_objects = 8
@@ -26,10 +26,8 @@ v_framework = { prod_loc = 172831, prod_tokens = 1411118 }
 "apps/mac/src/diorama/scene.rs" = 1066
 "apps/mac/src/whiteboard/mod.rs" = 535
 "crates/agent/src/profile/profile.rs" = 1197
-"crates/agent/src/runtime/session/engine.rs" = 1450
-"crates/agent/src/runtime/session/workspace.rs" = 1111
+"crates/agent/src/runtime/session/engine.rs" = 1448
 "crates/core/src/scenario.rs" = 1670
-"crates/core/src/trajectory.rs" = 1142
 "crates/media/src/job.rs" = 1207
 "crates/media/src/vendor.rs" = 1382
 "crates/note/src/base.rs" = 1709

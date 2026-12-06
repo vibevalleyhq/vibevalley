@@ -17,9 +17,8 @@ use v_oar::{ContentBlock, EventKind, McpServer, PermissionMode, SessionOptions, 
 use vibevalley_core::i18n::t;
 use vibevalley_core::{LiveSessionSnapshot, SliceMask, overlay_sessions};
 use vibevalley_protocol::{
-    ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseDone, PhaseFailed,
-    PhaseResting, PhaseWorking, Question, Run, RunTrigger, Session, SessionAction, SessionClose, SessionPermissionMode, SessionPermissionRequest,
-    SessionSubagents, Spent,
+    ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseWorking, Question, Run,
+    RunTrigger, Session, SessionAction, SessionClose, SessionPermissionMode, SessionPermissionRequest, SessionSubagents, Spent,
 };
 
 use super::door::DoorRegistry;
@@ -61,14 +60,6 @@ pub enum PermissionEvent {
     ClearedSession {
         session_id: String,
     },
-}
-
-pub(super) fn ended_phase(outcome: Outcome) -> Phase {
-    match outcome {
-        Outcome::Completed => Phase::Done(PhaseDone {}),
-        Outcome::Failed => Phase::Failed(PhaseFailed {}),
-        Outcome::Interrupted => Phase::Resting(PhaseResting {}),
-    }
 }
 
 /// Active vendor run snapshot returned to callers grading completed work.
@@ -1240,6 +1231,12 @@ impl SessionEngine {
 
     /// Persists a lifecycle phase transition on `session` and updates `LiveState`.
     pub(super) async fn persist_phase_change(&self, id: &str, phase: Phase, brief: Option<String>, spent: Option<Spent>) -> Result<()> {
+        if let Some(current) = self.session(id).await
+            && !super::run::can_transition_phase(&current.phase, &phase)
+        {
+            tracing::debug!(session_id = %id, from = ?current.phase, to = ?phase, "session.fsm ignored illegal transition from terminal phase");
+            return Ok(());
+        }
         let at = self.0.host.now();
         let updated = {
             let _write = self.0.write_lock.lock().await;
@@ -1398,7 +1395,7 @@ impl SessionEngine {
         } = settlement;
         let at = self.0.host.now();
         let next_runs = session.runs + 1;
-        let next_phase = ended_phase(outcome);
+        let next_phase = super::run::settled_phase_for_outcome(outcome);
         let session_id = session.id.clone();
         let next_last_run = LastRun {
             needs_reconciliation: false,
